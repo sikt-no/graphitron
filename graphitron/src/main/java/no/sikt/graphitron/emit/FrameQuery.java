@@ -28,6 +28,7 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.when;
 
 /**
  * The frame emitter's query: every producing occurrence's frame, what a fetcher does around its
@@ -138,6 +139,17 @@ public final class FrameQuery {
 
     /** The graph's frames, by coordinate. */
     public static List<Row> read(StoreHandle store) {
+        return read(store, java.util.Set.of());
+    }
+
+    /**
+     * The graph's frames, by coordinate, and among them the frame of each child connection the store
+     * loads, the occurrences in {@code childLoads} ({@link ChildLoadQuery}): a read under an object
+     * whose parent's table and key are its lift's ({@code graphitron_occurrence_producer_lift}), the
+     * table the lift reads the parent's columns off and the key constraint it reads them by, and not
+     * the declaring table and its primary key.
+     */
+    public static List<Row> read(StoreHandle store, java.util.Set<String> childLoads) {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
@@ -155,10 +167,12 @@ public final class FrameQuery {
         // The declaring type is a producer's outcome: the parent is the outcome holding the value.
         var parentOutcome = field(exists(selectOne().from(pc)
             .where(pc.GRAPH_NAME.eq(f.GRAPH_NAME), pc.OUTCOME_TYPE_NAME.eq(f.TYPE_NAME))));
+        // A child connection the store loads: its parent is the row its lift reads the key off.
+        var load = p.COORDINATE.in(childLoads);
         return store.dsl()
             .select(p.COORDINATE, f.TYPE_NAME, p.START, po.OUTCOME_TYPE_NAME, po.ERRORS_FIELD_NAME,
                 t.TABLE_NAME, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
-                key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME),
+                key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, load, kr.KEY_CONSTRAINT),
                 ka.SLOT_CLASS_NAME, ka.SLOT_METHOD_NAME, t.RECORD_CLASS_FQN, tt.TYPE_NAME,
                 parentOutcome, field(f.NON_NULL.eq(true).and(f.IS_LIST.eq(true))), p.KIND, mutation)
             .from(p)
@@ -171,15 +185,17 @@ public final class FrameQuery {
                 p.START.eq("CHILD"))
             // Under an object holding a plain object, the table the producer's keys are filled from,
             // and the member they are read through where they are.
-            .leftJoin(kr).on(kr.GRAPH_NAME.eq(p.GRAPH_NAME), kr.COORDINATE.eq(p.COORDINATE), tt.TYPE_NAME.isNull())
+            .leftJoin(kr).on(kr.GRAPH_NAME.eq(p.GRAPH_NAME), kr.COORDINATE.eq(p.COORDINATE),
+                tt.TYPE_NAME.isNull().or(load))
             .leftJoin(ka).on(ka.GRAPH_NAME.eq(kr.GRAPH_NAME), ka.COORDINATE.eq(kr.COORDINATE),
                 ka.READ.eq(kr.READ))
-            .leftJoin(t).on(t.SOURCE_NAME.eq(coalesce(tt.TABLE_SOURCE_NAME, kr.KEY_SOURCE_NAME)),
-                t.TABLE_SCHEMA.eq(coalesce(tt.TABLE_SCHEMA, kr.KEY_SCHEMA)),
-                t.TABLE_NAME.eq(coalesce(tt.TABLE_NAME, kr.KEY_TABLE)))
+            .leftJoin(t).on(t.SOURCE_NAME.eq(when(load, kr.KEY_SOURCE_NAME).else_(coalesce(tt.TABLE_SOURCE_NAME, kr.KEY_SOURCE_NAME))),
+                t.TABLE_SCHEMA.eq(when(load, kr.KEY_SCHEMA).else_(coalesce(tt.TABLE_SCHEMA, kr.KEY_SCHEMA))),
+                t.TABLE_NAME.eq(when(load, kr.KEY_TABLE).else_(coalesce(tt.TABLE_NAME, kr.KEY_TABLE))))
             .leftJoin(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(p.GRAPH_NAME.eq(store.graphName()),
-                p.KIND.eq("SERVICE").or(p.START.eq("ROOT").and(p.KIND.in("ROUTINE", "SELECT", "LOOKUP", "INSERT", "UPDATE", "DELETE"))),
+                p.KIND.eq("SERVICE").or(p.START.eq("ROOT").and(p.KIND.in("ROUTINE", "SELECT", "LOOKUP", "INSERT", "UPDATE", "DELETE")))
+                    .or(load),
                 p.START.eq("ROOT").or(t.TABLE_NAME.isNotNull()))
             .orderBy(p.COORDINATE)
             .fetch(rec -> new Row(rec.value1(),
@@ -195,9 +211,13 @@ public final class FrameQuery {
                 rec.value13() != null, Boolean.TRUE.equals(rec.value14()), Boolean.TRUE.equals(rec.value15())));
     }
 
-    /** The table's primary key, in key order. */
+    /**
+     * The key the parent is read by, in key order: the lift's key constraint where {@code load}, else the
+     * table's primary key.
+     */
     private static Field<List<KeyColumn>> key(Field<String> source, Field<String> schema,
-                                              Field<String> table) {
+                                              Field<String> table, org.jooq.Condition load,
+                                              Field<String> liftKey) {
         var k = SQL_CONSTRAINT;
         var kc = SQL_CONSTRAINT_COLUMN;
         var c = SQL_COLUMN;
@@ -209,7 +229,7 @@ public final class FrameQuery {
                 .join(c).on(c.SOURCE_NAME.eq(kc.SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
                     c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
                 .where(k.SOURCE_NAME.eq(source), k.TABLE_SCHEMA.eq(schema), k.TABLE_NAME.eq(table),
-                    k.CONSTRAINT_TYPE.eq("PRIMARY KEY"))
+                    load.and(k.CONSTRAINT_NAME.eq(liftKey)).or(load.not().and(k.CONSTRAINT_TYPE.eq("PRIMARY KEY"))))
                 .orderBy(kc.POSITION))
             .convertFrom(rs -> rs.map(Records.mapping(KeyColumn::new)));
     }

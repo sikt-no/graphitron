@@ -1,0 +1,208 @@
+package no.sikt.graphitron.emit;
+
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
+import com.palantir.javapoet.MethodSpec;
+import com.palantir.javapoet.ParameterizedTypeName;
+import com.palantir.javapoet.TypeName;
+import com.palantir.javapoet.WildcardTypeName;
+import no.sikt.graphitron.render.CatalogRefs;
+
+import javax.lang.model.element.Modifier;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The body of a child connection the store loads ({@link ChildLoadQuery}): one page per parent, every
+ * parent of the batch read by one statement. The batch's keys are a derived table ({@link KeyedValues});
+ * each parent's page is a {@code LATERAL} read of the shared table correlated with its key on the hop's
+ * pairs, kept to the participants' values, ordered and sought by the field's default order
+ * ({@link OrderedEmitter}'s {@code page}) and cut at the page's limit, numbering its rows in that
+ * order inside so the outer statement hands them back by parent and then in page order. The selection
+ * is the discriminated page's own ({@link DiscriminatedRootEmitter#selection}), and the participants
+ * on tables of their own are looked up once over every parent's rows
+ * ({@link DiscriminatedRootEmitter#participantHelpers}). Each parent's {@code totalCount} reads its
+ * slot of one count grouped by parent, run the first time any parent's is read.
+ *
+ * <pre>{@code
+ * public static Map<Record1<Integer>, Connections.EventStreamEvents> eventsLoad(
+ *         Set<Record1<Integer>> keys, DataFetchingEnvironment env, DSLContext dsl) {
+ *     List<Record1<Integer>> parents = new ArrayList<>(keys);
+ *     ... Table<Record2<Integer, Integer>> input = DSL.values(...).as("eventsInput", "__idx__", "stream_id");
+ *     JtiEvent jtiEventTable = Tables.JTI_EVENT;
+ *     Condition knownValues = <event_kind in ('PLAIN', 'NOTE', 'BADGE')>;
+ *     Condition condition = DSL.noCondition().and(knownValues);
+ *     Condition correlation = jtiEventTable.STREAM_ID.eq(input.field("stream_id", ...));
+ *     ... selection, fields, ordered, page ...
+ *     Table<?> pageTable = ordered.page(dsl.select(<page fields, __ord__>).from(jtiEventTable)
+ *             .where(condition.and(correlation)), page.backward(), <cursor>)
+ *         .limit(page.limit()).asTable("page");
+ *     Result<Record> flat = dsl.select(<input.__idx__>, pageTable.asterisk()).from(input)
+ *         .crossJoin(DSL.lateral(pageTable)).orderBy(<input.__idx__>, pageTable.field("__ord__")).fetch();
+ *     ... one connection per parent, its count a slot of one BatchCounts ...
+ * }
+ * }</pre>
+ */
+public final class ChildLoadEmitter {
+
+    private ChildLoadEmitter() {}
+
+    private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
+    private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
+    private static final ClassName CONDITION = ClassName.get("org.jooq", "Condition");
+    private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
+    private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
+    private static final ClassName RESULT = ClassName.get("org.jooq", "Result");
+    private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
+    private static final ClassName TABLE = ClassName.get("org.jooq", "Table");
+    private static final ClassName LIST = ClassName.get("java.util", "List");
+    private static final ClassName MAP = ClassName.get("java.util", "Map");
+    private static final ClassName SET = ClassName.get("java.util", "Set");
+    private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
+    private static final ClassName HASH_MAP = ClassName.get("java.util", "HashMap");
+    private static final TypeName ANY_FIELD = ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class));
+    private static final TypeName LIST_OF_RECORD = ParameterizedTypeName.get(LIST, RECORD);
+    private static final TypeName ANY_TABLE = ParameterizedTypeName.get(TABLE, WildcardTypeName.subtypeOf(Object.class));
+
+    /** The label each page row's position in its parent's page is selected under. */
+    static final String ORDINAL = "__ord__";
+
+    /** The keyed values' local. */
+    private static final String INPUT = "input";
+
+    /** The body's name: the field's, then {@code Load}. */
+    public static String bodyName(ChildLoadQuery.Load load) {
+        return load.page().fieldName() + "Load";
+    }
+
+    /**
+     * The key a parent is loaded by: one typed record of the parent key's columns, as the frame reads
+     * it off the parent's row.
+     */
+    public static TypeName keyType(ChildLoadQuery.Load load) {
+        var key = load.frame().parent().orElseThrow().key();
+        return ParameterizedTypeName.get(ClassName.get("org.jooq", "Record" + key.size()),
+            key.stream().map(c -> (TypeName) ClassName.bestGuess(c.bindingType())).toArray(TypeName[]::new));
+    }
+
+    /** The body and the participants' helpers beside it. */
+    public static RootReadEmitter.Rendered render(ChildLoadQuery.Load load, RootReadEmitter.Names names,
+                                                  ConnectionsQuery.FieldConnection connection) {
+        var root = load.page();
+        var told = root.discriminated();
+        if (told == null || root.pageSize() == null || connection == null || connection.faceted()
+                || load.correlation().isEmpty()) {
+            throw new IllegalStateException("Graphitron generator bug (child load): " + load.coordinate()
+                + " is no discriminated connection without facets, with a connection class and a correlated hop,"
+                + " which the store admits alone");
+        }
+        var helper = names.connectionHelper();
+        var connectionClass = ConnectionConstruction.classOf(helper, connection);
+        var keyType = keyType(load);
+        String bodyName = bodyName(load);
+        String participantsName = bodyName + "Participants";
+        var method = MethodSpec.methodBuilder(bodyName)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(ParameterizedTypeName.get(MAP, keyType, connectionClass))
+            .addParameter(ParameterizedTypeName.get(SET, keyType), "keys")
+            .addParameter(ENV, "env")
+            .addParameter(DSL_CONTEXT, "dsl");
+
+        // The batch's keys, by position, as the derived table every parent's page is correlated with.
+        var parentKey = load.frame().parent().orElseThrow().key().stream().map(FrameQuery.KeyColumn::columnRef).toList();
+        var values = new KeyedValues(root.fieldName() + "Input", CodeBlock.of("$T.$L",
+            CatalogRefs.constantsClass(load.parentTable()), load.parentTable().javaFieldName()), parentKey);
+        method.addStatement("$T<$T> parents = new $T<>(keys)", LIST, keyType, ARRAY_LIST);
+        method.addStatement("$T<$T> keyRows = new $T<>(parents.size())", LIST, values.keyRowType(), ARRAY_LIST);
+        var cells = new ArrayList<CodeBlock>();
+        for (int i = 0; i < parentKey.size(); i++) {
+            cells.add(CodeBlock.of("k.value$L()", i + 1));
+        }
+        method.addStatement("for ($T k : parents) keyRows.add($L)", keyType, values.keyRow(cells));
+        method.addCode(values.declare(INPUT, CodeBlock.of("parents.size()"), CodeBlock.of("i"), "keyRows"));
+
+        var source = RootReadEmitter.table(root.table());
+        String table = source.terminal();
+        method.addCode(source.declarations());
+        method.addCode(DiscriminatedRootEmitter.restriction(told, table));
+        method.addStatement("$T condition = $T.noCondition().and(knownValues)", CONDITION, DSL);
+        var on = new ArrayList<CodeBlock>();
+        for (var pair : load.correlation()) {
+            on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", table, pair.base().javaName(), INPUT,
+                pair.key().sqlName(), table, pair.base().javaName()));
+        }
+        method.addStatement("$T correlation = $L", CONDITION, chain(on));
+
+        var scope = ProjectionCalls.SelectionScope.of(true);
+        method.addCode(DiscriminatedRootEmitter.selection(told, table, names, scope));
+        var helpers = DiscriminatedRootEmitter.participantHelpers(told, root.table(), participantsName, names, scope);
+        method.addCode(RootReadEmitter.defaultOrder(root, names, table));
+        method.addStatement("Integer first = env.getArgument($S)", "first");
+        method.addStatement("Integer last = env.getArgument($S)", "last");
+        method.addStatement("String after = env.getArgument($S)", "after");
+        method.addStatement("String before = env.getArgument($S)", "before");
+        method.addStatement("$T page = $T.pageRequest(first, last, after, before, $L, ordered.$L(), ordered.cursorFields(),"
+                + " new $T<>(fields))", helper.nestedClass("PageRequest"), helper, root.pageSize(),
+            OrderedEmitter.SORT_FIELDS, ARRAY_LIST);
+        var index = KeyedValues.index(INPUT);
+
+        // Each parent's page, numbered in the page's order inside and handed back by parent, then in
+        // that order, outside.
+        var fetch = CodeBlock.builder()
+            .add("dsl\n")
+            .indent()
+            .add(".select($L, pageTable.asterisk())\n", index)
+            .add(".from($L)\n", INPUT)
+            .add(".crossJoin($T.lateral(pageTable))\n", DSL)
+            .add(".orderBy($L, pageTable.field($S))\n", index, ORDINAL)
+            .add(".fetch()")
+            .unindent()
+            .build();
+        method.addStatement("$T flat", ParameterizedTypeName.get(RESULT, RECORD))
+            .beginControlFlow("if ($L)", ConnectionConstruction.readsPage(helper, connection))
+            .addStatement("$T<$T> pageFields = new $T<>(page.selectFields())", LIST, ANY_FIELD, ARRAY_LIST)
+            .addStatement("pageFields.add($T.rowNumber().over($T.orderBy(page.effectiveOrderBy())).as($S))", DSL, DSL,
+                ORDINAL)
+            .addStatement("$T pageTable = ordered.page(dsl.select(pageFields).from($L).where(condition.and(correlation)),\n"
+                + "    page.backward(), page.backward() ? page.before() : page.after())\n"
+                + ".limit(page.limit())\n"
+                + ".asTable($S)", ANY_TABLE, source.from(), "page")
+            .addStatement("flat = $L", fetch)
+            .nextControlFlow("else")
+            .addStatement("flat = dsl.newResult()")
+            .endControlFlow();
+        // The participants on tables of their own, looked up once over every parent's rows.
+        method.addStatement("$T rows = $L", LIST_OF_RECORD, helpers.isEmpty()
+            ? CodeBlock.of("flat")
+            : CodeBlock.of("$L(env, dsl, flat, flat.size())", participantsName));
+        method.addStatement("$T<$T> byParent = new $T<>(parents.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
+            .addStatement("for (int i = 0; i < parents.size(); i++) byParent.add(new $T<>())", ARRAY_LIST)
+            .addStatement("$T<$T> idx = $T.field($T.name($S), $T.class)", FIELD, Integer.class, DSL, DSL,
+                KeyedValues.INDEX, Integer.class)
+            .addStatement("for ($T r : rows) byParent.get(r.get(idx)).add(r)", RECORD);
+
+        // Every parent's count, one statement grouped by parent the first time one is read.
+        var batchCounts = helper.nestedClass("BatchCounts");
+        method.addStatement("$T countSource = dsl.select($L.as($S)).from($L).join($L).on(correlation).where(condition)"
+                + ".asTable($S)", ANY_TABLE, index, KeyedValues.INDEX, source.from(), INPUT, "countSource")
+            .addStatement("$T batchCounts = new $T(countSource, countSource.field($S, $T.class), parents.size())",
+                batchCounts, batchCounts, KeyedValues.INDEX, Integer.class);
+        var count = ConnectionConstruction.countOf(CodeBlock.of("batchCounts.slot(slot).count($L)",
+            ConnectionConstruction.closureDsl(helper, load.connection().isPresent(), ConnectionConstruction.COUNT_ENV)));
+        method.addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, connectionClass, HASH_MAP)
+            .beginControlFlow("for (int i = 0; i < parents.size(); i++)")
+            .addStatement("int slot = i")
+            .addStatement("$T pageRows = byParent.get(i)", LIST_OF_RECORD)
+            .addStatement("out.put(parents.get(i), $L)", ConnectionConstruction.build(helper, connection, "pageRows",
+                count, null))
+            .endControlFlow()
+            .addStatement("return out");
+        return new RootReadEmitter.Rendered(method.build(), helpers);
+    }
+
+    private static CodeBlock chain(List<CodeBlock> terms) {
+        var code = CodeBlock.builder().add("$L", terms.getFirst());
+        terms.stream().skip(1).forEach(term -> code.add(".and($L)", term));
+        return code.build();
+    }
+}

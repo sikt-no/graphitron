@@ -194,20 +194,24 @@ public final class LauncherCommands {
     public static LauncherRelation produce(GraphitronSchema schema, ConditionRelation conditions,
             String outputPackage, java.util.Set<no.sikt.graphitron.command.UnitRef> dslProjections,
             no.sikt.graphitron.model.read.StoreHandle store) {
-        return produce(schema, conditions, outputPackage, dslProjections, store, store == null
-            ? java.util.Map.of()
-            : no.sikt.graphitron.emit.RootQuery.read(store));
+        return produce(schema, conditions, outputPackage, dslProjections, store,
+            store == null ? java.util.Map.of() : no.sikt.graphitron.emit.RootQuery.read(store),
+            store == null ? no.sikt.graphitron.emit.ChildLoadQuery.Loads.none()
+                : no.sikt.graphitron.emit.ChildLoadQuery.read(store));
     }
 
     /**
      * {@link #produce(GraphitronSchema, ConditionRelation, String, java.util.Set,
      * no.sikt.graphitron.model.read.StoreHandle)} over {@code roots}, the run's one
-     * {@link no.sikt.graphitron.emit.RootQuery#read} answer, which the frame reader is handed too.
+     * {@link no.sikt.graphitron.emit.RootQuery#read} answer, which the frame reader is handed too, and
+     * {@code childLoads}, the child connections the store loads, the run's one
+     * {@link no.sikt.graphitron.emit.ChildLoadQuery#read} answer, each launched through no row.
      */
     public static LauncherRelation produce(GraphitronSchema schema, ConditionRelation conditions,
             String outputPackage, java.util.Set<no.sikt.graphitron.command.UnitRef> dslProjections,
             no.sikt.graphitron.model.read.StoreHandle store,
-            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Result> roots) {
+            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Result> roots,
+            no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
         var connections = store == null
             ? no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections.empty()
             : no.sikt.graphitron.emit.ConnectionsQuery.byField(store);
@@ -233,6 +237,11 @@ public final class LauncherCommands {
                 if (verdict == Launch.ROOT_CATALOG && roots.get(field.qualifiedName())
                         instanceof no.sikt.graphitron.emit.RootQuery.Emitted emitted
                         && no.sikt.graphitron.emit.RootReadEmitter.renders(emitted)) {
+                    continue;
+                }
+                // A child connection the store loads is rendered off the store whole and launches through no row.
+                if (verdict == Launch.BATCHED_CHILD_CATALOG
+                        && childLoads.loadFor(type.name(), field.name()).isPresent()) {
                     continue;
                 }
                 var launcher = switch (verdict) {
@@ -282,7 +291,7 @@ public final class LauncherCommands {
             }
         }
         return new LauncherRelation(rows, carrierDsl, connections, emittedRoots, nodeFetchers, multiTables,
-            batchedGlue, facets);
+            batchedGlue, facets, childLoads);
     }
 
     /**
@@ -648,7 +657,7 @@ public final class LauncherCommands {
             }
         }
         return new LauncherRelation(rows, carrierDsl, connections, java.util.Map.of(), java.util.Map.of(),
-            java.util.Map.of(), batchedGlue, facets);
+            java.util.Map.of(), batchedGlue, facets, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
     }
 
     /**

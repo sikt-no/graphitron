@@ -1,0 +1,104 @@
+# Child connections over interfaces a discriminator tells apart, each read per parent: one over
+# participants with detail tables of their own and one whose participants all share their table, and
+# a list beside them, the near miss.
+#
+# Stream.events pages Event, whose participants are told apart by event_kind on jti_event: Plain sits
+# on jti_event itself, Note on jti_event_note and Badge on jti_event_badge, each joined to the base as
+# in scenarios/discriminated-root-lookups. Its parent is a row of jti_event_stream, and its one hop is
+# jti_event_stream_fk from jti_event_stream to jti_event, pairing stream_id with stream_id, so the
+# lift reads the parent's stream_id off its source by jti_event_stream_pkey and starts at that hop.
+# Film.contents pages Content, whose participants share content; its hop is content_film_id_fkey,
+# pairing film_id with film_id, read by film_pkey. Its one need, the interface's, lands on content, so
+# its lift starts at that hop as Stream.events' does. Film.contentList reads the same participants as
+# a list rather than a connection. Nothing here is refused.
+
+interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
+  eventId: Int! @field(name: "event_id")
+}
+
+type Plain implements Event @table(name: "jti_event") @discriminator(value: "PLAIN") {
+  eventId: Int! @field(name: "event_id")
+  title: String @field(name: "title")
+}
+
+type Note implements Event @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+  eventId: Int! @field(name: "event_id")
+  title: String @reference(path: [{key: "jti_event_note_event_fk"}]) @field(name: "title")
+  note: String @field(name: "note")
+}
+
+type Badge implements Event @table(name: "jti_event_badge") @discriminator(value: "BADGE") {
+  eventId: Int! @field(name: "event_id")
+  title: String @reference(path: [{key: "jti_event_badge_event_fk"}]) @field(name: "title")
+  badge: String @field(name: "badge")
+}
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  title: String! @field(name: "TITLE")
+}
+
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  title: String! @field(name: "TITLE")
+}
+
+type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") {
+  contentId: Int! @field(name: "CONTENT_ID")
+  title: String! @field(name: "TITLE")
+}
+
+type Stream @table(name: "jti_event_stream") {
+  streamId: Int! @field(name: "stream_id")
+  events(first: Int, after: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+}
+
+type Film @table(name: "film") {
+  contents(last: Int, before: String): [Content!]! @asConnection @reference(path: [{key: "content_film_id_fkey"}])
+  contentList: [Content!]! @reference(path: [{key: "content_film_id_fkey"}])
+}
+
+type Query {
+  streams: [Stream!]!
+  films: [Film!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: """
+  coordinate, read, arity, key_table, key_constraint, origin, start_target_type, start_position
+  Film.contentList, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
+  Film.contents, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
+  Stream.events, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_column", where: "coordinate IN ('Stream.events', 'Film.contents', 'Film.contentList')", rows: """
+  coordinate, target_type, position, from_table, from_column, to_table, to_column
+  Film.contentList, Content, 0, film, film_id, content, film_id
+  Film.contents, Content, 0, film, film_id, content, film_id
+  Stream.events, Event, 0, jti_event_stream, stream_id, jti_event, stream_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_participant", where: "coordinate IN ('Stream.events', 'Film.contents', 'Film.contentList')", rows: """
+  coordinate, participant_type, recognized_by, table_name, base_name
+  Film.contentList, FilmContent, DISCRIMINATOR, content, content
+  Film.contentList, ShortContent, DISCRIMINATOR, content, content
+  Film.contents, FilmContent, DISCRIMINATOR, content, content
+  Film.contents, ShortContent, DISCRIMINATOR, content, content
+  Stream.events, Badge, DISCRIMINATOR, jti_event_badge, jti_event
+  Stream.events, Note, DISCRIMINATOR, jti_event_note, jti_event
+  Stream.events, Plain, DISCRIMINATOR, jti_event, jti_event
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer", where: "coordinate IN ('Stream.events', 'Film.contents', 'Film.contentList')", rows: """
+  coordinate, kind, start
+  Film.contentList, SELECT, CHILD
+  Film.contents, SELECT, CHILD
+  Stream.events, SELECT, CHILD
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_connection", where: "coordinate IN ('Stream.events', 'Film.contents', 'Film.contentList')", rows: """
+  coordinate, faceted
+  Film.contents, FALSE
+  Stream.events, FALSE
+  """)

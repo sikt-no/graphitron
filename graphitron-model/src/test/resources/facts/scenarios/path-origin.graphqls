@@ -46,7 +46,7 @@ type FilmActor @table(name: "film_actor") {
   actorId: Int @field(name: "actor_id")
   # Nothing written, and film_actor_film_id_fkey the one key between film_actor and film: inferred.
   film: Film
-  # A single-table interface target: a need per implementation with a table, never the interface.
+  # A single-table interface target: one need, the interface, landing on its table.
   media: MediaItem @reference(path: [{key: "film_actor_film_id_fkey"}])
   # A union target: a need per member with a table.
   credits: [Searchable]
@@ -181,7 +181,7 @@ extend schema @expectEquals(relation: "graphitron_path", where: "origin <> 'EMPT
   FilmActor.credits,               Film,            JOIN, WRITTEN
   FilmActor.credits,               Language,        JOIN, WRITTEN
   FilmActor.film,                  Film,            JOIN, INFERRED
-  FilmActor.media,                 Film,            JOIN, WRITTEN
+  FilmActor.media,                 MediaItem,       JOIN, WRITTEN
   Query.filmDetailsBatch.language, Language,        JOIN, WRITTEN
   Query.rows,                      Row,             JOIN, WRITTEN
   Query.customers(addressId:),     Customer,        JOIN, INFERRED

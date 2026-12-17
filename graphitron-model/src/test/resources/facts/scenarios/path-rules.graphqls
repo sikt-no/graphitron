@@ -65,7 +65,7 @@ type FilmItem implements MediaItem @table(name: "film") @discriminator(value: "f
 type ShortItem implements MediaItem @table(name: "film") @discriminator(value: "short") { title: String }
 
 type Language @table(name: "language") {
-  "The interface's own path, walked once for each member."
+  "The interface's own path, walked once, for the interface."
   media: [MediaItem!]! @reference(path: [{key: "film_language_id_fkey"}])
 }
 
@@ -90,8 +90,8 @@ type Query {
   languages: [Language!]!
 }
 
-# Every path that is not empty, by where it came from: a row per type the need reaches, each member
-# of a single-table interface its own row.
+# Every path that is not empty, by where it came from: a row per type the need reaches, a
+# single-table interface one row of its own.
 extend schema @expectEquals(relation: "graphitron_path", where: "origin <> 'EMPTY'", rows: """
   coordinate,                target_type, kind, origin
   Category.childPage,        Category,    JOIN, INFERRED
@@ -103,8 +103,7 @@ extend schema @expectEquals(relation: "graphitron_path", where: "origin <> 'EMPT
   Query.addresses(storeId:), Address,     JOIN, INFERRED
   Query.people(storeId:),    Customer,    JOIN, INFERRED
   Query.people(storeId:),    Staff,       JOIN, WRITTEN
-  Language.media,            FilmItem,    JOIN, WRITTEN
-  Language.media,            ShortItem,   JOIN, WRITTEN
+  Language.media,            MediaItem,   JOIN, WRITTEN
   Staff.address,             Address,     JOIN, INFERRED
   Staff.homeAddress,         Address,     JOIN, INHERITED
   Staff.store,               Store,       JOIN, WRITTEN
@@ -120,8 +119,7 @@ extend schema @assertContains(relation: "graphitron_join_path", rows: """
   coordinate,                target_type, target_table
   Customer.city,             String,      city
   Customer.homeAddress,      Address,     address
-  Language.media,            FilmItem,    film
-  Language.media,            ShortItem,   film
+  Language.media,            MediaItem,   film
   Staff.homeAddress,         Address,     address
   Staff.store,               Store,       store
   Store.people,              Staff,       staff
@@ -130,14 +128,13 @@ extend schema @assertContains(relation: "graphitron_join_path", rows: """
   """)
 
 # The claim each written or inherited path follows: an inherited one the interface's field, in
-# whichever file it lies; a member of a single-table interface the field's own, the interface's.
+# whichever file it lies; a single-table interface the field's own.
 extend schema @expectEquals(relation: "graphitron_join_path_claimed", rows: """
   coordinate,                target_type, claim_coordinate,         claim_target_type
   Customer.city,             String,      Customer.city,            String
   Customer.homeAddress,      Address,     Person.homeAddress,       Address
   Query.people(storeId:),    Staff,       Query.people(storeId:),   Staff
-  Language.media,            FilmItem,    Language.media,           MediaItem
-  Language.media,            ShortItem,   Language.media,           MediaItem
+  Language.media,            MediaItem,   Language.media,           MediaItem
   Staff.homeAddress,         Address,     Person.homeAddress,       Address
   Staff.store,               Store,       Staff.store,              Store
   Store.manager,             Staff,       Store.manager,            Staff

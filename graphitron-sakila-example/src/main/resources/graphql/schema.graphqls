@@ -1259,6 +1259,9 @@ type Query {
     # eventId and title off the page row.
     allEvents: [Event!]!
     allEventsConnection(first: Int, after: String): [Event!]! @asConnection
+    # The streams events belong to, each paging its own events: a child connection over the
+    # joined-table Event interface, loaded by one keyed page for every stream of the request.
+    eventStreams: [EventStream!]!
     # Faceted twin of allEventsConnection: a facet on the discriminating column, counted over
     # jti_event under the page's known-value restriction, so the ARCHIVED row is in no bucket, and a
     # facet reached through jti_event_note_event_fk, counting the events each note value specialises.
@@ -5165,6 +5168,14 @@ type EventBadge implements Event @table(name: "jti_event_badge") @discriminator(
     eventId: Int!   @field(name: "event_id")
     title:   String @reference(path: [{key: "jti_event_badge_event_fk"}]) @field(name: "title")
     badge:   String @field(name: "badge")
+}
+
+# A stream of events, for Query.eventStreams: its events a child connection over the Event
+# interface, whose participants on tables of their own are looked up once over every stream's page.
+type EventStream @table(name: "jti_event_stream") {
+    streamId:   Int!    @field(name: "stream_id")
+    streamName: String! @field(name: "stream_name")
+    events(first: Int, after: String, last: Int, before: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
 }
 
 # stub-interface-union-fetchers.md Track B (B2): plain (multi-table) InterfaceType fixture.

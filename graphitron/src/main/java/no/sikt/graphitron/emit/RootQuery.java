@@ -140,38 +140,71 @@ public final class RootQuery {
     }
 
     /**
-     * A root the store states whole: its occurrence and field, the type whose projection selects its
-     * rows and their table, whether it reads a list, its order's keys in sequence, the row key
-     * completing them, the condition method its table has, {@code null} where it has none, the keys a
-     * lookup narrows its rows by in key order, none for a plain read, and the {@code @orderBy} choice a
-     * client picks its order by, {@code null} where it picks none, {@code defaultOrder} the order it is
-     * read in where the client picks none, {@code null} where it states none, and for a connection the page it
-     * serves where the client asks for none, {@code null} for a list or a record. A lookup's list
-     * follows its keys rather than an order, so it states neither; a list with a choice reads the
-     * default order where the client picks none. {@code routine} is the routine whose result its
-     * rows are read from, and the steps on to {@code table}, {@code null} for a read of a table.
-     * {@code connection} is the connection the store states the root runs on, {@code null} where it runs
-     * on the request's own; {@code projectionTakesSession} is whether its type's projection reads the
-     * session, its {@code $project} then taking the executing {@code DSLContext}. {@code facets} are the
-     * facets a connection surfaces, in the order it surfaces them, as {@link RootFacetsQuery} reads them,
-     * none for a connection surfacing none and for a list or a record.
+     * A root the store states whole: the values its read of one table shares with a child's page
+     * ({@link PageValues}: its occurrence and field, the type whose projection selects its rows and
+     * their table, its default order's keys and method, the page it serves, its discriminated
+     * participants, its connection and whether its projection reads the session), whether it reads a
+     * list, the condition method its table has, {@code null} where it has none, the keys a lookup
+     * narrows its rows by in key order, none for a plain read, and the {@code @orderBy} choice a client
+     * picks its order by, {@code null} where it picks none. A lookup's list follows its keys rather
+     * than an order, so it states no order; a list with a choice reads the default order where the
+     * client picks none. {@code routine} is the routine whose result its rows are read from, and the
+     * steps on to its table, {@code null} for a read of a table. {@code facets} are the facets a
+     * connection surfaces, in the order it surfaces them, as {@link RootFacetsQuery} reads them, none for
+     * a connection surfacing none and for a list or a record.
      */
-    public record Emitted(String coordinate, String parentType, String fieldName, String returnType,
-                          TableRef table, boolean list, List<Key> order, DefaultOrder defaultOrder,
-                          Signature condition,
-                          List<LookupArg> keys, Choice choice, Integer pageSize, Discriminated discriminated,
-                          List<RootFacetsQuery.Facet> facets, Routine routine, ConnectionQuery.Outcome connection,
-                          boolean projectionTakesSession)
+    public record Emitted(PageValues page, boolean list, Signature condition, List<LookupArg> keys, Choice choice,
+                          List<RootFacetsQuery.Facet> facets, Routine routine)
             implements Result {
         public Emitted {
-            Objects.requireNonNull(coordinate, "coordinate");
-            Objects.requireNonNull(parentType, "parentType");
-            Objects.requireNonNull(fieldName, "fieldName");
-            Objects.requireNonNull(returnType, "returnType");
-            Objects.requireNonNull(table, "table");
-            order = List.copyOf(order);
+            Objects.requireNonNull(page, "page");
             keys = List.copyOf(keys);
             facets = List.copyOf(facets);
+        }
+
+        @Override
+        public String coordinate() {
+            return page.coordinate();
+        }
+
+        public String parentType() {
+            return page.parentType();
+        }
+
+        public String fieldName() {
+            return page.fieldName();
+        }
+
+        public String returnType() {
+            return page.returnType();
+        }
+
+        public TableRef table() {
+            return page.table();
+        }
+
+        public List<Key> order() {
+            return page.order();
+        }
+
+        public DefaultOrder defaultOrder() {
+            return page.defaultOrder();
+        }
+
+        public Integer pageSize() {
+            return page.pageSize();
+        }
+
+        public Discriminated discriminated() {
+            return page.discriminated();
+        }
+
+        public ConnectionQuery.Outcome connection() {
+            return page.connection();
+        }
+
+        public boolean projectionTakesSession() {
+            return page.projectionTakesSession();
         }
 
         /** Whether the connection surfaces facets. */
@@ -565,6 +598,7 @@ public final class RootQuery {
         var choices = choices(store);
         var maxPageSize = maxPageSize(store);
         var discriminated = DiscriminatedPageQuery.read(store);
+        var admission = DiscriminatedAdmission.read(store);
         var facets = RootFacetsQuery.read(store);
         // What fills each query root routine's parameters, the routine write's own reader, and the graph's
         // node id decodes, read only where a routine argument decodes one.
@@ -610,7 +644,6 @@ public final class RootQuery {
             }
             RoutineRead routine = routineRead ? routine(store, at, routineArguments, nodeIdDecodes) : null;
             if (routine != null && routine.reason() != null) reason = routine.reason();
-            else if (told != null && told.reason() != null) reason = told.reason();
             // A discriminated lookup would join its keys' rows on the shared table, which the store
             // refuses as LOOKUP_DISCRIMINATED_UNSUPPORTED.
             else if (told != null && "LOOKUP".equals(at.kind())) {
@@ -701,16 +734,17 @@ public final class RootQuery {
                     + ", the table its rows are read off, where a root's condition method is stated on the"
                     + " table its field binds");
             }
-            out.put(at.coordinate(), new Emitted(at.coordinate(), at.parentType(), at.fieldName(), at.returnType(),
-                table, list, list && !lookup ? orders.getOrDefault(at.coordinate(), List.of()) : List.of(),
-                list && !lookup ? defaults.get(at.coordinate()) : null,
-                signature, lookup ? lookups.get(at.coordinate()) : List.of(),
+            var page = new PageValues(at.coordinate(), at.parentType(), at.fieldName(), at.returnType(), table,
                 // A lookup has no order of its own: its list follows its keys.
-                lookup ? null : choices.get(at.coordinate()),
-                pageSize, told == null ? null : told.discriminated(), surfaced,
-                routine == null ? null : routine.routine(),
+                list && !lookup ? orders.getOrDefault(at.coordinate(), List.of()) : List.of(),
+                list && !lookup ? defaults.get(at.coordinate()) : null,
+                pageSize, told == null || !admission.get(at.coordinate()).admitted() ? null : told,
                 row.value20() == null ? null : ConnectionQuery.Outcome.valueOf(row.value20()),
-                sessionTypes.contains(at.returnType())));
+                sessionTypes.contains(at.returnType()));
+            out.put(at.coordinate(), new Emitted(page, list, signature,
+                lookup ? lookups.get(at.coordinate()) : List.of(),
+                lookup ? null : choices.get(at.coordinate()),
+                surfaced, routine == null ? null : routine.routine()));
         }
         return out;
     }

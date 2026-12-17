@@ -54,6 +54,7 @@ class EmissionCensusTest {
     private static java.util.Set<String> sessionTypes;
     private static Map<String, List<String>> reaches;
     private static Map<String, RootQuery.Result> roots;
+    private static ChildLoadQuery.Loads childLoads;
     private static List<OrderMethodQuery.Order> orders;
     private static List<InsertQuery.Row> inserts;
     private static DeleteQuery.Rows deletes;
@@ -76,6 +77,7 @@ class EmissionCensusTest {
                 sessionTypes = ProjectionSessionQuery.read(handle);
                 reaches = ProjectionQuery.reaches(handle);
                 roots = RootQuery.read(handle);
+                childLoads = ChildLoadQuery.read(handle);
                 orders = OrderMethodQuery.read(handle);
                 inserts = InsertQuery.read(handle);
                 deletes = DeleteQuery.framed(handle);
@@ -343,7 +345,7 @@ class EmissionCensusTest {
             "CategoryLabel", "CategoryNode", "City", "Company", "ComputedTitleFilm", "ConstructFilm", "ConstructLanguage", "Content", "ConverterCampus",
             "ConverterCampusTerm", "ConverterIdChange", "ConverterOrg", "ConverterSite", "DisplayAccount",
             "DisplayPerson", "DivergedCampusRef", "DivergedChildRef", "DivergedLabelSide", "DivergedOrgSide",
-            "DivergedRefChild", "DivergedRefOrg", "Email", "Event", "EventBadge", "EventNote", "EventPlain", "FanDetail", "FanLabelled", "FanLabelledAlpha",
+            "DivergedRefChild", "DivergedRefOrg", "Email", "Event", "EventBadge", "EventNote", "EventPlain", "EventStream", "FanDetail", "FanLabelled", "FanLabelledAlpha",
             "FanLabelledBeta", "FanMark", "FanOwner", "FanTarget",
             "FilmBookmark", "FilmCategoryNode", "FilmContent", "FilmEndorsement", "FilmEndorsementNode",
             "FilmInventory", "HostLabelsComputedRow", "HostLabelsRow", "HostLanguageNames", "Individual",
@@ -460,6 +462,29 @@ class EmissionCensusTest {
     }
 
     /**
+     * Which of the example's child reads over participants a discriminator tells apart the store loads
+     * by one keyed page per field, and why each of the rest stays the walk's.
+     */
+    @Test
+    void theCensusOfTheExampleSchemasChildLoads() {
+        assertThat(childLoads.coordinates()).as("the child connections the store loads")
+            .containsExactlyInAnyOrder("EventStream.events", "FanOwner.fanItemsConnection",
+                "Film.filmContentsConnection");
+        var excluded = new TreeMap<String, List<String>>();
+        childLoads.excluded().forEach((coordinate, reason) ->
+            excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate));
+        excluded.values().forEach(java.util.Collections::sort);
+        assertThat(excluded)
+            // A list or one record, which the walk's batched rows still read.
+            .containsEntry("NOT_A_CONNECTION", List.of("Film.filmContent", "Film.filmContents",
+                "Film.filmContentsByFilmTitle"))
+            // A faceted connection, whose facets the keyed page does not count per parent yet; its filter is
+            // a condition method of its own besides.
+            .containsEntry("FACETED", List.of("Film.filmContentsFaceted"))
+            .containsOnlyKeys("NOT_A_CONNECTION", "FACETED");
+    }
+
+    /**
      * Which of the example's root reads the store states whole, so their fetchers are read off it,
      * and why each of the rest stays the walk's, by the stored fact that holds it back.
      */
@@ -506,7 +531,7 @@ class EmissionCensusTest {
                 "Query.customersByMultiFieldFilter",
                 "Query.customersByNullableAddressIds", "Query.customersByTwoNames", "Query.customersOfPrincipal",
                 "Query.customersSeenByUser", "Query.divergedRefChildren", "Query.divergedRefOrgs",
-                "Query.endorsementsByNodeId", "Query.fanItem", "Query.filmActorByNodeId",
+                "Query.endorsementsByNodeId", "Query.eventStreams", "Query.fanItem", "Query.filmActorByNodeId",
                 "Query.filmActorBySingularCompositeNodeId", "Query.filmActorsByCompositeNodeIds",
                 "Query.filmActorsByIdKey", "Query.filmActorsByKey", "Query.filmActorsByNullableNodeIds", "Query.filmActorsByPairList",
                 "Query.filmActorsByPairs", "Query.filmActorsFaceted", "Query.filmById", "Query.filmSameRows",
@@ -684,6 +709,7 @@ class EmissionCensusTest {
                 "public_.InventoryOrders#filmDetailsCarrier$inventories", "public_.InventoryOrders#tableKey",
                 "public_.JtiAppAccountOrders#tableKey", "public_.JtiEventBadgeOrders#tableKey",
                 "public_.JtiEventNoteOrders#tableKey", "public_.JtiEventOrders#tableKey",
+                "public_.JtiEventStreamOrders#tableKey",
                 "public_.JtiPersonOrders#tableKey", "public_.JtiSubjectOrders#tableKey",
                 "public_.KeyedNodeOrders#tableKey", "public_.LanguageOrders#tableKey",
                 "public_.LevelIntervalOrders#query$levelIntervals", "public_.MailboxOrders#tableKey",
@@ -756,7 +782,8 @@ class EmissionCensusTest {
                 "Query.customersByTwoNames query$customersByTwoNames",
                 "Query.customersOfPrincipal query$customersOfPrincipal", "Query.customersSeenByUser tableKey",
                 "Query.divergedRefChildren query$divergedRefChildren", "Query.divergedRefOrgs query$divergedRefOrgs",
-                "Query.endorsementsByNodeId tableKey", "Query.filmActorBySingularCompositeNodeId tableKey",
+                "Query.endorsementsByNodeId tableKey", "Query.eventStreams tableKey",
+                "Query.filmActorBySingularCompositeNodeId tableKey",
                 "Query.filmActorsByCompositeNodeIds tableKey", "Query.filmActorsByNullableNodeIds tableKey",
                 "Query.filmActorsByPairList tableKey", "Query.filmActorsByPairs tableKey",
                 "Query.filmActorsFaceted query$filmActorsFaceted", "Query.filmSameRows tableKey", "Query.films tableKey",

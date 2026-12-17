@@ -20,6 +20,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -7225,9 +7227,9 @@ class GraphQLQueryTest {
 
     // ===== the discriminated interface child, paginated =====
     //
-    // The batched discriminated re-projection cut into per-parent pages: one windowed batch
-    // statement serves every parent's page, ROW_NUMBER-partitioned by the __idx__ scatter key,
-    // and each parent's carrier counts its own bucket.
+    // The store's keyed page over a discriminated interface: one statement serves every parent's
+    // page, each a LATERAL read correlated with its parent's key, and each parent's carrier counts
+    // its own slot of one count grouped by parent.
 
     @Test
     @SuppressWarnings("unchecked")
@@ -7286,11 +7288,10 @@ class GraphQLQueryTest {
     @Test
     @SuppressWarnings("unchecked")
     void fanOwners_fanItemsConnection_beforeCursorWalksTheSplitBucketBackward() {
-        // The reversed seek through the discriminated binder: the windowing tail inverts the
-        // ORDER BY so ROW_NUMBER() picks each bucket's tail, then trimmedResult() re-reverses to
-        // ascending for the client. @asConnection synthesises `first` carrying the default page
-        // size and the helper rejects a request specifying both ends, so a backward page over a
-        // shorthand coordinate has to null the synthesised argument out.
+        // The reversed seek through the keyed page: each parent's page is read from its end and
+        // handed back ascending to the client. @asConnection synthesises `first` carrying the
+        // default page size and the helper rejects a request specifying both ends, so a backward
+        // page over a shorthand coordinate has to null the synthesised argument out.
         Map<String, Object> tail = execute(
             "{ allFanOwners { ownerName fanItemsConnection(first: null, last: 2) "
                 + "{ pageInfo { hasPreviousPage startCursor } edges { node { label } } } } }");
@@ -12515,6 +12516,77 @@ class GraphQLQueryTest {
         assertThat(nodes).extracting(n -> n.get("__typename")).containsExactly("EventPlain", "EventNote");
         assertThat(nodes.get(1)).containsEntry("eventId", 4).containsEntry("note", null);
         assertThat(((Map<String, Object>) secondConnection.get("pageInfo")).get("hasNextPage")).isEqualTo(false);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventStreams_pageEveryStreamsEventsInOneStatementAndLookEachParticipantUpOnce() {
+        // Three streams, each paging its own events: stream 1's first page of two holds a NOTE and a
+        // BADGE, stream 2's its NOTE with no note row (its ARCHIVED row is no participant's), stream 3's
+        // nothing. One statement for the streams, one keyed page for all three, and one lookup each for
+        // EventNote and EventBadge across every stream's page.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            { eventStreams {
+                streamId
+                events(first: 2) {
+                    edges { node { __typename eventId title ... on EventNote { note } ... on EventBadge { badge } } }
+                    pageInfo { hasNextPage }
+                }
+            } }
+            """);
+        assertThat(QUERY_COUNT.get()).as("the streams, the keyed page, EventNote's lookup and EventBadge's")
+            .isEqualTo(4);
+        var byStream = ((List<Map<String, Object>>) data.get("eventStreams")).stream().collect(Collectors.toMap(
+            s -> (Integer) s.get("streamId"), s -> (Map<String, Object>) s.get("events")));
+        Function<Integer, List<Map<String, Object>>> nodes = stream -> ((List<Map<String, Object>>)
+            byStream.get(stream).get("edges")).stream().map(e -> (Map<String, Object>) e.get("node")).toList();
+        assertThat(nodes.apply(1)).extracting(n -> n.get("eventId")).containsExactly(1, 2);
+        assertThat(nodes.apply(1).get(0)).containsEntry("__typename", "EventNote").containsEntry("note", "Agenda first")
+            .containsEntry("title", "Kickoff");
+        assertThat(nodes.apply(1).get(1)).containsEntry("__typename", "EventBadge").containsEntry("badge", "gold");
+        assertThat(((Map<String, Object>) byStream.get(1).get("pageInfo")).get("hasNextPage")).isEqualTo(true);
+        assertThat(nodes.apply(2)).extracting(n -> n.get("eventId")).containsExactly(4);
+        assertThat(nodes.apply(2).get(0)).containsEntry("note", null);
+        assertThat(((Map<String, Object>) byStream.get(2).get("pageInfo")).get("hasNextPage")).isEqualTo(false);
+        assertThat(nodes.apply(3)).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventStreams_countEveryStreamsEventsInOneStatement() {
+        // Each stream's totalCount reads its slot of one count grouped by stream: stream 1 holds three
+        // events, stream 2 one a participant states, stream 3 none. A page reading only PLAIN events'
+        // fields looks no participant up.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            { eventStreams { streamId events(first: 1) { totalCount edges { node { eventId } } } } }
+            """);
+        assertThat(QUERY_COUNT.get()).as("the streams, the keyed page and the grouped count").isEqualTo(3);
+        var counts = ((List<Map<String, Object>>) data.get("eventStreams")).stream().collect(Collectors.toMap(
+            s -> (Integer) s.get("streamId"), s -> ((Map<String, Object>) s.get("events")).get("totalCount")));
+        assertThat(counts).containsEntry(1, 3).containsEntry(2, 1).containsEntry(3, 0);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventStreams_seekEachStreamPastItsCursor() {
+        Map<String, Object> first = execute("""
+            { eventStreams { streamId events(first: 2) { pageInfo { endCursor } } } }
+            """);
+        var cursor = ((List<Map<String, Object>>) first.get("eventStreams")).stream()
+            .filter(s -> Integer.valueOf(1).equals(s.get("streamId")))
+            .map(s -> ((Map<String, Object>) ((Map<String, Object>) s.get("events")).get("pageInfo")).get("endCursor"))
+            .findFirst().orElseThrow();
+        Map<String, Object> second = execute("""
+            { eventStreams { streamId events(first: 2, after: "%s") { edges { node { eventId } } } } }
+            """.formatted(cursor));
+        var ids = ((List<Map<String, Object>>) second.get("eventStreams")).stream().collect(Collectors.toMap(
+            s -> (Integer) s.get("streamId"), s -> ((List<Map<String, Object>>) ((Map<String, Object>) s.get("events"))
+                .get("edges")).stream().map(e -> ((Map<String, Object>) e.get("node")).get("eventId")).toList()));
+        assertThat(ids.get(1)).as("stream 1 past its second event").containsExactly(3);
+        assertThat(ids.get(2)).as("stream 2 past the same cursor").containsExactly(4);
+        assertThat(ids.get(3)).isEmpty();
     }
 
     @Test

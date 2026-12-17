@@ -277,7 +277,7 @@ public final class RootReadEmitter {
             code.addStatement("$T orderBy = ordering.sortFields()", SORT_FIELD_LIST);
             return code.addStatement("$T extraFields = ordering.columns()", FIELD_LIST).build();
         }
-        code.add(defaultOrder(root, names, table));
+        code.add(defaultOrder(root.page(), names, table));
         if (page) {
             return code.build();
         }
@@ -290,18 +290,19 @@ public final class RootReadEmitter {
     }
 
     /**
-     * The {@code ordered} local of a list or page read in its default order: the carrier its order's
-     * method returns over {@code table}, each of the order's keys and then its completion.
+     * The {@code ordered} local of a list or page read in its default order, at a root or under a
+     * parent: the carrier its order's method returns over {@code table}, each of the order's keys and
+     * then its completion.
      */
-    private static CodeBlock defaultOrder(Emitted root, Names names, String table) {
-        var order = root.defaultOrder();
-        if (order == null || root.order().isEmpty()) {
-            throw new IllegalStateException("Graphitron generator bug (root read): the store states " + root.coordinate()
-                + " a read in an order of " + root.order().size() + " keys and " + (order == null ? "no" : "a")
+    static CodeBlock defaultOrder(PageValues page, Names names, String table) {
+        var order = page.defaultOrder();
+        if (order == null || page.order().isEmpty()) {
+            throw new IllegalStateException("Graphitron generator bug (root read): the store states " + page.coordinate()
+                + " a read in an order of " + page.order().size() + " keys and " + (order == null ? "no" : "a")
                 + " default order it is read in; a read in its default order states both");
         }
         var carrier = OrderMethodEmitter.returnType(names.outputPackage() + ".util",
-            root.order().stream().map(Key::column).toList());
+            page.order().stream().map(Key::column).toList());
         return CodeBlock.builder()
             .addStatement("$T ordered = $T.$L($L)", carrier,
                 OrderMethodEmitter.className(names.outputPackage(), order.table()),

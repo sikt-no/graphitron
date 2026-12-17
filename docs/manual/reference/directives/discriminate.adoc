@@ -51,6 +51,8 @@ Graphitron infers the join where the detail table holds exactly one such foreign
 
 A root `Query` field returning the interface, as a list, one record or a connection, reads a page of the interface's table, restricted to the values its implementers state, then looks each implementer on a table of its own up by the key its join covers: one statement for the page and one per such implementer with rows on the page and a selected field read off its own row. A field the implementer reads off the interface's table through its join, an inherited column, is answered from the page row, so a row of the interface's table with no detail row still resolves its shared and inherited fields, its own columns `null`. A connection pages over the interface's table alone, so its seek and limit count one row per entity.
 
+A connection returning the interface under a parent reads the same way for a whole batch of parents at once: one statement reads every parent's page, each correlated with its parent's key, then one lookup per implementer on a table of its own runs across all of the batch's pages, so a batch costs one statement plus one per distinct implementer with rows on any of its pages and a selected field read off its own row. `totalCount`, where selected, is one statement for the batch, grouped by parent.
+
 == Constraints
 
 * The interface must carry xref:table.adoc[`@table`]; without it there is no shared table to branch on, and the build fails. A union cannot carry `@table`, so a union with `@discriminate` always fails this way.

@@ -8,6 +8,7 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.emit.RootQuery.Emitted;
 import no.sikt.graphitron.model.jooq.ColumnRef;
+import no.sikt.graphitron.model.jooq.TableRef;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.render.ColumnComparison;
 
@@ -109,37 +110,14 @@ public final class DiscriminatedRootEmitter {
         var condition = root.condition() == null
             ? CodeBlock.of("$T.noCondition()", DSL)
             : RootReadEmitter.conditionCall(root, names, table);
-        var values = new ArrayList<CodeBlock>();
-        told.participants().forEach(participant -> values.add(value(table, told.column(), participant.value())));
-        told.details().forEach(detail -> values.add(value(table, told.column(), detail.value())));
-        method.addStatement("$T $L = $L.in($L)", CONDITION, KNOWN, discriminator(table, told.column()),
-            CodeBlock.join(values, ", "));
+        method.addCode(restriction(told, table));
         method.addStatement("$T condition = $L.and($L)", CONDITION, condition, KNOWN);
 
         var scope = ProjectionCalls.SelectionScope.of(page);
-        method.addStatement("$T selection = $L", GROUPED, ProjectionCalls.envSelection(names.selectionOccurrences(), scope));
-        method.addStatement("$T<$T> fields = new $T<>()", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET);
-        // The type resolver reads the column back as the participant's value; untyped, so an enum
-        // column comes back as its literal.
-        method.addStatement("fields.add($L.as($S))", discriminator(table, told.column()), LiftEmitter.DISCRIMINATOR);
-        method.addCode(sharedTableParticipants(told, table, names));
-        method.addCode(detailColumns(told, table));
+        method.addCode(selection(told, table, names, scope));
 
-        var helpers = new ArrayList<MethodSpec>();
-        boolean looksUp = !told.details().isEmpty();
-        if (looksUp) {
-            helpers.add(participants(root, participantsName, names, scope));
-            for (var detail : told.details()) {
-                helpers.add(LiftEmitter.participantLookup(detail.lookup(), lookupName(participantsName, detail),
-                    names.projectionUnit(detail.typeName()), names.selectionOccurrences(), scope,
-                    column -> CodeBlock.of("record.get($T.$L.$L)", CatalogRefs.constantsClass(root.table()),
-                        root.table().javaFieldName(), column.javaName()),
-                    told.readsSession().contains(detail.typeName())));
-                helpers.add(LiftEmitter.participantShape(detail.lookup(), shapeName(participantsName, detail),
-                    names.projectionUnit(detail.typeName()), names.selectionOccurrences(), scope,
-                    told.readsSession().contains(detail.typeName())));
-            }
-        }
+        var helpers = participantHelpers(told, root.table(), participantsName, names, scope);
+        boolean looksUp = !helpers.isEmpty();
         if (page) {
             method.addCode(RootReadEmitter.order(root, names, table, true));
             method.addCode(RootReadEmitter.connectionPage(root, names, connection, source,
@@ -172,6 +150,64 @@ public final class DiscriminatedRootEmitter {
             method.addStatement("return new $T<>(page)", ARRAY_LIST);
         }
         return new RootReadEmitter.Rendered(method.build(), helpers);
+    }
+
+    /**
+     * The page's rows kept to the participants' values, bound to the local {@code knownValues}, which a
+     * page, its count and its facets read under alike.
+     */
+    static CodeBlock restriction(RootQuery.Discriminated told, String table) {
+        var values = new ArrayList<CodeBlock>();
+        told.participants().forEach(participant -> values.add(value(table, told.column(), participant.value())));
+        told.details().forEach(detail -> values.add(value(table, told.column(), detail.value())));
+        return CodeBlock.builder().addStatement("$T $L = $L.in($L)", CONDITION, KNOWN,
+            discriminator(table, told.column()), CodeBlock.join(values, ", ")).build();
+    }
+
+    /**
+     * The discriminated selection off the shared table's local {@code table}, whichever page reads it,
+     * a root's or a child connection's keyed page: the {@code selection} local and the {@code fields}
+     * set, holding the discriminator under the alias the type resolver reads, each participant on the
+     * shared table's projection and the base columns each participant on a table of its own is looked
+     * up by and answered off.
+     */
+    static CodeBlock selection(RootQuery.Discriminated told, String table, RootReadEmitter.Names names,
+                               ProjectionCalls.SelectionScope scope) {
+        var code = CodeBlock.builder();
+        code.addStatement("$T selection = $L", GROUPED, ProjectionCalls.envSelection(names.selectionOccurrences(), scope));
+        code.addStatement("$T<$T> fields = new $T<>()", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET);
+        // The type resolver reads the column back as the participant's value; untyped, so an enum
+        // column comes back as its literal.
+        code.addStatement("fields.add($L.as($S))", discriminator(table, told.column()), LiftEmitter.DISCRIMINATOR);
+        code.add(sharedTableParticipants(told, table, names));
+        code.add(detailColumns(told, table));
+        return code.build();
+    }
+
+    /**
+     * The participants method named {@code participantsName}, and beside it each participant's lookup
+     * and shape, where a participant sits on a table of its own; none where every one sits on the
+     * shared table {@code base}. Whichever page calls it hands it its rows, all its parents' at once
+     * for a keyed page, so a participant's lookup is one statement however many parents there are.
+     */
+    static List<MethodSpec> participantHelpers(RootQuery.Discriminated told, TableRef base, String participantsName,
+                                               RootReadEmitter.Names names, ProjectionCalls.SelectionScope scope) {
+        var helpers = new ArrayList<MethodSpec>();
+        if (told.details().isEmpty()) {
+            return helpers;
+        }
+        helpers.add(participants(told, base, participantsName, names, scope));
+        for (var detail : told.details()) {
+            helpers.add(LiftEmitter.participantLookup(detail.lookup(), lookupName(participantsName, detail),
+                names.projectionUnit(detail.typeName()), names.selectionOccurrences(), scope,
+                column -> CodeBlock.of("record.get($T.$L.$L)", CatalogRefs.constantsClass(base),
+                    base.javaFieldName(), column.javaName()),
+                told.readsSession().contains(detail.typeName())));
+            helpers.add(LiftEmitter.participantShape(detail.lookup(), shapeName(participantsName, detail),
+                names.projectionUnit(detail.typeName()), names.selectionOccurrences(), scope,
+                told.readsSession().contains(detail.typeName())));
+        }
+        return helpers;
     }
 
     /**
@@ -241,10 +277,9 @@ public final class DiscriminatedRootEmitter {
      * The participants method: {@code page}'s records, each of the first {@code merged} of a participant
      * on a table of its own replaced by its merge with the participant's row, the rest as they are.
      */
-    private static MethodSpec participants(Emitted root, String name, RootReadEmitter.Names names,
-                                           ProjectionCalls.SelectionScope scope) {
-        var told = root.discriminated();
-        var table = CatalogRefs.constantsClass(root.table());
+    private static MethodSpec participants(RootQuery.Discriminated told, TableRef base, String name,
+                                           RootReadEmitter.Names names, ProjectionCalls.SelectionScope scope) {
+        var table = CatalogRefs.constantsClass(base);
         var builder = MethodSpec.methodBuilder(name)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(LIST_OF_RECORD)
@@ -299,7 +334,7 @@ public final class DiscriminatedRootEmitter {
                     case DiscriminatedPageQuery.PageRead.JoinColumn column -> builder
                         .addStatement("fields.add($T.$L.$L)", ClassName.bestGuess(detail.lookup().detail().constantsClassName()),
                             detail.lookup().detail().javaFieldName(), column.column().javaName())
-                        .addStatement("values.add(r.get($T.$L.$L))", table, root.table().javaFieldName(),
+                        .addStatement("values.add(r.get($T.$L.$L))", table, base.javaFieldName(),
                             column.baseColumn().javaName());
                     case DiscriminatedPageQuery.PageRead.Resident r -> resident.add(r);
                 }
@@ -312,7 +347,7 @@ public final class DiscriminatedRootEmitter {
                 for (var read : resident) {
                     builder.beginControlFlow("case $S:", read.fieldName())
                         .addStatement("fields.add($T.field($T.name($S + entry.getKey())))", DSL, DSL, read.aliasPrefix())
-                        .addStatement("values.add(r.get($T.$L.$L))", table, root.table().javaFieldName(),
+                        .addStatement("values.add(r.get($T.$L.$L))", table, base.javaFieldName(),
                             read.baseColumn().javaName())
                         .addStatement("break")
                         .endControlFlow();

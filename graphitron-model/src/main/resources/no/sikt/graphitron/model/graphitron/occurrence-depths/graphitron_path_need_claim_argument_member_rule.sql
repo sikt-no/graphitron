@@ -1,8 +1,8 @@
 -- The argumentMember rule's claims on the occurrences at the depth ?3, carrying its priority ?2: an
 -- argument under a field with no needs whose target is an interface or a union needs each member with
 -- a table, starting on the interface's own table where it has one and on the member's otherwise, and
--- landing on the member's unless it writes a path. A joined-table interface's arguments are
--- argumentTableBound's, landing once on its own table.
+-- landing on the member's unless it writes a path. The arguments of an interface with a table carrying
+-- @discriminate are argumentTableBound's, landing once on its own table.
 SELECT DISTINCT o.graph_name, o.coordinate, pm.member_type_name AS target_type, 'argumentMember' AS rule,
        COALESCE(it.table_source_name, mt.table_source_name) AS start_source_name,
        COALESCE(it.table_schema, mt.table_schema) AS start_schema,
@@ -22,8 +22,11 @@ SELECT DISTINCT o.graph_name, o.coordinate, pm.member_type_name AS target_type, 
   LEFT JOIN graphitron_tabletype it ON it.graph_name = ft.graph_name AND it.type_name = ft.target_type_name
   LEFT JOIN graphitron_join_path_claim cl ON cl.graph_name = o.graph_name AND cl.element_coordinate = o.element_coordinate AND (cl.claim_kind <> 'REFERENCE_FOR' OR cl.target_type = pm.member_type_name)
  WHERE o.graph_name = ?1 AND o.depth = ?3 AND o.kind = 'FIELD_ARGUMENT'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_joined_interface ji
-                    WHERE ji.graph_name = ft.graph_name AND ji.type_name = ft.target_type_name)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
+                      JOIN graphql_directive_application da
+                        ON da.graph_name = dt.graph_name AND da.coordinate = dt.type_name
+                       AND da.directive_name = 'discriminate'
+                    WHERE dt.graph_name = ft.graph_name AND dt.type_name = ft.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_path_need_table pn0
                      WHERE pn0.graph_name = p.graph_name AND pn0.coordinate = p.coordinate)
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st0

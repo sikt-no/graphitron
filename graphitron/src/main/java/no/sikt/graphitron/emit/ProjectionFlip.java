@@ -155,6 +155,20 @@ public final class ProjectionFlip {
     public static ProjectionFlip of(Map<String, ProjectionQuery.Unit> units, Map<String, ProjectionEmitter.Result> results,
                                     Map<String, RootQuery.Result> roots, Set<String> sessionTypes,
                                     Map<String, List<String>> reaches, ConstructEmission constructs) {
+        return of(units, results, roots, sessionTypes, reaches, constructs, ChildLoadQuery.Loads.none());
+    }
+
+    /**
+     * {@link #of(Map, Map, Map, Set, Map, ConstructEmission)}, where {@code childLoads} are the child
+     * connections the store loads ({@link ChildLoadQuery}): such a connection's keyed page reads its
+     * participants' rows as a discriminated root's page does.
+     */
+    public static ProjectionFlip of(Map<String, ProjectionQuery.Unit> units, Map<String, ProjectionEmitter.Result> results,
+                                    Map<String, RootQuery.Result> roots, Set<String> sessionTypes,
+                                    Map<String, List<String>> reaches, ConstructEmission constructs,
+                                    ChildLoadQuery.Loads childLoads) {
+        var loadedBy = new java.util.HashMap<String, PageValues>();
+        childLoads.byOccurrence().values().forEach(load -> loadedBy.put(load.coordinate(), load.page()));
         // The units reaching each nesting type, and whether any reaches it nested in another.
         var reachedBy = new TreeMap<String, Set<String>>();
         var inner = new LinkedHashSet<String>();
@@ -192,7 +206,8 @@ public final class ProjectionFlip {
         while (struck) {
             struck = flipped.removeIf(type -> {
                 Hold hold = !callsFlipped(units.get(type), flipped) ? new InlineChildHeld()
-                    : !reachedByStore(type, reaches.getOrDefault(type, List.of()), roots, inlineReader, flipped)
+                    : !reachedByStore(type, reaches.getOrDefault(type, List.of()), roots, loadedBy, inlineReader,
+                        flipped)
                         ? new ReachedOutsideStore()
                     : !nestsFlipped(units.get(type), reachedBy, inner, flipped) ? new NestingTypeHeld() : null;
                 if (hold != null) heldUnits.put(type, hold);
@@ -383,17 +398,21 @@ public final class ProjectionFlip {
     /**
      * Every occurrence handing {@code type}'s rows to its {@code $project} is the store's: a root read it
      * renders whole on the request's connection for this type, the page read of a discriminated root
-     * {@code type} is a participant of, or a child a flipped unit reads inline.
+     * or of a child connection the store loads {@code type} is a participant of, or a child a flipped
+     * unit reads inline.
      */
     private static boolean reachedByStore(String type, List<String> reaching, Map<String, RootQuery.Result> roots,
-                                          Map<String, String> inlineReader, Set<String> flipped) {
+                                          Map<String, PageValues> loadedBy, Map<String, String> inlineReader,
+                                          Set<String> flipped) {
         for (String coordinate : reaching) {
+            boolean storeLoad = loadedBy.get(coordinate) instanceof PageValues page
+                && page.discriminated().participantTypes().contains(type);
             boolean storeRoot = roots.get(coordinate) instanceof RootQuery.Emitted root
                 && RootReadEmitter.renders(root)
                 && (root.returnType().equals(type) && !root.projectionTakesSession()
                     || DiscriminatedPageQuery.admits(root) && root.discriminated().participantTypes().contains(type));
             boolean flippedReader = inlineReader.containsKey(coordinate) && flipped.contains(inlineReader.get(coordinate));
-            if (!storeRoot && !flippedReader) return false;
+            if (!storeRoot && !storeLoad && !flippedReader) return false;
         }
         return true;
     }

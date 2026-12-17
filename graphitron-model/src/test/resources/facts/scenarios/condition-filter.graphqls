@@ -261,12 +261,9 @@ extend schema @expectEquals(relation: "graphitron_path",
   Query.addressesByResidentId(filter:),                 Address,      JOIN, EMPTY
   Query.addressesByResidentOverride(filter.firstName:), Address,      JOIN, WRITTEN
   Query.addressesByResidentOverride(filter:),           Address,      JOIN, EMPTY
-  Query.contentBy(contentPrefix:),                      FilmContent,  JOIN, EMPTY
-  Query.contentBy(contentPrefix:),                      ShortContent, JOIN, EMPTY
-  Query.contentBy(filter.filmPrefix:),                  FilmContent,  JOIN, WRITTEN
-  Query.contentBy(filter.filmPrefix:),                  ShortContent, JOIN, WRITTEN
-  Query.contentBy(filter:),                             FilmContent,  JOIN, EMPTY
-  Query.contentBy(filter:),                             ShortContent, JOIN, EMPTY
+  Query.contentBy(contentPrefix:),                      Content,      JOIN, EMPTY
+  Query.contentBy(filter.filmPrefix:),                  Content,      JOIN, WRITTEN
+  Query.contentBy(filter:),                             Content,      JOIN, EMPTY
   Query.customersByAddressArgument(addressId:),         Customer,     JOIN, WRITTEN
   Query.customersByAddressBoth(filter.addressId:),      Customer,     JOIN, WRITTEN
   Query.customersByAddressBoth(filter:),                Customer,     JOIN, EMPTY
@@ -314,17 +311,17 @@ extend schema @expectEquals(relation: "graphitron_ast_condition_entry", rows: ""
   144,         TRUE
   154,         TRUE
   161,         TRUE
-  346,         TRUE
-  353,
-  360,         TRUE
-  367,         TRUE
-  374,
-  381,         TRUE
-  388,
-  410,         TRUE
-  420,         TRUE
-  427,         TRUE
-  436,         TRUE
+  343,         TRUE
+  350,
+  357,         TRUE
+  364,         TRUE
+  371,
+  378,         TRUE
+  385,
+  407,         TRUE
+  417,         TRUE
+  424,         TRUE
+  433,         TRUE
   """)
 
 # An argument's or input field's own @condition over a @reference path is called on the table the
@@ -390,9 +387,9 @@ input ResidentIdFilter {
             method: "residentInactiveById"})
 }
 
-# A field whose rows are a single-table interface reaches its table once per member, so a row
-# input's @condition is one need per member, landing on one table by the same steps: one predicate,
-# the method called once.
+# A field whose rows are a single-table interface reaches its table once, the interface's own need,
+# so a row input's @condition is one need landing on that table: one predicate, the method called
+# once.
 interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
     contentId: Int! @field(name: "CONTENT_ID")
 }
@@ -441,17 +438,15 @@ extend type Query {
 }
 
 # Each row input's condition, applied where its need from the field's table lands, and over which
-# need: one per member type for the single-table interface, and a plain argument's at the field's
+# need: the interface's own for the single-table interface, and a plain argument's at the field's
 # own table.
 extend schema @expectEquals(relation: "graphitron_occurrence_filter_condition", rows: """
   coordinate,                                              target_type,  table_name, bound
   Query.addressesByResident(filter.firstName:),            Address,      address,    public.customer
   Query.addressesByResidentId(filter.residentId:),         Address,      address,    public.customer
   Query.addressesByResidentOverride(filter.firstName:),    Address,      address,    public.customer
-  Query.contentBy(contentPrefix:),                         FilmContent,  content,    public.content
-  Query.contentBy(contentPrefix:),                         ShortContent, content,    public.content
-  Query.contentBy(filter.filmPrefix:),                     FilmContent,  content,    public.film
-  Query.contentBy(filter.filmPrefix:),                     ShortContent, content,    public.film
+  Query.contentBy(contentPrefix:),                         Content,      content,    public.content
+  Query.contentBy(filter.filmPrefix:),                     Content,      content,    public.film
   Query.customersByAddressArgument(addressId:),            Customer,     customer,   public.address
   Query.customersByAddressBoth(filter.addressId:),         Customer,     customer,   public.address
   Query.customersByAddressFlag(filter.inAlberta:),         Customer,     customer,   public.address
@@ -476,15 +471,15 @@ extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", whe
   144,         filmsOfLanguages
   154,         filmsOfLanguagesWithOriginal
   161,         filmsOfLanguages
-  346,         addressDistrictAlberta
-  353,         addressDistrictAlberta
-  360,         addressInAlberta
-  367,         cityNamed
-  374,         residentInactive
-  381,         residentInactive
-  388,         residentInactiveById
-  410,         contentFilmTitlePrefix
-  420,         addressDistrictAlberta
-  427,         addressInDistrict
-  436,         contentTitlePrefix
+  343,         addressDistrictAlberta
+  350,         addressDistrictAlberta
+  357,         addressInAlberta
+  364,         cityNamed
+  371,         residentInactive
+  378,         residentInactive
+  385,         residentInactiveById
+  407,         contentFilmTitlePrefix
+  417,         addressDistrictAlberta
+  424,         addressInDistrict
+  433,         contentTitlePrefix
   """)

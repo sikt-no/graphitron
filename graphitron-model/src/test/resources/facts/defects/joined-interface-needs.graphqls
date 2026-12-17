@@ -18,8 +18,8 @@
 #
 # A @referenceFor naming a participant at an argument, Query.eventsBy(noteBy:), or at an input field,
 # EventRefFilter.taggedBy, matches no need, the field's arguments landing on the base:
-# REFERENCE_FOR_MISPLACED at each, naming the field. Query.contents(title:), the near miss under a
-# single-table interface, needs each of its members, landing on content as before. A root field has
+# REFERENCE_FOR_MISPLACED at each, naming the field. Query.contents(title:), under a single-table
+# interface, lands the same way: one need, the interface, on its table, content. A root field has
 # no source table and so no need of its own; its arguments have.
 #
 # The generator's own reading of a joined-table participant still asks for a key equal to the
@@ -151,6 +151,5 @@ extend schema @expectEquals(relation: "graphitron_defect_detail",
 extend schema @expectEquals(relation: "graphitron_path_need_table", where: "coordinate LIKE 'Query.contents%'",
     rows: """
   coordinate,             target_type,  rule,           start_table, landing_table
-  Query.contents(title:), FilmContent,  argumentMember, content,     content
-  Query.contents(title:), ShortContent, argumentMember, content,     content
+  Query.contents(title:), Content,      argumentTableBound, content,     content
   """)

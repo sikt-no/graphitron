@@ -64,9 +64,12 @@ import static org.jooq.impl.DSL.selectOne;
  * </ul>
  * Any other field is the lookup's to read, off the participant's row.
  *
- * <p>A root none of whose participants a discriminator tells apart is none of these; one mixing the
- * two is {@link RootQuery.Reason#POLYMORPHIC}; and one whose column, a participant's table or a
- * participant's cross column the catalog does not state whole is {@link RootQuery.Reason#NOT_ONE_TABLE}.
+ * <p>A read none of whose participants a discriminator tells apart is none of these. Every read whose
+ * participants one is, the store states whole: the participants of one occurrence share its
+ * container's recognition, the discriminating column resolves where a participant is stated at all, a
+ * cross column is a column pair's step past a column the field reads, and a participant on a table of
+ * its own has its join where nothing refuses it ({@code PARTICIPANT_JOIN_UNRESOLVED}). A read that is
+ * none of these is a generator bug, thrown as such.
  */
 public final class DiscriminatedPageQuery {
 
@@ -111,24 +114,24 @@ public final class DiscriminatedPageQuery {
     }
 
     /**
-     * Whether the page read takes {@code root}: the one admission predicate every site deciding a
-     * root reads. A query root over a discriminated table the store states whole, a list, one record
-     * or a connection's page, faceted or not, but a lookup, which the store refuses as
-     * {@code LOOKUP_DISCRIMINATED_UNSUPPORTED}.
+     * Whether the page read takes {@code root}: {@link RootQuery} states a root its participants only
+     * where {@link DiscriminatedAdmission} admits it, so this reads that one answer. A query root over a
+     * discriminated table the store states whole, a list, one record or a connection's page, faceted or
+     * not, but a lookup, which the store refuses as {@code LOOKUP_DISCRIMINATED_UNSUPPORTED}.
      */
     public static boolean admits(RootQuery.Emitted root) {
-        return root.discriminated() != null && root.keys().isEmpty() && root.routine() == null;
+        return root.discriminated() != null;
     }
-
-    /** A root's participants, or the reason the store does not state them whole. */
-    public record Told(RootQuery.Discriminated discriminated, RootQuery.Reason reason) {}
 
     private record Stated(String coordinate, String type, String recognizedBy, String source, String schema,
                           String table, String base, String column, String value, String target,
                           String baseSource, String baseSchema) {}
 
-    /** Each discriminated query-root read, by coordinate. */
-    public static Map<String, Told> read(StoreHandle store) {
+    /**
+     * Each discriminated read, at a root or under an object, by coordinate. Whether the store loads it
+     * is {@link DiscriminatedAdmission}'s answer.
+     */
+    public static Map<String, RootQuery.Discriminated> read(StoreHandle store) {
         var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var o = GRAPHITRON_OCCURRENCE;
@@ -142,7 +145,7 @@ public final class DiscriminatedPageQuery {
                 x.TABLE_NAME, x.BASE_NAME, x.DISCRIMINATOR_COLUMN, x.DISCRIMINATOR_VALUE, ft.TARGET_TYPE_NAME,
                 x.BASE_SOURCE_NAME, x.BASE_SCHEMA)
             .from(x)
-            .join(p).on(p.GRAPH_NAME.eq(x.GRAPH_NAME), p.COORDINATE.eq(x.COORDINATE), p.START.eq("ROOT"))
+            .join(p).on(p.GRAPH_NAME.eq(x.GRAPH_NAME), p.COORDINATE.eq(x.COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
@@ -162,14 +165,16 @@ public final class DiscriminatedPageQuery {
         var ts = GRAPHITRON_TABLETYPE_SESSION;
         java.util.function.Supplier<java.util.Set<String>> sessionTypes = memoized(() -> java.util.Set.copyOf(
             store.dsl().select(ts.TYPE_NAME).from(ts).where(ts.GRAPH_NAME.eq(graph)).fetch(ts.TYPE_NAME)));
-        var out = new LinkedHashMap<String, Told>();
+        var out = new LinkedHashMap<String, RootQuery.Discriminated>();
         byCoordinate.forEach((coordinate, stated) -> {
             if (stated.stream().noneMatch(s -> "DISCRIMINATOR".equals(s.recognizedBy()))) {
                 return;
             }
+            // An occurrence's participants are its container's members, recognised as the container
+            // states, so none mixes the two.
             if (stated.stream().anyMatch(s -> !"DISCRIMINATOR".equals(s.recognizedBy()))) {
-                out.put(coordinate, new Told(null, RootQuery.Reason.POLYMORPHIC));
-                return;
+                throw bug(coordinate, "participants recognised both by a discriminator and by their tables,"
+                    + " where one occurrence's participants are one container's");
             }
             var first = stated.getFirst();
             var column = store.dsl().select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
@@ -177,9 +182,10 @@ public final class DiscriminatedPageQuery {
                 .where(c.SOURCE_NAME.eq(first.baseSource()), c.TABLE_SCHEMA.eq(first.baseSchema()),
                     c.TABLE_NAME.eq(first.base()), c.COLUMN_NAME.equalIgnoreCase(first.column()))
                 .fetchOne(r -> new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()));
+            // A participant is stated only where its container's column resolves.
             if (column == null) {
-                out.put(coordinate, new Told(null, RootQuery.Reason.NOT_ONE_TABLE));
-                return;
+                throw bug(coordinate, "a discriminating column " + first.column() + " the catalog does not hold,"
+                    + " where a participant is stated only over a column that resolves");
             }
             var participants = new ArrayList<RootQuery.Participant>();
             var details = new ArrayList<Detail>();
@@ -187,26 +193,31 @@ public final class DiscriminatedPageQuery {
                 if (s.table().equals(s.base())) {
                     var crosses = crossColumns(store, s.type());
                     if (crosses == null) {
-                        out.put(coordinate, new Told(null, RootQuery.Reason.NOT_ONE_TABLE));
-                        return;
+                        throw bug(coordinate, "a cross column of " + s.type() + " with no column read past its"
+                            + " step or no foreign key under it, where a cross column is a column pair's step past"
+                            + " a column its field reads, which COLUMN_UNRESOLVED otherwise refuses");
                     }
                     participants.add(new RootQuery.Participant(s.type(), s.value(), crosses));
                 } else {
-                    // A participant with no join is refused as PARTICIPANT_JOIN_UNRESOLVED.
                     var join = joins.get().get(s.type() + "@" + s.base());
                     if (join == null || join.lookup().key().isEmpty()) {
-                        out.put(coordinate, new Told(null, RootQuery.Reason.NOT_ONE_TABLE));
-                        return;
+                        throw bug(coordinate, s.type() + " on a table of its own with no join to " + s.base()
+                            + " keyed by a key its foreign key covers, which PARTICIPANT_JOIN_UNRESOLVED refuses");
                     }
                     details.add(new Detail(s.type(), s.value(), join.lookup(), join.reads()));
                 }
             }
             var types = stated.stream().map(Stated::type).toList();
-            out.put(coordinate, new Told(new RootQuery.Discriminated(column, participants, details,
+            out.put(coordinate, new RootQuery.Discriminated(column, participants, details,
                 shared.getOrDefault(first.target(), List.of()),
-                sessionTypes.get().stream().filter(types::contains).collect(java.util.stream.Collectors.toSet())), null));
+                sessionTypes.get().stream().filter(types::contains).collect(java.util.stream.Collectors.toSet())));
         });
         return out;
+    }
+
+    private static IllegalStateException bug(String coordinate, String what) {
+        return new IllegalStateException("Graphitron generator bug (discriminated read): the store states "
+            + coordinate + " " + what);
     }
 
     /**
@@ -424,6 +435,15 @@ public final class DiscriminatedPageQuery {
      * occurrence, or one the walk reads, is not among them.
      */
     public static java.util.Set<String> pageOnlyParticipants(StoreHandle store, Map<String, RootQuery.Result> roots) {
+        return pageOnlyParticipants(store, roots, java.util.Set.of());
+    }
+
+    /**
+     * {@link #pageOnlyParticipants(StoreHandle, Map)}, where an occurrence the page read takes is also
+     * a child connection among {@code childLoads}, the coordinates {@link ChildLoadQuery} loads.
+     */
+    public static java.util.Set<String> pageOnlyParticipants(StoreHandle store, Map<String, RootQuery.Result> roots,
+                                                             java.util.Set<String> childLoads) {
         var j = GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
         var tm = GRAPHITRON_TYPE_MEMBER;
         var ji = GRAPHITRON_JOINED_INTERFACE;
@@ -460,7 +480,8 @@ public final class DiscriminatedPageQuery {
         var out = new java.util.TreeSet<String>();
         reaching.forEach((type, coordinates) -> {
             boolean pageOnly = coordinates.stream().allMatch(coordinate -> coordinate != null
-                && roots.get(coordinate) instanceof RootQuery.Emitted root && admits(root));
+                && (roots.get(coordinate) instanceof RootQuery.Emitted root && admits(root)
+                    || childLoads.contains(coordinate)));
             if (pageOnly) {
                 out.add(type);
             }

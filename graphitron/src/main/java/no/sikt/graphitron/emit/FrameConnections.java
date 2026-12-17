@@ -59,8 +59,9 @@ public final class FrameConnections {
     /**
      * A read's, a statement graphitron writes or a routine called as one: the request's own where the
      * store states none, as in a graph with no tenant column, the key with an empty tenant part for a
-     * read of global tables, and the routed key for one of a tenant's. A root inherits no key, so an
-     * inherited one is drift.
+     * read of global tables, and the routed key for one of a tenant's. A read under an object, a child
+     * connection the store loads, inherits the key its parent handed down; a root inherits no key, so an
+     * inherited one there is drift.
      */
     private static FrameEmitter.Connection read(FrameQuery.Row frame, Optional<ConnectionQuery.Row> stated,
                                                 Optional<String> tenantType, Routing routing,
@@ -72,8 +73,13 @@ public final class FrameConnections {
         return switch (row.outcome()) {
             case UNSCOPED -> new FrameEmitter.Connection.Unscoped(routing.ownedConnections(), routing.connectionKey());
             case ROUTED -> routed(frame, row, tenantType, routing, fieldCoordinate);
-            case INHERIT -> throw new IllegalStateException("Graphitron generator bug: the store states INHERIT"
-                + " for the read " + fieldCoordinate + " at a root, which has no parent to inherit a key from");
+            case INHERIT -> {
+                if (frame.root()) {
+                    throw new IllegalStateException("Graphitron generator bug: the store states INHERIT"
+                        + " for the read " + fieldCoordinate + " at a root, which has no parent to inherit a key from");
+                }
+                yield new FrameEmitter.Connection.Inherited(routing.ownedConnections());
+            }
             case SCATTER -> throw new IllegalStateException("Graphitron generator bug: the store states SCATTER"
                 + " for the read " + fieldCoordinate + ", which no frame runs; a fanned root is held back");
         };

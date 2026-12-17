@@ -33,14 +33,14 @@ import static org.jooq.impl.DSL.name;
  * {@code graphitron_path_need_claim}, one rule file of the stage's per rule, and the needs are written
  * from the claims that take effect, as the stage's need table rule file states, a record a service call
  * takes overriding every other rule on its occurrence. A field reaches its target where the target has a table of its own
- * and is no interface, or is a joined-table interface, one in {@code graphitron_joined_interface},
- * whose page is read off its own table; each member with a table of a single-table interface, a
- * multi-table interface or a union; and otherwise its target type itself, landing on its start, or on no table
+ * and is no interface, or is an interface carrying {@code @discriminate}, whose page is read off its
+ * own table whether its participants share it or sit on tables of their own; each member with a table
+ * of a multi-table interface or a union; and otherwise its target type itself, landing on its start, or on no table
  * where its declaration writes a path, a reader asking the join path where such a field lands. An
  * argument copies its field's needs, starting where the field lands for each type, where its join
  * path reaches for a field that writes a path; under a field with no needs, a root field with no
  * path, it expands the field's target as a field's needs do, starting on the type's table, which a
- * joined-table interface's arguments also land on, an interface's own table for its members where it
+ * discriminated interface's arguments also land on, an interface's own table for its members where it
  * has one, or on its own one source table where the
  * type has none. A
  * connection's pagination arguments' needs stand until the connection's binding states what they

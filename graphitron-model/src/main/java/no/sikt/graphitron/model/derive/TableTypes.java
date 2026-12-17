@@ -54,8 +54,8 @@ import static org.jooq.impl.DSL.upper;
  * <p>Then, off the bindings just merged, {@code graphitron_joined_participant}: each participant of a
  * discriminated interface bound to a table of its own and the base table it specialises, which the
  * participant join and its defects read further on; and off those, {@code graphitron_joined_interface}:
- * each discriminated interface bound to a table one of whose members is such a participant, where the
- * need rules land a field returning it and its arguments on the base.
+ * each discriminated interface bound to a table one of whose members is such a participant, whose
+ * page read looks those participants up after the page.
  */
 public final class TableTypes {
 

@@ -1,0 +1,280 @@
+package no.sikt.graphitron.emit;
+
+import no.sikt.graphitron.model.grammar.ConnectionDefaults;
+import no.sikt.graphitron.model.jooq.ColumnRef;
+import no.sikt.graphitron.model.jooq.TableRef;
+import no.sikt.graphitron.model.read.StoreHandle;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
+
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION_CARRIER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_EDGE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
+import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
+import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.multiset;
+import static org.jooq.impl.DSL.notExists;
+import static org.jooq.impl.DSL.select;
+import static org.jooq.impl.DSL.selectOne;
+
+/**
+ * The child connections over participants a discriminator tells apart that the store loads, as
+ * {@link DiscriminatedAdmission} admits them: per occurrence, the page each parent is read
+ * ({@link PageValues}: the shared table, the field's default order, its page size and participants),
+ * the table its parent's key is of and how the one hop its lift starts at pairs that key with the
+ * shared table, and the frame and connection its fetcher runs in. {@link ChildLoadEmitter} renders its
+ * body.
+ */
+public final class ChildLoadQuery {
+
+    private ChildLoadQuery() {}
+
+    /**
+     * One column pair of the hop a child's page is correlated by, as the step states it from the
+     * parent's side: the key's column on the parent's table, and the shared table's column it equals.
+     */
+    public record Correlation(ColumnRef key, ColumnRef base) {
+        public Correlation {
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(base, "base");
+        }
+    }
+
+    /**
+     * One child connection the store loads: the page each parent reads, the parent's key table, the
+     * hop's pairs, and its frame and connection.
+     */
+    public record Load(PageValues page, TableRef parentTable, List<Correlation> correlation, FrameQuery.Row frame,
+                       Optional<ConnectionQuery.Row> connection) {
+        public Load {
+            Objects.requireNonNull(page, "page");
+            Objects.requireNonNull(parentTable, "parentTable");
+            correlation = List.copyOf(correlation);
+            Objects.requireNonNull(frame, "frame");
+            Objects.requireNonNull(connection, "connection");
+        }
+
+        public String coordinate() {
+            return page.coordinate();
+        }
+    }
+
+    /**
+     * The graph's child loads by occurrence, and the child reads over discriminated participants the
+     * store does not load, by occurrence, with the reason. A field read at several occurrences is none
+     * of the loads ({@link DiscriminatedAdmission.Exclusion#SHARED_FIELD}), so a field names at most
+     * one load.
+     */
+    public record Loads(Map<String, Load> byOccurrence, Map<String, DiscriminatedAdmission.Exclusion> excluded) {
+        public Loads {
+            byOccurrence = Map.copyOf(byOccurrence);
+            excluded = Map.copyOf(excluded);
+        }
+
+        /** No child load: a run with no store. */
+        public static Loads none() {
+            return new Loads(Map.of(), Map.of());
+        }
+
+        /** The load of {@code parentType.fieldName}, where the store loads it. */
+        public Optional<Load> loadFor(String parentType, String fieldName) {
+            return byOccurrence.values().stream()
+                .filter(load -> load.page().parentType().equals(parentType) && load.page().fieldName().equals(fieldName))
+                .findFirst();
+        }
+
+        /** The occurrences loaded. */
+        public java.util.Set<String> coordinates() {
+            return new java.util.TreeSet<>(byOccurrence.keySet());
+        }
+    }
+
+    /** The default order of one load: its choice, the table it is read against, and its keys in order. */
+    private record Order(RootQuery.DefaultOrder order, List<RootQuery.Key> keys) {}
+
+    /** Every child load the store states, and every child read over discriminated participants it does not. */
+    public static Loads read(StoreHandle store) {
+        var verdicts = DiscriminatedAdmission.read(store);
+        var excluded = new LinkedHashMap<String, DiscriminatedAdmission.Exclusion>();
+        var admitted = new java.util.TreeSet<String>();
+        verdicts.values().stream().filter(v -> !v.root()).forEach(v -> {
+            if (v.admitted()) admitted.add(v.coordinate());
+            else excluded.put(v.coordinate(), v.exclusion());
+        });
+        if (admitted.isEmpty()) {
+            return new Loads(Map.of(), excluded);
+        }
+        var discriminated = DiscriminatedPageQuery.read(store);
+        var frames = new LinkedHashMap<String, FrameQuery.Row>();
+        FrameQuery.read(store, admitted).stream().filter(row -> admitted.contains(row.coordinate()))
+            .forEach(row -> frames.put(row.coordinate(), row));
+        var connections = ConnectionQuery.read(store);
+        var orders = orders(store, admitted);
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var cn = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
+        var gc = GRAPHITRON_CONNECTION;
+        var ge = GRAPHITRON_EDGE;
+        var te = GRAPHITRON_TABLETYPE;
+        var cc = GRAPHITRON_CONNECTION_CARRIER;
+        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var ts = GRAPHITRON_TABLETYPE_SESSION;
+        var m = STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
+        var sc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
+        var fc = SQL_COLUMN.as("child_load_key_column");
+        var tc = SQL_COLUMN.as("child_load_base_column");
+        // The pairs of the hop the lift starts at, from the key's side, in pair order.
+        var correlation = multiset(select(fc.COLUMN_NAME, fc.JOOQ_NAME, fc.BINDING_TYPE, fc.DATABASE_TYPE,
+                    tc.COLUMN_NAME, tc.JOOQ_NAME, tc.BINDING_TYPE, tc.DATABASE_TYPE)
+                .from(sc)
+                .join(fc).on(fc.SOURCE_NAME.eq(sc.FROM_SOURCE_NAME), fc.TABLE_SCHEMA.eq(sc.FROM_SCHEMA),
+                    fc.TABLE_NAME.eq(sc.FROM_TABLE), fc.COLUMN_NAME.eq(sc.FROM_COLUMN))
+                .join(tc).on(tc.SOURCE_NAME.eq(sc.TO_SOURCE_NAME), tc.TABLE_SCHEMA.eq(sc.TO_SCHEMA),
+                    tc.TABLE_NAME.eq(sc.TO_TABLE), tc.COLUMN_NAME.eq(sc.TO_COLUMN))
+                .where(sc.GRAPH_NAME.eq(kr.GRAPH_NAME), sc.COORDINATE.eq(kr.COORDINATE),
+                    sc.TARGET_TYPE.eq(kr.START_TARGET_TYPE), sc.POSITION.eq(kr.START_POSITION))
+                .orderBy(sc.ORDINAL))
+            .convertFrom(rs -> rs.map(r -> new Correlation(new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
+                new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));
+        var session = field(exists(selectOne().from(ts)
+            .where(ts.GRAPH_NAME.eq(ge.GRAPH_NAME), ts.TYPE_NAME.eq(ge.ITEM_TYPE_NAME))));
+        var out = new LinkedHashMap<String, Load>();
+        store.dsl()
+            .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, ge.ITEM_TYPE_NAME, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
+                te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, kr.KEY_SOURCE_NAME, kr.KEY_SCHEMA, kr.KEY_TABLE, correlation,
+                m.MAX_PAGE_SIZE, session)
+            .from(o)
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(cn).on(cn.GRAPH_NAME.eq(o.GRAPH_NAME), cn.COORDINATE.eq(o.COORDINATE))
+            .join(gc).on(gc.GRAPH_NAME.eq(cn.GRAPH_NAME), gc.TYPE_NAME.eq(cn.CONNECTION_TYPE_NAME))
+            .join(ge).on(ge.GRAPH_NAME.eq(gc.GRAPH_NAME), ge.TYPE_NAME.eq(gc.EDGE_TYPE_NAME))
+            .join(te).on(te.GRAPH_NAME.eq(ge.GRAPH_NAME), te.TYPE_NAME.eq(ge.ITEM_TYPE_NAME))
+            .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE))
+            .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
+            .leftJoin(m).on(m.GRAPH_NAME.eq(o.GRAPH_NAME))
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(admitted))
+            .orderBy(o.COORDINATE)
+            .forEach(row -> {
+                String coordinate = row.value1();
+                var table = RootQuery.tableRef(store, row.value5(), row.value6(), row.value7());
+                var parent = RootQuery.tableRef(store, row.value9(), row.value10(), row.value11());
+                var order = orders.get(coordinate);
+                var told = discriminated.get(coordinate);
+                if (table == null || parent == null || order == null || told == null || row.value12().isEmpty()) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                        + coordinate + " and states it no table, parent table, default order, participants or"
+                        + " hop its lift starts at");
+                }
+                var frame = frames.get(coordinate);
+                if (frame == null) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                        + coordinate + " and states no frame for it; the queries have drifted");
+                }
+                int pageSize = row.value8() != null ? row.value8()
+                    : ConnectionDefaults.defaultPageSize(row.value13() == null ? OptionalInt.empty()
+                        : OptionalInt.of(row.value13()));
+                var connection = Optional.ofNullable(connections.get(coordinate));
+                var page = new PageValues(coordinate, row.value2(), row.value3(), row.value4(), table,
+                    order.keys(), order.order(), pageSize, told,
+                    connection.map(ConnectionQuery.Row::outcome).orElse(null), Boolean.TRUE.equals(row.value14()));
+                out.put(coordinate, new Load(page, parent, row.value12(), frame, connection));
+            });
+        return new Loads(out, excluded);
+    }
+
+    /**
+     * Each load's default order, by occurrence: the choice it is read in where the client picks none,
+     * the table that choice is read against, and its keys, its written keys in sequence on the shared
+     * table and then the columns completing them, each turned where the default is read descending. The
+     * keyed page sorts and seeks through the order's method, which walks a key's hops itself, so a key
+     * here names only the column the method's carrier holds.
+     */
+    private static Map<String, Order> orders(StoreHandle store, java.util.Set<String> admitted) {
+        var o = GRAPHITRON_OCCURRENCE_ORDERING;
+        var k = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
+        var kc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
+        var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+        var other = GRAPHITRON_OCCURRENCE_BINDING_TABLE.as("child_order_other_bound");
+        var sc = GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
+        var op = GRAPHITRON_OCCURRENCE_PARTICIPANT;
+        var c = SQL_COLUMN;
+        var cc = SQL_COLUMN.as("child_order_completion_column");
+        // The written keys, on the table the participants share and not on a participant's own.
+        var keys = multiset(select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE, k.KIND,
+                    k.DIRECTION, k.COLLATION, bt.TABLE_SOURCE_NAME, bt.TABLE_SCHEMA, bt.TABLE_NAME)
+                .from(k)
+                .join(bt).on(bt.GRAPH_NAME.eq(k.GRAPH_NAME), bt.COORDINATE.eq(k.COORDINATE), bt.BOUND.eq(k.BOUND))
+                .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.COORDINATE.eq(k.COORDINATE),
+                    kc.CHOICE.eq(k.CHOICE), kc.BOUND.eq(k.BOUND), kc.POSITION.eq(k.POSITION))
+                .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
+                    c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
+                .where(k.GRAPH_NAME.eq(o.GRAPH_NAME), k.COORDINATE.eq(o.COORDINATE), k.CHOICE.eq(o.DEFAULT_CHOICE),
+                    notExists(selectOne().from(op).where(op.GRAPH_NAME.eq(bt.GRAPH_NAME),
+                        op.COORDINATE.eq(bt.COORDINATE), op.RECOGNIZED_BY.eq("DISCRIMINATOR"),
+                        op.TABLE_SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), op.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
+                        op.TABLE_NAME.eq(bt.TABLE_NAME), op.TABLE_NAME.ne(op.BASE_NAME))))
+                .orderBy(k.POSITION, k.BOUND));
+        // The columns completing them, where the occurrence binds one table.
+        var completion = multiset(select(cc.COLUMN_NAME, cc.JOOQ_NAME, cc.BINDING_TYPE, cc.DATABASE_TYPE, sc.DIRECTION)
+                .from(sc)
+                .join(cc).on(cc.SOURCE_NAME.eq(sc.TABLE_SOURCE_NAME), cc.TABLE_SCHEMA.eq(sc.TABLE_SCHEMA),
+                    cc.TABLE_NAME.eq(sc.TABLE_NAME), cc.COLUMN_NAME.eq(sc.COLUMN_NAME))
+                .where(sc.GRAPH_NAME.eq(o.GRAPH_NAME), sc.COORDINATE.eq(o.COORDINATE), sc.CHOICE.eq(o.DEFAULT_CHOICE),
+                    notExists(selectOne().from(other).where(other.GRAPH_NAME.eq(sc.GRAPH_NAME),
+                        other.COORDINATE.eq(sc.COORDINATE), other.BOUND.ne(sc.BOUND))))
+                .orderBy(sc.POSITION));
+        var out = new LinkedHashMap<String, Order>();
+        store.dsl()
+            .select(o.COORDINATE, o.DEFAULT_CHOICE, o.DEFAULT_DIRECTION, keys, completion)
+            .from(o)
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(admitted))
+            .forEach(row -> {
+                if (row.value4().isEmpty()) {
+                    return;
+                }
+                boolean descending = "DESC".equals(row.value3());
+                var first = row.value4().getFirst();
+                var table = RootQuery.tableRef(store, first.value9(), first.value10(), first.value11());
+                if (table == null) {
+                    return;
+                }
+                var ordered = new ArrayList<RootQuery.Key>();
+                row.value4().forEach(key -> ordered.add(new RootQuery.Key(
+                    key.value1() == null ? null : new ColumnRef(key.value1(), key.value2(), key.value3(), key.value4()),
+                    // A key down a path sorts a parent with no related row on null.
+                    "PATH".equals(key.value6()) || Boolean.TRUE.equals(key.value5()),
+                    turned(key.value7(), descending), key.value8())));
+                row.value5().forEach(key -> ordered.add(new RootQuery.Key(
+                    new ColumnRef(key.value1(), key.value2(), key.value3(), key.value4()), false,
+                    turned(key.value5(), descending), null)));
+                out.put(row.value1(), new Order(new RootQuery.DefaultOrder(row.value2(), table), ordered));
+            });
+        return out;
+    }
+
+    /** A key's direction as the default reads it: turned where the default is read descending. */
+    private static String turned(String direction, boolean descending) {
+        return !descending ? direction : "DESC".equals(direction) ? "ASC" : "DESC";
+    }
+}

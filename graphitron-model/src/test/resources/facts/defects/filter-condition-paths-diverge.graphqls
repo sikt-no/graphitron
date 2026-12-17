@@ -1,11 +1,15 @@
 # A row input's own @condition is called once, over the steps of one of its needs. A field whose rows
-# are a single-table interface reaches its table once per member, so where an input field under it
-# gives one member a path of its own with @referenceFor, reaching the condition's table by other
-# steps than the @reference its siblings take, the one call has two paths to choose between:
+# are a union with two members on one table reaches that table once per member, so where an input
+# field under it gives one member a path of its own with @referenceFor, reaching the condition's table
+# by other steps than the @reference its sibling takes, the one call has two paths to choose between:
 # FILTER_CONDITION_PATHS_DIVERGE, at the input field's @condition, the detail naming the field's
-# table and two of the types. Query.contentDiverging's filter.filmPrefix gives ShortContent a path
-# that leaves film for inventory and comes back. Its near miss, Query.contentAgreeing, writes the
+# table and two of the types. Query.mediaDiverging's filter.filmPrefix gives ShortRow a path that
+# leaves film for inventory and comes back. Its near miss, Query.mediaAgreeing, writes the
 # @referenceFor with the @reference's own path and draws nothing.
+#
+# A single-table interface is not this shape: a field returning one needs the interface once, on its
+# table, so a @referenceFor naming one of its members matches no need. Query.contentDiverging's
+# filter draws REFERENCE_FOR_MISPLACED there rather than FILTER_CONDITION_PATHS_DIVERGE.
 
 interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
     contentId: Int! @field(name: "CONTENT_ID")
@@ -19,9 +23,19 @@ type ShortContent implements Content @table(name: "content") @discriminator(valu
     contentId: Int! @field(name: "CONTENT_ID")
 }
 
+type FilmRow @table(name: "content") {
+    contentId: Int! @field(name: "CONTENT_ID")
+}
+
+type ShortRow @table(name: "content") {
+    contentId: Int! @field(name: "CONTENT_ID")
+}
+
+union ContentRow = FilmRow | ShortRow
+
 input DivergingFilter {
     filmPrefix: String @reference(path: [{key: "content_film_id_fkey"}])
-        @referenceFor(type: "ShortContent", path: [{key: "content_film_id_fkey"},
+        @referenceFor(type: "ShortRow", path: [{key: "content_film_id_fkey"},
             {key: "inventory_film_id_fkey"}, {key: "inventory_film_id_fkey"}])
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
@@ -30,28 +44,40 @@ input DivergingFilter {
 
 input AgreeingFilter {
     filmPrefix: String @reference(path: [{key: "content_film_id_fkey"}])
-        @referenceFor(type: "ShortContent", path: [{key: "content_film_id_fkey"}])
+        @referenceFor(type: "ShortRow", path: [{key: "content_film_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "contentFilmTitlePrefix"}, override: true)
+}
+
+input ContentDivergingFilter {
+    filmPrefix: String @reference(path: [{key: "content_film_id_fkey"}])
+        @referenceFor(type: "ShortContent", path: [{key: "content_film_id_fkey"},
+            {key: "inventory_film_id_fkey"}, {key: "inventory_film_id_fkey"}])
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
             method: "contentFilmTitlePrefix"}, override: true)
 }
 
 type Query {
-    contentDiverging(filter: DivergingFilter): [Content!]!
-    contentAgreeing(filter: AgreeingFilter): [Content!]!
+    mediaDiverging(filter: DivergingFilter): [ContentRow!]!
+    mediaAgreeing(filter: AgreeingFilter): [ContentRow!]!
+    contentDiverging(filter: ContentDivergingFilter): [Content!]!
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
   code,                           coordinate
   FILTER_CONDITION_PATHS_DIVERGE, DivergingFilter.filmPrefix
+  REFERENCE_FOR_MISPLACED,        ContentDivergingFilter.filmPrefix
   """)
 
 extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
   code,                           detail
-  FILTER_CONDITION_PATHS_DIVERGE, "public.content: FilmContent, ShortContent"
+  FILTER_CONDITION_PATHS_DIVERGE, "public.content: FilmRow, ShortRow"
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   code,                           coordinate
   FILTER_CONDITION_PATHS_DIVERGE, AgreeingFilter.filmPrefix
+  FILTER_CONDITION_PATHS_DIVERGE, ContentDivergingFilter.filmPrefix
   """)

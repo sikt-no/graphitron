@@ -383,13 +383,24 @@ CREATE TABLE party_company (
 -- covers. jti_event_badge's covers two unique constraints and not its surrogate primary key: the join
 -- names the first of the two by name. jti_event_memo also specialises a second base, jti_ledger, by
 -- jti_event_memo_ledger_fk on event_id, so a participant on it can implement an interface over each.
+--
+-- jti_event_stream is a parent of events: jti_event.stream_id references it, so a stream's events are
+-- a child connection over the discriminated interface on jti_event, read per stream.
 -- -------------------------
+
+CREATE TABLE jti_event_stream (
+    stream_id   int         PRIMARY KEY,
+    stream_name varchar(64) NOT NULL
+);
 
 CREATE TABLE jti_event (
     event_id    serial      PRIMARY KEY,
     event_kind  varchar(20) NOT NULL,
     title       varchar(255),
-    UNIQUE (event_id, event_kind)
+    stream_id   int,
+    UNIQUE (event_id, event_kind),
+    CONSTRAINT jti_event_stream_fk
+        FOREIGN KEY (stream_id) REFERENCES jti_event_stream (stream_id)
 );
 
 CREATE TABLE jti_event_note (
@@ -622,13 +633,20 @@ INSERT INTO party_company (party_id, org_number) VALUES
 
 -- jti_event seed data for the discriminated root over jti_event: a NOTE with its note row, a BADGE
 -- with its badge row, a PLAIN row on the base alone, a NOTE (event_id 4) with no note row, and a row
--- of a kind no participant states (event_id 5), which no read of the interface returns.
-INSERT INTO jti_event (event_kind, title) VALUES
-    ('NOTE',  'Kickoff'),
-    ('BADGE', 'Launch'),
-    ('PLAIN', 'Retro'),
-    ('NOTE',  'Detached note'),
-    ('ARCHIVED', 'Old minutes');
+-- of a kind no participant states (event_id 5), which no read of the interface returns. Stream 1 holds
+-- events 1 to 3, a NOTE, a BADGE and a PLAIN, so a page of two splits it; stream 2 holds events 4 and
+-- 5, of which only the NOTE is read; stream 3 holds none.
+INSERT INTO jti_event_stream (stream_id, stream_name) VALUES
+    (1, 'Planning'),
+    (2, 'Archive'),
+    (3, 'Empty');
+
+INSERT INTO jti_event (event_kind, title, stream_id) VALUES
+    ('NOTE',  'Kickoff', 1),
+    ('BADGE', 'Launch', 1),
+    ('PLAIN', 'Retro', 1),
+    ('NOTE',  'Detached note', 2),
+    ('ARCHIVED', 'Old minutes', 2);
 
 INSERT INTO jti_event_note (event_id, event_kind, note) VALUES
     (1, 'NOTE', 'Agenda first');

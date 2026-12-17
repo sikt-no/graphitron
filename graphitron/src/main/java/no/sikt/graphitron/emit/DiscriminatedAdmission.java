@@ -1,0 +1,150 @@
+package no.sikt.graphitron.emit;
+
+import no.sikt.graphitron.model.read.StoreHandle;
+import org.jooq.Field;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONNECTION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FIRST_HOP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.inline;
+import static org.jooq.impl.DSL.selectCount;
+import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.when;
+
+/**
+ * Which reads over participants a discriminator tells apart the store loads: one verdict per
+ * producing occurrence whose participants are recognised by a discriminator, at a root or under an
+ * object. Every site deciding such a read asks this answer and nothing else: the root read
+ * ({@link RootQuery}, through {@link DiscriminatedPageQuery#admits}), the keyed page of a child
+ * connection ({@link ChildLoadQuery}), the launchers that step aside for both, the projection flip
+ * and the participants the walk no longer reads ({@link DiscriminatedPageQuery#pageOnlyParticipants}).
+ *
+ * <p>The verdict is the query's: one {@code CASE} over the stored facts names the {@link Exclusion}
+ * that holds first, or none, and this class maps its rows. A read is admitted where it is a
+ * {@code SELECT} with no lookup keys and no routine, and, under an object, where it is in a shape the
+ * keyed page loads. That shape is a connection with no facets and no {@code @orderBy} argument, no
+ * condition method of its own, run on the request's connection, an inherited key or an unscoped one,
+ * keyed on the parent's columns ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS} off
+ * its source, with a key constraint), whose lift starts at its one hop, and read at the one occurrence
+ * of its field. Each child read outside that shape is refused a load for one named {@link Exclusion}
+ * and stays on the schema walk.
+ */
+public final class DiscriminatedAdmission {
+
+    private DiscriminatedAdmission() {}
+
+    /** Why a read over discriminated participants is not loaded by the store. */
+    public enum Exclusion {
+        /** It is a lookup, whose keys the store refuses on a discriminated table. */
+        LOOKUP,
+        /** Its rows are a routine's, deferred as a polymorphic return. */
+        ROUTINE,
+        /** Under an object, a list or one record rather than a connection. */
+        NOT_A_CONNECTION,
+        /** A connection filling facets, which the keyed page does not count per parent yet. */
+        FACETED,
+        /** A connection the client orders through an {@code @orderBy} argument. */
+        ORDER_BY,
+        /** A field with a condition method of its own. */
+        CONDITION,
+        /** A connection the store routes by a tenant its own arguments name, or scatters. */
+        ROUTED,
+        /** No key the parent's row is read by: no column lift, a lift off the target, or no key constraint. */
+        KEY,
+        /**
+         * A path the keyed page does not correlate: its lift states no hop its query starts at (the
+         * path opens on a hop joined by a condition method, or on one whose columns on the parent's
+         * side are not the key), or the path takes more than that one hop.
+         */
+        PATH,
+        /**
+         * A field read at several occurrences: its fetcher is wired once per field, so it is loaded
+         * only where it is read at one.
+         */
+        SHARED_FIELD
+    }
+
+    /**
+     * One producer's verdict: its occurrence, whether it starts at a root, its field, and {@code null}
+     * where it is admitted or the reason it is not.
+     */
+    public record Verdict(String coordinate, boolean root, String parentType, String fieldName, Exclusion exclusion) {
+        public Verdict {
+            Objects.requireNonNull(coordinate, "coordinate");
+        }
+
+        public boolean admitted() {
+            return exclusion == null;
+        }
+    }
+
+    /** The verdict of every producer over discriminated participants, by occurrence. */
+    public static Map<String, Verdict> read(StoreHandle store) {
+        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
+        var cn = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
+        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
+        var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
+        var oc = GRAPHITRON_OCCURRENCE_CONNECTION;
+        var lk = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
+        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var fh = GRAPHITRON_OCCURRENCE_FIRST_HOP;
+        var p2 = GRAPHITRON_OCCURRENCE_PRODUCER.as("admission_sibling");
+        var o2 = GRAPHITRON_OCCURRENCE.as("admission_sibling_occurrence");
+        Field<String> exclusion = when(p.KIND.eq("LOOKUP").or(exists(selectOne().from(lk)
+                    .where(lk.GRAPH_NAME.eq(p.GRAPH_NAME), lk.COORDINATE.eq(p.COORDINATE)))),
+                inline(Exclusion.LOOKUP.name()))
+            .when(p.KIND.ne("SELECT"), inline(Exclusion.ROUTINE.name()))
+            .when(p.START.eq("ROOT"), inline((String) null))
+            .when(cn.COORDINATE.isNull(), inline(Exclusion.NOT_A_CONNECTION.name()))
+            .when(cn.FACETED.isTrue(), inline(Exclusion.FACETED.name()))
+            .when(exists(selectOne().from(ch).where(ch.GRAPH_NAME.eq(p.GRAPH_NAME), ch.COORDINATE.eq(p.COORDINATE),
+                ch.KIND.eq("ENUM_VALUE"))), inline(Exclusion.ORDER_BY.name()))
+            .when(exists(selectOne().from(cs).where(cs.GRAPH_NAME.eq(p.GRAPH_NAME), cs.COORDINATE.eq(p.COORDINATE))),
+                inline(Exclusion.CONDITION.name()))
+            .when(exists(selectOne().from(oc).where(oc.GRAPH_NAME.eq(p.GRAPH_NAME), oc.COORDINATE.eq(p.COORDINATE),
+                oc.OUTCOME.in("ROUTED", "SCATTER"))), inline(Exclusion.ROUTED.name()))
+            .when(kr.COORDINATE.isNull().or(kr.READ.ne("COLUMNS")).or(kr.KEY_CONSTRAINT.isNull())
+                .or(kr.ORIGIN.ne("SOURCE")), inline(Exclusion.KEY.name()))
+            .when(kr.START_TARGET_TYPE.isNull().or(fh.COORDINATE.isNull()).or(fh.HOPS.ne(1)),
+                inline(Exclusion.PATH.name()))
+            .when(field(selectCount().from(p2)
+                .join(o2).on(o2.GRAPH_NAME.eq(p2.GRAPH_NAME), o2.COORDINATE.eq(p2.COORDINATE))
+                .where(p2.GRAPH_NAME.eq(p.GRAPH_NAME), p2.START.eq("CHILD"),
+                    o2.ELEMENT_COORDINATE.eq(o.ELEMENT_COORDINATE))).gt(1), inline(Exclusion.SHARED_FIELD.name()))
+            .else_(inline((String) null));
+        var out = new LinkedHashMap<String, Verdict>();
+        store.dsl()
+            .select(p.COORDINATE, p.START, f.TYPE_NAME, f.FIELD_NAME, exclusion)
+            .from(p)
+            .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .leftJoin(cn).on(cn.GRAPH_NAME.eq(p.GRAPH_NAME), cn.COORDINATE.eq(p.COORDINATE))
+            .leftJoin(kr).on(kr.GRAPH_NAME.eq(p.GRAPH_NAME), kr.COORDINATE.eq(p.COORDINATE))
+            .leftJoin(fh).on(fh.GRAPH_NAME.eq(kr.GRAPH_NAME), fh.COORDINATE.eq(kr.COORDINATE),
+                fh.TARGET_TYPE.eq(kr.START_TARGET_TYPE), fh.POSITION.eq(kr.START_POSITION))
+            .where(p.GRAPH_NAME.eq(store.graphName()),
+                exists(selectOne().from(x).where(x.GRAPH_NAME.eq(p.GRAPH_NAME), x.COORDINATE.eq(p.COORDINATE),
+                    x.RECOGNIZED_BY.eq("DISCRIMINATOR"))))
+            .orderBy(p.COORDINATE)
+            .forEach(row -> out.put(row.value1(), new Verdict(row.value1(), "ROOT".equals(row.value2()),
+                row.value3(), row.value4(), row.value5() == null ? null : Exclusion.valueOf(row.value5()))));
+        return out;
+    }
+}

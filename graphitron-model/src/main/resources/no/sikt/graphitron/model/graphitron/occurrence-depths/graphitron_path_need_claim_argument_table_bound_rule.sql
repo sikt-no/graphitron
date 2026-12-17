@@ -1,8 +1,8 @@
 -- The argumentTableBound rule's claims on the occurrences at the depth ?3, carrying its priority ?2:
 -- an argument under a field with no needs, a root field with no path, whose target has a table of its
--- own and is no interface, or is a joined-table interface, needs the target, starting on the target's
--- table and landing there unless it writes a path: a joined-table interface's arguments land on its
--- own table, the base, which its page is read off.
+-- own and is no interface, or is an interface carrying @discriminate, needs the target, starting on
+-- the target's table and landing there unless it writes a path: a discriminated interface's arguments
+-- land on its own table, the base, which its page is read off.
 SELECT DISTINCT o.graph_name, o.coordinate, ft.target_type_name AS target_type, 'argumentTableBound' AS rule,
        tt.table_source_name AS start_source_name, tt.table_schema AS start_schema,
        tt.table_name AS start_table,
@@ -19,8 +19,9 @@ SELECT DISTINCT o.graph_name, o.coordinate, ft.target_type_name AS target_type, 
   LEFT JOIN graphitron_join_path_claim cl ON cl.graph_name = o.graph_name AND cl.element_coordinate = o.element_coordinate AND (cl.claim_kind <> 'REFERENCE_FOR' OR cl.target_type = ft.target_type_name)
  WHERE o.graph_name = ?1 AND o.depth = ?3 AND o.kind = 'FIELD_ARGUMENT'
    AND (gt.kind <> 'INTERFACE'
-        OR EXISTS (SELECT 1 FROM graphitron_joined_interface ji
-                    WHERE ji.graph_name = ft.graph_name AND ji.type_name = ft.target_type_name))
+        OR EXISTS (SELECT 1 FROM graphql_directive_application da
+                    WHERE da.graph_name = ft.graph_name AND da.coordinate = ft.target_type_name
+                      AND da.directive_name = 'discriminate'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_path_need_table pn0
                      WHERE pn0.graph_name = p.graph_name AND pn0.coordinate = p.coordinate)
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st0

@@ -55,9 +55,10 @@ type Staff implements Person @table(name: "staff") {
 
 type Language @table(name: "language") {
   """
-  A member of a single-table interface reached by another key. The store walks it, and refuses the
-  @referenceFor as REFERENCE_FOR_MISPLACED, a field with no participant set having nothing for it to
-  route, so it is not in scenarios/path-rules.
+  A member of a single-table interface reached by another key. The field needs the interface once,
+  on its table, by its own @reference, and the store refuses the @referenceFor as
+  REFERENCE_FOR_MISPLACED, a field with no participant set having nothing for it to route, so it is
+  not in scenarios/path-rules.
   """
   mediaByMember: [MediaItem!]!
     @reference(path: [{key: "film_language_id_fkey"}])
@@ -141,25 +142,23 @@ extend schema @expectEquals(relation: "graphitron_path", where: "origin IN ('WRI
   Customer.customerAddress,  Address,     INHERITED
   Customer.filteredAddress,  Address,     INHERITED
   Customer.tied,             Address,     WRITTEN
-  Language.mediaByMember,    FilmItem,    WRITTEN
-  Language.mediaByMember,    ShortItem,   WRITTEN
+  Language.mediaByMember,    MediaItem,   WRITTEN
   Query.people(storeId:),    Customer,    WRITTEN
   Staff.filteredAddress,     Address,     INHERITED
   """)
 
-# Each member follows its own @referenceFor where it has one, else the field's own claim.
+# The one need, the interface's, follows the field's own claim; the misplaced @referenceFor names a
+# member no need targets.
 extend schema @expectEquals(relation: "graphitron_join_path_claimed",
     where: "coordinate = 'Language.mediaByMember'", rows: """
   coordinate,              target_type, claim_coordinate,        claim_target_type
-  Language.mediaByMember,  FilmItem,    Language.mediaByMember,  MediaItem
-  Language.mediaByMember,  ShortItem,   Language.mediaByMember,  ShortItem
+  Language.mediaByMember,  MediaItem,   Language.mediaByMember,  MediaItem
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_step_key",
     where: "coordinate = 'Language.mediaByMember'", rows: """
   coordinate,              target_type, position, constraint_name
-  Language.mediaByMember,  FilmItem,    0,        film_language_id_fkey
-  Language.mediaByMember,  ShortItem,   0,        film_original_language_id_fkey
+  Language.mediaByMember,  MediaItem,   0,        film_language_id_fkey
   """)
 
 # The argument's path for Customer reaches store; the one for Staff stops where it starts, above.

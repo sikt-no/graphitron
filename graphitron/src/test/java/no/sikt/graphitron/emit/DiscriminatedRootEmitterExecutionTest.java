@@ -247,7 +247,7 @@ class DiscriminatedRootEmitterExecutionTest {
     }
 
     /** The router a faceted connection's registration routes a failure through, with the one member it calls. */
-    private static TypeSpec errorRouterStub() {
+    static TypeSpec errorRouterStub() {
         return TypeSpec.classBuilder("ErrorRouter").addModifiers(Modifier.PUBLIC)
             .addMethod(MethodSpec.methodBuilder("surfaceClientErrorOrRedact")
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -288,7 +288,7 @@ class DiscriminatedRootEmitterExecutionTest {
     }
 
     /** The request context the connection helper reads its statement's {@code DSLContext} off, unread here. */
-    private static TypeSpec contextStub() {
+    static TypeSpec contextStub() {
         return TypeSpec.classBuilder("GraphitronContext").addModifiers(Modifier.PUBLIC)
             .addField(DSLContext.class, "dsl", Modifier.PUBLIC, Modifier.STATIC)
             .addMethod(MethodSpec.methodBuilder("getDslContext").addModifiers(Modifier.PUBLIC)
@@ -484,7 +484,7 @@ class DiscriminatedRootEmitterExecutionTest {
         }
     }
 
-    private static Object member(Object target, String name, Object... args) throws ReflectiveOperationException {
+    static Object member(Object target, String name, Object... args) throws ReflectiveOperationException {
         for (Method m : target.getClass().getMethods()) {
             if (m.getName().equals(name) && m.getParameterCount() == args.length) {
                 m.setAccessible(true);
@@ -495,7 +495,7 @@ class DiscriminatedRootEmitterExecutionTest {
     }
 
     /** A selection on the connection of the fields named, as {@code readsPage} and the facets read it. */
-    private static graphql.schema.DataFetchingFieldSelectionSet selecting(List<String> names) {
+    static graphql.schema.DataFetchingFieldSelectionSet selecting(List<String> names) {
         var fields = names.stream().map(name -> (SelectedField) Proxy.newProxyInstance(
             SelectedField.class.getClassLoader(), new Class<?>[] {SelectedField.class},
             (proxy, method, args) -> switch (method.getName()) {
@@ -529,7 +529,7 @@ class DiscriminatedRootEmitterExecutionTest {
         return row.get(named.get(0));
     }
 
-    private static void event(DSLContext tx, int id, String kind) {
+    static void event(DSLContext tx, int id, String kind) {
         tx.insertInto(Tables.JTI_EVENT, Tables.JTI_EVENT.EVENT_ID, Tables.JTI_EVENT.EVENT_KIND, Tables.JTI_EVENT.TITLE)
             .values(id, kind, "event " + id).execute();
     }
@@ -549,7 +549,7 @@ class DiscriminatedRootEmitterExecutionTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static <T> T rolledBack(Function<DSLContext, T> body) {
+    static <T> T rolledBack(Function<DSLContext, T> body) {
         try {
             TestDatabase.dsl().transaction(configuration -> {
                 throw new RolledBack(body.apply(DSL.using(configuration)));
@@ -574,9 +574,9 @@ class DiscriminatedRootEmitterExecutionTest {
         return new Ran(rows, counted.statements().get());
     }
 
-    private record Counted(DSLContext dsl, AtomicInteger statements) {}
+    record Counted(DSLContext dsl, AtomicInteger statements) {}
 
-    private static Counted counting(DSLContext tx) {
+    static Counted counting(DSLContext tx) {
         var statements = new AtomicInteger();
         ExecuteListener listener = new ExecuteListener() {
             @Override
@@ -614,7 +614,7 @@ class DiscriminatedRootEmitterExecutionTest {
     }
 
     /** A selected field of {@code name} on {@code type}, as graphql-java hands one over. */
-    private static SelectedField selected(String name, String type) {
+    static SelectedField selected(String name, String type) {
         return (SelectedField) Proxy.newProxyInstance(SelectedField.class.getClassLoader(),
             new Class<?>[] {SelectedField.class}, (proxy, method, args) -> switch (method.getName()) {
                 case "getName", "getResultKey" -> name;
@@ -629,7 +629,7 @@ class DiscriminatedRootEmitterExecutionTest {
      * {@code restrictTo} keeps the occurrences on the type, as the generated one does. Each projection
      * records the names it was handed in {@code PROJECTED}.
      */
-    private static TypeSpec selectionStub() {
+    static TypeSpec selectionStub() {
         TypeName fieldList = ParameterizedTypeName.get(ClassName.get(List.class), ClassName.get(SelectedField.class));
         TypeName grouped = ParameterizedTypeName.get(ClassName.get(Map.class), ClassName.get(String.class), fieldList);
         TypeName strings = ParameterizedTypeName.get(ClassName.get(List.class), ClassName.get(String.class));
@@ -670,6 +670,11 @@ class DiscriminatedRootEmitterExecutionTest {
 
     /** A participant's projection unit: records the names it is handed and selects every column of its table. */
     private static TypeSpec projectionStub(String type) {
+        return projectionStub(PACKAGE, type);
+    }
+
+    /** {@link #projectionStub(String)}, recording into the selection helper of {@code pkg}. */
+    static TypeSpec projectionStub(String pkg, String type) {
         TypeName fieldList = ParameterizedTypeName.get(ClassName.get(List.class), ClassName.get(SelectedField.class));
         TypeName fields = ParameterizedTypeName.get(ClassName.get(List.class),
             ParameterizedTypeName.get(ClassName.get("org.jooq", "Field"), WildcardTypeName.subtypeOf(Object.class)));
@@ -683,7 +688,7 @@ class DiscriminatedRootEmitterExecutionTest {
                 .addParameter(ClassName.get(DataFetchingEnvironment.class), "env")
                 .addParameter(ClassName.get("org.jooq", "Condition"), "rowGate")
                 .addStatement("$T.PROJECTED.add($S + \":\" + selection.keySet())",
-                    ClassName.get(PACKAGE, "SelectionOccurrences"), type)
+                    ClassName.get(pkg, "SelectionOccurrences"), type)
                 .addStatement("return $T.asList(table.fields())", Arrays.class)
                 .build())
             .build();

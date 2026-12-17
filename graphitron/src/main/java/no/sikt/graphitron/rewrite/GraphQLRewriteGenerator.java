@@ -380,14 +380,18 @@ public class GraphQLRewriteGenerator {
         // arguments and the input types only its arguments reach, so the walk's verdict there is not
         // asked either.
         var silenced = services.walkSilenced();
+        // The child connections the store loads, read once over a store that refuses nothing, whose
+        // reads it states whole, and handed to the participants the walk no longer reads and the plan.
+        var childLoads = store == null || !storeFacts.violations().isEmpty()
+            ? no.sikt.graphitron.emit.ChildLoadQuery.Loads.none()
+            : no.sikt.graphitron.emit.ChildLoadQuery.read(store);
         // A participant on a table of its own whose every occurrence is a query root the page read
-        // takes is looked up by its join's key, the walk not reading it, so the walk's refusal at the
-        // type is not asked either. Read only over a store that refuses nothing, whose root reads it
-        // states whole.
+        // takes, or a child connection the store loads, is looked up by its join's key, the walk not
+        // reading it, so the walk's refusal at the type is not asked either.
         var pageOnly = store == null || !storeFacts.violations().isEmpty()
             ? java.util.Set.<String>of()
             : no.sikt.graphitron.emit.DiscriminatedPageQuery.pageOnlyParticipants(store,
-                no.sikt.graphitron.emit.RootQuery.read(store));
+                no.sikt.graphitron.emit.RootQuery.read(store), childLoads.coordinates());
         // So is what the walk defers at such a participant's fields for the joined re-projection, a
         // route no occurrence of its interfaces takes.
         var pageOnlyFields = new java.util.HashSet<String>();
@@ -423,7 +427,7 @@ public class GraphQLRewriteGenerator {
         }
         return new Captured(walkErrors, errors,
             EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
-                store, FetcherOwnership.of(services, constructs)), warnings);
+                store, FetcherOwnership.of(services, constructs), childLoads), warnings);
     }
 
     private GraphIdentity graphIdentity() {

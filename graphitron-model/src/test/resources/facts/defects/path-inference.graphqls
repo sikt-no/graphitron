@@ -159,11 +159,11 @@ extend schema @expectEquals(relation: "graphitron_path",
   coordinate,                    target_type,     kind, origin
   Category.children,             Category,        JOIN, INFERRED
   Category.children(name:),      Category,        JOIN, EMPTY
-  Category.childKinds,           Genre,           JOIN, INFERRED
+  Category.childKinds,           CategoryKind,    JOIN, INFERRED
   Category.links,                Category,        JOIN, INFERRED
   Category.links,                CategoryLabel,   JOIN, INFERRED
   Category.parent,               Category,        JOIN, INFERRED
-  Category.parentKind,           Genre,           JOIN, INFERRED
+  Category.parentKind,           CategoryKind,    JOIN, INFERRED
   Category.parentLink,           Category,        JOIN, INFERRED
   Category.parentLink,           CategoryLabel,   JOIN, INFERRED
   Customer.address,              Address,         JOIN, INHERITED
@@ -189,24 +189,24 @@ extend schema @expectEquals(relation: "graphitron_join_path_claimed",
 # Each rides category's one key, the single field from the declaring row to the one it points at, the
 # list from the parent's key to the rows declaring it, whatever the field reaches category for.
 extend schema @expectEquals(relation: "graphitron_join_path_step_key",
-    where: "kind = 'INFERRED' AND coordinate LIKE 'Category.%' AND target_type IN ('Category', 'Genre')", rows: """
+    where: "kind = 'INFERRED' AND coordinate LIKE 'Category.%' AND target_type IN ('Category', 'CategoryKind')", rows: """
   coordinate,           target_type, position, constraint_name
-  Category.childKinds,  Genre,       0,        category_parent_category_id_fkey
+  Category.childKinds,  CategoryKind, 0,       category_parent_category_id_fkey
   Category.children,    Category,    0,        category_parent_category_id_fkey
   Category.links,       Category,    0,        category_parent_category_id_fkey
   Category.parent,      Category,    0,        category_parent_category_id_fkey
-  Category.parentKind,  Genre,       0,        category_parent_category_id_fkey
+  Category.parentKind,  CategoryKind, 0,       category_parent_category_id_fkey
   Category.parentLink,  Category,    0,        category_parent_category_id_fkey
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_step_column",
-    where: "coordinate LIKE 'Category.%' AND target_type IN ('Category', 'Genre')", rows: """
+    where: "coordinate LIKE 'Category.%' AND target_type IN ('Category', 'CategoryKind')", rows: """
   coordinate,           target_type, position, ordinal, from_table, from_column,        to_table, to_column
-  Category.childKinds,  Genre,       0,        0,       category,   category_id,        category, parent_category_id
+  Category.childKinds,  CategoryKind, 0,       0,       category,   category_id,        category, parent_category_id
   Category.children,    Category,    0,        0,       category,   category_id,        category, parent_category_id
   Category.links,       Category,    0,        0,       category,   category_id,        category, parent_category_id
   Category.parent,      Category,    0,        0,       category,   parent_category_id, category, category_id
-  Category.parentKind,  Genre,       0,        0,       category,   parent_category_id, category, category_id
+  Category.parentKind,  CategoryKind, 0,       0,       category,   parent_category_id, category, category_id
   Category.parentLink,  Category,    0,        0,       category,   parent_category_id, category, category_id
   """)
 

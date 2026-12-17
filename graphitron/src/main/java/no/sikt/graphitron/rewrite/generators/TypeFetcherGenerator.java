@@ -779,6 +779,11 @@ public class TypeFetcherGenerator {
             if (emitRootRead(ctx, builder, launchers, rootFrames, field, outputPackage)) {
                 continue;
             }
+            // A child connection the store loads, its keyed page rendered off the store's values,
+            // launched through no row, whatever leaf the walk gave its field.
+            if (emitChildLoad(ctx, builder, launchers, rootFrames.tenantType(), field, outputPackage)) {
+                continue;
+            }
             // A routine read on the query root returning a payload, rendered off the store's rows.
             if (emitRoutinePayloadRead(ctx, builder, field, outputPackage)) {
                 continue;
@@ -1239,7 +1244,8 @@ public class TypeFetcherGenerator {
             f instanceof ChildField.BatchedTableField btf
                 && btf.returnType().wrapper() instanceof FieldWrapper.Connection
             || f instanceof ChildField.BatchedTableInterfaceField btif
-                && btif.returnType().wrapper() instanceof FieldWrapper.Connection);
+                && btif.returnType().wrapper() instanceof FieldWrapper.Connection
+                && launchers.childLoadFor(btif.parentTypeName(), btif.name()).isEmpty());
         if (hasConnectionSplitField) {
             builder.addMethod(SplitRowsMethodEmitter.buildScatterConnectionByIdxHelper());
         }
@@ -1259,6 +1265,7 @@ public class TypeFetcherGenerator {
         // recovered through this per-class helper. Emitted iff any field on this class emits a
         // Row-keyed parent-input rows method; RecordN-keyed fields read k.valueN() directly.
         boolean hasRowKeyedParentInput = fields.stream()
+            .filter(f -> launchers.childLoadFor(f.parentTypeName(), f.name()).isEmpty())
             .anyMatch(TypeFetcherGenerator::emitsRowKeyedParentInputRowsMethod);
         if (hasRowKeyedParentInput) {
             builder.addMethod(SplitRowsMethodEmitter.buildParentKeyCellValueHelper());
@@ -1402,6 +1409,37 @@ public class TypeFetcherGenerator {
             connection, rootFrames.frameFor(field.parentTypeName(), field.name()), rootFrames.tenantType(),
             outputPackage));
         var rendered = no.sikt.graphitron.emit.RootReadEmitter.render(root, names, connection);
+        builder.addMethod(rendered.body());
+        rendered.helpers().forEach(builder::addMethod);
+        return true;
+    }
+
+    /**
+     * Renders the child connection at {@code field}'s coordinate where the store loads it: the batched
+     * frame around a call to the keyed page {@link no.sikt.graphitron.emit.ChildLoadEmitter} renders, on
+     * the connection the store states for it, and beside it the page's participant helpers. Whether it
+     * renders is the store's answer, so no leaf the walk gave the field is consulted.
+     */
+    private static boolean emitChildLoad(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
+            no.sikt.graphitron.plan.LauncherRelation launchers, Optional<String> tenantType, GraphitronField field,
+            String outputPackage) {
+        var found = launchers.childLoadFor(field.parentTypeName(), field.name());
+        if (found.isEmpty()) {
+            return false;
+        }
+        var load = found.get();
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var names = rootReadNames(units, outputPackage);
+        var connection = ctx.connections().at(field.parentTypeName(), field.name());
+        var fetchers = className(units.fetchers(ctx.parentTypeName()));
+        builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(load.frame(), field.name(),
+            no.sikt.graphitron.emit.ConnectionConstruction.classOf(names.connectionHelper(), connection),
+            new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers,
+                no.sikt.graphitron.emit.ChildLoadEmitter.bodyName(load)),
+            frameRuntime(ctx, units), true, false,
+            no.sikt.graphitron.emit.FrameConnections.of(load.frame(), load.connection(), false,
+                tenantType, routing(outputPackage), load.coordinate())));
+        var rendered = no.sikt.graphitron.emit.ChildLoadEmitter.render(load, names, connection);
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
         return true;

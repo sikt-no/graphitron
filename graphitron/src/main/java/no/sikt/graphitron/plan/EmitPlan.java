@@ -133,8 +133,26 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                    String outputPackage,
                                    StoreHandle store,
                                    no.sikt.graphitron.rewrite.FetcherOwnership ownership) {
+        return produce(schema, federationLink, usesOneOf, outputPackage, store, ownership,
+            store == null ? no.sikt.graphitron.emit.ChildLoadQuery.Loads.none()
+                : no.sikt.graphitron.emit.ChildLoadQuery.read(store));
+    }
+
+    /**
+     * {@link #produce(GraphitronSchema, boolean, boolean, String, StoreHandle,
+     * no.sikt.graphitron.rewrite.FetcherOwnership)} over {@code childLoads}, the child connections the
+     * store loads, the run's one {@link no.sikt.graphitron.emit.ChildLoadQuery#read} answer, which the
+     * launchers and the projection flip read.
+     */
+    public static EmitPlan produce(GraphitronSchema schema,
+                                   boolean federationLink,
+                                   boolean usesOneOf,
+                                   String outputPackage,
+                                   StoreHandle store,
+                                   no.sikt.graphitron.rewrite.FetcherOwnership ownership,
+                                   no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
         return produce(schema, federationLink, usesOneOf, outputPackage, store,
-            store == null ? SessionIdentityRows.empty() : SessionIdentityRows.read(store), ownership);
+            store == null ? SessionIdentityRows.empty() : SessionIdentityRows.read(store), ownership, childLoads);
     }
 
     /**
@@ -204,7 +222,8 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                     String outputPackage,
                                     StoreHandle store,
                                     SessionIdentityRows sessionIdentity,
-                                    no.sikt.graphitron.rewrite.FetcherOwnership ownership) {
+                                    no.sikt.graphitron.rewrite.FetcherOwnership ownership,
+                                    no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
         var units = new GeneratedUnits(outputPackage);
         var globals = new ArrayList<GlobalCommand>();
 
@@ -271,10 +290,10 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         var projectionRelation = ProjectionCommands.produce(schema, conditions, outputPackage,
             store == null ? no.sikt.graphitron.emit.VoucherBindingQuery.Rows.empty()
                 : no.sikt.graphitron.emit.VoucherBindingQuery.read(store),
-            frames, projectionFlip(store, outputPackage, rootReads));
+            frames, projectionFlip(store, outputPackage, rootReads, childLoads));
         requireEveryServiceKeyIsProjected(frames, projectionRelation, units);
         var launchers = LauncherCommands.produce(schema, conditions, outputPackage,
-            projectionRelation.dslProjections(), store, rootReads);
+            projectionRelation.dslProjections(), store, rootReads, childLoads);
         LauncherCommands.requireResolvedOrderingsAreLowered(launchers, projectionRelation);
         return new EmitPlan(globals, conditions,
             projectionRelation,
@@ -293,7 +312,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
      * without a store.
      */
     private static no.sikt.graphitron.emit.ProjectionFlip projectionFlip(StoreHandle store, String outputPackage,
-            Map<String, RootQuery.Result> rootReads) {
+            Map<String, RootQuery.Result> rootReads, no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
         if (store == null) {
             return no.sikt.graphitron.emit.ProjectionFlip.none();
         }
@@ -302,7 +321,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             no.sikt.graphitron.emit.ProjectionEmitter.emitAll(units, outputPackage), rootReads,
             no.sikt.graphitron.emit.ProjectionSessionQuery.read(store),
             no.sikt.graphitron.emit.ProjectionQuery.reaches(store),
-            no.sikt.graphitron.emit.ConstructEmission.read(store));
+            no.sikt.graphitron.emit.ConstructEmission.read(store), childLoads);
     }
 
     /**
@@ -398,7 +417,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                                String outputPackage,
                                                SessionIdentityRows sessionIdentity) {
         return produce(schema, federationLink, usesOneOf, outputPackage, null, sessionIdentity,
-            no.sikt.graphitron.rewrite.FetcherOwnership.NONE);
+            no.sikt.graphitron.rewrite.FetcherOwnership.NONE, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
     }
 
     /** The types an entity key states, in name order: whether the dispatch exists, and the classes it names. */

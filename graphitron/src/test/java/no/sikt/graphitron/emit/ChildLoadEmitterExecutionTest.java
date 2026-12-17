@@ -1,0 +1,392 @@
+package no.sikt.graphitron.emit;
+
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.JavaFile;
+import com.palantir.javapoet.TypeSpec;
+import graphql.GraphQLContext;
+import graphql.schema.DataFetchingEnvironment;
+import graphql.schema.DataFetchingEnvironmentImpl;
+import graphql.schema.SelectedField;
+import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator;
+import no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator;
+import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
+import no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator;
+import no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator;
+import no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator;
+import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
+import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
+import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
+import org.jooq.DSLContext;
+import org.jooq.Record;
+import org.jooq.Record1;
+import org.jooq.SQLDialect;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+
+import javax.lang.model.element.Modifier;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalInt;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static no.sikt.graphitron.emit.DiscriminatedRootEmitterExecutionTest.counting;
+import static no.sikt.graphitron.emit.DiscriminatedRootEmitterExecutionTest.event;
+import static no.sikt.graphitron.emit.DiscriminatedRootEmitterExecutionTest.member;
+import static no.sikt.graphitron.emit.DiscriminatedRootEmitterExecutionTest.rolledBack;
+import static no.sikt.graphitron.emit.DiscriminatedRootEmitterExecutionTest.selected;
+import static no.sikt.graphitron.emit.DiscriminatedRootEmitterExecutionTest.selecting;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * {@link ChildLoadEmitter}'s keyed page, emitted from {@code scenarios/discriminated-child-connection},
+ * compiled and called directly against PostgreSQL with several parents in one batch, the participants'
+ * projection units and the selection scaffold stubbed as {@link DiscriminatedRootEmitterExecutionTest}
+ * stubs them. What is checked is the batch: every parent's page read by one statement, each in its own
+ * order and cut at its own page, sought past one cursor per parent; each participant on a table of its
+ * own looked up once across every parent's rows; and every parent's count one grouped statement, read
+ * the first time any parent's is. Each test writes its rows in a transaction that is rolled back, in an
+ * id range of its own.
+ */
+@ExecutionTier
+class ChildLoadEmitterExecutionTest {
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    private static final String PACKAGE = "childload";
+    private static final String DOCUMENT = "scenarios/discriminated-child-connection";
+
+    private static final RootReadEmitter.Names NAMES = new RootReadEmitter.Names() {
+        @Override
+        public String launcherMethod(String parentType, String fieldName) {
+            return fieldName;
+        }
+
+        @Override
+        public String orderByHelper(String parentType, String fieldName) {
+            return fieldName + "OrderBy";
+        }
+
+        @Override
+        public ClassName conditionsClass(String parentType) {
+            return ClassName.get(PACKAGE, "Conditions");
+        }
+
+        @Override
+        public String conditionMethod(String parentType, String fieldName) {
+            return fieldName + "Condition";
+        }
+
+        @Override
+        public String facetBaseConditionMethod(String parentType, String fieldName) {
+            return fieldName + "FacetBaseCondition";
+        }
+
+        @Override
+        public String facetConditionMethod(String parentType, String fieldName, String facet) {
+            return fieldName + "Facet_" + facet + "Condition";
+        }
+
+        @Override
+        public ClassName projectionUnit(String typeName) {
+            return ClassName.get(PACKAGE, typeName);
+        }
+
+        @Override
+        public ClassName selectionOccurrences() {
+            return ClassName.get(PACKAGE, "SelectionOccurrences");
+        }
+
+        @Override
+        public ClassName connectionHelper() {
+            return ClassName.get(PACKAGE + ".util", "ConnectionHelper");
+        }
+
+        @Override
+        public ClassName orderByResult() {
+            return ClassName.get(PACKAGE + ".util", "OrderByResult");
+        }
+
+        @Override
+        public String outputPackage() {
+            return PACKAGE;
+        }
+    };
+
+    private static EmittedCodeHarness harness;
+    private static Map<String, Method> bodies;
+    private static Class<?> occurrences;
+
+    @BeforeAll
+    static void emit() throws Exception {
+        var read = FACTS.read(DOCUMENT, graph -> new Read(ChildLoadQuery.read(graph.handle()),
+            OrderMethodQuery.read(graph.handle()), ConnectionsQuery.read(graph.handle()),
+            ConnectionsQuery.byField(graph.handle())));
+        var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
+        for (var field : List.of("Stream.events", "Film.contents")) {
+            var parts = field.split("\\.");
+            var load = read.loads().loadFor(parts[0], parts[1]).orElse(null);
+            assertThat(load).as(field).isNotNull();
+            var render = ChildLoadEmitter.render(load, NAMES, read.byField().at(parts[0], parts[1]));
+            host.addMethod(render.body());
+            render.helpers().forEach(host::addMethod);
+        }
+        var units = new ArrayList<JavaFile>();
+        units.add(JavaFile.builder(PACKAGE, host.build()).build());
+        units.add(JavaFile.builder(PACKAGE + ".schema", DiscriminatedRootEmitterExecutionTest.errorRouterStub()).build());
+        var runtime = new ConnectionsEmitter.Runtime(
+            ClassName.get(PACKAGE + ".util", PageInfoClassGenerator.CLASS_NAME),
+            ClassName.get(PACKAGE + ".util", FacetsClassGenerator.CLASS_NAME),
+            ClassName.get(PACKAGE + ".schema", "ErrorRouter"));
+        for (var spec : ConnectionsEmitter.emit(read.shapes(), PACKAGE, runtime)) {
+            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
+        }
+        units.add(JavaFile.builder(PACKAGE, DiscriminatedRootEmitterExecutionTest.selectionStub()).build());
+        for (var type : List.of("Plain", "Note", "Badge", "FilmContent", "ShortContent")) {
+            units.add(JavaFile.builder(PACKAGE, DiscriminatedRootEmitterExecutionTest.projectionStub(PACKAGE, type)).build());
+        }
+        units.addAll(OrderMethodEmitter.render(read.orders(), PACKAGE, PACKAGE + ".util"));
+        int arity = read.orders().stream().mapToInt(OrderMethodEmitter::arity).max().orElseThrow();
+        units.add(JavaFile.builder(PACKAGE + ".util", OrderedEmitter.render(arity, NAMES.connectionHelper())).build());
+        units.add(JavaFile.builder(PACKAGE + ".schema", DiscriminatedRootEmitterExecutionTest.contextStub()).build());
+        for (var spec : PageInfoClassGenerator.generate()) {
+            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
+        }
+        for (var spec : ConnectionHelperClassGenerator.generate(PACKAGE, false, OptionalInt.empty())) {
+            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
+        }
+        for (var spec : ColumnValuesClassGenerator.generate()) {
+            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
+        }
+        for (var spec : OrderByResultClassGenerator.generate()) {
+            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
+        }
+        for (var spec : GraphitronClientExceptionClassGenerator.generate()) {
+            units.add(JavaFile.builder(PACKAGE + ".schema", spec).build());
+        }
+        var dir = Files.createTempDirectory("childload");
+        var files = new ArrayList<Path>();
+        for (var unit : units) {
+            files.add(unit.writeToPath(dir));
+        }
+        harness = EmittedCodeHarness.compileFilesStrictly(files);
+        bodies = Arrays.stream(harness.load(PACKAGE + ".Bodies").getDeclaredMethods())
+            .collect(Collectors.toMap(Method::getName, Function.identity()));
+        occurrences = harness.load(PACKAGE + ".SelectionOccurrences");
+    }
+
+    private record Read(ChildLoadQuery.Loads loads, List<OrderMethodQuery.Order> orders,
+                        ConnectionsQuery.Shapes shapes, ConnectionsQuery.FieldConnections byField) {}
+
+    @AfterAll
+    static void close() {
+        if (harness != null) harness.close();
+    }
+
+    @BeforeEach
+    void reset() throws Exception {
+        select(selected("title", "Plain"), selected("note", "Note"), selected("badge", "Badge"));
+    }
+
+    private static final int A = 930101;
+    private static final int B = 930102;
+    private static final int C = 930103;
+
+    /**
+     * Stream A holds a NOTE with its note row, a BADGE with its badge row and two PLAINs; stream B a
+     * NOTE with no note row, a row of a value no participant states and a PLAIN; stream C nothing.
+     */
+    private static void streams(DSLContext tx) {
+        for (int stream : List.of(A, B, C)) {
+            tx.insertInto(Tables.JTI_EVENT_STREAM, Tables.JTI_EVENT_STREAM.STREAM_ID, Tables.JTI_EVENT_STREAM.STREAM_NAME)
+                .values(stream, "stream " + stream).execute();
+        }
+        streamEvent(tx, 930111, "NOTE", A);
+        streamEvent(tx, 930112, "BADGE", A);
+        streamEvent(tx, 930113, "PLAIN", A);
+        streamEvent(tx, 930114, "PLAIN", A);
+        streamEvent(tx, 930121, "NOTE", B);
+        streamEvent(tx, 930122, "OTHER", B);
+        streamEvent(tx, 930123, "PLAIN", B);
+        tx.insertInto(Tables.JTI_EVENT_NOTE, Tables.JTI_EVENT_NOTE.EVENT_ID, Tables.JTI_EVENT_NOTE.EVENT_KIND,
+                Tables.JTI_EVENT_NOTE.NOTE)
+            .values(930111, "NOTE", "stream note").execute();
+        tx.insertInto(Tables.JTI_EVENT_BADGE, Tables.JTI_EVENT_BADGE.JTI_EVENT_BADGE_ID,
+                Tables.JTI_EVENT_BADGE.EVENT_ID, Tables.JTI_EVENT_BADGE.EVENT_KIND, Tables.JTI_EVENT_BADGE.BADGE)
+            .values(940112, 930112, "BADGE", "silver").execute();
+    }
+
+    private static void streamEvent(DSLContext tx, int id, String kind, int stream) {
+        event(tx, id, kind);
+        tx.update(Tables.JTI_EVENT).set(Tables.JTI_EVENT.STREAM_ID, stream).where(Tables.JTI_EVENT.EVENT_ID.eq(id))
+            .execute();
+    }
+
+    @Test
+    void everyParentsPageIsOneStatementEachInItsOwnOrderAndCutAtItsOwnPage() {
+        var ran = rolledBack(tx -> {
+            streams(tx);
+            return load(tx, Map.of("first", 2), A, B, C);
+        });
+        assertThat(ran.statements()).as("one page for every parent, one Note and one Badge lookup across them")
+            .isEqualTo(3);
+        assertThat(ran.ids(A)).containsExactly(930111, 930112);
+        assertThat(ran.hasNext(A)).isTrue();
+        assertThat(ran.ids(B)).as("a value no participant states is on no parent's page").containsExactly(930121, 930123);
+        assertThat(ran.hasNext(B)).isFalse();
+        assertThat(ran.ids(C)).as("a parent with no rows has an empty page").isEmpty();
+        assertThat(ran.nodes(A).get(0).get("note")).as("Note's row, merged in").isEqualTo("stream note");
+        assertThat(ran.nodes(A).get(1).get("badge")).isEqualTo("silver");
+        assertThat(ran.nodes(B).get(0).field("note")).as("a note with no row of its own still has the field")
+            .isNotNull();
+        assertThat(ran.nodes(B).get(0).get("note")).isNull();
+    }
+
+    @Test
+    void eachParentIsSoughtPastTheCursorOnItsOwnPage() {
+        var ran = rolledBack(tx -> {
+            streams(tx);
+            var firstPage = load(tx, Map.of("first", 2), A, B);
+            var cursor = firstPage.cursors(A).get(1);
+            var args = new LinkedHashMap<String, Object>();
+            args.put("first", 2);
+            args.put("after", cursor);
+            return load(tx, args, A, B);
+        });
+        assertThat(ran.ids(A)).as("A's page past its second row").containsExactly(930113, 930114);
+        assertThat(ran.hasNext(A)).isFalse();
+        assertThat(ran.ids(B)).as("B's rows past the same cursor, cut at its own page")
+            .containsExactly(930121, 930123);
+    }
+
+    @Test
+    void aBackwardPageCutsEachParentFromItsEnd() {
+        var ran = rolledBack(tx -> {
+            streams(tx);
+            return load(tx, Map.of("last", 1), A, B);
+        });
+        assertThat(ran.ids(A)).containsExactly(930114);
+        assertThat(ran.hasPrevious(A)).isTrue();
+        assertThat(ran.ids(B)).containsExactly(930123);
+    }
+
+    @Test
+    void everyParentsCountIsOneGroupedStatementReadOnce() {
+        var counts = rolledBack(tx -> {
+            streams(tx);
+            var ran = load(tx, Map.of("first", 1), A, B, C);
+            var counted = counting(tx);
+            try {
+                var context = harness.load(PACKAGE + ".schema.GraphitronContext");
+                context.getField("dsl").set(null, counted.dsl());
+                var out = new ArrayList<Integer>();
+                for (int stream : List.of(A, B, C)) {
+                    out.add(((Number) member(ran.connections().get(stream), "totalCount", ran.env())).intValue());
+                }
+                out.add(counted.statements().get());
+                return out;
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertThat(counts.subList(0, 3)).as("each parent's rows under the participants' values").containsExactly(4, 2, 0);
+        assertThat(counts.get(3)).as("one statement for every parent's count").isEqualTo(1);
+    }
+
+    /** What one batch answered, by parent, how many statements it ran, and the environment it ran in. */
+    private record Ran(Map<Integer, Object> connections, int statements, DataFetchingEnvironment env) {
+        @SuppressWarnings("unchecked")
+        List<Record> nodes(int stream) {
+            try {
+                return (List<Record>) member(connections.get(stream), "nodes");
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        List<Integer> ids(int stream) {
+            return nodes(stream).stream().map(r -> r.get(Tables.JTI_EVENT.EVENT_ID)).toList();
+        }
+
+        List<String> cursors(int stream) {
+            try {
+                var out = new ArrayList<String>();
+                for (var edge : (List<?>) member(connections.get(stream), "edges")) {
+                    out.add((String) member(edge, "cursor"));
+                }
+                return out;
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        boolean hasNext(int stream) {
+            return pageInfo(stream, "hasNextPage");
+        }
+
+        boolean hasPrevious(int stream) {
+            return pageInfo(stream, "hasPreviousPage");
+        }
+
+        private boolean pageInfo(int stream, String name) {
+            try {
+                return (Boolean) member(member(connections.get(stream), "pageInfo"), name);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /** Calls the keyed page of {@code Stream.events} with one key per stream, in one batch. */
+    private static Ran load(DSLContext tx, Map<String, Object> arguments, int... streams) {
+        var counted = counting(tx);
+        var keys = new LinkedHashSet<Record1<Integer>>();
+        var byStream = new LinkedHashMap<Integer, Record1<Integer>>();
+        for (int stream : streams) {
+            var key = DSL.using(SQLDialect.POSTGRES).newRecord(Tables.JTI_EVENT_STREAM.STREAM_ID);
+            key.value1(stream);
+            keys.add(key);
+            byStream.put(stream, key);
+        }
+        try {
+            var context = harness.load(PACKAGE + ".schema.GraphitronContext");
+            context.getField("dsl").set(null, tx);
+            DataFetchingEnvironment env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+                .arguments(arguments)
+                .graphQLContext(GraphQLContext.newContext()
+                    .of(context, context.getConstructor().newInstance()).build())
+                .selectionSet(selecting(List.of("edges", "nodes", "pageInfo", "totalCount"))).build();
+            var answered = (Map<?, ?>) bodies.get("eventsLoad").invoke(null, keys, env, counted.dsl());
+            var out = new LinkedHashMap<Integer, Object>();
+            byStream.forEach((stream, key) -> out.put(stream, answered.get(key)));
+            return new Ran(out, counted.statements().get(), env);
+        } catch (InvocationTargetException e) {
+            throw e.getCause() instanceof RuntimeException r ? r : new IllegalStateException(e.getCause());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Sets the fetched field's selection, each field under its own name, one occurrence per type. */
+    private static void select(SelectedField... fields) throws Exception {
+        var grouped = new LinkedHashMap<String, List<SelectedField>>();
+        for (var field : fields) {
+            grouped.computeIfAbsent(field.getResultKey(), key -> new ArrayList<>()).add(field);
+        }
+        occurrences.getField("SELECTION").set(null, grouped);
+    }
+}
