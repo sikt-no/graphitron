@@ -226,12 +226,10 @@ record ArgBindingMap(Map<String, PathExpr> byJavaName, java.util.Set<String> aut
     }
 
     /**
-     * True when {@code t} (after stripping non-null wrappers) is a list. Package-visible so
-     * {@link ServiceCatalog#inferBindingsByType} computes a depth-1 step's {@code liftsList}
-     * flag through the identical predicate {@link #of} uses, keeping an inferred
-     * {@link PathExpr.Step} byte-identical to the hand-written one.
+     * True when {@code t} (after stripping non-null wrappers) is a list: a step's
+     * {@code liftsList} flag.
      */
-    static boolean isListShaped(GraphQLInputType t) {
+    private static boolean isListShaped(GraphQLInputType t) {
         GraphQLType current = t;
         while (current instanceof GraphQLNonNull nn) {
             current = nn.getWrappedType();

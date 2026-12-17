@@ -488,8 +488,7 @@ class ServiceCatalog {
      * rejected by {@link #checkConditionOverrideTargets}.
      *
      * <p>If the compiler was not invoked with {@code -parameters}, a warning is logged as soon
-     * as any nameless parameter is detected, even if type-based classification would otherwise
-     * succeed.
+     * as any nameless parameter is detected.
      */
     ServiceReflectionResult reflectTableMethod(String className, String methodName,
             ArgBindingMap argBindings, Set<String> ctxKeys) {
@@ -512,9 +511,9 @@ class ServiceCatalog {
     /**
      * Slot-types-aware overload of {@link #reflectTableMethod}. {@code slotTypes} carries the
      * GraphQL slots in scope at the directive site (single argument for argument-level
-     * {@code @condition}, every field argument for field-level {@code @condition}), and feeds
-     * {@link #inferBindingsByType} so an unbound Java parameter whose type uniquely matches a
-     * single unclaimed slot binds positionally without requiring an {@code argMapping} entry.
+     * {@code @condition}, every field argument for field-level {@code @condition}), which the
+     * carrier decision and the bound leaf's type read. A parameter binds by its name or an
+     * {@code argMapping} entry only, never by its type.
      *
      * <p>{@code site} says where the directive sits, which the carrier decision for a parameter
      * bound to an input-object slot reads ({@link #conditionCarrier}). It may be {@code null} only
@@ -613,7 +612,6 @@ class ServiceCatalog {
                         + "; available parameter names are " + shape.bindableParamNames()));
             }
         }
-        argByJavaName = inferBindingsByType(shape, argByJavaName, ctxKeys, slotTypes);
         var params = new ArrayList<MethodRef.Param>();
         for (var slot : shape.slots()) {
             if (slot instanceof ShapeSlot.TableSlot table) {
@@ -692,9 +690,9 @@ class ServiceCatalog {
             } else if (ctxKeys.contains(pName)) {
                 params.add(new MethodRef.Param.Typed(pName, typeName, javaType, new ParamSource.Context()));
             } else {
-                return new ServiceReflectionResult(null,
-                    Rejection.structural("parameter '" + pName + "' in method '" + methodName
-                    + "' is not a GraphQL argument and not a context key"));
+                throw new IllegalStateException("parameter '" + pName + "' in method '" + methodName
+                    + "' is not a GraphQL argument and not a context key, which the store refuses as"
+                    + " PARAMETER_UNFILLED before the walk reads it");
             }
         }
         if (!shape.hasTableSlot()) {
@@ -1417,323 +1415,6 @@ class ServiceCatalog {
         return names.isEmpty()
             ? "(none)"
             : names.stream().sorted().collect(Collectors.joining(", ", "[", "]"));
-    }
-
-    // ===== Suggestion-side path search =====
-
-    /**
-     * Recursive search helper. {@code trail} is the path of names from the slot down to (but
-     * not including) the current node; {@code visited} tracks input-type names already on the
-     * path so a self-referential schema can't loop. Slot-level matches are skipped because the
-     * floor's {@code soleArg} placeholder already covers the head case; only paths of length ≥2
-     * (slot.field, slot.f1.f2, …) are recorded.
-     */
-    private void searchSlotForMatchingPath(String currentName, GraphQLInputType currentType,
-            String targetTypeName, List<String> trail, Set<String> visited, List<String> matches) {
-        GraphQLType walk = currentType;
-        while (walk instanceof GraphQLNonNull nn) {
-            walk = nn.getWrappedType();
-        }
-        // Skip list-shaped intermediates: the path expression for an intermediate-list segment
-        // produces a List<X> Java parameter shape, which is fine for emit but harder to
-        // present in a one-line suggestion that doesn't surprise users. Restrict to flat paths.
-        if (!(walk instanceof GraphQLInputObjectType inputObj)) return;
-        if (!visited.add(inputObj.getName())) return;
-        trail.add(currentName);
-        try {
-            for (var field : inputObj.getFields()) {
-                String fieldName = field.getName();
-                GraphQLInputType fieldType = field.getType();
-                String javaTypeName = mapToJavaTypeName(fieldType);
-                if (javaTypeName != null && javaTypeName.equals(targetTypeName)) {
-                    trail.add(fieldName);
-                    matches.add(String.join(".", trail));
-                    trail.remove(trail.size() - 1);
-                    if (matches.size() > 1) return;
-                    continue;
-                }
-                GraphQLType inner = fieldType;
-                while (inner instanceof GraphQLNonNull nn) {
-                    inner = nn.getWrappedType();
-                }
-                if (inner instanceof GraphQLInputObjectType) {
-                    searchSlotForMatchingPath(fieldName, fieldType, targetTypeName,
-                        trail, visited, matches);
-                    if (matches.size() > 1) return;
-                }
-            }
-        } finally {
-            trail.remove(trail.size() - 1);
-            visited.remove(inputObj.getName());
-        }
-    }
-
-    /**
-     * Augments {@code existing} with bindings inferred from a unique pairing between unbound
-     * Java parameters and unclaimed GraphQL slots. Two layered rules:
-     *
-     * <ol>
-     *   <li><b>Arity-unique:</b> when exactly one unbound Java parameter remains AND exactly one
-     *       unclaimed GraphQL slot remains, bind them positionally. This handles the canonical
-     *       case where the only possible mapping is the one the developer wrote, regardless of
-     *       whether the slot's GraphQL type has a canonical Java mapping (named input objects,
-     *       enums, etc. all qualify).</li>
-     *   <li><b>Type-unique:</b> when multiple slots / parameters remain, for each Java type
-     *       {@code T} that appears exactly once among unbound parameters AND exactly once among
-     *       unclaimed slots (where the slot's GraphQL type maps to {@code T} via
-     *       {@link #mapToJavaTypeName}), bind that pair. Asymmetric counts (two String params,
-     *       one String slot) leave the pair unbound; the caller's per-parameter loop surfaces
-     *       the existing name-mismatch diagnostic.</li>
-     * </ol>
-     *
-     * <p>{@code Table<?>} and {@code DSLContext} parameters are skipped (resolved by type
-     * elsewhere); parameters whose name matches a declared context key are skipped (name-based
-     * binding wins); nameless parameters are skipped (the {@code -parameters} diagnostic still
-     * fires from the binder); SOURCES-shape parameters are skipped so the SOURCES candidate role
-     * downstream retains precedence at child coordinates.
-     *
-     * <p>The skip is a skip of the <em>name</em> as much as of the parameter. A table slot
-     * contributes nothing to the claimed-slot set, which is what the {@code @condition} form below
-     * reads {@link AgreedConditionShape#bindableParamNames()} for.
-     */
-    private Map<String, PathExpr> inferBindingsByType(
-            AgreedConditionShape shape,
-            Map<String, PathExpr> existing,
-            Set<String> ctxKeys,
-            Map<String, GraphQLInputType> slotTypes) {
-        if (slotTypes == null || slotTypes.isEmpty()) return existing;
-        // bindableParamNames, not every parameter name: a table slot never claims a GraphQL slot,
-        // which is why the eligibility loop below drops Table-assignable positions outright. Feeding
-        // a table slot's name in here marks the same-named slot claimed and disables inference for a
-        // slot no parameter binds, so a table parameter named after a field argument used to suppress
-        // the inference the argument needed.
-        var paramNames = new HashSet<>(shape.bindableParamNames());
-        var eligible = new ArrayList<InferParam>();
-        for (var slot : shape.slots()) {
-            if (!(slot instanceof ShapeSlot.Bindable p)) continue;
-            if (org.jooq.DSLContext.class.isAssignableFrom(p.rawType())) continue;
-            if (p.name() == null) continue;
-            if (classifySourcesType(p.declaredType()).isPresent()) continue;
-            eligible.add(new InferParam(p.name(), p.typeName()));
-        }
-        return inferBindingsByType(paramNames, eligible, existing, ctxKeys, slotTypes);
-    }
-
-    /** A named parameter and its declared Java type, the only two facts inference reads. */
-    private record InferParam(String name, String typeName) {}
-
-    private Map<String, PathExpr> inferBindingsByType(
-            Set<String> paramNames,
-            List<InferParam> eligible,
-            Map<String, PathExpr> existing,
-            Set<String> ctxKeys,
-            Map<String, GraphQLInputType> slotTypes) {
-        // A slot only counts as claimed when some Java parameter actually targets it. An
-        // identity binding for a slot whose name doesn't match any parameter is a no-op
-        // (left over from {@link ArgBindingMap#of} populating identity entries for every
-        // slot in scope), and leaving it as "claimed" would suppress legitimate inference
-        // for that slot.
-        var claimedSlots = new HashSet<String>();
-        for (var entry : existing.entrySet()) {
-            if (paramNames.contains(entry.getKey())) {
-                claimedSlots.add(entry.getValue().headName());
-            }
-        }
-
-        var unclaimedSlotNames = new ArrayList<String>();
-        for (var slotName : slotTypes.keySet()) {
-            if (!claimedSlots.contains(slotName)) {
-                unclaimedSlotNames.add(slotName);
-            }
-        }
-        if (unclaimedSlotNames.isEmpty()) return existing;
-
-        var unboundParams = new ArrayList<InferParam>();
-        for (var p : eligible) {
-            if (existing.containsKey(p.name())) continue;
-            if (ctxKeys.contains(p.name())) continue;
-            unboundParams.add(p);
-        }
-        if (unboundParams.isEmpty()) return existing;
-
-        var augmented = new LinkedHashMap<>(existing);
-
-        // Arity-unique branch: one unbound parameter, one unclaimed slot. Bind positionally only
-        // when the slot has no canonical Java scalar mapping (named input object, enum), the
-        // parameter's Java type is not a canonical scalar, and no reachable nested field of the
-        // parameter's type exists inside the slot: the input-bean case a dot-path cannot
-        // disambiguate. Otherwise fall through, so a real type mismatch surfaces the existing
-        // diagnostic.
-        if (unboundParams.size() == 1 && unclaimedSlotNames.size() == 1) {
-            String slotName = unclaimedSlotNames.get(0);
-            String slotJavaType = mapToJavaTypeName(slotTypes.get(slotName));
-            String paramType = unboundParams.get(0).typeName();
-            boolean slotIsNamedInputOrEnum = slotJavaType == null;
-            boolean paramIsScalarJavaType = isClassifiedScalarJavaTypeName(paramType);
-            if (slotIsNamedInputOrEnum
-                    && !paramIsScalarJavaType
-                    && !anyReachableNestedMatch(paramType, unclaimedSlotNames, slotTypes)) {
-                augmented.put(unboundParams.get(0).name(), PathExpr.head(slotName));
-                return augmented;
-            }
-        }
-
-        // Type-unique branch: for each Java type T appearing exactly once on both sides
-        // (where the slot has a canonical Java mapping), bind the pair.
-        var slotsByType = new LinkedHashMap<String, List<String>>();
-        for (var slotName : unclaimedSlotNames) {
-            String javaTypeName = mapToJavaTypeName(slotTypes.get(slotName));
-            if (javaTypeName == null) continue;
-            slotsByType.computeIfAbsent(javaTypeName, k -> new ArrayList<>()).add(slotName);
-        }
-        var paramsByType = new LinkedHashMap<String, List<String>>();
-        for (var p : unboundParams) {
-            paramsByType.computeIfAbsent(p.typeName(), k -> new ArrayList<>()).add(p.name());
-        }
-        for (var paramEntry : paramsByType.entrySet()) {
-            if (paramEntry.getValue().size() != 1) continue;
-            var slots = slotsByType.get(paramEntry.getKey());
-            if (slots == null || slots.size() != 1) continue;
-            // Bind only when there is one and only one possible mapping. A top-level slot is one
-            // possible mapping; any reachable nested field of the same Java type inside any
-            // unclaimed slot is another. When both exist, the binding is ambiguous and inference
-            // yields.
-            if (anyReachableNestedMatch(paramEntry.getKey(), unclaimedSlotNames, slotTypes)) continue;
-            augmented.put(paramEntry.getValue().get(0), PathExpr.head(slots.get(0)));
-        }
-
-        // Name-based depth-1 unpacking, on the residual parameters still unbound after the
-        // arity-unique and type-unique branches: a parameter whose name matches exactly one
-        // direct field (by name AND mapped Java type) of a single unclaimed input-object slot
-        // binds one level in. The synthesised PathExpr is identical to the one a hand-written
-        // `argMapping: "p: slot.field"` produces, so downstream emission is unchanged. Identity
-        // binding is handled earlier in ArgBindingMap.of, so a parameter that matched a slot by
-        // its own name is already bound and skipped here. Zero or >1 candidates leave the
-        // parameter unbound, so the per-parameter rejection still fires.
-        for (var p : unboundParams) {
-            if (augmented.containsKey(p.name())) continue;
-            PathExpr nested = inferNestedFieldByName(
-                p.name(), p.typeName(), unclaimedSlotNames, slotTypes);
-            if (nested != null) {
-                augmented.put(p.name(), nested);
-            }
-        }
-        return augmented;
-    }
-
-    /**
-     * Depth-1 name-based descent: scans every unclaimed slot whose unwrapped (non-null) GraphQL
-     * type is a {@link GraphQLInputObjectType} for the direct field named {@code paramName}
-     * whose {@link #mapToJavaTypeName mapped Java type} equals {@code paramJavaTypeName}.
-     * Returns the {@link PathExpr.Step} binding when exactly one such candidate exists across
-     * all unclaimed slots; {@code null} for zero or more than one, so the caller leaves the
-     * parameter unbound.
-     *
-     * <p>Strips only non-null wrappers off the slot, mirroring {@link #searchSlotForMatchingPath},
-     * so a list-shaped intermediate is never descended through. Routing the leaf through
-     * {@link #mapToJavaTypeName} means only canonical-scalar-typed leaves match (a scalar or a
-     * list thereof), the same null-is-no-match discipline the arity-unique / type-unique
-     * branches gate on.
-     */
-    PathExpr inferNestedFieldByName(String paramName, String paramJavaTypeName,
-            List<String> unclaimedSlotNames, Map<String, GraphQLInputType> slotTypes) {
-        PathExpr match = null;
-        for (var slotName : unclaimedSlotNames) {
-            GraphQLType walk = slotTypes.get(slotName);
-            while (walk instanceof GraphQLNonNull nn) {
-                walk = nn.getWrappedType();
-            }
-            if (!(walk instanceof GraphQLInputObjectType inputObj)) continue;
-            var field = inputObj.getField(paramName);
-            if (field == null) continue;
-            String mapped = mapToJavaTypeName(field.getType());
-            if (mapped == null || !mapped.equals(paramJavaTypeName)) continue;
-            if (match != null) return null; // more than one candidate across slots → ambiguous
-            match = PathExpr.step(PathExpr.head(slotName), field.getName(),
-                ArgBindingMap.isListShaped(field.getType()));
-        }
-        return match;
-    }
-
-    /**
-     * True when any unclaimed slot's input-object type contains a reachable nested field whose
-     * GraphQL type maps to {@code targetTypeName}, stopping at the first hit: ambiguity detection
-     * in {@link #inferBindingsByType} needs existence, not uniqueness.
-     */
-    private boolean anyReachableNestedMatch(
-            String targetTypeName, List<String> unclaimedSlotNames,
-            Map<String, GraphQLInputType> slotTypes) {
-        var matches = new ArrayList<String>(1);
-        for (var slotName : unclaimedSlotNames) {
-            searchSlotForMatchingPath(slotName, slotTypes.get(slotName), targetTypeName,
-                new ArrayList<>(), new HashSet<>(), matches);
-            if (!matches.isEmpty()) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Adapter onto {@link ScalarTypeResolver#isClassifiedScalarJavaType}. The resolver owns the
-     * predicate; this method threads the scalar fixed point
-     * ({@link BuildContext#scalarVerdicts}, registry-free, safe mid-walk) in so the inference's
-     * arity-unique gate consults the same source of truth that {@link #mapToJavaTypeName}
-     * routes through for the forward direction.
-     */
-    private boolean isClassifiedScalarJavaTypeName(String javaTypeName) {
-        return ScalarTypeResolver.isClassifiedScalarJavaType(javaTypeName, ctx.scalarVerdicts.values());
-    }
-
-    /**
-     * Maps a {@link GraphQLInputType} to the canonical Java type name a graphql-java argument
-     * extraction would produce for it, suitable for literal comparison against
-     * {@link java.lang.reflect.Parameter#getParameterizedType()}'s name. Returns {@code null}
-     * for types the search can't translate confidently (unclassified scalars, enums, named
-     * input objects), so the caller skips that candidate rather than guessing.
-     *
-     * <p>Scalars route through the scalar fixed point ({@link BuildContext#scalarVerdicts}) so
-     * the classifier's
-     * {@link no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType} is the single source of
-     * truth for the Java type binding; consumer scalars resolved via {@code @scalarType} produce
-     * their resolved Java type FQN.
-     */
-    private String mapToJavaTypeName(GraphQLInputType t) {
-        GraphQLType current = t;
-        int listDepth = 0;
-        while (true) {
-            if (current instanceof GraphQLNonNull nn) {
-                current = nn.getWrappedType();
-                continue;
-            }
-            if (current instanceof GraphQLList l) {
-                current = l.getWrappedType();
-                listDepth++;
-                continue;
-            }
-            break;
-        }
-        String inner;
-        if (current instanceof GraphQLScalarType s) {
-            // Prefer the classifier's ScalarType verdict from the scalar fixed point
-            // (BuildContext.scalarVerdicts, registry-free, safe to read while the walk is
-            // mid-flight); fall back to the resolver's closed spec-built-in table for unit-tier
-            // callers that exercise mapToJavaTypeName without the fixed point populated.
-            TypeName javaType = null;
-            if (ctx.scalarVerdicts.get(s.getName()) instanceof no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType st) {
-                javaType = st.resolution().javaType();
-            }
-            if (javaType == null) {
-                javaType = ScalarTypeResolver.builtInJavaType(s.getName());
-            }
-            if (javaType == null) return null;
-            inner = javaType.toString();
-        } else {
-            return null;
-        }
-        String result = inner;
-        for (int i = 0; i < listDepth; i++) {
-            result = "java.util.List<" + result + ">";
-        }
-        return result;
     }
 
     // ===== Result container =====

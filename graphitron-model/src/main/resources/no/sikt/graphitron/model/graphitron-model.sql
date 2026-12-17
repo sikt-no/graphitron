@@ -7424,7 +7424,7 @@ COMMENT ON TABLE graphitron_type_arrival IS 'One way an input type''s value may 
 COMMENT ON COLUMN graphitron_type_arrival.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_type_arrival.type_name IS 'the scalar, enum or input object whose values arrive';
 COMMENT ON COLUMN graphitron_type_arrival.type_kind IS 'SCALAR, ENUM or INPUT_OBJECT, pinned so the foreign key holds the row to a type of that kind';
-COMMENT ON COLUMN graphitron_type_arrival.arrival_kind IS 'EXACT, a value arriving as the class arrival_class names; ANY_NON_JDK, a value arriving as any class with a package outside java., which an input object is built into and an enum is taken as by its constant, a class the schema names nowhere; UNTYPED, a declared type taking whatever is delivered, java.lang.Object for any value and java.util.Map for an input object, which takes it but tells no type apart, so a fill pairing by type does not read it';
+COMMENT ON COLUMN graphitron_type_arrival.arrival_kind IS 'EXACT, a value arriving as the class arrival_class names; ANY_NON_JDK, a value arriving as any class with a package outside java., which an input object is built into and an enum is taken as by its constant, a class the schema names nowhere; UNTYPED, a declared type taking whatever is delivered, java.lang.Object for any value and java.util.Map for an input object, which takes it but tells no type apart';
 COMMENT ON COLUMN graphitron_type_arrival.arrival_class IS 'on EXACT, the class: a scalar''s graphitron_scalar_class, the primitive int, double or boolean an Int, Float or Boolean fills too, or java.lang.String for an enum taken by name; on UNTYPED, java.lang.Object or java.util.Map; NULL on ANY_NON_JDK';
 COMMENT ON COLUMN graphitron_type_arrival.arrival_key IS 'arrival_class, or the empty string where it is NULL, so the key can hold the ANY_NON_JDK row; generated and never written, the stage generating it too, and read only as the key the stage matches on: a reader asks arrival_kind and arrival_class';
 
@@ -7549,7 +7549,7 @@ COMMENT ON COLUMN graphitron_occurrence_input_type.type_name IS 'the named type 
 COMMENT ON COLUMN graphitron_occurrence_input_type.type_kind IS 'SCALAR, ENUM or INPUT_OBJECT, the named type''s kind, pinned so the foreign key holds it to a type of that kind';
 COMMENT ON COLUMN graphitron_occurrence_input_type.is_list IS 'whether the declared element is a list';
 COMMENT ON COLUMN graphitron_occurrence_input_type.java_class IS 'the class one value of the named type arrives as, graphitron_scalar_class''s, NULL for an enum, an input object or a scalar whose class is not known; the list is is_list''s to say';
-COMMENT ON COLUMN graphitron_occurrence_input_type.java_type IS 'the Java type the whole value arrives as, generated from the row''s Java class and whether it is a list: that class wrapped in java.util.List for a list, the class itself otherwise, NULL where no class is known. For example an argument taking [String!] has java.util.List<java.lang.String>; a parameter of that declared type is the one a @condition pairs with it by type';
+COMMENT ON COLUMN graphitron_occurrence_input_type.java_type IS 'the Java type the whole value arrives as, generated from the row''s Java class and whether it is a list: that class wrapped in java.util.List for a list, the class itself otherwise, NULL where no class is known. For example an argument taking [String!] has java.util.List<java.lang.String>; a parameter of that declared type fits it';
 
 CREATE TABLE graphitron_edge (
   graph_name     VARCHAR   NOT NULL,
@@ -10716,40 +10716,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_directive IS 
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_ordinal IS 'which application of it, the repeat at that element numbered from zero';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_owner IS 'what the reference naming the method is written under in that application, completing its key in graphitron_code_reference: service for a @service, condition for a @condition, reference for an @externalField';
 
-CREATE TABLE graphitron_occurrence_call_parameter_candidate (
-  graph_name          VARCHAR   NOT NULL,
-  coordinate          VARCHAR   NOT NULL,
-  call                VARCHAR   NOT NULL,
-  method_source_name  VARCHAR   NOT NULL,
-  method_class_name   VARCHAR   NOT NULL,
-  method_name         VARCHAR   NOT NULL,
-  method_descriptor   VARCHAR   NOT NULL,
-  position            INT       NOT NULL,
-  parameter_name      VARCHAR,
-  argument_coordinate VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
-               method_descriptor, position, argument_coordinate),
-  FOREIGN KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
-               method_descriptor)
-    REFERENCES graphitron_occurrence_call_candidate (graph_name, coordinate, call, method_source_name,
-                                                     method_class_name, method_name, method_descriptor)
-    ON DELETE CASCADE,
-  -- The argument it could take, so an argument the corpus no longer has takes the pairing with it.
-  FOREIGN KEY (graph_name, argument_coordinate)
-    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_occurrence_call_parameter_candidate IS 'An argument of a service call a parameter nothing else fills could take by type: one row per producer occurrence, candidate method, open parameter and argument whose list-ness and element type agree, or that are the call''s last open parameter and argument where type cannot tell them apart. For example a root call whose one argument input is a list of an input object and whose one parameter inputs is a List of a record class pairs the two, and a child call whose source fills its Set of records pairs its one Date argument with its one LocalDate parameter, whatever the two are named.';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.coordinate IS 'the producer occurrence making the call';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call_candidate spells it';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.method_source_name IS 'the classpath entry the candidate method was read from; with the class, the name and the descriptor, the candidate';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.method_class_name IS 'the class declaring the candidate method';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.method_name IS 'the candidate method';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.method_descriptor IS 'the candidate method''s descriptor, which tells overloads apart';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.position IS 'the open parameter''s position';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.parameter_name IS 'the open parameter''s name, what a message names; NULL where the class was compiled without -parameters';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.argument_coordinate IS 'the argument occurrence it could take, one step below the call; completing the key';
-
 CREATE TABLE graphitron_occurrence_call (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -11265,7 +11231,7 @@ CREATE TABLE graphitron_occurrence_call_parameter_defect (
   FOREIGN KEY (graph_name, coordinate, call, call_kind)
     REFERENCES graphitron_occurrence_call (graph_name, coordinate, call, call_kind) ON DELETE CASCADE,
   FOREIGN KEY (code) REFERENCES graphitron_defect_type (code),
-  CHECK (code IN ('PARAMETER_UNFILLED', 'PARAMETER_AMBIGUOUS', 'PARAMETER_FILLED_TWICE',
+  CHECK (code IN ('PARAMETER_UNFILLED', 'PARAMETER_FILLED_TWICE',
                   'PARAMETER_NAMES_MISSING', 'PARAMETER_MISMATCH', 'PARAMETER_TYPE_UNSPELLED',
                   'ROUTINE_SOURCE_AT_ROOT', 'ROUTINE_BOUND_INPUT_FILTERED',
                   'ROUTINE_ARGUMENT_PATH_UNSUPPORTED', 'ROUTINE_ENUM_ARRAY_UNSUPPORTED'))
@@ -11277,7 +11243,7 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.call IS 'which of 
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.call_kind IS 'the call''s kind, the split its writing stages share it by';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.position IS 'the parameter''s position in the call';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.parameter_name IS 'the parameter''s name, what a message names; NULL where the class was compiled without its names';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.code IS 'PARAMETER_UNFILLED, PARAMETER_AMBIGUOUS, PARAMETER_FILLED_TWICE, PARAMETER_NAMES_MISSING, PARAMETER_MISMATCH, ROUTINE_SOURCE_AT_ROOT, ROUTINE_BOUND_INPUT_FILTERED, ROUTINE_ARGUMENT_PATH_UNSUPPORTED or ROUTINE_ENUM_ARRAY_UNSUPPORTED, completing the key';
+COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.code IS 'PARAMETER_UNFILLED, PARAMETER_FILLED_TWICE, PARAMETER_NAMES_MISSING, PARAMETER_MISMATCH, ROUTINE_SOURCE_AT_ROOT, ROUTINE_BOUND_INPUT_FILTERED, ROUTINE_ARGUMENT_PATH_UNSUPPORTED or ROUTINE_ENUM_ARRAY_UNSUPPORTED, completing the key';
 CREATE INDEX graphitron_occurrence_call_parameter_defect_graph_code_ix ON graphitron_occurrence_call_parameter_defect (graph_name, code);
 COMMENT ON INDEX graphitron_occurrence_call_parameter_defect_graph_code_ix IS 'Serves the method binding and producer defect rules, which read one graph''s defects of one code: led by the graph, so no plan reaches the rows through the code alone and reads every graph''s.';
 
@@ -12700,7 +12666,6 @@ CREATE TABLE graphitron_occurrence_call_argument (
   coordinate          VARCHAR   NOT NULL,
   call_kind           VARCHAR   NOT NULL,
   argument_coordinate VARCHAR   NOT NULL,
-  landed              BOOLEAN   NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call_kind, argument_coordinate),
   -- The occurrence making the calls and the element they see, so either going takes the row with it;
   -- the kind's prune removes one a reading no longer finds.
@@ -12715,66 +12680,7 @@ COMMENT ON COLUMN graphitron_occurrence_call_argument.graph_name IS 'the owning 
 COMMENT ON COLUMN graphitron_occurrence_call_argument.coordinate IS 'the occurrence making the calls, at its nested coordinate';
 COMMENT ON COLUMN graphitron_occurrence_call_argument.call_kind IS 'the kind of the calls, as graphitron_occurrence_call.call_kind: one set for a kind''s calls at the occurrence, so a @condition''s calls on several tables share it, and the slice each stage prunes. An expression''s call sees nothing, its one parameter taking the table';
 COMMENT ON COLUMN graphitron_occurrence_call_argument.argument_coordinate IS 'the argument or input field occurrence seen, completing the key: a service''s, a write''s or a root routine''s call sees its field''s arguments; a @condition''s on a field sees them less a connection''s paging arguments, which the connection mints for the page, and one on an argument or input field sees that element itself. Its name, which a parameter is matched on, is graphitron_occurrence''s';
-COMMENT ON COLUMN graphitron_occurrence_call_argument.landed IS 'whether a pair of the calls'' own argMapping, written in the application they came from, lands on the element or inside it, or, where the element is the occurrence making the calls, lands at all: such an element is the pair''s, and no parameter pairs with it by type';
 
-CREATE TABLE graphitron_occurrence_condition_reach (
-  graph_name      VARCHAR   NOT NULL,
-  slot_coordinate VARCHAR   NOT NULL,
-  coordinate      VARCHAR   NOT NULL,
-  depth           INT       NOT NULL,
-  PRIMARY KEY (graph_name, slot_coordinate, coordinate),
-  -- The element reached from and the input object reached, so either going takes the row with it;
-  -- the stage's prune removes one a reading no longer reaches.
-  FOREIGN KEY (graph_name, slot_coordinate)
-    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, coordinate)
-    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (depth >= 0)
-);
-COMMENT ON TABLE graphitron_occurrence_condition_reach IS 'An input object occurrence an element a @condition call sees reaches without passing a list: one row per such element and input object occurrence, the element itself where it is one. For example where a condition sees Query.films(filter:), a FilmFilter whose field period is a Period input object, Query.films(filter:) reaches itself and Query.films(filter.period:), and nothing under a list of input objects.';
-COMMENT ON COLUMN graphitron_occurrence_condition_reach.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_condition_reach.slot_coordinate IS 'the element reached from, an argument or input field some condition call sees, as graphitron_occurrence_call_argument names it';
-COMMENT ON COLUMN graphitron_occurrence_condition_reach.coordinate IS 'the input object occurrence reached, not a list, every occurrence between it and the element being one too; completing the key';
-COMMENT ON COLUMN graphitron_occurrence_condition_reach.depth IS 'how many levels below the element the occurrence is, 0 for the element itself: the stage states the reach a depth at a time. Not part of the key, an occurrence being reached from an element along one chain';
-
-CREATE TABLE graphitron_occurrence_condition_open_parameter (
-  graph_name VARCHAR   NOT NULL,
-  coordinate VARCHAR   NOT NULL,
-  call       VARCHAR   NOT NULL,
-  position   INT       NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, call, position),
-  -- The call whose pinned method declares the parameter, so a call that goes or pins another method
-  -- takes the row with it; the stage's prune removes one a reading no longer leaves open.
-  FOREIGN KEY (graph_name, coordinate, call)
-    REFERENCES graphitron_occurrence_call_method (graph_name, coordinate, call) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_occurrence_condition_open_parameter IS 'A parameter of the method a @condition call pinned that the named rungs leave to pairing by type: one row per call and parameter position that is named, takes no table, and that no argMapping pair, contextArguments key or element of its name the call sees takes. For example a condition method byLength(Film film, Integer minutes) on a field whose only argument is length leaves minutes open, the film parameter taking the table and no element being named minutes.';
-COMMENT ON COLUMN graphitron_occurrence_condition_open_parameter.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_condition_open_parameter.coordinate IS 'the occurrence making the condition call, at its nested coordinate';
-COMMENT ON COLUMN graphitron_occurrence_condition_open_parameter.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call_method spells it; the pinned method declares the parameter';
-COMMENT ON COLUMN graphitron_occurrence_condition_open_parameter.position IS 'the parameter''s position in the pinned method, completing the key; its name and declared type are the method parameter''s own, read through the pinned method';
-
-CREATE TABLE graphitron_occurrence_condition_open_slot (
-  graph_name      VARCHAR   NOT NULL,
-  coordinate      VARCHAR   NOT NULL,
-  call            VARCHAR   NOT NULL,
-  slot_coordinate VARCHAR   NOT NULL,
-  call_kind       VARCHAR   GENERATED ALWAYS AS ('CONDITION'),
-  PRIMARY KEY (graph_name, coordinate, call, slot_coordinate),
-  -- The call it is open for and the element it is, so either going takes the row with it; the
-  -- stage's prune removes one a reading no longer leaves open.
-  FOREIGN KEY (graph_name, coordinate, call)
-    REFERENCES graphitron_occurrence_call_method (graph_name, coordinate, call) ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, coordinate, call_kind, slot_coordinate)
-    REFERENCES graphitron_occurrence_call_argument (graph_name, coordinate, call_kind, argument_coordinate)
-    ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_occurrence_condition_open_slot IS 'An element a @condition call sees that the named rungs leave to pairing by type: one row per call and element that has an input type, that no parameter of the pinned method other than a table one is named for, and that no argMapping pair of the call lands on or inside. For example a condition method byLength(Film film, Integer minutes) on a field whose only argument is length leaves the length argument open, no parameter being named length.';
-COMMENT ON COLUMN graphitron_occurrence_condition_open_slot.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_condition_open_slot.coordinate IS 'the occurrence making the condition call, at its nested coordinate';
-COMMENT ON COLUMN graphitron_occurrence_condition_open_slot.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call_method spells it; whether an element is open depends on the method the call pinned';
-COMMENT ON COLUMN graphitron_occurrence_condition_open_slot.slot_coordinate IS 'the element left open, an argument or input field graphitron_occurrence_call_argument says the call sees; completing the key';
-COMMENT ON COLUMN graphitron_occurrence_condition_open_slot.call_kind IS 'always CONDITION, a generated constant naming the kind of calls whose arguments the element is among, so the foreign key holds it to a condition''s';
 CREATE TABLE graphitron_occurrence_read_scope (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -15235,7 +15141,6 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-producers', 'graphitron_defect_detail'),
   ('occurrence-bindings', 'graphitron_occurrence_call'),
   ('occurrence-producers', 'graphitron_occurrence_call_candidate'),
-  ('occurrence-producers', 'graphitron_occurrence_call_parameter_candidate'),
   ('occurrence-bindings', 'graphitron_occurrence_call_candidate'),
   ('occurrence-producers', 'graphitron_occurrence_call_method'),
   ('occurrence-bindings', 'graphitron_occurrence_call_method'),
@@ -15249,9 +15154,6 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_condition'),
   ('occurrence-bindings', 'graphitron_occurrence_call_argument'),
   ('occurrence-producers', 'graphitron_occurrence_call_argument'),
-  ('occurrence-bindings', 'graphitron_occurrence_condition_reach'),
-  ('occurrence-bindings', 'graphitron_occurrence_condition_open_parameter'),
-  ('occurrence-bindings', 'graphitron_occurrence_condition_open_slot'),
   ('occurrence-bindings', 'graphitron_occurrence_condition_signature'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter'),
@@ -16552,21 +16454,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-call-argument',
    'one argument or input field the calls of one kind one occurrence makes see, in one graph',
    'graph_name, coordinate, call_kind, argument_coordinate', 'sdl'),
-  ('occurrence-condition-reach',
-   'one input object occurrence one element a @condition call sees reaches without passing a list, in one graph',
-   'graph_name, slot_coordinate, coordinate', 'sdl'),
-  ('occurrence-condition-open-parameter',
-   'one parameter position of the method one @condition call pinned that is left to pairing by type, in one graph',
-   'graph_name, coordinate, call, position', 'sdl'),
-  ('occurrence-condition-open-slot',
-   'one element one @condition call sees that is left to pairing by type, in one graph',
-   'graph_name, coordinate, call, slot_coordinate', 'sdl'),
   ('graph-occurrence-call-parameter',
    'one parameter position of one call one occurrence makes, in one graph',
    'graph_name, coordinate, call, position', 'sdl'),
-  ('graph-occurrence-call-parameter-candidate',
-   'one argument one open parameter of one candidate method of one producer occurrence''s call could take by type, in one graph',
-   'graph_name, coordinate, call, method_source_name, method_class_name, method_name, method_descriptor, position, argument_coordinate', 'sdl'),
   ('graph-occurrence-call-parameter-defect',
    'one parameter position of one call of one occurrence that one rule refuses, in one graph',
    'graph_name, coordinate, call, position, code', 'sdl'),
@@ -17345,15 +17235,13 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('ARGUMENT_UNBOUND', 'error', 'GRAPHITRON', 'GRAPHITRON_ARGUMENT_UNBOUND',
    'An argument or input field nothing binds: no call takes it as a parameter, itself or anything inside it, and graphitron reads it for no filter, ordering or page, so the value a client sends goes nowhere. An input field is reported where the call takes the argument in part, by argMapping paths that leave it behind. Bind it in the call''s argMapping, or remove it.'),
   ('PARAMETER_NAMES_MISSING', 'error', 'GRAPHITRON', 'GRAPHITRON_PARAMETER_NAMES_MISSING',
-   'A method a @service or a @condition calls has a parameter nothing fills by its type, and its class was compiled without -parameters, so the parameter has no name an argument, an argMapping entry or a context key could bind: compile the class with -parameters, as <parameters>true</parameters> on maven-compiler-plugin does.'),
+   'A method a @service or a @condition calls has a value parameter, which only its name can bind, and its class was compiled without -parameters, so the parameter has no name an argument, an argMapping entry or a context key could bind: compile the class with -parameters, as <parameters>true</parameters> on maven-compiler-plugin does.'),
   ('ROUTINE_SOURCE_AT_ROOT', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_SOURCE_AT_ROOT',
    'A root field''s @routine binds a parameter to $source, but a root field has no row to read a column off, so the call has nothing to pass it: bind the parameter to an argument of the field.'),
   ('ROUTINE_BOUND_INPUT_FILTERED', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_BOUND_INPUT_FILTERED',
    'An argument or input field a @routine parameter binds carries @field or @condition, but the call spends its value on the parameter and the value never reaches the read, so the filter the directive asks for would do nothing: drop the directive, or filter on another argument.'),
   ('PARAMETER_UNFILLED', 'error', 'GRAPHITRON', 'GRAPHITRON_PARAMETER_UNFILLED',
-   'A parameter of a method a @service or a @condition calls, or of a @routine, binds nothing: no argMapping entry names it, no argument has its name, and neither a context key nor its type gives it a value, so the call has nothing to pass it. Bind it in argMapping, or in contextArguments where the directive has one, or name it after the argument it takes; a @routine''s $source.<column> binds it only where the column is one of the row the routine is applied to. A slot of the type a @construct builds is filled only by an entry of its mapping naming it: add one.'),
-  ('PARAMETER_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_PARAMETER_AMBIGUOUS',
-   'A parameter of a method a @service or a @condition calls could take more than one of the call''s arguments by type, or an argument it could take could go to another parameter as well, so nothing says which: name it after its argument, or bind it in argMapping.'),
+   'A parameter of a method a @service or a @condition calls, or of a @routine, binds nothing: no argMapping entry names it, no argument has its name and no context key gives it a value, so the call has nothing to pass it; a value is never paired by its type alone. Bind it in argMapping, argMapping: "<parameter>: <argument>", or in contextArguments where the directive has one, or name it after the argument it takes; a @routine''s $source.<column> binds it only where the column is one of the row the routine is applied to. A slot of the type a @construct builds is filled only by an entry of its mapping naming it: add one.'),
   ('PARAMETER_FILLED_TWICE', 'error', 'GRAPHITRON', 'GRAPHITRON_PARAMETER_FILLED_TWICE',
    'A parameter of a method a @service or a @condition calls is filled twice, by an argMapping pair and a contextArguments element, so nothing says which value it takes: write it once.'),
   ('KEY_ROW_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_ROW_AMBIGUOUS',
@@ -17756,10 +17644,6 @@ INSERT INTO meta_relation VALUES
    'How the value an argument or input field supplies reaches the call parameter it binds: one row per occurrence and parameter it binds.',
    'For example Query.filmsByService(ids:) reaches its ids parameter as it arrives, AS_SENT, pCustomerId: customerId.customer_id is a NODE_ID_RECORD taking the decoded record''s customer_id, and pStart: input.sti.startType a SCALAR_COMPONENT, the startType component of the generated scalar input.sti.',
    'Worked out once, ruled 2026-11-26, and read by every reader of a call''s parameters, a service''s fill, a condition''s, a routine write''s argument and a root routine''s, none deriving it from the binding''s flags. Stored beside graphitron_occurrence_binding_parameter rather than on it: that relation is written by occurrence-producers and occurrence-bindings, and whether a node id lands decoded and what an input object is built into are stated only by occurrence-builds, which writes this whole, every input upstream.'),
-  ('graphitron_occurrence_call_parameter_candidate', 'graph-occurrence-call-parameter-candidate', 'graphitron',
-   'An argument of a service call a parameter nothing else fills could take by type: one row per producer occurrence, candidate method, open parameter and argument whose list-ness and element type agree, or that are the call''s last open parameter and argument where type cannot tell them apart.',
-   'For example a root call whose one argument input is a list of an input object and whose one parameter inputs is a List of a record class pairs the two, and a child call whose source fills its Set of records pairs its one Date argument with its one LocalDate parameter, whatever the two are named.',
-   'Stored because both the candidate fill rule and the defect read it: a pair that is each other''s only candidate binds, and a parameter whose candidates do not pair off is ambiguous.'),
   ('graphitron_occurrence_participant', 'graph-occurrence-participant', 'graphitron',
    'One type an occurrence''s rows may be, and how a row is told apart as it: one row per occurrence whose target is polymorphic and per participant.',
    'For example Query.search, returning Searchable, has Film told apart by its table film and Actor by actor, and Query.content, returning Content, has FilmContent told apart by content_type holding FILM.',
@@ -17767,19 +17651,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_argument', 'occurrence-call-argument', 'graphitron',
    'An argument or input field the calls of one kind one occurrence makes see: one row per occurrence, call kind and element seen.',
    'For example the service call of Query.filmsByPath sees Query.filmsByPath(input:); a @condition on Query.films sees Query.films(filter:) on every table it is applied to, and not Query.films(first:) where @asConnection expands the field.',
-   'Every kind''s parameter rule spelled which arguments its call sees inline, a step below the call''s occurrence, and whether a pair of the call''s argMapping takes one; the condition rules alone read it stored, a set this generalises to every call. Keyed by the kind rather than the call, so a @condition''s calls on several tables share one set. Written by occurrence-producers for its service calls once their candidates are, before the fills weigh them, and for its write and root routine calls once those are stated; by occurrence-bindings for its condition calls once their candidates are, before the reach and the fills.'),
-  ('graphitron_occurrence_condition_reach', 'occurrence-condition-reach', 'graphitron',
-   'An input object occurrence an element a @condition call sees reaches without passing a list: one row per such element and input object occurrence, the element itself where it is one.',
-   'For example where a condition sees Query.films(filter:), a FilmFilter whose field period is a Period input object, Query.films(filter:) reaches itself and Query.films(filter.period:), and nothing under a list of input objects.',
-   'A closure the condition parameter rule spelled as a recursive common table expression, which its by-type steps read to ask whether a field inside an element, at any depth, has a parameter''s type. A closure is stepped a depth at a time, as the stepped relations are: written by occurrence-bindings after graphitron_occurrence_call_argument, whose condition rows seed it at depth 0, each step reading the depth above alone, and before the fills that read it.'),
-  ('graphitron_occurrence_condition_open_parameter', 'occurrence-condition-open-parameter', 'graphitron',
-   'A parameter of the method a @condition call pinned that the named rungs leave to pairing by type: one row per call and parameter position that is named, takes no table, and that no argMapping pair, contextArguments key or element of its name the call sees takes.',
-   'For example a condition method byLength(Film film, Integer minutes) on a field whose only argument is length leaves minutes open, the film parameter taking the table and no element being named minutes.',
-   'The parameters the by-type steps of the condition parameter rule pair, which three steps read, by one, by type and by field, and which the rule spelled in a common table expression the rule files no longer hold. Written by occurrence-bindings once the condition calls have pinned their methods and before any fill: it reads no fill, being what the inputs leave to the by-type steps, and the fill statements prune by it, the named rungs every condition fill whose parameter is not here and the by-type steps those whose parameter is. The pin reads only service candidates'' fills, so a row needs no method beside the call.'),
-  ('graphitron_occurrence_condition_open_slot', 'occurrence-condition-open-slot', 'graphitron',
-   'An element a @condition call sees that the named rungs leave to pairing by type: one row per call and element that has an input type, that no parameter of the pinned method other than a table one is named for, and that no argMapping pair of the call lands on or inside.',
-   'For example a condition method byLength(Film film, Integer minutes) on a field whose only argument is length leaves the length argument open, no parameter being named length.',
-   'The elements the by-type steps of the condition parameter rule pair, which three steps read, by one, by type and by field, and which the rule spelled in a common table expression the rule files no longer hold. Not readable off the fills: a pair naming no parameter still lands and closes an element with no fill, and a parameter named for an element whose own pair takes it elsewhere closes it with none. Written by occurrence-bindings beside the open parameters, before any fill; the by-type steps'' statements prune by it, the step by one and by type owning the fills landing on an open element and the step by field those landing inside one.'),
+   'Every kind''s parameter rule spelled which arguments its call sees inline, a step below the call''s occurrence, and whether a pair of the call''s argMapping takes one; the condition rules alone read it stored, a set this generalises to every call. Keyed by the kind rather than the call, so a @condition''s calls on several tables share one set. Written by occurrence-producers for its service calls once their candidates are, before the fills weigh them, and for its write and root routine calls once those are stated; by occurrence-bindings for its condition calls once their candidates are, before the fills.'),
   ('graphitron_condition_parent_keys_fill', 'condition-parent-keys-fill', 'graphitron',
    'One condition method parameter a $parentKeys pair under @condition binds through a batch''s keys, with the table that batch is keyed on: one row per pair, parameter and key table.',
    'For example a $parentKeys pair binding a condition''s keys parameter on a field read under Film, its batch keyed on film, gives one row naming that parameter and film; read under Film and Language, two rows.',
@@ -17899,7 +17771,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_candidate', 'graph-occurrence-call-candidate', 'graphitron',
    'One method one call of one occurrence could be: one row per call and candidate method.',
    'For example Query.filmsByPath''s producer call has one candidate, the FilmService#filmsByIds its @service reference names.',
-   'What a call could take, stated before it takes one: a service call has the one method its reference resolves to and an @externalField''s the one fitting the table, so each takes it; a condition has the overloads of its name taking the call''s table at the best fit, and takes the one where there is one. The call and its method are written from it, and the arguments a call sees and the by-type pairing read it. Stored by the stage owning each kind, a service call''s by occurrence-producers and a condition''s and an expression''s by occurrence-bindings.'),
+   'What a call could take, stated before it takes one: a service call has the one method its reference resolves to and an @externalField''s the one fitting the table, so each takes it; a condition has the overloads of its name taking the call''s table at the best fit, and takes the one where there is one. The call and its method are written from it, and the arguments a call sees read it. Stored by the stage owning each kind, a service call''s by occurrence-producers and a condition''s and an expression''s by occurrence-bindings.'),
   ('graphitron_occurrence_call_method', 'graph-occurrence-call', 'graphitron',
    'The method one call of one occurrence makes: one row per call that pinned a method.',
    'For example Query.filmsByPath''s producer call makes FilmService#filmsByIds, its one candidate.',
@@ -19113,7 +18985,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_type_arrival', 'type-arrival', 'graphitron',
    'One way an input type''s value may be handed to a parameter or a member: one row per type, arrival kind and class, the class absent where the type may arrive as any class outside the JDK.',
    'For example Int arrives as java.lang.Integer, as int and untyped as Object, an enum as java.lang.String and as any non-JDK class, an input object as any non-JDK class or the Map.',
-   'Whether a value can be handed to a declared type is asked by the rule filling a call''s parameters by type and by the rule refusing a parameter or member that cannot take what fills it. Stated once here, both read one row set and cannot disagree. The class graphql-java delivers stays graphitron_scalar_class''s fact; this states what a declared type may take it as. An input object or an enum taken as a class arrives as a class the schema names nowhere, so that row is a kind, ANY_NON_JDK, rather than a class. Object and the delivered Map take any value without telling types apart, so they are UNTYPED rows a by-type fill does not pair on.'),
+   'Whether a value can be handed to a declared type is asked by the rules refusing a parameter or member that cannot take what fills it. Stated once here, they read one row set and cannot disagree. The class graphql-java delivers stays graphitron_scalar_class''s fact; this states what a declared type may take it as. An input object or an enum taken as a class arrives as a class the schema names nowhere, so that row is a kind, ANY_NON_JDK, rather than a class. Object and the delivered Map take any value without telling types apart, so they are UNTYPED rows a by-type fill does not pair on.'),
   ('graphitron_occurrence_input_type', 'graph-occurrence', 'graphitron',
    'The type an argument or input field occurrence takes, and the Java class its values arrive as: one row per such occurrence.',
    'For example Query.films(filter:) takes the input object FilmFilter and has no class, and Query.films(filter.releaseYear:) takes Int, arriving as java.lang.Integer.',

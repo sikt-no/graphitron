@@ -2,7 +2,7 @@
 # component an argMapping names, which the call decodes and checks, and every other binding, or
 # none, is refused at the argument or input field. The outbox table is configured for the @outbox.
 # - GENERATED_SCALAR_BOUND_WHOLE: bound whole, handing over the unchecked string: a @service
-#   parameter filled by the argument's name (Query.byName) or type (Query.byType), an input object a
+#   parameter filled by the argument's name (Query.byName) or by argMapping (Query.byType), an input object a
 #   parameter takes whole (PathHolder.sti), a column a @mutation writes (FilmPathInput.title), an
 #   implicit filter comparing a column (Query.films) and an @outbox payload key (Mutation.tagged).
 #   Near miss Query.byComponent binds path.startType.
@@ -56,7 +56,7 @@ type Query {
   byName(title: Path): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterShapeService", method: "byTitle"})
   byType(path: Path): String
-    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterShapeService", method: "byTitle"})
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterShapeService", method: "byTitle", argMapping: "title: path"})
   inObject(value: PathHolder): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterShapeService", method: "byAnything"})
   byComponent(path: Path): String

@@ -129,7 +129,7 @@ class FacetedConnectionPipelineTest {
             type Film @table(name: "film") { title: String }
             input FilmFilter {
                 title: [String!] @field(name: "title") @asFacet
-                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "inputColumnCondition"})
+                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "inputColumnCondition", argMapping: "filmId: title"})
             }
             type Query {
                 films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)

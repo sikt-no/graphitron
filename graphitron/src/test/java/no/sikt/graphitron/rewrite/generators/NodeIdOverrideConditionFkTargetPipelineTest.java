@@ -49,7 +49,7 @@ class NodeIdOverrideConditionFkTargetPipelineTest {
             type Bar implements Node @table(name: "bar") @node { id: ID! name: String }
             type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
             input BarFilter {
-                bazId: ID! @nodeId(typeName: "Baz") @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique"}, override: true)
+                bazId: ID! @nodeId(typeName: "Baz") @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique", argMapping: "whatever: bazId"}, override: true)
             }
             type Query {
                 bars(filter: BarFilter): [Bar!]!

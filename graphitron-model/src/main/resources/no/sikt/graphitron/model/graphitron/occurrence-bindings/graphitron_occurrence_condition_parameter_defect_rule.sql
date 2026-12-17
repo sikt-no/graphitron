@@ -1,8 +1,8 @@
 -- A @condition call's parameter nothing binds, where nothing is written for it. Written by
 -- occurrence-bindings once the condition calls' fills are.
--- A parameter of a @condition's call no fill reaches, where no pair names it, on the same terms:
--- by type pairs only where nothing else could be meant, so a parameter it leaves is unfilled, or,
--- read without a name, the build's to fix.
+-- A parameter of a @condition's call no fill reaches, where no pair names it: a value parameter is
+-- filled by its name or by what is written for it, never by its type alone, so a parameter neither
+-- reaches is unfilled, or, read without a name, the build's to fix.
 SELECT s.graph_name,
        s.coordinate,
        s.call,

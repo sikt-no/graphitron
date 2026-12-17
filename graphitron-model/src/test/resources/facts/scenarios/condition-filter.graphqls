@@ -111,10 +111,10 @@ type Query {
         className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
         method: "filmTitlePrefixCondition"}, override: true)): [Film!]!
     # A field's @condition with override: true suppresses the generated term, the method taking the
-    # argument by type.
+    # argument through argMapping.
     filmsByTitleOverridden(title: String): [Film!]! @condition(condition: {
         className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
-        method: "filmTitlePrefixCondition"}, override: true)
+        method: "filmTitlePrefixCondition", argMapping: "titlePrefix: title"}, override: true)
     # A @condition taking an input object as a bean, built from the map before the call.
     filmsByTitleBean(by: FilmTitleInput): [Film!]! @condition(condition: {
         className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
@@ -288,7 +288,7 @@ extend schema @assertContains(relation: "graphitron_occurrence_binding_member", 
   """)
 
 # A condition's values land as its method and its bean take them, and fit: the member the record
-# component is, and the String parameter the argument fills by type.
+# component is, and the String parameter the argument fills through argMapping.
 extend schema @expectEquals(relation: "graphitron_occurrence_value_slot",
     where: "coordinate IN ('Query.filmsByTitleBean(by.title:)', 'Query.filmsByTitleOverridden(title:)')", rows: """
   coordinate,                           kind,      stated_by, element_class,    takes_many, arrives_many, arrival_kind, fits

@@ -51,7 +51,7 @@ type Query {
   recordsForOne(in: FilmRecordInput): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRecordService", method: "modifyFilmRecords"})
   scalarForInput(in: FilmIdInput): String
-    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterShapeService", method: "byTitle"})
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ParameterShapeService", method: "byTitle", argMapping: "title: in"})
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",

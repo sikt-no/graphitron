@@ -103,29 +103,3 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position,
             AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer pp
                          WHERE pp.graph_name = m.graph_name AND pp.coordinate = m.coordinate
                            AND m.call = 'producer' AND pp.start = 'CHILD')))
-UNION
--- Last, by type: a parameter and an argument that are each other's only candidate at the method the
--- call pinned.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'ARGUMENT',
-       c.argument_coordinate
-  FROM graphitron_occurrence_call_method m
-  JOIN graphitron_occurrence_call_declared_parameter p
-    ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
-  JOIN graphitron_occurrence_call_parameter_candidate c
-    ON c.graph_name = m.graph_name AND c.coordinate = m.coordinate AND c.call = m.call
-   AND c.method_source_name = m.method_source_name AND c.method_class_name = m.method_class_name
-   AND c.method_name = m.method_name AND c.method_descriptor = m.method_descriptor
-   AND c.position = p.position
- WHERE m.graph_name = ?1 AND m.call_kind = 'SERVICE'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_candidate o
-                    WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate
-                      AND o.call = c.call AND o.method_source_name = c.method_source_name
-                      AND o.method_class_name = c.method_class_name AND o.method_name = c.method_name
-                      AND o.method_descriptor = c.method_descriptor
-                      AND o.position = c.position AND o.argument_coordinate <> c.argument_coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_candidate o
-                    WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate
-                      AND o.call = c.call AND o.method_source_name = c.method_source_name
-                      AND o.method_class_name = c.method_class_name AND o.method_name = c.method_name
-                      AND o.method_descriptor = c.method_descriptor
-                      AND o.argument_coordinate = c.argument_coordinate AND o.position <> c.position)

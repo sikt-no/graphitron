@@ -487,18 +487,6 @@ public final class ScalarTypeResolver {
 
 
     /**
-     * The Java type recovered for a spec built-in, or {@code null} for non-built-ins. A
-     * convenience for callers that have already validated the SDL name is built-in and want
-     * the {@link TypeName} directly without pattern-matching on
-     * {@link ScalarResolution.Resolved}. Callers that also need the owner / field-name pair
-     * (the {@code additionalType} registration) use {@link #resolveBuiltIn(String)}.
-     */
-    public static TypeName builtInJavaType(String scalarName) {
-        BuiltIn entry = SPEC_BUILT_INS.get(scalarName);
-        return entry == null ? null : ClassName.get(entry.javaType());
-    }
-
-    /**
      * The five GraphQL spec built-in scalar names, in the table's own order. Exposed so a check
      * over the recognised scalar space can enumerate it rather than probe it name by name.
      */
@@ -515,24 +503,8 @@ public final class ScalarTypeResolver {
     }
 
     /**
-     * Inverse of {@link #builtInJavaType}: true when {@code javaTypeFqn} is the Java type FQN
-     * any GraphQL spec built-in scalar maps to ({@code java.lang.String},
-     * {@code java.lang.Integer}, {@code java.lang.Double}, {@code java.lang.Boolean}). Used as
-     * the unit-tier fallback for consumers that want to ask "is this Java type the resolution
-     * of any classified GraphQL scalar?" when {@code ctx.types} is empty.
-     */
-    public static boolean isSpecBuiltInJavaType(String javaTypeFqn) {
-        for (BuiltIn entry : SPEC_BUILT_INS.values()) {
-            if (entry.javaType().getName().equals(javaTypeFqn)) return true;
-        }
-        return false;
-    }
-
-    /**
      * Forward mapping SDL scalar name → the Java {@link TypeName} graphql-java's argument-coercion
-     * path produces for that scalar. Complements {@link #builtInJavaType} /
-     * {@link #isClassifiedScalarJavaType}: those ask "is this Java type any classified scalar's
-     * resolution", this answers "what Java type does <em>this named</em> scalar coerce to".
+     * path produces for that scalar.
      * Consulted by the wire-coercion predicate to confirm a {@code Direct} raw-cast leaf is
      * genuinely wire-pass-through.
      *
@@ -567,28 +539,5 @@ public final class ScalarTypeResolver {
             }
         }
         return null;
-    }
-
-    /**
-     * True when {@code javaTypeFqn} is the Java type FQN any classified GraphQL scalar in
-     * {@code classifiedTypes} resolves to. Consults consumer-defined scalars (those registered
-     * via {@code @scalarType} carry their resolved
-     * Java FQN as {@link no.sikt.graphitron.rewrite.model.ScalarResolution.Resolved#javaType}),
-     * then falls back to {@link #isSpecBuiltInJavaType} for callers in contexts where the
-     * type registry is empty. Sibling to {@link #builtInJavaType}: the resolver owns both
-     * directions of the scalar-name ↔ scalar-Java-FQN mapping so reflection code, validator
-     * surfaces, and the LSP share a single source of truth.
-     */
-    public static boolean isClassifiedScalarJavaType(String javaTypeFqn,
-            Iterable<no.sikt.graphitron.rewrite.model.GraphitronType> classifiedTypes) {
-        if (classifiedTypes != null) {
-            for (var t : classifiedTypes) {
-                if (t instanceof no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType st
-                        && javaTypeFqn.equals(st.resolution().javaType().toString())) {
-                    return true;
-                }
-            }
-        }
-        return isSpecBuiltInJavaType(javaTypeFqn);
     }
 }

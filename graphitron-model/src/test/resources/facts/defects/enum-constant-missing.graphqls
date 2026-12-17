@@ -16,7 +16,7 @@ type Query {
   knownMoods(moodName: KnownMood, mood: KnownMood, moods: [KnownMood!]): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FillShapeService", method: "moods"})
   countFilmSurvey(in: FilmSurveyInput!): FilmDraftsCountedPayload
-    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmSurveyService", method: "count"})
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmSurveyService", method: "count", argMapping: "survey: in"})
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",

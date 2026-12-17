@@ -1,9 +1,7 @@
 -- The named rungs of the manual's @condition reference, How the method's parameters are bound: the
 -- table parameter takes the table the call is applied to; any other takes, first that applies, a
 -- $session pair, a pair's path or a contextArguments key of its name, all three written, then an
--- element of its name. The by-type steps that follow are rule files of their own, staged after this
--- one into the same relation for the parameters graphitron_occurrence_condition_open_parameter leaves
--- open, which no arm here fills. Each arm reads the method each CONDITION call pinned, m, the call
+-- element of its name, and nothing by its type alone. Each arm reads the method each CONDITION call pinned, m, the call
 -- itself, oc, whose application's key finds what the author wrote, and the call's declared
 -- parameters, p, which state the table whose generated record a parameter takes. What is written for
 -- a parameter, by name, is graphitron_call_written_parameter's, w.

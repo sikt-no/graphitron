@@ -4391,17 +4391,18 @@ input FilmConditionInput {
         })
 }
 
-# R355: a @condition on an input-OBJECT field whose method descends one level into the nested
-# scalar fields. The method searchVerdiRange-style signature is rentalRateRange(table, fra, til);
-# fra/til match RentalRateRange.{fra,til} by name. override:true so the wrapper's nested fields
-# need not map to columns (the method owns the predicate entirely).
+# R355: a @condition on an input-OBJECT field whose method takes the nested scalar fields one level
+# in. The method searchVerdiRange-style signature is rentalRateRange(table, fra, til); argMapping
+# binds fra/til to RentalRateRange.{fra,til}. override:true so the wrapper's nested fields need not
+# map to columns (the method owns the predicate entirely).
 input RentalRateRange { fra: BigDecimal  til: BigDecimal }
 
 input FilmRentalRangeFilter {
     rentalRateRange: RentalRateRange
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
-            method: "rentalRateRange"
+            method: "rentalRateRange",
+            argMapping: "fra: rentalRateRange.fra, til: rentalRateRange.til"
         }, override: true)
 }
 
@@ -4413,7 +4414,8 @@ input FilmRentalRangeFilterDefaulted {
     rentalRateRange: RentalRateRangeDefaulted = {}
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
-            method: "rentalRateRange"
+            method: "rentalRateRange",
+            argMapping: "fra: rentalRateRange.fra, til: rentalRateRange.til"
         }, override: true)
 }
 

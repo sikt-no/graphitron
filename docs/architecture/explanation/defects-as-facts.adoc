@@ -253,7 +253,7 @@ A detail relation is stored when a reader asks for it, and not before. The condi
 defects once wrote each declaration they name as a row under the defect; nothing read those rows,
 so they went, and the declarations stand in the detail string until a reader needs them listed.
 
-The call parameter defects are the example. `PARAMETER_UNFILLED`, `PARAMETER_AMBIGUOUS` and
+The call parameter defects are the example. `PARAMETER_UNFILLED` and
 `PARAMETER_FILLED_TWICE` are stated for every call, a `@service` method's and a `@condition`'s alike,
 and worded to hold for both, as is `PARAMETER_NAMES_MISSING`, an unfilled parameter whose class was
 compiled without the names anything binds by. A finding is its position and code, so one written directive that

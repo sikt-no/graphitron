@@ -1,12 +1,13 @@
-# A service call's parameter that nothing fills, that more than one argument could fill by type, or
-# that two written fills reach, and the edges around them. unfilledFilms takes a method whose ids
-# parameter, a List<Integer>, has no argument of its name, no pair and no argument of its type: its
-# one argument other is a list of String, so the two are the last parameter and argument left, but
-# both have a Java type and they disagree, and a call pairing them would not compile.
-# ambiguousFilms offers two lists of Int to that one parameter, so type cannot choose. greetedTwice names userId in argMapping and in contextArguments both, so nothing says which
-# fills it. namelessList calls a class compiled without -parameters, whose parameters carry no name
-# for an argument to match; the one Int argument still fills the one int parameter by type, while
-# namelessUnfilled, with no argument to fill it by type, is the build's to fix, not an unbound name.
+# A service call's parameter that nothing fills, or that two written fills reach, and the edges
+# around them. A value parameter is filled by its name or by what is written for it, never by its
+# type alone. unfilledFilms takes a method whose ids parameter, a List<Integer>, has no argument of
+# its name and no pair: its one argument other is a list of String. typedFilms offers its one list
+# of Int, the only argument, to the List<Integer> filmIds, and it is unfilled all the same;
+# typedFilmsMapped is the near miss, argMapping naming the argument. greetedTwice names userId in
+# argMapping and in contextArguments both, so nothing says which fills it. namelessList and
+# namelessUnfilled call a class compiled without -parameters, whose parameters carry no name for an
+# argument or an entry to match: each is the build's to fix, not an unbound name, namelessList
+# though an argument of the parameter's type is there.
 # unlandedFilms names filmIds in a pair whose path lands nowhere: that is the pair's defect, so the parameter has no
 # fill and is not reported unfilled a second time. contextPair fills userId from a $context pair,
 # which a @service reads.
@@ -60,9 +61,12 @@ type Query {
   unfilledFilms(other: [String!]): String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService",
       method: "filmsByService"})
-  ambiguousFilms(first: [Int!], second: [Int!]): String @service(service: {
+  typedFilms(ids: [Int!]): String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService",
       method: "filmsByServiceRenamed"})
+  typedFilmsMapped(ids: [Int!]): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService",
+      method: "filmsByServiceRenamed", argMapping: "filmIds: ids"})
   greetedTwice(name: String): String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.UserGreetingService",
       method: "greet", argMapping: "userId: name"}, contextArguments: ["userId"])
@@ -86,9 +90,10 @@ type Query {
 extend schema @assertContains(relation: "graphitron_occurrence_call_parameter_defect", rows: """
   coordinate,          position, parameter_name, code
   Query.unfilledFilms, 1,        ids,            PARAMETER_UNFILLED
-  Query.ambiguousFilms, 1,       filmIds,        PARAMETER_AMBIGUOUS
+  Query.typedFilms,    1,        filmIds,        PARAMETER_UNFILLED
   Query.greetedTwice,  0,        userId,         PARAMETER_FILLED_TWICE
   Query.namelessUnfilled, 0,     ,               PARAMETER_NAMES_MISSING
+  Query.namelessList,  0,        ,               PARAMETER_NAMES_MISSING
   Query.recordsAtRoot, 0,        films,          PARAMETER_UNFILLED
   Mutation.rowsAtRoot, 0,        keys,           PARAMETER_UNFILLED
   Query.listForInput,  0,        titles,         PARAMETER_UNFILLED
@@ -99,20 +104,15 @@ extend schema @assertAbsent(relation: "graphitron_occurrence_call_parameter_defe
   coordinate
   Query.unlandedFilms
   Query.contextPair
-  Query.namelessList
-  """)
-
-# The mismatched last pair is no candidate either, so nothing calls it ambiguous instead.
-extend schema @assertAbsent(relation: "graphitron_occurrence_call_parameter_candidate", rows: """
-  coordinate,          position
-  Query.unfilledFilms, 1
+  Query.typedFilmsMapped
   """)
 
 extend schema @assertAbsent(relation: "graphitron_occurrence_call_parameter", rows: """
   coordinate,          position
   Query.unfilledFilms, 1
   Query.greetedTwice,  0
-  Query.ambiguousFilms, 1
+  Query.typedFilms,    1
+  Query.namelessList,  0
   Query.unlandedFilms, 1
   """)
 
@@ -120,7 +120,7 @@ extend schema @assertContains(relation: "graphitron_occurrence_call_parameter", 
   coordinate,          position, fill
   Query.unlandedFilms, 0,        DSL_CONTEXT
   Query.contextPair,   0,        CONTEXT_KEY
-  Query.namelessList,  0,        ARGUMENT
+  Query.typedFilmsMapped, 1,     ARGUMENT
   """)
 
 # The key contextPair's CONTEXT_KEY fill reads, written for its parameter by the $context pair.
@@ -129,11 +129,11 @@ extend schema @assertContains(relation: "graphitron_call_written_parameter", row
   Query.contextPair, userId,         userId
   """)
 
-# Each parameter nothing fills, two arguments could fill or two fills reach is refused at its call.
+# Each parameter nothing fills or two fills reach is refused at its call.
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
   code,                       coordinate
   PARAMETER_UNFILLED,         Query.unfilledFilms
-  PARAMETER_AMBIGUOUS,        Query.ambiguousFilms
+  PARAMETER_UNFILLED,         Query.typedFilms
   PARAMETER_FILLED_TWICE,     Query.greetedTwice
   ARGMAPPING_PATH_UNRESOLVED, Query.unlandedFilms
   """)
@@ -143,6 +143,7 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
   code,                    coordinate
   PARAMETER_NAMES_MISSING, Query.namelessUnfilled
+  PARAMETER_NAMES_MISSING, Query.namelessList
   """)
 
 extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
@@ -159,7 +160,7 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
 extend schema @assertContains(relation: "graphitron_occurrence_call_parameter_defect", rows: """
   code,                   coordinate,           call,     position, parameter_name
   PARAMETER_UNFILLED,     Query.unfilledFilms,  producer, 1,        ids
-  PARAMETER_AMBIGUOUS,    Query.ambiguousFilms, producer, 1,        filmIds
+  PARAMETER_UNFILLED,     Query.typedFilms,     producer, 1,        filmIds
   PARAMETER_FILLED_TWICE, Query.greetedTwice,   producer, 0,        userId
   """)
 

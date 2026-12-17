@@ -16,7 +16,7 @@ input RentalRateRange { fra: BigDecimal  til: BigDecimal }
 input FilmRentalRangeFilter {
   rentalRateRange: RentalRateRange @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
-      method: "rentalRateRange"}, override: true)
+      method: "rentalRateRange", argMapping: "fra: rentalRateRange.fra, til: rentalRateRange.til"}, override: true)
 }
 input FilmPrefixInput { titlePrefix: String }
 # Bounds named apart from the parameters they fill, so only the argMapping can bind them.
@@ -50,24 +50,23 @@ type Query {
   filmsByPath(filter: FilmPrefixInput): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
       method: "filmTitlePrefixCondition", argMapping: "titlePrefix: filter.titlePrefix"}, override: true)
-  # By type, one and one: an input object and a bean nothing else in it could be.
+  # A pair naming an input object whole, which a bean takes.
   filmsByBean(input: FilmTitleInput): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
-      method: "filmTitleRecord"}, override: true)
-  # By type, a Java type once on each side.
+      method: "filmTitleRecord", argMapping: "filter: input"}, override: true)
+  # A pair naming an argument of another name.
   filmsByType(title: String): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
-      method: "filmTitlePrefixCondition"}, override: true)
-  # By type on a connection, whose paging arguments are the page's and no slot of the condition's,
-  # so after, a String too, does not compete with title.
+      method: "filmTitlePrefixCondition", argMapping: "titlePrefix: title"}, override: true)
+  # The same on a connection, whose paging arguments are the page's and no slot of the condition's.
   filmsByTypePaged(title: String): [Film!]! @asConnection @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
-      method: "filmTitlePrefixCondition"}, override: true)
-  # By type, one level into an input object by name and type.
+      method: "filmTitlePrefixCondition", argMapping: "titlePrefix: title"}, override: true)
+  # A pair's path one level into an input object.
   filmsByField(filter: FilmPrefixInput): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
-      method: "filmTitlePrefixCondition"}, override: true)
-  # On an input field: one level into it by name and type, a custom scalar's class its @scalarType's.
+      method: "filmTitlePrefixCondition", argMapping: "titlePrefix: filter.titlePrefix"}, override: true)
+  # On an input field: one level into it through argMapping, a custom scalar's class its @scalarType's.
   filmsByRentalRateRange(filter: FilmRentalRangeFilter): [Film!]!
   # On an input field, its input object's fields through argMapping, the head the field's own name.
   filmsByRentalRateBounds(filter: FilmRentalBoundsFilter): [Film!]!
@@ -185,13 +184,15 @@ extend schema @assertContains(relation: "graphitron_occurrence_input_type", rows
   Query.filmsByType(title:),                                 String,          SCALAR,       FALSE,   java.lang.String
   """)
 
-# The bounds' fills came from the argMapping's pairs, a parameter filled by name having no row; and
-# their input object builds into no class, the call taking its fields one by one.
+# The bounds' and the range's fills came from the argMapping's pairs, a parameter filled by name
+# having no row; and their input object builds into no class, the call taking its fields one by one.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter_pair",
     where: "coordinate LIKE 'Query.filmsByRentalRate%'", rows: """
-  coordinate,                                    call,                  position, target_name
-  Query.filmsByRentalRateBounds(filter.bounds:), condition:public.film, 1,        fra
-  Query.filmsByRentalRateBounds(filter.bounds:), condition:public.film, 2,        til
+  coordinate,                                            call,                  position, target_name
+  Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film, 1,        fra
+  Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film, 2,        til
+  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film, 1,        fra
+  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film, 2,        til
   """)
 extend schema @assertAbsent(relation: "graphitron_occurrence_built_class", rows: """
   coordinate

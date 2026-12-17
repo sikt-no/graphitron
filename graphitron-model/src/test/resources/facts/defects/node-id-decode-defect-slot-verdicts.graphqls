@@ -143,7 +143,7 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdSlotService", method: "pairByWideTuple"})
   # A bean's member is judged as a parameter is: a String member refused, the node's record taken.
   surveyByFilm(in: FilmSurveyNoteInput!): FilmDraftsCountedPayload
-    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmSurveyService", method: "count"})
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmSurveyService", method: "count", argMapping: "survey: in"})
   assignByFilm(in: FilmRecordAssignmentInput!): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService", method: "assignFilmRecord"})
   # ... and another node's id into that member, of a record that is not its own.

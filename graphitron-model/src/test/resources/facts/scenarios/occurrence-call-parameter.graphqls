@@ -2,13 +2,12 @@
 # its members, a context key, and an argument path an argMapping pair names, which may land on an
 # input field, through a list of input objects too. Where nothing is written, the jOOQ context fills a parameter of its type, DSLContext or
 # Configuration, each one where a method takes it twice; an argument of the call fills the parameter of its name; and a collection at a call
-# with a source takes what the source hands it, in each shape a batched child service signs. Last, a
-# parameter and an argument that are each other's only match by type bind whatever their names: a
-# list of an input object and a List of the record class it is built into, a list of Int and a
-# List<Integer>; and where one named parameter and one argument are all that is left and type cannot
-# tell them apart, they pair too, as Film.titlesSince's Date argument takes its LocalDate. A scalar
-# a @scalarType binds has the Java type its constant coerces to, so Film.titlesLabelledSince's Day
-# argument takes its LocalDate by type beside a String that takes the String. An argument a
+# with a source takes what the source hands it, in each shape a batched child service signs. Nothing
+# fills a parameter by its type alone: a parameter named apart from its argument takes it through an
+# argMapping entry, a list of an input object filling a List of the record class it is built into,
+# a list of Int a List<Integer>, and Film.titlesSince's Date argument its LocalDate. A scalar a
+# @scalarType binds has the Java type its constant coerces to, so Film.titlesLabelledSince's Day
+# argument fills its LocalDate beside a String that takes the String. An argument a
 # call takes is bound to the parameter that takes it, seen from the argument. An enum argument fills a
 # String with its name or a Java enum with its constant, and through a list of input objects an
 # argument path may run under two lists; FillShapeService's calls each take one family of these.
@@ -25,10 +24,10 @@ type Film @table(name: "film") {
   title: String
   titlesSince(on: Date): String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FilmService",
-      method: "titlesSince"})
+      method: "titlesSince", argMapping: "since: on"})
   titlesLabelledSince(on: Day, tag: String): String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FilmService",
-      method: "titlesLabelledSince"})
+      method: "titlesLabelledSince", argMapping: "since: on, label: tag"})
   titleUppercase: String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FilmService",
       method: "titleUppercase"})
@@ -130,10 +129,10 @@ type Query {
       method: "filmCountOn"})
   callFilmsByType(wanted: [Int!]): [Film] @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService",
-      method: "filmsByServiceRenamed"})
+      method: "filmsByServiceRenamed", argMapping: "filmIds: wanted"})
   countDrafts(in: [FilmDraftIn!]!): FilmDraftsCountedPayload @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FilmRecordDraftService",
-      method: "count"})
+      method: "count", argMapping: "drafts: in"})
   holderOne(filmId: Int!): FilmBlurbHolder @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
   censusPayload(id: Int!): FilmCensusPayload @service(service: {
@@ -259,7 +258,6 @@ extend schema @assertContains(relation: "graphitron_occurrence_binding_parameter
 extend schema @assertAbsent(relation: "graphitron_occurrence_call_parameter_defect", rows: """
   code
   PARAMETER_UNFILLED
-  PARAMETER_AMBIGUOUS
   PARAMETER_FILLED_TWICE
   """)
 

@@ -91,15 +91,14 @@ class ConditionBindingShapePipelineTest {
     @Test
     void aTableSlotNamedAfterAFieldArgumentDoesNotClaimTheArgumentsSlot() {
         // A table parameter named after the field's only argument. A table slot never claims a
-        // GraphQL slot, so the argument stays unclaimed and type-based inference binds `kriterier`
-        // to it. Reading the table slot's name as a claim left the slot claimed, inference returned
-        // early, and `kriterier` fell through to "not a GraphQL argument and not a context key".
+        // GraphQL slot, so the argument stays free for the argMapping entry binding `kriterier`
+        // to it, and the table slot keeps its own name beside it.
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }
             input FilmFilter { title: String @field(name: "title") }
             type Query {
                 films(film: FilmFilter): [Film!]! @condition(condition: {
-                    className: "%s", method: "tableSlotNamedLikeAnArgument"})
+                    className: "%s", method: "tableSlotNamedLikeAnArgument", argMapping: "kriterier: film"})
             }
             """.formatted(STUB));
         var field = schema.field("Query", "films");

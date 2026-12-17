@@ -244,7 +244,7 @@ class NodeIdParticipantRoutePipelineTest {
             input StockFilter {
                 languageId: ID @nodeId(typeName: "Language")
                     @referenceFor(type: "Film", path: [{key: "film_language_id_fkey"}])
-                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique"}, override: true)
+                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique", argMapping: "whatever: languageId"}, override: true)
             }
             type Query { stock(filter: StockFilter): [Stock!]! }
             """);
@@ -263,7 +263,7 @@ class NodeIdParticipantRoutePipelineTest {
                 languageId: ID @nodeId(typeName: "Language")
                     @referenceFor(type: "Film", path: [{key: "no_such_fkey"}])
                     @referenceFor(type: "Inventory", path: [{key: "inventory_film_id_fkey"}, {key: "film_language_id_fkey"}])
-                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique"}, override: true)
+                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique", argMapping: "whatever: languageId"}, override: true)
             }
             type Query { stock(filter: StockFilter): [Stock!]! }
             """)).contains("no_such_fkey");
@@ -287,7 +287,7 @@ class NodeIdParticipantRoutePipelineTest {
             type Query {
                 stock(
                     id: ID @nodeId
-                        @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique"}, override: true)
+                        @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique", argMapping: "whatever: id"}, override: true)
                 ): [Stock!]!
             }
             """);
@@ -361,7 +361,7 @@ class NodeIdParticipantRoutePipelineTest {
             union Stock = FilmNode | InventoryNode
             type Query {
                 stock(id: ID @nodeId): [Stock!]!
-                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique"}, override: true)
+                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique", argMapping: "whatever: id"}, override: true)
             }
             """);
 

@@ -1,7 +1,6 @@
 -- Service parameter defect rule: the rows the occurrence-producers stage writes into graphitron_occurrence_call_parameter_defect.
--- A service call's parameter defects: candidates by type that did not bind, and a parameter nothing
--- binds where no pair names it, the pair's defect being its own. Written by occurrence-producers once
--- the service calls' fills are; two written fills for one parameter are raised before the fills, from
+-- A service call's parameter defects: a parameter nothing binds where no pair names it, the pair's
+-- defect being its own. Written by occurrence-producers once the service calls' fills are; two written fills for one parameter are raised before the fills, from
 -- graphitron_occurrence_service_parameter_filled_twice_rule, and the fills read them.
 -- A parameter of a service's call an argument fills, by name or by a pair's path, that what the
 -- argument delivers does not fit, as graphitron_occurrence_value_slot states it: a list where the
@@ -53,30 +52,11 @@ SELECT DISTINCT cp.graph_name,
    AND l.call_coordinate = pp.coordinate AND l.receives = 'COMPONENT'
  WHERE cp.graph_name = ?1 AND cp.call_kind = 'SERVICE' AND cp.fill = 'ARGUMENT' AND NOT d.element_stated
 UNION ALL
--- A parameter of a service's call with candidates by type that did not bind: it could take more
--- than one argument, or an argument it could take could go to another parameter, so nothing says
--- which.
-SELECT DISTINCT c.graph_name,
-       c.coordinate,
-       c.call,
-       ps.call_kind,
-       c.position,
-       c.parameter_name,
-       'PARAMETER_AMBIGUOUS'
-  FROM graphitron_occurrence_call_parameter_candidate c
-  JOIN graphitron_occurrence_call_method ps
-    ON ps.graph_name = c.graph_name AND ps.coordinate = c.coordinate AND ps.call = c.call
-   AND ps.call_kind = 'SERVICE' AND ps.method_source_name = c.method_source_name
-   AND ps.method_class_name = c.method_class_name AND ps.method_name = c.method_name
-   AND ps.method_descriptor = c.method_descriptor
- WHERE c.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter s
-                    WHERE s.graph_name = c.graph_name AND s.coordinate = c.coordinate
-                      AND s.call = 'producer' AND s.position = c.position)
-UNION ALL
--- A parameter of a service's call no fill reaches and no argument could fill by type, where nothing
--- is written for it: a pair that fills nothing is the pair's defect, already reported where it is
--- written, and a context key written once always fills. One whose class was compiled without -parameters has no name anything could have bound,
--- so it is the build's to fix, not the binding's.
+-- A parameter of a service's call no fill reaches, where nothing is written for it: a pair that fills
+-- nothing is the pair's defect, already reported where it is written, and a context key written once
+-- always fills. A value parameter is filled by its name or by what is written for it, never by its
+-- type alone. One whose class was compiled without -parameters has no name anything could have
+-- bound, so it is the build's to fix, not the binding's.
 SELECT s.graph_name,
        s.coordinate,
        s.call,
@@ -97,8 +77,3 @@ SELECT s.graph_name,
                     WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
                       AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
                       AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_candidate c
-                    WHERE c.graph_name = s.graph_name AND c.coordinate = s.coordinate
-                      AND c.call = s.call AND c.method_source_name = s.method_source_name
-                      AND c.method_class_name = s.method_class_name AND c.method_name = s.method_name
-                      AND c.method_descriptor = s.method_descriptor AND c.position = p.position)

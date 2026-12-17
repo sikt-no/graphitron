@@ -27,7 +27,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDA
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static org.jooq.impl.DSL.noCondition;
@@ -108,14 +107,6 @@ public final class OccurrenceProducers {
         // The arguments each service call sees, once its candidates say which occurrences make one,
         // before the fills weigh them.
         arguments(dsl, graph, SERVICE, STAGE, "graphitron_occurrence_call_argument_rule", SERVICE);
-        // The arguments a service call's open parameters could take by type, at each candidate, which
-        // the parameter rule reads at the method the call takes.
-        var a = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE;
-        stage(dsl, a, List.of(a.GRAPH_NAME, a.COORDINATE, a.CALL, a.METHOD_SOURCE_NAME, a.METHOD_CLASS_NAME,
-                a.METHOD_NAME, a.METHOD_DESCRIPTOR, a.POSITION, a.ARGUMENT_COORDINATE),
-            List.of(a.GRAPH_NAME, a.COORDINATE, a.CALL, a.METHOD_SOURCE_NAME, a.METHOD_CLASS_NAME, a.METHOD_NAME,
-                a.METHOD_DESCRIPTOR, a.POSITION, a.PARAMETER_NAME, a.ARGUMENT_COORDINATE),
-            "graphitron_occurrence_call_parameter_candidate_rule", graph);
         // The calls and the methods they take, before the subtypes that are calls as well as producers;
         // a service's only, a condition's call waiting on the bindings. A service call has the one
         // candidate its reference resolves to, and takes it.
@@ -283,7 +274,7 @@ public final class OccurrenceProducers {
     /** The columns every call argument rule names, in order. */
     private static final List<Field<?>> ARGUMENT_COLUMNS = List.of(GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.GRAPH_NAME,
         GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.COORDINATE, GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.CALL_KIND,
-        GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.ARGUMENT_COORDINATE, GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.LANDED);
+        GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.ARGUMENT_COORDINATE);
 
     /**
      * Stages the arguments the calls of {@code callKind} see, from {@code stage}'s rule file

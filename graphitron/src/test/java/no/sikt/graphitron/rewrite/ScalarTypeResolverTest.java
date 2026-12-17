@@ -100,15 +100,6 @@ class ScalarTypeResolverTest {
         assertThat(ScalarTypeResolver.isSpecBuiltIn("DateTime")).isFalse();
     }
 
-    @Test
-    void builtInJavaType_returnsNullForUnknown() {
-        // builtInJavaType is the convenience callers use when they don't need the
-        // GraphQLScalarType constant; null means "not a built-in".
-        assertThat(ScalarTypeResolver.builtInJavaType("Int")).isEqualTo(ClassName.get(Integer.class));
-        assertThat(ScalarTypeResolver.builtInJavaType("ID")).isEqualTo(ClassName.get(String.class));
-        assertThat(ScalarTypeResolver.builtInJavaType("BigDecimal")).isNull();
-    }
-
     // ===== Consumer-supplied path: Resolved =====
 
     @Test

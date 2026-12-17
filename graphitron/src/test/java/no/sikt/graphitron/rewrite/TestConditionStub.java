@@ -158,9 +158,7 @@ class TestConditionStub {
 
     /**
      * Fixture: arg-level {@code @condition} whose Java parameter name does not match the
-     * GraphQL argument name, but the signature is type-unambiguous (one {@code Table<?>} plus
-     * one {@code String}). Used to assert that {@code argMapping} can be omitted when the
-     * type-based pairing is unique.
+     * GraphQL argument name, so the argument binds it through {@code argMapping}.
      */
     public static Condition argConditionTypeUnique(org.jooq.Table<?> table, String whatever) {
         throw new UnsupportedOperationException();
@@ -192,20 +190,9 @@ class TestConditionStub {
     }
 
     /**
-     * Fixture: arg-level {@code @condition} with two same-type non-Table parameters. Used
-     * to assert that the inference falls back to name-based matching when type alone is not
-     * sufficient to disambiguate the pairing.
-     */
-    public static Condition argConditionTwoStrings(org.jooq.Table<?> table, String first, String second) {
-        throw new UnsupportedOperationException();
-    }
-
-    /**
-     * Fixture: input-field {@code @condition} method whose two scalar parameters descend by
-     * name into a nested {@code @condition}-slot input object ({@code SokVerdiRange { fra, til }}),
-     * with no {@code argMapping}. Mirrors the motivating {@code searchVektingstallRange} shape.
-     * Used to assert the inferred {@link no.sikt.graphitron.rewrite.PathExpr} chain equals the one
-     * the explicit-{@code argMapping} sibling produces.
+     * Fixture: input-field {@code @condition} method whose two scalar parameters an
+     * {@code argMapping} binds one level into a nested input object
+     * ({@code SokVerdiRange { fra, til }}).
      */
     public static Condition searchVerdiRange(org.jooq.Table<?> table,
             java.math.BigDecimal fra, java.math.BigDecimal til) {
@@ -213,22 +200,13 @@ class TestConditionStub {
     }
 
     /**
-     * Fixture: input-field {@code @condition} method whose single list parameter descends by
-     * name into a list-shaped nested input-object field ({@code verdier: [BigDecimal]}). Pins the
-     * computed {@code liftsList=true} on the inferred depth-1 {@code Step}.
+     * Fixture: input-field {@code @condition} method whose single list parameter an
+     * {@code argMapping} binds into a list-shaped nested input-object field
+     * ({@code verdier: [BigDecimal]}). Pins the computed {@code liftsList=true} on the depth-1
+     * {@code Step}.
      */
     public static Condition searchVerdiList(org.jooq.Table<?> table,
             java.util.List<java.math.BigDecimal> verdier) {
-        throw new UnsupportedOperationException();
-    }
-
-    /**
-     * Fixture: field-level {@code @condition} method whose parameter name matches a nested
-     * field present in two distinct input-object arguments, so the depth-1 inference finds two
-     * candidates across slots and yields, leaving {@code fra} unbound for the existing
-     * name-mismatch rejection.
-     */
-    public static Condition searchVerdiAmbiguous(org.jooq.Table<?> table, java.math.BigDecimal fra) {
         throw new UnsupportedOperationException();
     }
 

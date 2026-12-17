@@ -376,8 +376,7 @@ landing's defect rather than a whole-slot fill read off an absent row. A fill st
 pair it came from in `graphitron_occurrence_call_parameter_pair`, written beside the inferred
 fills that have none, so a reader reaches the projection by keys: fill, pair, landing, key column.
 A projection onto a `@nodeId` naming an interface or union, several node bindings at one landing,
-is refused for now, and the condition's third by-type step, which binds a field one level in as
-if `argMapping` named it, does not project (Alf, 2026-11-10).
+is refused for now (Alf, 2026-11-10).
 
 A root field we produce a query for has no source and so no path: the query starts on the table
 the field's type is bound to, and that table is the field's binding in
