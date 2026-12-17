@@ -11,8 +11,8 @@
 # NO_ROUTE_TO_TARGET. Its changes(title:) copies that need, landing on the base too. At the root,
 # Query.events(title:) lands on the base by argumentTableBound, and so do the input fields of its
 # filter. Query.events(note:) compares a column only jti_event_note has, and the base has none of
-# that name: COLUMN_UNRESOLVED. EventFilter.titleLike carries a @condition, which the read over the
-# base does not call yet: JOINED_TABLE_CONDITION_UNSUPPORTED.
+# that name: COLUMN_UNRESOLVED. EventFilter.titleLike carries a @condition, which lands on the base
+# with its need and is called there, drawing nothing.
 #
 # Query.events(eventId:) is a bare @nodeId, and resolves against the one node over the base, EventNode.
 #
@@ -131,19 +131,17 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type",
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
-    where: "code IN ('COLUMN_UNRESOLVED', 'JOINED_TABLE_CONDITION_UNSUPPORTED', 'REFERENCE_FOR_MISPLACED')",
+    where: "code IN ('COLUMN_UNRESOLVED', 'REFERENCE_FOR_MISPLACED')",
     rows: """
   coordinate,                code
-  EventFilter.titleLike,     JOINED_TABLE_CONDITION_UNSUPPORTED
   EventRefFilter.taggedBy,   REFERENCE_FOR_MISPLACED
   Query.events(note:),       COLUMN_UNRESOLVED
   Query.eventsBy(noteBy:),   REFERENCE_FOR_MISPLACED
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail",
-    where: "code IN ('JOINED_TABLE_CONDITION_UNSUPPORTED', 'REFERENCE_FOR_MISPLACED')", rows: """
+    where: "code = 'REFERENCE_FOR_MISPLACED'", rows: """
   code,                               detail
-  JOINED_TABLE_CONDITION_UNSUPPORTED, Query.events
   REFERENCE_FOR_MISPLACED,            Query.eventsBy
   REFERENCE_FOR_MISPLACED,            Query.eventsBy
   """)

@@ -1,0 +1,100 @@
+# A field returning an interface whose participants a discriminator tells apart, each on a detail
+# table of its own joined onto the interface's, reads its rows off the interface's table, party, and
+# every @condition it carries is called there. Query.partiesWhere carries one on the field. A root
+# binds party and each participant's table, party_individual and party_company, which its read scope
+# counts, but its own @condition is a call on party alone, so its condition method is stated there
+# once. Query.partiesNamed carries one on an argument and Query.partiesFiltered on an input field:
+# each lands on party with its need, and its condition method is stated there alone.
+# Query.partiesById compares an argument to party_id, which lands on party and binds and is compared
+# there. Under an object, Individual.related, a connection over Party, and Individual.relatedList, a
+# list over it, bind party alone, and each one's own @condition is stated and called there.
+# Query.contentWhere filters a single-table interface, every participant on the interface's own
+# table. Nothing here is refused.
+
+interface Party @table(name: "party") @discriminate(on: "party_kind") {
+  partyId:     Int!    @field(name: "party_id")
+  displayName: String! @field(name: "display_name")
+}
+
+type Individual implements Party @table(name: "party_individual") @discriminator(value: "INDIVIDUAL") {
+  partyId:     Int!    @field(name: "party_id")
+  displayName: String! @reference(path: [{key: "party_individual_party_id_fkey"}]) @field(name: "display_name")
+}
+
+type Company implements Party @table(name: "party_company") @discriminator(value: "COMPANY") {
+  partyId:     Int!    @field(name: "party_id")
+  displayName: String! @reference(path: [{key: "party_company_party_id_fkey"}]) @field(name: "display_name")
+}
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  contentId: Int! @field(name: "CONTENT_ID")
+}
+
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  contentId: Int! @field(name: "CONTENT_ID")
+}
+
+input PartyFilter {
+  firstName: String @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+      method: "firstNamePrefix"}, override: true)
+}
+
+extend type Individual {
+  related(first: Int, after: String): [Party!]! @asConnection @reference(path: [{key: "party_individual_party_id_fkey"}])
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+      method: "firstNameStartsWithM"})
+  relatedList: [Party!]! @reference(path: [{key: "party_individual_party_id_fkey"}])
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+      method: "firstNameStartsWithM"})
+}
+
+type Query {
+  partiesWhere: [Party!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+      method: "firstNameStartsWithM"})
+  partiesNamed(firstName: String @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+      method: "firstNamePrefix"}, override: true)): [Party!]!
+  partiesFiltered(filter: PartyFilter): [Party!]!
+  partiesById(partyId: Int @field(name: "party_id")): [Party!]!
+  contentWhere: [Content!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+      method: "firstNameStartsWithM"})
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_table",
+    where: "coordinate = 'Query.partiesWhere'", rows: """
+  coordinate,         bound
+  Query.partiesWhere, public.party
+  Query.partiesWhere, public.party_company
+  Query.partiesWhere, public.party_individual
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_condition",
+    where: "coordinate IN ('Query.partiesWhere', 'Individual.related', 'Individual.relatedList')", rows: """
+  coordinate,              bound
+  Individual.related,      public.party
+  Individual.relatedList,  public.party
+  Query.partiesWhere,      public.party
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature",
+    where: "coordinate IN ('Query.partiesWhere', 'Query.partiesNamed', 'Query.partiesFiltered', 'Individual.related', 'Individual.relatedList')", rows: """
+  coordinate,             bound
+  Individual.related,     public.party
+  Individual.relatedList, public.party
+  Query.partiesFiltered,  public.party
+  Query.partiesNamed,     public.party
+  Query.partiesWhere,     public.party
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column",
+    where: "coordinate = 'Query.partiesById(partyId:)'", rows: """
+  coordinate,                  table_name, column_name
+  Query.partiesById(partyId:), party,      party_id
+  """)

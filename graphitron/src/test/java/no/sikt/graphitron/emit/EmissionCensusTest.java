@@ -181,12 +181,13 @@ class EmissionCensusTest {
             "Actor.categoryFilmCounts actor_category_film_count",
             "Actor.categoryFilmCountsConnection actor_category_film_count",
             "Actor.filmsConnection films_for_actor", "Actor.filmsConnectionSplit films_for_actor",
+            "EventStream.eventsTitled jti_event",
             "Film.actorsBySplitLookupGenerated actor", "Film.actorsExceptEdFaceted actor",
             "Film.actorsFaceted actor", "Film.actorsGenerated actor",
             "Film.castCategoryFilmCounts actor_category_film_count", "Film.filmContentsFaceted content",
             "Film.info.castFaceted actor", "Film.inlineBundle.languageFiltered language",
             "FilmActor.categoryFilmCounts actor_category_film_count", "Language.filmsByMixedFilter film",
-            "Language.filmsByMixedFilterSplit film", "Query.actorFilmsFiltered films_for_actor",
+            "Language.filmsByMixedFilterSplit film", "PartyCircle.members party", "Query.actorFilmsFiltered films_for_actor",
             "Query.actorsByFilmFilter actor",
             "Query.actorsByFilmFilterConnection actor", "Query.actorsByFilmIds actor",
             "Query.addressesByCountryName address", "Query.addressesByCustomerIds address",
@@ -204,7 +205,7 @@ class EmissionCensusTest {
             "Query.customersByConditionDistrict customer", "Query.customersByDistrictBean customer",
             "Query.customersByMultiFieldFilter customer", "Query.customersByNullableAddressIds customer", "Query.customersByTwoNames customer",
             "Query.customersOfPrincipal customer", "Query.customersSeenByUser customer",
-            "Query.endorsementsByNodeId film_endorsement", "Query.fanItem fan_base",
+            "Query.endorsementsByNodeId film_endorsement", "Query.eventsTitled jti_event", "Query.fanItem fan_base",
             "Query.filmActorBySingularCompositeNodeId film_actor", "Query.filmActorsByCompositeNodeIds film_actor",
             "Query.filmActorsByNullableNodeIds film_actor", "Query.filmActorsByPairList film_actor",
             "Query.filmActorsByPairs film_actor", "Query.filmActorsFaceted film_actor", "Query.films film",
@@ -243,7 +244,7 @@ class EmissionCensusTest {
             "Query.occupantsByNullableIds customer", "Query.occupantsByNullableIds staff",
             "Query.occupantsByStoreId customer", "Query.occupantsByStoreId staff",
             "Query.occupantsByTypedNamePrefix customer", "Query.occupantsByTypedNamePrefix staff",
-            "Query.occupantsStartingWithM customer", "Query.occupantsStartingWithM staff",
+            "Query.occupantsStartingWithM customer", "Query.occupantsStartingWithM staff", "Query.partiesWhere party",
             "Query.presenceDetail presence_detail", "Query.presenceDetailNode presence_detail",
             "Query.presenceDetailRequired presence_detail", "Query.presenceHostRefs presence_host",
             "Query.presenceHosts presence_host", "Query.projectNotesByPlainFilter project_note",
@@ -351,7 +352,7 @@ class EmissionCensusTest {
             "FilmInventory", "HostLabelsComputedRow", "HostLabelsRow", "HostLanguageNames", "Individual",
             "InvCondMember", "Inventory", "InventoryItem",
             "InventoryUnit", "KeyedCategoryFilmCount", "KeyedNode", "LanguageAlias", "LanguageNode", "LevelInterval", "Mailbox", "NamedCity",
-            "PagedA", "PagedB", "Party", "PaymentLegacyProbe", "Person", "PresenceDetail",
+            "PagedA", "PagedB", "Party", "PartyCircle", "PaymentLegacyProbe", "Person", "PresenceDetail",
             "PresenceDetailNode", "PresenceHost", "PresenceHostRefs", "PresenceItem", "Project",
             "ProjectEvent", "ProjectNote", "Rental", "RoleAssignment", "RoleHolder", "ScopeMarker", "SecureNote",
             "SessionCustomer", "ShortContent", "SplitFilterTarget", "SplitKeyChild",
@@ -468,7 +469,7 @@ class EmissionCensusTest {
     @Test
     void theCensusOfTheExampleSchemasChildLoads() {
         assertThat(childLoads.coordinates()).as("the child connections the store loads")
-            .containsExactlyInAnyOrder("EventStream.events", "FanOwner.fanItemsConnection",
+            .containsExactlyInAnyOrder("EventStream.events", "EventStream.eventsTitled", "FanOwner.fanItemsConnection",
                 "Film.filmContentsConnection");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reason) ->
@@ -477,7 +478,7 @@ class EmissionCensusTest {
         assertThat(excluded)
             // A list or one record, which the walk's batched rows still read.
             .containsEntry("NOT_A_CONNECTION", List.of("Film.filmContent", "Film.filmContents",
-                "Film.filmContentsByFilmTitle"))
+                "Film.filmContentsByFilmTitle", "PartyCircle.members"))
             // A faceted connection, whose facets the keyed page does not count per parent yet; its filter is
             // a condition method of its own besides.
             .containsEntry("FACETED", List.of("Film.filmContentsFaceted"))
@@ -531,7 +532,7 @@ class EmissionCensusTest {
                 "Query.customersByMultiFieldFilter",
                 "Query.customersByNullableAddressIds", "Query.customersByTwoNames", "Query.customersOfPrincipal",
                 "Query.customersSeenByUser", "Query.divergedRefChildren", "Query.divergedRefOrgs",
-                "Query.endorsementsByNodeId", "Query.eventStreams", "Query.fanItem", "Query.filmActorByNodeId",
+                "Query.endorsementsByNodeId", "Query.eventStreams", "Query.eventsTitled", "Query.fanItem", "Query.filmActorByNodeId",
                 "Query.filmActorBySingularCompositeNodeId", "Query.filmActorsByCompositeNodeIds",
                 "Query.filmActorsByIdKey", "Query.filmActorsByKey", "Query.filmActorsByNullableNodeIds", "Query.filmActorsByPairList",
                 "Query.filmActorsByPairs", "Query.filmActorsFaceted", "Query.filmById", "Query.filmSameRows",
@@ -562,7 +563,7 @@ class EmissionCensusTest {
                 "Query.filmsWithNestedImplicit", "Query.hostLabelRows", "Query.inventoryById",
                 "Query.inventoryItemsByIds", "Query.languageByKey", "Query.languageBySingleKey",
                 "Query.languagesByKeyFiltered", "Query.languagesByKeyGenerated", "Query.levelIntervals",
-                "Query.namedCitiesByCountryName", "Query.pivotHosts", "Query.presenceDetail",
+                "Query.namedCitiesByCountryName", "Query.partiesWhere", "Query.partyCircles", "Query.pivotHosts", "Query.presenceDetail",
                 "Query.presenceDetailByKey", "Query.presenceDetailNode", "Query.presenceDetailRequired",
                 "Query.presenceHostRefs", "Query.presenceHosts", "Query.projectNotesByPlainFilter",
                 "Query.projectNotesByPlainFilterConnection", "Query.projectNotesByProject", "Query.projects",
@@ -714,7 +715,7 @@ class EmissionCensusTest {
                 "public_.KeyedNodeOrders#tableKey", "public_.LanguageOrders#tableKey",
                 "public_.LevelIntervalOrders#query$levelIntervals", "public_.MailboxOrders#tableKey",
                 "public_.PagedAOrders#query$pagedItemsByName", "public_.PagedAOrders#tableKey",
-                "public_.PagedBOrders#query$pagedItemsByName", "public_.PagedBOrders#tableKey",
+                "public_.PagedBOrders#query$pagedItemsByName", "public_.PagedBOrders#tableKey", "public_.PartyCircleOrders#tableKey",
                 "public_.PartyCompanyOrders#tableKey", "public_.PartyIndividualOrders#tableKey", "public_.PartyOrders#tableKey",
                 "public_.PaymentOrders#tableKey", "public_.PivotNestingHostOrders#tableKey",
                 "public_.PresenceDetailOrders#tableKey", "public_.PresenceHostOrders#tableKey",
@@ -782,7 +783,7 @@ class EmissionCensusTest {
                 "Query.customersByTwoNames query$customersByTwoNames",
                 "Query.customersOfPrincipal query$customersOfPrincipal", "Query.customersSeenByUser tableKey",
                 "Query.divergedRefChildren query$divergedRefChildren", "Query.divergedRefOrgs query$divergedRefOrgs",
-                "Query.endorsementsByNodeId tableKey", "Query.eventStreams tableKey",
+                "Query.endorsementsByNodeId tableKey", "Query.eventStreams tableKey", "Query.eventsTitled tableKey",
                 "Query.filmActorBySingularCompositeNodeId tableKey",
                 "Query.filmActorsByCompositeNodeIds tableKey", "Query.filmActorsByNullableNodeIds tableKey",
                 "Query.filmActorsByPairList tableKey", "Query.filmActorsByPairs tableKey",
@@ -821,7 +822,7 @@ class EmissionCensusTest {
                 "Query.filmsWithMultiImplicit tableKey", "Query.filmsWithNestedImplicit tableKey",
                 "Query.hostLabelRows tableKey", "Query.inventoryItemsByIds tableKey",
                 "Query.levelIntervals query$levelIntervals", "Query.namedCitiesByCountryName tableKey",
-                "Query.pivotHosts tableKey", "Query.presenceHosts tableKey",
+                "Query.partiesWhere tableKey", "Query.partyCircles tableKey", "Query.pivotHosts tableKey", "Query.presenceHosts tableKey",
                 "Query.projectNotesByPlainFilter tableKey", "Query.projectNotesByPlainFilterConnection tableKey",
                 "Query.projectNotesByProject tableKey", "Query.projects tableKey",
                 "Query.recentComedyFilmsForActor tableKey", "Query.recentFilmsForActor tableKey",

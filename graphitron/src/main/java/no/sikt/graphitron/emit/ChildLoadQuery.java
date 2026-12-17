@@ -20,6 +20,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
@@ -41,7 +42,8 @@ import static org.jooq.impl.DSL.selectOne;
 /**
  * The child connections over participants a discriminator tells apart that the store loads, as
  * {@link DiscriminatedAdmission} admits them: per occurrence, the page each parent is read
- * ({@link PageValues}: the shared table, the field's default order, its page size and participants),
+ * ({@link PageValues}: the shared table, the field's default order, its page size, participants and
+ * the condition method the shared table has),
  * the table its parent's key is of and how the one hop its lift starts at pairs that key with the
  * shared table, and the frame and connection its fetcher runs in. {@link ChildLoadEmitter} renders its
  * body.
@@ -159,11 +161,15 @@ public final class ChildLoadQuery {
                 new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));
         var session = field(exists(selectOne().from(ts)
             .where(ts.GRAPH_NAME.eq(ge.GRAPH_NAME), ts.TYPE_NAME.eq(ge.ITEM_TYPE_NAME))));
+        // The condition method the shared table has, where the field filters it: the one table the
+        // admission lets a loaded child's condition be stated on.
+        var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+        var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
         var out = new LinkedHashMap<String, Load>();
         store.dsl()
             .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, ge.ITEM_TYPE_NAME, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
                 te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, kr.KEY_SOURCE_NAME, kr.KEY_SCHEMA, kr.KEY_TABLE, correlation,
-                m.MAX_PAGE_SIZE, session)
+                m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS)
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(cn).on(cn.GRAPH_NAME.eq(o.GRAPH_NAME), cn.COORDINATE.eq(o.COORDINATE))
@@ -173,6 +179,10 @@ public final class ChildLoadQuery {
             .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
             .leftJoin(m).on(m.GRAPH_NAME.eq(o.GRAPH_NAME))
+            .leftJoin(bt).on(bt.GRAPH_NAME.eq(o.GRAPH_NAME), bt.COORDINATE.eq(o.COORDINATE),
+                bt.TABLE_SOURCE_NAME.eq(te.TABLE_SOURCE_NAME), bt.TABLE_SCHEMA.eq(te.TABLE_SCHEMA),
+                bt.TABLE_NAME.eq(te.TABLE_NAME))
+            .leftJoin(cs).on(cs.GRAPH_NAME.eq(bt.GRAPH_NAME), cs.COORDINATE.eq(bt.COORDINATE), cs.BOUND.eq(bt.BOUND))
             .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(admitted))
             .orderBy(o.COORDINATE)
             .forEach(row -> {
@@ -197,7 +207,9 @@ public final class ChildLoadQuery {
                 var connection = Optional.ofNullable(connections.get(coordinate));
                 var page = new PageValues(coordinate, row.value2(), row.value3(), row.value4(), table,
                     order.keys(), order.order(), pageSize, told,
-                    connection.map(ConnectionQuery.Row::outcome).orElse(null), Boolean.TRUE.equals(row.value14()));
+                    connection.map(ConnectionQuery.Row::outcome).orElse(null), Boolean.TRUE.equals(row.value14()),
+                    row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
+                        row.value17()));
                 out.put(coordinate, new Load(page, parent, row.value12(), frame, connection));
             });
         return new Loads(out, excluded);

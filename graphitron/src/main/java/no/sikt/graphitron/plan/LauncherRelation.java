@@ -79,7 +79,7 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted> roots,
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetchers,
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.MultiTable> multiTables,
-        Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+        Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
         FieldFacets facets, no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
 
     /** The relation over {@code rows}, with nothing the store states. */
@@ -98,7 +98,7 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted> roots,
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetchers,
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.MultiTable> multiTables,
-            Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+            Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
             FieldFacets facets, no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
         this(CoordinateIndex.of(rows, LauncherCommand::coordinate, "launcher"), carrierDsl, connections,
             roots, nodeFetchers, multiTables, batchedGlue, facets, childLoads);

@@ -12591,6 +12591,151 @@ class GraphQLQueryTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void eventStreams_filterEachStreamsPageAndCountByTheFieldsOwnCondition() {
+        // EventStream.eventsTitled's own @condition drops the PLAIN events inside each stream's page and
+        // its count: stream 1 keeps its NOTE and BADGE, stream 2 its NOTE, stream 3 nothing. One
+        // statement for the streams, one keyed page for all three, one grouped count.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            { eventStreams { streamId eventsTitled { totalCount edges { node { eventId } } } } }
+            """);
+        assertThat(QUERY_COUNT.get()).as("the streams, the keyed page and the grouped count").isEqualTo(3);
+        var byStream = titledByStream(data, "eventsTitled");
+        assertThat(byStream.get(1)).containsExactly(1, 2);
+        assertThat(byStream.get(2)).containsExactly(4);
+        assertThat(byStream.get(3)).isEmpty();
+        var counts = ((List<Map<String, Object>>) data.get("eventStreams")).stream().collect(Collectors.toMap(
+            s -> (Integer) s.get("streamId"), s -> ((Map<String, Object>) s.get("eventsTitled")).get("totalCount")));
+        assertThat(counts).containsEntry(1, 2).containsEntry(2, 1).containsEntry(3, 0);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventStreams_filterEachStreamsPageByAnArgumentsAnInputFieldsAndAPathsCondition() {
+        // An argument's @condition, an input field's, and one on the note row a path from the event
+        // reaches, each called on jti_event inside every stream's page beside the field's own.
+        Map<String, Object> prefixed = execute("""
+            { eventStreams { streamId eventsTitled(titlePrefix: "L") { totalCount edges { node { eventId } } } } }
+            """);
+        assertThat(titledByStream(prefixed, "eventsTitled")).containsEntry(1, List.of(2)).containsEntry(2, List.of())
+            .containsEntry(3, List.of());
+        var counts = ((List<Map<String, Object>>) prefixed.get("eventStreams")).stream().collect(Collectors.toMap(
+            s -> (Integer) s.get("streamId"), s -> ((Map<String, Object>) s.get("eventsTitled")).get("totalCount")));
+        assertThat(counts).as("each count under the argument's condition").containsEntry(1, 1).containsEntry(2, 0);
+        Map<String, Object> filtered = execute("""
+            { eventStreams { streamId eventsTitled(filter: {titlePrefix: "D"}) { edges { node { eventId } } } } }
+            """);
+        assertThat(titledByStream(filtered, "eventsTitled")).containsEntry(1, List.of()).containsEntry(2, List.of(4));
+        Map<String, Object> noted = execute("""
+            { eventStreams { streamId eventsTitled(notePrefix: "Agenda") { edges { node { eventId } } } } }
+            """);
+        assertThat(titledByStream(noted, "eventsTitled")).as("event 4, a NOTE with no note row, reaches none")
+            .containsEntry(1, List.of(1)).containsEntry(2, List.of());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventStreams_readEachAliasWithItsOwnArguments() {
+        // Two aliases of one field with different arguments are two loaders, each batching every
+        // stream under its own arguments: one keyed page each.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            { eventStreams {
+                streamId
+                k: eventsTitled(titlePrefix: "K") { edges { node { eventId } } }
+                l: eventsTitled(titlePrefix: "L") { edges { node { eventId } } }
+            } }
+            """);
+        assertThat(QUERY_COUNT.get()).as("the streams and one keyed page per alias").isEqualTo(3);
+        assertThat(titledByStream(data, "k")).containsEntry(1, List.of(1)).containsEntry(2, List.of());
+        assertThat(titledByStream(data, "l")).containsEntry(1, List.of(2)).containsEntry(2, List.of());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventsTitled_filtersTheRootPageByAnArgumentsAndAnInputFieldsCondition() {
+        // At the root an argument's and an input field's @condition land on jti_event and are called
+        // there; with neither, every event a participant states, the ARCHIVED one left out.
+        QUERY_COUNT.set(0);
+        Map<String, Object> prefixed = execute("{ eventsTitled(titlePrefix: \"K\") { eventId } }");
+        assertThat(QUERY_COUNT.get()).as("the page alone").isEqualTo(1);
+        assertThat((List<Map<String, Object>>) prefixed.get("eventsTitled")).extracting(e -> e.get("eventId"))
+            .containsExactly(1);
+        Map<String, Object> filtered = execute("{ eventsTitled(filter: {titlePrefix: \"D\"}) { eventId } }");
+        assertThat((List<Map<String, Object>>) filtered.get("eventsTitled")).extracting(e -> e.get("eventId"))
+            .containsExactly(4);
+        Map<String, Object> all = execute("{ eventsTitled { eventId } }");
+        assertThat((List<Map<String, Object>>) all.get("eventsTitled")).extracting(e -> e.get("eventId"))
+            .containsExactlyInAnyOrder(1, 2, 3, 4);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void partiesWhere_filtersTheRootPageByTheFieldsOwnConditionOnTheSharedTable() {
+        // Query.partiesWhere's own @condition is called once, on party, though the root also binds
+        // party_individual and party_company: Sikt, the company, is left out of the page. Its
+        // argument's @condition is called beside it.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("{ partiesWhere { partyId displayName } }");
+        assertThat(QUERY_COUNT.get()).as("the page alone, every selected field on the page row").isEqualTo(1);
+        assertThat((List<Map<String, Object>>) data.get("partiesWhere")).extracting(p -> p.get("partyId"))
+            .containsExactlyInAnyOrder(1, 3);
+        Map<String, Object> prefixed = execute("{ partiesWhere(namePrefix: \"D\") { partyId } }");
+        assertThat((List<Map<String, Object>>) prefixed.get("partiesWhere")).extracting(p -> p.get("partyId"))
+            .containsExactly(3);
+        Map<String, Object> company = execute("{ partiesWhere(namePrefix: \"S\") { partyId } }");
+        assertThat((List<Map<String, Object>>) company.get("partiesWhere"))
+            .as("the company the field's own condition leaves out, whatever the argument admits").isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void partyCircles_filterEachCirclesMembersByTheFieldsOwnAndAnArgumentsCondition() {
+        // PartyCircle.members is a list of the joined-table Party interface under a parent, which
+        // the schema walk reads in one batched statement for every circle. Its own @condition and
+        // its argument's are called on party: circle 1 holds Grace Hopper and Sikt, and Sikt, the
+        // company, is left out; circle 2 holds the detached individual; circle 3 none.
+        Map<String, Object> data = execute("""
+            { partyCircles { circleId members { __typename partyId displayName ... on Individual { birthDate } } } }
+            """);
+        var byCircle = membersByCircle(data);
+        assertThat(byCircle.get(1)).as("Sikt, party 2, is a company the field's condition excludes")
+            .containsExactly(1);
+        assertThat(byCircle.get(2)).containsExactly(3);
+        assertThat(byCircle.get(3)).isEmpty();
+        var grace = ((List<Map<String, Object>>) data.get("partyCircles")).stream()
+            .filter(c -> Integer.valueOf(1).equals(c.get("circleId")))
+            .flatMap(c -> ((List<Map<String, Object>>) c.get("members")).stream()).findFirst().orElseThrow();
+        assertThat(grace.get("__typename")).isEqualTo("Individual");
+        assertThat(grace.get("displayName")).isEqualTo("Grace Hopper");
+        assertThat(grace.get("birthDate")).asString().startsWith("1906");
+
+        Map<String, Object> prefixed = execute("{ partyCircles { circleId members(namePrefix: \"D\") { partyId } } }");
+        assertThat(membersByCircle(prefixed)).containsEntry(1, List.of()).containsEntry(2, List.of(3))
+            .containsEntry(3, List.of());
+        Map<String, Object> company = execute("{ partyCircles { circleId members(namePrefix: \"S\") { partyId } } }");
+        assertThat(membersByCircle(company)).as("Sikt matches the argument, and the field's condition still excludes it")
+            .containsEntry(1, List.of()).containsEntry(2, List.of());
+    }
+
+    /** Each circle's member ids, by circle. */
+    @SuppressWarnings("unchecked")
+    private static Map<Integer, List<Object>> membersByCircle(Map<String, Object> data) {
+        return ((List<Map<String, Object>>) data.get("partyCircles")).stream().collect(Collectors.toMap(
+            c -> (Integer) c.get("circleId"), c -> ((List<Map<String, Object>>) c.get("members")).stream()
+                .map(m -> m.get("partyId")).toList()));
+    }
+
+    /** Each stream's event ids under {@code key}, a connection of {@code eventStreams}, by stream. */
+    @SuppressWarnings("unchecked")
+    private static Map<Integer, List<Object>> titledByStream(Map<String, Object> data, String key) {
+        return ((List<Map<String, Object>>) data.get("eventStreams")).stream().collect(Collectors.toMap(
+            s -> (Integer) s.get("streamId"), s -> ((List<Map<String, Object>>) ((Map<String, Object>) s.get(key))
+                .get("edges")).stream().map(e -> ((Map<String, Object>) e.get("node")).get("eventId")).toList()));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void allEventsFaceted_countsTheBaseUnderItsKnownValuesAndAFacetReachedOnADetailTable() {
         // The eventKind facet counts jti_event under the page's known-value restriction: the ARCHIVED
         // row no participant states is on no page and in no bucket, and the buckets sum to totalCount.

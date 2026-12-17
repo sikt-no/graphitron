@@ -105,13 +105,7 @@ public final class DiscriminatedRootEmitter {
         String table = source.terminal();
         method.addCode(source.declarations());
 
-        // The root's condition, and its rows kept to the participants' values, a restriction bound once
-        // so a page's facets count under it as its page and its count do.
-        var condition = root.condition() == null
-            ? CodeBlock.of("$T.noCondition()", DSL)
-            : RootReadEmitter.conditionCall(root, names, table);
-        method.addCode(restriction(told, table));
-        method.addStatement("$T condition = $L.and($L)", CONDITION, condition, KNOWN);
+        method.addCode(condition(root.page(), names, table));
 
         var scope = ProjectionCalls.SelectionScope.of(page);
         method.addCode(selection(told, table, names, scope));
@@ -150,6 +144,23 @@ public final class DiscriminatedRootEmitter {
             method.addStatement("return new $T<>(page)", ARRAY_LIST);
         }
         return new RootReadEmitter.Rendered(method.build(), helpers);
+    }
+
+    /**
+     * The read's condition off the shared table's local {@code table}, whichever page reads it, a root's
+     * or a child connection's keyed page: its condition method over that table where it has one, called
+     * with the arguments its field was fetched with, and its rows kept to the participants' values
+     * ({@link #restriction}), bound as the local {@code condition}, which the page and its count read
+     * alike. The restriction is bound once so a page's facets count under it as its page does.
+     */
+    static CodeBlock condition(PageValues page, RootReadEmitter.Names names, String table) {
+        var condition = page.condition() == null
+            ? CodeBlock.of("$T.noCondition()", DSL)
+            : RootReadEmitter.conditionCall(page, names, table);
+        return CodeBlock.builder()
+            .add(restriction(page.discriminated(), table))
+            .addStatement("$T condition = $L.and($L)", CONDITION, condition, KNOWN)
+            .build();
     }
 
     /**

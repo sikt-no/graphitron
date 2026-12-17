@@ -195,7 +195,7 @@ public final class RootReadEmitter {
 
         var condition = root.condition() == null
             ? CodeBlock.of("$T.noCondition()", DSL)
-            : conditionCall(root, names, source.terminal());
+            : conditionCall(root.page(), names, source.terminal());
         method.addStatement("$T condition = $L", CONDITION, condition);
         // The type's projection over the fetched field's own selection, or its connection's nodes.
         var projection = ProjectionCalls.fromGrouped(names.projectionUnit(root.returnType()),
@@ -381,13 +381,13 @@ public final class RootReadEmitter {
         var helper = names.connectionHelper();
         String table = source.terminal();
         var code = CodeBlock.builder();
-        var base = conditionsCall(root, names, names.facetBaseConditionMethod(root.parentType(), root.fieldName()), table);
+        var base = conditionsCall(root.page(), names, names.facetBaseConditionMethod(root.parentType(), root.fieldName()), table);
         code.addStatement("$T facetBase = $L", CONDITION,
             restriction == null ? base : CodeBlock.of("$L.and($L)", base, restriction));
         code.addStatement("$T<$T, $T> facetConditions = new $T<>()", MAP, String.class, CONDITION,
             ClassName.get("java.util", "LinkedHashMap"));
         for (var facet : root.facets()) {
-            code.addStatement("facetConditions.put($S, $L)", facet.name(), conditionsCall(root, names,
+            code.addStatement("facetConditions.put($S, $L)", facet.name(), conditionsCall(root.page(), names,
                 names.facetConditionMethod(root.parentType(), root.fieldName(), facet.name()), table));
         }
         var spec = helper.nestedClass("FacetSpec");
@@ -439,15 +439,25 @@ public final class RootReadEmitter {
             .build();
     }
 
-    /** {@code <Conditions>.<method>(<table>, env.getArguments()[, env][, dsl])}, called as the root's own condition is. */
-    private static CodeBlock conditionsCall(Emitted root, Names names, String method, String table) {
-        var call = CodeBlock.builder().add("$T.$L($L, env.getArguments()", names.conditionsClass(root.parentType()),
+    /**
+     * The local a read under a parent holds its batch's keys in, a list of rows of its parents' keys,
+     * which a condition method taking the batch's keys is handed.
+     */
+    static final String KEY_ROWS = "keyRows";
+
+    /** {@code <Conditions>.<method>(<table>, env.getArguments()[, env][, dsl][, keyRows])}, called as the read's own condition is. */
+    private static CodeBlock conditionsCall(PageValues page, Names names, String method, String table) {
+        var call = CodeBlock.builder().add("$T.$L($L, env.getArguments()", names.conditionsClass(page.parentType()),
             method, table);
-        if (root.condition().takesContext()) {
+        if (page.condition().takesContext()) {
             call.add(", env");
         }
-        if (root.condition().takesSession()) {
+        if (page.condition().takesSession()) {
             call.add(", dsl");
+        }
+        // The batch's keys, which a read under a parent holds as rows of its parents' keys.
+        if (page.condition().takesKeys()) {
+            call.add(", $L", KEY_ROWS);
         }
         return call.add(")").build();
     }
@@ -737,8 +747,13 @@ public final class RootReadEmitter {
         return local;
     }
 
-    /** {@code <Conditions>.<field>Condition(<table>, env.getArguments()[, env][, dsl])}. */
-    static CodeBlock conditionCall(Emitted root, Names names, String terminal) {
-        return conditionsCall(root, names, names.conditionMethod(root.parentType(), root.fieldName()), terminal);
+    /**
+     * {@code <Conditions>.<field>Condition(<table>, env.getArguments()[, env][, dsl][, keyRows])}: a read's
+     * condition method over the table its rows are read off, at a root and inside a child's page alike,
+     * with the arguments its field was fetched with, and under a parent the batch's keys where it takes
+     * them.
+     */
+    static CodeBlock conditionCall(PageValues page, Names names, String terminal) {
+        return conditionsCall(page, names, names.conditionMethod(page.parentType(), page.fieldName()), terminal);
     }
 }

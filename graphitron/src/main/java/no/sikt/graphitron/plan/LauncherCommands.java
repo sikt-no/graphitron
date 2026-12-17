@@ -224,7 +224,7 @@ public final class LauncherCommands {
         // What each batched child's condition method takes, the store's signature its glue is rendered
         // from; a caller with no store has no condition methods rendered, and so none to call.
         var batchedGlue = store == null
-            ? java.util.Map.<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature>of()
+            ? java.util.Map.<String, no.sikt.graphitron.emit.RootQuery.Signature>of()
             : no.sikt.graphitron.emit.BatchedGlueQuery.read(store);
         var rows = new ArrayList<LauncherCommand>();
         for (var type : schema.types().values()) {
@@ -406,7 +406,7 @@ public final class LauncherCommands {
      */
     private static LauncherCommand batchedChildRow(GraphitronSchema schema, GraphitronField field,
             ConditionRelation conditions, GeneratedUnits units,
-            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
             FieldFacets facets) {
         return switch (field) {
             case ChildField.BatchedTableField btf -> {
@@ -590,7 +590,7 @@ public final class LauncherCommands {
     public static LauncherRelation produceWithoutSchema(List<? extends GraphitronField> fields,
             String outputPackage, CarrierDsl carrierDsl, GraphitronSchema presenceSchema,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
-            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
             FieldFacets facets) {
         var units = new GeneratedUnits(outputPackage);
         var rows = new ArrayList<LauncherCommand>();
@@ -890,7 +890,7 @@ public final class LauncherCommands {
     private static LauncherCommand batchedRow(
             no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf,
             GraphitronSchema schema, ConditionRelation conditions, GeneratedUnits units,
-            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
             FieldFacets facets) {
         return batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units),
             tenancyOf(schema, btf.parentTypeName(), btf.name(), units), units,
@@ -1321,7 +1321,7 @@ public final class LauncherCommands {
      * blocked ({@link no.sikt.graphitron.rewrite.model.Presence}).
      */
     private static GlueCall batchedWhereOf(String parentTypeName, String fieldName,
-            java.util.Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue,
+            java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
             GeneratedUnits units) {
         var signature = batchedGlue.get(parentTypeName + "." + fieldName);
         return signature == null ? null

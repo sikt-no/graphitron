@@ -143,8 +143,8 @@ public final class RootQuery {
      * A root the store states whole: the values its read of one table shares with a child's page
      * ({@link PageValues}: its occurrence and field, the type whose projection selects its rows and
      * their table, its default order's keys and method, the page it serves, its discriminated
-     * participants, its connection and whether its projection reads the session), whether it reads a
-     * list, the condition method its table has, {@code null} where it has none, the keys a lookup
+     * participants, its connection, whether its projection reads the session and the condition method
+     * its table has), whether it reads a list, the keys a lookup
      * narrows its rows by in key order, none for a plain read, and the {@code @orderBy} choice a client
      * picks its order by, {@code null} where it picks none. A lookup's list follows its keys rather
      * than an order, so it states no order; a list with a choice reads the default order where the
@@ -153,7 +153,7 @@ public final class RootQuery {
      * connection surfaces, in the order it surfaces them, as {@link RootFacetsQuery} reads them, none for
      * a connection surfacing none and for a list or a record.
      */
-    public record Emitted(PageValues page, boolean list, Signature condition, List<LookupArg> keys, Choice choice,
+    public record Emitted(PageValues page, boolean list, List<LookupArg> keys, Choice choice,
                           List<RootFacetsQuery.Facet> facets, Routine routine)
             implements Result {
         public Emitted {
@@ -193,6 +193,11 @@ public final class RootQuery {
 
         public Integer pageSize() {
             return page.pageSize();
+        }
+
+        /** The condition method its table has, {@code null} where it has none. */
+        public Signature condition() {
+            return page.condition();
         }
 
         public Discriminated discriminated() {
@@ -467,8 +472,12 @@ public final class RootQuery {
         }
     }
 
-    /** What the table's condition method takes beside the table and the arguments. */
-    public record Signature(boolean takesContext, boolean takesSession) {}
+    /**
+     * What the table's condition method takes beside the table and the arguments: the request context,
+     * the statement's connection, and the keys of the batch its statement is built for, which only a
+     * read under a parent has.
+     */
+    public record Signature(boolean takesContext, boolean takesSession, boolean takesKeys) {}
 
     /**
      * The table-valued routine a root read calls: its {@code Routines} class and method, the table its
@@ -740,8 +749,8 @@ public final class RootQuery {
                 list && !lookup ? defaults.get(at.coordinate()) : null,
                 pageSize, told == null || !admission.get(at.coordinate()).admitted() ? null : told,
                 row.value20() == null ? null : ConnectionQuery.Outcome.valueOf(row.value20()),
-                sessionTypes.contains(at.returnType()));
-            out.put(at.coordinate(), new Emitted(page, list, signature,
+                sessionTypes.contains(at.returnType()), signature);
+            out.put(at.coordinate(), new Emitted(page, list,
                 lookup ? lookups.get(at.coordinate()) : List.of(),
                 lookup ? null : choices.get(at.coordinate()),
                 surfaced, routine == null ? null : routine.routine()));
@@ -1570,11 +1579,12 @@ public final class RootQuery {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var out = new LinkedHashMap<List<String>, Signature>();
         store.dsl()
-            .select(s.COORDINATE, s.BOUND, s.TAKES_CONTEXT, s.TAKES_SESSION)
+            .select(s.COORDINATE, s.BOUND, s.TAKES_CONTEXT, s.TAKES_SESSION, s.TAKES_PARENT_KEYS)
             .from(s)
             .join(p).on(p.GRAPH_NAME.eq(s.GRAPH_NAME), p.COORDINATE.eq(s.COORDINATE), p.START.eq("ROOT"))
             .where(s.GRAPH_NAME.eq(store.graphName()))
-            .forEach(row -> out.put(List.of(row.value1(), row.value2()), new Signature(row.value3(), row.value4())));
+            .forEach(row -> out.put(List.of(row.value1(), row.value2()), new Signature(row.value3(), row.value4(),
+                row.value5())));
         return out;
     }
 

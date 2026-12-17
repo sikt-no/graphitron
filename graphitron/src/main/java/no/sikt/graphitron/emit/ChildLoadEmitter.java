@@ -16,13 +16,19 @@ import java.util.List;
  * The body of a child connection the store loads ({@link ChildLoadQuery}): one page per parent, every
  * parent of the batch read by one statement. The batch's keys are a derived table ({@link KeyedValues});
  * each parent's page is a {@code LATERAL} read of the shared table correlated with its key on the hop's
- * pairs, kept to the participants' values, ordered and sought by the field's default order
+ * pairs, filtered by the field's condition method where it has one, called on the shared table with
+ * the arguments the field was fetched with as a root's is ({@link DiscriminatedRootEmitter#condition}),
+ * kept to the participants' values, ordered and sought by the field's default order
  * ({@link OrderedEmitter}'s {@code page}) and cut at the page's limit, numbering its rows in that
  * order inside so the outer statement hands them back by parent and then in page order. The selection
  * is the discriminated page's own ({@link DiscriminatedRootEmitter#selection}), and the participants
  * on tables of their own are looked up once over every parent's rows
  * ({@link DiscriminatedRootEmitter#participantHelpers}). Each parent's {@code totalCount} reads its
- * slot of one count grouped by parent, run the first time any parent's is read.
+ * slot of one count grouped by parent, under the same condition, run the first time any parent's is read.
+ *
+ * <p>Every parent of a batch is read with one set of arguments, the first fetch's: the loader is
+ * registered per response path and declaring type ({@link FrameEmitter}), so its fetches are of one
+ * field selection, and the store loads a field only where it is read at one occurrence.
  *
  * <pre>{@code
  * public static Map<Record1<Integer>, Connections.EventStreamEvents> eventsLoad(
@@ -31,7 +37,7 @@ import java.util.List;
  *     ... Table<Record2<Integer, Integer>> input = DSL.values(...).as("eventsInput", "__idx__", "stream_id");
  *     JtiEvent jtiEventTable = Tables.JTI_EVENT;
  *     Condition knownValues = <event_kind in ('PLAIN', 'NOTE', 'BADGE')>;
- *     Condition condition = DSL.noCondition().and(knownValues);
+ *     Condition condition = EventStreamConditions.eventsCondition(jtiEventTable, env.getArguments()).and(knownValues);
  *     Condition correlation = jtiEventTable.STREAM_ID.eq(input.field("stream_id", ...));
  *     ... selection, fields, ordered, page ...
  *     Table<?> pageTable = ordered.page(dsl.select(<page fields, __ord__>).from(jtiEventTable)
@@ -113,19 +119,19 @@ public final class ChildLoadEmitter {
         var values = new KeyedValues(root.fieldName() + "Input", CodeBlock.of("$T.$L",
             CatalogRefs.constantsClass(load.parentTable()), load.parentTable().javaFieldName()), parentKey);
         method.addStatement("$T<$T> parents = new $T<>(keys)", LIST, keyType, ARRAY_LIST);
-        method.addStatement("$T<$T> keyRows = new $T<>(parents.size())", LIST, values.keyRowType(), ARRAY_LIST);
+        method.addStatement("$T<$T> $L = new $T<>(parents.size())", LIST, values.keyRowType(), RootReadEmitter.KEY_ROWS,
+            ARRAY_LIST);
         var cells = new ArrayList<CodeBlock>();
         for (int i = 0; i < parentKey.size(); i++) {
             cells.add(CodeBlock.of("k.value$L()", i + 1));
         }
-        method.addStatement("for ($T k : parents) keyRows.add($L)", keyType, values.keyRow(cells));
-        method.addCode(values.declare(INPUT, CodeBlock.of("parents.size()"), CodeBlock.of("i"), "keyRows"));
+        method.addStatement("for ($T k : parents) $L.add($L)", keyType, RootReadEmitter.KEY_ROWS, values.keyRow(cells));
+        method.addCode(values.declare(INPUT, CodeBlock.of("parents.size()"), CodeBlock.of("i"), RootReadEmitter.KEY_ROWS));
 
         var source = RootReadEmitter.table(root.table());
         String table = source.terminal();
         method.addCode(source.declarations());
-        method.addCode(DiscriminatedRootEmitter.restriction(told, table));
-        method.addStatement("$T condition = $T.noCondition().and(knownValues)", CONDITION, DSL);
+        method.addCode(DiscriminatedRootEmitter.condition(root, names, table));
         var on = new ArrayList<CodeBlock>();
         for (var pair : load.correlation()) {
             on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", table, pair.base().javaName(), INPUT,

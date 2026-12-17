@@ -18,9 +18,11 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
+import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectCount;
 import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.when;
@@ -36,8 +38,9 @@ import static org.jooq.impl.DSL.when;
  * <p>The verdict is the query's: one {@code CASE} over the stored facts names the {@link Exclusion}
  * that holds first, or none, and this class maps its rows. A read is admitted where it is a
  * {@code SELECT} with no lookup keys and no routine, and, under an object, where it is in a shape the
- * keyed page loads. That shape is a connection with no facets and no {@code @orderBy} argument, no
- * condition method of its own, run on the request's connection, an inherited key or an unscoped one,
+ * keyed page loads. That shape is a connection with no facets and no {@code @orderBy} argument, whose
+ * condition method, where it has one and takes the batch's keys, takes them by its parent table's
+ * primary key, run on the request's connection, an inherited key or an unscoped one,
  * keyed on the parent's columns ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS} off
  * its source, with a key constraint), whose lift starts at its one hop, and read at the one occurrence
  * of its field. Each child read outside that shape is refused a load for one named {@link Exclusion}
@@ -59,7 +62,14 @@ public final class DiscriminatedAdmission {
         FACETED,
         /** A connection the client orders through an {@code @orderBy} argument. */
         ORDER_BY,
-        /** A field with a condition method of its own. */
+        /**
+         * A field whose condition method takes the keys of the batch ({@code $parentKeys}) where the
+         * lift's key is not its parent table's primary key, the key the page holds the batch by. Any
+         * other condition method, stated on the table the participants share (a child binds that table
+         * alone), is called inside each parent's page: the field's own {@code @condition}, its
+         * arguments' and input fields' and the comparisons they write, handed the batch's keys where it
+         * takes them.
+         */
         CONDITION,
         /** A connection the store routes by a tenant its own arguments name, or scatters. */
         ROUTED,
@@ -101,6 +111,7 @@ public final class DiscriminatedAdmission {
         var cn = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
         var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
         var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
+        var pk = SQL_PRIMARY_KEY;
         var oc = GRAPHITRON_OCCURRENCE_CONNECTION;
         var lk = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
         var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
@@ -116,7 +127,12 @@ public final class DiscriminatedAdmission {
             .when(cn.FACETED.isTrue(), inline(Exclusion.FACETED.name()))
             .when(exists(selectOne().from(ch).where(ch.GRAPH_NAME.eq(p.GRAPH_NAME), ch.COORDINATE.eq(p.COORDINATE),
                 ch.KIND.eq("ENUM_VALUE"))), inline(Exclusion.ORDER_BY.name()))
-            .when(exists(selectOne().from(cs).where(cs.GRAPH_NAME.eq(p.GRAPH_NAME), cs.COORDINATE.eq(p.COORDINATE))),
+            // A condition method taking the batch's keys by another key than the one the page holds them by.
+            .when(exists(selectOne().from(cs)
+                .where(cs.GRAPH_NAME.eq(p.GRAPH_NAME), cs.COORDINATE.eq(p.COORDINATE), cs.TAKES_PARENT_KEYS.isTrue(),
+                    notExists(selectOne().from(pk)
+                        .where(pk.SOURCE_NAME.eq(kr.KEY_SOURCE_NAME), pk.TABLE_SCHEMA.eq(kr.KEY_SCHEMA),
+                            pk.TABLE_NAME.eq(kr.KEY_TABLE), pk.CONSTRAINT_NAME.eq(kr.KEY_CONSTRAINT))))),
                 inline(Exclusion.CONDITION.name()))
             .when(exists(selectOne().from(oc).where(oc.GRAPH_NAME.eq(p.GRAPH_NAME), oc.COORDINATE.eq(p.COORDINATE),
                 oc.OUTCOME.in("ROUTED", "SCATTER"))), inline(Exclusion.ROUTED.name()))

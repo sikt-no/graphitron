@@ -34,6 +34,31 @@ class DiscriminatedAdmissionTest {
     }
 
     @Test
+    void aChildConnectionWhoseConditionsAreOnTheSharedTableIsAdmitted() {
+        var verdicts = FACTS.read("scenarios/discriminated-child-connection",
+            graph -> DiscriminatedAdmission.read(graph.handle()));
+        assertThat(verdicts.get("Stream.eventsWhere").admitted())
+            .as("a field's own @condition, an argument's, an input field's, a compared column and a path's call,"
+                + " all on the table the participants share")
+            .isTrue();
+        assertThat(verdicts.get("Stream.eventsOfBatch").admitted())
+            .as("a condition taking the batch's keys, the parent table's primary key the page holds them by")
+            .isTrue();
+    }
+
+    @Test
+    void aLoadedChildCallsTheConditionMethodItsSharedTableHas() {
+        var loads = FACTS.read("scenarios/discriminated-child-connection",
+            graph -> ChildLoadQuery.read(graph.handle()));
+        var where = loads.loadFor("Stream", "eventsWhere").orElseThrow();
+        assertThat(where.page().condition()).isEqualTo(new RootQuery.Signature(false, false, false));
+        assertThat(loads.loadFor("Stream", "eventsOfBatch").orElseThrow().page().condition())
+            .isEqualTo(new RootQuery.Signature(false, false, true));
+        assertThat(loads.loadFor("Stream", "events").orElseThrow().page().condition())
+            .as("a field filtering nothing calls no condition").isNull();
+    }
+
+    @Test
     void aListChildIsNoConnectionAndStaysOnTheWalk() {
         var verdict = FACTS.read("scenarios/discriminated-child-connection",
             graph -> DiscriminatedAdmission.read(graph.handle()).get("Film.contentList"));
@@ -45,7 +70,8 @@ class DiscriminatedAdmissionTest {
     void theChildLoadsAreTheAdmittedChildrenKeyedOnTheirParentAndCorrelatedByTheirHop() {
         var loads = FACTS.read("scenarios/discriminated-child-connection",
             graph -> ChildLoadQuery.read(graph.handle()));
-        assertThat(loads.coordinates()).containsExactlyInAnyOrder("Stream.events", "Film.contents");
+        assertThat(loads.coordinates()).containsExactlyInAnyOrder("Stream.events", "Stream.eventsWhere",
+            "Stream.eventsOfBatch", "Film.contents");
         assertThat(loads.excluded()).containsEntry("Film.contentList",
             DiscriminatedAdmission.Exclusion.NOT_A_CONNECTION);
         var events = loads.loadFor("Stream", "events").orElseThrow();

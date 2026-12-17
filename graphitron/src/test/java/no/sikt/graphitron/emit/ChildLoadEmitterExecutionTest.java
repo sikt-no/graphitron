@@ -58,8 +58,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * stubs them. What is checked is the batch: every parent's page read by one statement, each in its own
  * order and cut at its own page, sought past one cursor per parent; each participant on a table of its
  * own looked up once across every parent's rows; and every parent's count one grouped statement, read
- * the first time any parent's is. Each test writes its rows in a transaction that is rolled back, in an
- * id range of its own.
+ * the first time any parent's is, each page and count filtered by the field's condition methods called on
+ * the shared table. Each test writes its rows in a transaction that is rolled back, in an id range of
+ * its own.
  */
 @ExecutionTier
 class ChildLoadEmitterExecutionTest {
@@ -135,9 +136,10 @@ class ChildLoadEmitterExecutionTest {
     static void emit() throws Exception {
         var read = FACTS.read(DOCUMENT, graph -> new Read(ChildLoadQuery.read(graph.handle()),
             OrderMethodQuery.read(graph.handle()), ConnectionsQuery.read(graph.handle()),
-            ConnectionsQuery.byField(graph.handle())));
+            ConnectionsQuery.byField(graph.handle()), ConditionQuery.read(graph.handle()),
+            NodeIdDecodeQuery.read(graph.handle()), BuildQuery.read(graph.handle())));
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
-        for (var field : List.of("Stream.events", "Film.contents")) {
+        for (var field : List.of("Stream.events", "Stream.eventsWhere", "Stream.eventsOfBatch", "Film.contents")) {
             var parts = field.split("\\.");
             var load = read.loads().loadFor(parts[0], parts[1]).orElse(null);
             assertThat(load).as(field).isNotNull();
@@ -147,6 +149,22 @@ class ChildLoadEmitterExecutionTest {
         }
         var units = new ArrayList<JavaFile>();
         units.add(JavaFile.builder(PACKAGE, host.build()).build());
+        // The condition method each filtered load calls, rendered from the store as the generator does.
+        var conditions = TypeSpec.classBuilder("Conditions").addModifiers(Modifier.PUBLIC);
+        for (var row : read.conditions()) {
+            if (!row.coordinate().startsWith("Stream.events")) {
+                continue;
+            }
+            var emitted = (ConditionEmitter.Result.Emitted) ConditionEmitter.emit(row,
+                NAMES.conditionMethod(row.parentType(), row.fieldName()), read.decodes(), CONDITION_RUNTIME,
+                no.sikt.graphitron.render.TableAliasFragments.tableAliasesClass(PACKAGE), read.builds());
+            conditions.addMethod(emitted.method());
+            emitted.helpers().forEach(conditions::addMethod);
+        }
+        units.add(JavaFile.builder(PACKAGE, conditions.build()).build());
+        for (var spec : no.sikt.graphitron.rewrite.generators.util.TableAliasesClassGenerator.generate(PACKAGE)) {
+            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
+        }
         units.add(JavaFile.builder(PACKAGE + ".schema", DiscriminatedRootEmitterExecutionTest.errorRouterStub()).build());
         var runtime = new ConnectionsEmitter.Runtime(
             ClassName.get(PACKAGE + ".util", PageInfoClassGenerator.CLASS_NAME),
@@ -190,7 +208,16 @@ class ChildLoadEmitterExecutionTest {
     }
 
     private record Read(ChildLoadQuery.Loads loads, List<OrderMethodQuery.Order> orders,
-                        ConnectionsQuery.Shapes shapes, ConnectionsQuery.FieldConnections byField) {}
+                        ConnectionsQuery.Shapes shapes, ConnectionsQuery.FieldConnections byField,
+                        List<ConditionQuery.Row> conditions, NodeIdDecodeQuery decodes,
+                        Map<BuildQuery.Root, BuildQuery.Result> builds) {}
+
+    /** How a condition reads the request: no fill here reads the context, the session or a node id. */
+    private static final FillEmitter.Runtime CONDITION_RUNTIME = new FillEmitter.Runtime(
+        key -> com.palantir.javapoet.CodeBlock.of("null"),
+        coordinate -> com.palantir.javapoet.CodeBlock.of("null"),
+        (member, coordinate) -> com.palantir.javapoet.CodeBlock.of("null"),
+        new NodeIdDecodeEmitter.Runtime(ClassName.get(PACKAGE + ".util", "NodeIdEncoder"), PACKAGE));
 
     @AfterAll
     static void close() {
@@ -307,6 +334,89 @@ class ChildLoadEmitterExecutionTest {
         assertThat(counts.get(3)).as("one statement for every parent's count").isEqualTo(1);
     }
 
+    @Test
+    void everyParentsPageAndCountAreFilteredByTheFieldsConditionsInOneStatement() {
+        var answers = rolledBack(tx -> {
+            streams(tx);
+            untitled(tx, 930112);
+            untitled(tx, 930123);
+            var out = new LinkedHashMap<String, Object>();
+            var prefixed = load(tx, "eventsWhereLoad", Map.of("titlePrefix", "event 93011"), A, B, C);
+            out.put("prefixed", prefixed);
+            out.put("prefixedCounts", counts(tx, prefixed, A, B, C));
+            out.put("filtered", load(tx, "eventsWhereLoad", Map.of("filter", Map.of("titlePrefix", "event 93012")),
+                A, B, C));
+            out.put("noted", load(tx, "eventsWhereLoad", Map.of("notePrefix", "stream"), A, B, C));
+            out.put("compared", load(tx, "eventsWhereLoad", Map.of("title", "event 930113"), A, B, C));
+            var unfiltered = load(tx, "eventsWhereLoad", Map.of(), A, B, C);
+            out.put("unfiltered", unfiltered);
+            out.put("unfilteredCounts", counts(tx, unfiltered, A, B, C));
+            return out;
+        });
+        var prefixed = (Ran) answers.get("prefixed");
+        assertThat(prefixed.statements()).as("one page for every parent, then one Note lookup across them")
+            .isEqualTo(2);
+        assertThat(prefixed.ids(A)).as("the field's own condition drops the untitled badge; the argument's keeps A's")
+            .containsExactly(930111, 930113, 930114);
+        assertThat(prefixed.ids(B)).as("an argument's condition, applied inside B's page").isEmpty();
+        assertThat(prefixed.ids(C)).isEmpty();
+        assertThat(answers.get("prefixedCounts")).as("each count under the same conditions, one statement")
+            .isEqualTo(List.of(3, 0, 0, 1));
+        var filtered = (Ran) answers.get("filtered");
+        assertThat(filtered.ids(A)).as("an input field's condition").isEmpty();
+        assertThat(filtered.ids(B)).as("B's titled NOTE; its untitled PLAIN fails the field's condition")
+            .containsExactly(930121);
+        var noted = (Ran) answers.get("noted");
+        assertThat(noted.ids(A)).as("a path argument's condition on the note row the event reaches")
+            .containsExactly(930111);
+        assertThat(noted.ids(B)).as("B's NOTE has no note row to reach").isEmpty();
+        assertThat(((Ran) answers.get("compared")).ids(A)).as("a column compared by an argument")
+            .containsExactly(930113);
+        assertThat(((Ran) answers.get("compared")).ids(B)).isEmpty();
+        var unfiltered = (Ran) answers.get("unfiltered");
+        assertThat(unfiltered.ids(A)).containsExactly(930111, 930113, 930114);
+        assertThat(unfiltered.ids(B)).containsExactly(930121);
+        assertThat(answers.get("unfilteredCounts")).isEqualTo(List.of(3, 1, 0, 1));
+    }
+
+    @Test
+    void aConditionTakingTheBatchsKeysIsHandedEveryParentsKey() {
+        no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures.RECEIVED.clear();
+        var ran = rolledBack(tx -> {
+            streams(tx);
+            return load(tx, "eventsOfBatchLoad", Map.of("first", 5), A, B);
+        });
+        assertThat(no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures.RECEIVED)
+            .as("one call, inside the one page statement, handed both streams")
+            .singleElement().satisfies(streams -> assertThat(streams).extracting(Record1::value1)
+                .containsExactlyInAnyOrder(A, B));
+        assertThat(ran.ids(A)).as("A's events, among the batch's streams")
+            .containsExactly(930111, 930112, 930113, 930114);
+        assertThat(ran.ids(B)).containsExactly(930121, 930123);
+    }
+
+    private static void untitled(DSLContext tx, int id) {
+        tx.update(Tables.JTI_EVENT).set(Tables.JTI_EVENT.TITLE, (String) null).where(Tables.JTI_EVENT.EVENT_ID.eq(id))
+            .execute();
+    }
+
+    /** Every stream's {@code totalCount} of what {@code ran} answered, then how many statements reading them ran. */
+    private static List<Integer> counts(DSLContext tx, Ran ran, int... streams) {
+        var counted = counting(tx);
+        try {
+            var context = harness.load(PACKAGE + ".schema.GraphitronContext");
+            context.getField("dsl").set(null, counted.dsl());
+            var out = new ArrayList<Integer>();
+            for (int stream : streams) {
+                out.add(((Number) member(ran.connections().get(stream), "totalCount", ran.env())).intValue());
+            }
+            out.add(counted.statements().get());
+            return out;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** What one batch answered, by parent, how many statements it ran, and the environment it ran in. */
     private record Ran(Map<Integer, Object> connections, int statements, DataFetchingEnvironment env) {
         @SuppressWarnings("unchecked")
@@ -353,6 +463,11 @@ class ChildLoadEmitterExecutionTest {
 
     /** Calls the keyed page of {@code Stream.events} with one key per stream, in one batch. */
     private static Ran load(DSLContext tx, Map<String, Object> arguments, int... streams) {
+        return load(tx, "eventsLoad", arguments, streams);
+    }
+
+    /** Calls the keyed page {@code body} with one key per stream, in one batch. */
+    private static Ran load(DSLContext tx, String body, Map<String, Object> arguments, int... streams) {
         var counted = counting(tx);
         var keys = new LinkedHashSet<Record1<Integer>>();
         var byStream = new LinkedHashMap<Integer, Record1<Integer>>();
@@ -370,7 +485,7 @@ class ChildLoadEmitterExecutionTest {
                 .graphQLContext(GraphQLContext.newContext()
                     .of(context, context.getConstructor().newInstance()).build())
                 .selectionSet(selecting(List.of("edges", "nodes", "pageInfo", "totalCount"))).build();
-            var answered = (Map<?, ?>) bodies.get("eventsLoad").invoke(null, keys, env, counted.dsl());
+            var answered = (Map<?, ?>) bodies.get(body).invoke(null, keys, env, counted.dsl());
             var out = new LinkedHashMap<Integer, Object>();
             byStream.forEach((stream, key) -> out.put(stream, answered.get(key)));
             return new Ran(out, counted.statements().get(), env);

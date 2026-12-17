@@ -339,6 +339,13 @@ CREATE TABLE jti_person (
 -- live on the detail table.
 -- -------------------------
 
+-- party_circle: a parent of party rows, so a list of the joined-table Party interface read under a
+-- parent has a table to be read under. A party belongs to at most one circle.
+CREATE TABLE party_circle (
+    circle_id    int          PRIMARY KEY,
+    circle_name  varchar(255) NOT NULL
+);
+
 CREATE TABLE party (
     party_id     serial       PRIMARY KEY,
     -- Deliberately varchar, not an enum: this is the open-value-domain control for the two
@@ -347,7 +354,8 @@ CREATE TABLE party (
     -- and the joined-detail ON clause). Those pins must stay byte-identical when the enum families'
     -- move to a cast; a diff there is a defect, not test maintenance.
     party_kind   varchar(20)  NOT NULL,   -- discriminator: 'INDIVIDUAL' | 'COMPANY'
-    display_name varchar(255) NOT NULL
+    display_name varchar(255) NOT NULL,
+    circle_id    int          CONSTRAINT party_circle_fk REFERENCES party_circle (circle_id)
 );
 
 CREATE TABLE party_individual (
@@ -620,10 +628,16 @@ INSERT INTO jti_person (jti_subject_id, subject_kind, full_name) VALUES
 -- party seed data (R389 single-column shared-PK fixture): one INDIVIDUAL and one COMPANY with
 -- detail rows, plus an INDIVIDUAL base row (party_id 3) with NO matching party_individual detail
 -- row, so the interface query's LEFT JOIN NULL-through is asserted rather than assumed.
-INSERT INTO party (party_kind, display_name) VALUES
-    ('INDIVIDUAL', 'Grace Hopper'),
-    ('COMPANY',    'Sikt'),
-    ('INDIVIDUAL', 'Detached Individual');
+-- Circle 1 holds parties 1 and 2, an INDIVIDUAL and a COMPANY; circle 2 holds party 3; circle 3 none.
+INSERT INTO party_circle (circle_id, circle_name) VALUES
+    (1, 'Founders'),
+    (2, 'Detached'),
+    (3, 'Empty');
+
+INSERT INTO party (party_kind, display_name, circle_id) VALUES
+    ('INDIVIDUAL', 'Grace Hopper',        1),
+    ('COMPANY',    'Sikt',                1),
+    ('INDIVIDUAL', 'Detached Individual', 2);
 
 INSERT INTO party_individual (party_id, birth_date) VALUES
     (1, DATE '1906-12-09');

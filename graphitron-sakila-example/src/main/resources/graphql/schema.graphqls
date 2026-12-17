@@ -1250,6 +1250,15 @@ type Query {
     # displayName off the page row, then looks each participant present on the page up on its detail
     # table by the key its join covers, one statement per participant.
     allParties: [Party!]!
+    # Parties filtered by a @condition on the field itself and one on an argument: both are called on
+    # party, the table the participants share, once, though the root also binds each participant's
+    # own table.
+    partiesWhere(namePrefix: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.PartyConditionFixtures", method: "displayNamePrefix"}, override: true)): [Party!]!
+        @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.PartyConditionFixtures", method: "notCompany"})
+    # The circles parties belong to, each listing its members: a list of the joined-table Party
+    # interface under a parent, which the schema walk reads, filtered by its own and an argument's
+    # @condition.
+    partyCircles: [PartyCircle!]!
 
     # Joined-table inheritance over jti_event whose joins are keys the detail tables share with
     # the base beyond their own primary key: EventNote's foreign key is (event_id, event_kind) over
@@ -1259,6 +1268,12 @@ type Query {
     # eventId and title off the page row.
     allEvents: [Event!]!
     allEventsConnection(first: Int, after: String): [Event!]! @asConnection
+    # Events whose title starts with a prefix, or whose filter's does: each argument's condition lands
+    # on jti_event, the table the participants share, and the page calls it there.
+    eventsTitled(
+        titlePrefix: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "titlePrefix"}, override: true),
+        filter: EventTitleFilter
+    ): [Event!]!
     # The streams events belong to, each paging its own events: a child connection over the
     # joined-table Event interface, loaded by one keyed page for every stream of the request.
     eventStreams: [EventStream!]!
@@ -5138,6 +5153,16 @@ type Company implements Party @table(name: "party_company") @discriminator(value
     orgNumber:   String  @field(name: "org_number")
 }
 
+# A circle of parties, for Query.partyCircles: its members a list of the Party interface, the companies
+# left out by the field's own @condition and the rest narrowed by a name prefix on an argument.
+type PartyCircle @table(name: "party_circle") {
+    circleId:   Int!    @field(name: "circle_id")
+    circleName: String! @field(name: "circle_name")
+    members(namePrefix: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.PartyConditionFixtures", method: "displayNamePrefix"}, override: true)): [Party!]!
+        @reference(path: [{key: "party_circle_fk"}])
+        @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.PartyConditionFixtures", method: "notCompany"})
+}
+
 # Facets over jti_event, for Query.allEventsFaceted: one on the discriminating column and one on a
 # column of jti_event_note, which a @reference path from jti_event reaches.
 input EventFacetFilter {
@@ -5176,6 +5201,22 @@ type EventStream @table(name: "jti_event_stream") {
     streamId:   Int!    @field(name: "stream_id")
     streamName: String! @field(name: "stream_name")
     events(first: Int, after: String, last: Int, before: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+    # The stream's events but the plain ones, filtered further by a title prefix on an argument or on
+    # an input field, or by the prefix of the note a path from the event reaches: every condition is
+    # called on jti_event inside each stream's page, its count included.
+    eventsTitled(
+        first: Int, after: String,
+        titlePrefix: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "titlePrefix"}, override: true),
+        filter: EventTitleFilter,
+        notePrefix: String @reference(path: [{key: "jti_event_note_event_fk"}])
+            @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "notePrefix"}, override: true)
+    ): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+        @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "notPlain"})
+}
+
+# A title prefix on an input field, for Query.eventsTitled and EventStream.eventsTitled.
+input EventTitleFilter {
+    titlePrefix: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "titlePrefix"}, override: true)
 }
 
 # stub-interface-union-fetchers.md Track B (B2): plain (multi-table) InterfaceType fixture.

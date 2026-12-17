@@ -11,6 +11,15 @@
 # pairing film_id with film_id, read by film_pkey. Its one need, the interface's, lands on content, so
 # its lift starts at that hop as Stream.events' does. Film.contentList reads the same participants as
 # a list rather than a connection. Nothing here is refused.
+#
+# Stream.eventsWhere pages Event as Stream.events does, filtered: a @condition on the field, one on
+# an argument and one on an input field under its filter, a column compared by its title argument,
+# and a @condition on an argument whose path reaches jti_event_note. The field binds jti_event alone,
+# the table the participants share, so its condition method is stated on jti_event only: the field's
+# own @condition is applied there, and every argument's and input field's lands there with its need,
+# the path argument's called on jti_event_note inside an EXISTS from it. Stream.eventsOfBatch's
+# @condition takes the batch's keys through $parentKeys, a method taking the parent keys stated on
+# jti_event too; the page holds the batch by jti_event_stream_pkey, the key the method takes.
 
 interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
   eventId: Int! @field(name: "event_id")
@@ -51,6 +60,21 @@ type ShortContent implements Content @table(name: "content") @discriminator(valu
 type Stream @table(name: "jti_event_stream") {
   streamId: Int! @field(name: "stream_id")
   events(first: Int, after: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+  eventsWhere(
+    first: Int, after: String,
+    title: String @field(name: "title"),
+    titlePrefix: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "titlePrefix"}, override: true),
+    filter: EventFilter,
+    notePrefix: String @reference(path: [{key: "jti_event_note_event_fk"}])
+      @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "notePrefix"}, override: true)
+  ): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "titled"})
+  eventsOfBatch(first: Int, after: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "inStreamsOfBatch", argMapping: "streams: $parentKeys"})
+}
+
+input EventFilter {
+  titlePrefix: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "titlePrefix"}, override: true)
 }
 
 type Film @table(name: "film") {
@@ -70,6 +94,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", row
   Film.contentList, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
   Film.contents, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
   Stream.events, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
+  Stream.eventsOfBatch, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
+  Stream.eventsWhere, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_step_column", where: "coordinate IN ('Stream.events', 'Film.contents', 'Film.contentList')", rows: """
@@ -101,4 +127,36 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_connection
   coordinate, faceted
   Film.contents, FALSE
   Stream.events, FALSE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature", where: "coordinate LIKE 'Stream.%'", rows: """
+  coordinate, bound, takes_context, takes_session, takes_parent_keys
+  Stream.eventsOfBatch, public.jti_event, FALSE, FALSE, TRUE
+  Stream.eventsWhere, public.jti_event, FALSE, FALSE, FALSE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_condition", where: "coordinate LIKE 'Stream.eventsWhere%' OR coordinate LIKE 'EventFilter.%'", rows: """
+  coordinate, bound
+  Stream.eventsWhere, public.jti_event
+  Stream.eventsWhere(filter.titlePrefix:), public.jti_event
+  Stream.eventsWhere(notePrefix:), public.jti_event_note
+  Stream.eventsWhere(titlePrefix:), public.jti_event
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_filter_condition", where: "coordinate LIKE 'Stream.eventsWhere%'", rows: """
+  coordinate, table_name
+  Stream.eventsWhere(filter.titlePrefix:), jti_event
+  Stream.eventsWhere(notePrefix:), jti_event
+  Stream.eventsWhere(titlePrefix:), jti_event
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_filter_term", where: "coordinate LIKE 'Stream.eventsWhere%'", rows: """
+  coordinate, table_name
+  Stream.eventsWhere(title:), jti_event
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_table", where: "coordinate IN ('Stream.eventsWhere', 'Stream.eventsOfBatch')", rows: """
+  coordinate, bound
+  Stream.eventsOfBatch, public.jti_event
+  Stream.eventsWhere, public.jti_event
   """)

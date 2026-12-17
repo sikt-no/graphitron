@@ -17270,8 +17270,6 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A participant''s @discriminator(reference:) is not one element naming a foreign key from the participant''s table to the interface''s table whose columns cover the primary key or a unique constraint of the participant''s table, which is the only join that makes a participant row the specialisation of one base row: write exactly one {key: ...} element naming such a foreign key, or leave reference: off where the catalog holds just one.'),
   ('PARTICIPANT_REFERENCE_ON_SHARED_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_REFERENCE_ON_SHARED_TABLE',
    'A participant on the interface''s own table writes @discriminator(reference:), and a row of the shared table is the participant''s row, with no join to name: leave reference: off.'),
-  ('JOINED_TABLE_CONDITION_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_JOINED_TABLE_CONDITION_UNSUPPORTED',
-   'A field returns an interface whose participants a discriminator tells apart on its table, one of them on a table of its own, and filters its rows with a @condition, which the read over the interface''s table does not call yet: leave the condition off the field, or return a single-table interface.'),
   ('SERVICE_DISCRIMINATED_OBJECT_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SERVICE_DISCRIMINATED_OBJECT_PATH_UNSUPPORTED',
    'A participant of a discriminated @service''s result answers an object with no table of its own read down a path, where the service''s lift reads each participant off its one row: read the object off the row, give its type a @table, or read the rows with a field graphitron fetches.'),
   ('SCALAR_PATH', 'error', 'UNSUPPORTED', 'GRAPHITRON_SCALAR_PATH',
