@@ -2005,11 +2005,12 @@ public final class ConnectionRuntimeClassGenerator {
                     .build())
                 .addType(TypeSpec.recordBuilder(openSetSlotType)
                     .addModifiers(Modifier.PRIVATE)
-                    .addJavadoc("Where an open vouched-for set is held: the root field's result key and the accepting\n"
-                        + "type whose values it admits.\n")
+                    .addJavadoc("Where an open vouched-for set is held: the root field's result key and the row class\n"
+                        + "of the accepting type whose values it admits.\n")
                     .recordConstructor(MethodSpec.constructorBuilder()
                         .addParameter(String.class, "lane")
-                        .addParameter(String.class, "acceptingType")
+                        .addParameter(ParameterizedTypeName.get(ClassName.get(Class.class),
+                            WildcardTypeName.subtypeOf(Object.class)), "row")
                         .build())
                     .build())
                 .addType(TypeSpec.classBuilder(VOUCHED_SET_CLASS_NAME)
@@ -2902,7 +2903,7 @@ public final class ConnectionRuntimeClassGenerator {
     }
 
     /**
-     * {@code public synchronized <R> VouchedSet<R> admitVouched(String acceptingType, R value, Function<Set<R>,
+     * {@code public synchronized <R> VouchedSet<R> admitVouched(Class<R> row, R value, Function<Set<R>,
      * ConnectionKey> arm, DataFetchingEnvironment env)}: the cap on each vouched-for set, in an accepting
      * build, and the one site that decides it. The value is admitted into the current set of its lane and
      * accepting type, the lane being the result key of the root field it was presented under, so two aliased
@@ -2911,9 +2912,10 @@ public final class ConnectionRuntimeClassGenerator {
      * cap, asked once at the first admission and applied per set, so per connection key. Once that set is
      * closed, an admission starts the next one: the dispatch closes the set it admitted for a type marker
      * before a field the voucher routes admits its parents' vouchers, a level later. The set the value
-     * joined is answered, and recorded against {@code env} for the batch the fetcher registers into. The
-     * accepting type's admission in the entity dispatch is the one caller, naming its type, row and arm
-     * together, so the set held under a type's name is always of that type's row.
+     * joined is answered, and recorded against {@code env} for the batch the fetcher registers into. A set
+     * is held under its row's class, and the signature makes the class, the value and the arm agree on
+     * {@code R} at every caller, so the one cast, reading the set back from that slot, is sound by the
+     * signature.
      */
     private static MethodSpec admitVouched(TypeName keyType, ClassName vouchedSetType, ClassName openSetSlotType) {
         var setOfR = ParameterizedTypeName.get(vouchedSetType, ROW);
@@ -2924,15 +2926,15 @@ public final class ConnectionRuntimeClassGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.SYNCHRONIZED)
             .addTypeVariable(ROW)
             .returns(setOfR)
-            .addParameter(String.class, "acceptingType")
+            .addParameter(ParameterizedTypeName.get(ClassName.get(Class.class), ROW), "row")
             .addParameter(ROW, "value")
             .addParameter(armOfR, "arm")
             .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
-            .addStatement("$T.requireNonNull(acceptingType, $S)", OBJECTS, "acceptingType")
+            .addStatement("$T.requireNonNull(row, $S)", OBJECTS, "row")
             .addStatement("$T.requireNonNull(value, $S)", OBJECTS, "value")
             .addStatement("$T.requireNonNull(arm, $S)", OBJECTS, "arm")
-            .addStatement("$T slot = new $T(vouchedLane(env), acceptingType)", openSetSlotType, openSetSlotType)
-            .addComment("Sound: a set is held under the name of the one accepting type whose admission opened it.")
+            .addStatement("$T slot = new $T(vouchedLane(env), row)", openSetSlotType, openSetSlotType)
+            .addComment("Sound by the signature: the set under a row's class was opened with that class's R.")
             .addStatement("$T set = ($T) vouchedSetsByLaneAndType.get(slot)", setOfR, setOfR)
             .beginControlFlow("if (set == null || set.key != null)")
             .addComment("The lane has no open set of this type: its last one closed, and its loads keep that key.")
@@ -2950,13 +2952,13 @@ public final class ConnectionRuntimeClassGenerator {
             .endControlFlow()
             .addStatement("vouchedSetsByEnv.put(env, set)")
             .addStatement("return set")
-            .addJavadoc("Admits {@code value} into the current vouched-for set of {@code acceptingType} under the\n"
+            .addJavadoc("Admits {@code value} into the current vouched-for set of its accepting type under the\n"
                 + "root field it was presented under: a value already in it, or a new one while the set has\n"
                 + "room under the cap. Once that set is closed, the admission starts the next one. The cap is\n"
                 + "asked of the runtime's {@code VouchedValueLimit} at the first admission and held for the\n"
                 + "operation, each set, and so each connection key, capped by it on its own.\n"
                 + "@param <R> the accepting type's row\n"
-                + "@param acceptingType the accepting type the value was vouched for, by name\n"
+                + "@param row the accepting type's row class, which the set is held under\n"
                 + "@param value the vouched-for values of a verified voucher\n"
                 + "@param arm the accepting type's arm, which the set closes into\n"
                 + "@param env the environment of the field presenting it, which the limit is asked with\n"

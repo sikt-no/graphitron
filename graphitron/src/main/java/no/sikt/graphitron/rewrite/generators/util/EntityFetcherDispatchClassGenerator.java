@@ -775,9 +775,9 @@ public final class EntityFetcherDispatchClassGenerator {
             b.add("// The vouched-for values are admitted into the field's set only once the voucher\n");
             b.add("// verified: one past the cap fails alone, naming no value, and takes no connection.\n");
             b.add("// Into a set of this type's own, closing into its own arm.\n");
-            b.addStatement("$T set = $T.of(env).admitVouched($S, new $T($L), $T::new, env)",
-                vouchedSetType(entity.typeName()), ownedConnections, entity.typeName(),
-                ConnectionKeyShape.rowClassName(outputPackage, entity.typeName()), CodeBlock.join(parts, ", "),
+            var row = ConnectionKeyShape.rowClassName(outputPackage, entity.typeName());
+            b.addStatement("$T set = $T.of(env).admitVouched($T.class, new $T($L), $T::new, env)",
+                vouchedSetType(entity.typeName()), ownedConnections, row, row, CodeBlock.join(parts, ", "),
                 ConnectionKeyShape.vouchedClassName(outputPackage, entity.typeName()));
             b.beginControlFlow("if (set == null)");
             b.addStatement("VOUCHER_AUDIT.info($S, token.vouchId(), $S)",

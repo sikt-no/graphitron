@@ -45,7 +45,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@code null} without SQL and what the test reads is which key the dispatch built. A representation
  * matches its key alternative by its key fields, and only then is its voucher read: one the codec
  * decodes and checks, and whose values the dispatcher coerces to their columns, is read on the
- * operation's one vouched key, carrying every vouched-for value the operation admitted; one that fails
+ * its accepting type's vouched key, carrying every value of that type the field admitted; one that fails
  * any check rejects the request before any key is asked for; a representation whose vouched-for value
  * is past the cap fails alone, at its own index, naming the limit and no value; a value admitted after
  * an earlier lookup field closed its set starts the next set, read on a key of its own. A representation with no voucher, or a null one, answers a null entity and

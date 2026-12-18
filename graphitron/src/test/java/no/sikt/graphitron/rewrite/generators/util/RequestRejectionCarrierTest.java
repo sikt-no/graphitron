@@ -554,15 +554,15 @@ class RequestRejectionCarrierTest {
 
     /** The Sak set {@code value} joined, or {@code null} past the cap, as Sak's admission calls it. */
     private static Object admittedSet(Object carrier, Object value, DataFetchingEnvironment env) throws Throwable {
-        return admitted(carrier, "Sak", "VouchedSak", value, env);
+        return admitted(carrier, "VouchedSak", value, env);
     }
 
     /** The Soker set {@code value} joined, or {@code null} past the cap. */
     private static Object admittedSokerSet(Object carrier, Object value, DataFetchingEnvironment env) throws Throwable {
-        return admitted(carrier, "Soker", "VouchedSoker", value, env);
+        return admitted(carrier, "VouchedSoker", value, env);
     }
 
-    private static Object admitted(Object carrier, String type, String armName, Object value,
+    private static Object admitted(Object carrier, String armName, Object value,
                                    DataFetchingEnvironment env) throws Throwable {
         java.util.function.Function<java.util.Set<Object>, Object> arm = rows -> {
             try {
@@ -572,9 +572,9 @@ class RequestRejectionCarrierTest {
             }
         };
         return invoke(() -> carrier.getClass()
-            .getMethod("admitVouched", String.class, Object.class, java.util.function.Function.class,
+            .getMethod("admitVouched", Class.class, Object.class, java.util.function.Function.class,
                 DataFetchingEnvironment.class)
-            .invoke(carrier, type, value, arm, env));
+            .invoke(carrier, harness.load(SCHEMA_PACKAGE + ".ConnectionKey$" + armName + "$Row"), value, arm, env));
     }
 
     /** Closes the set the carrier's last admission joined; with none admitted there is no set to close. */
