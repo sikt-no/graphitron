@@ -84,13 +84,15 @@ public final class BuildQuery {
     }
 
     /**
-     * What fills a member: the input field read along {@code path} from the build's own input map,
-     * a grouping's names first; the kind of type it is; whether it is a list; for an input object,
-     * how the member's class is made; and for a node id, how it is decoded.
+     * What fills a member: the input field occurrence at {@code coordinate}, read along {@code path}
+     * from the build's own input map, a grouping's names first; the kind of type it is; whether it is
+     * a list; for an input object, how the member's class is made; and for a node id, how it is
+     * decoded.
      */
-    public record Member(Slot slot, List<String> path, String typeKind, boolean list, Optional<Nested> nested,
-                         Optional<Result.Decoded> decoded) {
+    public record Member(Slot slot, String coordinate, List<String> path, String typeKind, boolean list,
+                         Optional<Nested> nested, Optional<Result.Decoded> decoded) {
         public Member {
+            Objects.requireNonNull(coordinate, "coordinate");
             path = List.copyOf(path);
             Objects.requireNonNull(nested, "nested");
             Objects.requireNonNull(decoded, "decoded");
@@ -552,7 +554,7 @@ public final class BuildQuery {
                 }
                 var decode = ((NodeIdDecodeQuery.Resolution.Resolved) resolution).decode();
                 var slot = new Slot(null, null, 0, field.boundName(), recordClass, recordClass, null);
-                decodes.add(new Member(slot, path, field.typeKind(), false, Optional.empty(),
+                decodes.add(new Member(slot, field.coordinate(), path, field.typeKind(), false, Optional.empty(),
                     Optional.of(new Result.Decoded(List.of(decode), "RECORD", Optional.empty(), recordClass))));
                 continue;
             }
@@ -640,7 +642,7 @@ public final class BuildQuery {
                         "input field " + String.join(".", path) + " is an input object made as " + result);
                 });
             }
-            members.add(new Member(slot.get(), path, field.typeKind(), field.list(), nested, decode));
+            members.add(new Member(slot.get(), field.coordinate(), path, field.typeKind(), field.list(), nested, decode));
         }
         return null;
     }

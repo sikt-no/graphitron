@@ -81,7 +81,7 @@ public final class OccurrenceLookupKeys {
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_overlap_rule", graph);
         var cl = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
         RuleText.stage(dsl, cl, List.of(cl.GRAPH_NAME, cl.COORDINATE, cl.COLUMN_NAME),
-            List.of(cl.GRAPH_NAME, cl.COORDINATE, cl.COLUMN_NAME, cl.KIND, cl.CLAUSE, cl.MAY_BE_ABSENT,
+            List.of(cl.GRAPH_NAME, cl.COORDINATE, cl.COLUMN_NAME, cl.KIND, cl.CLAUSE,
                 cl.TABLE_SOURCE_NAME, cl.TABLE_SCHEMA, cl.TABLE_NAME),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_clause_rule", graph);
         var im = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;

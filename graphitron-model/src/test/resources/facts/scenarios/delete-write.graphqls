@@ -142,14 +142,14 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_o
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause",
     where: "coordinate IN ('Mutation.dropFilmsTitled', 'Mutation.dropFilmActorTwice', 'Mutation.dropInventoryUnits', 'Mutation.dropInventoryUnitOfStore')",
     rows: """
-  coordinate,                        column_name,  kind,   clause, may_be_absent
-  Mutation.dropFilmsTitled,          title,        DELETE, WHERE,  FALSE
-  Mutation.dropFilmActorTwice,       actor_id,     DELETE, WHERE,  FALSE
-  Mutation.dropFilmActorTwice,       film_id,      DELETE, WHERE,  FALSE
-  Mutation.dropInventoryUnits,       inventory_id, DELETE, WHERE,  FALSE
-  Mutation.dropInventoryUnits,       store_id,     DELETE, WHERE,  FALSE
-  Mutation.dropInventoryUnitOfStore, inventory_id, DELETE, WHERE,  FALSE
-  Mutation.dropInventoryUnitOfStore, store_id,     DELETE, WHERE,  FALSE
+  coordinate,                        column_name,  kind,   clause
+  Mutation.dropFilmsTitled,          title,        DELETE, WHERE
+  Mutation.dropFilmActorTwice,       actor_id,     DELETE, WHERE
+  Mutation.dropFilmActorTwice,       film_id,      DELETE, WHERE
+  Mutation.dropInventoryUnits,       inventory_id, DELETE, WHERE
+  Mutation.dropInventoryUnits,       store_id,     DELETE, WHERE
+  Mutation.dropInventoryUnitOfStore, inventory_id, DELETE, WHERE
+  Mutation.dropInventoryUnitOfStore, store_id,     DELETE, WHERE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_write_returning",

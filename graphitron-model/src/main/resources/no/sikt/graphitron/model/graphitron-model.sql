@@ -13127,7 +13127,6 @@ CREATE TABLE graphitron_occurrence_identifying_write_clause (
   column_name       VARCHAR NOT NULL,
   kind              VARCHAR NOT NULL,
   clause            VARCHAR NOT NULL,
-  may_be_absent     BOOLEAN NOT NULL,
   table_source_name VARCHAR NOT NULL,
   table_schema      VARCHAR NOT NULL,
   table_name        VARCHAR NOT NULL,
@@ -13150,7 +13149,6 @@ COMMENT ON COLUMN graphitron_occurrence_identifying_write_clause.coordinate IS '
 COMMENT ON COLUMN graphitron_occurrence_identifying_write_clause.column_name IS 'the column, as the catalog spells it; its bindings are its rows of graphitron_occurrence_identifying_write_column, which agree where there are several, as graphitron_occurrence_identifying_write_overlap states, so the clause reads it once';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write_clause.kind IS 'UPDATE or DELETE, the write''s own, carried so the foreign key holds a SET column to an update';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write_clause.clause IS 'WHERE, a column the statement matches rows by: one any binding holds as a KEY or a FILTER, a column a node id of the written table''s own node encodes among them even where another binding would set it, since an update does not move the row its id names; SET, a column an update writes, every binding of it a SET. None is both, a column the WHERE reads never being written, so the update never moves the row it matched';
-COMMENT ON COLUMN graphitron_occurrence_identifying_write_clause.may_be_absent IS 'whether a call may give every binding of the column no value, each an occurrence of graphitron_occurrence_optional: a SET column that may be absent is what lets the rows of a list update differ in which columns they set';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write_clause.table_source_name IS 'the catalog entry of the written table, carried from the write so the column is held to that table';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write_clause.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write_clause.table_name IS 'the written table';

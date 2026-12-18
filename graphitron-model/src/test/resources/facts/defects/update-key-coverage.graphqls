@@ -183,18 +183,18 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_o
 # sets film_id alone. The item's own id matches on catalog_code beside the key it shares half of.
 # Retitling a film by its key sets title alone.
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause", where: "coordinate IN ('Mutation.restockInventoryUnit', 'Mutation.refileInventoryUnit', 'Mutation.reshelveItem', 'Mutation.retitleFilm')", rows: """
-  coordinate,                    column_name,  kind,   clause, may_be_absent
-  Mutation.restockInventoryUnit, inventory_id, UPDATE, WHERE,  FALSE
-  Mutation.restockInventoryUnit, store_id,     UPDATE, WHERE,  FALSE
-  Mutation.refileInventoryUnit,  film_id,      UPDATE, SET,    TRUE
-  Mutation.refileInventoryUnit,  inventory_id, UPDATE, WHERE,  FALSE
-  Mutation.refileInventoryUnit,  store_id,     UPDATE, WHERE,  FALSE
-  Mutation.reshelveItem,         catalog_code, UPDATE, WHERE,  FALSE
-  Mutation.reshelveItem,         item_name,    UPDATE, SET,    TRUE
-  Mutation.reshelveItem,         item_no,      UPDATE, WHERE,  FALSE
-  Mutation.reshelveItem,         tenant_id,    UPDATE, WHERE,  FALSE
-  Mutation.retitleFilm,          film_id,      UPDATE, WHERE,  FALSE
-  Mutation.retitleFilm,          title,        UPDATE, SET,    TRUE
+  coordinate,                    column_name,  kind,   clause
+  Mutation.restockInventoryUnit, inventory_id, UPDATE, WHERE
+  Mutation.restockInventoryUnit, store_id,     UPDATE, WHERE
+  Mutation.refileInventoryUnit,  film_id,      UPDATE, SET
+  Mutation.refileInventoryUnit,  inventory_id, UPDATE, WHERE
+  Mutation.refileInventoryUnit,  store_id,     UPDATE, WHERE
+  Mutation.reshelveItem,         catalog_code, UPDATE, WHERE
+  Mutation.reshelveItem,         item_name,    UPDATE, SET
+  Mutation.reshelveItem,         item_no,      UPDATE, WHERE
+  Mutation.reshelveItem,         tenant_id,    UPDATE, WHERE
+  Mutation.retitleFilm,          film_id,      UPDATE, WHERE
+  Mutation.retitleFilm,          title,        UPDATE, SET
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """

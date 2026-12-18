@@ -36,11 +36,11 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * {@code UPDATE}), the record the argument is built into ({@code graphitron_occurrence_built_class},
  * read through {@link BuildQuery#writes}), the key its input covers
  * ({@code graphitron_occurrence_identifying_write_key}), the one clause each column it binds lands in,
- * {@code WHERE} or {@code SET}, and whether a call may leave a column out
- * ({@code graphitron_occurrence_identifying_write_clause}), the columns several inputs bind, which must
- * agree ({@code graphitron_occurrence_identifying_write_overlap}), what an explicit null for a nullable
- * reference clears ({@code graphitron_occurrence_identifying_write_null_clear}), what a key matching no
- * row reads as ({@code graphitron_occurrence_identifying_write}), how many rows it hands
+ * {@code WHERE} or {@code SET} ({@code graphitron_occurrence_identifying_write_clause}), the columns
+ * several inputs bind, which must agree ({@code graphitron_occurrence_identifying_write_overlap}), what
+ * an explicit null for a nullable reference clears
+ * ({@code graphitron_occurrence_identifying_write_null_clear}), what a key matching no row reads as
+ * ({@code graphitron_occurrence_identifying_write}), how many rows it hands
  * ({@code graphitron_occurrence_identifying_write_match}), the columns its RETURNING carries
  * ({@code graphitron_occurrence_producer_write_returning}), and the answer, read as an insert's is
  * ({@link InsertQuery.Answer}): the rows written lifted by their keys, their node ids, or a payload.
@@ -74,7 +74,7 @@ public final class UpdateQuery {
      */
     public record Row(String coordinate, String typeName, String fieldName, String argumentName,
                       boolean argumentList, BuildQuery.Result.Columns build, LiftQuery.Table table,
-                      List<LiftQuery.KeyColumn> match, List<SetColumn> set, List<LiftQuery.KeyColumn> key,
+                      List<LiftQuery.KeyColumn> match, List<LiftQuery.KeyColumn> set, List<LiftQuery.KeyColumn> key,
                       List<LiftQuery.KeyColumn> agree, List<Clear> clears, List<LiftQuery.KeyColumn> returning,
                       OnMiss onMiss, boolean handsMany, InsertQuery.Answer answer,
                       List<InsertQuery.Length> lengths, boolean validates) {
@@ -109,23 +109,14 @@ public final class UpdateQuery {
     }
 
     /**
-     * A column the update may write, and whether a call may leave it out: one that may is what lets
-     * the rows of a list differ in which columns they write.
+     * What an explicit null for the nullable reference at the input field occurrence
+     * {@code inputCoordinate} does to one column it carries: {@code CLEARED} sets it null, {@code SHARED}
+     * sets it null where no other input sets it, {@code KEPT} leaves it to the inputs that name the row
+     * or set it.
      */
-    public record SetColumn(LiftQuery.KeyColumn column, boolean mayBeAbsent) {
-        public SetColumn {
-            Objects.requireNonNull(column, "column");
-        }
-    }
-
-    /**
-     * What an explicit null for the nullable reference read along {@code path} from the input object
-     * does to one column it carries: {@code CLEARED} sets it null, {@code SHARED} sets it null where no
-     * other input sets it, {@code KEPT} leaves it to the inputs that name the row or set it.
-     */
-    public record Clear(List<String> path, LiftQuery.KeyColumn column, String clears) {
+    public record Clear(String inputCoordinate, LiftQuery.KeyColumn column, String clears) {
         public Clear {
-            path = List.copyOf(path);
+            Objects.requireNonNull(inputCoordinate, "inputCoordinate");
             Objects.requireNonNull(column, "column");
             Objects.requireNonNull(clears, "clears");
         }
@@ -236,7 +227,7 @@ public final class UpdateQuery {
         var lengths = InsertQuery.lengths(store, "UPDATE");
         var validating = InsertQuery.validating(store, "UPDATE");
         var matches = clauses(store, "WHERE");
-        var sets = sets(store);
+        var sets = clauses(store, "SET");
         var keys = keys(store);
         var agreements = agreements(store);
         var clears = clears(store);
@@ -259,34 +250,15 @@ public final class UpdateQuery {
             if (answer.isEmpty()) {
                 continue;
             }
-            var argumentPrefix = update.argumentCoordinate();
-            var clearsOf = clears.getOrDefault(update.coordinate(), List.<RawClear>of()).stream()
-                .map(c -> new Clear(pathOf(argumentPrefix, c.inputCoordinate()), c.column(), c.clears()))
-                .toList();
             out.add(new Row(update.coordinate(), update.typeName(), update.fieldName(), update.argumentName(),
                 update.argumentList(), columns, update.table(), match,
                 sets.getOrDefault(update.coordinate(), List.of()), key,
-                agreements.getOrDefault(update.coordinate(), List.of()), clearsOf, returned,
+                agreements.getOrDefault(update.coordinate(), List.of()),
+                clears.getOrDefault(update.coordinate(), List.of()), returned,
                 OnMiss.valueOf(onMiss), update.handsMany(), answer.get(),
                 lengths.getOrDefault(update.coordinate(), List.of()), validating.contains(update.coordinate())));
         }
         return List.copyOf(out);
-    }
-
-    /**
-     * The path of an input field occurrence below the argument occurrence {@code argument}, as its
-     * fields are read from the argument's input map: {@code Mutation.f(in.parent:)} under
-     * {@code Mutation.f(in:)} is {@code [parent]}.
-     */
-    static List<String> pathOf(String argument, String inputCoordinate) {
-        // An argument occurrence reads Type.field(arg:), each input field below it Type.field(arg.a.b:).
-        int open = argument.indexOf('(');
-        var head = argument.substring(0, argument.length() - 2) + ".";
-        if (open < 0 || !inputCoordinate.startsWith(head) || !inputCoordinate.endsWith(":)")) {
-            throw new IllegalStateException("Graphitron generator bug (update): the input field occurrence "
-                + inputCoordinate + " lies under no argument " + argument);
-        }
-        return List.of(inputCoordinate.substring(head.length(), inputCoordinate.length() - 2).split("\\."));
     }
 
     /** The update grain: each update with its field, result, argument and table. */
@@ -345,23 +317,6 @@ public final class UpdateQuery {
             .fetch());
     }
 
-    /** The columns each update may write, its {@code SET} clauses, by the update, in column order. */
-    private static Map<String, List<SetColumn>> sets(StoreHandle store) {
-        var cl = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
-        var c = SQL_COLUMN;
-        var out = new LinkedHashMap<String, List<SetColumn>>();
-        store.dsl()
-            .select(cl.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, cl.MAY_BE_ABSENT)
-            .from(cl)
-            .join(c).on(c.SOURCE_NAME.eq(cl.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(cl.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(cl.TABLE_NAME), c.COLUMN_NAME.eq(cl.COLUMN_NAME))
-            .where(cl.GRAPH_NAME.eq(store.graphName()), cl.KIND.eq("UPDATE"), cl.CLAUSE.eq("SET"))
-            .orderBy(cl.COORDINATE, c.ORDINAL)
-            .forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(new SetColumn(
-                new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4(), r.value5()), r.value6())));
-        return out;
-    }
-
     /** The columns of the key each update's input covers, by the update, in the written table's column order. */
     private static Map<String, List<LiftQuery.KeyColumn>> keys(StoreHandle store) {
         var ik = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_KEY;
@@ -393,14 +348,12 @@ public final class UpdateQuery {
             .fetch());
     }
 
-    private record RawClear(String inputCoordinate, LiftQuery.KeyColumn column, String clears) {}
-
     /** What an explicit null for each nullable reference clears, by the update. */
-    private static Map<String, List<RawClear>> clears(StoreHandle store) {
+    private static Map<String, List<Clear>> clears(StoreHandle store) {
         var nc = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_NULL_CLEAR;
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var c = SQL_COLUMN;
-        var out = new LinkedHashMap<String, List<RawClear>>();
+        var out = new LinkedHashMap<String, List<Clear>>();
         store.dsl()
             .select(nc.COORDINATE, nc.INPUT_COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
                 nc.CLEARS)
@@ -410,7 +363,7 @@ public final class UpdateQuery {
                 c.TABLE_NAME.eq(w.TABLE_NAME), c.COLUMN_NAME.eq(nc.COLUMN_NAME))
             .where(nc.GRAPH_NAME.eq(store.graphName()))
             .orderBy(nc.COORDINATE, nc.INPUT_COORDINATE, c.ORDINAL)
-            .forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(new RawClear(r.value2(),
+            .forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(new Clear(r.value2(),
                 new LiftQuery.KeyColumn(r.value3(), r.value4(), r.value5(), r.value6()), r.value7())));
         return out;
     }

@@ -51,12 +51,15 @@ class NodeIdBuildEmitterTest {
     private static Method build;
     private static Method encode;
 
-    /** A member filled by decoding {@code field}'s id as {@code decode} says. */
+    /**
+     * A member filled by decoding {@code field}'s id as {@code decode} says. The build reads no clear,
+     * so the field's name stands in for its occurrence's coordinate.
+     */
     private static BuildQuery.Member decoding(String slotName, int position, NodeIdDecodeQuery.Decode decode,
                                               String field) {
         var slot = new BuildQuery.Slot("<init>", "()V", position, slotName, decode.recordClass(),
             decode.recordClass(), null);
-        return new BuildQuery.Member(slot, List.of(field), "SCALAR", false, Optional.empty(),
+        return new BuildQuery.Member(slot, field, List.of(field), "SCALAR", false, Optional.empty(),
             Optional.of(new BuildQuery.Result.Decoded(List.of(decode), "RECORD", Optional.empty(), decode.recordClass())));
     }
 

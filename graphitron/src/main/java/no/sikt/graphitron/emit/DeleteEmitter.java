@@ -127,24 +127,7 @@ public final class DeleteEmitter {
         var record = recordClass(row);
         var table = CodeBlock.of("$T.$L", CatalogRefs.className(row.table().constantsClassName()),
             row.table().javaFieldName());
-        var returningNames = new ArrayList<String>();
-        var returningColumns = new ArrayList<LiftQuery.KeyColumn>();
-        for (var c : row.returning()) {
-            if (!returningNames.contains(c.javaName())) {
-                returningNames.add(c.javaName());
-                returningColumns.add(c);
-            }
-        }
-        // The key's columns, which the rows deleted are matched back to the inputs by, are among the
-        // columns the store states the RETURNING carries.
-        var unreturned = row.key().stream().map(LiftQuery.KeyColumn::javaName)
-            .filter(c -> !returningNames.contains(c)).toList();
-        if (!unreturned.isEmpty()) {
-            throw new IllegalStateException("Graphitron generator bug (delete): " + row.coordinate()
-                + " matches its rows back to the inputs by its key, and the store states its RETURNING carries no "
-                + unreturned);
-        }
-        var returned = CodeBlock.join(returningColumns.stream()
+        var returned = CodeBlock.join(row.returning().stream()
             .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
         var match = CodeBlock.join(row.match().stream()
             .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
@@ -183,7 +166,8 @@ public final class DeleteEmitter {
                 b.addStatement("$T $L = fetched.isEmpty() ? null : fetched.get(0)", record, into);
             }
             return b.build();
-        }, OwnedTransactionBody.Written.rows(writtenType, many, returningNames));
+        }, OwnedTransactionBody.Written.rows(writtenType, many,
+            row.returning().stream().map(LiftQuery.KeyColumn::javaName).toList()));
         var transaction = OwnedTransactionBody.render(outbox, write, "dsl", runtime.outputPackage(), runtime.outbox());
 
         var body = MethodSpec.methodBuilder(row.bodyName())

@@ -71,17 +71,17 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write",
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause",
     where: "coordinate IN ('Mutation.patchFilms', 'Mutation.reparentScene', 'Mutation.refileInventoryUnit')", rows: """
-  coordinate,                   column_name,     kind,   clause, may_be_absent
-  Mutation.patchFilms,          film_id,         UPDATE, WHERE,  FALSE
-  Mutation.patchFilms,          title,           UPDATE, SET,    TRUE
-  Mutation.patchFilms,          description,     UPDATE, SET,    TRUE
-  Mutation.reparentScene,       film_id,         UPDATE, WHERE,  FALSE
-  Mutation.reparentScene,       scene_no,        UPDATE, WHERE,  FALSE
-  Mutation.reparentScene,       parent_scene_no, UPDATE, SET,    TRUE
-  Mutation.reparentScene,       label,           UPDATE, SET,    TRUE
-  Mutation.refileInventoryUnit, inventory_id,    UPDATE, WHERE,  FALSE
-  Mutation.refileInventoryUnit, store_id,        UPDATE, WHERE,  FALSE
-  Mutation.refileInventoryUnit, film_id,         UPDATE, SET,    TRUE
+  coordinate,                   column_name,     kind,   clause
+  Mutation.patchFilms,          film_id,         UPDATE, WHERE
+  Mutation.patchFilms,          title,           UPDATE, SET
+  Mutation.patchFilms,          description,     UPDATE, SET
+  Mutation.reparentScene,       film_id,         UPDATE, WHERE
+  Mutation.reparentScene,       scene_no,        UPDATE, WHERE
+  Mutation.reparentScene,       parent_scene_no, UPDATE, SET
+  Mutation.reparentScene,       label,           UPDATE, SET
+  Mutation.refileInventoryUnit, inventory_id,    UPDATE, WHERE
+  Mutation.refileInventoryUnit, store_id,        UPDATE, WHERE
+  Mutation.refileInventoryUnit, film_id,         UPDATE, SET
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_column",

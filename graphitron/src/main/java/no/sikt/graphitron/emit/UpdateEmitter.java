@@ -149,9 +149,9 @@ public final class UpdateEmitter {
         var helpers = new ArrayList<MethodSpec>();
         var payloadFields = new LinkedHashMap<String, MethodSpec>();
         String recordHelper = row.name() + "Record";
-        var clears = new LinkedHashMap<List<String>, Map<String, String>>();
+        var clears = new LinkedHashMap<String, Map<String, String>>();
         for (var clear : row.clears()) {
-            clears.computeIfAbsent(clear.path(), k -> new LinkedHashMap<>()).put(clear.column().javaName(), clear.clears());
+            clears.computeIfAbsent(clear.inputCoordinate(), k -> new LinkedHashMap<>()).put(clear.column().javaName(), clear.clears());
         }
         helpers.add(BuildEmitter.updateRecordHelper(row.build().build(), recordHelper, runtime.decode(),
             row.agree().stream().map(LiftQuery.KeyColumn::javaName).collect(java.util.stream.Collectors.toSet()),
@@ -160,29 +160,12 @@ public final class UpdateEmitter {
         var record = recordClass(row);
         var table = CodeBlock.of("$T.$L", CatalogRefs.className(row.table().constantsClassName()),
             row.table().javaFieldName());
-        var returningNames = new ArrayList<String>();
-        var returningColumns = new ArrayList<LiftQuery.KeyColumn>();
-        for (var c : row.returning()) {
-            if (!returningNames.contains(c.javaName())) {
-                returningNames.add(c.javaName());
-                returningColumns.add(c);
-            }
-        }
-        // The key's columns, which the rows written are matched back to the inputs by, are among the
-        // columns the store states the RETURNING carries.
-        var unreturned = row.key().stream().map(LiftQuery.KeyColumn::javaName)
-            .filter(c -> !returningNames.contains(c)).toList();
-        if (!unreturned.isEmpty()) {
-            throw new IllegalStateException("Graphitron generator bug (update): " + row.coordinate()
-                + " matches its rows back to the inputs by its key, and the store states its RETURNING carries no "
-                + unreturned);
-        }
-        var returned = CodeBlock.join(returningColumns.stream()
+        var returned = CodeBlock.join(row.returning().stream()
             .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
         var match = CodeBlock.join(row.match().stream()
             .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
         var settable = CodeBlock.join(row.set().stream()
-            .map(c -> CodeBlock.of("$L.$L", table, c.column().javaName())).toList(), ", ");
+            .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
         boolean many = row.handsMany();
         TypeName writtenType = many ? ParameterizedTypeName.get(RESULT, record) : record;
         boolean failsCounting = row.onMiss() == UpdateQuery.OnMiss.FAIL_COUNTING_MISSES;
@@ -261,7 +244,8 @@ public final class UpdateEmitter {
                 b.addStatement("$T $L = fetched.isEmpty() ? null : fetched.get(0)", record, into);
             }
             return b.build();
-        }, OwnedTransactionBody.Written.rows(writtenType, many, returningNames));
+        }, OwnedTransactionBody.Written.rows(writtenType, many,
+            row.returning().stream().map(LiftQuery.KeyColumn::javaName).toList()));
         var transaction = OwnedTransactionBody.render(outbox, write, "dsl", runtime.outputPackage(), runtime.outbox());
 
         var body = MethodSpec.methodBuilder(row.bodyName())

@@ -98,14 +98,14 @@ public final class BuildEmitter {
     /**
      * The helper that makes an update's record, as {@link #identifyingRecordHelper} does, except that
      * what a node id sent as an explicit null clears is the store's too: {@code clears} holds, by the
-     * path of each nullable reference, what its null does to each column it carries, by the column's
-     * generated name. {@code CLEARED} sets the column null; {@code SHARED} sets it null where no other
-     * input set it; {@code KEPT}, or a column {@code clears} does not name, is left to the inputs that
-     * name the row or set it.
+     * coordinate of each nullable reference's input field occurrence, what its null does to each
+     * column it carries, by the column's generated name. {@code CLEARED} sets the column null;
+     * {@code SHARED} sets it null where no other input set it; {@code KEPT}, or a column {@code clears}
+     * does not name, is left to the inputs that name the row or set it.
      */
     public static MethodSpec updateRecordHelper(BuildQuery.RecordBuild build, String name,
                                                 NodeIdDecodeEmitter.Runtime runtime, java.util.Set<String> agree,
-                                                java.util.Map<List<String>, java.util.Map<String, String>> clears) {
+                                                java.util.Map<String, java.util.Map<String, String>> clears) {
         return recordHelper(build, name, runtime, Optional.of(java.util.Set.copyOf(agree)),
             Optional.of(java.util.Map.copyOf(clears)));
     }
@@ -119,7 +119,7 @@ public final class BuildEmitter {
     private static MethodSpec recordHelper(BuildQuery.RecordBuild build, String name,
                                            NodeIdDecodeEmitter.Runtime runtime,
                                            Optional<java.util.Set<String>> agree,
-                                           Optional<java.util.Map<List<String>, java.util.Map<String, String>>> clears) {
+                                           Optional<java.util.Map<String, java.util.Map<String, String>>> clears) {
         var type = SessionIdentityRows.classOf(build.recordClass());
         var table = SessionIdentityRows.classOf(build.tablesClass());
         var method = MethodSpec.methodBuilder(name)
@@ -185,7 +185,7 @@ public final class BuildEmitter {
             var decode = member.decode().orElseThrow();
             var sent = member.path().getLast();
             var reach = reach(member.path(), groups);
-            var cleared = clears.map(c -> c.getOrDefault(member.path(), java.util.Map.of()));
+            var cleared = clears.map(c -> c.getOrDefault(member.coordinate(), java.util.Map.of()));
             if (cleared.isPresent() && decode.columnJavaNames().stream()
                     .noneMatch(c -> !"KEPT".equals(cleared.get().getOrDefault(c, "KEPT")))) {
                 continue;
