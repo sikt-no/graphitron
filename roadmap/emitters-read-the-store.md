@@ -827,16 +827,18 @@ consider an sql query a private thing and each emitter should have its own").
     multi-hop paths, `@orderBy` and per-parent facets follow in 7b to 7j. It reads the ordering relations S1 wrote, never
     `graphitron_occurrence_order`, which S4 deleted, and its per-parent order is asserted on its own,
     not against the walk's windowed page, which has no outer order and is not fixed.
-  * **L5. A multi-table child reads a narrow page, then its participants' lookups** `blocked`, on L3
-    and the participant decision in "The projection units are rendered from the store". The page is a
-    narrow `UNION ALL` over the participant tables answering the per-row shape the joined-table page
-    answers (its position, discriminator, the participant's key positions and the page-resident
-    columns), plugged into R1274's keyed child page body as its page source, the body taking the page
-    source as a parameter (architect). Each participant's projection is then a follow-up batched
-    lookup, not joined to the page (Alf, 2026-12-16, replacing the ruling of 2026-12-03); the
-    lookups, which read `(idx, key positions...)` off a page row whatever page produced it, are on
-    trunk (R1274's landing 5, called by its 7a) and are reused unchanged. `PolymorphicLiftQuery`'s
-    per-participant statements go.
+  * **L5. A multi-table page is a narrow `UNION ALL`, then its participants' lookups** `blocked`, on
+    "A root over several tables is rendered from its own query" and the participant decision in "The
+    projection units are rendered from the store". An interface or union whose members live on tables of
+    their own (`recognized_by = TABLE`) reads a narrow `UNION ALL`, one branch per member table, answering
+    the per-row shape the joined-table page answers (its position, discriminator, the participant's key
+    positions and the page-resident columns); each participant's projection is then a follow-up batched
+    lookup, not joined to the page (Alf, 2026-12-16, replacing the ruling of 2026-12-03). The lookups,
+    which read `(idx, key positions...)` off a page row whatever page produced it, are on trunk (R1274's
+    landing 5) and are reused unchanged. The keyed, per-parent page of a multi-table child, connection,
+    list or single, is R1274's landing 7k (Alf, 2026-12-18), plugged into its keyed child page body as a
+    page source, so L5 is the root's page. `PolymorphicLiftQuery`'s per-participant statements go with
+    whichever lands last.
   * **L6. The lift after a service or a write reads through the keyed derived table** `blocked`, on
     L2 and "A DML write's fetcher is emitted from the store". An `UPDATE` or `DELETE` returns `idx`
     from the input's derived table. An `INSERT` cannot through `RETURNING`; `MERGE ... RETURNING`
