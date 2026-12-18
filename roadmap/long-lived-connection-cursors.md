@@ -24,6 +24,17 @@ No generation of the encoding says which order a cursor was cut under: Graphitro
 
 A field's order columns can also change with no change to its schema, when Graphitron's own rules for them change: which key completes a `@defaultOrder` as a tie-breaker, how an order is inferred where none is written, which columns a discriminated or multi-table page orders by. An author changing a default order is at least a schema change they can see; a rule changing between releases is not. The rules have been made clearer over the releases, and the intent was not to change what they answer, but nothing checks that. R1274's order-parity test compares the store's order columns with the walk's of the same release, so it catches what moving a connection to the store changes and not a rule that drifted between earlier releases.
 
+## A baseline against 9.4.4
+
+The connections whose cursors clients keep run on Graphitron 9.4.4 today (tag `v9.4.4`, `cd5d7c73`), so 9.4.4 is the reference a cursor must stay readable against, not the walk. A first step is a test stating, per order shape, the cursor columns 9.4.4 cuts, held against the store's. The shapes are already pinned in `graphitron-model/src/test/resources/facts/scenarios/discriminated-child-connection-ordered.graphqls`: `@defaultOrder` on a non-key column, a descending key, a path to another table, a composite key, and all of them together. The store completes an order with the key columns in the direction of the last written key. 9.4.4 does not (read at `cd5d7c73`, `FetchDBMethodGenerator` and `QueryHelper`, and run against PostgreSQL):
+
+* Its cursor columns are exactly the order's columns: a `@defaultOrder(fields:)` or `index:` default, or an `@orderBy` choice, appends no key. Where the store cuts `title, event_id`, 9.4.4 cuts `title`; a primary-key order agrees. Its non-unique orders lose rows at a page edge.
+* Its decode is lenient: `Record.fromArray` pads a short cursor with nulls, drops extra values and coerces types, so a cursor of the wrong arity seeks silently rather than failing. The store's decode is strict, so a 9.4.4 cursor over a non-unique default order is refused by the store today.
+* A multi-table interface's cursor is another shape, `{"typeName": ..., "fields": [...]}`, ordering by type name and then key; renaming an implementing type breaks it.
+
+Whether a 9.4.4 cursor of fewer values is read as its seek was (the missing completion values as nulls under an ascending completion) is untested and is the decision this item owes.
+
+
 ## Open questions
 
 * How a field is marked: a directive argument on `@asConnection`, a directive of its own, or configuration.
