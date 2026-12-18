@@ -47,7 +47,9 @@ class ServiceEmissionConnectionTest {
             env -> CodeBlock.of("validator($L)", env), generated("OwnedConnections")),
         generated("Fetchers"), generated("SelectionOccurrences"), type -> ClassName.get(PACKAGE + ".types", type),
         new FrameConnections.Routing(generated("OwnedConnections"), generated("ConnectionKey"),
-            generated("ClientException"), generated("NodeIdEncoder")));
+            generated("ClientException"), generated("NodeIdEncoder"),
+            generated("OwnedConnections").nestedClass("VouchedSet"), ClassName.get(PACKAGE + ".util", "EntityFetcherDispatch"),
+            type -> "admit" + type + "Voucher"));
 
     private static Optional<ServiceEmission.Emitted> emit(String document, String typeName, String fieldName) {
         return FACTS.read(document, graph -> ServiceEmission.read(graph.handle())

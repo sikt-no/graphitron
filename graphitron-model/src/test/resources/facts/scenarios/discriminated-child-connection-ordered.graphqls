@@ -1,0 +1,112 @@
+# Child connections over interfaces a discriminator tells apart, each read per parent in a default
+# order other than the shared table's single key ascending, so the keys a cursor carries are more than
+# that one column: a non-key column completed by the key, the key read descending, a column reached by
+# a path, and a shared table whose key has two columns.
+#
+# Stream pages Event, told apart by event_kind on jti_event as in
+# scenarios/discriminated-child-connection, through jti_event_stream_fk. Stream.eventsByTitle reads
+# its events by title, a column that is no key, which the store completes with event_id.
+# Stream.eventsNewestFirst reads them by their key, descending. Stream.eventsByStreamName reads them by
+# the stream_name of the stream each event lies in, a column on jti_event_stream reached from jti_event
+# through jti_event_stream_fk, a to-one hop, then by title descending, and is completed by event_id.
+#
+# Shelf pages Item, told apart by catalog_code on catalogue_item: a BOOKS item and a FILMS item share
+# the table. catalogue_item's primary key is (tenant_id, item_no), and Shelf, a row of
+# catalogue_shelf, reaches its items through catalogue_item_shelf_fk, pairing tenant_id and shelf_code
+# with the same columns. Shelf.items reads in the table's key, both columns, and Shelf.itemsByName by
+# item_name descending, completed by both. Nothing here is refused, and every field is loaded by the
+# store.
+
+interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
+  eventId: Int! @field(name: "event_id")
+}
+
+type Plain implements Event @table(name: "jti_event") @discriminator(value: "PLAIN") {
+  eventId: Int! @field(name: "event_id")
+  title: String @field(name: "title")
+}
+
+type Note implements Event @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+  eventId: Int! @field(name: "event_id")
+  note: String @field(name: "note")
+}
+
+type Stream @table(name: "jti_event_stream") {
+  streamId: Int! @field(name: "stream_id")
+  eventsByTitle(first: Int, after: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+    @defaultOrder(fields: [{name: "title"}])
+  eventsNewestFirst(first: Int, after: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+    @defaultOrder(primaryKey: true, direction: DESC)
+  eventsByStreamName(first: Int, after: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+    @defaultOrder(fields: [{name: "stream_name", path: [{key: "jti_event_stream_fk"}]}, {name: "title", direction: DESC}])
+}
+
+interface Item @table(name: "catalogue_item") @discriminate(on: "catalog_code") {
+  itemNo: Int! @field(name: "item_no")
+}
+
+type Book implements Item @table(name: "catalogue_item") @discriminator(value: "BOOKS") {
+  itemNo: Int! @field(name: "item_no")
+  name: String @field(name: "item_name")
+}
+
+type Disc implements Item @table(name: "catalogue_item") @discriminator(value: "FILMS") {
+  itemNo: Int! @field(name: "item_no")
+  name: String @field(name: "item_name")
+}
+
+type Shelf @table(name: "catalogue_shelf") {
+  shelfCode: String! @field(name: "shelf_code")
+  items(first: Int, after: String): [Item!]! @asConnection @reference(path: [{key: "catalogue_item_shelf_fk"}])
+  itemsByName(first: Int, after: String): [Item!]! @asConnection @reference(path: [{key: "catalogue_item_shelf_fk"}])
+    @defaultOrder(fields: [{name: "item_name"}], direction: DESC)
+}
+
+type Query {
+  streams: [Stream!]!
+  shelves: [Shelf!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+# Each field is read in its own default, Shelf.items, with no order written, in its table's key. A
+# direction written on the directive is stated on each key it turns, so every default is read ASC.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering", where: "coordinate LIKE 'Stream.%' OR coordinate LIKE 'Shelf.%'", rows: """
+  coordinate,                default_choice,            default_direction
+  Shelf.items,               #tableKey,                 ASC
+  Shelf.itemsByName,         Shelf.itemsByName,         ASC
+  Stream.eventsByStreamName, Stream.eventsByStreamName, ASC
+  Stream.eventsByTitle,      Stream.eventsByTitle,      ASC
+  Stream.eventsNewestFirst,  Stream.eventsNewestFirst,  ASC
+  """)
+
+# The direction of each written key: the directive's DESC on Shelf.itemsByName's and
+# Stream.eventsNewestFirst's, the field sort's own on Stream.eventsByStreamName's title.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", where: "(coordinate LIKE 'Stream.%' OR coordinate LIKE 'Shelf.%') AND choice NOT LIKE '#%'", rows: """
+  coordinate,                choice,                    bound,                   position, kind,   direction
+  Shelf.itemsByName,         Shelf.itemsByName,         public.catalogue_item,   0,        COLUMN, DESC
+  Stream.eventsByStreamName, Stream.eventsByStreamName, public.jti_event,        0,        PATH,   ASC
+  Stream.eventsByStreamName, Stream.eventsByStreamName, public.jti_event,        1,        COLUMN, DESC
+  Stream.eventsByTitle,      Stream.eventsByTitle,      public.jti_event,        0,        COLUMN, ASC
+  Stream.eventsNewestFirst,  Stream.eventsNewestFirst,  public.jti_event,        0,        COLUMN, DESC
+  """)
+
+# The written keys of each default, the path key landing on jti_event_stream.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column", where: "(coordinate LIKE 'Stream.%' OR coordinate LIKE 'Shelf.%') AND choice NOT LIKE '#%'", rows: """
+  coordinate,                choice,                    position, kind,   table_name,       column_name
+  Shelf.itemsByName,         Shelf.itemsByName,         0,        COLUMN, catalogue_item,   item_name
+  Stream.eventsByStreamName, Stream.eventsByStreamName, 0,        PATH,   jti_event_stream, stream_name
+  Stream.eventsByStreamName, Stream.eventsByStreamName, 1,        COLUMN, jti_event,        title
+  Stream.eventsByTitle,      Stream.eventsByTitle,      0,        COLUMN, jti_event,        title
+  Stream.eventsNewestFirst,  Stream.eventsNewestFirst,  0,        COLUMN, jti_event,        event_id
+  """)
+
+# The columns completing each default to the shared table's key, in the key's order, each read in the
+# direction of the last written key.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_completion", where: "(coordinate LIKE 'Stream.%' OR coordinate LIKE 'Shelf.%') AND choice NOT LIKE '#%'", rows: """
+  coordinate,                choice,                    position, direction, column_name
+  Shelf.itemsByName,         Shelf.itemsByName,         0,        DESC,      tenant_id
+  Shelf.itemsByName,         Shelf.itemsByName,         1,        DESC,      item_no
+  Stream.eventsByStreamName, Stream.eventsByStreamName, 0,        DESC,      event_id
+  Stream.eventsByTitle,      Stream.eventsByTitle,      0,        ASC,       event_id
+  """)

@@ -12277,26 +12277,33 @@ CREATE TABLE graphitron_occurrence_tenant_slot (
   guaranteed      BOOLEAN   NOT NULL,
   per_element     BOOLEAN   NOT NULL,
   own_argument    BOOLEAN   NOT NULL,
+  parent_row      VARCHAR   GENERATED ALWAYS AS (CASE WHEN kind = 'PARENT_ROW' THEN kind END),
   PRIMARY KEY (graph_name, producer_coordinate, slot),
   -- What each subtype references, so a subtype row can only hang under a slot of its own kind.
   UNIQUE (graph_name, producer_coordinate, slot, kind),
+  -- A child is routed by one column of its parent's row: at most one PARENT_ROW slot per producer,
+  -- every other kind's parent_row being null, which the key does not hold.
+  UNIQUE (graph_name, producer_coordinate, parent_row),
   -- The producer whose tenant the value is: a slot is the producer's, whatever call it makes.
   FOREIGN KEY (graph_name, producer_coordinate)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (kind IN ('AUTHORED', 'COLUMN', 'NODE_ID_KEY'))
+  CHECK (kind IN ('AUTHORED', 'COLUMN', 'NODE_ID_KEY', 'PARENT_ROW')),
+  -- A parent row's value is read off the key the parent is batched by, at a place in it.
+  CHECK (kind <> 'PARENT_ROW' OR key_position IS NOT NULL)
 );
-COMMENT ON TABLE graphitron_occurrence_tenant_slot IS 'One value a producer''s tenant is read from: one row per producer, value and, for a value bound to a column or a node id''s key, the table it lands on, an author''s $tenant or @tenant, an argument or input field bound to the tenant column, or a node id whose key holds it. For example Mutation.rateFilms, whose input is built into a film_rating record carrying film_id, the tenant column, reads its tenant from Mutation.rateFilms(input.filmId:).';
+COMMENT ON TABLE graphitron_occurrence_tenant_slot IS 'One value a producer''s tenant is read from: one row per producer, value and, for a column or a node id''s key, the table it lands on: an author''s $tenant or @tenant, an argument or input field bound to the tenant column, a node id whose key holds it, or the parent row''s column a child is routed by. For example Mutation.rateFilms, whose input is built into a film_rating record carrying film_id, the tenant column, reads its tenant from Mutation.rateFilms(input.filmId:).';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.producer_coordinate IS 'the producer occurrence whose tenant the value is';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.slot IS 'the value spelled from its occurrence, how it is read and, for a column or a node id''s key, the table it lands on, completing the key: an argument landing on two tables is two slots';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot.kind IS 'where the value comes from: AUTHORED, an author''s $tenant or @tenant; COLUMN, an argument or input field bound to the tenant column, through a jOOQ record a service is handed or a root read''s own predicate; NODE_ID_KEY, a node id whose key holds the tenant column. AUTHORED and NODE_ID_KEY each have a subtype naming what they rest on; a COLUMN slot is its coordinate''s column binding, which no reader has asked to have named';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot.coordinate IS 'the argument or input-field occurrence the value is read from';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot.key_position IS 'where the value is a node id, the position of the tenant column in its key; NULL where the value is the tenant';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot.guaranteed IS 'whether every call holds the value once: its occurrence may not be left out, is no list and is read under none. A fact of the occurrence, read off graphitron_occurrence_optional, graphitron_occurrence_list_element and graphitron_occurrence_input_type, and the same for every slot it is';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot.per_element IS 'whether every call holds the value once per element of a list: its occurrence may not be left out and is a list or read under one. FALSE where the occurrence may be left out, as guaranteed is, so a slot neither guaranteed nor per element is an optional one';
+COMMENT ON COLUMN graphitron_occurrence_tenant_slot.kind IS 'where the value comes from: AUTHORED, an author''s $tenant or @tenant; COLUMN, an argument or input field bound to the tenant column, through a jOOQ record a service is handed or a root read''s own predicate; NODE_ID_KEY, a node id whose key holds the tenant column; PARENT_ROW, the column of a child''s parent row its field''s first key fans out by, graphitron_field_tenant_fan_out''s parent column, read off the key the parent is batched by. AUTHORED and NODE_ID_KEY each have a subtype naming what they rest on; a COLUMN slot is its coordinate''s column binding and a PARENT_ROW slot its field''s fan-out, which no reader has asked to have named';
+COMMENT ON COLUMN graphitron_occurrence_tenant_slot.coordinate IS 'the argument or input-field occurrence the value is read from; for a PARENT_ROW slot, the producer''s own occurrence, whose parent row holds it';
+COMMENT ON COLUMN graphitron_occurrence_tenant_slot.key_position IS 'where the value is a node id, the position of the tenant column in its key; for a PARENT_ROW slot, the position, from zero, of the parent''s column in the key constraint its lift reads the parent by, the key the child load batches parents by; NULL where the value is the tenant';
+COMMENT ON COLUMN graphitron_occurrence_tenant_slot.guaranteed IS 'whether every call holds the value once: its occurrence may not be left out, is no list and is read under none. A fact of the occurrence, read off graphitron_occurrence_optional, graphitron_occurrence_list_element and graphitron_occurrence_input_type, and the same for every slot it is; for a PARENT_ROW slot, whether the parent''s column takes no null';
+COMMENT ON COLUMN graphitron_occurrence_tenant_slot.per_element IS 'whether every call holds the value once per element of a list: its occurrence may not be left out and is a list or read under one. FALSE where the occurrence may be left out, as guaranteed is, so a slot neither guaranteed nor per element is an optional one; FALSE for a PARENT_ROW slot, read off one parent row';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.own_argument IS 'whether every list the value is read through is its own argument, the occurrence itself being no list of an input field''s, so an empty list is the call''s own answer; meaningful where per_element holds';
+COMMENT ON COLUMN graphitron_occurrence_tenant_slot.parent_row IS 'PARENT_ROW on a PARENT_ROW slot and null on every other: rendered from kind, never written, so the unique key over it holds a producer to one parent row column its child is routed by, which a reader of the slot takes as the one';
 
 CREATE TABLE graphitron_occurrence_tenant_slot_authored (
   graph_name          VARCHAR   NOT NULL,
@@ -15567,6 +15574,9 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-routes', 'occurrence-bindings'),
   ('occurrence-routes', 'occurrence-depths'),
   ('occurrence-routes', 'occurrence-lists'),
+  ('occurrence-routes', 'occurrence-lookup-keys'),
+  ('occurrence-routes', 'occurrence-orderings'),
+  ('occurrence-routes', 'occurrence-participants'),
   ('occurrence-routes', 'occurrence-producers'),
   ('occurrence-routes', 'occurrence-tenants'),
   ('occurrence-routes', 'occurrences'),
@@ -15599,6 +15609,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-tenants', 'occurrence-overrides'),
   ('occurrence-tenants', 'occurrence-producers'),
   ('occurrence-tenants', 'occurrences'),
+  ('occurrence-tenants', 'path-claims'),
   ('occurrence-tenants', 'routine-results'),
   ('occurrence-tenants', 'table-types'),
   ('occurrence-tenants', 'tenant-columns'),
@@ -18530,9 +18541,9 @@ INSERT INTO meta_relation VALUES
    'For example argMapping: "$tenant: input.org" on Mutation.rate binds Mutation.rate(input.org:) to the tenant of Mutation.rate''s producer call, and input.org written @tenant binds it the same way.',
    'What an author wrote, kept apart from what is derived from it: $tenant and @tenant are one fact under two spellings, the pair winning where both name one value, and a call they name different values for has neither row, its defect saying why. Stored because the authored tenant slot rests on it and the type defect reads it. Written by the occurrence-tenants stage from its tenant binding rule, staged, its TENANT row of graphitron_occurrence_binding derived from the staged rows.'),
   ('graphitron_occurrence_tenant_slot', 'graph-occurrence-tenant-slot', 'graphitron',
-   'One value a producer''s tenant is read from: one row per producer, value and, for a value bound to a column or a node id''s key, the table it lands on, an author''s $tenant or @tenant, an argument or input field bound to the tenant column, or a node id whose key holds it.',
+   'One value a producer''s tenant is read from: one row per producer, value and, for a column or a node id''s key, the table it lands on: an author''s $tenant or @tenant, an argument or input field bound to the tenant column, a node id whose key holds it, or the parent row''s column a child is routed by.',
    'For example Mutation.rateFilms, whose input is built into a film_rating record carrying film_id, the tenant column, reads its tenant from Mutation.rateFilms(input.filmId:).',
-   'Every way a producer names its tenant, as one supertype a producer''s route and its emitter read, each subtype resting on the fact it is derived from rather than carrying a tag saying where it came from; the column arm has no subtype, since nothing reads which column binding a slot rests on. Whether a value is always there is the value occurrence''s chain, joined rather than copied.'),
+   'Every way a producer names its tenant, as one supertype a producer''s route and its emitter read, each subtype resting on the fact it is derived from rather than carrying a tag saying where it came from; the column and parent row arms have no subtype, since nothing reads which column binding or fan-out a slot rests on. Whether a value is always there is the value occurrence''s chain, joined rather than copied.'),
   ('graphitron_occurrence_tenant_slot_authored', 'graph-occurrence-tenant-slot', 'graphitron',
    'A tenant slot an author wrote: one row per slot resting on a tenant binding.',
    'For example the slot Mutation.rate(input.org:) of Mutation.rate''s producer rests on the $tenant pair binding it.',

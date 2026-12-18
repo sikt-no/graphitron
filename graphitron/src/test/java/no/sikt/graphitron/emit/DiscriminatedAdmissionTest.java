@@ -2,18 +2,25 @@ package no.sikt.graphitron.emit;
 
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
+import com.palantir.javapoet.ClassName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * {@link DiscriminatedAdmission}'s answer: which reads over participants a discriminator tells apart
- * the store loads, at a root and under an object, read off {@code scenarios/discriminated-child-connection}
+ * the store loads, at a root and under an object, read off {@code scenarios/discriminated-child-connection},
+ * {@code scenarios/discriminated-child-connection-routed},
+ * {@code scenarios/discriminated-child-connection-tenant-routed}, {@code defects/voucher-guard-refusals}
  * and {@code scenarios/discriminated-root-lookups}.
  */
 @PipelineTier
@@ -90,6 +97,94 @@ class DiscriminatedAdmissionTest {
         assertThat(contents.correlation())
             .extracting(c -> c.key().sqlName(), c -> c.base().sqlName())
             .containsExactly(tuple("film_id", "film_id"));
+    }
+
+    private static final FrameConnections.Routing ROUTING = new FrameConnections.Routing(
+        ClassName.get("g", "OwnedConnections"), ClassName.get("g", "ConnectionKey"),
+        ClassName.get("g", "ClientException"), ClassName.get("g", "NodeIdEncoder"),
+        ClassName.get("g", "OwnedConnections").nestedClass("VouchedSet"), ClassName.get("g.util", "EntityFetcherDispatch"),
+        type -> "admit" + type + "Voucher");
+
+    @Test
+    void aChildConnectionTheStoreRoutesByItsVoucherIsAdmittedAndLoadedOnTheVouchedSet() {
+        var verdicts = FACTS.read("scenarios/discriminated-child-connection-routed",
+            graph -> DiscriminatedAdmission.read(graph.handle()));
+        assertThat(verdicts.get("Stream.events").admitted())
+            .as("a connection marked @requiresVoucher on the accepting type, which the store states ROUTED").isTrue();
+        assertThat(verdicts.get("Archive.events").admitted())
+            .as("the near miss: a type marked @requiresVoucher, whose connection inherits the key handed down").isTrue();
+
+        var loads = FACTS.read("scenarios/discriminated-child-connection-routed",
+            graph -> ChildLoadQuery.read(graph.handle()));
+        var events = loads.loadFor("Stream", "events").orElseThrow();
+        var connection = events.connection().orElseThrow();
+        assertThat(connection.outcome()).isEqualTo(ConnectionQuery.Outcome.ROUTED);
+        assertThat(connection.vouched()).isTrue();
+        assertThat(connection.parentKeyPosition()).as("routed by a voucher, not by a slot of the parent row").isEmpty();
+        assertThat(FrameConnections.of(events.frame(), events.connection(), false, Optional.empty(), ROUTING,
+                "Stream.events"))
+            .isEqualTo(new FrameEmitter.Connection.VoucherRouted(ROUTING.ownedConnections(), ROUTING.vouchedSet(),
+                ROUTING.entityDispatch(), "admitStreamVoucher"));
+
+        var archive = loads.loadFor("Archive", "events").orElseThrow();
+        assertThat(archive.connection().orElseThrow().outcome()).isEqualTo(ConnectionQuery.Outcome.INHERIT);
+        assertThat(FrameConnections.of(archive.frame(), archive.connection(), false, Optional.empty(), ROUTING,
+                "Archive.events"))
+            .isEqualTo(new FrameEmitter.Connection.Inherited(ROUTING.ownedConnections()));
+        assertThat(loads.excluded()).isEmpty();
+    }
+
+    @Test
+    void aChildConnectionTheStoreRoutesByItsParentRowsTenantIsLoadedOnThatTenantsKey() {
+        var document = "scenarios/discriminated-child-connection-tenant-routed";
+        var loads = FACTS.read(document, graph -> ChildLoadQuery.read(graph.handle()));
+        var items = loads.loadFor("Shelf", "items").orElseThrow();
+        var connection = items.connection().orElseThrow();
+        assertThat(connection.outcome()).isEqualTo(ConnectionQuery.Outcome.ROUTED);
+        assertThat(connection.vouched()).isFalse();
+        assertThat(connection.parentKeyPosition()).as("tenant_film, the second column of the shelf's key").contains(1);
+        assertThat(items.frame().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
+            .containsExactly("shelf_no", "tenant_film");
+        assertThat(FrameConnections.of(items.frame(), items.connection(), false, Optional.of("java.lang.Integer"),
+                ROUTING, "Shelf.items"))
+            .isEqualTo(new FrameEmitter.Connection.ParentRowRouted(ClassName.get(Integer.class),
+                ROUTING.ownedConnections(), ROUTING.connectionKey(), 1, Optional.empty()));
+        assertThat(loads.excluded()).isEmpty();
+    }
+
+    /**
+     * The store refuses a vouched connection the keyed page does not take at its marker, so the walk
+     * never reads one on the caller's own connection, and its rule says the same as the admission: the
+     * connections it refuses are exactly the vouched ones the admission excludes for a reason other
+     * than not being a connection, which the fetchers stage refuses instead.
+     */
+    @Test
+    void theStoreRefusesExactlyTheVouchedConnectionsTheAdmissionDoesNotLoad() {
+        for (var document : List.of("defects/voucher-guard-refusals", "scenarios/discriminated-child-connection-routed")) {
+            var sides = FACTS.read(document, graph -> {
+                var d = GRAPHITRON_DEFECT_DETAIL;
+                Set<String> refused = graph.handle().dsl().select(d.DETAIL).from(d)
+                    .where(d.GRAPH_NAME.eq(graph.handle().graphName()), d.CODE.eq("VOUCHER_GUARD_TARGET_UNSUPPORTED"),
+                        d.STAGE.eq("occurrence-routes"))
+                    .fetchSet(d.DETAIL);
+                var vouched = VoucherRouteQuery.read(graph.handle());
+                Map<String, DiscriminatedAdmission.Exclusion> unloaded = new TreeMap<>();
+                DiscriminatedAdmission.read(graph.handle()).values().stream()
+                    .filter(v -> !v.root() && !v.admitted()
+                        && v.exclusion() != DiscriminatedAdmission.Exclusion.NOT_A_CONNECTION
+                        && vouched.contains(v.parentType() + "." + v.fieldName()))
+                    .forEach(v -> unloaded.put(v.parentType() + "." + v.fieldName(), v.exclusion()));
+                return Map.entry(refused, unloaded);
+            });
+            assertThat(sides.getKey()).as(document).isEqualTo(sides.getValue().keySet());
+            if (document.startsWith("defects/")) {
+                assertThat(sides.getValue()).as("the ordered and the faceted connection; not the plain one, which it loads")
+                    .containsExactly(Map.entry("Catalogued.contentsFaceted", DiscriminatedAdmission.Exclusion.FACETED),
+                        Map.entry("Catalogued.contentsOrdered", DiscriminatedAdmission.Exclusion.ORDER_BY));
+            } else {
+                assertThat(sides.getValue()).isEmpty();
+            }
+        }
     }
 
     @Test

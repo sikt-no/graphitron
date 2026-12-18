@@ -81,13 +81,20 @@ public final class ConnectionQuery {
     /** The empty answer a producer returns without a connection: its kind, and a result's table. */
     public record Empty(EmptyKind kind, Optional<String> tablesClass, Optional<String> tableField) {}
 
-    /** One call's connection. */
+    /**
+     * One call's connection. A routed child names its tenant off what it is reached from rather than
+     * off values of its own: {@code parentKeyPosition} is where its {@code PARENT_ROW} slot reads the
+     * tenant, the place of the parent's column in the key the parent is batched by, and {@code vouched}
+     * says its key is the vouched-for values of the voucher its parent entity was handed. A parent row's
+     * slot is not among {@code slots}, which are read off the call's own values.
+     */
     public record Row(String coordinate, Outcome outcome, Optional<WhenEmpty> whenEmpty, List<Slot> slots,
-                      Optional<Empty> empty) {
+                      Optional<Empty> empty, Optional<Integer> parentKeyPosition, boolean vouched) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(outcome, "outcome");
             slots = List.copyOf(slots);
+            Objects.requireNonNull(parentKeyPosition, "parentKeyPosition");
         }
     }
 
@@ -114,21 +121,28 @@ public final class ConnectionQuery {
      * The connections the store routes whole, by the schema coordinate the walk's tenant fold keys its
      * edges by, one outcome per occurrence: each {@code @service} producer's, each insert's, update's and delete's, and each query root
      * {@code @routine} read's, the routine its read scope states, whose tenant only its {@code @tenant}
-     * names. The fold leaves those fields' routing to the store and reads what each hands its subtree
-     * off this.
+     * names; and each routed child connection over participants a discriminator tells apart that the
+     * store's child load takes ({@link DiscriminatedAdmission}), whose keyed page runs on the key its
+     * parent's row or voucher names. The fold leaves those fields' routing to the store and reads what
+     * each hands its subtree off this.
      */
     public static Map<String, Set<Outcome>> storeOwnedOutcomes(StoreHandle store) {
         var c = GRAPHITRON_OCCURRENCE_CONNECTION;
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var o = GRAPHITRON_OCCURRENCE;
         var rsc = GRAPHITRON_OCCURRENCE_READ_SCOPE;
+        var loadedRouted = DiscriminatedAdmission.read(store).values().stream()
+            .filter(verdict -> !verdict.root() && verdict.admitted())
+            .map(DiscriminatedAdmission.Verdict::coordinate)
+            .toList();
         return Map.copyOf(store.dsl().selectDistinct(o.ELEMENT_COORDINATE, c.OUTCOME)
             .from(c)
             .join(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME), p.COORDINATE.eq(c.COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(c.GRAPH_NAME), o.COORDINATE.eq(c.COORDINATE))
             .where(c.GRAPH_NAME.eq(store.graphName()), p.KIND.in("SERVICE", "INSERT", "UPDATE", "DELETE")
                 .or(p.KIND.eq("ROUTINE").and(exists(selectOne().from(rsc)
-                    .where(rsc.GRAPH_NAME.eq(p.GRAPH_NAME), rsc.COORDINATE.eq(p.COORDINATE))))))
+                    .where(rsc.GRAPH_NAME.eq(p.GRAPH_NAME), rsc.COORDINATE.eq(p.COORDINATE)))))
+                .or(c.OUTCOME.eq("ROUTED").and(c.COORDINATE.in(loadedRouted))))
             .fetch()
             .stream()
             .collect(Collectors.groupingBy(rec -> rec.value1(),
@@ -161,6 +175,8 @@ public final class ConnectionQuery {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var rt = SQL_TABLE.as("rt");
         var rs = SQL_SCHEMA.as("rs");
+        var vp = GRAPHITRON_OCCURRENCE_CONNECTION_PART.as("vouched_part");
+        var ps = GRAPHITRON_OCCURRENCE_TENANT_SLOT.as("parent_row_slot");
         var names = multiset(select(st.NAME).from(st)
                 .where(st.GRAPH_NAME.eq(s.GRAPH_NAME), st.COORDINATE.eq(s.COORDINATE))
                 .orderBy(st.DEPTH))
@@ -175,13 +191,19 @@ public final class ConnectionQuery {
                     k.SLOT.eq(s.SLOT))
                 .leftJoin(n).on(n.GRAPH_NAME.eq(k.GRAPH_NAME), n.COORDINATE.eq(k.COORDINATE), n.BOUND.eq(k.BOUND),
                     n.POSITION.eq(k.POSITION))
-                .where(s.GRAPH_NAME.eq(c.GRAPH_NAME), s.PRODUCER_COORDINATE.eq(c.COORDINATE))
+                .where(s.GRAPH_NAME.eq(c.GRAPH_NAME), s.PRODUCER_COORDINATE.eq(c.COORDINATE),
+                    s.KIND.ne("PARENT_ROW"))
                 .orderBy(s.SLOT))
             .convertFrom(rs2 -> rs2.map(Records.mapping(RawSlot::new)));
         return store.dsl()
-            .select(c.COORDINATE, c.OUTCOME, p.WHEN_EMPTY, slots, e.EMPTY, rs.TABLES_CLASS_FQN, rt.JOOQ_NAME)
+            .select(c.COORDINATE, c.OUTCOME, p.WHEN_EMPTY, slots, e.EMPTY, rs.TABLES_CLASS_FQN, rt.JOOQ_NAME,
+                ps.KEY_POSITION, vp.PART)
             .from(c)
             .leftJoin(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME), p.COORDINATE.eq(c.COORDINATE), p.PART.eq("TENANT"))
+            .leftJoin(vp).on(vp.GRAPH_NAME.eq(c.GRAPH_NAME), vp.COORDINATE.eq(c.COORDINATE), vp.PART.eq("VOUCHED_FOR"))
+            // A routed child's tenant, read off its parent's row: the one slot a producer has of that kind.
+            .leftJoin(ps).on(ps.GRAPH_NAME.eq(c.GRAPH_NAME), ps.PRODUCER_COORDINATE.eq(c.COORDINATE),
+                ps.KIND.eq("PARENT_ROW"))
             .leftJoin(e).on(e.GRAPH_NAME.eq(c.GRAPH_NAME), e.COORDINATE.eq(c.COORDINATE))
             .leftJoin(r).on(r.GRAPH_NAME.eq(e.GRAPH_NAME), r.COORDINATE.eq(e.COORDINATE))
             // A result's table, or for a write's payload, whose result names none, the table it writes.
@@ -199,8 +221,23 @@ public final class ConnectionQuery {
                         : Optional.of(new Node(raw.typeName(), Boolean.TRUE.equals(raw.oneOfSeveral())))))
                     .toList(),
                 Optional.ofNullable(rec.value5()).map(kind -> new Empty(EmptyKind.valueOf(kind),
-                    Optional.ofNullable(rec.value6()), Optional.ofNullable(rec.value7())))))
+                    Optional.ofNullable(rec.value6()), Optional.ofNullable(rec.value7()))),
+                Optional.ofNullable(rec.value8()), rec.value9() != null))
             .stream()
-            .collect(Collectors.toMap(Row::coordinate, row -> row, (a, b) -> a, java.util.LinkedHashMap::new));
+            .collect(Collectors.toMap(Row::coordinate, row -> row, ConnectionQuery::oneRow, java.util.LinkedHashMap::new));
+    }
+
+    /**
+     * A call has one connection, and the parent row slot it is routed by is at most one, the unique key
+     * on {@code graphitron_occurrence_tenant_slot}'s {@code parent_row} holding it; two rows for one
+     * call mean the store broke that, and keeping either would route the child by a column picked at
+     * random.
+     */
+    private static Row oneRow(Row a, Row b) {
+        throw new IllegalStateException("Graphitron generator bug (connection): " + a.coordinate()
+            + " reads two connection rows, its parent row tenant at key positions "
+            + a.parentKeyPosition().map(String::valueOf).orElse("none") + " and "
+            + b.parentKeyPosition().map(String::valueOf).orElse("none")
+            + "; a call has one connection and at most one PARENT_ROW tenant slot");
     }
 }

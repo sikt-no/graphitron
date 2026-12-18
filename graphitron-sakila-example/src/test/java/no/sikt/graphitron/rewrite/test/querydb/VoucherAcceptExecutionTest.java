@@ -52,7 +52,9 @@ import static org.assertj.core.groups.Tuple.tuple;
  *
  * <p>{@code VgsRapport} is the field marker's case: a report is read on the caller's own connection, its
  * title with it, and only its entries, the field {@code @requiresVoucher} marks, are read on the vouched
- * key the report representations' vouchers are admitted into.
+ * key the report representations' vouchers are admitted into. Its entries page, a connection over entries
+ * a discriminator tells apart, is loaded by the store on the same vouched key, one keyed page per
+ * vouched-for set.
  */
 @ExecutionTier
 class VoucherAcceptExecutionTest {
@@ -80,6 +82,8 @@ class VoucherAcceptExecutionTest {
     /** The keys the source leased for in one test, in lease order, and the keys it released. */
     static final List<ConnectionKey> LEASED = Collections.synchronizedList(new ArrayList<>());
     static final List<ConnectionKey> RELEASED = Collections.synchronizedList(new ArrayList<>());
+    /** The SQL of every statement prepared in one test, on either side. */
+    static final List<String> STATEMENTS = Collections.synchronizedList(new ArrayList<>());
 
     @BeforeAll
     static void start() throws Exception {
@@ -120,6 +124,7 @@ class VoucherAcceptExecutionTest {
     void forget() {
         LEASED.clear();
         RELEASED.clear();
+        STATEMENTS.clear();
     }
 
     private static void dropProbeRole(org.jooq.DSLContext tx) {
@@ -136,12 +141,33 @@ class VoucherAcceptExecutionTest {
         return (DataSource) Proxy.newProxyInstance(VoucherAcceptExecutionTest.class.getClassLoader(),
             new Class<?>[] {DataSource.class},
             (proxy, method, args) -> switch (method.getName()) {
-                case "getConnection" -> SakilaDatabase.connect(url, user, password);
+                case "getConnection" -> recording(SakilaDatabase.connect(url, user, password));
                 case "hashCode" -> System.identityHashCode(proxy);
                 case "equals" -> proxy == args[0];
                 case "toString" -> "voucherAcceptDataSource(" + user + ")";
                 default -> throw new UnsupportedOperationException(method.getName());
             });
+    }
+
+    /** {@code connection}, recording the SQL of every statement it prepares in {@link #STATEMENTS}. */
+    private static java.sql.Connection recording(java.sql.Connection connection) {
+        return (java.sql.Connection) Proxy.newProxyInstance(VoucherAcceptExecutionTest.class.getClassLoader(),
+            new Class<?>[] {java.sql.Connection.class},
+            (proxy, method, args) -> {
+                if (method.getName().equals("prepareStatement")) {
+                    STATEMENTS.add((String) args[0]);
+                }
+                try {
+                    return method.invoke(connection, args);
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            });
+    }
+
+    /** The statements read off the entry table, which a report's entries page reads. */
+    private static List<String> entryStatements() {
+        return STATEMENTS.stream().filter(sql -> sql.contains("vouched_report_entry")).toList();
     }
 
     /**
@@ -644,6 +670,74 @@ class VoucherAcceptExecutionTest {
         });
         assertThat(LEASED).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"));
     }
+    private static final String REPORT_PAGES = """
+        query ($representations: [_Any!]!) {
+          _entities(representations: $representations) {
+            ... on VgsRapport { id entriesPage(first: 10) { totalCount nodes { __typename line } } }
+          }
+        }""";
+
+    /** The type and line of each entry on {@code entity}'s entries page, or {@code null} where it answered none. */
+    @SuppressWarnings("unchecked")
+    private static List<String> pageEntries(Map<String, Object> entity) {
+        var page = (Map<String, Object>) entity.get("entriesPage");
+        return page == null ? null : ((List<Map<String, Object>>) page.get("nodes")).stream()
+            .map(n -> n.get("__typename") + " " + n.get("line")).toList();
+    }
+
+    @Test
+    void aRoutedPageOverDiscriminatedEntriesReadsEachReportsEntriesOnTheVouchedKey_inOneKeyedPage() {
+        var found = entities(present(REPORT_PAGES, List.of(reportRep("1", reportVoucher("olivia")),
+            reportRep("2", reportVoucher("peter")), reportRep("3", reportVoucher("olivia")))));
+        assertThat(found).extracting(e -> e.get("id"), VoucherAcceptExecutionTest::pageEntries)
+            .containsExactly(
+                tuple("1", List.of("OliviasOppforing passed math", "OliviasOppforing passed english")),
+                tuple("2", List.of("PetersOppforing passed art")),
+                tuple("3", List.of("OliviasOppforing passed history")));
+        assertThat(found).extracting(e -> totalCount(e, "entriesPage")).containsExactly(2, 1, 1);
+        assertThat(LEASED).as("the rows on the caller's own connection, every report's page on one vouched key")
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia", "peter"));
+        assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
+        assertThat(entryStatements()).as("every report's page in one keyed statement, and their counts in one more")
+            .hasSize(2)
+            .satisfiesExactly(page -> assertThat(page).contains("cross join lateral"),
+                count -> assertThat(count).contains("count(*)"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void twoVouchedSetsPageTheirReportsEntriesEachOnItsOwnKey_oneStatementEach() {
+        var result = accepting.execute(Graphitron.newOwnedExecutionInput(acceptingSource())
+            .query("""
+                query ($first: [_Any!]!, $second: [_Any!]!) {
+                  first: _entities(representations: $first) { ... on VgsRapport { id entriesPage { nodes { __typename line } } } }
+                  second: _entities(representations: $second) { ... on VgsRapport { id entriesPage { nodes { __typename line } } } }
+                }""")
+            .variables(Map.of("first", List.of(reportRep("1", reportVoucher("olivia")), reportRep("3", reportVoucher("olivia"))),
+                "second", List.of(reportRep("2", reportVoucher("peter")))))
+            .build());
+        assertThat(result.getErrors()).isEmpty();
+        var data = (Map<String, List<Map<String, Object>>>) result.getData();
+        assertThat(data.get("first")).extracting(VoucherAcceptExecutionTest::pageEntries).containsExactly(
+            List.of("OliviasOppforing passed math", "OliviasOppforing passed english"),
+            List.of("OliviasOppforing passed history"));
+        assertThat(data.get("second")).extracting(VoucherAcceptExecutionTest::pageEntries)
+            .containsExactly(List.of("PetersOppforing passed art"));
+        assertThat(LEASED).as("the rows on the caller's own, and each set's page on its own key")
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"), owners("peter"));
+        assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
+        assertThat(entryStatements()).as("one keyed statement for each set's batch").hasSize(2);
+    }
+
+    @Test
+    void withoutAVoucherTheRoutedPageAnswersNull_andNeitherAVouchedConnectionNorAnEntryStatementIsTaken() {
+        var found = entities(present(REPORT_PAGES, List.of(reportRep("1", null), reportRep("2", null))));
+        assertThat(found).extracting(e -> e.get("id"), VoucherAcceptExecutionTest::pageEntries)
+            .containsExactly(tuple("1", null), tuple("2", null));
+        assertThat(LEASED).containsExactly(ConnectionKey.defaultSource());
+        assertThat(entryStatements()).isEmpty();
+    }
+
     /** A runtime whose every vouched-for set admits {@code cap} values. */
     private static graphql.GraphQL cappedAt(int cap) {
         return Graphitron.runtime(SQLDialect.POSTGRES, acceptingKeys)

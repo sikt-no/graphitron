@@ -225,3 +225,61 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                       AND d.graph_name = ?1 AND d.stage = 'occurrence-tenants'
                       AND d.code IN ('ARGUMENT_UNBOUND', 'COLUMN_UNRESOLVED', 'MEMBER_UNKNOWN')
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)
+UNION ALL
+-- A field marker on a connection over an interface a discriminator tells apart that the store's child
+-- load does not take, at the marker, the detail naming the field: the fetchers stage lets such a
+-- connection through, since the keyed page and its lookups run every statement on the connection the
+-- voucher keys, but only the page reads it so, and the walk would read one it does not take on the
+-- caller's own. Raised here, where the routed connection and every fact the load's verdict reads are
+-- written. The arm mirrors the child load's exclusions for vouched connections and empties as the load
+-- takes them: a lookup or a routine's rows, a facet, a client order choice, a condition taking the
+-- batch's keys by a key other than the parent table's primary key, a parent key not read as columns
+-- off the parent's row by a key constraint, and a path not opening on its one hop. A scatter never
+-- reaches it, a graph that accepts vouchers having no tenant column; nor does a field read at several
+-- occurrences, since an accepting type has a resolvable @key and so a table, and a field of a
+-- table-bound type is one occurrence. A list over the same participants is the fetchers stage's.
+SELECT DISTINCT s.graph_name, s.source_name, s.source_line, s.source_column,
+       'VOUCHER_GUARD_TARGET_UNSUPPORTED', g.coordinate, 'occurrence-routes'
+  FROM graphitron_occurrence_connection_part vp
+  JOIN graphitron_occurrence_producer p
+    ON p.graph_name = vp.graph_name AND p.coordinate = vp.coordinate AND p.start = 'CHILD'
+  JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
+  JOIN graphitron_voucher_guard g ON g.graph_name = o.graph_name AND g.coordinate = o.element_coordinate
+  JOIN graphitron_directive_application_authored s
+    ON s.graph_name = g.graph_name AND s.coordinate = g.coordinate
+   AND s.directive_name = 'requiresVoucher'
+  JOIN graphitron_occurrence_producer_connection cn
+    ON cn.graph_name = p.graph_name AND cn.coordinate = p.coordinate
+  LEFT JOIN graphitron_occurrence_producer_lift kr
+    ON kr.graph_name = p.graph_name AND kr.coordinate = p.coordinate
+  LEFT JOIN graphitron_occurrence_first_hop fh
+    ON fh.graph_name = kr.graph_name AND fh.coordinate = kr.coordinate
+   AND fh.target_type = kr.start_target_type AND fh.position = kr.start_position
+ WHERE vp.graph_name = ?1 AND vp.part = 'VOUCHED_FOR'
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
+                WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
+                  AND x.recognized_by = 'DISCRIMINATOR')
+   -- LOOKUP and ROUTINE.
+   AND (p.kind <> 'SELECT'
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
+                    WHERE lk.graph_name = p.graph_name AND lk.coordinate = p.coordinate)
+        -- FACETED.
+        OR cn.faceted
+        -- ORDER_BY.
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_ordering_choice ch
+                    WHERE ch.graph_name = p.graph_name AND ch.coordinate = p.coordinate
+                      AND ch.kind = 'ENUM_VALUE')
+        -- CONDITION.
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_condition_signature cs
+                    WHERE cs.graph_name = p.graph_name AND cs.coordinate = p.coordinate
+                      AND cs.takes_parent_keys
+                      AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
+                                       WHERE pk.source_name = kr.key_source_name
+                                         AND pk.table_schema = kr.key_schema
+                                         AND pk.table_name = kr.key_table
+                                         AND pk.constraint_name = kr.key_constraint))
+        -- KEY.
+        OR kr.coordinate IS NULL OR kr.read <> 'COLUMNS' OR kr.key_constraint IS NULL
+        OR kr.origin <> 'SOURCE'
+        -- PATH.
+        OR kr.start_target_type IS NULL OR fh.coordinate IS NULL OR fh.hops <> 1)

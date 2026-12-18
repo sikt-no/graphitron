@@ -61,7 +61,12 @@ type NonNull @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vou
 
 # A field marker on a field returning a union or an interface, a single-table one among them: graphitron
 # does not yet read their participants on the connection the voucher keys, so the marker is deferred,
-# as it is on a field a @service answers.
+# as it is on a field a @service answers. A connection over an interface a discriminator tells apart is
+# read by the store's keyed page on that connection, so Catalogued.contentsPage is not refused, while
+# Catalogued.contents, the same participants as a list, is, by the fetchers stage. A connection the
+# keyed page does not take is refused at its marker too, by the occurrence-routes stage, where the
+# facts deciding that are written: Catalogued.contentsOrdered, which the client orders through an
+# @orderBy argument, and Catalogued.contentsFaceted, which fills facets.
 type Polymorphic @table(name: "address") @key(fields: "addressId") @accept(scope: "s", vouchesFor: "title") {
   addressId: ID! @field(name: "address_id")
   title: String @field(name: "district")
@@ -79,6 +84,24 @@ type Catalogued @table(name: "film") @key(fields: "filmId") @accept(scope: "s", 
   filmId: ID! @field(name: "film_id")
   title: String
   contents: [Content!] @reference(path: [{key: "content_film_id_fkey"}]) @requiresVoucher
+  contentsPage: [Content!] @asConnection @reference(path: [{key: "content_film_id_fkey"}]) @requiresVoucher
+  contentsOrdered(order: ContentOrderBy @orderBy): [Content!] @asConnection
+    @reference(path: [{key: "content_film_id_fkey"}]) @requiresVoucher
+  contentsFaceted(filter: ContentFilter): [Content!] @asConnection
+    @reference(path: [{key: "content_film_id_fkey"}]) @requiresVoucher
+}
+
+input ContentFilter {
+  title: [String!] @field(name: "title") @asFacet
+}
+
+enum ContentSort {
+  CONTENT_ID @order(primaryKey: true)
+}
+
+input ContentOrderBy {
+  field: ContentSort!
+  direction: SortDirection
 }
 
 interface Content @table(name: "content") @discriminate(on: "content_type") {
@@ -183,10 +206,26 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic.occupants
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic.residents
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Catalogued.contents
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, Catalogued.contentsOrdered
+  VOUCHER_GUARD_TARGET_UNSUPPORTED, Catalogued.contentsFaceted
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Serviced.details
   VOUCHER_GUARD_ONLY_KEY_FIELDS,    KeyOnly
   VOUCHER_GUARD_REQUIRES_WRITTEN,   Written.description
   VOUCHER_ACCEPT_UNGUARDED,         Unguarded
+  """)
+
+# The two stages raising VOUCHER_GUARD_TARGET_UNSUPPORTED, each where its own facts are: the fetchers
+# stage at a marker on a union, a non-connection interface or a @service, and occurrence-routes at one
+# on a connection over discriminated participants the child load does not take. The admitted
+# connection, Catalogued.contentsPage, draws neither.
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'VOUCHER_GUARD_TARGET_UNSUPPORTED'", rows: """
+  stage,             detail
+  fetchers,          Polymorphic.occupants
+  fetchers,          Polymorphic.residents
+  fetchers,          Catalogued.contents
+  fetchers,          Serviced.details
+  occurrence-routes, Catalogued.contentsOrdered
+  occurrence-routes, Catalogued.contentsFaceted
   """)
 
 # Each guard is stated where it is written, whatever is refused about it.
@@ -205,6 +244,9 @@ extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """
   Polymorphic.occupants
   Polymorphic.residents
   Catalogued.contents
+  Catalogued.contentsPage
+  Catalogued.contentsOrdered
+  Catalogued.contentsFaceted
   Serviced.details
   KeyOnly
   Written

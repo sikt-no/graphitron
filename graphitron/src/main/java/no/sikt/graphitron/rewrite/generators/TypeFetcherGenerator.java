@@ -1438,7 +1438,8 @@ public class TypeFetcherGenerator {
                 no.sikt.graphitron.emit.ChildLoadEmitter.bodyName(load)),
             frameRuntime(ctx, units), true, false,
             no.sikt.graphitron.emit.FrameConnections.of(load.frame(), load.connection(), false,
-                tenantType, routing(outputPackage), load.coordinate())));
+                tenantType, routing(outputPackage), load.coordinate(),
+                Optional.of(no.sikt.graphitron.emit.ConnectionConstruction.empty(names.connectionHelper(), connection)))));
         var rendered = no.sikt.graphitron.emit.ChildLoadEmitter.render(load, names, connection);
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
@@ -2329,7 +2330,12 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.emit.ConnectionKeyShape.className(outputPackage),
             ClassName.get(outputPackage + ".schema",
                 no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator.CLASS_NAME),
-            no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage));
+            no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage),
+            TenantDslEmitter.ownedConnectionsClass(outputPackage).nestedClass(
+                no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.VOUCHED_SET_CLASS_NAME),
+            ClassName.get(outputPackage + ".util",
+                no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator.CLASS_NAME),
+            no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator::admitVoucherMethodName);
     }
 
     private static ClassName className(no.sikt.graphitron.command.UnitRef unit) {

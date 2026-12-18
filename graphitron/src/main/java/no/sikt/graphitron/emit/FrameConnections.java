@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * The connection a frame runs its body on, mapped once from the connection the store states for its
@@ -23,16 +24,22 @@ public final class FrameConnections {
 
     /**
      * The generated classes a routed fetcher calls into: the connection carrier, the key it is acquired
-     * and handed down by, the client error a call naming no tenant is refused with, and the node id
-     * encoder a tenant inside an id is decoded by. Named only where the store states a routed call.
+     * and handed down by, the client error a call naming no tenant is refused with, the node id
+     * encoder a tenant inside an id is decoded by, and for a child its parent entity's voucher routes,
+     * the carrier's vouched-for set, the entity dispatch admitting the voucher into one and the name of
+     * its admission for a type. Named only where the store states a routed call.
      */
     public record Routing(ClassName ownedConnections, ClassName connectionKey, ClassName clientException,
-                          ClassName nodeIdEncoder) {
+                          ClassName nodeIdEncoder, ClassName vouchedSet, ClassName entityDispatch,
+                          Function<String, String> admitVoucher) {
         public Routing {
             Objects.requireNonNull(ownedConnections, "ownedConnections");
             Objects.requireNonNull(connectionKey, "connectionKey");
             Objects.requireNonNull(clientException, "clientException");
             Objects.requireNonNull(nodeIdEncoder, "nodeIdEncoder");
+            Objects.requireNonNull(vouchedSet, "vouchedSet");
+            Objects.requireNonNull(entityDispatch, "entityDispatch");
+            Objects.requireNonNull(admitVoucher, "admitVoucher");
         }
     }
 
@@ -49,10 +56,20 @@ public final class FrameConnections {
     public static FrameEmitter.Connection of(FrameQuery.Row frame, Optional<ConnectionQuery.Row> row,
                                              boolean unkeyed, Optional<String> tenantType, Routing routing,
                                              String fieldCoordinate) {
+        return of(frame, row, unkeyed, tenantType, routing, fieldCoordinate, Optional.empty());
+    }
+
+    /**
+     * {@link #of}, where a read under an object answers {@code childEmpty} for a parent whose row names
+     * no tenant, as a child routed by a parent column that may be null does, taking no connection.
+     */
+    public static FrameEmitter.Connection of(FrameQuery.Row frame, Optional<ConnectionQuery.Row> row,
+                                             boolean unkeyed, Optional<String> tenantType, Routing routing,
+                                             String fieldCoordinate, Optional<CodeBlock> childEmpty) {
         return switch (frame.bodyKind()) {
             case SERVICE -> service(frame, row, unkeyed, tenantType, routing, fieldCoordinate);
             case ROUTINE_WRITE -> routineWrite(row, fieldCoordinate, routing);
-            case READ, WRITE -> read(frame, row, tenantType, routing, fieldCoordinate);
+            case READ, WRITE -> read(frame, row, tenantType, routing, fieldCoordinate, childEmpty);
         };
     }
 
@@ -60,19 +77,22 @@ public final class FrameConnections {
      * A read's, a statement graphitron writes or a routine called as one: the request's own where the
      * store states none, as in a graph with no tenant column, the key with an empty tenant part for a
      * read of global tables, and the routed key for one of a tenant's. A read under an object, a child
-     * connection the store loads, inherits the key its parent handed down; a root inherits no key, so an
-     * inherited one there is drift.
+     * connection the store loads, inherits the key its parent handed down, or is routed by what it is
+     * reached from: the tenant its parent's row names, or the voucher its parent entity was handed. A
+     * root inherits no key, so an inherited one there is drift.
      */
     private static FrameEmitter.Connection read(FrameQuery.Row frame, Optional<ConnectionQuery.Row> stated,
                                                 Optional<String> tenantType, Routing routing,
-                                                String fieldCoordinate) {
+                                                String fieldCoordinate, Optional<CodeBlock> childEmpty) {
         if (stated.isEmpty()) {
             return new FrameEmitter.Connection.Request();
         }
         var row = stated.get();
         return switch (row.outcome()) {
             case UNSCOPED -> new FrameEmitter.Connection.Unscoped(routing.ownedConnections(), routing.connectionKey());
-            case ROUTED -> routed(frame, row, tenantType, routing, fieldCoordinate);
+            case ROUTED -> frame.root()
+                ? routed(frame, row, tenantType, routing, fieldCoordinate)
+                : childRouted(frame, row, tenantType, routing, fieldCoordinate, childEmpty);
             case INHERIT -> {
                 if (frame.root()) {
                     throw new IllegalStateException("Graphitron generator bug: the store states INHERIT"
@@ -117,6 +137,43 @@ public final class FrameConnections {
             routing.ownedConnections(), routing.connectionKey(),
             row.slots().stream().map(slot -> slotRead(slot, routing)).toList(),
             noTenant(row, fieldCoordinate, routing));
+    }
+
+    /**
+     * A routed child's, by what the store states it is routed by: the voucher its parent entity was
+     * handed, or its {@code PARENT_ROW} slot, the place in the key the parent is batched by of the
+     * column of its parent's row naming the tenant. A routed child stating neither is drift.
+     */
+    private static FrameEmitter.Connection childRouted(FrameQuery.Row frame, ConnectionQuery.Row row,
+                                                       Optional<String> tenantType, Routing routing,
+                                                       String fieldCoordinate, Optional<CodeBlock> childEmpty) {
+        if (row.vouched()) {
+            return new FrameEmitter.Connection.VoucherRouted(routing.ownedConnections(), routing.vouchedSet(),
+                routing.entityDispatch(), routing.admitVoucher().apply(frame.declaringType()));
+        }
+        int position = row.parentKeyPosition().orElseThrow(() -> new IllegalStateException("Graphitron generator"
+            + " bug: the store routes the read " + fieldCoordinate + " under an object by neither a voucher nor a"
+            + " slot of its parent's row"));
+        int keyWidth = frame.parent().orElseThrow().key().size();
+        if (position >= keyWidth) {
+            throw new IllegalStateException("Graphitron generator bug: the store reads the tenant of " + fieldCoordinate
+                + " at position " + position + " of the key its parent is batched by, which has " + keyWidth
+                + " columns");
+        }
+        var tenant = ClassName.bestGuess(tenantType.orElseThrow(() -> new IllegalStateException(frame.coordinate()
+            + " is routed, but the graph's tenant columns agree on no one type, which the store refuses")));
+        var whenEmpty = row.whenEmpty().orElseThrow(() -> new IllegalStateException(row.coordinate()
+            + " is routed with no tenant part"));
+        Optional<CodeBlock> empty = switch (whenEmpty) {
+            case UNREACHABLE -> Optional.empty();
+            case EMPTY -> Optional.of(childEmpty.orElseThrow(() -> new IllegalStateException(
+                "Graphitron generator bug: " + fieldCoordinate + " answers a parent naming no tenant empty, and"
+                    + " its emitter states no empty answer")));
+            case REFUSE -> throw new IllegalStateException("Graphitron generator bug: the store refuses a call"
+                + " naming no tenant for " + fieldCoordinate + ", which reads its tenant off its parent's row");
+        };
+        return new FrameEmitter.Connection.ParentRowRouted(tenant, routing.ownedConnections(),
+            routing.connectionKey(), position, empty);
     }
 
     /**

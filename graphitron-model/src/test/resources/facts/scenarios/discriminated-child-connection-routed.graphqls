@@ -1,0 +1,87 @@
+# A child connection over an interface a discriminator tells apart, routed by the voucher its parent
+# entity was handed, beside the same connection under a type the voucher guards whole, the near miss.
+#
+# Stream.events pages Event, whose participants are told apart by event_kind on jti_event: Plain sits
+# on jti_event and Note on jti_event_note, joined to the base as in
+# scenarios/discriminated-child-connection. Stream accepts a voucher vouching for its name and marks
+# its events alone, so the field is read in a query of its own on the connection the voucher keys: the
+# store routes it, by the vouched-for part, and a stream handed no voucher answers it null. A
+# connection over such an interface is read by the store's keyed page, every statement on that
+# connection, so the marker is not refused, as it is on a list over the same participants.
+#
+# Archive reads the same rows under a type marker: its row is read with the voucher, and its events
+# run on the key the entity was read on, inherited rather than routed.
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
+  eventId: Int! @field(name: "event_id")
+}
+
+type Plain implements Event @table(name: "jti_event") @discriminator(value: "PLAIN") {
+  eventId: Int! @field(name: "event_id")
+  title: String @field(name: "title")
+}
+
+type Note implements Event @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+  eventId: Int! @field(name: "event_id")
+  note: String @field(name: "note")
+}
+
+type Stream @table(name: "jti_event_stream") @key(fields: "streamId") @accept(scope: "strommer", vouchesFor: "name") {
+  streamId: ID! @field(name: "stream_id")
+  name: String @field(name: "stream_name")
+  events(first: Int, after: String): [Event!] @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+    @requiresVoucher
+}
+
+type Archive @table(name: "jti_event_stream") @key(fields: "streamId") @accept(scope: "arkiv", vouchesFor: "name")
+    @requiresVoucher {
+  streamId: ID! @field(name: "stream_id")
+  name: String @field(name: "stream_name")
+  events(first: Int, after: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+}
+
+type Query {
+  streams: [Stream!]!
+  archives: [Archive!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """
+  coordinate
+  Archive
+  Stream.events
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection", where: "coordinate IN ('Stream.events', 'Archive.events')", rows: """
+  coordinate,     outcome
+  Archive.events, INHERIT
+  Stream.events,  ROUTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection_part", rows: """
+  coordinate,    part,        when_empty
+  Stream.events, VOUCHED_FOR, NULL
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_connection", where: "coordinate IN ('Stream.events', 'Archive.events')", rows: """
+  coordinate,     faceted
+  Archive.events, FALSE
+  Stream.events,  FALSE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", where: "coordinate IN ('Stream.events', 'Archive.events')", rows: """
+  coordinate,     read,    arity, key_table,        key_constraint,        origin, start_target_type, start_position
+  Archive.events, COLUMNS, ONE,   jti_event_stream, jti_event_stream_pkey, SOURCE, Event,             0
+  Stream.events,  COLUMNS, ONE,   jti_event_stream, jti_event_stream_pkey, SOURCE, Event,             0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_participant", where: "coordinate IN ('Stream.events', 'Archive.events')", rows: """
+  coordinate,     participant_type, recognized_by, table_name,     base_name
+  Archive.events, Note,             DISCRIMINATOR, jti_event_note, jti_event
+  Archive.events, Plain,            DISCRIMINATOR, jti_event,      jti_event
+  Stream.events,  Note,             DISCRIMINATOR, jti_event_note, jti_event
+  Stream.events,  Plain,            DISCRIMINATOR, jti_event,      jti_event
+  """)

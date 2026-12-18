@@ -275,6 +275,33 @@ CREATE TABLE film_bookmark (
 );
 
 -- -------------------------
+-- film_shelf / shelf_item: a global parent whose child connection is a tenant's rows told apart by a
+-- discriminator. Under the multi-tenant fixture's film_id tenant column film_shelf is global (no
+-- film_id column) and shelf_item is a tenant's table. shelf_item's key onto its shelf lands its
+-- film_id, the tenant column, on the shelf's tenant_film, so a shelf's items lie in the tenant its
+-- tenant_film names, read by its parent row's tenant. tenant_film is the second column of the shelf's
+-- primary key, so the tenant is read off the key the shelves are batched by at a position other than
+-- the first. item_kind tells a BOOK from a DISC.
+-- -------------------------
+
+CREATE TABLE film_shelf (
+    shelf_no    int          NOT NULL,
+    tenant_film int          NOT NULL,
+    label       varchar(64)  NOT NULL,
+    PRIMARY KEY (shelf_no, tenant_film)
+);
+
+CREATE TABLE shelf_item (
+    item_id     serial       PRIMARY KEY,
+    item_kind   varchar(10)  NOT NULL,
+    title       varchar(255) NOT NULL,
+    shelf_no    int          NOT NULL,
+    film_id     int          NOT NULL,
+    CONSTRAINT shelf_item_shelf_fkey
+        FOREIGN KEY (shelf_no, film_id) REFERENCES film_shelf (shelf_no, tenant_film)
+);
+
+-- -------------------------
 -- jti_subject (+ jti_app_account, jti_person): R389 COMPOSITE-shared-key discriminated joined-table
 -- (class-table) inheritance fixture (the composite counterpart of the single-column party fixture
 -- below). A discriminated base table (jti_subject, carrying the subject_kind discriminator) plus one
@@ -644,6 +671,20 @@ INSERT INTO party_individual (party_id, birth_date) VALUES
 
 INSERT INTO party_company (party_id, org_number) VALUES
     (2, 'NO-919477822');
+
+-- film_shelf seed data: two shelves of tenant 1 and one of tenant 2, whose items are told apart by
+-- item_kind; shelf 2 of tenant 1 holds one item, the others two.
+INSERT INTO film_shelf (shelf_no, tenant_film, label) VALUES
+    (1, 1, 'Front of tenant 1'),
+    (2, 1, 'Back of tenant 1'),
+    (1, 2, 'Front of tenant 2');
+
+INSERT INTO shelf_item (item_kind, title, shelf_no, film_id) VALUES
+    ('BOOK', 'Alpha guide', 1, 1),
+    ('DISC', 'Alpha score', 1, 1),
+    ('BOOK', 'Beta guide', 2, 1),
+    ('DISC', 'Gamma score', 1, 2),
+    ('BOOK', 'Gamma guide', 1, 2);
 
 -- jti_event seed data for the discriminated root over jti_event: a NOTE with its note row, a BADGE
 -- with its badge row, a PLAIN row on the base alone, a NOTE (event_id 4) with no note row, and a row

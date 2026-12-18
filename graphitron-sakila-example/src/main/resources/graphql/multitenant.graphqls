@@ -116,6 +116,28 @@ type FilmBookmark @table(name: "film_bookmark") {
         @defaultOrder(primaryKey: true)
 }
 
+# A tenant's rows told apart by a discriminator, paged under a global parent: film_shelf is global and
+# its items are a tenant's, each shelf's in the tenant its tenant_film names. The store loads the page
+# by its parent row's tenant, one keyed statement per tenant on that tenant's key, the shelves of one
+# tenant batched together, the tenant read off the second column of the shelf's key.
+type Shelf @table(name: "film_shelf") {
+    label: String
+    items(first: Int, after: String): [ShelfItem!]! @asConnection
+        @reference(path: [{key: "shelf_item_shelf_fkey"}])
+}
+
+interface ShelfItem @table(name: "shelf_item") @discriminate(on: "item_kind") {
+    title: String
+}
+
+type ShelfBook implements ShelfItem @table(name: "shelf_item") @discriminator(value: "BOOK") {
+    title: String
+}
+
+type ShelfDisc implements ShelfItem @table(name: "shelf_item") @discriminator(value: "DISC") {
+    title: String
+}
+
 # Global-read arm: global reference data on the key whose tenant part is empty.
 type Language @table(name: "language") {
     name: String
@@ -227,6 +249,8 @@ type Query {
     endorsements(note: String! @field(name: "note")): [FilmEndorsement!]!
     # Untenanted root over the global bookmarks, whose children route on each row or answer empty.
     bookmarks(note: String! @field(name: "note")): [FilmBookmark!]!
+    # Untenanted root over the global shelves, whose items page routes on each shelf's tenant.
+    shelves: [Shelf!]! @defaultOrder(primaryKey: true)
     # An id of a union over two tenant nodes beside a marked tenant value: filmId routes the call,
     # and the id, whichever member it is of, names its own tenant, which must be the same.
     occupantBesideFilm(filmId: Int! @tenant, occupant: ID! @nodeId(typeName: "FilmOrActor")): String

@@ -369,7 +369,8 @@ public class GraphQLRewriteGenerator {
                                   StoreDetections storeFacts,
                                   List<EmittedRegistry.TagNarrowing> narrowings,
                                   no.sikt.graphitron.emit.ServiceEmission services,
-                                  no.sikt.graphitron.emit.ConstructEmission constructs) {
+                                  no.sikt.graphitron.emit.ConstructEmission constructs,
+                                  java.util.Set<String> vouchedRoutes) {
         var warnings = withLintFindings(schema, attributed, store, narrowings);
         // The store owns validation, the walk's verdict being retired: on the voucher field Graphitron
         // mints, which the store owns whole, the walk's verdict is not asked, the store's defects being
@@ -425,6 +426,7 @@ public class GraphQLRewriteGenerator {
         if (!errors.isEmpty() || !projection.emit()) {
             return new Captured(walkErrors, errors, null, warnings);
         }
+        GraphitronSchemaBuilder.requireVouchedRoutesBatched(schema, vouchedRoutes, childLoads);
         return new Captured(walkErrors, errors,
             EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
                 store, FetcherOwnership.of(services, constructs), childLoads), warnings);
@@ -568,6 +570,9 @@ public class GraphQLRewriteGenerator {
         // The @construct fields and the types they build: the walk leaves the built types' fields to the store.
         var constructs = no.sikt.graphitron.emit.ConstructEmission.read(store);
 
+        // The fields the store routes by their parent entity's voucher, which the walk splits and the
+        // plan is checked against once the store's child loads are read.
+        var vouchedRoutes = no.sikt.graphitron.emit.VoucherRouteQuery.read(store);
         var bundle = GraphitronSchemaBuilder.buildBundle(attributed, accepted, ctx,
             no.sikt.graphitron.emit.AuthoredTenantsQuery.read(store),
             no.sikt.graphitron.emit.RowTenantsQuery.read(store),
@@ -575,7 +580,7 @@ public class GraphQLRewriteGenerator {
             no.sikt.graphitron.emit.FillQuery.contextKeys(store),
             no.sikt.graphitron.emit.GeneratedScalarQuery.read(store).names(),
             no.sikt.graphitron.emit.NodeIdEncoderQuery.readForeign(store),
-            no.sikt.graphitron.emit.VoucherRouteQuery.read(store),
+            vouchedRoutes,
             constructs);
         var schema = bundle.model();
         boolean federationLink = bundle.federationLink();
@@ -592,7 +597,7 @@ public class GraphQLRewriteGenerator {
         // The record getters the VALIDATION pre-step checks a jOOQ record's columns through.
         var recordAccessors = no.sikt.graphitron.emit.RecordAccessorQuery.read(store);
         var captured = capturedFrom(projection, schema, attributed, bundle, federationLink,
-            outputPackage, storeFacts, schemas.narrowings(), services, constructs);
+            outputPackage, storeFacts, schemas.narrowings(), services, constructs, vouchedRoutes);
 
         var warnings = captured.warnings();
         if (captured.plan() == null) {

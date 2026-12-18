@@ -312,26 +312,35 @@ class SupertypeSignatureGateTest {
         Set.of("graphitron_result_pivot", "graphitron_result_table"));
 
     /**
-     * Every view that reconstructs a set by unioning its members and naming its payload, as
-     * {@code view|member,member}. Each is a supertype this schema owes, and the shape is the same
-     * in all of them: an argument-site relation unioned with its field-site twin, because the
-     * author may write the same directive at either coordinate and no relation says so once.
+     * Every view the name match finds unioning members that carry one payload column, as
+     * {@code view|member,member}, each of one of three kinds, said in its comment. Owed: a set
+     * reconstructed because no relation states it once, a supertype this schema owes; only these
+     * are debt. Cure: the rule a stored supertype is written from, which is where the union
+     * belongs. Name match: no arm projects the shared column as the set's fact, the arms reading
+     * it as a filter or for another column of its row; such a row is admitted only where that
+     * holds.
      */
     private static final Set<String> RECONSTRUCTIONS = Set.of(
+        // Owed: union membership and interface implementation unioned at read time;
+        // graphitron_type_member, below, is the stored supertype that cures it.
         "graphql_poly_member|graphql_implements_interface,graphql_union_member",
-        // The rule graphitron_type_member is stored from: the supertype the poly split owes, written
+        // Cure. The rule graphitron_type_member is stored from: the supertype the poly split owes, written
         // as a table at the expanded schema's grain, so its readers stop reconstructing it.
         "graphitron_type_member_rule|graphql_implements_interface,graphql_union_member",
-        // The carriers' tags, authored or configured: the union graphitron_directive_application_arg
+        // Cure. The carriers' tags, authored or configured: the union graphitron_directive_application_arg
         // makes for every coordinate, made here for carriers alone, and stored for the reason the
         // set above gives.
         "graphitron_carrier_directive_rule|graphitron_configured_tag,graphql_directive_application_arg",
-        // A choice's key column per bound table, a primary key's or an index's own column in its own
+        // Cure. A choice's key column per bound table, a primary key's or an index's own column in its own
         // order: a key and an index are catalog facts of different kinds, and the choice reads either
         // by the surface written, stored as the key's column subtype so its readers stop
         // reconstructing it.
         "graphitron_occurrence_ordering_key_column_rule|sql_constraint_column,sql_index_column",
-        // A result step reads the last depth's rows with what each hands on: a table's row its table, a
+        // Name match, not a reconstruction: the column arms read the tenant column to know which
+        // argument binds it, and the parent row arm reads the position of the parent's column in
+        // the key its lift batches parents by. No arm projects a column as the set's shared fact.
+        "graphitron_occurrence_tenant_slot_rule|graphitron_tenant_column,sql_constraint_column",
+        // Name match. A result step reads the last depth's rows with what each hands on: a table's row its table, a
         // pivot's row its field, columns the supertype graphitron_result does not hold.
         "graphitron_result_step_rule|graphitron_result_pivot,graphitron_result_table");
 

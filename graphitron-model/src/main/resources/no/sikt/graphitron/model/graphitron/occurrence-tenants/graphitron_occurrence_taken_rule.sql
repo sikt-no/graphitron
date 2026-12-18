@@ -37,7 +37,8 @@ SELECT bt.graph_name, bt.coordinate, 'TENANT'
 UNION
 SELECT ts.graph_name, ts.coordinate, 'TENANT'
   FROM graphitron_occurrence_tenant_slot ts
- WHERE ts.graph_name = ?1
+ -- A parent row's slot is read off no argument: its coordinate is the producer's own.
+ WHERE ts.graph_name = ?1 AND ts.kind <> 'PARENT_ROW'
 )
 UNION
 (

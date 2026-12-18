@@ -179,8 +179,11 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
 UNION ALL
 -- A field marker on a field graphitron does not yet read on the connection the voucher keys: one
 -- returning a union or an interface, whose participants run statements of their own, or one a @service
--- of its own answers, whose call the voucher does not reach. Reported at the marker, whatever else the
--- vouchers stage refuses there.
+-- of its own answers, whose call the voucher does not reach. A connection over an interface a
+-- discriminator tells apart on a table of its own is read by the store's keyed page and its lookups,
+-- every statement on the connection the voucher keys, so it is not refused here; one the page does not
+-- take is refused by the occurrence-routes stage, where the facts deciding that are written. Reported
+-- at the marker, whatever else the vouchers stage refuses there.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUARD_TARGET_UNSUPPORTED',
        g.coordinate, 'fetchers'
   FROM graphitron_voucher_guard g
@@ -192,7 +195,13 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
    AND (EXISTS (SELECT 1 FROM graphitron_field_target ft
                   JOIN graphitron_type t ON t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name
                  WHERE ft.graph_name = f.graph_name AND ft.type_name = f.type_name
-                   AND ft.field_name = f.field_name AND t.kind IN ('INTERFACE', 'UNION'))
+                   AND ft.field_name = f.field_name AND t.kind IN ('INTERFACE', 'UNION')
+                   AND NOT (t.kind = 'INTERFACE' AND ft.wrapper_type_name IS NOT NULL
+                            AND EXISTS (SELECT 1 FROM graphitron_tabletype it
+                                         WHERE it.graph_name = t.graph_name AND it.type_name = t.type_name)
+                            AND EXISTS (SELECT 1 FROM graphitron_directive_application d
+                                         WHERE d.graph_name = t.graph_name AND d.coordinate = t.type_name
+                                           AND d.directive_name = 'discriminate')))
         OR EXISTS (SELECT 1 FROM graphitron_producer_candidate c
                     WHERE c.graph_name = f.graph_name AND c.type_name = f.type_name
                       AND c.field_name = f.field_name AND c.kind = 'SERVICE'))

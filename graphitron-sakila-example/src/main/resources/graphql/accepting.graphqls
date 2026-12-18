@@ -42,12 +42,29 @@ type Note implements VouchedItem @table(name: "vouched_result_note") {
 # A field marker: a report is read on the reader's own connection, its title with it, and only its
 # entries are read with the voucher the report's representation carried, on the vouched connection for
 # the owners the operation's report vouchers vouch for. A representation with no voucher answers the
-# report with its entries null.
+# report with its entries null. Its entries are also paged as a connection over the entries a
+# discriminator tells apart by owner, field-marked the same way: the store loads that page, routed by
+# the voucher, one keyed statement per vouched-for set on that set's connection.
 type VgsRapport @table(name: "vouched_report") @key(fields: "id") @accept(scope: "vgs-rapporter", vouchesFor: "eierId") {
   id: ID! @field(name: "report_id")
   eierId: String! @field(name: "owner_id") @inaccessible @shareable
   title: String!
   entries: [RapportLinje!] @reference(path: [{key: "vouched_report_entry_report_id_fkey"}]) @requiresVoucher
+  entriesPage(first: Int, after: String): [RapportOppforing!] @asConnection
+    @reference(path: [{key: "vouched_report_entry_report_id_fkey"}]) @requiresVoucher
+}
+
+# A report's entries told apart by their owner, both on the one entry table.
+interface RapportOppforing @table(name: "vouched_report_entry") @discriminate(on: "owner_id") {
+  line: String!
+}
+
+type OliviasOppforing implements RapportOppforing @table(name: "vouched_report_entry") @discriminator(value: "olivia") {
+  line: String!
+}
+
+type PetersOppforing implements RapportOppforing @table(name: "vouched_report_entry") @discriminator(value: "peter") {
+  line: String!
 }
 
 # Below the marked field, every producer reads on the vouched key the field's batch read on: the

@@ -12,12 +12,16 @@ import graphql.schema.DataFetchingEnvironmentImpl;
 import graphql.Scalars;
 import no.sikt.graphitron.emit.stub.Body;
 import no.sikt.graphitron.emit.stub.ErrorMappings;
+import no.sikt.graphitron.emit.stub.ConnectionKey;
+import no.sikt.graphitron.emit.stub.EntityFetcherDispatch;
 import no.sikt.graphitron.emit.stub.ErrorRouter;
+import no.sikt.graphitron.emit.stub.OwnedConnections;
 import no.sikt.graphitron.emit.stub.Outcome;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmShelfRecord;
 import no.sikt.graphitron.rewrite.test.services.FilmKeySummary;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.dataloader.DataLoaderRegistry;
@@ -30,6 +34,7 @@ import javax.lang.model.element.Modifier;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,13 +46,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * under an object the frame reads each parent's key off its row, or off the record the parent's member
  * hands back where the parent holds a plain object, and runs the body once for the batch, each parent
  * getting its own key's value and a parent whose member hands back nothing a null. Under an outcome
- * the key is read off the outcome's value, and its error arm answers null without loading.
+ * the key is read off the outcome's value, and its error arm answers null without loading. A child
+ * routed by what it is reached from names its loader by the tenant its parent's row names, or the set
+ * its parent's voucher joined, so parents of two tenants are paged in two batches, each on its own key.
  *
  * <p>The body, the jOOQ context and the error runtime are the stubs in
  * {@link no.sikt.graphitron.emit.stub}, standing in for the generated ones; the batching runs through
  * a real {@link DataLoaderRegistry}. Compiled strictly, as a consumer compiles generated sources. The
- * frames are read from the {@code scenarios/field-key-row} and {@code scenarios/child-outcome} fact
- * documents, so each is one a capture produces.
+ * frames are read from the {@code scenarios/field-key-row}, {@code scenarios/field-key-row-composite}
+ * and {@code scenarios/child-outcome} fact documents, so each is one a capture produces; the composite
+ * one's parent key has two columns, so a tenant read past the first is read off the column it names.
  */
 @PipelineTier
 class FrameEmitterTest {
@@ -76,6 +84,8 @@ class FrameEmitterTest {
         var child = frame(keyed, "Film.titleUppercase");
         var throughAccessor = frame(keyed, "Query.filmKeySummaries.keyCensus");
         var underOutcome = frame(outcomes, "Query.filmRecordLookup.titleUppercase");
+        var underShelf = frame(FACTS.read("scenarios/field-key-row-composite", graph -> FrameQuery.read(graph.handle())),
+            "Shelf.labelUppercase");
         var host = TypeSpec.classBuilder("Fetchers").addModifiers(Modifier.PUBLIC)
             .addMethod(FrameEmitter.render(plain, "count", TypeName.get(Integer.class), new FrameEmitter.Body.Call(BODY, "count"), RUNTIME))
             .addMethod(FrameEmitter.render(plain, "launched", TypeName.get(Integer.class),
@@ -88,12 +98,31 @@ class FrameEmitterTest {
                 RUNTIME))
             .addMethod(FrameEmitter.render(underOutcome, "outcomeUpper", TypeName.get(String.class), new FrameEmitter.Body.Call(BODY, "upper"),
                 RUNTIME))
+            .addMethod(routed(child, "tenantUpper", Optional.empty()))
+            .addMethod(routed(child, "tenantOrNoneUpper", Optional.of(CodeBlock.of("$S", "no tenant"))))
+            .addMethod(FrameEmitter.render(underShelf, "shelfTenantUpper", TypeName.get(String.class),
+                new FrameEmitter.Body.Call(BODY, "routedPairUpper"), RUNTIME, true, false,
+                new FrameEmitter.Connection.ParentRowRouted(TypeName.get(Integer.class),
+                    ClassName.get(OwnedConnections.class), ClassName.get(ConnectionKey.class), 1, Optional.empty())))
+            .addMethod(FrameEmitter.render(child, "vouchedUpper", TypeName.get(String.class),
+                new FrameEmitter.Body.Call(BODY, "routedUpper"), RUNTIME, true, false,
+                new FrameEmitter.Connection.VoucherRouted(ClassName.get(OwnedConnections.class),
+                    ClassName.get(OwnedConnections.VouchedSet.class), ClassName.get(EntityFetcherDispatch.class),
+                    "admitFilmVoucher")))
             .build();
         var dir = java.nio.file.Files.createTempDirectory("frame");
         harness = EmittedCodeHarness.compileFilesStrictly(
             List.of(com.palantir.javapoet.JavaFile.builder(PACKAGE, host).build().writeToPath(dir)));
         fetchers = new java.util.HashMap<>();
         for (var m : harness.load(PACKAGE + ".Fetchers").getDeclaredMethods()) fetchers.put(m.getName(), m);
+    }
+
+    /** {@code child}'s frame routed by the tenant its parent's film id names, at key position 0. */
+    private static com.palantir.javapoet.MethodSpec routed(FrameQuery.Row child, String name, Optional<CodeBlock> empty) {
+        return FrameEmitter.render(child, name, TypeName.get(String.class),
+            new FrameEmitter.Body.Call(BODY, "routedUpper"), RUNTIME, true, false,
+            new FrameEmitter.Connection.ParentRowRouted(TypeName.get(Integer.class), ClassName.get(OwnedConnections.class),
+                ClassName.get(ConnectionKey.class), 0, empty));
     }
 
     private static FrameQuery.Row frame(List<FrameQuery.Row> rows, String coordinate) {
@@ -115,6 +144,26 @@ class FrameEmitterTest {
             .dataLoaderRegistry(registry)
             .executionStepInfo(step)
             .build();
+    }
+
+    private static DataFetchingEnvironment env(Object source, DataLoaderRegistry registry, String path,
+                                               Object localContext) {
+        var step = ExecutionStepInfo.newExecutionStepInfo()
+            .type(Scalars.GraphQLString)
+            .path(ResultPath.parse(path))
+            .build();
+        return DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+            .source(source)
+            .dataLoaderRegistry(registry)
+            .executionStepInfo(step)
+            .localContext(localContext)
+            .build();
+    }
+
+    private static FilmRecord film(Integer id) {
+        var film = new FilmRecord();
+        film.set(Tables.FILM.FILM_ID, id);
+        return film;
     }
 
     private static DataFetcherResult<?> call(String fetcher) throws Exception {
@@ -225,5 +274,97 @@ class FrameEmitterTest {
         assertThat(failed.get().getErrors()).isEmpty();
         assertThat(nothing.get().getData()).isNull();
         assertThat(Body.batches).isEqualTo(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void routedByItsParentsTenantEachTenantsParentsArePagedInTheirOwnBatchOnTheirOwnKey() throws Exception {
+        var registry = new DataLoaderRegistry();
+        Body.batches = 0;
+        var futures = new java.util.ArrayList<CompletableFuture<DataFetcherResult<String>>>();
+        int[] ids = {11, 21, 12};
+        for (int i = 0; i < ids.length; i++) {
+            futures.add((CompletableFuture<DataFetcherResult<String>>) fetchers.get("tenantUpper")
+                .invoke(null, env(film(ids[i]), registry, "/films[" + i + "]/upper")));
+        }
+        assertThat(registry.getKeys()).as("the loader is named by the path, the type and the tenant")
+            .containsExactlyInAnyOrder("films/upper@Film tenant:1", "films/upper@Film tenant:2");
+        registry.dispatchAll();
+        assertThat(futures).extracting(f -> f.get().getData())
+            .containsExactly("film 11 on tenant 1", "film 21 on tenant 2", "film 12 on tenant 1");
+        assertThat(Body.batches).as("one batch per tenant").isEqualTo(2);
+        assertThat(futures.get(1).get().getLocalContext())
+            .as("the key the batch ran on is handed down to the subtree").isEqualTo(ConnectionKey.forTenant(2));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void routedByATenantPastTheFirstKeyColumnTheTenantIsReadOffThatColumn() throws Exception {
+        var registry = new DataLoaderRegistry();
+        Body.batches = 0;
+        var futures = new java.util.ArrayList<CompletableFuture<DataFetcherResult<String>>>();
+        // Read at position 0, shelf_no would group the first two shelves; tenant_film groups the first
+        // and the last.
+        int[][] shelves = {{31, 11}, {32, 21}, {41, 12}};
+        for (int i = 0; i < shelves.length; i++) {
+            var shelf = new FilmShelfRecord();
+            shelf.set(Tables.FILM_SHELF.SHELF_NO, shelves[i][0]);
+            shelf.set(Tables.FILM_SHELF.TENANT_FILM, shelves[i][1]);
+            futures.add((CompletableFuture<DataFetcherResult<String>>) fetchers.get("shelfTenantUpper")
+                .invoke(null, env(shelf, registry, "/shelves[" + i + "]/labelUppercase")));
+        }
+        assertThat(registry.getKeys()).as("the loader is named by the tenant tenant_film names")
+            .containsExactlyInAnyOrder("shelves/labelUppercase@Shelf tenant:1",
+                "shelves/labelUppercase@Shelf tenant:2");
+        registry.dispatchAll();
+        assertThat(futures).extracting(f -> f.get().getData())
+            .containsExactly("shelf 31/11 on tenant 1", "shelf 32/21 on tenant 2", "shelf 41/12 on tenant 1");
+        assertThat(Body.batches).as("one batch per tenant").isEqualTo(2);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aParentWhoseRowNamesNoTenantAnswersEmptyWithoutALoader() throws Exception {
+        var registry = new DataLoaderRegistry();
+        var none = (CompletableFuture<DataFetcherResult<String>>) fetchers.get("tenantOrNoneUpper")
+            .invoke(null, env(film(null), registry, "/films[0]/upper"));
+        assertThat(none.get().getData()).isEqualTo("no tenant");
+        assertThat(registry.getKeys()).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void routedByItsParentsVoucherEachSetIsPagedOnItsOwnKeyAndAParentHandedNoneAnswersNull() throws Exception {
+        var registry = new DataLoaderRegistry();
+        Body.batches = 0;
+        var one = (CompletableFuture<DataFetcherResult<String>>) fetchers.get("vouchedUpper")
+            .invoke(null, env(film(1), registry, "/films[0]/upper", "a"));
+        var two = (CompletableFuture<DataFetcherResult<String>>) fetchers.get("vouchedUpper")
+            .invoke(null, env(film(2), registry, "/films[1]/upper", "bb"));
+        var three = (CompletableFuture<DataFetcherResult<String>>) fetchers.get("vouchedUpper")
+            .invoke(null, env(film(3), registry, "/films[2]/upper", "c"));
+        var unvouched = (CompletableFuture<DataFetcherResult<String>>) fetchers.get("vouchedUpper")
+            .invoke(null, env(film(4), registry, "/films[3]/upper", null));
+        assertThat(registry.getKeys()).as("the loader is named by the path, the type and the vouched-for set")
+            .containsExactlyInAnyOrder("films/upper@Film vouched:1", "films/upper@Film vouched:2");
+        registry.dispatchAll();
+        assertThat(one.get().getData()).isEqualTo("film 1 on vouched 1");
+        assertThat(two.get().getData()).isEqualTo("film 2 on vouched 2");
+        assertThat(three.get().getData()).isEqualTo("film 3 on vouched 1");
+        assertThat(two.get().getLocalContext()).isEqualTo(new OwnedConnections.VouchedSet(2).key());
+        assertThat(unvouched.get()).isNull();
+        assertThat(Body.batches).isEqualTo(2);
+    }
+
+    @Test
+    void aRootIsNotRoutedByWhatItIsReachedFrom() {
+        var root = frame(FACTS.read("scenarios/field-key-row", graph -> FrameQuery.read(graph.handle())),
+            "Query.filmKeySummaries");
+        assertThatThrownBy(() -> FrameEmitter.render(root, "rootRouted", TypeName.get(Integer.class),
+                new FrameEmitter.Body.Call(BODY, "count"), RUNTIME, true, false,
+                new FrameEmitter.Connection.ParentRowRouted(TypeName.get(Integer.class),
+                    ClassName.get(OwnedConnections.class), ClassName.get(ConnectionKey.class), 0, Optional.empty())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("does not fit");
     }
 }

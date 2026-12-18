@@ -1,0 +1,65 @@
+# A child connection over an interface a discriminator tells apart, routed by its parent row's tenant.
+#
+# Under the film_id tenant column film_shelf is global and shelf_item a tenant's table, its key onto
+# its shelf landing its film_id on the shelf's tenant_film. Shelf.items pages ShelfItem, whose
+# participants item_kind tells apart on shelf_item, so each shelf's items lie in the tenant its
+# tenant_film names: the store routes the connection by the parent row, and states on the occurrence
+# where that row's tenant is read, a PARENT_ROW slot at tenant_film's place in the key the store's
+# child load batches shelves by, the second column of the shelf's primary key. The load takes the
+# connection, one keyed page per tenant.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+interface ShelfItem @table(name: "shelf_item") @discriminate(on: "item_kind") {
+  title: String
+}
+
+type ShelfBook implements ShelfItem @table(name: "shelf_item") @discriminator(value: "BOOK") {
+  title: String
+}
+
+type ShelfDisc implements ShelfItem @table(name: "shelf_item") @discriminator(value: "DISC") {
+  title: String
+}
+
+type Shelf @table(name: "film_shelf") {
+  label: String
+  items(first: Int, after: String): [ShelfItem!]! @asConnection @reference(path: [{key: "shelf_item_shelf_fkey"}])
+}
+
+type Query {
+  shelves: [Shelf!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_field_tenant_fan_out", rows: """
+  element_coordinate, target_type, constraint_name,       parent_column
+  Shelf.items,        ShelfItem,   shelf_item_shelf_fkey, tenant_film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection", where: "coordinate = 'Shelf.items'", rows: """
+  coordinate,  outcome
+  Shelf.items, ROUTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection_part", where: "coordinate = 'Shelf.items'", rows: """
+  coordinate,  part,   when_empty
+  Shelf.items, TENANT, UNREACHABLE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", where: "coordinate = 'Shelf.items'", rows: """
+  coordinate,  read,    key_table,  key_constraint,  origin
+  Shelf.items, COLUMNS, film_shelf, film_shelf_pkey, SOURCE
+  """)
+
+# The parent row's tenant, stated on the occurrence as a root's slots are: tenant_film is the second
+# column of film_shelf_pkey, the key the lift reads the shelf by, and takes no null. Only a PARENT_ROW
+# slot renders parent_row, the column the unique key holding a producer to one such slot rests on.
+extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot", where: "parent_row IS NOT NULL", rows: """
+  producer_coordinate, slot,                          kind,       parent_row, coordinate,  key_position, guaranteed, per_element
+  Shelf.items,         Shelf.items parent tenant_film, PARENT_ROW, PARENT_ROW, Shelf.items, 1,           TRUE,       FALSE
+  """)
+
+# A slot read off a parent row is read off no argument, so nothing is taken for it.
+extend schema @assertEmpty(relation: "graphitron_occurrence_taken", where: "taken_by = 'TENANT'")

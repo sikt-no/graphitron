@@ -1,0 +1,26 @@
+# A @service under a table row whose primary key has two columns takes both off the row, in key order:
+# film_shelf's key is (shelf_no, tenant_film), so Shelf.labelUppercase lifts the shelf by
+# film_shelf_pkey and its service is handed the pair. A frame reading a value at a place in that key,
+# as a child routed by its parent row's tenant reads tenant_film at the second, reads this one.
+
+type Shelf @table(name: "film_shelf") {
+  label: String
+  labelUppercase: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ShelfService", method: "labelUppercase"})
+}
+
+type Query {
+  shelves: [Shelf!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", where: "coordinate = 'Shelf.labelUppercase'", rows: """
+  coordinate,           read,    key_table,  key_constraint,  origin
+  Shelf.labelUppercase, COLUMNS, film_shelf, film_shelf_pkey, SOURCE
+  """)
+
+extend schema @assertContains(relation: "sql_constraint_column", rows: """
+  table_schema, table_name, constraint_name, position, column_name
+  public,       film_shelf, film_shelf_pkey, 0,        shelf_no
+  public,       film_shelf, film_shelf_pkey, 1,        tenant_film
+  """)

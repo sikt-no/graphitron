@@ -40,11 +40,15 @@ import static org.jooq.impl.DSL.when;
  * {@code SELECT} with no lookup keys and no routine, and, under an object, where it is in a shape the
  * keyed page loads. That shape is a connection with no facets and no {@code @orderBy} argument, whose
  * condition method, where it has one and takes the batch's keys, takes them by its parent table's
- * primary key, run on the request's connection, an inherited key or an unscoped one,
- * keyed on the parent's columns ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS} off
- * its source, with a key constraint), whose lift starts at its one hop, and read at the one occurrence
- * of its field. Each child read outside that shape is refused a load for one named {@link Exclusion}
- * and stays on the schema walk.
+ * primary key, run on any connection but one per tenant in turn (a routed one too, its loader named by
+ * the response path and the tenant or vouched-for set routing it), keyed on the parent's columns
+ * ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS} off its source, with a key
+ * constraint), whose lift starts at its one hop, and read at the one occurrence of its field. Each
+ * child read outside that shape is refused a load for one named {@link Exclusion} and stays on the
+ * schema walk. A connection a voucher routes is never left to the walk, which would read it on the
+ * caller's own connection: the store refuses one outside that shape at its {@code @requiresVoucher}
+ * marker ({@code VOUCHER_GUARD_TARGET_UNSUPPORTED}, raised by the {@code occurrence-routes} stage), its
+ * rule stating these exclusions over the same facts.
  */
 public final class DiscriminatedAdmission {
 
@@ -71,8 +75,12 @@ public final class DiscriminatedAdmission {
          * takes them.
          */
         CONDITION,
-        /** A connection the store routes by a tenant its own arguments name, or scatters. */
-        ROUTED,
+        /**
+         * A connection marked {@code @tenantFanOut}, run once on each tenant's key the request may see.
+         * One routed by its parent's tenant or its parent entity's voucher is loaded, its loader named by
+         * the response path and what routes it.
+         */
+        SCATTERED,
         /** No key the parent's row is read by: no column lift, a lift off the target, or no key constraint. */
         KEY,
         /**
@@ -82,8 +90,12 @@ public final class DiscriminatedAdmission {
          */
         PATH,
         /**
-         * A field read at several occurrences: its fetcher is wired once per field, so it is loaded
-         * only where it is read at one.
+         * A field read at several occurrences, under a type with no table reached from several places.
+         * Its fetcher is wired once per field, and which occurrence a fetch serves is its coordinate
+         * down from the nearest table-bound type, which graphql-java hands the fetcher only as the
+         * execution path; each occurrence's key, hop and page are their own, so the fetcher would have to
+         * pick one by reading the path back into a coordinate before it could name a loader. It is
+         * loaded only where it is read at one.
          */
         SHARED_FIELD
     }
@@ -135,7 +147,7 @@ public final class DiscriminatedAdmission {
                             pk.TABLE_NAME.eq(kr.KEY_TABLE), pk.CONSTRAINT_NAME.eq(kr.KEY_CONSTRAINT))))),
                 inline(Exclusion.CONDITION.name()))
             .when(exists(selectOne().from(oc).where(oc.GRAPH_NAME.eq(p.GRAPH_NAME), oc.COORDINATE.eq(p.COORDINATE),
-                oc.OUTCOME.in("ROUTED", "SCATTER"))), inline(Exclusion.ROUTED.name()))
+                oc.OUTCOME.eq("SCATTER"))), inline(Exclusion.SCATTERED.name()))
             .when(kr.COORDINATE.isNull().or(kr.READ.ne("COLUMNS")).or(kr.KEY_CONSTRAINT.isNull())
                 .or(kr.ORIGIN.ne("SOURCE")), inline(Exclusion.KEY.name()))
             .when(kr.START_TARGET_TYPE.isNull().or(fh.COORDINATE.isNull()).or(fh.HOPS.ne(1)),

@@ -868,11 +868,19 @@ class EmissionCensusTest {
             soft.assertThat(census.emitted()).as("the roots the store emits").containsExactly(
                 "Query.bookmarks", "Query.endorsements", "Query.filmActorsByNodeId", "Query.filmActorsWhere",
                 "Query.films", "Query.filmsByKey", "Query.filmsByWireId", "Query.filmsConnectionScoped",
-                "Query.filmsOfTenant", "Query.filmsUnderOverride", "Query.languages", "Query.languagesConnection");
+                "Query.filmsOfTenant", "Query.filmsUnderOverride", "Query.languages", "Query.languagesConnection",
+                "Query.shelves");
             soft.assertThat(census.held()).as("the roots the walk keeps").containsExactly(
                 Map.entry("TENANTED", List.of("Query.filmHoldings")),
                 Map.entry("TENANT_FAN_OUT", List.of("Query.filmsEverywhere", "Query.filmsEverywhereStrict",
                     "Query.filmsNarrowable", "Query.filmsNarrowableByIds", "Query.filmsNarrowableByWireId")));
+            // The shelves' items page, routed by each shelf's tenant, read at the second column of the
+            // shelf's key, the stored PARENT_ROW slot's position.
+            var items = tenantConnections.get("Shelf.items");
+            soft.assertThat(items.outcome()).isEqualTo(ConnectionQuery.Outcome.ROUTED);
+            soft.assertThat(items.vouched()).isFalse();
+            soft.assertThat(items.parentKeyPosition()).contains(1);
+            soft.assertThat(items.slots()).as("a parent row's slot is not one of the call's own").isEmpty();
         });
     }
 

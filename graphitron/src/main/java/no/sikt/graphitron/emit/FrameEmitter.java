@@ -9,6 +9,7 @@ import com.palantir.javapoet.TypeName;
 import javax.lang.model.element.Modifier;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -127,6 +128,50 @@ public final class FrameEmitter {
                 Objects.requireNonNull(noTenant, "noTenant");
             }
         }
+
+        /**
+         * A child's routed by the tenant its parent's row names: the value at {@code keyPosition} of
+         * the parent's key is the tenant, the loader is named for it, so parents of two tenants never
+         * share a batch, and the batch runs on that tenant's key, which the field hands down.
+         *
+         * @param tenantType        the tenant column's Java type, boxed
+         * @param ownedConnections the generated connection carrier
+         * @param connectionKey     the generated key the batch is acquired and handed down by
+         * @param keyPosition       where in the parent's key the column naming the tenant is, from 0
+         * @param empty             what a parent whose column names no tenant answers, without a
+         *                          loader or a connection; absent where the column is never null
+         */
+        record ParentRowRouted(TypeName tenantType, ClassName ownedConnections, ClassName connectionKey,
+                               int keyPosition, Optional<CodeBlock> empty) implements Connection {
+            public ParentRowRouted {
+                Objects.requireNonNull(tenantType, "tenantType");
+                Objects.requireNonNull(ownedConnections, "ownedConnections");
+                Objects.requireNonNull(connectionKey, "connectionKey");
+                Objects.requireNonNull(empty, "empty");
+            }
+        }
+
+        /**
+         * A child's routed by the voucher its parent entity was handed: the voucher is admitted into
+         * the operation's vouched-for set by the entity dispatch's admission for the declaring type, the
+         * loader is named for that set, so parents of two sets never share a batch, and the batch runs on
+         * the set's key, which the field hands down. A parent handed no voucher answers null, taking no
+         * loader and no connection.
+         *
+         * @param ownedConnections the generated connection carrier
+         * @param vouchedSet       the carrier's vouched-for set
+         * @param entityDispatch   the generated entity dispatch holding the admission
+         * @param admitMethod      the admission's name for the declaring type
+         */
+        record VoucherRouted(ClassName ownedConnections, ClassName vouchedSet, ClassName entityDispatch,
+                             String admitMethod) implements Connection {
+            public VoucherRouted {
+                Objects.requireNonNull(ownedConnections, "ownedConnections");
+                Objects.requireNonNull(vouchedSet, "vouchedSet");
+                Objects.requireNonNull(entityDispatch, "entityDispatch");
+                Objects.requireNonNull(admitMethod, "admitMethod");
+            }
+        }
     }
 
     /** What a routed call whose values name no tenant gets. */
@@ -168,6 +213,9 @@ public final class FrameEmitter {
     /** The local the routed tenant is folded into, and the one its key is built under. */
     private static final String TENANT_LOCAL = "_tenant";
     private static final String KEY_LOCAL = "_key";
+
+    /** The local a child routed by its parent entity's voucher holds the set the voucher joined in. */
+    private static final String VOUCHED_SET_LOCAL = "vouchedSet";
 
     /**
      * Renders {@code row}'s frame.
@@ -258,10 +306,13 @@ public final class FrameEmitter {
         if (!row.root() && steps != RootSteps.NONE) {
             throw new IllegalArgumentException(row.coordinate() + ": only a root frame runs steps around its connection");
         }
-        if (row.root() && connection instanceof Connection.Inherited
+        // A root's tenant is read off its own arguments; a child's off what it is reached from, its
+        // parent's row or the voucher its parent entity was handed, and only a child inherits a key.
+        if (row.root() && (connection instanceof Connection.Inherited || connection instanceof Connection.ParentRowRouted
+                    || connection instanceof Connection.VoucherRouted)
                 || !row.root() && connection instanceof Connection.Routed) {
-            throw new IllegalArgumentException(row.coordinate() + ": a root frame is routed and a child's"
-                + " inherits; " + connection + " does not fit");
+            throw new IllegalArgumentException(row.coordinate() + ": a root frame is routed by its own values and a"
+                + " child's by its parent or inherits; " + connection + " does not fit");
         }
         if (bodyAnswersOutcome && (!row.root() || row.outcome().isEmpty())) {
             throw new IllegalArgumentException(row.coordinate() + ": only a root frame with an outcome takes it"
@@ -292,6 +343,10 @@ public final class FrameEmitter {
             }
             case Connection.Inherited inherited -> throw new IllegalArgumentException(row.coordinate()
                 + ": a root frame has no parent to inherit a key from");
+            case Connection.ParentRowRouted routed -> throw new IllegalArgumentException(row.coordinate()
+                + ": a root frame has no parent row to read a tenant off");
+            case Connection.VoucherRouted routed -> throw new IllegalArgumentException(row.coordinate()
+                + ": a root frame has no parent entity handed a voucher");
             case Connection.Unscoped unscoped -> {
                 if (needsContext) {
                     method.addStatement("$T dsl = $T.dslFor(env, $T.defaultSource())", DSL_CONTEXT,
@@ -340,6 +395,9 @@ public final class FrameEmitter {
         if (parent.key().isEmpty()) {
             throw new IllegalArgumentException(row.coordinate() + "'s parent, a row of "
                 + parent.sqlName() + ", has no primary key to batch by");
+        }
+        if (connection instanceof Connection.ParentRowRouted || connection instanceof Connection.VoucherRouted) {
+            return routedChild(row, methodName, valueType, call, runtime, connection, beforeLoad);
         }
         var constants = CodeBlock.of("$T.$L", ClassName.bestGuess(parent.constantsClassName()),
             parent.javaFieldName());
@@ -435,6 +493,147 @@ public final class FrameEmitter {
     }
 
     /**
+     * A child frame routed by what it is reached from: per parent, the tenant or the vouched-for set is
+     * resolved before the loader is named, the name carrying it beside the response path and the
+     * declaring type, so a batch holds the parents of one tenant or one set and runs on its key alone.
+     * The resolution reads the parent's key, or admits its entity's voucher, so it runs inside the
+     * {@code try} with the key read, a throw routed as one in the body is; and the key the batch ran on
+     * is handed down with each parent's value, for the subtree to inherit.
+     *
+     * <pre>{@code
+     * CompletableFuture<DataFetcherResult<Connections.StreamEvents>> answered;
+     * try {
+     *     Record1<Integer> key = ((Record) env.getSource()).into(Tables.JTI_EVENT_STREAM.STREAM_ID);
+     *     Integer _tenant = OwnedConnections.divinedTenant(key.value1());
+     *     ConnectionKey _key = ConnectionKey.forTenant(_tenant);
+     *     DataLoader<Record1<Integer>, Connections.StreamEvents> loader = env.getDataLoaderRegistry().computeIfAbsent(
+     *         OwnedConnections.tenantLoaderName(env, "Stream", _tenant),
+     *         name -> ... OwnedConnections.dslFor(first, _key) ...);
+     *     answered = loader.load(key, env).thenApply(value -> DataFetcherResult.<...>newResult().data(value)
+     *         ... the key handed down ... .build());
+     * } catch (Exception thrown) {
+     *     answered = CompletableFuture.failedFuture(thrown);
+     * }
+     * return answered.exceptionally(thrown -> ErrorRouter.surfaceClientErrorOrRedact(thrown, env));
+     * }</pre>
+     */
+    private static MethodSpec routedChild(FrameQuery.Row row, String methodName, TypeName valueType,
+                                          Body.Call call, Runtime runtime, Connection connection,
+                                          CodeBlock beforeLoad) {
+        var parent = row.parent().orElseThrow();
+        var constants = CodeBlock.of("$T.$L", ClassName.bestGuess(parent.constantsClassName()),
+            parent.javaFieldName());
+        TypeName[] keyTypes = parent.key().stream()
+            .map(c -> (TypeName) ClassName.bestGuess(c.bindingType())).toArray(TypeName[]::new);
+        var keyType = ParameterizedTypeName.get(
+            ClassName.get("org.jooq", "Record" + keyTypes.length), keyTypes);
+        var keyColumns = CodeBlock.join(parent.key().stream()
+            .map(c -> CodeBlock.of("$L.$L", constants, c.javaName())).toList(), ", ");
+        var declared = declared(row, valueType, runtime);
+        var resultType = ParameterizedTypeName.get(RESULT, declared);
+        var batchLambda = CodeBlock.builder()
+            .add("($T<$T> keys, $T batch) -> {\n", SET, keyType, BATCH_ENV)
+            .indent()
+            .addStatement("$T first = ($T) batch.getKeyContextsList().get(0)", ENV, ENV)
+            .addStatement("$T dsl = $L", DSL_CONTEXT, childDsl(connection, runtime))
+            .beginControlFlow("try")
+            .addStatement("return $T.completedFuture($T.$L(keys, first, dsl))", FUTURE, call.owner(), call.method())
+            .nextControlFlow("catch ($T thrown)", Exception.class)
+            .addStatement("return $T.failedFuture(thrown)", FUTURE)
+            .endControlFlow()
+            .unindent()
+            .add("}")
+            .build();
+        var answered = ParameterizedTypeName.get(FUTURE, resultType);
+        var method = MethodSpec.methodBuilder(methodName)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(answered)
+            .addParameter(ENV, "env")
+            .addStatement("$T answered", answered)
+            .beginControlFlow("try");
+        var source = CodeBlock.of("env.getSource()");
+        if (row.parentOutcome()) {
+            source = CodeBlock.of("parent");
+            method.addStatement("$T parent = env.getSource()", Object.class)
+                .beginControlFlow("if (parent instanceof $T<?> outcome)", runtime.outcome())
+                .beginControlFlow("if (!(outcome instanceof $T.Success<?> success) || success.value() == null)",
+                    runtime.outcome())
+                .addStatement("return $T.completedFuture($T.<$T>newResult().data($L).build())", FUTURE, RESULT,
+                    declared, errorArmAnswer(row))
+                .endControlFlow()
+                .addStatement("parent = success.value()")
+                .endControlFlow();
+        }
+        method.addCode(beforeLoad);
+        if (connection instanceof Connection.VoucherRouted vouched) {
+            // The voucher the entity dispatch carried onto the parent's slot, admitted into the set the
+            // loader is named for; a parent handed none answers null without a loader or a connection.
+            method.addStatement("Object voucher = $T.voucherHandedDown(env)", vouched.ownedConnections())
+                .beginControlFlow("if (voucher == null)")
+                .addStatement("return $T.completedFuture(null)", FUTURE)
+                .endControlFlow()
+                .addStatement("$T $L = $T.$L(env, voucher)", vouched.vouchedSet(), VOUCHED_SET_LOCAL,
+                    vouched.entityDispatch(), vouched.admitMethod());
+        }
+        if (row.accessor().isPresent()) {
+            var accessor = row.accessor().get();
+            var recordClass = ClassName.bestGuess(accessor.recordClassName());
+            method.addStatement("$T keyRecord = (($T) $L).$L()", recordClass,
+                    ClassName.bestGuess(accessor.parentClassName()), source, accessor.methodName())
+                .beginControlFlow("if (keyRecord == null)")
+                .addStatement("return $T.completedFuture(null)", FUTURE)
+                .endControlFlow()
+                .addStatement("$T key = keyRecord.into($L)", keyType, keyColumns);
+        } else {
+            method.addStatement("$T key = (($T) $L).into($L)", keyType, RECORD, source, keyColumns);
+        }
+        no.sikt.graphitron.render.ConnectionKeyHandDown handDown;
+        if (connection instanceof Connection.ParentRowRouted routed) {
+            // The parent's column naming the tenant is a column of its key; one naming none answers
+            // empty without a loader or a connection where the column may be null.
+            var value = CodeBlock.of("key.value$L()", routed.keyPosition() + 1);
+            if (routed.empty().isPresent()) {
+                method.addStatement("$T $L = $T.namedTenant($L)", routed.tenantType(), TENANT_LOCAL,
+                        routed.ownedConnections(), value)
+                    .beginControlFlow("if ($L == null)", TENANT_LOCAL)
+                    .addStatement("return $T.completedFuture($L)", FUTURE,
+                        success(row, declared, routed.empty().get(), runtime))
+                    .endControlFlow();
+            } else {
+                method.addStatement("$T $L = $T.divinedTenant($L)", routed.tenantType(), TENANT_LOCAL,
+                    routed.ownedConnections(), value);
+            }
+            method.addStatement("$T $L = $T.forTenant($L)", routed.connectionKey(), KEY_LOCAL, routed.connectionKey(),
+                TENANT_LOCAL);
+            handDown = no.sikt.graphitron.render.ConnectionKeyHandDown.ofKey(KEY_LOCAL);
+        } else {
+            handDown = no.sikt.graphitron.render.ConnectionKeyHandDown.ofVouchedSet(VOUCHED_SET_LOCAL);
+        }
+        method.addCode(CodeBlock.builder()
+            .add("$T<$T, $T> loader = env.getDataLoaderRegistry().computeIfAbsent(\n",
+                LOADER, keyType, valueType)
+            .indent()
+            .add("$L,\n", loaderName(row, connection))
+            .add("name -> $L);\n", LoaderConstruction.mapped(batchLambda, "env", runtime.errorRouter()))
+            .unindent()
+            .build());
+        return method
+            .addStatement("answered = loader.load(key, env).thenApply(value -> $L)",
+                success(row, declared, CodeBlock.of("value"), runtime, handDown.builderTail()))
+            .nextControlFlow("catch ($T thrown)", Exception.class)
+            .addStatement("answered = $T.failedFuture(thrown)", FUTURE)
+            .endControlFlow()
+            .addCode(CodeBlock.builder()
+                .add("return answered.exceptionally(thrown -> {\n")
+                .indent()
+                .add(failure(row, declared, runtime))
+                .unindent()
+                .add("});\n")
+                .build())
+            .build();
+    }
+
+    /**
      * What a child under an outcome answers where the outcome holds no value: nothing was produced,
      * so null, or the empty list for a non-null list, which null would bubble past to the outcome's
      * errors. A field catching into its own outcome answers null there, its outcome being no list.
@@ -469,18 +668,36 @@ public final class FrameEmitter {
 
     /**
      * The name a child frame's loader is registered under: the field's path, and for a child
-     * inheriting its key the whole key handed down with it, so every batch runs on one key.
+     * inheriting its key the whole key handed down with it, for a child routed by its parent's row the
+     * tenant it names, and for one routed by its entity's voucher the set the voucher joined, so every
+     * batch runs on one key.
      */
     private static CodeBlock loaderName(FrameQuery.Row row, Connection connection) {
-        return connection instanceof Connection.Inherited inherited
-            ? CodeBlock.of("$T.handedDownLoaderName(env, $S)", inherited.ownedConnections(), row.declaringType())
-            : CodeBlock.of("$T.join($S, env.getExecutionStepInfo().getPath().getKeysOnly()) + $S",
-                String.class, "/", "@" + row.declaringType());
+        return switch (connection) {
+            case Connection.Inherited inherited ->
+                CodeBlock.of("$T.handedDownLoaderName(env, $S)", inherited.ownedConnections(), row.declaringType());
+            case Connection.ParentRowRouted routed ->
+                CodeBlock.of("$T.tenantLoaderName(env, $S, $L)", routed.ownedConnections(), row.declaringType(),
+                    TENANT_LOCAL);
+            case Connection.VoucherRouted vouched ->
+                CodeBlock.of("$T.vouchedLoaderName(env, $S, $L)", vouched.ownedConnections(), row.declaringType(),
+                    VOUCHED_SET_LOCAL);
+            case Connection.Request ignored -> pathName(row);
+            case Connection.Unscoped ignored -> pathName(row);
+            case Connection.Routed ignored -> pathName(row);
+        };
+    }
+
+    /** The response path's keys and the declaring type: the name of a loader one key serves whole. */
+    private static CodeBlock pathName(FrameQuery.Row row) {
+        return CodeBlock.of("$T.join($S, env.getExecutionStepInfo().getPath().getKeysOnly()) + $S",
+            String.class, "/", "@" + row.declaringType());
     }
 
     /**
      * The jOOQ context a child frame's batch runs on, off its first environment: the request's own, the
-     * key its parent handed down, or the key with an empty tenant part.
+     * key its parent handed down, the key with an empty tenant part, or the key the frame routed the
+     * batch to.
      */
     private static CodeBlock childDsl(Connection connection, Runtime runtime) {
         return switch (connection) {
@@ -491,6 +708,12 @@ public final class FrameEmitter {
                 unscoped.ownedConnections(), unscoped.connectionKey());
             case Connection.Routed routed -> throw new IllegalArgumentException(
                 "a child frame is not routed by its own slots");
+            // The key the fetcher built for the tenant the loader is named for, every parent's.
+            case Connection.ParentRowRouted routed -> CodeBlock.of("$T.dslFor(first, $L)", routed.ownedConnections(),
+                KEY_LOCAL);
+            // The set the loader is named for, closed into its key: every parent's voucher joined it.
+            case Connection.VoucherRouted vouched -> CodeBlock.of("$T.dslFor(first, $T.of(first).closeVouchedAdmittedBy(first))",
+                vouched.ownedConnections(), vouched.ownedConnections());
         };
     }
 
