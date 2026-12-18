@@ -76,7 +76,7 @@ class DeleteEmitterExecutionTest {
             "dropFilm", "dropFilms", "dropFilmsStrict", "dropBinByCode", "dropFilmPayload", "dropFilmsPayload",
             "dropFilmsWithErrors", "dropFilmsOfTitle", "dropFilmsTitled", "dropFilmsTitledPayload",
             "dropFilmGrouped", "dropFilmActors", "dropFilmActorsByBareId", "dropFilmActorsByRefs",
-            "dropInventoryUnits", "dropFilmActorTwice", "dropInventoryUnitOfStore");
+            "dropInventoryUnits", "dropFilmActorTwice", "dropInventoryUnitOfStore", "dropInventoryUnitInStore");
         var outbox = new OutboxEmitter.Runtime(ClassName.get(OutboxFailureRuntime.class).nestedClass("EmitException"),
             (member, coordinate) -> {
                 throw new AssertionError("the document's deletes carry no @outbox");
@@ -563,5 +563,55 @@ class DeleteEmitterExecutionTest {
         }, left);
         assertThat(ran.answered()).isEqualTo(id("InventoryUnit", inventory[0], 2));
         assertThat(ran.after()).isZero();
+    }
+
+    @Test
+    void aFieldAgreeingWithTheIdNarrowsNothingSoAMissIsAnsweredWithTheIdSent() {
+        int[] inventory = new int[1];
+        Setup setup = tx -> {
+            int film = film(tx, title());
+            inventory[0] = tx.insertInto(Tables.INVENTORY, Tables.INVENTORY.INVENTORY_ID, Tables.INVENTORY.FILM_ID,
+                    Tables.INVENTORY.STORE_ID)
+                .values(1_000_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000), film, 2)
+                .returning(Tables.INVENTORY.INVENTORY_ID).fetchOne(Tables.INVENTORY.INVENTORY_ID);
+            return Map.of();
+        };
+        Function<DSLContext, Integer> left = tx -> tx.fetchCount(Tables.INVENTORY,
+            Tables.INVENTORY.INVENTORY_ID.eq(inventory[0]));
+
+        // The current id with a storeId agreeing with it deletes the row and answers the id.
+        var deleted = run("dropInventoryUnitInStore", tx -> {
+            setup.arguments(tx);
+            return Map.of("in", Map.of("id", id("InventoryUnit", inventory[0], 2), "storeId", 2));
+        }, left);
+        assertThat(deleted.answered()).isEqualTo(id("InventoryUnit", inventory[0], 2));
+        assertThat(deleted.after()).isZero();
+
+        // A stale id, naming store 1 with the row in store 2, and a storeId agreeing with it match no
+        // row: nothing is deleted, and the miss is answered with the id sent.
+        var stale = run("dropInventoryUnitInStore", tx -> {
+            setup.arguments(tx);
+            return Map.of("in", Map.of("id", id("InventoryUnit", inventory[0], 1), "storeId", 1));
+        }, left);
+        assertThat(stale.answered()).isEqualTo(id("InventoryUnit", inventory[0], 1));
+        assertThat(stale.after()).isEqualTo(1);
+
+        // An id naming no row at all is answered with the id sent too.
+        var missing = run("dropInventoryUnitInStore", tx -> {
+            setup.arguments(tx);
+            return Map.of("in", Map.of("id", id("InventoryUnit", MISSING, 2), "storeId", 2));
+        }, left);
+        assertThat(missing.answered()).isEqualTo(id("InventoryUnit", MISSING, 2));
+        assertThat(missing.after()).isEqualTo(1);
+
+        // A storeId disagreeing with the id fails the call before anything is deleted.
+        assertThatThrownBy(() -> run("dropInventoryUnitInStore", tx -> {
+            setup.arguments(tx);
+            return Map.of("in", Map.of("id", id("InventoryUnit", inventory[0], 2), "storeId", 1));
+        }, left))
+            .isInstanceOfSatisfying(Failed.class, failed -> {
+                assertThat(failed.getCause()).isInstanceOf(graphql.GraphqlErrorException.class);
+                assertThat(failed.left).isEqualTo(1);
+            });
     }
 }

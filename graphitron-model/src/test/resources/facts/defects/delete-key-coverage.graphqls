@@ -10,16 +10,18 @@
 # - Mutation.dropBinByCode covers storage_bin's unique code and not its primary key, and
 #   Mutation.dropFilmTitled filters on title beside film_id, and Mutation.dropInventory hands an
 #   InventoryUnit id encoding store_id, which its plain inventory id does not carry: each is
-#   MISSING_ROW_UNANSWERABLE, the detail naming why. So is Mutation.dropInventoryUnitInStore, whose
-#   InventoryUnit id is answerable alone but whose plain storeId beside it is a filter no id carries,
-#   the detail FILTER.
+#   MISSING_ROW_UNANSWERABLE, the detail naming why. So is Mutation.dropInventoryUnitOfFilm, whose
+#   InventoryUnit id is answerable alone but whose plain filmId beside it filters on film_id, which the
+#   id does not encode, so a miss could be a row of another film: the detail FILTER.
 # - FilmIdsInput.filmIds is a list of film ids inside one input object: WRITE_INPUT_LIST_UNSUPPORTED.
 #
 # The near misses draw nothing: Mutation.dropFilm keys by film_id and answers a miss with it;
 # Mutation.dropFilmsOfYearBroadcast filters with multiRow, a FILTER and no key row;
 # Mutation.dropBinByCodeStrict and Mutation.dropFilmTitledStrict fail on a miss; Mutation.dropInventoryUnit
 # keys by the InventoryUnit id, whose store_id is a FILTER beside the key and still answers the miss
-# with the id sent, the filter being the id's own; and
+# with the id sent, the filter being the id's own; Mutation.dropInventoryUnitInStore binds store_id
+# by a plain storeId beside that id, a FILTER the id also encodes, which must agree with the id and
+# so narrows nothing, its miss answered with the id sent too; and
 # Mutation.dropFilmActor keys film_actor by a Film id its foreign key carries and a plain actor id.
 
 interface Node { id: ID! }
@@ -41,6 +43,7 @@ input FilmTitledInput { filmId: Int! @field(name: "film_id") title: String! @fie
 input InventoryKeyInput { inventoryId: Int! @field(name: "inventory_id") }
 input InventoryUnitInput { id: ID! @nodeId(typeName: "InventoryUnit") }
 input InventoryUnitInStoreInput { id: ID! @nodeId(typeName: "InventoryUnit") storeId: Int! @field(name: "store_id") }
+input InventoryUnitOfFilmInput { id: ID! @nodeId(typeName: "InventoryUnit") filmId: Int! @field(name: "film_id") }
 input FilmIdsInput { filmIds: [Int!]! @field(name: "film_id") }
 input FilmActorInput { film: ID! @nodeId(typeName: "Film") actorId: Int! @field(name: "actor_id") }
 
@@ -51,7 +54,7 @@ type Mutation {
   dropBinByCode(in: BinCodeInput!): ID @mutation(typeName: DELETE, table: "storage_bin")
   dropFilmTitled(in: FilmTitledInput!): ID @mutation(typeName: DELETE, table: "film")
   dropInventory(in: InventoryKeyInput!): ID @mutation(typeName: DELETE, table: "inventory")
-  dropInventoryUnitInStore(in: InventoryUnitInStoreInput!): ID @mutation(typeName: DELETE, table: "inventory")
+  dropInventoryUnitOfFilm(in: InventoryUnitOfFilmInput!): ID @mutation(typeName: DELETE, table: "inventory")
   dropFilmsListed(in: FilmIdsInput!): [ID!] @mutation(typeName: DELETE, table: "film", multiRow: true)
 
   dropFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
@@ -59,6 +62,7 @@ type Mutation {
   dropBinByCodeStrict(in: BinCodeInput!): ID @mutation(typeName: DELETE, table: "storage_bin", failOnMissing: true)
   dropFilmTitledStrict(in: FilmTitledInput!): ID @mutation(typeName: DELETE, table: "film", failOnMissing: true)
   dropInventoryUnit(in: InventoryUnitInput!): ID @mutation(typeName: DELETE, table: "inventory")
+  dropInventoryUnitInStore(in: InventoryUnitInStoreInput!): ID @mutation(typeName: DELETE, table: "inventory")
   dropFilmActor(in: FilmActorInput!): ID @mutation(typeName: DELETE, table: "film_actor")
 }
 
@@ -69,7 +73,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   MISSING_ROW_UNANSWERABLE,     Mutation.dropBinByCode
   MISSING_ROW_UNANSWERABLE,     Mutation.dropFilmTitled
   MISSING_ROW_UNANSWERABLE,     Mutation.dropInventory
-  MISSING_ROW_UNANSWERABLE,     Mutation.dropInventoryUnitInStore
+  MISSING_ROW_UNANSWERABLE,     Mutation.dropInventoryUnitOfFilm
   WRITE_INPUT_LIST_UNSUPPORTED, FilmIdsInput.filmIds
   """)
 
@@ -89,6 +93,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.dropFilmTitled,           Mutation.dropFilmTitled(in.filmId:),                film_id,      KEY,
   Mutation.dropFilmTitled,           Mutation.dropFilmTitled(in.title:),                 title,        FILTER,
   Mutation.dropInventory,            Mutation.dropInventory(in.inventoryId:),            inventory_id, KEY,
+  Mutation.dropInventoryUnitOfFilm,  Mutation.dropInventoryUnitOfFilm(in.filmId:),       film_id,      FILTER,
+  Mutation.dropInventoryUnitOfFilm,  Mutation.dropInventoryUnitOfFilm(in.id:),           inventory_id, KEY,     0
+  Mutation.dropInventoryUnitOfFilm,  Mutation.dropInventoryUnitOfFilm(in.id:),           store_id,     FILTER,  1
   Mutation.dropInventoryUnitInStore, Mutation.dropInventoryUnitInStore(in.id:),          inventory_id, KEY,     0
   Mutation.dropInventoryUnitInStore, Mutation.dropInventoryUnitInStore(in.id:),          store_id,     FILTER,  1
   Mutation.dropInventoryUnitInStore, Mutation.dropInventoryUnitInStore(in.storeId:),     store_id,     FILTER,
@@ -109,6 +116,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_k
   Mutation.dropBinByCode,        DELETE, storage_bin_code_key
   Mutation.dropFilmTitled,       DELETE, film_pkey
   Mutation.dropInventory,        DELETE, inventory_pkey
+  Mutation.dropInventoryUnitOfFilm, DELETE, inventory_pkey
   Mutation.dropInventoryUnitInStore, DELETE, inventory_pkey
   Mutation.dropFilmsListed,      DELETE, film_pkey
   Mutation.dropFilm,             DELETE, film_pkey
@@ -125,5 +133,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write",
   Mutation.dropBinByCodeStrict,  DELETE, FAIL
   Mutation.dropFilmTitledStrict, DELETE, FAIL
   Mutation.dropInventoryUnit,    DELETE, ANSWER_INPUT_KEY
+  Mutation.dropInventoryUnitInStore, DELETE, ANSWER_INPUT_KEY
   Mutation.dropFilmActor,        DELETE, ANSWER_INPUT_KEY
   """)

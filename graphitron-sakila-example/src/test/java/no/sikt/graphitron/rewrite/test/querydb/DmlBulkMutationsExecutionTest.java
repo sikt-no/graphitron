@@ -1570,6 +1570,25 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
+    void updateInventoryUnit_byTheCurrentIdAndAnAgreeingStoreId_setsTheFilmAndLeavesTheStore() {
+        // storeId agreeing with the id is matched on, not written; filmId is what the update sets.
+        inRolledBackTransaction(tx -> {
+            int filmId = insertFilm(tx, randomMarker("superkey"));
+            int otherFilm = insertFilm(tx, randomMarker("superkey"));
+            int inventoryId = insertInventory(tx, filmId, 2);
+
+            Map<String, Object> data = execute(tx, """
+                mutation { updateInventoryUnit(in: { id: "%s", storeId: 2, filmId: %d }) { inventoryUnit { id storeId } } }
+                """.formatted(inventoryUnitId(inventoryId, 2), otherFilm));
+
+            var unit = (Map<String, Object>) ((Map<String, Object>) data.get("updateInventoryUnit")).get("inventoryUnit");
+            assertThat(unit.get("id")).isEqualTo(inventoryUnitId(inventoryId, 2));
+            assertThat(filmOf(tx, inventoryId)).isEqualTo(otherFilm);
+            assertThat(storeOf(tx, inventoryId)).isEqualTo(2);
+        });
+    }
+
+    @Test
     void refileInventoryUnit_byTheCurrentId_setsTheFilmAndLeavesTheStore() {
         // The input binds store_id by the id alone: matched on beside the primary key, never written.
         inRolledBackTransaction(tx -> {

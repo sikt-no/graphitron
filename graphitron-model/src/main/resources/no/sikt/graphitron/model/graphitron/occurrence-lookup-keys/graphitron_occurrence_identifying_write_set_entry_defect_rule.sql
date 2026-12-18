@@ -1,6 +1,6 @@
 -- Identifying write set defect rule: the rows the occurrence-lookup-keys stage writes into
--- graphitron_entry_defect, for an update read against the key and the columns just staged: what its
--- input names its row by, and what it sets.
+-- graphitron_entry_defect, for an update read against the key, the columns and the clauses just
+-- staged: what its input names its row by, and what it sets.
 -- A write written @mutation(multiRow: true) whose input covers no key, of a kind that does not match
 -- rows by a filter, at the field, where each of its input fields binds something: an update sets the
 -- columns of the rows its input names by a key, and a filter naming any number of rows is not one. The
@@ -24,7 +24,9 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
                                        WHERE b.graph_name = u.graph_name AND b.coordinate = u.coordinate))
 UNION ALL
 -- An update whose input covers a key and sets no column, at the field, where each of its input fields
--- binds something: every column it binds names the row, so there is nothing to write.
+-- binds something: no column it binds lands in the statement's SET, read off the clauses staged before
+-- this rule rather than the bindings' roles, so a field binding a column the row's own node id encodes
+-- is matched on, not written, and there is nothing to write.
 SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
        'WRITE_SETS_NO_COLUMN', CAST(NULL AS VARCHAR), 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer_write w
@@ -33,8 +35,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
  WHERE w.graph_name = ?1 AND w.kind = 'UPDATE'
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_key k
                 WHERE k.graph_name = w.graph_name AND k.coordinate = w.coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column c
-                    WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.role = 'SET')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_clause c
+                    WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate AND c.clause = 'SET')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence u
                      JOIN graphitron_field uf ON uf.graph_name = u.graph_name AND uf.coordinate = u.element_coordinate
                      JOIN graphitron_type ut

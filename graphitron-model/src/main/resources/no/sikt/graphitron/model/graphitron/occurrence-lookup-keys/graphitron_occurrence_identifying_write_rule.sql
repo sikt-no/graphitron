@@ -4,8 +4,9 @@
 -- columns, the RETURNING and the match staged before it.
 -- A delete: with @mutation(failOnMissing: true) the call fails. Without it the key is answered with
 -- what the input sent, which needs an input keyed by the primary key: no column filtered on beside it
--- but one a node id of the written table's own node encodes, a column bound twice agreeing before
--- anything is deleted so the key sent is one key, and every column of the written row's node key that
+-- but one a node id of the written table's own node encodes, a plain field binding such a column
+-- beside the id among them, since a column bound twice agrees before anything is deleted so the key
+-- sent is one key and the field narrows nothing, and every column of the written row's node key that
 -- an id the write hands encodes, beyond the primary key, decoded from such a node id of the input, so
 -- the answer is the id the client sent. A delete admitting neither has no row; the stage's defect says
 -- why.
@@ -13,13 +14,20 @@ SELECT r.graph_name, r.coordinate, r.kind, r.on_miss
   FROM (SELECT w.graph_name, w.coordinate, w.kind,
                CASE WHEN m.fail_on_missing THEN 'FAIL'
                     WHEN k.constraint_type = 'PRIMARY KEY'
+                         -- Every column filtered on is one a node id of the written row's own node
+                         -- encodes, whatever plain field binds it beside the id: such a field agrees
+                         -- with the id before anything is deleted, so it narrows nothing.
                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column f
                                           WHERE f.graph_name = w.graph_name AND f.coordinate = w.coordinate
                                             AND f.role = 'FILTER'
-                                            AND NOT (f.position IS NOT NULL
-                                                     AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried x
-                                                                      WHERE x.graph_name = f.graph_name
-                                                                        AND x.coordinate = f.input_coordinate)))
+                                            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column e
+                                                             WHERE e.graph_name = f.graph_name
+                                                               AND e.coordinate = f.coordinate
+                                                               AND e.column_name = f.column_name
+                                                               AND e.position IS NOT NULL
+                                                               AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried x
+                                                                                WHERE x.graph_name = e.graph_name
+                                                                                  AND x.coordinate = e.input_coordinate)))
                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write_returning rt
                                           WHERE rt.graph_name = w.graph_name AND rt.coordinate = w.coordinate
                                             AND NOT EXISTS (SELECT 1 FROM sql_constraint_column pk

@@ -25,7 +25,11 @@ class SuperkeyNodeIdDmlClassificationTest {
             id: ID! @nodeId
             storeId: Int! @field(name: "store_id")
         }
-        input InventoryUnitUpdateInput { id: ID! @nodeId(typeName: "InventoryUnit") storeId: Int @field(name: "store_id") }
+        input InventoryUnitUpdateInput {
+            id: ID! @nodeId(typeName: "InventoryUnit")
+            storeId: Int @field(name: "store_id")
+            filmId: Int @field(name: "film_id")
+        }
         type InventoryUnitsPayload { inventoryUnits: [InventoryUnit!] }
         type Query { x: String }
         type Mutation {

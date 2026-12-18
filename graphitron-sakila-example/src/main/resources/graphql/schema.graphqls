@@ -5948,7 +5948,9 @@ type DeletedSplitKeyChildrenPayload {
 #
 # InventoryUnit's id also encodes store_id. InventoryUnitUpdateInput binds it by storeId too: the two
 # must agree, a storeId naming another store than the id failing the call, and the column is matched
-# on, never set. InventoryUnitRefileInput binds no store_id beside the id and matches on it all the same.
+# on, never set, so filmId is what the update writes; without it nothing would land in the SET and the
+# update would be refused. InventoryUnitRefileInput binds no store_id beside the id and matches on it
+# all the same.
 type InventoryUnit implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id", "store_id"]) {
     id: ID! @nodeId
     storeId: Int! @field(name: "store_id")
@@ -5957,6 +5959,7 @@ type InventoryUnit implements Node @table(name: "inventory") @node(keyColumns: [
 input InventoryUnitUpdateInput {
     id: ID! @nodeId(typeName: "InventoryUnit")
     storeId: Int @field(name: "store_id")
+    filmId: Int @field(name: "film_id")
 }
 
 input InventoryUnitRefileInput {

@@ -22,7 +22,8 @@
 # - A column bound twice, the bindings checked to agree before anything is deleted and the column then
 #   matched once: film_id by a FilmActor id and by a plain field, a miss answered with the key sent
 #   (dropFilmActorTwice); store_id filtered on by an InventoryUnit id and by a plain field, failing on
-#   a miss (dropInventoryUnitOfStore).
+#   a miss (dropInventoryUnitOfStore), or, the plain field agreeing with the id and so narrowing
+#   nothing, a miss answered with the id sent (dropInventoryUnitInStore).
 # Each column a delete binds lands in its WHERE, once, every column of the row's own node id among
 # them (dropInventoryUnits' store_id). The RETURNING carries the primary key, a node key an id it
 # hands encodes, and every WHERE column: dropFilmsTitled returns film_id and title.
@@ -90,6 +91,7 @@ type Mutation {
   dropFilmActorTwice(in: FilmActorTwiceInput!): ID @mutation(typeName: DELETE, table: "film_actor")
   dropInventoryUnitOfStore(in: InventoryUnitOfStoreInput!): ID
     @mutation(typeName: DELETE, table: "inventory", failOnMissing: true)
+  dropInventoryUnitInStore(in: InventoryUnitOfStoreInput!): ID @mutation(typeName: DELETE, table: "inventory")
 }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """
@@ -108,6 +110,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_k
   Mutation.dropInventoryUnits,      DELETE, inventory_pkey
   Mutation.dropFilmActorTwice,      DELETE, film_actor_pkey
   Mutation.dropInventoryUnitOfStore, DELETE, inventory_pkey
+  Mutation.dropInventoryUnitInStore, DELETE, inventory_pkey
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """
@@ -126,12 +129,14 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write",
   Mutation.dropInventoryUnits,      DELETE, ANSWER_INPUT_KEY
   Mutation.dropFilmActorTwice,      DELETE, ANSWER_INPUT_KEY
   Mutation.dropInventoryUnitOfStore, DELETE, FAIL
+  Mutation.dropInventoryUnitInStore, DELETE, ANSWER_INPUT_KEY
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_overlap", rows: """
   coordinate,                        column_name, kind,   reading
   Mutation.dropFilmActorTwice,       film_id,     DELETE, AGREE
   Mutation.dropInventoryUnitOfStore, store_id,    DELETE, AGREE
+  Mutation.dropInventoryUnitInStore, store_id,    DELETE, AGREE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause",

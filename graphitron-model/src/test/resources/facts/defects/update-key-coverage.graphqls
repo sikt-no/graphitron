@@ -12,7 +12,11 @@
 #   reference to another email, which pins no key of its own row: WRITE_INPUT_COVERS_NO_KEY too.
 # - Mutation.retitleFilmsOfYearBroadcast sets multiRow on the same filter: an update sets the rows its
 #   input names by a key, and only a delete matches rows by a filter, WRITE_BY_FILTER_UNSUPPORTED.
-# - Mutation.touchFilm binds film_id and nothing beside it: WRITE_SETS_NO_COLUMN.
+# - Mutation.touchFilm binds film_id and nothing beside it: WRITE_SETS_NO_COLUMN. So does
+#   Mutation.restockInventoryUnit, which keys by an InventoryUnit id whose store_id is a FILTER beside
+#   the key and binds store_id by a field of its own too: that field's role is SET, but it must agree
+#   with the id and lands in the WHERE, so the update cannot move the unit to another store and no
+#   column lands in its SET. The refusal reads the clauses, not the roles.
 # - ShelveItemInput.shelf is an optional shelf id whose foreign key carries tenant_id, half the item's
 #   key, and shelf_code beside it, and no other input names tenant_id: OPTIONAL_INPUT_PINS_KEY, the
 #   detail the column.
@@ -22,9 +26,8 @@
 #
 # The near misses draw nothing: Mutation.retitleFilm keys by film_id and sets the title;
 # Mutation.retitleFilmMultiRow is the same with multiRow, which matches one row by each input whatever
-# multiRow says; Mutation.restockInventoryUnit keys by an InventoryUnit id whose store_id is a FILTER
-# beside the key and binds store_id by a field of its own too, which must agree with the id's and is
-# matched on rather than set, so the update cannot move the unit to another store;
+# multiRow says; Mutation.refileInventoryUnit is restockInventoryUnit's input plus a film_id field,
+# which lands in the SET while store_id is still matched on;
 # Mutation.reshelveItem keys by a node id of the item's own node keyed by tenant_id and catalog_code,
 # tenant_id half the key the input covers and item_no the other half, and matches on catalog_code
 # rather than setting it; Mutation.repointItem takes the optional shelf beside a required
@@ -58,6 +61,11 @@ input FilmTitleTwiceInput {
 }
 input FilmTitlesInput { filmId: Int! @field(name: "film_id") titles: [String!] @field(name: "title") }
 input InventoryUnitInput { id: ID! @nodeId(typeName: "InventoryUnit") storeId: Int @field(name: "store_id") }
+input InventoryUnitRefileInput {
+  id: ID! @nodeId(typeName: "InventoryUnit")
+  storeId: Int @field(name: "store_id")
+  filmId: Int @field(name: "film_id")
+}
 input ShelfCodeItemInput {
   id: ID! @nodeId(typeName: "ShelvedItem")
   itemNo: Int! @field(name: "item_no")
@@ -91,10 +99,11 @@ type Mutation {
   shelveItem(in: ShelveItemInput!): CatalogueItem @mutation(typeName: UPDATE)
   retitleFilms(in: FilmTitlesInput!): Film @mutation(typeName: UPDATE)
   retitleFilmTwice(in: FilmTitleTwiceInput!): Film @mutation(typeName: UPDATE)
+  restockInventoryUnit(in: InventoryUnitInput!): InventoryUnit @mutation(typeName: UPDATE)
 
   retitleFilm(in: FilmTitleInput!): Film @mutation(typeName: UPDATE)
   retitleFilmMultiRow(in: FilmTitleInput!): Film @mutation(typeName: UPDATE, multiRow: true)
-  restockInventoryUnit(in: InventoryUnitInput!): InventoryUnit @mutation(typeName: UPDATE)
+  refileInventoryUnit(in: InventoryUnitRefileInput!): InventoryUnit @mutation(typeName: UPDATE)
   repointItem(in: RepointItemInput!): CatalogueItem @mutation(typeName: UPDATE)
   reply(in: ReplyInput!): Email @mutation(typeName: UPDATE)
 }
@@ -105,6 +114,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   WRITE_INPUT_COVERS_NO_KEY,    Mutation.replyUnkeyed
   WRITE_BY_FILTER_UNSUPPORTED,  Mutation.retitleFilmsOfYearBroadcast
   WRITE_SETS_NO_COLUMN,         Mutation.touchFilm
+  WRITE_SETS_NO_COLUMN,         Mutation.restockInventoryUnit
   OPTIONAL_INPUT_PINS_KEY,      ShelveItemInput.shelf
   WRITE_INPUT_LIST_UNSUPPORTED, FilmTitlesInput.titles
   MEMBER_FILLED_TWICE,          FilmTitleTwiceInput.title
@@ -147,6 +157,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.restockInventoryUnit,        Mutation.restockInventoryUnit(in.id:),                 inventory_id,   KEY,     UPDATE, 0
   Mutation.restockInventoryUnit,        Mutation.restockInventoryUnit(in.id:),                 store_id,       FILTER,  UPDATE, 1
   Mutation.restockInventoryUnit,        Mutation.restockInventoryUnit(in.storeId:),            store_id,       SET,     UPDATE,
+  Mutation.refileInventoryUnit,         Mutation.refileInventoryUnit(in.filmId:),              film_id,        SET,     UPDATE,
+  Mutation.refileInventoryUnit,         Mutation.refileInventoryUnit(in.id:),                  inventory_id,   KEY,     UPDATE, 0
+  Mutation.refileInventoryUnit,         Mutation.refileInventoryUnit(in.id:),                  store_id,       FILTER,  UPDATE, 1
+  Mutation.refileInventoryUnit,         Mutation.refileInventoryUnit(in.storeId:),             store_id,       SET,     UPDATE,
   Mutation.repointItem,                 Mutation.repointItem(in.catalogue:),                   catalog_code,   SET,     UPDATE, 1
   Mutation.repointItem,                 Mutation.repointItem(in.catalogue:),                   tenant_id,      KEY,     UPDATE, 0
   Mutation.repointItem,                 Mutation.repointItem(in.itemNo:),                      item_no,        KEY,     UPDATE,
@@ -158,18 +172,23 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.reply,                       Mutation.reply(in.inReplyTo:),                         mailbox_id,     SET,     UPDATE, 0
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_overlap", where: "coordinate = 'Mutation.restockInventoryUnit'", rows: """
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_overlap", where: "coordinate IN ('Mutation.restockInventoryUnit', 'Mutation.refileInventoryUnit')", rows: """
   coordinate,                    column_name, kind,   reading
   Mutation.restockInventoryUnit, store_id,    UPDATE, AGREE
+  Mutation.refileInventoryUnit,  store_id,    UPDATE, AGREE
   """)
 
 # store_id, filtered on by the unit's own id and set by storeId, is matched on and not set: an update
-# does not move the row its id names. The item's own id matches on catalog_code beside the key it
-# shares half of. Retitling a film by its key sets title alone.
-extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause", where: "coordinate IN ('Mutation.restockInventoryUnit', 'Mutation.reshelveItem', 'Mutation.retitleFilm')", rows: """
+# does not move the row its id names, so restockInventoryUnit has no SET clause and refileInventoryUnit
+# sets film_id alone. The item's own id matches on catalog_code beside the key it shares half of.
+# Retitling a film by its key sets title alone.
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_clause", where: "coordinate IN ('Mutation.restockInventoryUnit', 'Mutation.refileInventoryUnit', 'Mutation.reshelveItem', 'Mutation.retitleFilm')", rows: """
   coordinate,                    column_name,  kind,   clause, may_be_absent
   Mutation.restockInventoryUnit, inventory_id, UPDATE, WHERE,  FALSE
   Mutation.restockInventoryUnit, store_id,     UPDATE, WHERE,  FALSE
+  Mutation.refileInventoryUnit,  film_id,      UPDATE, SET,    TRUE
+  Mutation.refileInventoryUnit,  inventory_id, UPDATE, WHERE,  FALSE
+  Mutation.refileInventoryUnit,  store_id,     UPDATE, WHERE,  FALSE
   Mutation.reshelveItem,         catalog_code, UPDATE, WHERE,  FALSE
   Mutation.reshelveItem,         item_name,    UPDATE, SET,    TRUE
   Mutation.reshelveItem,         item_no,      UPDATE, WHERE,  FALSE
@@ -188,6 +207,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_k
   Mutation.retitleFilm,          UPDATE, film_pkey
   Mutation.retitleFilmMultiRow,  UPDATE, film_pkey
   Mutation.restockInventoryUnit, UPDATE, inventory_pkey
+  Mutation.refileInventoryUnit,  UPDATE, inventory_pkey
   Mutation.repointItem,          UPDATE, catalogue_item_pkey
   Mutation.reply,                UPDATE, email_pkey
   """)
