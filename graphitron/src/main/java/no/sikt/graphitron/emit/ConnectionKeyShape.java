@@ -16,32 +16,38 @@ import java.util.Set;
  * once for the build and handed to every generator that writes, reads or keys by it, so no site decides
  * for itself what a key carries.
  *
- * <p>The record has exactly the parts the schema has: the tenant, typed by the tenant column, in a build
- * with a {@code <tenantColumn>}; the set of vouched-for values an operation admitted, in a build that
- * accepts vouchers, each value a row ({@value #VOUCHED_FOR_CLASS_NAME}) with one component per
- * vouched-for field, typed by the column the field reads; and no part at all in a build with neither.
- * Each question a site asks is its own method: {@link #hasTenant()} for the tenant machinery and the slot
- * it writes, {@link #vouchedFor()} for the vouched-for row's components, {@link #hasParts()} for whether a
- * key can be anything but the empty one.
+ * <p>The key has exactly the parts the schema has: the tenant, typed by the tenant column, in a build
+ * with a {@code <tenantColumn>}; in a build that accepts vouchers, an arm per accepting type
+ * ({@link #vouchedClassName}) holding the set of values an operation admitted for that type, each value a
+ * row ({@link #rowClassName}) with one component per vouched-for field of the type, typed by the column
+ * the field reads; and no part at all in a build with neither. Each question a site asks is its own
+ * method: {@link #hasTenant()} for the tenant machinery and the slot it writes, {@link #accepts()} for
+ * the voucher machinery, {@link #accepting()} for each arm's components, {@link #hasParts()} for whether
+ * a key can be anything but the empty one.
  *
- * @param tenant     the tenant part's type, boxed, where the build has a tenant column
- * @param vouchedFor    the components of a vouched-for row in the {@code vouchesFor} order of the first
- *                      accepting type by name ({@link AcceptVouchedForQuery}), empty where the build
- *                      accepts no vouchers
+ * @param tenant        the tenant part's type, boxed, where the build has a tenant column
+ * @param accepting     each accepting type's arm, by type name in name order ({@link AcceptVouchedForQuery}),
+ *                      empty where the build accepts no vouchers
  * @param vouchedRoutes the fields whose connection the parent entity's voucher keys, by schema coordinate
  *                      ({@code Type.field}), as {@link VoucherRouteQuery} reads them: each is read in a query
  *                      of its own, on the vouched key its parents' vouchers are admitted into, rather than
  *                      on the key its parent was read on; empty where the build accepts no vouchers or
  *                      guards no field
  */
-public record ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart> vouchedFor,
+public record ConnectionKeyShape(Optional<TypeName> tenant, List<AcceptingKey> accepting,
                                  Set<String> vouchedRoutes) {
 
-    /** The generated record's simple name, in the runtime's {@code schema} package. */
+    /** The generated key's simple name, in the runtime's {@code schema} package. */
     public static final String CLASS_NAME = "ConnectionKey";
 
-    /** The simple name of the vouched-for row, a record nested in the key, in a build that accepts vouchers. */
-    public static final String VOUCHED_FOR_CLASS_NAME = "VouchedFor";
+    /** The simple name of the arm of the key of a build that accepts vouchers for no vouched value. */
+    public static final String OWN_CLASS_NAME = "Own";
+
+    /** The prefix of each accepting type's arm, before the type's name, so no arm collides with another class. */
+    public static final String VOUCHED_ARM_PREFIX = "Vouched";
+
+    /** The simple name of the row nested in each accepting type's arm. */
+    public static final String ROW_CLASS_NAME = "Row";
 
     /**
      * The simple name of the record nested in the key of a build that accepts vouchers which carries a key
@@ -50,72 +56,78 @@ public record ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart>
     public static final String CARRIED_CLASS_NAME = "Carried";
 
     /**
-     * One component of the vouched-for row: the vouched-for field's name, which is the record component's,
-     * and the Java type of the column it reads, boxed.
+     * One accepting type's arm of the key: the type's name, and the components of its row, the type's
+     * vouched-for fields in its own {@code vouchesFor} order.
      */
-    public record VouchedForPart(String name, TypeName type) {
-        public VouchedForPart {
-            Objects.requireNonNull(name, "name");
-            Objects.requireNonNull(type, "type");
-            type = type.isPrimitive() ? type.box() : type;
+    public record AcceptingKey(String typeName, List<Part> parts) {
+        public AcceptingKey {
+            Objects.requireNonNull(typeName, "typeName");
+            parts = List.copyOf(parts);
+            if (parts.isEmpty()) {
+                throw new IllegalArgumentException("An accepting type vouches for at least one field");
+            }
+        }
+
+        /**
+         * One component of the row: the vouched-for field's name, which is the record component's, and the
+         * Java type of the column it reads, boxed.
+         */
+        public record Part(String name, TypeName type) {
+            public Part {
+                Objects.requireNonNull(name, "name");
+                Objects.requireNonNull(type, "type");
+                type = type.isPrimitive() ? type.box() : type;
+            }
         }
     }
 
     public ConnectionKeyShape {
         Objects.requireNonNull(tenant, "tenant");
         tenant = tenant.map(t -> t.isPrimitive() ? t.box() : t);
-        vouchedFor = List.copyOf(vouchedFor);
+        accepting = List.copyOf(accepting);
         vouchedRoutes = Set.copyOf(vouchedRoutes);
-        if (tenant.isPresent() && !vouchedFor.isEmpty()) {
+        if (tenant.isPresent() && !accepting.isEmpty()) {
             throw new IllegalArgumentException("A key has a tenant part or vouched-for parts, not both: a build"
                 + " that accepts vouchers has no tenant column");
         }
-        if (vouchedFor.isEmpty() && !vouchedRoutes.isEmpty()) {
+        if (accepting.isEmpty() && !vouchedRoutes.isEmpty()) {
             throw new IllegalArgumentException("A field is routed by a voucher only in a build that accepts"
                 + " vouchers");
         }
     }
 
-    /** A shape with {@code tenant} and {@code vouchedFor} and no field routed by a voucher. */
-    public ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart> vouchedFor) {
-        this(tenant, vouchedFor, Set.of());
-    }
-
     /** A key with no part. */
     public static ConnectionKeyShape none() {
-        return new ConnectionKeyShape(Optional.empty(), List.of());
+        return new ConnectionKeyShape(Optional.empty(), List.of(), Set.of());
     }
 
     /** The shape of a build whose tenant key type is {@code tenantKeyType}, or none where it is null. */
     public static ConnectionKeyShape ofTenantKey(TypeName tenantKeyType) {
-        return new ConnectionKeyShape(Optional.ofNullable(tenantKeyType), List.of());
-    }
-
-    /** The shape of a build that accepts vouchers for values of {@code vouchedFor}'s shape. */
-    public static ConnectionKeyShape vouchedFor(List<VouchedForPart> vouchedFor) {
-        return new ConnectionKeyShape(Optional.empty(), vouchedFor);
+        return new ConnectionKeyShape(Optional.ofNullable(tenantKeyType), List.of(), Set.of());
     }
 
     /**
-     * {@link #vouchedFor(List)}, with the fields {@code vouchedRoutes} names, by coordinate, routed by
-     * their parent entity's voucher.
+     * The shape of a build that accepts vouchers for {@code accepting}'s types, with the fields
+     * {@code vouchedRoutes} names, by coordinate, routed by their parent entity's voucher.
      */
-    public static ConnectionKeyShape vouchedFor(List<VouchedForPart> vouchedFor, Set<String> vouchedRoutes) {
-        return new ConnectionKeyShape(Optional.empty(), vouchedFor, vouchedRoutes);
+    public static ConnectionKeyShape accepting(List<AcceptingKey> accepting, Set<String> vouchedRoutes) {
+        return new ConnectionKeyShape(Optional.empty(), accepting, vouchedRoutes);
     }
 
     /**
      * The build's shape: the tenant part from {@code tenantKeyType}, null in a build without a tenant
-     * column, the vouched-for parts read off the store's accepting types ({@link AcceptVouchedForQuery}),
+     * column, an arm per accepting type read off the store's accept shapes ({@link AcceptVouchedForQuery}),
      * none where the graph accepts no vouchers, and the fields the store routes by their parent entity's
      * voucher ({@link VoucherRouteQuery}).
      */
     public static ConnectionKeyShape read(StoreHandle store, TypeName tenantKeyType) {
-        var parts = AcceptVouchedForQuery.read(store).stream()
-            .map(field -> new VouchedForPart(field.fieldName(), typeOf(field)))
+        var accepting = AcceptVouchedForQuery.read(store).entrySet().stream()
+            .map(type -> new AcceptingKey(type.getKey(), type.getValue().stream()
+                .map(field -> new AcceptingKey.Part(field.fieldName(), typeOf(field)))
+                .toList()))
             .toList();
-        return new ConnectionKeyShape(Optional.ofNullable(tenantKeyType), parts,
-            parts.isEmpty() ? Set.of() : VoucherRouteQuery.read(store));
+        return new ConnectionKeyShape(Optional.ofNullable(tenantKeyType), accepting,
+            accepting.isEmpty() ? Set.of() : VoucherRouteQuery.read(store));
     }
 
     private static TypeName typeOf(AcceptVouchedForQuery.Field field) {
@@ -143,9 +155,14 @@ public record ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart>
         return vouchedRoutes.stream().anyMatch(c -> c.startsWith(prefix));
     }
 
+    /** Whether the build accepts vouchers: whether the key is sealed, an arm per accepting type beside the own key. */
+    public boolean accepts() {
+        return !accepting.isEmpty();
+    }
+
     /** Whether the key has any part, a tenant or a vouched-for value. */
     public boolean hasParts() {
-        return hasTenant() || !vouchedFor.isEmpty();
+        return hasTenant() || accepts();
     }
 
     /** The generated {@code ConnectionKey} class of a build writing into {@code outputPackage}. */
@@ -153,8 +170,31 @@ public record ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart>
         return ClassName.get(outputPackage + ".schema", CLASS_NAME);
     }
 
-    /** The vouched-for row nested in {@link #className}, in a build that accepts vouchers. */
-    public static ClassName vouchedForClassName(String outputPackage) {
-        return className(outputPackage).nestedClass(VOUCHED_FOR_CLASS_NAME);
+    /** The own key, the arm for no vouched value, nested in {@link #className}, in a build that accepts vouchers. */
+    public static ClassName ownClassName(String outputPackage) {
+        return className(outputPackage).nestedClass(OWN_CLASS_NAME);
+    }
+
+    /**
+     * The arm of the accepting type {@code typeName}, nested in {@link #className}, in a build that accepts
+     * vouchers: {@code Vouched<Type>}, the one place the name is formed.
+     */
+    public static ClassName vouchedClassName(String outputPackage, String typeName) {
+        return vouchedClassName(className(outputPackage), typeName);
+    }
+
+    /** {@link #vouchedClassName(String, String)}, nested in the key {@code connectionKey}. */
+    public static ClassName vouchedClassName(ClassName connectionKey, String typeName) {
+        return connectionKey.nestedClass(VOUCHED_ARM_PREFIX + typeName);
+    }
+
+    /** The row nested in the arm of the accepting type {@code typeName} ({@link #vouchedClassName}). */
+    public static ClassName rowClassName(String outputPackage, String typeName) {
+        return rowClassName(className(outputPackage), typeName);
+    }
+
+    /** {@link #rowClassName(String, String)}, nested in the key {@code connectionKey}. */
+    public static ClassName rowClassName(ClassName connectionKey, String typeName) {
+        return vouchedClassName(connectionKey, typeName).nestedClass(ROW_CLASS_NAME);
     }
 }

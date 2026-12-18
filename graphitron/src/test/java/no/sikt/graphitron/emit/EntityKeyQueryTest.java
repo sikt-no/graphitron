@@ -148,17 +148,39 @@ class EntityKeyQueryTest {
     }
 
     /**
-     * Every accepting type builds the one connection key, whose components follow the first accepting
-     * type's order, so a second type vouching for the same fields in another order reads them in the
-     * first's: in its own, the values would land in each other's components.
+     * Each accepting type's values read on an arm of its own, so each type's vouched-for fields are in its
+     * own order: two types vouching for the same fields in opposite orders keep them.
      */
     @Test
-    void aSecondAcceptingTypesFieldsAreInTheFirstTypesOrder() {
+    void eachAcceptingTypesFieldsAreInItsOwnOrder() {
         var entities = FACTS.read("scenarios/voucher-accept-two-orders", graph -> EntityKeyQuery.read(graph.handle()));
-        for (var type : new String[] {"Enrolment", "Registration"}) {
-            assertThat(entity(entities, type).accept().orElseThrow().vouchedFor())
-                .as(type).extracting(f -> f.fieldName()).containsExactly("orgId", "personId");
-        }
+        assertThat(entity(entities, "Enrolment").accept().orElseThrow().vouchedFor())
+            .extracting(f -> f.fieldName()).containsExactly("orgId", "personId");
+        assertThat(entity(entities, "Registration").accept().orElseThrow().vouchedFor())
+            .extracting(f -> f.fieldName()).containsExactly("personId", "orgId");
+    }
+
+    /**
+     * The generated key's row takes its components from {@link ConnectionKeyShape}, and the dispatch
+     * constructs it positionally from {@link EntityAcceptQuery}: the two read one order per type. Both
+     * columns are {@code Int} here, so a disagreement would swap values silently rather than fail to
+     * compile.
+     */
+    @Test
+    void theKeysRowAndTheDispatchsConstructionAgreeOnEachTypesOrder() {
+        FACTS.read("scenarios/voucher-accept-two-orders", graph -> {
+            var shape = ConnectionKeyShape.read(graph.handle(), null);
+            var entities = EntityKeyQuery.read(graph.handle());
+            assertThat(shape.accepting()).extracting(ConnectionKeyShape.AcceptingKey::typeName)
+                .containsExactly("Enrolment", "Registration");
+            for (var accepting : shape.accepting()) {
+                assertThat(entity(entities, accepting.typeName()).accept().orElseThrow().vouchedFor())
+                    .as(accepting.typeName()).extracting(f -> f.fieldName())
+                    .containsExactlyElementsOf(accepting.parts().stream()
+                        .map(ConnectionKeyShape.AcceptingKey.Part::name).toList());
+            }
+            return null;
+        });
     }
 
     @Test

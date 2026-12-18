@@ -1722,6 +1722,22 @@ ALTER TABLE public.vouched_case_event ENABLE ROW LEVEL SECURITY;
 CREATE POLICY vouched_case_event_vouched ON public.vouched_case_event
     USING (case_id IN (SELECT unnest(coalesce(nullif(current_setting('app.vouched_cases', true), ''), '{}')::int[])));
 
+-- A second accepting type of another shape in the accepting fixture, beside the results: an applicant,
+-- vouched for by its own integer id, read under a policy testing the id's membership in the set of
+-- applicant ids its own vouched connection's source sets (app.vouched_applicants, an integer array).
+-- Its set is never the results' set: a connection mounted for one accepting type's values admits
+-- nothing of the other's. ENABLEd, not FORCEd: the execution test reads as a role of its own.
+CREATE TABLE public.vouched_applicant (
+    applicant_id INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL
+);
+
+INSERT INTO public.vouched_applicant (applicant_id, name) VALUES (1, 'olivia'), (2, 'peter'), (3, 'quinn');
+
+ALTER TABLE public.vouched_applicant ENABLE ROW LEVEL SECURITY;
+CREATE POLICY vouched_applicant_vouched ON public.vouched_applicant
+    USING (applicant_id IN (SELECT unnest(coalesce(nullif(current_setting('app.vouched_applicants', true), ''), '{}')::int[])));
+
 -- A voucher with two vouched-for fields, the organisation and the person, one of which is also a field of
 -- the entity's key (org_id, case_id), which the representation carries whole. The policy tests the row's (org, person) pair against the set the
 -- source writes as a JSON array of objects (app.vouched_pairs), which keeps each voucher's pair whole.

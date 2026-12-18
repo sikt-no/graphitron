@@ -123,6 +123,19 @@ The commit that lands it carries `feat(R1275)!:` and a `BREAKING-CHANGE:` footer
 * **Generated key (`graphitron`, compiles and calls the output).** `RequestRejectionCarrierTest` moves to a two-type shape: per-(lane, type) sets, each capped on its own; a second type under the same lane opening its own set; the strings pinned as *The generated key* states them, replacing today's `ConnectionKey[eierId, orgId]` and `ConnectionKey[]` assertions (`ConnectionKey.Own[]`, an arm naming its components and not its set's size, `Row` naming no value); the acquisition guard refusing an arm the operation did not close; an arm refusing an empty set; `defaultSource()` the own key; reflection on `ConnectionKey$VouchedSak$Row` in place of `ConnectionKey$VouchedFor`. `VoucherDispatchTest`, `VoucherFieldDispatchTest` and `VoucherKeyFieldExecutionTest` read the arm.
 * **Execution (`graphitron-sakila-example`, PostgreSQL).** A second accepting type of a different shape beside `VgsResultat`: a new table in `graphitron-sakila-db`'s `init.sql` (e.g. `vouched_applicant`, keyed by an `INTEGER` applicant id, its policy reading its own session setting), an accepting type vouching for that key in `accepting.graphqls`, and its issuing type in `issuing.graphqls` so the two fixtures still compose in CI. `VoucherAcceptExecutionTest` gains: one `_entities` request presenting vouchers for both types reads two leases, each key the type's own arm with only its own values; each set capped on its own; a policy on one table admits nothing vouched for the other. The existing tests keep their assertions: `VgsResultat` (type-marked) and `VgsRapport` (field-marked) share the shape `eierId` but are already read in two sets (`oneFetchHoldingATypeMarkedAndAFieldMarkedEntityAnswersBoth_theFieldStartingTheNextVouchedSet`); they now also differ by arm.
 
+## Retired vocabulary
+
+Swept at the Done gate across javadoc, comments, `.adoc`, fixture prose and test names:
+
+* `ConnectionKey.VouchedFor` (the generated row nested in the key), `VouchedFor::` method references, and `VouchedFor` as a generated name; the row is now `ConnectionKey.Vouched<Type>.Row`.
+* `forVouchedFor`, `hasVouchedFor`: the arm's constructor and `!(key instanceof ConnectionKey.Own)` replace them.
+* `ConnectionKeyShape.VOUCHED_FOR_CLASS_NAME`, `vouchedForClassName`, `VouchedForPart`, `ConnectionKeyShape.vouchedFor(...)` (the accessor and the factories); now `accepting()`, `AcceptingKey`, `AcceptingKey.Part`, `vouchedClassName`, `rowClassName`.
+* `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS` (the code, its registry row, its defect page), surviving only in the two manual migration sections that name what changed.
+* "type-blind", for the vouched set; "the first accepting type" (by name), and the paraphrase "held to the first's shape" or order.
+* `vouchedSetsByLane` (now `vouchedSetsByLaneAndType`) and "one vouched key" of the operation.
+
+Intended survivors: `AcceptVouchedForQuery`, `graphitron_voucher_vouched_for` and the `vouchedFor()` accessor, which each arm keeps by design.
+
 ## Signed off
 
 Filip signed off 1, 2 and 4 on 2026-12-18; 3 follows from 1 and lands with the Spec → Ready commit.

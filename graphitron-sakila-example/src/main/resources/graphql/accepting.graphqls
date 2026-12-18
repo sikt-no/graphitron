@@ -8,7 +8,8 @@ extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["
 # them. Query.results and Query.resultsPage read outside any vouched subtree, on the request's own
 # connection, where the policies admit nothing. The type marker @requiresVoucher guards every field
 # outside the key, so the router fetches the voucher from the issuing subgraph beside the key and hands
-# both over in one representation; one without a voucher answers a null entity.
+# both over in one representation; one without a voucher answers a null entity. Soker is a second
+# accepting type of another shape, its values read on an arm of the key of its own.
 
 type Query {
   results: [VgsResultat!]!
@@ -27,6 +28,15 @@ type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope
   itemsPage: [VouchedItem!]! @asConnection
   servicedDetails: [Detail!]! @service(service: {className: "no.sikt.graphitron.rewrite.test.services.VouchedResultService",
     method: "servicedDetails"})
+}
+
+# A second accepting type, vouching for a value of another shape than a result's: an applicant, vouched
+# for by its own integer id. Its values are a set of their own on an arm of the key of their own,
+# ConnectionKey.VouchedSoker, which the source sets where the applicant's policy reads it; a result's
+# owners are never in it, nor its ids in theirs.
+type Soker @table(name: "vouched_applicant") @key(fields: "sokerId") @accept(scope: "sokere", vouchesFor: "sokerId") @requiresVoucher {
+  sokerId: Int! @field(name: "applicant_id")
+  name: String!
 }
 
 interface VouchedItem { subject: String! }

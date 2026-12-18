@@ -1,9 +1,12 @@
 package no.sikt.graphitron.emit;
 
+import com.palantir.javapoet.ClassName;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -41,13 +44,29 @@ class VoucherRuntimeGateTest {
     }
 
     @Test
-    void anAcceptingGraphsConnectionKeyHasOneVouchedForPartPerFieldTypedByItsColumn() {
+    void anAcceptingGraphsConnectionKeyHasAnArmPerAcceptingTypeWithAPartPerFieldTypedByItsColumn() {
         var shape = FACTS.read("scenarios/voucher-accept-subgraph",
             graph -> ConnectionKeyShape.read(graph.handle(), null));
-        assertThat(shape.vouchedFor()).containsExactly(new ConnectionKeyShape.VouchedForPart("eierId",
-            com.palantir.javapoet.ClassName.get(String.class)));
+        assertThat(shape.accepting()).singleElement().isEqualTo(new ConnectionKeyShape.AcceptingKey("VgsResultat",
+            List.of(new ConnectionKeyShape.AcceptingKey.Part("eierId", ClassName.get(String.class)))));
         assertThat(shape.hasTenant()).isFalse();
+        assertThat(shape.accepts()).isTrue();
         assertThat(shape.hasParts()).isTrue();
+    }
+
+    @Test
+    void differentlyShapedAcceptingTypesEachHaveAnArmOfTheirOwnInTheirOwnOrder() {
+        var shape = FACTS.read("scenarios/voucher-accept-shapes",
+            graph -> ConnectionKeyShape.read(graph.handle(), null));
+        var string = ClassName.get(String.class);
+        var integer = ClassName.get(Integer.class);
+        assertThat(shape.accepting()).containsExactly(
+            new ConnectionKeyShape.AcceptingKey("Actor", List.of(new ConnectionKeyShape.AcceptingKey.Part("firstName", string))),
+            new ConnectionKeyShape.AcceptingKey("Customer", List.of(
+                new ConnectionKeyShape.AcceptingKey.Part("lastName", string),
+                new ConnectionKeyShape.AcceptingKey.Part("customerId", integer))),
+            new ConnectionKeyShape.AcceptingKey("Rental", List.of(new ConnectionKeyShape.AcceptingKey.Part("firstName", integer))),
+            new ConnectionKeyShape.AcceptingKey("Staff", List.of(new ConnectionKeyShape.AcceptingKey.Part("firstName", string))));
     }
 
     @Test

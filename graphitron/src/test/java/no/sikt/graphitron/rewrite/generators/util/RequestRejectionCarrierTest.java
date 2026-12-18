@@ -48,9 +48,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * nothing once a rejection is remembered, the cap on the operation's vouched-for set as an admission
  * that answers rather than rejects (the first values in order fill it, the runtime's
  * {@code VouchedValueLimit} is asked once, failing closed below 1 and leaving the default where it
- * throws), the set closing into the operation's one vouched key, with acquisition refusing any other
- * vouched key, the error router declining every arm, and a {@code ConnectionKey} of two vouched-for
- * fields whose rows and key name their fields and never their values.
+ * throws), each set closing into its accepting type's arm, with acquisition refusing any vouched key
+ * the operation did not close, the error router declining every arm, and a sealed {@code ConnectionKey}
+ * over two accepting types of different shapes, {@code Sak} vouching for two fields and {@code Soker} for
+ * one, whose arms and rows name their fields and never their values or how many were admitted.
  */
 @UnitTier
 class RequestRejectionCarrierTest {
@@ -69,9 +70,13 @@ class RequestRejectionCarrierTest {
     @BeforeAll
     static void compile() {
         var identity = SessionIdentityRows.handleLess();
-        var shape = ConnectionKeyShape.vouchedFor(List.of(
-            new ConnectionKeyShape.VouchedForPart("eierId", ClassName.get(String.class)),
-            new ConnectionKeyShape.VouchedForPart("orgId", ClassName.get(Integer.class))));
+        var shape = ConnectionKeyShape.accepting(List.of(
+            new ConnectionKeyShape.AcceptingKey("Sak", List.of(
+                new ConnectionKeyShape.AcceptingKey.Part("eierId", ClassName.get(String.class)),
+                new ConnectionKeyShape.AcceptingKey.Part("orgId", ClassName.get(Integer.class)))),
+            new ConnectionKeyShape.AcceptingKey("Soker", List.of(
+                new ConnectionKeyShape.AcceptingKey.Part("sokerId", ClassName.get(Integer.class))))),
+            java.util.Set.of());
         Map<String, TypeSpec> units = new LinkedHashMap<>();
         for (TypeSpec spec : ConnectionRuntimeClassGenerator.generate(PACKAGE, identity, shape, null, true)) {
             units.put(SCHEMA_PACKAGE + "." + spec.name(), spec);
@@ -315,6 +320,29 @@ class RequestRejectionCarrierTest {
     }
 
     @Test
+    void aSecondAcceptingTypeUnderOneRootFieldOpensASetOfItsOwn_cappedOnItsOwnAndClosingIntoItsOwnArm()
+            throws Throwable {
+        var carrier = carrier(env -> 1);
+        Object sak = admittedSet(carrier, row("olivia", 1), env());
+        Object soker = admittedSokerSet(carrier, sokerRow(7), env());
+        assertThat(sak).isNotNull();
+        assertThat(soker).as("the second type's set has room of its own").isNotNull().isNotSameAs(sak);
+        assertThat(admittedSet(carrier, row("peter", 1), env())).as("past Sak's cap").isNull();
+        assertThat(admittedSokerSet(carrier, sokerRow(8), env())).as("past Soker's cap").isNull();
+        assertThat(admittedSokerSet(carrier, sokerRow(7), env())).isSameAs(soker);
+        Object sakKey = closeVouched(carrier, sak);
+        Object sokerKey = closeVouched(carrier, soker);
+        assertThat(sakKey).isEqualTo(vouchedKey(row("olivia", 1)));
+        assertThat(sokerKey).isEqualTo(sokerKey(sokerRow(7)));
+        assertThat(vouchedForOf(sokerKey)).as("only the values vouched for Soker").containsExactly(sokerRow(7));
+        dslFor(carrier, sakKey);
+        dslFor(carrier, sokerKey);
+        assertThat(asked).as("two keys, two leases").containsExactly(sakKey, sokerKey);
+        assertThat(requestRejection(carrier)).isEmpty();
+        releaseAll(carrier);
+    }
+
+    @Test
     void acquisitionRefusesAVouchedKeyOtherThanTheOperationsVouchedKey_asAGeneratorFault() throws Throwable {
         var carrier = carrier(null);
         Object olivia = vouchedKey(row("olivia", 1));
@@ -326,6 +354,8 @@ class RequestRejectionCarrierTest {
             .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> dslFor(carrier, vouchedKey(row("olivia", 1), row("peter", 1))))
             .as("a larger set than the operation's").isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> dslFor(carrier, sokerKey(sokerRow(1))))
+            .as("another type's arm the operation did not close").isInstanceOf(IllegalStateException.class);
         dslFor(carrier, olivia);
         assertThat(asked).containsExactly(olivia);
         assertThat(requestRejection(carrier)).isEmpty();
@@ -335,24 +365,37 @@ class RequestRejectionCarrierTest {
     // --- the key ------------------------------------------------------------------------------------
 
     @Test
-    void theKeyIsASetOfRows_eachNamingItsFieldsAndNeverTheirValues() throws Throwable {
+    void theKeyIsSealedOverTheOwnKeyAndAnArmPerAcceptingType_theDefaultSourceTheOwnKey() throws Throwable {
+        assertThat(keyClass.isInterface()).isTrue();
+        assertThat(keyClass.isSealed()).isTrue();
+        assertThat(Arrays.asList(keyClass.getPermittedSubclasses())).extracting(Class::getSimpleName)
+            .containsExactly("Own", "VouchedSak", "VouchedSoker");
+        assertThat(defaultKey().getClass()).isEqualTo(harness.load(SCHEMA_PACKAGE + ".ConnectionKey$Own"));
+        assertThat(defaultKey()).isEqualTo(defaultKey());
+    }
+
+    @Test
+    void anArmIsASetOfRows_andEveryStringNamesFieldsAndNeverAValueOrACount() throws Throwable {
         Object key = vouchedKey(row("olivia", 42), row("peter", 7));
-        assertThat(key).hasToString("ConnectionKey[eierId, orgId]");
-        assertThat(row("olivia", 42)).hasToString("VouchedFor[eierId, orgId]");
+        assertThat(key).hasToString("ConnectionKey.VouchedSak[eierId, orgId]");
+        assertThat(vouchedKey(row("olivia", 42))).as("whatever the set holds")
+            .hasToString("ConnectionKey.VouchedSak[eierId, orgId]");
+        assertThat(row("olivia", 42)).hasToString("ConnectionKey.VouchedSak.Row[eierId, orgId]");
+        assertThat(sokerKey(sokerRow(3), sokerRow(4))).hasToString("ConnectionKey.VouchedSoker[sokerId]");
+        assertThat(sokerRow(3)).hasToString("ConnectionKey.VouchedSoker.Row[sokerId]");
         assertThat(String.valueOf(vouchedForOf(key))).doesNotContain("olivia").doesNotContain("42");
-        assertThat(defaultKey()).hasToString("ConnectionKey[]");
-        assertThat(vouchedForOf(defaultKey())).isEmpty();
-        assertThat((boolean) keyClass.getMethod("hasVouchedFor").invoke(key)).isTrue();
-        assertThat((boolean) keyClass.getMethod("hasVouchedFor").invoke(defaultKey())).isFalse();
+        assertThat(defaultKey()).hasToString("ConnectionKey.Own[]");
         assertThat(key).as("a set: order does not matter")
             .isEqualTo(vouchedKey(row("peter", 7), row("olivia", 42)))
             .isNotEqualTo(vouchedKey(row("olivia", 42)))
             .isNotEqualTo(vouchedKey(row("olivia", 7), row("peter", 42)));
         assertThatThrownBy(() -> vouchedKey()).as("a vouched key is never empty")
             .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> sokerKey()).as("in any arm")
+            .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> vouchedForOf(key).add(row("quinn", 1)))
             .isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> invoke(() -> vouchedForClass().getConstructor(String.class, Integer.class)
+        assertThatThrownBy(() -> invoke(() -> rowClass().getConstructor(String.class, Integer.class)
                 .newInstance(null, 1)))
             .isInstanceOf(NullPointerException.class);
     }
@@ -370,23 +413,39 @@ class RequestRejectionCarrierTest {
         return keyClass.getMethod("defaultSource").invoke(null);
     }
 
-    private static Class<?> vouchedForClass() {
-        return harness.load(SCHEMA_PACKAGE + ".ConnectionKey$VouchedFor");
+    private static Class<?> rowClass() {
+        return harness.load(SCHEMA_PACKAGE + ".ConnectionKey$VouchedSak$Row");
     }
 
-    /** One voucher's vouched-for row: the owner and the organisation, in the shape's name order. */
+    /** One voucher's vouched-for row for Sak: the owner and the organisation, in Sak's vouchesFor order. */
     private static Object row(String owner, int org) throws Exception {
-        return vouchedForClass().getConstructor(String.class, Integer.class).newInstance(owner, org);
+        return rowClass().getConstructor(String.class, Integer.class).newInstance(owner, org);
     }
 
+    /** One voucher's vouched-for row for Soker. */
+    private static Object sokerRow(int sokerId) throws Exception {
+        return harness.load(SCHEMA_PACKAGE + ".ConnectionKey$VouchedSoker$Row").getConstructor(Integer.class)
+            .newInstance(sokerId);
+    }
+
+    /** Sak's arm over {@code rows}. */
     private static Object vouchedKey(Object... rows) throws Throwable {
-        var values = new java.util.LinkedHashSet<>(Arrays.asList(rows));
-        return invoke(() -> keyClass.getMethod("forVouchedFor", java.util.Set.class).invoke(null, values));
+        return arm("VouchedSak", new java.util.LinkedHashSet<>(Arrays.asList(rows)));
+    }
+
+    /** Soker's arm over {@code rows}. */
+    private static Object sokerKey(Object... rows) throws Throwable {
+        return arm("VouchedSoker", new java.util.LinkedHashSet<>(Arrays.asList(rows)));
+    }
+
+    private static Object arm(String name, java.util.Set<Object> rows) throws Throwable {
+        return invoke(() -> harness.load(SCHEMA_PACKAGE + ".ConnectionKey$" + name)
+            .getConstructor(java.util.Set.class).newInstance(rows));
     }
 
     @SuppressWarnings("unchecked")
     private static java.util.Set<Object> vouchedForOf(Object key) throws Exception {
-        return (java.util.Set<Object>) keyClass.getMethod("vouchedFor").invoke(key);
+        return (java.util.Set<Object>) key.getClass().getMethod("vouchedFor").invoke(key);
     }
 
     @SuppressWarnings("unchecked")
@@ -493,10 +552,29 @@ class RequestRejectionCarrierTest {
         return set != null;
     }
 
-    /** The set {@code value} joined, or {@code null} past the cap. */
+    /** The Sak set {@code value} joined, or {@code null} past the cap, as Sak's admission calls it. */
     private static Object admittedSet(Object carrier, Object value, DataFetchingEnvironment env) throws Throwable {
+        return admitted(carrier, "Sak", "VouchedSak", value, env);
+    }
+
+    /** The Soker set {@code value} joined, or {@code null} past the cap. */
+    private static Object admittedSokerSet(Object carrier, Object value, DataFetchingEnvironment env) throws Throwable {
+        return admitted(carrier, "Soker", "VouchedSoker", value, env);
+    }
+
+    private static Object admitted(Object carrier, String type, String armName, Object value,
+                                   DataFetchingEnvironment env) throws Throwable {
+        java.util.function.Function<java.util.Set<Object>, Object> arm = rows -> {
+            try {
+                return arm(armName, rows);
+            } catch (Throwable e) {
+                throw new IllegalStateException(e);
+            }
+        };
         return invoke(() -> carrier.getClass()
-            .getMethod("admitVouched", vouchedForClass(), DataFetchingEnvironment.class).invoke(carrier, value, env));
+            .getMethod("admitVouched", String.class, Object.class, java.util.function.Function.class,
+                DataFetchingEnvironment.class)
+            .invoke(carrier, type, value, arm, env));
     }
 
     /** Closes the set the carrier's last admission joined; with none admitted there is no set to close. */

@@ -1,0 +1,44 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+"A graph whose @accept types vouch for differently shaped values: each accepting type has a shape of its own, the vouched-for fields it names in its own order, each with the Java type of the column it reads, and its vouched values read on a connection key of their own. No shape is held to another's, so none is refused, whether two shapes agree or differ by a name, by a column's type or by the number of fields."
+type Actor @table(name: "actor") @key(fields: "actorId") @accept(scope: "people", vouchesFor: "firstName") @requiresVoucher {
+  actorId: Int! @field(name: "actor_id")
+  firstName: String! @field(name: "first_name")
+}
+
+# Another table, the same name and a column of the same Java type: the same shape, still a key of its own.
+type Staff @table(name: "staff") @key(fields: "staffId") @accept(scope: "people", vouchesFor: "firstName") @requiresVoucher {
+  staffId: Int! @field(name: "staff_id")
+  firstName: String! @field(name: "first_name")
+}
+
+# Two fields of other names, written in an order that is not their names sorted.
+type Customer @table(name: "customer") @key(fields: "customerId") @accept(scope: "people", vouchesFor: "lastName customerId") @requiresVoucher {
+  customerId: Int! @field(name: "customer_id")
+  lastName: String! @field(name: "last_name")
+}
+
+# The same name as Actor's over a column of another Java type.
+type Rental @table(name: "rental") @key(fields: "rentalId") @accept(scope: "people", vouchesFor: "firstName") @requiresVoucher {
+  rentalId: Int! @field(name: "rental_id")
+  firstName: Int! @field(name: "customer_id")
+}
+
+type Query {
+  actors: [Actor!]!
+  staff: [Staff!]!
+  customers: [Customer!]!
+  rentals: [Rental!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+# Each type's shape, the rows the generated key's arms are read from, in each type's own order.
+extend schema @expectEquals(relation: "graphitron_accept_shape", rows: """
+  type_name, field_name, position, binding_type
+  Actor,     firstName,  0,        java.lang.String
+  Customer,  lastName,   0,        java.lang.String
+  Customer,  customerId, 1,        java.lang.Integer
+  Rental,    firstName,  0,        java.lang.Integer
+  Staff,     firstName,  0,        java.lang.String
+  """)

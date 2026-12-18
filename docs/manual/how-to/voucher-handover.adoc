@@ -85,22 +85,28 @@ To rotate, add the new public key to B under a new id and deploy B, then switch 
 
 == 4. B's connection source mounts the vouched-for set
 
-A vouched-for value never filters anything in B's SQL. Every value the request's vouchers carry goes into one set on the generated `ConnectionKey`, `key.vouchedFor()`: a set of `ConnectionKey.VouchedFor` rows, one per distinct value, with a component per vouched-for field, here `eierId()`. B reads everything the voucher guards on the one connection its source leases for that key, and every field below it too: what the entity's SELECT reads, and a split query, a routine, a polymorphic field, a `@service` or a connection below it, a connection's `totalCount` and facets included. Set the set where your policies read it:
+A vouched-for value never filters anything in B's SQL. Every value the request's vouchers carry for one accepting type goes into one set, on that type's arm of the generated `ConnectionKey`: in a build that accepts vouchers the key is a sealed interface, `ConnectionKey.Own` for the request's own connection and one `Vouched<Type>` arm per accepting type, here `ConnectionKey.VouchedVgsResultat`. Its `vouchedFor()` is a set of `ConnectionKey.VouchedVgsResultat.Row` rows, one per distinct value, with a component per vouched-for field in the type's `vouchesFor` order, here `eierId()`. B reads everything the voucher guards on the one connection its source leases for that key, and every field below it too: what the entity's SELECT reads, and a split query, a routine, a polymorphic field, a `@service` or a connection below it, a connection's `totalCount` and facets included. Set the set where your policies read it:
 
 [source,java]
 ----
 var source = ConnectionSources.mounting(
     key -> dataSource,
-    (connection, key) -> DSL.using(connection, SQLDialect.POSTGRES)
-        .execute("select set_config('app.vouched_owners', ?::text, false)",
-            (Object) key.vouchedFor().stream().map(VouchedFor::eierId).toArray(String[]::new)),
+    (connection, key) -> {
+        String[] owners = new String[0];
+        if (key instanceof ConnectionKey.VouchedVgsResultat results) {
+            owners = results.vouchedFor().stream()
+                .map(ConnectionKey.VouchedVgsResultat.Row::eierId).toArray(String[]::new);
+        }
+        DSL.using(connection, SQLDialect.POSTGRES)
+            .execute("select set_config('app.vouched_owners', ?::text, false)", (Object) owners);
+    },
     (connection, key) -> DSL.using(connection, SQLDialect.POSTGRES)
         .execute("select set_config('app.vouched_owners', '{}', false)"));
 
 var input = Graphitron.newOwnedExecutionInput(source).query(query).build();
 ----
 
-The key whose set is empty is the request's own connection, for every field the voucher does not guard; here it gets no owner, so it sees no results. The policy tests the row's membership in the set:
+`ConnectionKey.Own` is the request's own connection, for every field the voucher does not guard; here it gets no owner, so it sees no results. Test the arms as an `instanceof` chain, one branch per accepting type, ending in the own key: code on Java 17 has no pattern `switch`. The policy tests the row's membership in the set:
 
 [source,sql]
 ----
@@ -115,11 +121,15 @@ With more than one vouched-for field, each voucher's values are one row of the s
 
 [source,java]
 ----
-(connection, key) -> DSL.using(connection, SQLDialect.POSTGRES)
-    .execute("select set_config('app.vouched_pairs', ?, false)",
-        key.vouchedFor().stream()
-            .map(v -> "{\"org\":" + v.orgId() + ",\"person\":" + v.personId() + "}")
-            .collect(Collectors.joining(",", "[", "]")))
+(connection, key) -> {
+    var rows = key instanceof ConnectionKey.VouchedEnrolment enrolments
+        ? enrolments.vouchedFor().stream()
+        : Stream.<ConnectionKey.VouchedEnrolment.Row>empty();
+    DSL.using(connection, SQLDialect.POSTGRES)
+        .execute("select set_config('app.vouched_pairs', ?, false)",
+            rows.map(v -> "{\"org\":" + v.orgId() + ",\"person\":" + v.personId() + "}")
+                .collect(Collectors.joining(",", "[", "]")));
+}
 ----
 
 [source,sql]
@@ -133,7 +143,7 @@ CREATE POLICY vouched_enrolment_pair ON vouched_enrolment
 
 *One connection for every value.* A row read below one vouched entity is read on a connection that can also see the other admitted owners' rows, so a join that strays from one owner's rows to another's is not caught by the database. It grants the caller nothing it was not vouched: A vouched every admitted value to the same caller in the same request. Where each entity must be read in isolation, vouch for the entity's own key (step 6): each value is then one entity.
 
-*The set is type-blind.* A `VouchedFor` row names values, not the accepting type that admitted them, and every accepting type in a build vouches for fields of the same names and types (`VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`). Types share values only by sharing those names, as owners do by design: `eierId` names one owner on every accepting type.
+*A set belongs to its accepting type.* Each accepting type's values are a set of their own, on its own arm, with its own vouched-for fields in its own order: two accepting types may vouch for differently shaped values, and even two that vouch for the same names are read on two keys, two connections, in one fetch. A connection source sets, and a type's policies test, only the values vouched for that type. Where two types' policies read one setting, set it in each type's branch.
 
 A session variable is a convention any SQL on the connection could overwrite; see xref:../../security.adoc[the security guide] for the stronger fences, a definer-rights routine or a token verified in the database.
 
@@ -141,7 +151,7 @@ A session variable is a convention any SQL on the connection could overwrite; se
 
 * A voucher that fails any check (signature, expiry, scope, the `__typename` it was signed for, a value no column takes) rejects the whole request, and no connection is taken for its representations: `GraphQL.execute` throws the generated `VoucherRejectedException`, naming the check and nothing from the token. Answer it from `Graphitron.requestRejection(thrown)`, usually with 401 or 403.
 * A router sends every representation bound for this subgraph in one `_entities` call, so a list whose rows belong to different owners presents them all at once. Every owner they carry is read on the one connection, up to a cap on the distinct vouched-for values that connection's key admits: a thousand unless your runtime says otherwise. The first values in representation order fill the set; each representation whose value is past the cap answers `null` with an error at its own index naming the limit and no value, so the router places it at that row's path, takes no connection, and the rest of the request is answered.
-* The cap bounds what one connection key costs B's database, since every row read under the policies tests membership in its set; it grants nothing. One request can hold several sets side by side, each its own key and capped on its own: two aliased `_entities` fields are two, and so are a type the voucher guards whole and a field it guards, met in one fetch. Set it with `Graphitron.runtime(...).withVouchedValueLimit(env -> limit)`, asked once per request with the `_entities` field's environment, so a batch integration can be given more. An answer below 1 admits no value; answer `Integer.MAX_VALUE` for no practical bound. If the limit throws, the thousand stands.
+* The cap bounds what one connection key costs B's database, since every row read under the policies tests membership in its set; it grants nothing. One request can hold several sets side by side, each its own key and capped on its own: a set is kept per root field per accepting type, so two aliased `_entities` fields are two, two accepting types presented in one `_entities` field are two, and so are a type the voucher guards whole and a field it guards, met in one fetch. Set it with `Graphitron.runtime(...).withVouchedValueLimit(env -> limit)`, asked once per request with the `_entities` field's environment, so a batch integration can be given more. An answer below 1 admits no value; answer `Integer.MAX_VALUE` for no practical bound. If the limit throws, the thousand stands.
 * A voucher only ever adds access. On a type marked `@requiresVoucher`, a representation without a voucher answers a `null` entity; under field markers the entity resolves under the caller's own access and each marked field answers `null`.
 * A row A could not sign, its voucher too long or a number in it too long, has a `null` voucher and an error at its path on A, and the row is still answered there. On B it is a representation without a voucher, as above, and never rejects the request.
 * Every redemption, rejection and representation turned away by the cap is logged with its vouch id, scope and outcome on the `no.sikt.graphitron.voucher.audit` logger at INFO; never the token or its values.
@@ -169,9 +179,13 @@ The source sets the case ids, and the policies on the case and its events test m
 
 [source,java]
 ----
-(connection, key) -> DSL.using(connection, SQLDialect.POSTGRES)
-    .execute("select set_config('app.vouched_cases', ?::text, false)",
-        (Object) key.vouchedFor().stream().map(VouchedFor::caseId).toArray(Integer[]::new))
+(connection, key) -> {
+    Integer[] cases = key instanceof ConnectionKey.VouchedCase vouched
+        ? vouched.vouchedFor().stream().map(ConnectionKey.VouchedCase.Row::caseId).toArray(Integer[]::new)
+        : new Integer[0];
+    DSL.using(connection, SQLDialect.POSTGRES)
+        .execute("select set_config('app.vouched_cases', ?::text, false)", (Object) cases);
+}
 ----
 
 [source,sql]
@@ -186,16 +200,23 @@ What it means for you:
 
 * A list of rows presents one vouched-for value per row, and the router sends them in one call, so the cap is sized to a list: a page of more than a thousand rows needs `withVouchedValueLimit`.
 * Each value is one entity, so what one connection for every value gives up (step 4) is nil: a row of one case's subtree is read on a connection that can see only cases A vouched for to the same caller.
-* It is in practice the build's one accepting type. Every accepting type vouches for fields of the same names and types, so a second type with a key of its own is refused, and one whose key is made to share the name shares values: a policy on either table admits the other's ids.
-* If your vouchers vouch for a second field reading the key's column today, a `nasjonalIdForVoucher` beside the key `nasjonalId`, that form keeps working. To drop it, vouch for the key field itself on both sides together: an older A's voucher carries the second field where the new B expects the key field, so the two deploy as one, and a voucher lives its `ttl`, the window a split deploy fails in. `VouchedFor`'s component is named for the vouched-for field, so your source reads `VouchedFor::nasjonalId` after the move.
+* If your vouchers vouch for a second field reading the key's column today, a `nasjonalIdForVoucher` beside the key `nasjonalId`, that form keeps working. To drop it, vouch for the key field itself on both sides together: an older A's voucher carries the second field where the new B expects the key field, so the two deploy as one, and a voucher lives its `ttl`, the window a split deploy fails in. The row's component is named for the vouched-for field, so your source reads `ConnectionKey.VouchedSak.Row::nasjonalId` after the move, for an accepting type `Sak`.
 
 == Migrating from the voucher key
 
 An earlier form keyed B's entity by `@key(fields: "internalGraphitronVoucher")`: A absorbed every field of its type into the voucher and published the voucher alone, and B reached the row through the voucher's lookup section and read it, and everything below it, on the vouched connection. Move both subgraphs in one deploy: a voucher of one form is no key of the other, and the token's format changed with it, now version 3, so neither side reads the other's vouchers. A split deploy fails every request presenting a voucher for as long as a voucher lives, its `ttl`. On each side:
 
 . On A, the fields you wrote are published again; mark any the supergraph should not see `@inaccessible`. Give the issuing type B's key, resolvable, and mark a vouched-for field B publishes too `@shareable`. A type with a key, a node and a type a root field returns can now issue.
-. On B, drop `key:` from `@accept`, and add `@requiresVoucher` to the type to keep reading the entity and everything below it with the voucher's access, or to the fields that need it; a marked field is nullable. Mark B's vouched-for field `@shareable` beside A's, and leave the voucher field to Graphitron, `@external` only. A `ConnectionSource` reads `ConnectionKey.vouchedFor()` as rows with a component per vouched-for field.
+. On B, drop `key:` from `@accept`, and add `@requiresVoucher` to the type to keep reading the entity and everything below it with the voucher's access, or to the fields that need it; a marked field is nullable. Mark B's vouched-for field `@shareable` beside A's, and leave the voucher field to Graphitron, `@external` only. A `ConnectionSource` tests the accepting type's arm and reads its `vouchedFor()` as rows with a component per vouched-for field (§ 4).
 . On B, a representation with the key and no voucher used to resolve under the caller's own access. Under a type marker it now answers a `null` entity.
+
+== Migrating to a key arm per accepting type
+
+An earlier form gave B one `ConnectionKey` record with one set of `ConnectionKey.VouchedFor` rows for every accepting type, and refused two `@accept` types vouching for differently shaped values. The SDL and the voucher's format are unchanged, so A and B need not deploy together. On B:
+
+. `ConnectionSource.acquire` tests the key's arm, `if (key instanceof ConnectionKey.VouchedVgsResultat results) { ... results.vouchedFor() ... }`, one branch per accepting type, the own key last. A row's components are read off `ConnectionKey.VouchedVgsResultat.Row` in place of `ConnectionKey.VouchedFor`.
+. Accepting types whose policies read one session setting may set it in each branch and keep the policies; each type's values are read on a connection of their own.
+. In tests, `ConnectionKey.forVouchedFor(set)` is the arm's constructor, `new ConnectionKey.VouchedVgsResultat(set)`, and `hasVouchedFor()` is `!(key instanceof ConnectionKey.Own)`.
 
 == Limits for now
 

@@ -12196,9 +12196,9 @@ COMMENT ON COLUMN graphitron_accept_shape.graph_name IS 'the owning graph''s par
 COMMENT ON COLUMN graphitron_accept_shape.source_name IS 'the @accept''s file';
 COMMENT ON COLUMN graphitron_accept_shape.source_line IS 'the @accept''s line';
 COMMENT ON COLUMN graphitron_accept_shape.source_column IS 'the @accept''s column';
-COMMENT ON COLUMN graphitron_accept_shape.field_name IS 'the field the vouched-for field names, by which two shapes are compared; completing the key';
-COMMENT ON COLUMN graphitron_accept_shape.type_name IS 'the accepting type, carried from the vouched-for field so the shape of the type every @accept is held to is found by its name';
-COMMENT ON COLUMN graphitron_accept_shape.position IS 'the field''s place in its @accept''s vouchesFor as written, numbered from zero. The graph''s vouched-for row takes its components in this order from the accepting type every @accept is held to, the first by name, so every reader building or naming one reads one order, never the fields'' names sorted';
+COMMENT ON COLUMN graphitron_accept_shape.field_name IS 'the field the vouched-for field names, unique per application; completing the key';
+COMMENT ON COLUMN graphitron_accept_shape.type_name IS 'the accepting type, carried from the vouched-for field so a type''s shape is read by its name: one @accept per type, so one shape';
+COMMENT ON COLUMN graphitron_accept_shape.position IS 'the field''s place in its own @accept''s vouchesFor as written, numbered from zero, copied from graphitron_voucher_vouched_for.position. The type''s vouched-for row takes its components in this order, so every reader building or naming one reads the order its author wrote, never the fields'' names sorted';
 COMMENT ON COLUMN graphitron_accept_shape.binding_type IS 'the Java type jOOQ binds the column the field reads at its type''s table to, as sql_column.binding_type gives it; NULL where the field reads no one column there, which is refused on its own';
 
 -- The defects of what an input object is built into and how its fields fill it, read off the built
@@ -17519,8 +17519,6 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A type is marked both @issue and @accept, and a type issues or accepts one voucher: keep one marker.'),
   ('VOUCHER_FIELD_NAME_TAKEN', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_FIELD_NAME_TAKEN',
    'A type marked @issue or @accept declares a field named internalGraphitronVoucher, the name Graphitron mints the voucher field under: rename or remove the field.'),
-  ('VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS',
-   'Two types marked @accept in one graph vouch for differently shaped values, and the graph''s vouched connections are keyed by one shape: name the same vouched-for fields, each reading a column of the same Java type, on every @accept.'),
   ('VOUCHER_ACCEPT_WITH_TENANT_COLUMN', 'error', 'UNSUPPORTED', 'GRAPHITRON_VOUCHER_ACCEPT_WITH_TENANT_COLUMN',
    '@accept is in a build with a <tenantColumn>, and a voucher is not yet paired with the tenant of the key it decodes to: accept vouchers in a single-tenant build.'),
   ('VOUCHER_TTL_INVALID', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_TTL_INVALID',
@@ -19054,7 +19052,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_accept_shape', 'accept-shape', 'graphitron',
    'One field of the shape an @accept on a table-bound type vouches for, with the Java type of the column it reads at that type''s table: one row per such @accept and vouched-for field, the type NULL where the field reads no one column there.',
    'For example vouchesFor: "eierId" on a VgsResultat''s voucher, where eierId reads the column eier_id bound to java.lang.Long, gives the row (eierId, VgsResultat, java.lang.Long).',
-   'The vouched-for defect rule asks it four times in one arm, an @accept''s fields against the first accepting type''s and back, and spelled it as a common table expression the rule files no longer hold. Written by entity-key-alternatives once the occurrence columns are, before the defects that read it. Keyed by the field''s name rather than its place in the field set, since two shapes are compared field by field by name.'),
+   'States each accepting type''s shape for its arm of the generated connection key: the emitter reads it to give each type''s vouched-for row its components, each typed by the column it reads, in the type''s own vouchesFor order, rather than restating the join from the @accept to the column. Written by entity-key-alternatives once the occurrence columns are. Keyed by the field''s name, unique per application, with its place as written carried beside it.'),
   ('graphitron_minted_key', 'minted-key', 'graphitron',
    'One federation key a graph mints on one of its table-bound types, with the rule that minted it.',
    'For example a node type of a federation-linked graph whose author wrote no id key carries one NODE row, fields id and resolvable.',

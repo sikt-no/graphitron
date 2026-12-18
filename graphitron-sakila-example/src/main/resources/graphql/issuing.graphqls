@@ -11,6 +11,7 @@ type Query {
   inventories: [Inventory!]!
   applications: [Application!]!
   vouchedReports: [VgsRapport!]!
+  applicants: [Soker!]!
 }
 
 type Language @table(name: "language") {
@@ -49,6 +50,12 @@ type VgsResultat @table(name: "vouched_application_result") @key(fields: "id") @
 type VgsRapport @table(name: "vouched_report") @key(fields: "id") @issue(scope: "vgs-rapporter", ttl: "PT5M", vouchesFor: "eierId") {
   id: ID! @field(name: "report_id")
   eierId: String! @field(name: "owner_id") @shareable
+}
+
+# The issuing side of the accepting fixture's second accepting type: an applicant vouches for its own id,
+# which is also the key it shares with the accepting side.
+type Soker @table(name: "vouched_applicant") @key(fields: "sokerId") @issue(scope: "sokere", ttl: "PT5M", vouchesFor: "sokerId") {
+  sokerId: Int! @field(name: "applicant_id")
 }
 
 # Both subgraphs page connections, so the PageInfo they share is shareable, as composition requires of a

@@ -1,6 +1,6 @@
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible"])
 
-"Subgraph B, accepting on two types that vouch for the same fields in opposite orders. They share one connection key, whose components follow the first accepting type by name, Enrolment, so Registration's values are put in that order by name rather than in its own."
+"Subgraph B, accepting on two types that vouch for the same fields in opposite orders. Each type's vouched values read on a connection key of its own, whose row takes the type's own vouchesFor order, so Registration's values are in its order, personId first, and Enrolment's in its, orgId first."
 type Query {
   enrolments: [Enrolment!]!
   registrations: [Registration!]!
@@ -18,7 +18,7 @@ type Registration @table(name: "vouched_enrolment") @key(fields: "orgId caseId")
   personId: Int! @field(name: "person_id") @inaccessible
 }
 
-# The order is no part of the shape: the same names reading columns of the same types is one shape.
+# Neither type is held to the other's shape or order.
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
 extend schema @expectEquals(relation: "graphitron_accept_shape", where: "type_name = 'Registration'", rows: """

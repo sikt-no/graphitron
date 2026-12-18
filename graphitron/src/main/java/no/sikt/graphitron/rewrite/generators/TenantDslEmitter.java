@@ -489,8 +489,9 @@ final class TenantDslEmitter {
             .addStatement("return $T.completedFuture(null)", ClassName.get("java.util.concurrent", "CompletableFuture"))
             .endControlFlow()
             .addStatement("$T $L = $T.$L(env, voucher)",
-                ownedConnections.nestedClass(
+                com.palantir.javapoet.ParameterizedTypeName.get(ownedConnections.nestedClass(
                     no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.VOUCHED_SET_CLASS_NAME),
+                    no.sikt.graphitron.emit.ConnectionKeyShape.rowClassName(outputPackage, parentTypeName)),
                 VOUCHED_SET_LOCAL, dispatch,
                 no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator
                     .admitVoucherMethodName(parentTypeName))

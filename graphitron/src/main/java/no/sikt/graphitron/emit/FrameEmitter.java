@@ -159,11 +159,11 @@ public final class FrameEmitter {
          * loader and no connection.
          *
          * @param ownedConnections the generated connection carrier
-         * @param vouchedSet       the carrier's vouched-for set
+         * @param vouchedSet       the carrier's vouched-for set of the declaring type's rows
          * @param entityDispatch   the generated entity dispatch holding the admission
          * @param admitMethod      the admission's name for the declaring type
          */
-        record VoucherRouted(ClassName ownedConnections, ClassName vouchedSet, ClassName entityDispatch,
+        record VoucherRouted(ClassName ownedConnections, TypeName vouchedSet, ClassName entityDispatch,
                              String admitMethod) implements Connection {
             public VoucherRouted {
                 Objects.requireNonNull(ownedConnections, "ownedConnections");

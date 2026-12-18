@@ -208,11 +208,11 @@ class VoucherFieldDispatchTest {
 
     /** The vouched key for {@code names}, in admission order. */
     private static ConnectionKey vouched(String... names) {
-        var values = new LinkedHashSet<ConnectionKey.VouchedFor>();
+        var values = new LinkedHashSet<ConnectionKey.VouchedSak.Row>();
         for (var name : names) {
-            values.add(new ConnectionKey.VouchedFor(name));
+            values.add(new ConnectionKey.VouchedSak.Row(name));
         }
-        return ConnectionKey.forVouchedFor(values);
+        return new ConnectionKey.VouchedSak(values);
     }
 
     @SuppressWarnings("unchecked")

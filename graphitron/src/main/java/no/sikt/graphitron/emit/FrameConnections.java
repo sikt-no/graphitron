@@ -148,7 +148,9 @@ public final class FrameConnections {
                                                        Optional<String> tenantType, Routing routing,
                                                        String fieldCoordinate, Optional<CodeBlock> childEmpty) {
         if (row.vouched()) {
-            return new FrameEmitter.Connection.VoucherRouted(routing.ownedConnections(), routing.vouchedSet(),
+            return new FrameEmitter.Connection.VoucherRouted(routing.ownedConnections(),
+                com.palantir.javapoet.ParameterizedTypeName.get(routing.vouchedSet(),
+                    ConnectionKeyShape.rowClassName(routing.connectionKey(), frame.declaringType())),
                 routing.entityDispatch(), routing.admitVoucher().apply(frame.declaringType()));
         }
         int position = row.parentKeyPosition().orElseThrow(() -> new IllegalStateException("Graphitron generator"

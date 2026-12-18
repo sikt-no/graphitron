@@ -4,7 +4,6 @@ import graphql.ExecutionResult;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.accepting.Graphitron;
 import no.sikt.graphitron.generated.accepting.schema.ConnectionKey;
-import no.sikt.graphitron.generated.accepting.schema.ConnectionKey.VouchedFor;
 import no.sikt.graphitron.generated.accepting.schema.ConnectionSource;
 import no.sikt.graphitron.generated.accepting.schema.ConnectionSources;
 import no.sikt.graphitron.generated.accepting.schema.VoucherCodec;
@@ -95,7 +94,7 @@ class VoucherAcceptExecutionTest {
             dropProbeRole(tx);
             tx.execute("create role " + PROBE_USER + " login password '" + PROBE_PASSWORD + "'");
             tx.execute("grant select on vouched_result, vouched_result_detail, vouched_result_note,"
-                + " vouched_report, vouched_report_entry to " + PROBE_USER);
+                + " vouched_report, vouched_report_entry, vouched_applicant to " + PROBE_USER);
         });
 
         pair = KeyPairGenerator.getInstance(VoucherKeys.ALGORITHM).generateKeyPair();
@@ -180,20 +179,52 @@ class VoucherAcceptExecutionTest {
             key -> probePool,
             (connection, key) -> {
                 LEASED.add(key);
-                DSL.using(connection, SQLDialect.POSTGRES)
-                    .execute("select set_config('app.vouched_owners', ?::text, false)",
-                        (Object) key.vouchedFor().stream().map(VouchedFor::eierId).toArray(String[]::new));
+                // Each accepting type's arm sets the setting its policies read; the own key sets both to the
+                // empty set, so a read outside a vouched subtree is admitted nothing.
+                String[] owners = new String[0];
+                Integer[] applicants = new Integer[0];
+                if (key instanceof ConnectionKey.VouchedVgsResultat results) {
+                    owners = results.vouchedFor().stream()
+                        .map(ConnectionKey.VouchedVgsResultat.Row::eierId).toArray(String[]::new);
+                } else if (key instanceof ConnectionKey.VouchedVgsRapport reports) {
+                    owners = reports.vouchedFor().stream()
+                        .map(ConnectionKey.VouchedVgsRapport.Row::eierId).toArray(String[]::new);
+                } else if (key instanceof ConnectionKey.VouchedSoker applicantKey) {
+                    applicants = applicantKey.vouchedFor().stream()
+                        .map(ConnectionKey.VouchedSoker.Row::sokerId).toArray(Integer[]::new);
+                }
+                var dsl = DSL.using(connection, SQLDialect.POSTGRES);
+                dsl.execute("select set_config('app.vouched_owners', ?::text, false)", (Object) owners);
+                dsl.execute("select set_config('app.vouched_applicants', ?::text, false)", (Object) applicants);
             },
             (connection, key) -> RELEASED.add(key));
     }
 
-    /** The vouched key for {@code owners}. */
+    /** The vouched key of the results for {@code owners}. */
     private static ConnectionKey owners(String... owners) {
-        var values = new java.util.LinkedHashSet<VouchedFor>();
+        var values = new java.util.LinkedHashSet<ConnectionKey.VouchedVgsResultat.Row>();
         for (var owner : owners) {
-            values.add(new VouchedFor(owner));
+            values.add(new ConnectionKey.VouchedVgsResultat.Row(owner));
         }
-        return ConnectionKey.forVouchedFor(values);
+        return new ConnectionKey.VouchedVgsResultat(values);
+    }
+
+    /** The vouched key of the reports for {@code owners}: the same values as a result's, an arm of its own. */
+    private static ConnectionKey reportOwners(String... owners) {
+        var values = new java.util.LinkedHashSet<ConnectionKey.VouchedVgsRapport.Row>();
+        for (var owner : owners) {
+            values.add(new ConnectionKey.VouchedVgsRapport.Row(owner));
+        }
+        return new ConnectionKey.VouchedVgsRapport(values);
+    }
+
+    /** The vouched key of the applicants {@code ids}. */
+    private static ConnectionKey applicants(Integer... ids) {
+        var values = new java.util.LinkedHashSet<ConnectionKey.VouchedSoker.Row>();
+        for (var id : ids) {
+            values.add(new ConnectionKey.VouchedSoker.Row(id));
+        }
+        return new ConnectionKey.VouchedSoker(values);
     }
 
     /**
@@ -440,7 +471,7 @@ class VoucherAcceptExecutionTest {
         var data = (Map<String, Object>) result.getData();
         assertThat((List<?>) data.get("results")).isEmpty();
         assertThat((List<?>) data.get("_entities")).hasSize(2);
-        assertThat(LEASED).extracting(ConnectionKey::hasVouchedFor).containsExactlyInAnyOrder(true, false);
+        assertThat(LEASED).extracting(key -> key instanceof ConnectionKey.Own).containsExactlyInAnyOrder(false, true);
     }
 
     @Test
@@ -589,7 +620,7 @@ class VoucherAcceptExecutionTest {
                 tuple("2", "autumn", List.of("passed art")),
                 tuple("3", "summer", List.of("passed history")));
         assertThat(LEASED).as("the rows on the caller's own connection, every report's entries on one vouched key")
-            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia", "peter"));
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), reportOwners("olivia", "peter"));
         assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
     }
 
@@ -623,7 +654,7 @@ class VoucherAcceptExecutionTest {
                 e -> assertThat(e.reason()).isEqualTo(VoucherRejectedException.Reason.SIGNATURE))
             .hasMessageNotContaining(tampered);
         assertThat(LEASED).as("the rows were read on the caller's own connection, and nothing vouched")
-            .noneMatch(ConnectionKey::hasVouchedFor);
+            .allMatch(key -> key instanceof ConnectionKey.Own);
     }
 
     @Test
@@ -644,7 +675,7 @@ class VoucherAcceptExecutionTest {
         assertThat(found.get(2)).extracting(e -> e.get("title"), VoucherAcceptExecutionTest::lines)
             .containsExactly("autumn", List.of("passed art"));
         assertThat(LEASED).as("the type marker's set, the report's row on the caller's own, the field's next set")
-            .containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource(), owners("peter"));
+            .containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource(), reportOwners("peter"));
         assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
     }
 
@@ -668,7 +699,7 @@ class VoucherAcceptExecutionTest {
                 .doesNotContain("peter");
             assertThat(error.getPath()).isEqualTo(List.of("_entities", 1, "entries"));
         });
-        assertThat(LEASED).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"));
+        assertThat(LEASED).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), reportOwners("olivia"));
     }
     private static final String REPORT_PAGES = """
         query ($representations: [_Any!]!) {
@@ -696,7 +727,7 @@ class VoucherAcceptExecutionTest {
                 tuple("3", List.of("OliviasOppforing passed history")));
         assertThat(found).extracting(e -> totalCount(e, "entriesPage")).containsExactly(2, 1, 1);
         assertThat(LEASED).as("the rows on the caller's own connection, every report's page on one vouched key")
-            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia", "peter"));
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), reportOwners("olivia", "peter"));
         assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
         assertThat(entryStatements()).as("every report's page in one keyed statement, and their counts in one more")
             .hasSize(2)
@@ -724,7 +755,7 @@ class VoucherAcceptExecutionTest {
         assertThat(data.get("second")).extracting(VoucherAcceptExecutionTest::pageEntries)
             .containsExactly(List.of("PetersOppforing passed art"));
         assertThat(LEASED).as("the rows on the caller's own, and each set's page on its own key")
-            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"), owners("peter"));
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), reportOwners("olivia"), reportOwners("peter"));
         assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
         assertThat(entryStatements()).as("one keyed statement for each set's batch").hasSize(2);
     }
@@ -785,7 +816,7 @@ class VoucherAcceptExecutionTest {
         assertThat(data.get("second")).extracting(VoucherAcceptExecutionTest::lines)
             .containsExactly(List.of("passed art"));
         assertThat(LEASED).as("the rows on the caller's own, and two vouched keys side by side")
-            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"), owners("peter"));
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), reportOwners("olivia"), reportOwners("peter"));
         assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
     }
 
@@ -809,7 +840,7 @@ class VoucherAcceptExecutionTest {
         assertThat(found).hasSize(3);
         assertThat(found.get(2)).extracting(e -> e.get("title"), VoucherAcceptExecutionTest::lines)
             .containsExactly("autumn", List.of("passed art"));
-        assertThat(LEASED).containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource(), owners("peter"));
+        assertThat(LEASED).containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource(), reportOwners("peter"));
     }
     @Test
     @SuppressWarnings("unchecked")
@@ -833,7 +864,7 @@ class VoucherAcceptExecutionTest {
                 .containsExactlyInAnyOrder("passed math", "passed english");
         });
         assertThat(LEASED).as("the report's row on the caller's own, every producer below it on the field's key")
-            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"));
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), reportOwners("olivia"));
         assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
     }
     /** The voucher the issuing side's _entities answers for a report, as the router fetches it beside the key. */
@@ -859,6 +890,102 @@ class VoucherAcceptExecutionTest {
         assertThat(found).extracting(e -> e.get("title"), VoucherAcceptExecutionTest::lines)
             .containsExactly(tuple("spring", List.of("passed math", "passed english")),
                 tuple("autumn", List.of("passed art")));
-        assertThat(LEASED).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia", "peter"));
+        assertThat(LEASED).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), reportOwners("olivia", "peter"));
+    }
+
+    // --- a second accepting type, of another shape -----------------------------------------------------
+
+    private static final String APPLICANT_SCOPE = "sokere";
+    private static final String RESULTS_AND_APPLICANTS = """
+        query ($representations: [_Any!]!) {
+          _entities(representations: $representations) {
+            ... on VgsResultat { id grade }
+            ... on Soker { sokerId name }
+          }
+        }""";
+
+    /** An applicant representation: its key, and a voucher for its own id signed with the shared key. */
+    private static Map<String, Object> applicantRep(int sokerId) {
+        return applicantRep(sokerId, forge("Soker", APPLICANT_SCOPE, Instant.now().plus(Duration.ofMinutes(5)),
+            Map.of("sokerId", sokerId)));
+    }
+
+    private static Map<String, Object> applicantRep(int sokerId, String voucher) {
+        return Map.of("__typename", "Soker", "sokerId", sokerId, "internalGraphitronVoucher", voucher);
+    }
+
+    @Test
+    void oneFetchPresentingVouchersForTwoAcceptingTypesReadsTwoLeases_eachKeyItsTypesArmWithOnlyItsValues() {
+        var representations = new ArrayList<Map<String, Object>>(representations(vouchers(1)));
+        representations.add(applicantRep(2));
+        representations.add(applicantRep(1));
+        var found = entities(present(RESULTS_AND_APPLICANTS, representations));
+        assertThat(found).hasSize(4);
+        assertThat(found.subList(0, 2)).extracting(e -> e.get("id")).containsExactly("1", "2");
+        assertThat(found.subList(2, 4)).extracting(e -> e.get("name")).containsExactly("peter", "olivia");
+        assertThat(LEASED).as("one lease per accepting type, each key carrying its own type's values alone")
+            .containsExactlyInAnyOrder(owners("olivia"), applicants(2, 1));
+        assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eachAcceptingTypesSetIsCappedOnItsOwn() {
+        var capped = Graphitron.runtime(SQLDialect.POSTGRES, acceptingKeys)
+            .withVouchedValueLimit(env -> 1)
+            .newGraphQL(Graphitron.buildSchema(b -> {}))
+            .build();
+        var representations = new ArrayList<Map<String, Object>>();
+        representations.add(voucherRep(vouchers(1).get(0)));
+        representations.add(applicantRep(1));
+        representations.add(applicantRep(2));
+        representations.add(voucherRep(vouchers(2).get(0)));
+        var result = capped.execute(Graphitron.newOwnedExecutionInput(acceptingSource())
+            .query(RESULTS_AND_APPLICANTS)
+            .variables(Map.of("representations", representations))
+            .build());
+        var found = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("_entities");
+        assertThat(found.get(0)).as("a result under a cap of one").isNotNull();
+        assertThat(found.get(1)).as("an applicant beside it, in a set of its own").isNotNull();
+        assertThat(found.get(2)).isNull();
+        assertThat(found.get(3)).isNull();
+        assertThat(result.getErrors()).extracting(error -> error.getPath().get(1)).containsExactly(2, 3);
+        assertThat(LEASED).containsExactlyInAnyOrder(owners("olivia"), applicants(1));
+    }
+
+    @Test
+    void aConnectionMountedForOneAcceptingTypesValuesAdmitsNothingOfTheOthers() throws Exception {
+        var applicantLease = acceptingSource().acquire(applicants(1));
+        try {
+            var dsl = DSL.using(applicantLease.connection(), SQLDialect.POSTGRES);
+            assertThat(dsl.fetch("select applicant_id from vouched_applicant").getValues(0, Integer.class))
+                .containsExactly(1);
+            assertThat(dsl.fetchCount(DSL.table("vouched_result"))).as("no owner was vouched for").isZero();
+        } finally {
+            applicantLease.release();
+        }
+        var resultLease = acceptingSource().acquire(owners("olivia"));
+        try {
+            var dsl = DSL.using(resultLease.connection(), SQLDialect.POSTGRES);
+            assertThat(dsl.fetchCount(DSL.table("vouched_result"))).isPositive();
+            assertThat(dsl.fetchCount(DSL.table("vouched_applicant"))).as("no applicant was vouched for").isZero();
+        } finally {
+            resultLease.release();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anApplicantVoucherTheIssuingSideAnswered_opensThatApplicant() {
+        var result = issuing.execute(no.sikt.graphitron.generated.issuing.Graphitron
+            .newOwnedExecutionInput(Sources.issuing(CLAIMS, issuingPool))
+            .query("{ applicants { sokerId internalGraphitronVoucher } }").build());
+        assertThat(result.getErrors()).isEmpty();
+        var issued = ((List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("applicants")).stream()
+            .filter(a -> ((Integer) a.get("sokerId")) == 3).findFirst().orElseThrow();
+        var found = entities(present(RESULTS_AND_APPLICANTS,
+            List.of(applicantRep(3, (String) issued.get("internalGraphitronVoucher")))));
+        assertThat(found).singleElement().satisfies(e -> assertThat(e.get("name")).isEqualTo("quinn"));
+        assertThat(LEASED).containsExactly(applicants(3));
     }
 }

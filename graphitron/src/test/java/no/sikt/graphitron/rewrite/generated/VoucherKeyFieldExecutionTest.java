@@ -119,10 +119,12 @@ class VoucherKeyFieldExecutionTest {
                 LEASED.add(key);
                 var dsl = DSL.using(connection, SQLDialect.POSTGRES);
                 dsl.execute("set role " + PROBE_ROLE);
-                dsl.execute("select set_config('app.vouched_cases', ?::text, false)",
-                    (Object) key.vouchedFor().stream()
-                        .map(no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedFor::caseId)
-                        .toArray(Integer[]::new));
+                Integer[] cases = key instanceof no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedCase vouched
+                    ? vouched.vouchedFor().stream()
+                        .map(no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedCase.Row::caseId)
+                        .toArray(Integer[]::new)
+                    : new Integer[0];
+                dsl.execute("select set_config('app.vouched_cases', ?::text, false)", (Object) cases);
             },
             (connection, key) -> {});
     }
@@ -161,11 +163,10 @@ class VoucherKeyFieldExecutionTest {
             List.of("admission decided", "admission opened"),
             List.of("transfer opened"));
         assertThat(LEASED).as("one lease, acquired once, for every case").singleElement()
-            .isEqualTo(no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey
-                .forVouchedFor(new java.util.LinkedHashSet<>(List.of(
-                    new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedFor(2),
-                    new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedFor(1),
-                    new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedFor(3)))));
+            .isEqualTo(new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedCase(new java.util.LinkedHashSet<>(List.of(
+                new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedCase.Row(2),
+                new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedCase.Row(1),
+                new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedCase.Row(3)))));
     }
 
     @Test
@@ -182,9 +183,8 @@ class VoucherKeyFieldExecutionTest {
 
     @Test
     void aCaseTheSetDoesNotNameIsUnreadableOnTheLeaseItWasMountedFor() throws Exception {
-        var mounted = no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey
-            .forVouchedFor(java.util.Set.of(
-                new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedFor(1)));
+        var mounted = new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedCase(java.util.Set.of(
+            new no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedCase.Row(1)));
         var lease = caseSource().acquire(mounted);
         try {
             var seen = DSL.using(lease.connection(), SQLDialect.POSTGRES)
@@ -205,9 +205,8 @@ class VoucherKeyFieldExecutionTest {
         assertThat(entities(result).get(2)).isNull();
         assertThat(entities(result).subList(0, 2)).extracting(VoucherKeyFieldExecutionTest::events).containsExactly(
             List.of("admission decided", "admission opened"), List.of("appeal opened"));
-        assertThat(LEASED).singleElement().satisfies(key -> assertThat(
-            ((no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey) key).vouchedFor())
-            .hasSize(2));
+        assertThat(LEASED).singleElement().isInstanceOfSatisfying(no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.VouchedCase.class,
+            key -> assertThat(key.vouchedFor()).hasSize(2));
     }
 
     // --- a key part vouched for, and a vouched-for field outside the key --------------------------
@@ -231,9 +230,11 @@ class VoucherKeyFieldExecutionTest {
                 LEASED.add(key);
                 var dsl = DSL.using(connection, SQLDialect.POSTGRES);
                 dsl.execute("set role " + PROBE_ROLE);
+                var rows = key instanceof no.sikt.graphitron.generated.facts.voucher_accept_mixed_key.schema.ConnectionKey.VouchedEnrolment vouched
+                    ? vouched.vouchedFor().stream()
+                    : java.util.stream.Stream.<no.sikt.graphitron.generated.facts.voucher_accept_mixed_key.schema.ConnectionKey.VouchedEnrolment.Row>empty();
                 dsl.execute("select set_config('app.vouched_pairs', ?, false)",
-                    key.vouchedFor().stream()
-                        .map(v -> "{\"org\":" + v.orgId() + ",\"person\":" + v.personId() + "}")
+                    rows.map(v -> "{\"org\":" + v.orgId() + ",\"person\":" + v.personId() + "}")
                         .collect(Collectors.joining(",", "[", "]")));
             },
             (connection, key) -> {});

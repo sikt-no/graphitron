@@ -151,21 +151,19 @@ class VoucherDispatchTest {
 
     /** The vouched key for {@code owners}, in admission order. */
     private static ConnectionKey owners(String... owners) {
-        var values = new LinkedHashSet<ConnectionKey.VouchedFor>();
+        var values = new LinkedHashSet<ConnectionKey.VouchedVgsResultat.Row>();
         for (var owner : owners) {
-            values.add(new ConnectionKey.VouchedFor(owner));
+            values.add(new ConnectionKey.VouchedVgsResultat.Row(owner));
         }
-        return ConnectionKey.forVouchedFor(values);
+        return new ConnectionKey.VouchedVgsResultat(values);
     }
 
     @Test
     void aValidVoucherIsReadOnAKeyCarryingItsVouchedForValue() {
         var result = present(List.of(rep("1", valid("olivia")), rep("2", valid("olivia"))));
         assertThat(result.getErrors()).isEmpty();
-        assertThat(asked).singleElement().satisfies(key -> {
-            assertThat(key.vouchedFor()).containsExactly(new ConnectionKey.VouchedFor("olivia"));
-            assertThat(key.hasVouchedFor()).isTrue();
-        });
+        assertThat(asked).singleElement().isInstanceOfSatisfying(ConnectionKey.VouchedVgsResultat.class,
+            key -> assertThat(key.vouchedFor()).containsExactly(new ConnectionKey.VouchedVgsResultat.Row("olivia")));
     }
 
     @Test
@@ -194,10 +192,10 @@ class VoucherDispatchTest {
         var result = present(List.of(rep("1", valid("olivia")), rep("3", valid("peter")), plain("4"),
             rep("2", valid("olivia")), rep("5", valid("anna"))));
         assertThat(result.getErrors()).isEmpty();
-        assertThat(asked).singleElement().satisfies(key -> assertThat(key.vouchedFor())
-            .as("in representation order").containsExactly(
-                new ConnectionKey.VouchedFor("olivia"), new ConnectionKey.VouchedFor("peter"),
-                new ConnectionKey.VouchedFor("anna")));
+        assertThat(asked).singleElement().isInstanceOfSatisfying(ConnectionKey.VouchedVgsResultat.class,
+            key -> assertThat(key.vouchedFor()).as("in representation order").containsExactly(
+                new ConnectionKey.VouchedVgsResultat.Row("olivia"), new ConnectionKey.VouchedVgsResultat.Row("peter"),
+                new ConnectionKey.VouchedVgsResultat.Row("anna")));
     }
 
     @Test

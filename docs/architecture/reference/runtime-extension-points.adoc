@@ -437,12 +437,14 @@ A set of vouched-for values shares one vouched connection (Filip, 2026-11-23). A
 representation bound for a subgraph into one `_entities` call, so a list whose rows belong to different
 owners presents several vouched-for values at once. They are read on one connection mounted for the
 whole set, not on a connection per value: a value's connection is held until the subtree below its
-entities is read, so a connection per value grows with the list. The key's vouched-for part is a set of
-rows, one component per vouched-for field, so a voucher's grant stays whole where it vouches for several
-fields, and the database's policies test membership in the set.
+entities is read, so a connection per value grows with the list. A vouched key is a set of rows, one
+component per vouched-for field, so a voucher's grant stays whole where it vouches for several fields,
+and the database's policies test membership in the set. The leases one fetch takes grow with the
+accepting types it presents, which the schema bounds, not with the length of a list.
 
-Each root field of an operation admits into sets of its own, by its result key, so two aliased `_entities`
-fields get two sets on two connection keys and neither sees the other. A value admitted
+Each root field of an operation admits into sets of its own, by its result key and the accepting type,
+so two aliased `_entities` fields get two sets on two connection keys and neither sees the other, and so
+do two accepting types presented under one field. A value admitted
 after its field's set closed starts that field's next set, on a vouched connection of its own. Within one
 `_entities` field the dispatch closes the set it
 admits for a type marker before its rows load, while a field the voucher routes admits its parents'
@@ -451,10 +453,14 @@ the router's plan, decides nothing: they are read in two sets. A field the vouch
 loader per set, so no batch mixes two sets' values. Every closed set's key stays usable for reading until the request
 ends: each holds only values vouched for to the same caller in the same request.
 
-The set is type-blind (Filip, 2026-11-24). A row names values, not the accepting type a voucher was
-presented for, so two accepting types whose vouched-for fields share a name and a type share values, and
-a policy on either table admits values vouched for the other. That is accepted: there is no known case
-of an issuing subgraph vouching for a value to a caller for one accepting type and not for the other.
+A set belongs to the accepting type that admitted it (Filip, 2026-12-18, amending "the set is
+type-blind", 2026-11-24). A vouched key names its accepting type: its rows have that type's own
+vouched-for fields in that type's own `vouchesFor` order, so a connection source sets, and a type's
+policies test, only the values vouched for that type, under the names it chose. Two accepting types never
+share a set, even where their shapes agree. Sharing by shape was accepted while no issuing subgraph was
+known to vouch for a value to a caller for one accepting type and not the other; two types vouching for
+differently shaped values cannot share a row at all, and a set per shape would still let a type's
+policies see values vouched for another type that happened to share its shape.
 
 The set is bounded by a runtime hook, not by the schema (Filip, 2026-11-24). How many distinct
 vouched-for values one set admits is asked of a limit the consumer gives the runtime
@@ -488,10 +494,12 @@ tenant set are gone; the source names the fan-out domain:
   itself before releasing; the source never sees it.
 * A throwing `acquire` rejects the request as a whole and nothing more is acquired. A throwing `release`
   is logged, the remaining leases are still released, and the first failure surfaces.
-* Tenancy is not a mode. `ConnectionKey` is a record with one component per part the schema has, each
-  possibly empty: an `Optional` tenant where it has a tenant column, a set of vouched-for rows where it
-  accepts vouchers, generated in every build and with no component in one with neither. What an empty
-  part means is the source's decision.
+* Tenancy is not a mode. `ConnectionKey` is generated in every build with exactly the parts the schema
+  has: a record with an `Optional` tenant where it has a tenant column, and with no component in one
+  with neither. A build that accepts vouchers has a sealed key instead (Filip, 2026-12-18): `Own`, the
+  request's own key, and an arm per accepting type holding the set of rows admitted for that type, so
+  the arms are a sum, a set being admitted under exactly one accepting type, and such a build has no
+  tenant column. What an empty part, or the own key, means is the source's decision.
 * Which tenants are valid and whether a request may reach one is the source's to decide: it refuses a key
   by throwing the generated key-not-permitted refusal from `acquire`, which answers as a field error and as
   `null` in the entity and node dispatch, like a row that does not exist; any other throw rejects the

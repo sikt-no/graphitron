@@ -47,11 +47,12 @@ import java.util.List;
  *       ({@code VoucherCodec.Verifier.verify}: format, signature over the token and the {@code __typename},
  *       expiry, scope, and the fields its vouched-for section names), the dispatcher coerces each
  *       vouched-for value to its column through the column's {@code DataType}, and admits the values into
- *       the set of the {@code _entities} field it was presented under ({@code OwnedConnections.admitVouched}): the first values in representation
+ *       the set of its accepting type under the {@code _entities} field it was presented under
+ *       ({@code OwnedConnections.admitVouched}): the first values in representation
  *       order fill it, up to the runtime's {@code VouchedValueLimit}. An admitted representation answers a
- *       pending load, and once {@code fetchEntities} has walked every representation it closes the set and
- *       registers the pending loads under that set's vouched key, in the chosen alternative's
- *       loader, reusing its batch and SELECT: one lease for every admitted value. A representation with no
+ *       pending load, and once {@code fetchEntities} has walked every representation it closes each set and
+ *       registers the pending loads under that set's vouched key, its type's arm, in the chosen alternative's
+ *       loader, reusing its batch and SELECT: one lease per accepting type for every value admitted for it. A representation with no
  *       voucher, or a null one, answers a null entity. A voucher that fails any check, or carries a value
  *       no column takes, rejects the request through the carrier's one rejection slot; registration
  *       happens before any loader dispatches, so nothing is acquired after it. A verified voucher whose
@@ -689,14 +690,14 @@ public final class EntityFetcherDispatchClassGenerator {
             arm.endControlFlow();
             arm.add("// Verified, coerced and admitted into this field's set here, in representation order: a\n");
             arm.add("// failed check rejects the request, and a value past the cap fails this representation alone.\n");
-            arm.addStatement("$T set", vouchedSetType());
+            arm.addStatement("$T set", vouchedSetType(entity.typeName()));
             arm.beginControlFlow("try");
             arm.addStatement("set = $L(env, presented)", admitMethodName(entity));
             arm.nextControlFlow("catch ($T failed)", RuntimeException.class);
             arm.addStatement("return $T.failedFuture(failed)", CF);
             arm.endControlFlow();
             arm.add("// Loaded under the set's vouched key once the field closes the set: every admitted\n");
-            arm.add("// representation of every accepting type shares that key, one loader per type, one lease.\n");
+            arm.add("// representation of this accepting type shares that key, its type's arm, one lease.\n");
             arm.add("return pending.defer(set, key -> {\n");
             arm.indent();
             emitLoad(arm, entity, altIndex);
@@ -704,9 +705,16 @@ public final class EntityFetcherDispatchClassGenerator {
             arm.add("});\n");
         }
 
-        /** The carrier's handle on one vouched-for set. */
-        private ClassName vouchedSetType() {
-            return ownedConnections.nestedClass(ConnectionRuntimeClassGenerator.VOUCHED_SET_CLASS_NAME);
+        /** The carrier's handle on one vouched-for set, of any accepting type. */
+        private TypeName vouchedSetType() {
+            return ParameterizedTypeName.get(ownedConnections.nestedClass(ConnectionRuntimeClassGenerator.VOUCHED_SET_CLASS_NAME),
+                WildcardTypeName.subtypeOf(Object.class));
+        }
+
+        /** The carrier's handle on one vouched-for set of the accepting type {@code typeName}'s rows. */
+        private TypeName vouchedSetType(String typeName) {
+            return ParameterizedTypeName.get(ownedConnections.nestedClass(ConnectionRuntimeClassGenerator.VOUCHED_SET_CLASS_NAME),
+                ConnectionKeyShape.rowClassName(outputPackage, typeName));
         }
 
         /** The name of {@code entity}'s voucher admission, shared with the fields its voucher routes. */
@@ -766,8 +774,11 @@ public final class EntityFetcherDispatchClassGenerator {
             }
             b.add("// The vouched-for values are admitted into the field's set only once the voucher\n");
             b.add("// verified: one past the cap fails alone, naming no value, and takes no connection.\n");
-            b.addStatement("$T set = $T.of(env).admitVouched(new $T($L), env)", vouchedSetType(), ownedConnections,
-                ConnectionKeyShape.vouchedForClassName(outputPackage), CodeBlock.join(parts, ", "));
+            b.add("// Into a set of this type's own, closing into its own arm.\n");
+            b.addStatement("$T set = $T.of(env).admitVouched($S, new $T($L), $T::new, env)",
+                vouchedSetType(entity.typeName()), ownedConnections, entity.typeName(),
+                ConnectionKeyShape.rowClassName(outputPackage, entity.typeName()), CodeBlock.join(parts, ", "),
+                ConnectionKeyShape.vouchedClassName(outputPackage, entity.typeName()));
             b.beginControlFlow("if (set == null)");
             b.addStatement("VOUCHER_AUDIT.info($S, token.vouchId(), $S)",
                 "Voucher not admitted: vouch id {}, scope {}, reason LIMIT", accept.scope());
@@ -778,7 +789,7 @@ public final class EntityFetcherDispatchClassGenerator {
             b.addStatement("return set");
             return MethodSpec.methodBuilder(admitMethodName(entity))
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(vouchedSetType())
+                .returns(vouchedSetType(entity.typeName()))
                 .addParameter(ENV, "env")
                 .addParameter(Object.class, "presented")
                 .addJavadoc("Verifies the voucher a {@code $L} representation presented, coerces its vouched-for\n"

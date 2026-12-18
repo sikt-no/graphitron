@@ -14,12 +14,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_GUARD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_VOUCHED_FOR;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
-import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
@@ -41,8 +39,8 @@ public final class EntityAcceptQuery {
 
     /**
      * What an accepting type receives: the voucher field the router hands it, the scope its voucher is
-     * issued under, its vouched-for fields each with the column it reads, in the first accepting type's vouchesFor order, the
-     * components of the connection key's vouched-for row, and whether the type marker guards its row.
+     * issued under, its vouched-for fields each with the column it reads, in its own vouchesFor order, the
+     * components of its arm's row of the connection key, and whether the type marker guards its row.
      */
     public record Accept(String voucherField, String scope, List<EntityKeyQuery.KeyField> vouchedFor,
                          boolean typeGuarded) {
@@ -63,26 +61,6 @@ public final class EntityAcceptQuery {
         var f = GRAPHITRON_FIELD;
         var oc = GRAPHITRON_OCCURRENCE_COLUMN;
         var c = SQL_COLUMN;
-        // Every accepting type is built into the one ConnectionKey, whose components follow the first
-        // accepting type's vouchesFor order, so each type's fields are put in that order, by name: a
-        // type writing the same fields in another order must not swap their values.
-        // The vouched-for relation holds both markers' fields, so the first accepting type and the
-        // positions it holds are read off @accept applications alone.
-        var held = GRAPHITRON_VOUCHER_VOUCHED_FOR.as("held");
-        var heldApplication = GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY.as("held_application");
-        var first = GRAPHITRON_VOUCHER_VOUCHED_FOR.as("first_type");
-        var firstApplication = GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY.as("first_application");
-        var heldPosition = field(select(min(held.POSITION)).from(held)
-            .join(heldApplication).on(heldApplication.GRAPH_NAME.eq(held.GRAPH_NAME),
-                heldApplication.SOURCE_NAME.eq(held.SOURCE_NAME), heldApplication.SOURCE_LINE.eq(held.SOURCE_LINE),
-                heldApplication.SOURCE_COLUMN.eq(held.SOURCE_COLUMN), heldApplication.NAME.eq("accept"))
-            .where(held.GRAPH_NAME.eq(av.GRAPH_NAME), held.FIELD_NAME.eq(av.FIELD_NAME),
-                held.TYPE_NAME.eq(select(min(first.TYPE_NAME)).from(first)
-                    .join(firstApplication).on(firstApplication.GRAPH_NAME.eq(first.GRAPH_NAME),
-                        firstApplication.SOURCE_NAME.eq(first.SOURCE_NAME),
-                        firstApplication.SOURCE_LINE.eq(first.SOURCE_LINE),
-                        firstApplication.SOURCE_COLUMN.eq(first.SOURCE_COLUMN), firstApplication.NAME.eq("accept"))
-                    .where(first.GRAPH_NAME.eq(av.GRAPH_NAME)))));
         var vouchedFor = multiset(
             select(av.FIELD_NAME, oc.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
                 .from(av)
@@ -94,7 +72,7 @@ public final class EntityAcceptQuery {
                     c.TABLE_NAME.eq(oc.TABLE_NAME), c.COLUMN_NAME.eq(oc.COLUMN_NAME))
                 .where(av.GRAPH_NAME.eq(ae.GRAPH_NAME), av.SOURCE_NAME.eq(ae.SOURCE_NAME),
                     av.SOURCE_LINE.eq(ae.SOURCE_LINE), av.SOURCE_COLUMN.eq(ae.SOURCE_COLUMN))
-                .orderBy(heldPosition, av.POSITION))
+                .orderBy(av.POSITION))
             .convertFrom(r -> r.map(row -> new EntityKeyQuery.KeyField(row.value1(),
                 new EntityKeyQuery.Column(row.value2(), row.value3(), row.value4(), row.value5()))));
         var guarded = field(exists(selectOne().from(g)
