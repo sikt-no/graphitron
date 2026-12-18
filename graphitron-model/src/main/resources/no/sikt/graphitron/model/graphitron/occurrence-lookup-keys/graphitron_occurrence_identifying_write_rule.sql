@@ -60,17 +60,26 @@ SELECT r.graph_name, r.coordinate, r.kind, r.on_miss
        ) r
  WHERE r.graph_name = ?1 AND r.on_miss IS NOT NULL
 UNION ALL
--- An update: every one has a reading, by what it hands and what its field returns. One handing one
--- row answers null, a payload included, as if the field had found nothing. One handing many into a
--- payload fails the call before anything is committed, counting every input that missed. One handing
--- many into a list of the table's type or of ids leaves the inputs that missed out of its answer.
+-- An update: every one has a reading, by how many rows it answers and what its field returns. It
+-- answers a list where its argument is a list or it is written multiRow, as authored, and at most one
+-- row otherwise. One answering at most one answers null, a payload included, as if the field had found
+-- nothing. One answering a list into a payload fails the call before anything is committed, counting
+-- every input that missed. One answering a list of the table's type or of ids leaves the inputs that
+-- missed out of its answer.
 SELECT w.graph_name, w.coordinate, w.kind,
-       CASE WHEN im.hands = 'ONE' THEN 'ANSWER_NULL'
+       CASE WHEN pw.matches = 'ONE'
+                 AND NOT EXISTS (SELECT 1 FROM graphitron_argument a
+                                  WHERE a.graph_name = pw.graph_name AND a.type_name = pw.type_name
+                                    AND a.field_name = pw.field_name AND a.is_list)
+            THEN 'ANSWER_NULL'
             WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_producer_result r
                           WHERE r.graph_name = w.graph_name AND r.coordinate = w.coordinate AND r.shape = 'OBJECT')
             THEN 'FAIL_COUNTING_MISSES'
             ELSE 'LEAVE_OUT' END
   FROM graphitron_occurrence_identifying_write_key w
-  JOIN graphitron_occurrence_identifying_write_match im
-    ON im.graph_name = w.graph_name AND im.coordinate = w.coordinate
+  JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
+  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  -- multiRow as written, on the write's @mutation.
+  JOIN graphitron_producer_write pw
+    ON pw.graph_name = f.graph_name AND pw.type_name = f.type_name AND pw.field_name = f.field_name
  WHERE w.graph_name = ?1 AND w.kind = 'UPDATE'

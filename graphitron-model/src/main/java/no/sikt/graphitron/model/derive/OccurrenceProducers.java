@@ -126,7 +126,7 @@ public final class OccurrenceProducers {
             "graphitron_occurrence_producer_node_rule", graph);
         var pw = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         stage(dsl, pw, List.of(pw.GRAPH_NAME, pw.COORDINATE),
-            List.of(pw.GRAPH_NAME, pw.COORDINATE, pw.KIND, pw.MATCHES, pw.HANDS, pw.TABLE_SOURCE_NAME, pw.TABLE_SCHEMA,
+            List.of(pw.GRAPH_NAME, pw.COORDINATE, pw.KIND, pw.MATCHES, pw.TABLE_SOURCE_NAME, pw.TABLE_SCHEMA,
                 pw.TABLE_NAME),
             "graphitron_occurrence_producer_write_rule", graph);
         // The mutation root's writers and who owns each one's transaction, once the service subtype

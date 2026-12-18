@@ -26,7 +26,7 @@ type Query { inventories(filmId: Int! @field(name: "film_id")): [Inventory!]! }
 
 type Mutation {
   stockInventory(in: InventoryInput!): Inventory @mutation(typeName: INSERT)
-  stockInventoryEverywhere(in: InventoryInput!): [Inventory!]! @mutation(typeName: INSERT) @tenantFanOut
+  stockInventoryEverywhere(in: InventoryInput!): Inventory @mutation(typeName: INSERT) @tenantFanOut
   dropInventory(in: InventoryKeyInput!): ID @mutation(typeName: DELETE, table: "inventory", failOnMissing: true)
   dropInventoryEverywhere(in: InventoryKeyInput!): ID
     @mutation(typeName: DELETE, table: "inventory", failOnMissing: true) @tenantFanOut

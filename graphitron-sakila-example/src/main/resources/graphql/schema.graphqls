@@ -2186,14 +2186,11 @@ type FilmCreateCheckedPayload {
 }
 
 # Payloads only an insert returns, each a shape the store renders off the rows the insert wrote: the
-# written film's node id, a list data field under a single input, two data fields reading the same
-# row, and an errors field alone, which is null when the write succeeds.
+# written film's node id, two data fields reading the same row, and an errors field alone, which is
+# null when the write succeeds. A list data field under a single input is refused
+# (LIST_OVER_ONE_VALUE): a single input answers at most one row.
 type FilmCreatedIdPayload {
     id: ID
-}
-
-type FilmCreatedListPayload {
-    films: [Film!]
 }
 
 type FilmCreatedTwicePayload {
@@ -6504,11 +6501,9 @@ type Mutation {
     # Non-null payload carrier with no errors field: an over-long title fails the column-length
     # check as a top-level error, which on a non-null root field nulls data.
     createFilmPayloadRequired(in: FilmCreateInput!): FilmPayload! @mutation(typeName: INSERT)
-    # The rest of the insert shapes: the written film's id in a payload, a list data field under a
-    # single input, two data fields, an errors field alone, and a row whose composite key a node id
-    # carries. Pinned by GraphQLQueryTest's insertShape_* cases.
+    # The rest of the insert shapes: the written film's id in a payload, two data fields, an errors
+    # field alone, and a row whose composite key a node id carries. Pinned by GraphQLQueryTest's insertShape_* cases.
     createFilmIdPayload(in: FilmCreateInput!): FilmCreatedIdPayload @mutation(typeName: INSERT, table: "film")
-    createFilmListPayload(in: FilmCreateInput!): FilmCreatedListPayload @mutation(typeName: INSERT)
     createFilmTwicePayload(in: FilmCreateInput!): FilmCreatedTwicePayload @mutation(typeName: INSERT)
     createFilmErrorsPayload(in: FilmCreateInput!): FilmCreatedErrorsPayload @mutation(typeName: INSERT, table: "film")
     createFilmActor(in: FilmActorCreateInput!): FilmActor @mutation(typeName: INSERT)

@@ -26,7 +26,7 @@
 #
 # The near misses draw nothing: Mutation.retitleFilm keys by film_id and sets the title;
 # Mutation.retitleFilmMultiRow is the same with multiRow, which matches one row by each input whatever
-# multiRow says; Mutation.refileInventoryUnit is restockInventoryUnit's input plus a film_id field,
+# multiRow says and answers it in a list; Mutation.refileInventoryUnit is restockInventoryUnit's input plus a film_id field,
 # which lands in the SET while store_id is still matched on;
 # Mutation.reshelveItem keys by a node id of the item's own node keyed by tenant_id and catalog_code,
 # tenant_id half the key the input covers and item_no the other half, and matches on catalog_code
@@ -91,7 +91,7 @@ input ReplyUnkeyedInput {
 }
 
 type Mutation {
-  retitleFilmsOfYear(in: FilmYearInput!): [Film!] @mutation(typeName: UPDATE)
+  retitleFilmsOfYear(in: FilmYearInput!): Film @mutation(typeName: UPDATE)
   replyUnkeyed(in: ReplyUnkeyedInput!): Email @mutation(typeName: UPDATE)
   retitleFilmsOfYearBroadcast(in: FilmYearInput!): [Film!] @mutation(typeName: UPDATE, multiRow: true)
   touchFilm(in: FilmKeyInput!): Film @mutation(typeName: UPDATE)
@@ -102,7 +102,7 @@ type Mutation {
   restockInventoryUnit(in: InventoryUnitInput!): InventoryUnit @mutation(typeName: UPDATE)
 
   retitleFilm(in: FilmTitleInput!): Film @mutation(typeName: UPDATE)
-  retitleFilmMultiRow(in: FilmTitleInput!): Film @mutation(typeName: UPDATE, multiRow: true)
+  retitleFilmMultiRow(in: FilmTitleInput!): [Film!] @mutation(typeName: UPDATE, multiRow: true)
   refileInventoryUnit(in: InventoryUnitRefileInput!): InventoryUnit @mutation(typeName: UPDATE)
   repointItem(in: RepointItemInput!): CatalogueItem @mutation(typeName: UPDATE)
   reply(in: ReplyInput!): Email @mutation(typeName: UPDATE)

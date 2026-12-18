@@ -18,7 +18,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_NULL_CLEAR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
@@ -40,8 +39,8 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * several inputs bind, which must agree ({@code graphitron_occurrence_identifying_write_overlap}), what
  * an explicit null for a nullable reference clears
  * ({@code graphitron_occurrence_identifying_write_null_clear}), what a key matching no row reads as
- * ({@code graphitron_occurrence_identifying_write}), how many rows it hands
- * ({@code graphitron_occurrence_identifying_write_match}), the columns its RETURNING carries
+ * ({@code graphitron_occurrence_identifying_write}), how many rows it answers, as authored (a list
+ * argument or {@code multiRow} as written), the columns its RETURNING carries
  * ({@code graphitron_occurrence_producer_write_returning}), and the answer, read as an insert's is
  * ({@link InsertQuery.Answer}): the rows written lifted by their keys, their node ids, or a payload.
  *
@@ -58,7 +57,7 @@ public final class UpdateQuery {
      * whether it is a list, how the record is built, the written table, the columns its statement
      * matches rows by and those it may write, the key among the matched ones, the columns several
      * inputs bind, what an explicit null clears, the columns its RETURNING carries, what a key matching
-     * no row reads as, how many rows it hands, and the answer.
+     * no row reads as, whether it answers a list, and the answer.
      *
      * @param match   the columns the statement's {@code WHERE} compares, each once, in the written
      *                table's column order
@@ -273,15 +272,12 @@ public final class UpdateQuery {
         var nt = GRAPHITRON_TYPE;
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
-        var m = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
         return store.dsl()
             .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST, r.SHAPE, a.COORDINATE,
-                a.NAME, ga.IS_LIST, m.HANDS, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
+                a.NAME, ga.IS_LIST, w.MATCHES, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
                 t.RECORD_CLASS_FQN, nt.KIND)
             .from(w)
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
-            // How many rows the update hands, as the key its input covers decides it.
-            .join(m).on(m.GRAPH_NAME.eq(w.GRAPH_NAME), m.COORDINATE.eq(w.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(r).on(r.GRAPH_NAME.eq(w.GRAPH_NAME), r.COORDINATE.eq(w.COORDINATE))
             .join(nt).on(nt.GRAPH_NAME.eq(f.GRAPH_NAME), nt.TYPE_NAME.eq(f.NAMED_TYPE))
@@ -298,7 +294,9 @@ public final class UpdateQuery {
             .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("UPDATE"))
             .orderBy(w.COORDINATE)
             .fetch(rec -> new Update(rec.value1(), rec.value2(), rec.value3(), rec.value4(), rec.value5(),
-                rec.value6(), rec.value7(), rec.value8(), rec.value9(), "MANY".equals(rec.value10()),
+                rec.value6(), rec.value7(), rec.value8(), rec.value9(),
+                // A list argument or multiRow as written answers a list.
+                rec.value9() || "MANY".equals(rec.value10()),
                 new LiftQuery.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15()),
                 rec.value16()));
     }

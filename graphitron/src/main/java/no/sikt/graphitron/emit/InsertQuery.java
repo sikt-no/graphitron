@@ -377,7 +377,7 @@ public final class InsertQuery {
         var s = SQL_SCHEMA;
         return store.dsl()
             .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST, r.SHAPE, a.COORDINATE,
-                a.NAME, ga.IS_LIST, w.HANDS, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
+                a.NAME, ga.IS_LIST, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
                 t.RECORD_CLASS_FQN, LiftQuery.key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), nt.KIND)
             .from(w)
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
@@ -397,9 +397,11 @@ public final class InsertQuery {
             .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"))
             .orderBy(w.COORDINATE)
             .fetch(rec -> new Insert(rec.value1(), rec.value2(), rec.value3(), rec.value4(), rec.value5(),
-                rec.value6(), rec.value7(), rec.value8(), rec.value9(), "MANY".equals(rec.value10()),
-                new LiftQuery.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15()),
-                rec.value16(), rec.value17()));
+                rec.value6(), rec.value7(), rec.value8(), rec.value9(),
+                // An insert answers a list where its argument is one: multiRow is refused on an insert.
+                rec.value9(),
+                new LiftQuery.Table(rec.value10(), rec.value11(), rec.value12(), rec.value13(), rec.value14()),
+                rec.value15(), rec.value16()));
     }
 
     /**

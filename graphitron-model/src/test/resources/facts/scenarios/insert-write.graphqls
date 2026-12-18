@@ -3,8 +3,7 @@
 # field returns.
 # - A table-bound return, one row or a list, lifted by the rows' keys (addFilm, addFilms).
 # - An ID return, one or a list, encoded from the rows written (addFilmId, addFilmIds).
-# - A payload: a data field reading the written row (addFilmPayload), a list of the one written row
-#   under a single input (addFilmListPayload), an ID field encoded from the rows written
+# - A payload: a data field reading the written row (addFilmPayload), an ID field encoded from the rows written
 #   (addFilmIdPayload), several data fields each reading the rows written (addFilmTwicePayload), and
 #   an errors field alone (addFilmErrorsPayload), the write running all the same.
 # - The new row's own composite key carried by its node id (addFilmActor).
@@ -32,7 +31,6 @@ type InventoryUnit implements Node @node(keyColumns: ["inventory_id", "store_id"
 type DbAny @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
 
 type FilmPayload { film: Film }
-type FilmListPayload { films: [Film!] }
 type FilmIdPayload { id: ID }
 type FilmTwicePayload { film: Film again: Film }
 type FilmErrorsPayload { errors: [DbAny] }
@@ -60,7 +58,6 @@ type Mutation {
   addFilmId(in: FilmInput!): ID @mutation(typeName: INSERT, table: "film")
   addFilmIds(in: [FilmInput!]!): [ID!]! @mutation(typeName: INSERT, table: "film")
   addFilmPayload(in: FilmInput!): FilmPayload @mutation(typeName: INSERT)
-  addFilmListPayload(in: FilmInput!): FilmListPayload @mutation(typeName: INSERT)
   addFilmIdPayload(in: FilmInput!): FilmIdPayload @mutation(typeName: INSERT, table: "film")
   addFilmTwicePayload(in: FilmInput!): FilmTwicePayload @mutation(typeName: INSERT)
   addFilmErrorsPayload(in: FilmInput!): FilmErrorsPayload @mutation(typeName: INSERT, table: "film")
@@ -103,7 +100,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_write_retu
   Mutation.addFilmId,             film_id
   Mutation.addFilmIdPayload,      film_id
   Mutation.addFilmIds,            film_id
-  Mutation.addFilmListPayload,    film_id
   Mutation.addFilmPayload,        film_id
   Mutation.addFilms,              film_id
   Mutation.addFilmTwicePayload,   film_id

@@ -275,8 +275,10 @@ class SupertypeSignatureGateTest {
         // A producer's call stated per declared field and per occurrence: the occurrence producer's
         // routine is read off the field-keyed one through the occurrence's field, and the field-keyed
         // one leaves this roster with the producer family when its readers have moved. The write's
-        // pair left when the occurrence's write gained how many rows it hands its payload.
+        // pair is one on the same terms: it left while the occurrence's write carried how many rows it
+        // hands its payload, and came back when that count went, being authored rather than stated.
         Set.of("graphitron_occurrence_producer_routine", "graphitron_producer_routine"),
+        Set.of("graphitron_occurrence_producer_write", "graphitron_producer_write"),
         // The enum-value site's two sorting pairs, on the terms every pair above is on: an
         // as-written relation beside the resolved one it will be derived into, both coming off this
         // roster together on the day that derivation lands.
@@ -342,7 +344,11 @@ class SupertypeSignatureGateTest {
         "graphitron_occurrence_tenant_slot_rule|graphitron_tenant_column,sql_constraint_column",
         // Name match. A result step reads the last depth's rows with what each hands on: a table's row its table, a
         // pivot's row its field, columns the supertype graphitron_result does not hold.
-        "graphitron_result_step_rule|graphitron_result_pivot,graphitron_result_table");
+        "graphitron_result_step_rule|graphitron_result_pivot,graphitron_result_table",
+        // Name match. A write's defects read the occurrence's write and reach its @mutation
+        // application through the field-keyed write, which is where the application's source is: one
+        // write per row, never the two unioned.
+        "graphitron_occurrence_identifying_write_entry_defect_rule|graphitron_occurrence_producer_write,graphitron_producer_write");
 
 
 

@@ -998,7 +998,7 @@ class EmissionCensusTest {
         assertThat(census.get(EMITTED)).as("the inserts the store emits").containsExactly(
             "Mutation.createContent", "Mutation.createContents",
             "Mutation.createFilm", "Mutation.createFilmActor", "Mutation.createFilmBookmarks",
-            "Mutation.createFilmErrorsPayload", "Mutation.createFilmIdPayload", "Mutation.createFilmListPayload",
+            "Mutation.createFilmErrorsPayload", "Mutation.createFilmIdPayload",
             "Mutation.createFilmNested", "Mutation.createFilmOutbox", "Mutation.createFilmPayload",
             "Mutation.createFilmPayloadRequired", "Mutation.createFilmSessionOutbox", "Mutation.createFilmTwicePayload",
             "Mutation.createFilmWithErrors", "Mutation.createFilms",

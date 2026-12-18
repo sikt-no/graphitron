@@ -1,0 +1,104 @@
+# How many rows a write answers, as its author wrote it: several where its argument is a list or it is
+# written @mutation(multiRow: true), at most one otherwise, for every verb. No relation states it; what
+# the store states is multiRow as written (graphitron_occurrence_producer_write.matches) and, for an
+# update or a delete, how many rows one input matches in SQL, decided by the key its input covers
+# (graphitron_occurrence_identifying_write_match). Those two differ where a write written multiRow
+# covers a key: it matches one row by each input and still answers a list (dropKeyedFilms,
+# updateKeyedFilms, updateKeyedFilmPayload). One whose input covers no key, with multiRow, matches every
+# row its filter does, whether the argument is a list (dropFilmsOfYear) or one filter
+# (dropFilmsOfOneYear).
+#
+# The count decides an update's miss: answering at most one row a miss answers null (updateFilm),
+# answering a list of the table's type leaves the miss out (updateFilms, updateKeyedFilms), and
+# answering a payload fails the call counting the misses (updateFilmsPayload, updateKeyedFilmPayload).
+# A payload's re-read of the written rows holds as many rows as the write answers.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+
+input FilmInput { title: String }
+
+input FilmKeyInput {
+  filmId: Int! @field(name: "film_id")
+  title: String
+}
+
+input FilmDeleteInput { filmId: Int! @field(name: "film_id") }
+type FilmsPayload { films: [Film!] }
+type FilmPayload { film: Film }
+input FilmYearInput { releaseYear: Int! @field(name: "release_year") }
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  addFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT)
+  updateFilm(in: FilmKeyInput!): Film @mutation(typeName: UPDATE)
+  updateFilmPayload(in: FilmKeyInput!): FilmPayload @mutation(typeName: UPDATE)
+  updateFilms(in: [FilmKeyInput!]!): [Film!]! @mutation(typeName: UPDATE)
+  updateFilmsPayload(in: [FilmKeyInput!]!): FilmsPayload @mutation(typeName: UPDATE)
+  "multiRow as written and keyed by the primary key: one row by each input, answered in a list."
+  updateKeyedFilms(in: FilmKeyInput!): [Film!]! @mutation(typeName: UPDATE, multiRow: true)
+  updateKeyedFilmPayload(in: FilmKeyInput!): FilmsPayload @mutation(typeName: UPDATE, multiRow: true)
+  dropFilm(in: FilmDeleteInput!): ID @mutation(typeName: DELETE, table: "film")
+  dropFilms(in: [FilmDeleteInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film")
+  dropFilmsOfYear(in: [FilmYearInput!]!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmsOfOneYear(in: FilmYearInput!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  "multiRow as written and keyed by the primary key: one row by each input, answered in a list."
+  dropKeyedFilms(in: FilmDeleteInput!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_write", rows: """
+  coordinate,                      kind,   matches
+  Mutation.addFilm,                INSERT,
+  Mutation.addFilms,               INSERT,
+  Mutation.updateFilm,             UPDATE, ONE
+  Mutation.updateFilmPayload,      UPDATE, ONE
+  Mutation.updateFilms,            UPDATE, ONE
+  Mutation.updateFilmsPayload,     UPDATE, ONE
+  Mutation.updateKeyedFilms,       UPDATE, MANY
+  Mutation.updateKeyedFilmPayload, UPDATE, MANY
+  Mutation.dropFilm,               DELETE, ONE
+  Mutation.dropFilms,              DELETE, ONE
+  Mutation.dropFilmsOfYear,        DELETE, MANY
+  Mutation.dropFilmsOfOneYear,     DELETE, MANY
+  Mutation.dropKeyedFilms,         DELETE, MANY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_match", rows: """
+  coordinate,                      matches
+  Mutation.updateFilm,             ONE
+  Mutation.updateFilmPayload,      ONE
+  Mutation.updateFilms,            ONE
+  Mutation.updateFilmsPayload,     ONE
+  Mutation.updateKeyedFilms,       ONE
+  Mutation.updateKeyedFilmPayload, ONE
+  Mutation.dropFilm,               ONE
+  Mutation.dropFilms,              ONE
+  Mutation.dropFilmsOfYear,        MANY
+  Mutation.dropFilmsOfOneYear,     MANY
+  Mutation.dropKeyedFilms,         ONE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """
+  coordinate,                      kind,   on_miss
+  Mutation.updateFilm,             UPDATE, ANSWER_NULL
+  Mutation.updateFilmPayload,      UPDATE, ANSWER_NULL
+  Mutation.updateFilms,            UPDATE, LEAVE_OUT
+  Mutation.updateFilmsPayload,     UPDATE, FAIL_COUNTING_MISSES
+  Mutation.updateKeyedFilms,       UPDATE, LEAVE_OUT
+  Mutation.updateKeyedFilmPayload, UPDATE, FAIL_COUNTING_MISSES
+  Mutation.dropFilm,               DELETE, ANSWER_INPUT_KEY
+  Mutation.dropFilms,              DELETE, ANSWER_INPUT_KEY
+  Mutation.dropKeyedFilms,         DELETE, ANSWER_INPUT_KEY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE 'Mutation.update%'", rows: """
+  coordinate,                            arity
+  Mutation.updateFilmPayload.film,       ONE
+  Mutation.updateFilmsPayload.films,     MANY
+  Mutation.updateKeyedFilmPayload.films, MANY
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

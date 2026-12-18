@@ -1,0 +1,61 @@
+# A write answering several rows into a field declaring one: MANY_KEYS_INTO_ONE at that field. A write
+# answers several rows where its argument is a list or it is written @mutation(multiRow: true),
+# whatever key its input covers, for every verb.
+# - A list argument: an insert (addFilms) and a delete (dropFilmsByKeys) returning one value, and the
+#   single ID field of a delete's payload (dropFilmsByKeysPayload, FilmKeyedIdPayload.id).
+# - multiRow over a filter covering no key, matching every row it finds: a delete returning one ID
+#   (dropFilmsOfYear) and its payload's single ID field (dropFilmsOfYearPayload, FilmIdPayload.id).
+# - multiRow over an input covering the primary key, matching one row by each input and still answering
+#   a list: a delete returning one ID (dropFilmKeyed), an update returning one Film (updateFilmKeyed),
+#   and an update's payload whose data field re-reading the row declares one
+#   (updateFilmKeyedPayload, FilmPayload.film).
+#
+# The near misses draw nothing: the same writes declaring a list (dropFilmsOfYearList,
+# dropFilmKeyedList, updateFilmKeyedList, updateFilmKeyedListPayload) and a single input without
+# multiRow declaring one (dropFilm, updateFilm, addFilm).
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+
+type Query { films: [Film!]! }
+
+input FilmInput { title: String }
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
+input FilmYearInput { releaseYear: Int! @field(name: "release_year") }
+
+type FilmIdPayload { id: ID }
+type FilmKeyedIdPayload { id: ID }
+type FilmPayload { film: Film }
+type FilmsPayload { films: [Film!] }
+
+type Mutation {
+  addFilms(in: [FilmInput!]!): Film @mutation(typeName: INSERT)
+  dropFilmsByKeys(in: [FilmKeyInput!]!): ID @mutation(typeName: DELETE, table: "film")
+  dropFilmsByKeysPayload(in: [FilmKeyInput!]!): FilmKeyedIdPayload @mutation(typeName: DELETE, table: "film")
+  dropFilmsOfYear(in: FilmYearInput!): ID @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmsOfYearPayload(in: FilmYearInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmKeyed(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film", multiRow: true)
+  updateFilmKeyed(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE, multiRow: true)
+  updateFilmKeyedPayload(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE, multiRow: true)
+
+  dropFilmsOfYearList(in: FilmYearInput!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  dropFilmKeyedList(in: FilmKeyInput!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
+  updateFilmKeyedList(in: FilmUpdateInput!): [Film!]! @mutation(typeName: UPDATE, multiRow: true)
+  updateFilmKeyedListPayload(in: FilmUpdateInput!): FilmsPayload @mutation(typeName: UPDATE, multiRow: true)
+  dropFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
+  updateFilm(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE)
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,               coordinate
+  MANY_KEYS_INTO_ONE, Mutation.addFilms
+  MANY_KEYS_INTO_ONE, Mutation.dropFilmsByKeys
+  MANY_KEYS_INTO_ONE, FilmKeyedIdPayload.id
+  MANY_KEYS_INTO_ONE, Mutation.dropFilmsOfYear
+  MANY_KEYS_INTO_ONE, FilmIdPayload.id
+  MANY_KEYS_INTO_ONE, Mutation.dropFilmKeyed
+  MANY_KEYS_INTO_ONE, Mutation.updateFilmKeyed
+  MANY_KEYS_INTO_ONE, FilmPayload.film
+  """)

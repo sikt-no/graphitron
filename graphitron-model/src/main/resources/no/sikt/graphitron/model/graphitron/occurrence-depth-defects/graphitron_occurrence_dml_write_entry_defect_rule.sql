@@ -1,50 +1,71 @@
 -- DML write defect rule: the rows the occurrence-depth-defects stage writes into graphitron_entry_defect,
 -- for a @mutation write read against the statement graphitron_occurrence_producer_write states for it.
--- A write handing many rows to a field declaring one, at the field: one taking a list argument, one row
--- per element, or a delete whose decided match is many, its input covering no key with
--- @mutation(multiRow: true), every row its filter matches; the write's own field, or an ID field of
--- the object it returns, has room for one of them. A write matching one row by each input is not
--- this, whatever multiRow says: the one row it hands a single field is the one its key found, or none.
--- An update matching many is refused for that alone (WRITE_BY_FILTER_UNSUPPORTED), so not here.
-SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
-       'MANY_KEYS_INTO_ONE' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
-  FROM graphitron_occurrence_producer_write w
-  JOIN graphitron_occurrence wo ON wo.graph_name = w.graph_name AND wo.coordinate = w.coordinate
-  JOIN graphitron_field wf ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
-  JOIN graphql_ast_element_entry el ON el.graph_name = wf.graph_name AND el.coordinate = wf.coordinate
+-- How many rows a write answers is authored: several where its argument is a list or it is written
+-- @mutation(multiRow: true), whatever key its input covers, and at most one otherwise. A field
+-- answering it is judged against that count, for every verb: a single value over a write answering
+-- several is MANY_KEYS_INTO_ONE, and a list over a write answering at most one is LIST_OVER_ONE_VALUE.
+-- The write's own field is judged unless it returns a payload: a mutation answers one payload, a
+-- wrapper whose fields carry the rows, and a list of payloads is the result shape rule's.
+SELECT DISTINCT c.graph_name, el.source_name, el.source_line, el.source_column,
+       CASE WHEN c.many THEN 'MANY_KEYS_INTO_ONE' ELSE 'LIST_OVER_ONE_VALUE' END AS code,
+       CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
+  FROM (SELECT w.graph_name, w.coordinate, wf.type_name, wf.field_name, wf.coordinate AS field_coordinate,
+               wf.is_list,
+               COALESCE(w.matches, 'ONE') = 'MANY'
+                 OR EXISTS (SELECT 1 FROM graphitron_argument a
+                             WHERE a.graph_name = wf.graph_name AND a.type_name = wf.type_name
+                               AND a.field_name = wf.field_name AND a.is_list) AS many
+          FROM graphitron_occurrence_producer_write w
+          JOIN graphitron_occurrence wo ON wo.graph_name = w.graph_name AND wo.coordinate = w.coordinate
+          JOIN graphitron_field wf ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
+         WHERE w.graph_name = ?1) c
+  JOIN graphql_ast_element_entry el ON el.graph_name = c.graph_name AND el.coordinate = c.field_coordinate
   LEFT JOIN graphitron_field_target ft
-    ON ft.graph_name = wf.graph_name AND ft.type_name = wf.type_name AND ft.field_name = wf.field_name
- WHERE w.graph_name = ?1 AND NOT wf.is_list AND ft.wrapper_type_name IS NULL
-   AND (EXISTS (SELECT 1 FROM graphitron_argument a
-                 WHERE a.graph_name = wf.graph_name AND a.type_name = wf.type_name
-                   AND a.field_name = wf.field_name AND a.is_list)
-        OR w.kind = 'DELETE'
-           AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_match im
-                        WHERE im.graph_name = w.graph_name AND im.coordinate = w.coordinate AND im.matches = 'MANY'))
-   -- The write's own field, unless it returns a payload: a payload is the many rows' carrier, and
-   -- its fields re-reading the rows are judged on their own.
+    ON ft.graph_name = c.graph_name AND ft.type_name = c.type_name AND ft.field_name = c.field_name
+ WHERE c.graph_name = ?1 AND c.is_list <> c.many AND ft.wrapper_type_name IS NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_result r
-                    WHERE r.graph_name = w.graph_name AND r.coordinate = w.coordinate AND r.shape = 'OBJECT')
+                    WHERE r.graph_name = c.graph_name AND r.coordinate = c.coordinate AND r.shape = 'OBJECT')
 UNION ALL
--- An ID field of the object the write returns, which has room for one of the rows' ids.
-SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
-       'MANY_KEYS_INTO_ONE', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
-  FROM graphitron_occurrence_producer_write w
-  JOIN graphitron_occurrence wo ON wo.graph_name = w.graph_name AND wo.coordinate = w.coordinate
-  JOIN graphitron_field wf ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
+-- An ID field of the payload the write returns, which encodes the written rows' ids: one where the
+-- write answers at most one row, a list where it answers several.
+SELECT DISTINCT c.graph_name, el.source_name, el.source_line, el.source_column,
+       CASE WHEN c.many THEN 'MANY_KEYS_INTO_ONE' ELSE 'LIST_OVER_ONE_VALUE' END,
+       CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
+  FROM (SELECT w.graph_name, w.coordinate,
+               COALESCE(w.matches, 'ONE') = 'MANY'
+                 OR EXISTS (SELECT 1 FROM graphitron_argument a
+                             WHERE a.graph_name = wf.graph_name AND a.type_name = wf.type_name
+                               AND a.field_name = wf.field_name AND a.is_list) AS many
+          FROM graphitron_occurrence_producer_write w
+          JOIN graphitron_occurrence wo ON wo.graph_name = w.graph_name AND wo.coordinate = w.coordinate
+          JOIN graphitron_field wf ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
+         WHERE w.graph_name = ?1
+           AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_result r
+                        WHERE r.graph_name = w.graph_name AND r.coordinate = w.coordinate AND r.shape = 'OBJECT')) c
   JOIN graphitron_occurrence o
-    ON o.graph_name = w.graph_name AND o.parent_coordinate = w.coordinate AND o.kind = 'FIELD'
+    ON o.graph_name = c.graph_name AND o.parent_coordinate = c.coordinate AND o.kind = 'FIELD'
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
   LEFT JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
- WHERE w.graph_name = ?1 AND NOT f.is_list AND ft.wrapper_type_name IS NULL AND f.named_type = 'ID'
-   AND (EXISTS (SELECT 1 FROM graphitron_argument a
-                 WHERE a.graph_name = wf.graph_name AND a.type_name = wf.type_name
-                   AND a.field_name = wf.field_name AND a.is_list)
-        OR w.kind = 'DELETE'
-           AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_match im
-                        WHERE im.graph_name = w.graph_name AND im.coordinate = w.coordinate AND im.matches = 'MANY'))
+ WHERE c.graph_name = ?1 AND f.named_type = 'ID' AND f.is_list <> c.many AND ft.wrapper_type_name IS NULL
+UNION ALL
+-- A data field of the payload the write returns re-reading the written rows themselves, a list where
+-- the write answers at most one row. The re-read's lift states the write's count as its arity; the
+-- other direction, one value over several rows, is the lift's MANY_KEYS_INTO_ONE, which every lift
+-- draws.
+SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
+       'LIST_OVER_ONE_VALUE', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
+  FROM graphitron_occurrence_producer_write w
+  JOIN graphitron_occurrence o
+    ON o.graph_name = w.graph_name AND o.parent_coordinate = w.coordinate AND o.kind = 'FIELD'
+  JOIN graphitron_occurrence_producer_lift l
+    ON l.graph_name = o.graph_name AND l.coordinate = o.coordinate AND l.origin = 'TARGET' AND l.arity = 'ONE'
+  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
+  LEFT JOIN graphitron_field_target ft
+    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
+ WHERE w.graph_name = ?1 AND f.is_list AND ft.wrapper_type_name IS NULL
 UNION ALL
 -- A @condition on an input field of an input object a write takes, at any depth under its argument, at
 -- the @condition: the input holds the values an insert or an update writes and the keys an update or a

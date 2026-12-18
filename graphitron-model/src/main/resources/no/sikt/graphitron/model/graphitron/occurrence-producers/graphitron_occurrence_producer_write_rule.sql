@@ -1,18 +1,11 @@
 -- Write call rule: the rows the occurrence-producers stage writes into graphitron_occurrence_producer_write.
--- The table a write producer writes, for an identifying write how many rows one input may match as
--- multiRow was written, and for an insert how many rows it hands its payload's fields: many where the
--- write's field takes a list argument, one otherwise. An update's or a delete's match is decided by the
--- key its input covers, which the bindings state, so what it hands is
--- graphitron_occurrence_identifying_write_match's.
+-- The table a write producer writes and, for an identifying write, how many rows one input may match
+-- as multiRow was written. How many rows the write answers is authored, its argument being a list or
+-- multiRow written, so no column states it.
 SELECT p.graph_name,
        p.coordinate,
        p.kind,
        w.matches,
-       CASE WHEN p.kind <> 'INSERT' THEN CAST(NULL AS VARCHAR)
-            WHEN EXISTS (SELECT 1 FROM graphitron_argument a
-                             WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
-                               AND a.field_name = f.field_name AND a.is_list)
-            THEN 'MANY' ELSE 'ONE' END AS hands,
        w.table_source_name,
        w.table_schema,
        w.table_name

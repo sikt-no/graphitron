@@ -27,8 +27,8 @@ import static org.jooq.impl.DSL.noCondition;
  * {@code graphitron_occurrence_identifying_write_key}, the columns its input binds and their roles, into
  * {@code graphitron_occurrence_identifying_write_column}, the columns it binds more than once, into
  * {@code graphitron_occurrence_identifying_write_overlap}, the one clause of its statement each column
- * lands in, into {@code graphitron_occurrence_identifying_write_clause}, how many rows it matches and
- * hands, into {@code graphitron_occurrence_identifying_write_match}, the columns every write's
+ * lands in, into {@code graphitron_occurrence_identifying_write_clause}, how many rows it matches by
+ * one input, into {@code graphitron_occurrence_identifying_write_match}, the columns every write's
  * RETURNING carries, the primary key, a node key an id it hands encodes, and the columns an update or
  * a delete matches on, into {@code graphitron_occurrence_producer_write_returning}, what a key matching
  * no row reads as, into
@@ -86,7 +86,7 @@ public final class OccurrenceLookupKeys {
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_clause_rule", graph);
         var im = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
         RuleText.stage(dsl, im, List.of(im.GRAPH_NAME, im.COORDINATE),
-            List.of(im.GRAPH_NAME, im.COORDINATE, im.MATCHES, im.HANDS),
+            List.of(im.GRAPH_NAME, im.COORDINATE, im.MATCHES),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_match_rule", graph);
         // Every write's RETURNING, an insert's among them: the columns an update or a delete matches on
         // are the clauses just staged, so the relation is written here rather than beside the node id

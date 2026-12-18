@@ -48,7 +48,7 @@ input FilmIdsInput { filmIds: [Int!]! @field(name: "film_id") }
 input FilmActorInput { film: ID! @nodeId(typeName: "Film") actorId: Int! @field(name: "actor_id") }
 
 type Mutation {
-  dropFilmsOfYear(in: FilmYearInput!): [ID!] @mutation(typeName: DELETE, table: "film")
+  dropFilmsOfYear(in: FilmYearInput!): ID @mutation(typeName: DELETE, table: "film")
   dropFilmsOfYearStrict(in: FilmYearInput!): [ID!]
     @mutation(typeName: DELETE, table: "film", multiRow: true, failOnMissing: true)
   dropBinByCode(in: BinCodeInput!): ID @mutation(typeName: DELETE, table: "storage_bin")

@@ -10,25 +10,25 @@
 --
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
--- the target's. An empty path takes no hop, so the query starts at the key's table. Under an insert's
--- or an update's payload the write says how many rows a parent holds, whatever the field declares: an
--- insert's hands, and for an update one row per input it takes, since an update whose input covers no
--- key is refused and one covering a key matches one row by each input; what an update hands is stated
--- only once its key is, downstream of this stage, by graphitron_occurrence_identifying_write_match,
--- which agrees. Elsewhere the field does, a delete's payload among them, whose rows are gone and whose
--- re-read REREAD_OF_DELETED_ROWS refuses.
+-- the target's. An empty path takes no hop, so the query starts at the key's table. Under a write's
+-- payload the write says how many rows a parent holds, whatever the field declares, as its author
+-- wrote it: many where its argument is a list or it is written multiRow, one otherwise. A delete's
+-- payload among them, whose rows are gone and whose re-read REREAD_OF_DELETED_ROWS refuses. Elsewhere
+-- the field does.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
-       CASE WHEN pw.kind = 'UPDATE' THEN CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence wo
-                                 JOIN graphitron_field wf
-                                   ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
-                                 JOIN graphitron_argument wa
-                                   ON wa.graph_name = wf.graph_name AND wa.type_name = wf.type_name
-                                  AND wa.field_name = wf.field_name AND wa.is_list
-                                WHERE wo.graph_name = pw.graph_name AND wo.coordinate = pw.coordinate) THEN 'MANY' ELSE 'ONE' END
-            WHEN pw.hands IS NULL THEN CASE WHEN f.is_list THEN 'MANY' ELSE 'ONE' END
-            ELSE pw.hands END AS arity,
+       CASE WHEN pw.coordinate IS NULL THEN CASE WHEN f.is_list THEN 'MANY' ELSE 'ONE' END
+            WHEN pw.matches = 'MANY'
+                 OR EXISTS (SELECT 1 FROM graphitron_occurrence wo
+                              JOIN graphitron_field wf
+                                ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
+                              JOIN graphitron_argument wa
+                                ON wa.graph_name = wf.graph_name AND wa.type_name = wf.type_name
+                               AND wa.field_name = wf.field_name AND wa.is_list
+                             WHERE wo.graph_name = pw.graph_name AND wo.coordinate = pw.coordinate)
+              THEN 'MANY'
+            ELSE 'ONE' END AS arity,
        st.table_source_name AS key_source_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
@@ -74,14 +74,16 @@ UNION ALL
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
-       CASE WHEN pw.kind = 'UPDATE' AND EXISTS (SELECT 1 FROM graphitron_occurrence wo
-                                 JOIN graphitron_field wf
-                                   ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
-                                 JOIN graphitron_argument wa
-                                   ON wa.graph_name = wf.graph_name AND wa.type_name = wf.type_name
-                                  AND wa.field_name = wf.field_name AND wa.is_list
-                                WHERE wo.graph_name = pw.graph_name AND wo.coordinate = pw.coordinate) THEN 'MANY'
-            ELSE COALESCE(pw.hands, 'ONE') END AS arity,
+       CASE WHEN pw.matches = 'MANY'
+                 OR EXISTS (SELECT 1 FROM graphitron_occurrence wo
+                              JOIN graphitron_field wf
+                                ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
+                              JOIN graphitron_argument wa
+                                ON wa.graph_name = wf.graph_name AND wa.type_name = wf.type_name
+                               AND wa.field_name = wf.field_name AND wa.is_list
+                             WHERE wo.graph_name = pw.graph_name AND wo.coordinate = pw.coordinate)
+              THEN 'MANY'
+            ELSE 'ONE' END AS arity,
        st.table_source_name AS key_source_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,

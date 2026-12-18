@@ -18,7 +18,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
@@ -36,8 +35,8 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * the columns its statement matches on ({@code graphitron_occurrence_identifying_write_clause}'s
  * {@code WHERE} rows), the columns several inputs bind, which must agree
  * ({@code graphitron_occurrence_identifying_write_overlap}), what a key matching no row reads as
- * ({@code graphitron_occurrence_identifying_write}), how many rows it hands
- * ({@code graphitron_occurrence_identifying_write_match}), the columns its RETURNING carries
+ * ({@code graphitron_occurrence_identifying_write}), how many rows it answers, as authored (a list
+ * argument or {@code multiRow} as written), the columns its RETURNING carries
  * ({@code graphitron_occurrence_producer_write_returning}), and the answer: the node ids of the rows
  * deleted ({@code graphitron_occurrence_node_id_type}), or a payload of them and its errors fields.
  *
@@ -63,8 +62,8 @@ public final class DeleteQuery {
      * @param agree   the columns several input fields bind, each checked to agree before anything is
      *                deleted, in the written table's column order
      * @param onMiss  what a key matching no row reads as; empty where the input covers no key
-     * @param handsMany whether the delete hands its answer many rows, as the store decides it: a list
-     *                argument, or every row a filter matches where the input covers no key
+     * @param handsMany whether the delete answers a list, as its author wrote it: a list argument, or
+     *                {@code multiRow} as written, whatever key its input covers
      */
     public record Row(String coordinate, String typeName, String fieldName, String argumentName,
                       boolean argumentList, BuildQuery.Result.Columns build, LiftQuery.Table table,
@@ -291,15 +290,12 @@ public final class DeleteQuery {
         var bc = GRAPHITRON_OCCURRENCE_BUILT_CLASS;
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
-        var m = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_MATCH;
         return store.dsl()
             .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST, r.SHAPE, a.COORDINATE,
-                a.NAME, ga.IS_LIST, m.HANDS, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
+                a.NAME, ga.IS_LIST, w.MATCHES, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
                 t.RECORD_CLASS_FQN)
             .from(w)
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
-            // How many rows the delete hands, as the key its input covers decides it.
-            .join(m).on(m.GRAPH_NAME.eq(w.GRAPH_NAME), m.COORDINATE.eq(w.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(r).on(r.GRAPH_NAME.eq(w.GRAPH_NAME), r.COORDINATE.eq(w.COORDINATE))
             // The argument built into the written table's record.
@@ -315,7 +311,9 @@ public final class DeleteQuery {
             .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("DELETE"))
             .orderBy(w.COORDINATE)
             .fetch(rec -> new Delete(rec.value1(), rec.value2(), rec.value3(), rec.value4(), rec.value5(),
-                rec.value6(), rec.value7(), rec.value8(), rec.value9(), "MANY".equals(rec.value10()),
+                rec.value6(), rec.value7(), rec.value8(), rec.value9(),
+                // A list argument or multiRow as written answers a list.
+                rec.value9() || "MANY".equals(rec.value10()),
                 new LiftQuery.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15())));
     }
 

@@ -314,15 +314,6 @@ class InsertEmitterExecutionTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void aListDataFieldUnderASingleInputHoldsTheOneRowWritten() {
-        var title = title();
-        var ran = run("addFilmListPayload", Map.of("in", film(title)), title);
-        assertThat((List<Record>) ran.fields().get("films")).extracting(r -> r.get(Tables.FILM.TITLE.getName()))
-            .containsExactly(title);
-    }
-
-    @Test
     void severalDataFieldsInOnePayloadEachReadTheRowWritten() {
         var title = title();
         var ran = run("addFilmTwicePayload", Map.of("in", film(title)), title);

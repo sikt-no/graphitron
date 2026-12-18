@@ -12816,19 +12816,6 @@ class GraphQLQueryTest {
     }
 
     @Test
-    void insertShape_listDataFieldUnderASingleInput_holdsTheOneWrittenRow() {
-        String title = "INSERT-LIST-PAYLOAD-" + java.util.UUID.randomUUID();
-        Map<String, Object> data = execute("""
-            mutation { createFilmListPayload(in: { title: "%s", languageId: 1 }) { films { title languageId } } }
-            """.formatted(title));
-        assertThat(data).extractingByKey("createFilmListPayload", as(MAP))
-            .extractingByKey("films", as(list(Map.class)))
-            .singleElement(as(MAP))
-            .containsEntry("title", title)
-            .containsEntry("languageId", 1);
-    }
-
-    @Test
     @SuppressWarnings("unchecked")
     void insertShape_twoDataFields_eachReadTheWrittenRow() {
         String title = "INSERT-TWICE-PAYLOAD-" + java.util.UUID.randomUUID();

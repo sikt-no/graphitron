@@ -1,0 +1,59 @@
+# A write answering at most one row under a field declaring a list: LIST_OVER_ONE_VALUE at that field.
+# A write answers at most one row where its argument is a single input object and it is not written
+# @mutation(multiRow: true), whether or not its input covers a key, for every verb. A mutation answers
+# one payload, a wrapper whose fields carry the rows, so a payload's fields are judged against the
+# write's count as its own field is.
+# - The write's own field a list of the table's type or of ids: an insert (addFilmListed), an update
+#   (updateFilmListed) and a delete (dropFilmListed).
+# - A payload's data field re-reading the written row declaring a list: an insert
+#   (addFilmListPayload, FilmsPayload.films, as Mutation.createFilmListPayload in the sakila example
+#   was) and an update (updateFilmListPayload, beside it on the same payload type).
+# - A payload's ID field declaring a list: an insert (addFilmIdsPayload, FilmIdsPayload.ids) and a
+#   delete (dropFilmIdsPayload, FilmDroppedIdsPayload.ids).
+#
+# The near misses draw nothing: the same writes declaring one value (addFilm, updateFilm, dropFilm,
+# addFilmPayload, addFilmIdPayload, dropFilmIdPayload). A list of payloads on the mutation root is
+# LIST_OVER_ONE_VALUE's mutation-root arm, pinned in list-over-one-value.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+
+type Query { films: [Film!]! }
+
+input FilmInput { title: String }
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
+
+type FilmsPayload { films: [Film!] }
+type FilmPayload { film: Film }
+type FilmIdsPayload { ids: [ID!] }
+type FilmIdPayload { id: ID }
+type FilmDroppedIdsPayload { ids: [ID!] }
+type FilmDroppedIdPayload { id: ID }
+
+type Mutation {
+  addFilmListed(in: FilmInput!): [Film!]! @mutation(typeName: INSERT)
+  updateFilmListed(in: FilmUpdateInput!): [Film!]! @mutation(typeName: UPDATE)
+  dropFilmListed(in: FilmKeyInput!): [ID!]! @mutation(typeName: DELETE, table: "film")
+  addFilmListPayload(in: FilmInput!): FilmsPayload @mutation(typeName: INSERT)
+  updateFilmListPayload(in: FilmUpdateInput!): FilmsPayload @mutation(typeName: UPDATE)
+  addFilmIdsPayload(in: FilmInput!): FilmIdsPayload @mutation(typeName: INSERT, table: "film")
+  dropFilmIdsPayload(in: FilmKeyInput!): FilmDroppedIdsPayload @mutation(typeName: DELETE, table: "film")
+
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  updateFilm(in: FilmUpdateInput!): Film @mutation(typeName: UPDATE)
+  dropFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
+  addFilmPayload(in: FilmInput!): FilmPayload @mutation(typeName: INSERT)
+  addFilmIdPayload(in: FilmInput!): FilmIdPayload @mutation(typeName: INSERT, table: "film")
+  dropFilmIdPayload(in: FilmKeyInput!): FilmDroppedIdPayload @mutation(typeName: DELETE, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                coordinate
+  LIST_OVER_ONE_VALUE, Mutation.addFilmListed
+  LIST_OVER_ONE_VALUE, Mutation.updateFilmListed
+  LIST_OVER_ONE_VALUE, Mutation.dropFilmListed
+  LIST_OVER_ONE_VALUE, FilmsPayload.films
+  LIST_OVER_ONE_VALUE, FilmIdsPayload.ids
+  LIST_OVER_ONE_VALUE, FilmDroppedIdsPayload.ids
+  """)
