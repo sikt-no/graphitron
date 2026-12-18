@@ -35,7 +35,12 @@ type Query {
   subjectsByName: [Subject!]! @defaultOrder(fields: [{name: "display_name"}])
   subjectsPicked(order: SubjectOrderBy @orderBy): [Subject!]! @defaultOrder(primaryKey: true)
   subjects: [Subject!]!
+  toldSubjects: [SubjectByTable!]!
 }
+
+# The near miss: the same types as a union, told apart by their own tables, so each table it binds is
+# a participant's own and none a detail table of a shared one.
+union SubjectByTable = Person | AppAccount
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
@@ -56,3 +61,23 @@ extend schema @expectEquals(relation: "graphitron_occurrence_ordering_completion
   Query.subjectsByName, Query.subjectsByName,  public.jti_subject, 0,        jti_subject_id
   Query.subjectsPicked, SubjectSort.NAME,      public.jti_subject, 0,        jti_subject_id
   """)
+
+# The detail tables are stated once, per read and table bound, and every order rule leaves them out by
+# that row; the shared table, which each read binds as well, is no detail table and draws none, and
+# neither does a table the union binds, its participants being told apart by their own tables.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_detail_table", where: "coordinate LIKE 'Query.subjects%'", rows: """
+  coordinate,           bound
+  Query.subjects,       public.jti_app_account
+  Query.subjects,       public.jti_person
+  Query.subjectsByName, public.jti_app_account
+  Query.subjectsByName, public.jti_person
+  Query.subjectsPicked, public.jti_app_account
+  Query.subjectsPicked, public.jti_person
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_table", where: "coordinate = 'Query.toldSubjects'", rows: """
+  coordinate,         bound
+  Query.toldSubjects, public.jti_app_account
+  Query.toldSubjects, public.jti_person
+  """)
+extend schema @assertEmpty(relation: "graphitron_occurrence_binding_detail_table", where: "coordinate = 'Query.toldSubjects'")

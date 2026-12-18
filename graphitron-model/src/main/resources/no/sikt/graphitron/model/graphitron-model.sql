@@ -11540,6 +11540,10 @@ CREATE TABLE graphitron_occurrence_participant (
   base_name            VARCHAR,
   discriminator_column VARCHAR,
   discriminator_value  VARCHAR,
+  on_detail_table      BOOLEAN   GENERATED ALWAYS AS (
+                         base_name IS NOT NULL
+                         AND (base_source_name, base_schema, base_name)
+                             IS DISTINCT FROM (table_source_name, table_schema, table_name)) NOT NULL,
   PRIMARY KEY (graph_name, coordinate, participant_type),
   -- Two participants one value tells apart would make the value name neither.
   UNIQUE (graph_name, coordinate, discriminator_value),
@@ -11567,6 +11571,7 @@ COMMENT ON COLUMN graphitron_occurrence_participant.base_schema IS 'on DISCRIMIN
 COMMENT ON COLUMN graphitron_occurrence_participant.base_name IS 'on DISCRIMINATOR, the name of the same';
 COMMENT ON COLUMN graphitron_occurrence_participant.discriminator_column IS 'on DISCRIMINATOR, the column @discriminate(on:) names, by its SQL name';
 COMMENT ON COLUMN graphitron_occurrence_participant.discriminator_value IS 'on DISCRIMINATOR, the value the column holds for a row of this participant, as @discriminator(value:) writes it: the database''s own spelling, an enum column''s literal';
+COMMENT ON COLUMN graphitron_occurrence_participant.on_detail_table IS 'true where a discriminator tells the participant apart and its own table is not the base the participants share: jti_person for Person under Subject on jti_subject; rendered from the base and the table, never written';
 -- Where a type participates, which a reader holding the type asks: whether it is a participant on the
 -- shared table of some read, without reading every participant of the graph per type.
 CREATE INDEX graphitron_occurrence_participant_type_ix
@@ -12700,6 +12705,20 @@ COMMENT ON COLUMN graphitron_occurrence_binding_table.kind IS 'always TABLE, pin
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_source_name IS 'the catalog entry of the table, with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_name IS 'the table';
+
+CREATE TABLE graphitron_occurrence_binding_detail_table (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  bound      VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, bound),
+  -- The table binding it marks, so the mark goes with the binding.
+  FOREIGN KEY (graph_name, coordinate, bound)
+    REFERENCES graphitron_occurrence_binding_table (graph_name, coordinate, bound) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_binding_detail_table IS 'A table an occurrence binds that is a discriminated participant''s detail table rather than the base the participants share: one row per such TABLE binding. For example Query.subjects, over the interface Subject on jti_subject, binds public.jti_person for its participant Person, and public.jti_subject, the base, draws no row.';
+COMMENT ON COLUMN graphitron_occurrence_binding_detail_table.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_binding_detail_table.coordinate IS 'the occurrence binding the table, whose participants are told apart by a discriminator';
+COMMENT ON COLUMN graphitron_occurrence_binding_detail_table.bound IS 'the detail table, as graphitron_occurrence_binding_table spells it';
 
 CREATE TABLE graphitron_occurrence_applied_table (
   graph_name          VARCHAR   NOT NULL,
@@ -15197,6 +15216,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_foreign_node_id_column'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id_type'),
   ('occurrence-bindings', 'graphitron_occurrence_binding_table'),
+  ('occurrence-bindings', 'graphitron_occurrence_binding_detail_table'),
   ('occurrence-bindings', 'graphitron_occurrence_applied_table'),
   ('occurrence-bindings', 'graphitron_occurrence_read_scope'),
   ('occurrence-bindings', 'graphitron_occurrence_row_input'),
@@ -15720,7 +15740,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('lint-findings', 'occurrence-bindings'),
   ('lint-findings', 'occurrence-lookup-keys'),
   ('lint-findings', 'occurrence-orderings'),
-  ('lint-findings', 'occurrence-participants'),
   ('lint-findings', 'occurrence-producers'),
   ('lint-findings', 'occurrences');
 
@@ -18024,6 +18043,10 @@ INSERT INTO meta_relation VALUES
    'The table an occurrence''s rows or value land on: one row per TABLE binding.',
    'For example Query.films binds public.film, its rows, and Query.films(filter:), an input object whose fields filter film, binds public.film where its need lands.',
    'The table side of a binding beside COLUMN and NODE_ID, so every occurrence that filters or is filtered binds a table and a @condition call is keyed by the binding rather than by a view re-deriving the table. Written by occurrence-bindings by a writer of its own after the node id and column bindings, reading stored rows only: the landing is the join path''s target where a path was walked, else the need''s.'),
+  ('graphitron_occurrence_binding_detail_table', 'graph-occurrence-binding', 'graphitron',
+   'A table an occurrence binds that is a discriminated participant''s detail table rather than the base the participants share: one row per such TABLE binding.',
+   'For example Query.subjects, over the interface Subject on jti_subject, binds public.jti_person for its participant Person, and public.jti_subject, the base, draws no row.',
+   'An order, a uniqueness lint and the defects of either are read on the table the participants share, the page''s own, which is where every key they name lives; a detail table carries none of them. Stated once so each of those rules anti-joins one key rather than restating the participant comparison. A subtype of the table binding, so it goes with it. Written by occurrence-bindings right after the table bindings, reading them and the participants, which an earlier stage wrote.'),
   ('graphitron_occurrence_row_element', 'graph-occurrence', 'graphitron',
    'An input field read per element of a list its field compares as rows: one row per input-field occurrence that is a row input read through a list, under an argument that is no @lookupKey.',
    'For example Query.filmsByCells(cells.filmId:) is read per element of Query.filmsByCells(cells:), and Query.filmsByFilter(filter.title:) draws no row.',

@@ -17,9 +17,7 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
    AND pr.kind = 'SERVICE'
   JOIN graphql_ast_field_definition_entry d
     ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
- WHERE p.graph_name = ?1 AND (p.recognized_by = 'TABLE'
-        OR NOT (p.table_source_name = p.base_source_name AND p.table_schema = p.base_schema
-                AND p.table_name = p.base_name))
+ WHERE p.graph_name = ?1 AND (p.recognized_by = 'TABLE' OR p.on_detail_table)
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
                 WHERE dp.graph_name = p.graph_name AND dp.coordinate = p.coordinate
                   AND dp.recognized_by = 'DISCRIMINATOR')

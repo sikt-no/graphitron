@@ -25,12 +25,8 @@ SELECT c.graph_name, c.coordinate, c.choice, bt.bound, cc.position, 'COLUMN' AS 
  WHERE c.graph_name = ?1 AND c.kind = 'TABLE_KEY'
    -- Not a discriminated participant's detail table: an order is read on the table the participants
    -- share, the page's own, which is where every key it names lives.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
-                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
-                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
-                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
-                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
-                               AND dp.base_name = dp.table_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_detail_table dd
+                    WHERE dd.graph_name = bt.graph_name AND dd.coordinate = bt.coordinate AND dd.bound = bt.bound)
 UNION ALL
 -- #tableKey on a table with no row key: every column whose type sorts, numbered in column order.
 SELECT c.graph_name, c.coordinate, c.choice, bt.bound,
@@ -47,12 +43,8 @@ SELECT c.graph_name, c.coordinate, c.choice, bt.bound,
  WHERE c.graph_name = ?1 AND c.kind = 'TABLE_KEY'
    -- Not a discriminated participant's detail table: an order is read on the table the participants
    -- share, the page's own, which is where every key it names lives.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
-                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
-                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
-                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
-                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
-                               AND dp.base_name = dp.table_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_detail_table dd
+                    WHERE dd.graph_name = bt.graph_name AND dd.coordinate = bt.coordinate AND dd.bound = bt.bound)
    AND NOT EXISTS (SELECT 1 FROM sql_row_key rk
                     WHERE rk.source_name = bt.table_source_name AND rk.table_schema = bt.table_schema
                       AND rk.table_name = bt.table_name)
@@ -78,12 +70,8 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, bt.bound, cc.position, 'CO
  WHERE c.graph_name = ?1 AND c.kind <> 'TABLE_KEY' AND oe.surface = 'PRIMARY_KEY'
    -- Not a discriminated participant's detail table: an order is read on the table the participants
    -- share, the page's own, which is where every key it names lives.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
-                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
-                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
-                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
-                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
-                               AND dp.base_name = dp.table_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_detail_table dd
+                    WHERE dd.graph_name = bt.graph_name AND dd.coordinate = bt.coordinate AND dd.bound = bt.bound)
 UNION ALL
 -- The choice's index's columns, in its order.
 SELECT x.graph_name, x.coordinate, x.choice, x.bound, ic.position, 'COLUMN', COALESCE(oe.direction, 'ASC'),
@@ -118,9 +106,5 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, bt.bound, fe.position, fe.
  WHERE c.graph_name = ?1 AND c.kind <> 'TABLE_KEY' AND oe.surface = 'FIELDS' AND fe.shape IN ('COLUMN', 'PATH')
    -- Not a discriminated participant's detail table: an order is read on the table the participants
    -- share, the page's own, which is where every key it names lives.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
-                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
-                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
-                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
-                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
-                               AND dp.base_name = dp.table_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_detail_table dd
+                    WHERE dd.graph_name = bt.graph_name AND dd.coordinate = bt.coordinate AND dd.bound = bt.bound)
