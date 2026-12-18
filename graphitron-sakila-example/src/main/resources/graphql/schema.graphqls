@@ -6428,6 +6428,11 @@ type Mutation {
     # rows that did match.
     deleteFilmsDirectFailOnMissing(in: [FilmDeleteInput!]!): [ID!]!
         @mutation(typeName: DELETE, table: "film", failOnMissing: true)
+    # multiRow as written over a single input covering the primary key: the write matches one row by
+    # the key and answers a list, as multiRow makes it. Pinned by DmlBulkMutationsExecutionTest's
+    # KeyedMultiRow cases.
+    updateFilmKeyedMultiRow(in: FilmUpdateInput!): [Film!]! @mutation(typeName: UPDATE, multiRow: true)
+    deleteFilmKeyedMultiRow(in: FilmDeleteInput!): [ID!]! @mutation(typeName: DELETE, table: "film", multiRow: true)
 
     # R406: INSERT / UPDATE returning the single-table discriminated Content interface. The write
     # is a plain single-@table 'content' write; the follow-up SELECT re-projects by PK through the

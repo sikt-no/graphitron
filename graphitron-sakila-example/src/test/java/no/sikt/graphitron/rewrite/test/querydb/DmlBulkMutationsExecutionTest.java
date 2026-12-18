@@ -1030,6 +1030,53 @@ class DmlBulkMutationsExecutionTest {
             .where(DSL.field("release_year", Integer.class).eq(releaseYear)))).isZero();
     }
 
+    // ===== multiRow over an input covering the key =====
+
+    @Test
+    void updateFilmKeyedMultiRow_writesTheKeyedRowAndAnswersAListOfOne() {
+        // multiRow makes the update answer a list; its single input covers film_id, so it matches
+        // the one row that key names and leaves the film beside it alone.
+        String orig = randomMarker("KEYED-MULTIROW-UPD");
+        String other = randomMarker("KEYED-MULTIROW-UPD-OTHER");
+        Integer id = insertFilm(orig);
+        Integer otherId = insertFilm(other);
+        String updated = randomMarker("KEYED-MULTIROW-UPD-NEW");
+        Map<String, Object> data = execute("""
+            mutation {
+                updateFilmKeyedMultiRow(in: { filmId: %d, title: "%s" }) { filmId title }
+            }
+            """.formatted(id, updated));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("updateFilmKeyedMultiRow");
+        assertThat(rows).containsExactly(Map.of("filmId", id, "title", updated));
+        assertThat(titleOf(id)).isEqualTo(updated);
+        assertThat(titleOf(otherId)).isEqualTo(other);
+    }
+
+    @Test
+    void deleteFilmKeyedMultiRow_deletesTheKeyedRowAndAnswersAListOfOne() {
+        // multiRow makes the delete answer a list; its single input covers film_id, so it deletes
+        // the one row that key names, not every film, and answers that row's id.
+        Integer id = insertFilm(randomMarker("KEYED-MULTIROW-DEL"));
+        Integer otherId = insertFilm(randomMarker("KEYED-MULTIROW-DEL-OTHER"));
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteFilmKeyedMultiRow(in: { filmId: %d })
+            }
+            """.formatted(id));
+        assertThat((List<String>) data.get("deleteFilmKeyedMultiRow"))
+            .containsExactly(NodeIdEncoder.encode("Film", id));
+        assertThat(dsl.fetchCount(DSL.selectOne().from(DSL.table("film"))
+            .where(DSL.field("film_id", Integer.class).eq(id)))).isZero();
+        assertThat(dsl.fetchCount(DSL.selectOne().from(DSL.table("film"))
+            .where(DSL.field("film_id", Integer.class).eq(otherId)))).isOne();
+    }
+
+    private String titleOf(int filmId) {
+        return dsl.select(DSL.field("title", String.class))
+            .from(DSL.table("film")).where(DSL.field("film_id", Integer.class).eq(filmId))
+            .fetchOne().value1();
+    }
+
     // ===== a strict DELETE's miss as a typed error =====
 
     @Test
