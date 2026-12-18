@@ -71,8 +71,8 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R212` | IntelliJ plugin wrapping graphitron:dev LSP | Spec | 2026-07-14 <sub>created 2026-05-21</sub> | [plan](intellij-lsp-plugin.md) |
 | `R697` | Name matching is a stratum: side relations, match views, and folds nowhere else <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-09-17 <sub>created 2026-08-17</sub> | [plan](name-matching-stratum.md) |
 | `R180` | Resolved accessors for record-parent column reads (recordColumnReadArgs) | Spec | 2026-07-15 <sub>created 2026-05-19</sub> | [plan](record-parent-column-read-helper.md) |
-| `R1275` | Accepting types in one graph may vouch for differently shaped values | Ready | 2026-12-18 <sub>created 2026-12-16</sub> | [plan](vouched-for-shape-per-accepting-type.md) |
 | `R684` | fact-model doctrine: consumers share relations, not queries | Ready | 2026-08-17 <sub>created 2026-08-16</sub> | [plan](consumers-share-relations-not-queries.md) |
+| `R1275` | Accepting types in one graph may vouch for differently shaped values | In Progress | 2026-12-18 <sub>created 2026-12-16</sub> | [plan](vouched-for-shape-per-accepting-type.md) |
 
 ---
 
@@ -610,7 +610,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1242` [**A field marker on a union, interface or @service field reads with the voucher**](vouched-read-of-polymorphic-and-service-fields.md) — Backlog, feature
 - `R1239` [**A vouched entity in a multi-tenant build**](vouched-entity-in-multi-tenant-build.md) — Backlog, feature
 - `R1277` [**A vouched-for field may carry a list, one row per element**](list-valued-vouched-for-field.md) — Backlog, feature, blocked by [vouched-for-shape-per-accepting-type](vouched-for-shape-per-accepting-type.md)
-- `R1275` [**Accepting types in one graph may vouch for differently shaped values**](vouched-for-shape-per-accepting-type.md) — Ready, feature
+- `R1275` [**Accepting types in one graph may vouch for differently shaped values**](vouched-for-shape-per-accepting-type.md) — In Progress, feature
 - `R218` [**Carry inference provenance on ParamSource.Arg so resolved bindings audit cleanly**](binding-provenance-on-paramsource-arg.md) — Backlog, architecture
 - `R220` [**Consolidate looksLikeSourcesShape, couldBeSourcesShape, and classifySourcesType into one predicate**](consolidate-sources-shape-predicates.md) — Backlog, architecture
 - `R109` [**How-to recipe and Sakila fixture for grouped collections via Field<Result<R>> @externalField + multiset**](list-valued-external-field-multiset.md) — Spec

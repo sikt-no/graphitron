@@ -1,7 +1,7 @@
 ---
 id: R1275
 title: "Accepting types in one graph may vouch for differently shaped values"
-status: Ready
+status: In Progress
 bucket: feature
 theme: service
 depends-on: []
