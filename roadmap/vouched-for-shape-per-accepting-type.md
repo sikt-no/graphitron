@@ -1,7 +1,7 @@
 ---
 id: R1275
 title: "Accepting types in one graph may vouch for differently shaped values"
-status: Spec
+status: Ready
 bucket: feature
 theme: service
 depends-on: []
@@ -190,3 +190,12 @@ Verdict: sign-off withheld. Question 1 passes: a consumer of a build that accept
 3. **Round 1, finding 4 stands: name the record-form sites still unnamed.** The `OwnedConnections` acquisition guard `key.hasVouchedFor() && !vouchedKeys.contains(key)` (emitted by `ConnectionRuntimeClassGenerator`) calls the method *The generated key* removes; `VoucherRuntimeGateTest.anAcceptingGraphsConnectionKeyHasOneVouchedForPartPerFieldTypedByItsColumn` is the existing `ConnectionKeyShape.read` test and reads `shape.vouchedFor()`, so *Tests* should rework it rather than ask for a new one; `accept.adoc` step 5 (`vouchedFor()` is the whole admitted set), the paragraph on the empty set returning the own connection, and step 5 of *Migrating from the voucher key*, plus `voucher-handover.adoc`'s *Migrating from the voucher key* step 2, all read the record form and are missing from *Docs*.
 
 Corrected in this commit: `GraphQLRewriteGenerator`'s facade gate is at line ~852, not ~826.
+
+### Round 3: Spec → Ready (session_01FY5UvsnzgDyhYorKtpDdRo, 2026-12-18)
+
+Verdict: signed off. Question 1: a consumer of a build that accepts vouchers gets a sealed `ConnectionKey`, `Own` and one `Vouched<Type>` arm per accepting type, each arm's `Row` holding only that type's vouched-for values in its own `vouchesFor` order, its source branching by `instanceof`; a second `@accept` of a different shape builds. Question 2: the plan extends what is there (the carrier's per-lane sets gain the type, the dispatch's per-load set and per-type `admit<Type>Voucher` already carry it, `graphitron_accept_shape` gains the reader its rule already restates), and round 2's three findings are answered in the body. R1243 is discarded in this commit, per *Signed off* 3.
+
+Non-blocking, for the implementer:
+
+* The item retires vocabulary (`ConnectionKey.VouchedFor`, `forVouchedFor`, `hasVouchedFor`, `VOUCHED_FOR_CLASS_NAME`/`vouchedForClassName`, `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`, "type-blind", "first accepting type by name") but has no `## Retired vocabulary` section, which the Done gate's sweep greps from (`roadmap/workflow.adoc`, Item file conventions). Add it before In Review. The sweep would catch passages *Docs* does not name: `voucher-handover.adoc` § 4's opening ("a set of `ConnectionKey.VouchedFor` rows") and "The key whose set is empty is the request's own connection", § 6's fourth bullet (`VouchedFor::nasjonalId`), and the comment above `defects/voucher-accept.graphqls`'s claim ("held to the first's shape").
+* *Absorbs R1243* carries over R1243's acceptance test, the shape and the dispatch agreeing on `scenarios/voucher-accept-two-orders`, but *Tests* checks each side on its own: the dispatch's order on two-orders, the shape's on the shapes scenario. Pin the agreement directly (both columns are `Int`, so a disagreement would swap values silently rather than fail to compile).
