@@ -67,7 +67,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1129` | A build can have every mutation field write a begin message, with or without @outbox | In Review | 2026-12-16 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
 | `R427` | Type-ahead search backed by native database indexes | Ready | 2026-08-06 <sub>created 2026-07-02</sub> | [plan](relevance-ranked-search.md) |
-| `R1275` | Accepting types in one graph may vouch for differently shaped values | Spec | 2026-12-16 | [plan](vouched-for-shape-per-accepting-type.md) |
+| `R1275` | Accepting types in one graph may vouch for differently shaped values | Spec | 2026-12-18 <sub>created 2026-12-16</sub> | [plan](vouched-for-shape-per-accepting-type.md) |
 | `R242` | DML payload positional input/output alignment | Spec | 2026-07-15 <sub>created 2026-05-26</sub> | [plan](dml-payload-positional-alignment.md) |
 | `R109` | How-to recipe and Sakila fixture for grouped collections via Field<Result<R>> @externalField + multiset | Spec | 2026-07-14 | [plan](list-valued-external-field-multiset.md) |
 | `R212` | IntelliJ plugin wrapping graphitron:dev LSP | Spec | 2026-07-14 <sub>created 2026-05-21</sub> | [plan](intellij-lsp-plugin.md) |
