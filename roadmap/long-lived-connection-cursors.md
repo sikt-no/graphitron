@@ -20,8 +20,11 @@ An author can mark a connection whose cursors clients keep and come back with, s
 
 A cursor is the field's order values, one per order column (`ConnectionHelperClassGenerator`'s `encodeCursor` and `decodeCursor`), and decoding is strict on arity. The encoding already survives Graphitron releases: `decodeCursor` reads Graphitron 9's format and the Graphitron 10 release candidates' (`emitter-conventions.adoc` § "Cursor encode/decode"). What breaks a kept cursor is a change to the field's order columns: an author's `@defaultOrder` edit, a key completion appended, or a generator change that computes the order differently, as moving a connection from the schema walk to the store can. R1274 pins the last of these with an order-parity test over the connections it moves; this item is the author-facing half.
 
+No generation of the encoding says which order a cursor was cut under: Graphitron 9's JSON array, the release candidates' joined tokens and the current writer all carry the order columns' values and nothing else, since `@orderBy` choices came later. A cursor cut under one `@orderBy` choice and sent back with another decodes into the other choice's columns: a client error when the arity differs, a seek to the wrong place when it matches and the values parse. A new generation that names the order it was cut under (the choice, or a fingerprint of the order columns) would let the decoder refuse a mismatch instead, while still reading the untagged generations as today.
+
 ## Open questions
 
 * How a field is marked: a directive argument on `@asConnection`, a directive of its own, or configuration.
 * What a mark checks, against what: the order as built before (a stored baseline the build compares to) or only within one schema (a feed's order must be fully stated, no inferred completion).
 * What the manual promises for unmarked connections.
+* What a tagged cursor carries (the choice's name, a fingerprint of its order columns, or both), whether every connection gets it or only marked ones, and what an untagged cursor from an earlier generation means once tags exist.
