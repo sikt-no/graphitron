@@ -1,7 +1,7 @@
 ---
 id: R1275
 title: "Accepting types in one graph may vouch for differently shaped values"
-status: In Progress
+status: In Review
 bucket: feature
 theme: service
 depends-on: []
@@ -174,6 +174,21 @@ Asked whether `graphitron_accept_shape` should gain a reader or be retired once 
 * Its stated purpose changes with its reader: the `meta_relation` reason and the column comments name the defect comparison and must name the new reader. Taken (*Store*).
 * `EntityAcceptQuery` reading `position` off `graphitron_voucher_vouched_for` is two readers of one base fact, which is fine; do not widen `graphitron_accept_shape` with more `sql_column` attributes. Taken. The architect noted the field-to-column join is spelled in three places and that carrying the column's key would be the stronger shape; no page rules on it and this item does not need it, so it is left as a candidate ruling, not taken here.
 * No `binding_type IS NOT NULL` filter: a defective graph reaches no emitter, and the reader's `requireNonNull` is the loud check. Taken.
+
+## Implementation notes (handover)
+
+Landed in `d000835` (the feature), `ae1d2d0`, `89c12df` and `027f7d4`. Round 3's two non-blocking notes are taken: *Retired vocabulary* lists what the sweep greps for, and `EntityKeyQueryTest.theKeysRowAndTheDispatchsConstructionAgreeOnEachTypesOrder` pins the key's `Row` order against the dispatch's construction on `scenarios/voucher-accept-two-orders`. The sakila fixtures gain a second accepting type of another shape, `Soker` on `vouched_applicant`, with its own policy; `VoucherAcceptExecutionTest` reads two leases in one fetch, caps each type's set on its own, and shows each type's policy admitting nothing of the other's. Rover composition of the two voucher fixtures runs in CI only and was not run here.
+
+## Architect consultation (pre-handover)
+
+Raised, and what was done with it:
+
+* The cast reading an open set back from its slot was sound only by a comment: the slot was keyed by the accepting type's name, so a caller naming one type with another's row would compile and fail at runtime (`development-principles.adoc`, "Every invariant has an enforcer"). Taken (`ae1d2d0`): `admitVouched` takes the row's class, and the slot is keyed by it, so the class, the value and the arm agree on `R` at every caller.
+* `VoucherDispatchTest`'s class javadoc kept the retired "one vouched key". Taken (`ae1d2d0`).
+* The agreement test compares field names, not types. Left as is: a type disagreement fails the generated code's compile, which is an enforcer already.
+* Checked clean: the defect rule carries only `VOUCHER_VOUCHED_FOR_NOT_A_COLUMN`; the arm and row names are formed in one place in `ConnectionKeyShape`; no JavaPoet type reaches the Query rows; the three pages describe the sealed key and the per-type set.
+
+The verification build also asked the amended rulings in `runtime-extension-points.adoc` to be stated in the page's own voice (`check-dated-attributions`); the record of Filip's 2026-12-18 sign-off is in `89c12df`'s message.
 
 ## Reviewer findings
 
