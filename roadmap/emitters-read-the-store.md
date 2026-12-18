@@ -487,8 +487,9 @@ consider an sql query a private thing and each emitter should have its own").
         their grains and their gate rows; each fact document's claim on one is restated on the
         occurrence ordering relation stating the same fact, at its grain. `graphitron_order_input`
         stays, the ordering rules reading it.
-    * **The root's `@orderBy` helper calls its choices' order methods** `open`.
-      It is a dispatch, one call per choice with the request's direction and the default's call when
+    * **The root's `@orderBy` helper calls its choices' order methods** `open`, taken by R1274 in its
+      landing 7f (Alf, 2026-12-18), which renders roots', child lists' and child pages' choices as one
+      dispatch over the stored facts. It is a dispatch, one call per choice with the request's direction and the default's call when
       the client gives none; roots with a connection page keep today's helper until the page calls
       the method too.
     * **A child list's choices call their order methods** `done` (`422ea62176`). The arm runs only in
