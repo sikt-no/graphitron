@@ -463,26 +463,59 @@ class EmissionCensusTest {
     }
 
     /**
-     * Which of the example's child reads over participants a discriminator tells apart the store loads
-     * by one keyed page per field, and why each of the rest stays the walk's.
+     * Which of the example's child reads the store loads by one keyed page per field, plain and
+     * discriminated alike, and why each of the rest stays the walk's.
      */
     @Test
     void theCensusOfTheExampleSchemasChildLoads() {
         assertThat(childLoads.coordinates()).as("the child connections the store loads")
-            .containsExactlyInAnyOrder("EventStream.events", "EventStream.eventsTitled", "FanOwner.fanItemsConnection",
-                "Film.filmContentsConnection");
+            .containsExactlyInAnyOrder("Actor.filmCountsByCategory", "EventStream.events", "EventStream.eventsTitled",
+                "FanOwner.fanItemsConnection", "Film.filmContentsConnection", "Language.filmsByOriginalLanguage",
+                "Language.filmsByRentalRate");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reason) ->
             excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate));
         excluded.values().forEach(java.util.Collections::sort);
         assertThat(excluded)
             // A list or one record, which the walk's batched rows still read.
-            .containsEntry("NOT_A_CONNECTION", List.of("Film.filmContent", "Film.filmContents",
-                "Film.filmContentsByFilmTitle", "PartyCircle.members"))
-            // A faceted connection, whose facets the keyed page does not count per parent yet; its filter is
-            // a condition method of its own besides.
-            .containsEntry("FACETED", List.of("Film.filmContentsFaceted"))
-            .containsOnlyKeys("NOT_A_CONNECTION", "FACETED");
+            .containsEntry("NOT_A_CONNECTION", List.of(
+                "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.filmCardsSplit", "Actor.filmsSplit",
+                "Actor.recentFilmsSplit", "ActorMember.films", "ConverterCampus.organisation",
+                "ConverterOrg.campuses", "Customer.addressSplit", "Customer.storeAddressSplit",
+                "DivergedRefChild.splitOrganisation", "DivergedRefOrg.splitChildren", "FanAlpha.targetLoaded",
+                "FanBeta.targetLoaded", "Film.actorsByCondition", "Film.actorsOrderedBySplit",
+                "Film.actorsViaJunctionCondition", "Film.castCategoryFilmCounts", "Film.filmContent",
+                "Film.filmContents", "Film.filmContentsByFilmTitle", "Film.info.cast", "Film.pricesSplit",
+                "Film.sameRowSplit", "Film.titleTranslationsSplit", "FilmActor.categoryFilmCounts",
+                "FilmInventory.films", "Language.films", "Language.filmsByMixedFilterSplit",
+                "Language.filmsListByOriginalLanguage", "Language.filmsListByOriginalLanguageDesc",
+                "Language.filmsSplitByOriginalLanguageList", "PartyCircle.members",
+                "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit", "PresenceHost.holdingsSplit.items",
+                "RoleHolder.roles", "SplitFilterParent.targetSplit", "SplitParent.tags",
+                "Store.customersByAddressDistrictSplit", "Store.customersByFirstNameSplit",
+                "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.manager"))
+            // A connection the client orders through an @orderBy argument.
+            .containsEntry("ORDER_BY", List.of(
+                "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Film.actorsOrderedConnection"))
+            // A path the keyed page does not correlate: several hops, or a hop joined by a condition.
+            .containsEntry("PATH", List.of(
+                "Actor.categoryFilmCountsConnection", "Actor.recentFilmsConnection", "Film.actorsConnection"))
+            // A faceted connection, whose facets the keyed page does not count per parent yet.
+            .containsEntry("FACETED", List.of(
+                "Film.actorsExceptEdFaceted", "Film.actorsFaceted", "Film.filmContentsFaceted",
+                "Film.info.castFaceted"))
+            // Participants each on a table of their own, which no page reads off one table; the read over
+            // several tables takes them, not the keyed page.
+            .containsEntry("TABLE_PARTICIPANTS", List.of(
+                "Address.occupants", "Address.occupantsConnection", "Category.childRefs", "Category.parentRef",
+                "DivergedRefChild.polyOrg", "DivergedRefOrg.polyChildren", "Film.castByCondition",
+                "Film.firstByCondition", "Film.firstMemberViaJunction", "Film.membersViaJunction",
+                "Film.membersViaJunctionConnection", "Project.items", "Query.addressOccupantCarrier.firstOccupant",
+                "Query.nestedOccupantCarrier.firstOccupant", "Query.occupantsBatch.occupants",
+                "Query.occupantsNonNullWithErrors.occupants", "Query.occupantsRecordWithErrors.occupant",
+                "Query.occupantsRecordWithErrors.occupantsConnection", "Query.occupantsWithErrors.firstOccupant",
+                "Query.occupantsWithErrors.occupants", "Store.contact"))
+            .containsOnlyKeys("NOT_A_CONNECTION", "ORDER_BY", "PATH", "FACETED", "TABLE_PARTICIPANTS");
     }
 
     /**

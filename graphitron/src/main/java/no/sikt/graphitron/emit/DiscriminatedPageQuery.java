@@ -115,12 +115,12 @@ public final class DiscriminatedPageQuery {
 
     /**
      * Whether the page read takes {@code root}: {@link RootQuery} states a root its participants only
-     * where {@link DiscriminatedAdmission} admits it, so this reads that one answer. A query root over a
+     * where {@link ReadAdmission} admits it, so this reads that one answer. A query root over a
      * discriminated table the store states whole, a list, one record or a connection's page, faceted or
      * not, but a lookup, which the store refuses as {@code LOOKUP_DISCRIMINATED_UNSUPPORTED}.
      */
     public static boolean admits(RootQuery.Emitted root) {
-        return root.discriminated() != null;
+        return root.selection() instanceof PageValues.Participants;
     }
 
     private record Stated(String coordinate, String type, String recognizedBy, String source, String schema,
@@ -129,7 +129,7 @@ public final class DiscriminatedPageQuery {
 
     /**
      * Each discriminated read, at a root or under an object, by coordinate. Whether the store loads it
-     * is {@link DiscriminatedAdmission}'s answer.
+     * is {@link ReadAdmission}'s answer.
      */
     public static Map<String, RootQuery.Discriminated> read(StoreHandle store) {
         var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;

@@ -15,15 +15,16 @@ import java.util.List;
 /**
  * The body of a child connection the store loads ({@link ChildLoadQuery}): one page per parent, every
  * parent of the batch read by one statement. The batch's keys are a derived table ({@link KeyedValues});
- * each parent's page is a {@code LATERAL} read of the shared table correlated with its key on the hop's
- * pairs, filtered by the field's condition method where it has one, called on the shared table with
- * the arguments the field was fetched with as a root's is ({@link DiscriminatedRootEmitter#condition}),
- * kept to the participants' values, ordered and sought by the field's default order
- * ({@link OrderedEmitter}'s {@code page}) and cut at the page's limit, numbering its rows in that
- * order inside so the outer statement hands them back by parent and then in page order. The selection
- * is the discriminated page's own ({@link DiscriminatedRootEmitter#selection}), and the participants
- * on tables of their own are looked up once over every parent's rows
- * ({@link DiscriminatedRootEmitter#participantHelpers}). Each parent's {@code totalCount} reads its
+ * each parent's page is a {@code LATERAL} read of the table correlated with its key on the hop's pairs,
+ * filtered by the field's condition method where it has one, called on that table with the arguments
+ * the field was fetched with as a root's is ({@link RootReadEmitter#conditionCall}), ordered and sought
+ * by the field's default order ({@link OrderedEmitter}'s {@code page}) and cut at the page's limit,
+ * numbering its rows in that order inside so the outer statement hands them back by parent and then in
+ * page order. What the page selects is its {@link PageValues.Selection}'s: one type's projection, or
+ * participants a discriminator tells apart, kept to their values and selected as the discriminated
+ * page selects them ({@link DiscriminatedRootEmitter#selection}), those on tables of their own looked
+ * up once over every parent's rows ({@link DiscriminatedRootEmitter#participantHelpers}). Each
+ * parent's {@code totalCount} reads its
  * slot of one count grouped by parent, under the same condition, run the first time any parent's is read.
  *
  * <p>Every parent of a batch is read with one set of arguments, the first fetch's: the loader is
@@ -66,6 +67,7 @@ public final class ChildLoadEmitter {
     private static final ClassName SET = ClassName.get("java.util", "Set");
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
     private static final ClassName HASH_MAP = ClassName.get("java.util", "HashMap");
+    private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
     private static final TypeName ANY_FIELD = ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class));
     private static final TypeName LIST_OF_RECORD = ParameterizedTypeName.get(LIST, RECORD);
     private static final TypeName ANY_TABLE = ParameterizedTypeName.get(TABLE, WildcardTypeName.subtypeOf(Object.class));
@@ -95,12 +97,10 @@ public final class ChildLoadEmitter {
     public static RootReadEmitter.Rendered render(ChildLoadQuery.Load load, RootReadEmitter.Names names,
                                                   ConnectionsQuery.FieldConnection connection) {
         var root = load.page();
-        var told = root.discriminated();
-        if (told == null || root.pageSize() == null || connection == null || connection.faceted()
-                || load.correlation().isEmpty()) {
+        if (root.pageSize() == null || connection == null || connection.faceted() || load.correlation().isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (child load): " + load.coordinate()
-                + " is no discriminated connection without facets, with a connection class and a correlated hop,"
-                + " which the store admits alone");
+                + " is no connection without facets, with a connection class and a correlated hop, which the"
+                + " store admits alone");
         }
         var helper = names.connectionHelper();
         var connectionClass = ConnectionConstruction.classOf(helper, connection);
@@ -131,7 +131,12 @@ public final class ChildLoadEmitter {
         var source = RootReadEmitter.table(root.table());
         String table = source.terminal();
         method.addCode(source.declarations());
-        method.addCode(DiscriminatedRootEmitter.condition(root, names, table));
+        var scope = ProjectionCalls.SelectionScope.of(true);
+        var slot = switch (root.selection()) {
+            case PageValues.Projected projected -> projected(root, projected, names, table, scope);
+            case PageValues.Participants(var told) -> participants(root, told, participantsName, names, table, scope);
+        };
+        method.addCode(slot.condition());
         var on = new ArrayList<CodeBlock>();
         for (var pair : load.correlation()) {
             on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", table, pair.base().javaName(), INPUT,
@@ -139,9 +144,7 @@ public final class ChildLoadEmitter {
         }
         method.addStatement("$T correlation = $L", CONDITION, chain(on));
 
-        var scope = ProjectionCalls.SelectionScope.of(true);
-        method.addCode(DiscriminatedRootEmitter.selection(told, table, names, scope));
-        var helpers = DiscriminatedRootEmitter.participantHelpers(told, root.table(), participantsName, names, scope);
+        method.addCode(slot.selection());
         method.addCode(RootReadEmitter.defaultOrder(root, names, table));
         method.addStatement("Integer first = env.getArgument($S)", "first");
         method.addStatement("Integer last = env.getArgument($S)", "last");
@@ -177,10 +180,7 @@ public final class ChildLoadEmitter {
             .nextControlFlow("else")
             .addStatement("flat = dsl.newResult()")
             .endControlFlow();
-        // The participants on tables of their own, looked up once over every parent's rows.
-        method.addStatement("$T rows = $L", LIST_OF_RECORD, helpers.isEmpty()
-            ? CodeBlock.of("flat")
-            : CodeBlock.of("$L(env, dsl, flat, flat.size())", participantsName));
+        method.addStatement("$T rows = $L", LIST_OF_RECORD, slot.rows());
         method.addStatement("$T<$T> byParent = new $T<>(parents.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
             .addStatement("for (int i = 0; i < parents.size(); i++) byParent.add(new $T<>())", ARRAY_LIST)
             .addStatement("$T<$T> idx = $T.field($T.name($S), $T.class)", FIELD, Integer.class, DSL, DSL,
@@ -203,7 +203,39 @@ public final class ChildLoadEmitter {
                 count, null))
             .endControlFlow()
             .addStatement("return out");
-        return new RootReadEmitter.Rendered(method.build(), helpers);
+        return new RootReadEmitter.Rendered(method.build(), slot.helpers());
+    }
+
+    /**
+     * What a page selects and how its rows come back: the {@code condition} local, holding the field's
+     * condition method and any restriction to the rows the selection reads; the {@code fields} local;
+     * the helpers the body calls; and the rows handed back, every parent's at once.
+     */
+    private record Slot(CodeBlock condition, CodeBlock selection, List<MethodSpec> helpers, CodeBlock rows) {}
+
+    /** One type's rows: its projection, under the field's condition method alone, handed back as fetched. */
+    private static Slot projected(PageValues page, PageValues.Projected projected, RootReadEmitter.Names names,
+                                  String table, ProjectionCalls.SelectionScope scope) {
+        var condition = page.condition() == null
+            ? CodeBlock.of("$T.noCondition()", DSL)
+            : RootReadEmitter.conditionCall(page, names, table);
+        return new Slot(
+            CodeBlock.builder().addStatement("$T condition = $L", CONDITION, condition).build(),
+            CodeBlock.builder().addStatement("$T<$T> fields = new $T<>($L)", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET,
+                RootReadEmitter.projection(projected, names, scope, table)).build(),
+            List.of(), CodeBlock.of("flat"));
+    }
+
+    /**
+     * Participants a discriminator tells apart: the rows kept to their values, the discriminated
+     * selection, and the participants on tables of their own looked up once over every parent's rows.
+     */
+    private static Slot participants(PageValues page, RootQuery.Discriminated told, String participantsName,
+                                     RootReadEmitter.Names names, String table, ProjectionCalls.SelectionScope scope) {
+        var helpers = DiscriminatedRootEmitter.participantHelpers(told, page.table(), participantsName, names, scope);
+        return new Slot(DiscriminatedRootEmitter.condition(page, told, names, table),
+            DiscriminatedRootEmitter.selection(told, table, names, scope), helpers,
+            helpers.isEmpty() ? CodeBlock.of("flat") : CodeBlock.of("$L(env, dsl, flat, flat.size())", participantsName));
     }
 
     private static CodeBlock chain(List<CodeBlock> terms) {

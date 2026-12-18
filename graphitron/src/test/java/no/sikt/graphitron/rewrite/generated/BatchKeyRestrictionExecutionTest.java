@@ -16,20 +16,23 @@ import org.jooq.ExecuteContext;
 import org.jooq.ExecuteListener;
 import org.jooq.Query;
 import org.jooq.Record;
+import org.jooq.Record1;
+import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.jooq.impl.DefaultExecuteListenerProvider;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The batched rows methods of the fact scenario {@code batch-key-restriction.graphqls}, called
- * directly against the shared database. Each is a target lift over the grouping view
+ * The batched rows methods and the child connection load of the fact scenario
+ * {@code batch-key-restriction.graphqls}, called directly against the shared database. Each is a target lift over the grouping view
  * {@code actor_category_film_count_keyed}, so its statement restricts the view's key columns to the
  * batch's values beside the parent-input join. The restriction is redundant by construction, so
  * the rows are the same as without it; the rows-visited case is what shows it reaching the view.
@@ -87,16 +90,25 @@ class BatchKeyRestrictionExecutionTest {
 
     @Test
     void eachActorPagesItsOwnCounts_andCountsThemAll() {
+        // A child connection the store loads: one keyed page per actor, each a LATERAL read of the
+        // view correlated with that actor's key.
         var env = env(TestDatabase.dsl(), Map.of("first", 2),
             Selection.of(new Selected("pageInfo", "pageInfo", List.of("ActorCategoryFilmCountsConnection"))));
-        List<Connections.ActorCategoryFilmCountsConnection> pages = ActorFetchers.rowsFilmCountsByCategory(
-            List.of(DSL.row(1), DSL.row(3), DSL.row(4)), env);
+        var actors = List.of(actor(1), actor(3), actor(4));
+        Map<Record1<Integer>, Connections.ActorCategoryFilmCountsConnection> byActor =
+            ActorFetchers.filmCountsByCategoryLoad(new LinkedHashSet<>(actors), env, TestDatabase.dsl());
+        var pages = actors.stream().map(byActor::get).toList();
 
         assertThat(pages.stream().map(p -> p.nodes().stream().map(r -> r.get("category_id", Integer.class)).toList()).toList())
             .containsExactly(List.of(1, 3), List.of(1), List.of());
         assertThat(pages.stream().map(p -> p.pageInfo().hasNextPage()).toList())
             .containsExactly(true, false, false);
         assertThat(pages.stream().map(p -> p.totalCount(env)).toList()).containsExactly(3, 1, 0);
+    }
+
+    /** An actor's key, as the frame reads it off the parent's row. */
+    private static Record1<Integer> actor(int id) {
+        return DSL.using(SQLDialect.POSTGRES).newRecord(DSL.field(DSL.name("actor_id"), Integer.class)).values(id);
     }
 
     @Test

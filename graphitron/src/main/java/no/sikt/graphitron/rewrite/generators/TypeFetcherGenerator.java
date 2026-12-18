@@ -1241,11 +1241,11 @@ public class TypeFetcherGenerator {
         // Connection-cardinality sibling: scatterConnectionByIdx hands each per-parent bucket and
         // its count slot to the rows method's builder of the field's connection class.
         boolean hasConnectionSplitField = fields.stream().anyMatch(f ->
-            f instanceof ChildField.BatchedTableField btf
-                && btf.returnType().wrapper() instanceof FieldWrapper.Connection
-            || f instanceof ChildField.BatchedTableInterfaceField btif
-                && btif.returnType().wrapper() instanceof FieldWrapper.Connection
-                && launchers.childLoadFor(btif.parentTypeName(), btif.name()).isEmpty());
+            (f instanceof ChildField.BatchedTableField btf
+                    && btf.returnType().wrapper() instanceof FieldWrapper.Connection
+                || f instanceof ChildField.BatchedTableInterfaceField btif
+                    && btif.returnType().wrapper() instanceof FieldWrapper.Connection)
+                && launchers.childLoadFor(f.parentTypeName(), f.name()).isEmpty());
         if (hasConnectionSplitField) {
             builder.addMethod(SplitRowsMethodEmitter.buildScatterConnectionByIdxHelper());
         }

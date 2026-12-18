@@ -59,7 +59,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * order and cut at its own page, sought past one cursor per parent; each participant on a table of its
  * own looked up once across every parent's rows; and every parent's count one grouped statement, read
  * the first time any parent's is, each page and count filtered by the field's condition methods called on
- * the shared table. Each test writes its rows in a transaction that is rolled back, in an id range of
+ * the shared table. A plain child connection beside them, {@code Stream.rows}, is the same keyed page
+ * selecting one type's projection, with no restriction and no lookup. Each test writes its rows in a transaction that is rolled back, in an id range of
  * its own.
  */
 @ExecutionTier
@@ -139,7 +140,8 @@ class ChildLoadEmitterExecutionTest {
             ConnectionsQuery.byField(graph.handle()), ConditionQuery.read(graph.handle()),
             NodeIdDecodeQuery.read(graph.handle()), BuildQuery.read(graph.handle())));
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
-        for (var field : List.of("Stream.events", "Stream.eventsWhere", "Stream.eventsOfBatch", "Film.contents")) {
+        for (var field : List.of("Stream.events", "Stream.eventsWhere", "Stream.eventsOfBatch", "Film.contents",
+                "Stream.rows")) {
             var parts = field.split("\\.");
             var load = read.loads().loadFor(parts[0], parts[1]).orElse(null);
             assertThat(load).as(field).isNotNull();
@@ -174,7 +176,7 @@ class ChildLoadEmitterExecutionTest {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
         units.add(JavaFile.builder(PACKAGE, DiscriminatedRootEmitterExecutionTest.selectionStub()).build());
-        for (var type : List.of("Plain", "Note", "Badge", "FilmContent", "ShortContent")) {
+        for (var type : List.of("Plain", "Note", "Badge", "FilmContent", "ShortContent", "EventRow")) {
             units.add(JavaFile.builder(PACKAGE, DiscriminatedRootEmitterExecutionTest.projectionStub(PACKAGE, type)).build());
         }
         units.addAll(OrderMethodEmitter.render(read.orders(), PACKAGE, PACKAGE + ".util"));
@@ -281,6 +283,21 @@ class ChildLoadEmitterExecutionTest {
         assertThat(ran.nodes(B).get(0).field("note")).as("a note with no row of its own still has the field")
             .isNotNull();
         assertThat(ran.nodes(B).get(0).get("note")).isNull();
+    }
+
+    @Test
+    void aPlainChildsPagesAreOneStatementOfItsTypesProjectionKeptToNoParticipant() {
+        var ran = rolledBack(tx -> {
+            streams(tx);
+            return load(tx, "rowsLoad", Map.of("first", 2), A, B, C);
+        });
+        assertThat(ran.statements()).as("one page for every parent and no lookup").isEqualTo(1);
+        assertThat(ran.ids(A)).containsExactly(930111, 930112);
+        assertThat(ran.hasNext(A)).isTrue();
+        assertThat(ran.ids(B)).as("every row of the table, whatever its kind").containsExactly(930121, 930122);
+        assertThat(ran.hasNext(B)).isTrue();
+        assertThat(ran.ids(C)).isEmpty();
+        assertThat(ran.nodes(A).get(0).field(Tables.JTI_EVENT.TITLE)).as("the projection's columns").isNotNull();
     }
 
     @Test

@@ -40,10 +40,9 @@ import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
- * The child connections over participants a discriminator tells apart that the store loads, as
- * {@link DiscriminatedAdmission} admits them: per occurrence, the page each parent is read
- * ({@link PageValues}: the shared table, the field's default order, its page size, participants and
- * the condition method the shared table has),
+ * The child connections the store loads, as {@link ReadAdmission} admits them: per occurrence, the
+ * page each parent is read ({@link PageValues}: the table, the field's default order, its page size,
+ * what it selects and the condition method the table has),
  * the table its parent's key is of and how the one hop its lift starts at pairs that key with the
  * shared table, and the frame and connection its fetcher runs in. {@link ChildLoadEmitter} renders its
  * body.
@@ -83,12 +82,12 @@ public final class ChildLoadQuery {
     }
 
     /**
-     * The graph's child loads by occurrence, and the child reads over discriminated participants the
-     * store does not load, by occurrence, with the reason. A field read at several occurrences is none
-     * of the loads ({@link DiscriminatedAdmission.Exclusion#SHARED_FIELD}), so a field names at most
+     * The graph's child loads by occurrence, and the child reads the store does not load, by
+     * occurrence, with the reason. A field read at several occurrences is none
+     * of the loads ({@link ReadAdmission.Exclusion#SHARED_FIELD}), so a field names at most
      * one load.
      */
-    public record Loads(Map<String, Load> byOccurrence, Map<String, DiscriminatedAdmission.Exclusion> excluded) {
+    public record Loads(Map<String, Load> byOccurrence, Map<String, ReadAdmission.Exclusion> excluded) {
         public Loads {
             byOccurrence = Map.copyOf(byOccurrence);
             excluded = Map.copyOf(excluded);
@@ -115,12 +114,14 @@ public final class ChildLoadQuery {
     /** The default order of one load: its choice, the table it is read against, and its keys in order. */
     private record Order(RootQuery.DefaultOrder order, List<RootQuery.Key> keys) {}
 
-    /** Every child load the store states, and every child read over discriminated participants it does not. */
+    /** Every child load the store states, and every child read it does not. */
     public static Loads read(StoreHandle store) {
-        var verdicts = DiscriminatedAdmission.read(store);
-        var excluded = new LinkedHashMap<String, DiscriminatedAdmission.Exclusion>();
+        var verdicts = ReadAdmission.read(store);
+        var excluded = new LinkedHashMap<String, ReadAdmission.Exclusion>();
         var admitted = new java.util.TreeSet<String>();
+        var overParticipants = new java.util.HashSet<String>();
         verdicts.values().stream().filter(v -> !v.root()).forEach(v -> {
+            if (v.admitted() && v.discriminated()) overParticipants.add(v.coordinate());
             if (v.admitted()) admitted.add(v.coordinate());
             else excluded.put(v.coordinate(), v.exclusion());
         });
@@ -190,12 +191,19 @@ public final class ChildLoadQuery {
                 var table = RootQuery.tableRef(store, row.value5(), row.value6(), row.value7());
                 var parent = RootQuery.tableRef(store, row.value9(), row.value10(), row.value11());
                 var order = orders.get(coordinate);
-                var told = discriminated.get(coordinate);
-                if (table == null || parent == null || order == null || told == null || row.value12().isEmpty()) {
+                if (table == null || parent == null || order == null || row.value12().isEmpty()) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
-                        + coordinate + " and states it no table, parent table, default order, participants or"
-                        + " hop its lift starts at");
+                        + coordinate + " and states it no table, parent table, default order or hop its lift"
+                        + " starts at; a connection with nothing to order by is LIST_ORDER_UNDETERMINED");
                 }
+                // Participants where the admission reads the occurrence's as told apart by a discriminator.
+                var told = discriminated.get(coordinate);
+                if (overParticipants.contains(coordinate) != (told != null)) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the admission and the"
+                        + " discriminated page disagree on whether " + coordinate + " reads participants");
+                }
+                PageValues.Selection selection = told != null ? new PageValues.Participants(told)
+                    : new PageValues.Projected(row.value4(), Boolean.TRUE.equals(row.value14()));
                 var frame = frames.get(coordinate);
                 if (frame == null) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
@@ -206,12 +214,18 @@ public final class ChildLoadQuery {
                         : OptionalInt.of(row.value13()));
                 var connection = Optional.ofNullable(connections.get(coordinate));
                 var page = new PageValues(coordinate, row.value2(), row.value3(), row.value4(), table,
-                    order.keys(), order.order(), pageSize, told,
-                    connection.map(ConnectionQuery.Row::outcome).orElse(null), Boolean.TRUE.equals(row.value14()),
+                    order.keys(), order.order(), pageSize, selection,
+                    connection.map(ConnectionQuery.Row::outcome).orElse(null),
                     row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
                         row.value17()));
                 out.put(coordinate, new Load(page, parent, row.value12(), frame, connection));
             });
+        if (!out.keySet().equals(admitted)) {
+            var missing = new java.util.TreeSet<>(admitted);
+            missing.removeAll(out.keySet());
+            throw new IllegalStateException("Graphitron generator bug (child load): the store admits " + missing
+                + " and states no connection of a table type it is read off; the queries have drifted");
+        }
         return new Loads(out, excluded);
     }
 

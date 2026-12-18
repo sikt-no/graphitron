@@ -107,8 +107,20 @@ public final class RootReadEmitter {
      * connection's page counts its facets where it surfaces them; a lookup is never a connection.
      */
     public static boolean renders(Emitted root) {
-        return root.discriminated() == null && (root.keys().isEmpty() || root.pageSize() == null)
+        return root.selection() instanceof PageValues.Projected && (root.keys().isEmpty() || root.pageSize() == null)
             || DiscriminatedPageQuery.admits(root);
+    }
+
+    /**
+     * {@code projected}'s {@code $project} over the fetched field's own selection, or its connection's
+     * nodes where {@code scope} says so, off the table local {@code table}, ungated; it takes the
+     * executing {@code DSLContext} where the projection reads the session.
+     */
+    static CodeBlock projection(PageValues.Projected projected, Names names, ProjectionCalls.SelectionScope scope,
+                                String table) {
+        return ProjectionCalls.fromGrouped(names.projectionUnit(projected.typeName()),
+            ProjectionCalls.envSelection(names.selectionOccurrences(), scope), CodeBlock.of("$L", table),
+            ProjectionCalls.NO_ROW_GATE, projected.takesSession());
     }
 
     /**
@@ -136,7 +148,7 @@ public final class RootReadEmitter {
             return RECORD;
         }
         // A discriminated page's records are merged with their participants' rows after the fetch.
-        return root.keys().isEmpty() && root.discriminated() == null ? RESULT_OF_RECORD : LIST_OF_RECORD;
+        return root.keys().isEmpty() && root.selection() instanceof PageValues.Projected ? RESULT_OF_RECORD : LIST_OF_RECORD;
     }
 
     /**
@@ -176,7 +188,7 @@ public final class RootReadEmitter {
             throw new IllegalStateException("Graphitron generator bug (root read): " + root.coordinate()
                 + " is no read this emitter renders; its caller dispatched it here regardless");
         }
-        if (DiscriminatedPageQuery.admits(root)) {
+        if (!(root.selection() instanceof PageValues.Projected projected)) {
             return DiscriminatedRootEmitter.render(root, names, connection);
         }
         boolean page = root.pageSize() != null;
@@ -198,9 +210,7 @@ public final class RootReadEmitter {
             : conditionCall(root.page(), names, source.terminal());
         method.addStatement("$T condition = $L", CONDITION, condition);
         // The type's projection over the fetched field's own selection, or its connection's nodes.
-        var projection = ProjectionCalls.fromGrouped(names.projectionUnit(root.returnType()),
-            ProjectionCalls.envSelection(names.selectionOccurrences(), ProjectionCalls.SelectionScope.of(page)),
-            CodeBlock.of("$L", source.terminal()), ProjectionCalls.NO_ROW_GATE, root.projectionTakesSession());
+        var projection = projection(projected, names, ProjectionCalls.SelectionScope.of(page), source.terminal());
         if (page) {
             method.addCode(order(root, names, source.terminal(), true));
             method.addCode(connectionPage(root, names, connection, source, projection, CodeBlock.of("result"), null));

@@ -84,7 +84,7 @@ public final class DiscriminatedRootEmitter {
     /** The body, its participants method and each participant's lookup and shape, which go beside it. */
     static RootReadEmitter.Rendered render(Emitted root, RootReadEmitter.Names names,
                                            ConnectionsQuery.FieldConnection connection) {
-        if (!DiscriminatedPageQuery.admits(root)) {
+        if (!(root.selection() instanceof PageValues.Participants(var told))) {
             throw new IllegalStateException("Graphitron generator bug (discriminated root read): " + root.coordinate()
                 + " is no read the page admits; its caller dispatched it here regardless");
         }
@@ -93,7 +93,6 @@ public final class DiscriminatedRootEmitter {
             throw new IllegalStateException("Graphitron generator bug (discriminated root read): the store states "
                 + root.coordinate() + " a connection and states no connection class for its field");
         }
-        var told = root.discriminated();
         String bodyName = names.launcherMethod(root.parentType(), root.fieldName());
         String participantsName = bodyName + "Participants";
         var method = MethodSpec.methodBuilder(bodyName)
@@ -105,7 +104,7 @@ public final class DiscriminatedRootEmitter {
         String table = source.terminal();
         method.addCode(source.declarations());
 
-        method.addCode(condition(root.page(), names, table));
+        method.addCode(condition(root.page(), told, names, table));
 
         var scope = ProjectionCalls.SelectionScope.of(page);
         method.addCode(selection(told, table, names, scope));
@@ -153,12 +152,12 @@ public final class DiscriminatedRootEmitter {
      * ({@link #restriction}), bound as the local {@code condition}, which the page and its count read
      * alike. The restriction is bound once so a page's facets count under it as its page does.
      */
-    static CodeBlock condition(PageValues page, RootReadEmitter.Names names, String table) {
+    static CodeBlock condition(PageValues page, RootQuery.Discriminated told, RootReadEmitter.Names names, String table) {
         var condition = page.condition() == null
             ? CodeBlock.of("$T.noCondition()", DSL)
             : RootReadEmitter.conditionCall(page, names, table);
         return CodeBlock.builder()
-            .add(restriction(page.discriminated(), table))
+            .add(restriction(told, table))
             .addStatement("$T condition = $L.and($L)", CONDITION, condition, KNOWN)
             .build();
     }

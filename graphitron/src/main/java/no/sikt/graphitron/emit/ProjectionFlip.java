@@ -397,20 +397,17 @@ public final class ProjectionFlip {
 
     /**
      * Every occurrence handing {@code type}'s rows to its {@code $project} is the store's: a root read it
-     * renders whole on the request's connection for this type, the page read of a discriminated root
-     * or of a child connection the store loads {@code type} is a participant of, or a child a flipped
-     * unit reads inline.
+     * renders or a child connection it loads whose selection projects {@code type}
+     * ({@link PageValues.Selection#projectedTypes}), or a child a flipped unit reads inline.
      */
     private static boolean reachedByStore(String type, List<String> reaching, Map<String, RootQuery.Result> roots,
                                           Map<String, PageValues> loadedBy, Map<String, String> inlineReader,
                                           Set<String> flipped) {
         for (String coordinate : reaching) {
             boolean storeLoad = loadedBy.get(coordinate) instanceof PageValues page
-                && page.discriminated().participantTypes().contains(type);
+                && page.selection().projectedTypes().contains(type);
             boolean storeRoot = roots.get(coordinate) instanceof RootQuery.Emitted root
-                && RootReadEmitter.renders(root)
-                && (root.returnType().equals(type) && !root.projectionTakesSession()
-                    || DiscriminatedPageQuery.admits(root) && root.discriminated().participantTypes().contains(type));
+                && RootReadEmitter.renders(root) && root.selection().projectedTypes().contains(type);
             boolean flippedReader = inlineReader.containsKey(coordinate) && flipped.contains(inlineReader.get(coordinate));
             if (!storeRoot && !storeLoad && !flippedReader) return false;
         }

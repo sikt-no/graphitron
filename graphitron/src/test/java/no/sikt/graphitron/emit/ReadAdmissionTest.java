@@ -17,22 +17,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
- * {@link DiscriminatedAdmission}'s answer: which reads over participants a discriminator tells apart
+ * {@link ReadAdmission}'s answer: which reads over participants a discriminator tells apart
  * the store loads, at a root and under an object, read off {@code scenarios/discriminated-child-connection},
  * {@code scenarios/discriminated-child-connection-routed},
  * {@code scenarios/discriminated-child-connection-tenant-routed}, {@code defects/voucher-guard-refusals}
  * and {@code scenarios/discriminated-root-lookups}.
  */
 @PipelineTier
-class DiscriminatedAdmissionTest {
+class ReadAdmissionTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
     void aChildConnectionWhoseLiftStartsAtItsHopIsAdmitted() {
-        Map<String, DiscriminatedAdmission.Verdict> verdicts = FACTS.read("scenarios/discriminated-child-connection",
-            graph -> DiscriminatedAdmission.read(graph.handle()));
+        Map<String, ReadAdmission.Verdict> verdicts = FACTS.read("scenarios/discriminated-child-connection",
+            graph -> ReadAdmission.read(graph.handle()));
         var events = verdicts.get("Stream.events");
         assertThat(events.admitted()).as("a connection over participants with tables of their own").isTrue();
         assertThat(events.root()).isFalse();
@@ -43,7 +43,7 @@ class DiscriminatedAdmissionTest {
     @Test
     void aChildConnectionWhoseConditionsAreOnTheSharedTableIsAdmitted() {
         var verdicts = FACTS.read("scenarios/discriminated-child-connection",
-            graph -> DiscriminatedAdmission.read(graph.handle()));
+            graph -> ReadAdmission.read(graph.handle()));
         assertThat(verdicts.get("Stream.eventsWhere").admitted())
             .as("a field's own @condition, an argument's, an input field's, a compared column and a path's call,"
                 + " all on the table the participants share")
@@ -68,9 +68,9 @@ class DiscriminatedAdmissionTest {
     @Test
     void aListChildIsNoConnectionAndStaysOnTheWalk() {
         var verdict = FACTS.read("scenarios/discriminated-child-connection",
-            graph -> DiscriminatedAdmission.read(graph.handle()).get("Film.contentList"));
+            graph -> ReadAdmission.read(graph.handle()).get("Film.contentList"));
         assertThat(verdict.admitted()).isFalse();
-        assertThat(verdict.exclusion()).isEqualTo(DiscriminatedAdmission.Exclusion.NOT_A_CONNECTION);
+        assertThat(verdict.exclusion()).isEqualTo(ReadAdmission.Exclusion.NOT_A_CONNECTION);
     }
 
     @Test
@@ -78,12 +78,14 @@ class DiscriminatedAdmissionTest {
         var loads = FACTS.read("scenarios/discriminated-child-connection",
             graph -> ChildLoadQuery.read(graph.handle()));
         assertThat(loads.coordinates()).containsExactlyInAnyOrder("Stream.events", "Stream.eventsWhere",
-            "Stream.eventsOfBatch", "Film.contents");
+            "Stream.eventsOfBatch", "Film.contents", "Stream.rows");
+        assertThat(loads.loadFor("Stream", "rows").orElseThrow().page().selection())
+            .as("a plain child selects its one type's projection").isEqualTo(new PageValues.Projected("EventRow", false));
         assertThat(loads.excluded()).containsEntry("Film.contentList",
-            DiscriminatedAdmission.Exclusion.NOT_A_CONNECTION);
+            ReadAdmission.Exclusion.NOT_A_CONNECTION);
         var events = loads.loadFor("Stream", "events").orElseThrow();
         assertThat(events.page().table().tableName()).isEqualTo("jti_event");
-        assertThat(events.page().discriminated().participantTypes()).containsExactlyInAnyOrder("Plain", "Note", "Badge");
+        assertThat(events.page().selection().projectedTypes()).containsExactlyInAnyOrder("Plain", "Note", "Badge");
         assertThat(events.frame().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
             .containsExactly("stream_id");
         assertThat(events.page().order()).as("read in the field's default order").isNotEmpty();
@@ -108,7 +110,7 @@ class DiscriminatedAdmissionTest {
     @Test
     void aChildConnectionTheStoreRoutesByItsVoucherIsAdmittedAndLoadedOnTheVouchedSet() {
         var verdicts = FACTS.read("scenarios/discriminated-child-connection-routed",
-            graph -> DiscriminatedAdmission.read(graph.handle()));
+            graph -> ReadAdmission.read(graph.handle()));
         assertThat(verdicts.get("Stream.events").admitted())
             .as("a connection marked @requiresVoucher on the accepting type, which the store states ROUTED").isTrue();
         assertThat(verdicts.get("Archive.events").admitted())
@@ -156,7 +158,9 @@ class DiscriminatedAdmissionTest {
      * The store refuses a vouched connection the keyed page does not take at its marker, so the walk
      * never reads one on the caller's own connection, and its rule says the same as the admission: the
      * connections it refuses are exactly the vouched ones the admission excludes for a reason other
-     * than not being a connection, which the fetchers stage refuses instead.
+     * than not being a connection, which the fetchers stage refuses instead. The rule reads
+     * connections over discriminated participants alone: a plain vouched child the load does not take
+     * is the walk's, which routes it by its voucher itself.
      */
     @Test
     void theStoreRefusesExactlyTheVouchedConnectionsTheAdmissionDoesNotLoad() {
@@ -168,10 +172,10 @@ class DiscriminatedAdmissionTest {
                         d.STAGE.eq("occurrence-routes"))
                     .fetchSet(d.DETAIL);
                 var vouched = VoucherRouteQuery.read(graph.handle());
-                Map<String, DiscriminatedAdmission.Exclusion> unloaded = new TreeMap<>();
-                DiscriminatedAdmission.read(graph.handle()).values().stream()
-                    .filter(v -> !v.root() && !v.admitted()
-                        && v.exclusion() != DiscriminatedAdmission.Exclusion.NOT_A_CONNECTION
+                Map<String, ReadAdmission.Exclusion> unloaded = new TreeMap<>();
+                ReadAdmission.read(graph.handle()).values().stream()
+                    .filter(v -> !v.root() && v.discriminated() && !v.admitted()
+                        && v.exclusion() != ReadAdmission.Exclusion.NOT_A_CONNECTION
                         && vouched.contains(v.parentType() + "." + v.fieldName()))
                     .forEach(v -> unloaded.put(v.parentType() + "." + v.fieldName(), v.exclusion()));
                 return Map.entry(refused, unloaded);
@@ -179,8 +183,8 @@ class DiscriminatedAdmissionTest {
             assertThat(sides.getKey()).as(document).isEqualTo(sides.getValue().keySet());
             if (document.startsWith("defects/")) {
                 assertThat(sides.getValue()).as("the ordered and the faceted connection; not the plain one, which it loads")
-                    .containsExactly(Map.entry("Catalogued.contentsFaceted", DiscriminatedAdmission.Exclusion.FACETED),
-                        Map.entry("Catalogued.contentsOrdered", DiscriminatedAdmission.Exclusion.ORDER_BY));
+                    .containsExactly(Map.entry("Catalogued.contentsFaceted", ReadAdmission.Exclusion.FACETED),
+                        Map.entry("Catalogued.contentsOrdered", ReadAdmission.Exclusion.ORDER_BY));
             } else {
                 assertThat(sides.getValue()).isEmpty();
             }
@@ -190,12 +194,12 @@ class DiscriminatedAdmissionTest {
     @Test
     void everyDiscriminatedRootTheRootReadStatesIsOneTheAdmissionAdmits() {
         List<String> disagreements = FACTS.read("scenarios/discriminated-root-lookups", graph -> {
-            var verdicts = DiscriminatedAdmission.read(graph.handle());
+            var verdicts = ReadAdmission.read(graph.handle());
             var roots = RootQuery.read(graph.handle());
-            return verdicts.values().stream().filter(DiscriminatedAdmission.Verdict::root)
+            return verdicts.values().stream().filter(ReadAdmission.Verdict::root)
                 .filter(v -> v.admitted() != (roots.get(v.coordinate()) instanceof RootQuery.Emitted e
                     && DiscriminatedPageQuery.admits(e)))
-                .map(DiscriminatedAdmission.Verdict::coordinate)
+                .map(ReadAdmission.Verdict::coordinate)
                 .toList();
         });
         assertThat(disagreements).isEmpty();

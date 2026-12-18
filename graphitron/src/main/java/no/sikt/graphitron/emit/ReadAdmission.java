@@ -28,9 +28,11 @@ import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.when;
 
 /**
- * Which reads over participants a discriminator tells apart the store loads: one verdict per
- * producing occurrence whose participants are recognised by a discriminator, at a root or under an
- * object. Every site deciding such a read asks this answer and nothing else: the root read
+ * Which reads of rows the store loads: one verdict per producing occurrence whose participants are
+ * recognised by a discriminator, at a root or under an object, and per other child {@code SELECT},
+ * whatever it selects; a child lookup by keys over no discriminator is no read the keyed page takes. Which it selects, one type's
+ * projection or participants, is no part of the verdict ({@link PageValues.Selection}). Every site
+ * deciding such a read asks this answer and nothing else: the root read
  * ({@link RootQuery}, through {@link DiscriminatedPageQuery#admits}), the keyed page of a child
  * connection ({@link ChildLoadQuery}), the launchers that step aside for both, the projection flip
  * and the participants the walk no longer reads ({@link DiscriminatedPageQuery#pageOnlyParticipants}).
@@ -45,21 +47,27 @@ import static org.jooq.impl.DSL.when;
  * ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS} off its source, with a key
  * constraint), whose lift starts at its one hop, and read at the one occurrence of its field. Each
  * child read outside that shape is refused a load for one named {@link Exclusion} and stays on the
- * schema walk. A connection a voucher routes is never left to the walk, which would read it on the
- * caller's own connection: the store refuses one outside that shape at its {@code @requiresVoucher}
+ * schema walk. A connection over discriminated participants a voucher routes is never left to the
+ * walk, whose joined-table route would read it on the caller's own connection: the store refuses one
+ * outside that shape at its {@code @requiresVoucher}
  * marker ({@code VOUCHER_GUARD_TARGET_UNSUPPORTED}, raised by the {@code occurrence-routes} stage), its
  * rule stating these exclusions over the same facts.
  */
-public final class DiscriminatedAdmission {
+public final class ReadAdmission {
 
-    private DiscriminatedAdmission() {}
+    private ReadAdmission() {}
 
-    /** Why a read over discriminated participants is not loaded by the store. */
+    /** Why a read is not loaded by the store. */
     public enum Exclusion {
-        /** It is a lookup, whose keys the store refuses on a discriminated table. */
+        /** It is a lookup, whose keys the keyed page does not read, and the store refuses on a discriminated table. */
         LOOKUP,
         /** Its rows are a routine's, deferred as a polymorphic return. */
         ROUTINE,
+        /**
+         * Under an object, rows of participants each on a table of its own, an interface or union no
+         * discriminator tells apart, which no page reads off one table.
+         */
+        TABLE_PARTICIPANTS,
         /** Under an object, a list or one record rather than a connection. */
         NOT_A_CONNECTION,
         /** A connection filling facets, which the keyed page does not count per parent yet. */
@@ -101,10 +109,12 @@ public final class DiscriminatedAdmission {
     }
 
     /**
-     * One producer's verdict: its occurrence, whether it starts at a root, its field, and {@code null}
-     * where it is admitted or the reason it is not.
+     * One producer's verdict: its occurrence, whether it starts at a root, whether its participants are
+     * told apart by a discriminator, its field, and {@code null} where it is admitted or the reason it
+     * is not.
      */
-    public record Verdict(String coordinate, boolean root, String parentType, String fieldName, Exclusion exclusion) {
+    public record Verdict(String coordinate, boolean root, boolean discriminated, String parentType, String fieldName,
+                          Exclusion exclusion) {
         public Verdict {
             Objects.requireNonNull(coordinate, "coordinate");
         }
@@ -114,7 +124,7 @@ public final class DiscriminatedAdmission {
         }
     }
 
-    /** The verdict of every producer over discriminated participants, by occurrence. */
+    /** The verdict of every producer over discriminated participants and of every child read of rows, by occurrence. */
     public static Map<String, Verdict> read(StoreHandle store) {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var o = GRAPHITRON_OCCURRENCE;
@@ -130,11 +140,15 @@ public final class DiscriminatedAdmission {
         var fh = GRAPHITRON_OCCURRENCE_FIRST_HOP;
         var p2 = GRAPHITRON_OCCURRENCE_PRODUCER.as("admission_sibling");
         var o2 = GRAPHITRON_OCCURRENCE.as("admission_sibling_occurrence");
+        var discriminated = selectOne().from(x).where(x.GRAPH_NAME.eq(p.GRAPH_NAME), x.COORDINATE.eq(p.COORDINATE),
+            x.RECOGNIZED_BY.eq("DISCRIMINATOR"));
         Field<String> exclusion = when(p.KIND.eq("LOOKUP").or(exists(selectOne().from(lk)
                     .where(lk.GRAPH_NAME.eq(p.GRAPH_NAME), lk.COORDINATE.eq(p.COORDINATE)))),
                 inline(Exclusion.LOOKUP.name()))
             .when(p.KIND.ne("SELECT"), inline(Exclusion.ROUTINE.name()))
             .when(p.START.eq("ROOT"), inline((String) null))
+            .when(exists(selectOne().from(x).where(x.GRAPH_NAME.eq(p.GRAPH_NAME), x.COORDINATE.eq(p.COORDINATE)))
+                .and(notExists(discriminated)), inline(Exclusion.TABLE_PARTICIPANTS.name()))
             .when(cn.COORDINATE.isNull(), inline(Exclusion.NOT_A_CONNECTION.name()))
             .when(cn.FACETED.isTrue(), inline(Exclusion.FACETED.name()))
             .when(exists(selectOne().from(ch).where(ch.GRAPH_NAME.eq(p.GRAPH_NAME), ch.COORDINATE.eq(p.COORDINATE),
@@ -159,7 +173,7 @@ public final class DiscriminatedAdmission {
             .else_(inline((String) null));
         var out = new LinkedHashMap<String, Verdict>();
         store.dsl()
-            .select(p.COORDINATE, p.START, f.TYPE_NAME, f.FIELD_NAME, exclusion)
+            .select(p.COORDINATE, p.START, f.TYPE_NAME, f.FIELD_NAME, exclusion, field(exists(discriminated)))
             .from(p)
             .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
@@ -167,12 +181,13 @@ public final class DiscriminatedAdmission {
             .leftJoin(kr).on(kr.GRAPH_NAME.eq(p.GRAPH_NAME), kr.COORDINATE.eq(p.COORDINATE))
             .leftJoin(fh).on(fh.GRAPH_NAME.eq(kr.GRAPH_NAME), fh.COORDINATE.eq(kr.COORDINATE),
                 fh.TARGET_TYPE.eq(kr.START_TARGET_TYPE), fh.POSITION.eq(kr.START_POSITION))
-            .where(p.GRAPH_NAME.eq(store.graphName()),
-                exists(selectOne().from(x).where(x.GRAPH_NAME.eq(p.GRAPH_NAME), x.COORDINATE.eq(p.COORDINATE),
-                    x.RECOGNIZED_BY.eq("DISCRIMINATOR"))))
+            // Every read over discriminated participants, and every other child select.
+            .where(p.GRAPH_NAME.eq(store.graphName()), exists(discriminated)
+                .or(p.START.eq("CHILD").and(p.KIND.eq("SELECT"))))
             .orderBy(p.COORDINATE)
             .forEach(row -> out.put(row.value1(), new Verdict(row.value1(), "ROOT".equals(row.value2()),
-                row.value3(), row.value4(), row.value5() == null ? null : Exclusion.valueOf(row.value5()))));
+                Boolean.TRUE.equals(row.value6()), row.value3(), row.value4(),
+                row.value5() == null ? null : Exclusion.valueOf(row.value5()))));
         return out;
     }
 }

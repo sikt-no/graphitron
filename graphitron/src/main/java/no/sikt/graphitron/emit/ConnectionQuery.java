@@ -121,8 +121,7 @@ public final class ConnectionQuery {
      * The connections the store routes whole, by the schema coordinate the walk's tenant fold keys its
      * edges by, one outcome per occurrence: each {@code @service} producer's, each insert's, update's and delete's, and each query root
      * {@code @routine} read's, the routine its read scope states, whose tenant only its {@code @tenant}
-     * names; and each routed child connection over participants a discriminator tells apart that the
-     * store's child load takes ({@link DiscriminatedAdmission}), whose keyed page runs on the key its
+     * names; and each routed child connection the store's child load takes ({@link ReadAdmission}), whose keyed page runs on the key its
      * parent's row or voucher names. The fold leaves those fields' routing to the store and reads what
      * each hands its subtree off this.
      */
@@ -131,9 +130,9 @@ public final class ConnectionQuery {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var o = GRAPHITRON_OCCURRENCE;
         var rsc = GRAPHITRON_OCCURRENCE_READ_SCOPE;
-        var loadedRouted = DiscriminatedAdmission.read(store).values().stream()
+        var loadedRouted = ReadAdmission.read(store).values().stream()
             .filter(verdict -> !verdict.root() && verdict.admitted())
-            .map(DiscriminatedAdmission.Verdict::coordinate)
+            .map(ReadAdmission.Verdict::coordinate)
             .toList();
         return Map.copyOf(store.dsl().selectDistinct(o.ELEMENT_COORDINATE, c.OUTCOME)
             .from(c)

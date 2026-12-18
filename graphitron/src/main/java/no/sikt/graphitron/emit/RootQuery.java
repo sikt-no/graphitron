@@ -200,16 +200,13 @@ public final class RootQuery {
             return page.condition();
         }
 
-        public Discriminated discriminated() {
-            return page.discriminated();
+        /** What it selects off its rows: one type's projection, or participants a discriminator tells apart. */
+        public PageValues.Selection selection() {
+            return page.selection();
         }
 
         public ConnectionQuery.Outcome connection() {
             return page.connection();
-        }
-
-        public boolean projectionTakesSession() {
-            return page.projectionTakesSession();
         }
 
         /** Whether the connection surfaces facets. */
@@ -607,7 +604,7 @@ public final class RootQuery {
         var choices = choices(store);
         var maxPageSize = maxPageSize(store);
         var discriminated = DiscriminatedPageQuery.read(store);
-        var admission = DiscriminatedAdmission.read(store);
+        var admission = ReadAdmission.read(store);
         var facets = RootFacetsQuery.read(store);
         // What fills each query root routine's parameters, the routine write's own reader, and the graph's
         // node id decodes, read only where a routine argument decodes one.
@@ -747,9 +744,10 @@ public final class RootQuery {
                 // A lookup has no order of its own: its list follows its keys.
                 list && !lookup ? orders.getOrDefault(at.coordinate(), List.of()) : List.of(),
                 list && !lookup ? defaults.get(at.coordinate()) : null,
-                pageSize, told == null || !admission.get(at.coordinate()).admitted() ? null : told,
-                row.value20() == null ? null : ConnectionQuery.Outcome.valueOf(row.value20()),
-                sessionTypes.contains(at.returnType()), signature);
+                pageSize, told == null || !admission.get(at.coordinate()).admitted()
+                    ? new PageValues.Projected(at.returnType(), sessionTypes.contains(at.returnType()))
+                    : new PageValues.Participants(told),
+                row.value20() == null ? null : ConnectionQuery.Outcome.valueOf(row.value20()), signature);
             out.put(at.coordinate(), new Emitted(page, list,
                 lookup ? lookups.get(at.coordinate()) : List.of(),
                 lookup ? null : choices.get(at.coordinate()),
