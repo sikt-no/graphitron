@@ -1,0 +1,20 @@
+# A mutation writer carrying an @outbox, read under a configured <outbox> block whose target does
+# not resolve: each reading of defects/outbox-every-mutation-target-invalid writes this file again,
+# under the configuration that reading states.
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+input FilmInput { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film
+    @mutation(typeName: INSERT)
+    @outbox
+}

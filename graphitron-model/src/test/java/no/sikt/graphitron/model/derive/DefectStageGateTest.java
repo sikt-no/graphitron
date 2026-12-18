@@ -116,6 +116,50 @@ class DefectStageGateTest {
         });
     }
 
+    /**
+     * A caller names the subtype it writes by a {@link DefectSupertype.Subtype}, whose name is the kind
+     * the prune slices by, so the handle has to be the DDL's: each constant's name is what its table's
+     * {@code kind} generates, the constants are the kinds {@code graphitron_defect} admits, and every
+     * relation referencing {@code graphitron_defect} by its kind is some constant's table. A subtype
+     * added to the DDL fails here until it has a handle.
+     */
+    @Test
+    @DisplayName("each DefectSupertype.Subtype is the DDL's subtype of its kind, and every subtype has one")
+    void eachSubtypeHandleIsTheDdls() {
+        ThreadConfinedStore.run(dsl -> {
+            var handles = new TreeMap<String, String>();
+            for (var subtype : DefectSupertype.Subtype.values()) {
+                handles.put(subtype.table().getName().toUpperCase(java.util.Locale.ROOT), subtype.name());
+            }
+            handles.forEach((table, kind) -> assertThat(dsl.fetchOptional("""
+                    SELECT generation_expression FROM information_schema.columns
+                     WHERE table_schema = 'PUBLIC' AND table_name = ? AND column_name = 'KIND'""", table)
+                    .map(row -> row.get(0, String.class)).orElse(null))
+                .as(table + "'s kind generates " + kind)
+                .isEqualTo("'" + kind + "'"));
+
+            var admitted = new TreeSet<String>();
+            catalog(dsl).checks("graphitron_defect").stream()
+                .filter(clause -> clause.contains("KIND"))
+                .forEach(clause -> {
+                    var m = CODE_LITERAL.matcher(clause);
+                    while (m.find()) {
+                        admitted.add(m.group(1));
+                    }
+                });
+            assertThat(admitted).as("the kinds graphitron_defect admits, against the Subtype constants")
+                .containsExactlyInAnyOrderElementsOf(handles.values());
+
+            var subtypes = new TreeSet<String>();
+            catalog(dsl).tableTypes().keySet().forEach(table -> catalog(dsl).foreignKeys(table).stream()
+                .filter(key -> "GRAPHITRON_DEFECT".equals(key.referenced()) && key.columns().contains("KIND"))
+                .forEach(key -> subtypes.add(table)));
+            assertThat(subtypes).as("the relations keyed into graphitron_defect by its kind, against the"
+                    + " Subtype constants' tables")
+                .containsExactlyInAnyOrderElementsOf(handles.keySet());
+        });
+    }
+
     @Test
     @DisplayName("every declared code is raised by some stage")
     void everyCodeIsRaised() {

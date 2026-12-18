@@ -18,20 +18,20 @@ import static org.jooq.impl.DSL.noCondition;
  * The writer of {@code graphitron_configuration_defect}, the defects a graph's configuration has at
  * the parameter each is about, and the {@code graphitron_defect} rows above them; and the
  * {@code configuration} stage of the graphitron anchor phase, which judges the {@code <lint>} block,
- * the session and the {@code <outbox>} block.
+ * the session and the value of {@code <outbox><begin><fields>}.
  *
  * <p>The stage writes the warning codes the lint block silences, {@code graphitron_suppressed_defect_code},
  * which every reader of a stored warning reads to drop a silenced one, and the declarations the lint
  * block's excluded types match, {@code graphitron_lint_excluded_element}, which the
- * {@code lint-findings} stage reads, then the defects of the lint block, the session and the outbox
- * block as its last statement. It reads the configuration, the declared vocabularies, the element
- * entries and what the {@code outbox} stage resolved of the outbox block, its target, its payload keys
- * and the continuations it writes, so it runs after {@code outbox} and before {@code lint-findings}.
- * Where {@code <begin><fields>} says {@code EVERY_MUTATION}, every mutation writer depends on the
- * outbox block whether or not it carries {@code @outbox}, so the block's faults are raised here, at
- * the element that states each, besides at each {@code @outbox} by the {@code outbox} stage, whose
- * defects are entry defects: a stage prunes its defects by stage, so each stage writes one subtype. The {@code tenant-columns}
- * stage raises the tenant column's defects through {@link #write} from a rule of its own.
+ * {@code lint-findings} stage reads, then its defects as its last statement. It reads the
+ * configuration, the declared vocabularies and the element entries, and runs before
+ * {@code lint-findings}.
+ *
+ * <p>{@link #write} serves every stage raising configuration defects, each from a rule of its own:
+ * {@code configuration}; {@code tenant-columns}, for the tenant column's; and {@code outbox}, for the
+ * faults of the {@code <outbox>} block under {@code EVERY_MUTATION}, besides the entry defects it
+ * raises at each {@code @outbox}. A stage may raise defects of several kinds, its rows of each kind
+ * pruned apart, as {@link DefectSupertype} describes.
  */
 public final class ConfigurationDefects {
 
@@ -100,7 +100,7 @@ public final class ConfigurationDefects {
                 .toList()))
             // A rule row with no detail states a defect whose code says everything.
             .where(ruleColumn("DETAIL").isNotNull());
-        DefectSupertype.stage(dsl, graph, stage, c, IDENTITY, IDENTITY, parts);
+        DefectSupertype.stage(dsl, graph, stage, DefectSupertype.Subtype.CONFIGURATION, IDENTITY, IDENTITY, parts);
     }
 
     /** One column of the rule's rows, read by name as H2 folds it. */

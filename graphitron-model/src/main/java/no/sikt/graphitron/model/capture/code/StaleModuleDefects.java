@@ -63,7 +63,7 @@ public final class StaleModuleDefects {
     public static void write(DSLContext dsl, String graph) {
         RuleText.fill(dsl, GRAPHITRON_MODULE_DEFECT, STAGE_KEY, COLUMNS, ClasspathSourceCapture.GATHERER, STAGE,
             RULE, graph);
-        DefectSupertype.stage(dsl, graph, STAGE, GRAPHITRON_MODULE_DEFECT, IDENTITY, OWN_COLUMNS);
+        DefectSupertype.stage(dsl, graph, STAGE, DefectSupertype.Subtype.MODULE, IDENTITY, OWN_COLUMNS);
     }
 
     /**

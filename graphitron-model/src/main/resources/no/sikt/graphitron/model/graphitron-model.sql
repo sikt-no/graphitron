@@ -7639,7 +7639,7 @@ COMMENT ON TABLE graphitron_defect IS 'One defect a graph has, at the place its 
 COMMENT ON COLUMN graphitron_defect.graph_name IS 'the owning graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN graphitron_defect.place IS 'where the defect is, as its subtype renders it from its own key: a written position as file, line and column for graphitron_entry_defect, a workspace module''s coordinate for graphitron_module_defect, a configuration parameter such as <tenantColumn> for graphitron_configuration_defect. A rendering and never parsed back, the subtype holding the columns it is spelled from';
 COMMENT ON COLUMN graphitron_defect.code IS 'which defect, a graphitron_defect_type key';
-COMMENT ON COLUMN graphitron_defect.stage IS 'the stage that raised it, a meta_stage key, completing the key: a stage stages, prunes and merges only the rows it raised, of whichever subtype it writes';
+COMMENT ON COLUMN graphitron_defect.stage IS 'the stage that raised it, a meta_stage key, completing the key. A stage may raise defects of several kinds, and its rows of one kind are its slice, staged, pruned and merged by the stage and the kind together';
 COMMENT ON COLUMN graphitron_defect.kind IS 'which subtype states the place: ENTRY a written position, MODULE a workspace module read stale, CONFIGURATION a configuration parameter. Each subtype pins its own and references this row through it';
 
 -- What a defect's message quotes after its code's statement, at the defect's own key: facts of their
@@ -7662,7 +7662,7 @@ COMMENT ON TABLE graphitron_defect_detail IS 'One part of what one defect''s mes
 COMMENT ON COLUMN graphitron_defect_detail.graph_name IS 'the owning graph''s partition, carried from the defect';
 COMMENT ON COLUMN graphitron_defect_detail.place IS 'the defect''s place, as its subtype renders it';
 COMMENT ON COLUMN graphitron_defect_detail.code IS 'the defect''s code';
-COMMENT ON COLUMN graphitron_defect_detail.stage IS 'the stage that raised the defect, which writes this row in the same staged merge; with the three columns before it, the defect''s key';
+COMMENT ON COLUMN graphitron_defect_detail.stage IS 'the stage that raised the defect, which writes this row in the same staged merge; with the three columns before it, the defect''s key. The details are pruned within the stage and the kind of the defect they hang under';
 COMMENT ON COLUMN graphitron_defect_detail.part IS 'which part of what the defect names this is, its order: 0 where the defect names one thing, the refused entry''s 0-based position within its mapping string where an argMapping string''s defect names each entry it refuses, and how many of its kind sort before it where a configuration defect names several ids, columns or types';
 COMMENT ON COLUMN graphitron_defect_detail.detail IS 'the specific itself: the name a written directive got wrong, why one entry of a mapping string is refused, the module read stale with its times, the configuration''s pattern or ids';
 
@@ -7767,7 +7767,7 @@ COMMENT ON TABLE graphitron_configuration_defect IS 'One defect in a graph''s co
 COMMENT ON COLUMN graphitron_configuration_defect.graph_name IS 'the graph whose configuration it is';
 COMMENT ON COLUMN graphitron_configuration_defect.parameter IS 'the configuration parameter the defect is about, as the plugin''s reference names it: tenantColumn, disabledRules (the <lint> block''s), sessionState, or an element of the <outbox> block, outboxTarget (its target, reported at the block itself), outboxPayload (its <payload>), outboxBeginPayload (its <begin><payload>) or outboxBeginFields (its <begin><fields>); with the graph, the code and the stage, the key';
 COMMENT ON COLUMN graphitron_configuration_defect.code IS 'which defect, a graphitron_defect_type key';
-COMMENT ON COLUMN graphitron_configuration_defect.stage IS 'the stage that raised it, tenant-columns for the tenant column''s and configuration for the lint block''s, the session''s and the <outbox> block''s, held to meta_stage through the foreign key into graphitron_defect';
+COMMENT ON COLUMN graphitron_configuration_defect.stage IS 'the stage that raised it, tenant-columns for the tenant column''s, configuration for the lint block''s, the session''s and <begin><fields>, and outbox for the <outbox> block''s faults under EVERY_MUTATION, held to meta_stage through the foreign key into graphitron_defect';
 COMMENT ON COLUMN graphitron_configuration_defect.place IS 'the place graphitron_defect states, the parameter as an author finds it in a build file, nested as the build file nests it: <tenantColumn>, <lint><disabledRules>, <sessionState>, <outbox>, <outbox><payload>, <outbox><begin><payload> or <outbox><begin><fields>. Generated, so nothing writes it';
 COMMENT ON COLUMN graphitron_configuration_defect.kind IS 'always CONFIGURATION, the subtype of graphitron_defect this relation is, pinned so the foreign key holds the row to a defect of that kind. Generated, so nothing writes it';
 
@@ -15223,6 +15223,7 @@ INSERT INTO meta_stage_write VALUES
   ('entity-key-alternatives', 'graphitron_accept_shape'),
   ('nodes-served-by-id', 'graphitron_node_served_by_id'),
   ('outbox', 'graphitron_entry_defect'),
+  ('outbox', 'graphitron_configuration_defect'),
   ('outbox', 'graphitron_defect'),
   ('outbox', 'graphitron_defect_detail'),
   ('outbox', 'graphitron_outbox_context'),
@@ -15363,7 +15364,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('binding-claims', 'table-types'),
   ('call-context-keys', 'code-references'),
   ('code-references', 'macro-expansion'),
-  ('configuration', 'outbox'),
   ('directive-applications', 'code-references'),
   ('argmapping-landings', 'directive-applications'),
   ('assert-types', 'directive-applications'),
@@ -18420,7 +18420,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_configuration_defect', 'configuration-defect', 'graphitron',
    'One defect in a graph''s configuration, at the configuration parameter it is about, under the rule and the stage that raised it.',
    'For example <tenantColumn>film_idd</tenantColumn> matching no column of the graph''s catalogs is a TENANT_COLUMN_UNMATCHED row at tenantColumn, and a build with no <sessionState> block a SESSION_STATE_MISSING row at sessionState; a configuration with nothing wrong has no row.',
-   'A configuration that is wrong is a defect like any other, stored so the build, the editor and the MCP server read one verdict rather than the build alone failing on it. No document wrote it, so its place is the parameter, named under its graph: every run has that place, where a build file is one only a Maven run reads from. Keyed by the parameter and the code rather than by what the defect is about, since several of those (the ids a <disabledRules> cannot disable, the tables a tenant pattern names two columns on) are one thing for the author to fix, and some defects are an absence with nothing to point at; what each is about is read off the relations its rule reads, and the detail names it. Written by the stage holding the facts each judges, tenant-columns for the pattern and configuration for the lint block, the session and the <outbox> block, which it judges after the outbox stage has resolved it, in the same staged merge as the supertype.'),
+   'A configuration that is wrong is a defect like any other, stored so the build, the editor and the MCP server read one verdict rather than the build alone failing on it. No document wrote it, so its place is the parameter, named under its graph: every run has that place, where a build file is one only a Maven run reads from. Keyed by the parameter and the code rather than by what the defect is about, since several of those (the ids a <disabledRules> cannot disable, the tables a tenant pattern names two columns on) are one thing for the author to fix, and some defects are an absence with nothing to point at; what each is about is read off the relations its rule reads, and the detail names it. Written by the stage holding the facts each judges, tenant-columns for the pattern, configuration for the lint block, the session and <begin><fields>, and outbox for the faults of the <outbox> block under EVERY_MUTATION, besides the entry defects it raises at each @outbox, in the same staged merge as the supertype.'),
   ('graphitron_entry_defect', 'graphitron-entry-defect', 'graphitron',
    'A defect a schema has at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the subtype of graphitron_defect at a written position, which a gatherer extends with detail relations where a defect has more to say than its code and detail.',
    'For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_entry_defect_claim is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.',

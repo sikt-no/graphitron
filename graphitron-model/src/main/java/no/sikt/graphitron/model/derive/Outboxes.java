@@ -37,8 +37,13 @@ import static org.jooq.impl.DSL.noCondition;
  * {@code _rule}, a message before its keys so a message that goes takes its keys by cascade. In a
  * graph that configures begin messages, the context of each field that writes one follows, every
  * mutation writer with an {@code @outbox} or, under {@code EVERY_MUTATION}, every one: the begin message
- * its transactions open with, configured or its own, the applied message that is, and its continuation. The defects are this stage's own rule, {@link EntryDefects#OUTBOX}, written
- * last with the argMapping entries under them, so they read the rows this stage has just written.
+ * its transactions open with, configured or its own, the applied message that is, and its continuation.
+ *
+ * <p>The defects are written last, so they read the rows this stage has just written, and at two kinds
+ * of place: entry defects at each {@code @outbox} from this stage's own rules, {@link EntryDefects#OUTBOX}
+ * among them, with the argMapping entries under them; and, under {@code EVERY_MUTATION}, where every
+ * mutation writer writes through the outbox block, configuration defects at the element of the block
+ * stating each fault, through {@link ConfigurationDefects#write}.
  * Runs after the occurrences and their producers, which a message's placement is judged against.
  */
 public final class Outboxes {
@@ -60,6 +65,7 @@ public final class Outboxes {
         keys(dsl, graph);
         contexts(dsl, graph);
         EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX_PARTS, EntryDefects.OUTBOX, EntryDefects.OUTBOX_BEGIN);
+        ConfigurationDefects.write(dsl, graph, "outbox", "graphitron_outbox_configuration_defect_rule");
     }
 
     /**

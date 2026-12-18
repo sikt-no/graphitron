@@ -26,7 +26,7 @@ type Mutation {
 
 extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'", rows: """
   place,    code,             stage
-  <outbox>, OUTBOX_NO_TARGET, configuration
+  <outbox>, OUTBOX_NO_TARGET, outbox
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

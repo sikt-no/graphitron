@@ -31,8 +31,8 @@ type Mutation {
 
 extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'", rows: """
   place,                    code,                   stage
-  <outbox><begin><payload>, OUTBOX_PAYLOAD_INVALID, configuration
-  <outbox><payload>,        OUTBOX_PAYLOAD_INVALID, configuration
+  <outbox><begin><payload>, OUTBOX_PAYLOAD_INVALID, outbox
+  <outbox><payload>,        OUTBOX_PAYLOAD_INVALID, outbox
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_PAYLOAD_INVALID'",

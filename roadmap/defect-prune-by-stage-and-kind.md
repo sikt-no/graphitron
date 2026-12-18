@@ -103,6 +103,17 @@ The fact documents are the evidence. Each claim below fails on today's tree.
 * `DefectStageGateTest` gains a case binding `DefectSupertype.Subtype` to the DDL. Each constant's name equals the generation expression of its table's `kind` column, read from the store's `INFORMATION_SCHEMA.COLUMNS`. And every table holding a foreign key to `graphitron_defect`'s `(graph_name, place, code, stage, kind)` is some constant's table. A fourth subtype then fails the build until it has a handle.
 * The existing gates cover the rest: `DefectStageGateTest`'s rule-file checks (the new file's suffix maps it to `graphitron_configuration_defect`), the stage-order gate over `meta_stage_dependency`, and `ViewComplexityTest`. `MAX_UNION_DEPTH` stays at 7: the configuration rule leaves the ceiling, but six other rule files still measure 7 at the time of writing (among them `graphitron_fetcher_entry_defect_rule` and `graphitron_root_field_entry_defect_rule`).
 
+## Implementation notes
+
+Where the implementation departs from the plan above, and why:
+
+* **The two-kind document claims no entry place.** An entry defect's place is the absolute path of the file the scenario writes, so the document slices by `place = '<outbox>'` and `place <> '<outbox>'` instead, and pins the entry defect at `Mutation.createFilm` through `graphitron_entry_defect_site`. Run against the tree before the change, its first reading loses the entry defect and both details, and its second the entry defect and its detail.
+* **The gate also holds the constants to `graphitron_defect`'s `CHECK` on `kind`** (the take-up consultation's suggestion), so a kind added to the check before any table exists for it fails too. Its foreign-key scan reads `SchemaCatalog`, as the gate's other cases do; only the generation expression is a direct `INFORMATION_SCHEMA.COLUMNS` read.
+* **`meta_relation`'s rationale for `graphitron_configuration_defect`** said `configuration` judges the `<outbox>` block after the `outbox` stage resolves it; it now names `outbox` as the writer of the block's faults. The take-up consultation found it; § DDL comments did not list it.
+* **R1129's implementation note** recording the constraint this item lifts gains a sentence saying it is superseded.
+* No `meta_stage_write_kind` row was needed: no gate asked for one.
+* **Left open for Alf or Filip (handover consultation).** § Ownership places a rule's codes at the stage its inputs end at, and § Adding a defect at the first stage holding the facts it reads. Neither places `OUTBOX_NO_TARGET`'s `EVERY_MUTATION` arm at `outbox`, since it reads only captured relations, though neither forbids it. The rule file's header gives the reason (the other outcome of one judgment at one parameter) rather than stating a criterion. "One judgment of one parameter stays in one stage" is a candidate ruling for § Adding a defect if they want it stated.
+
 ## Retired vocabulary
 
 * "each stage writes one subtype" and "a stage prunes its defects by stage": `ConfigurationDefects` javadoc, the DDL comments above, and anywhere else the sweep finds them.

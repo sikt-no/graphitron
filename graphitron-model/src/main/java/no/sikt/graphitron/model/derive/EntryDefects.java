@@ -598,7 +598,7 @@ public final class EntryDefects {
             .from(p)
             .join(e).on(same)
             .where(DSL.field(DSL.name("p", "DETAIL")).isNotNull(), DSL.field(DSL.name("e", "DETAIL")).isNull());
-        DefectSupertype.stage(dsl, graphName, stage, GRAPHITRON_ENTRY_DEFECT, KEY, OWN_COLUMNS, partRows);
+        DefectSupertype.stage(dsl, graphName, stage, DefectSupertype.Subtype.ENTRY, KEY, OWN_COLUMNS, partRows);
     }
 
     /** Stages the defects {@code rules} raise, every one {@code stage}'s, emptying the stage table first. */
@@ -622,6 +622,6 @@ public final class EntryDefects {
      * states: the tail of {@link #derive}, for a writer that fills the stage table itself.
      */
     static void stage(DSLContext dsl, String graphName, String stage) {
-        DefectSupertype.stage(dsl, graphName, stage, GRAPHITRON_ENTRY_DEFECT, KEY, OWN_COLUMNS);
+        DefectSupertype.stage(dsl, graphName, stage, DefectSupertype.Subtype.ENTRY, KEY, OWN_COLUMNS);
     }
 }

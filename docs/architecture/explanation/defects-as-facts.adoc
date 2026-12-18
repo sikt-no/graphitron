@@ -143,19 +143,24 @@ only early relations, their path codes read what `argmapping-landings` writes, a
 check waits for `outbox` (Alf, 2026-11-14). A stage whose own run has to stay lean writes no defects: its codes go to a stage of their own
 straight after it, which writes nothing but those defects, as `occurrence-depth-defects` does for the
 depth loop's `occurrence-depths` (Alf, 2026-11-12). The defects of one stage are a subtype of the
-relation, `stage` the column identifying it (Alf, 2026-12-02), so each stage writes only its own: it
-stages its defects, from every rule file of its own in one stage table or, for the walk, from the
-defects its depths gathered once the last depth is walked, prunes the rows of its own stage the stage
-table lacks, a defect's details going with it by cascade, and merges the stage table in, so no
-unchanged defect is written (Alf, 2026-11-29). The supertype is written in the same staged merge:
-the stage derives its `graphitron_defect` rows from the subtype rows it staged, prunes the subtype's
-rows and then the supertype's rows of its own stage that the reading no longer states, and merges
-the supertype before the subtype. The prune runs at the stage's own write, not once
-after the gatherer's last stage, and another stage's rows are never touched. A detail row names the
-stage that wrote it, which is the stage that raised its defect, and that stage stages its details
-the same way after its defects, pruning the details of its own stage that the reading no longer
-states under a defect it still raises, as `fact-model.adoc` describes for every stage-written
-relation.
+relation, `stage` the column identifying it (Alf, 2026-12-02), so each stage writes only its own. A
+stage raises its defects at whatever kind of place each is judged at, an `@outbox` at its written
+position and the outbox configuration at its parameter, so a stage may write several of the
+subtypes, and its rows of one kind are its slice: the stage and the kind together own them, as the
+kind and the call's kind together own an argument binding. For each kind it raises, a stage stages
+its defects, from every rule file of its own of that kind in one stage table or, for the walk, from
+the defects its depths gathered once the last depth is walked, prunes the rows of its own stage and
+kind the stage table lacks, a defect's details going with it by cascade, and merges the stage table
+in, so no unchanged defect is written (Alf, 2026-11-29). The supertype is written in the same staged
+merge: the stage derives its `graphitron_defect` rows from the subtype rows it staged, prunes the
+subtype's rows and then the supertype's rows of its own stage and kind that the reading no longer
+states, and merges the supertype before the subtype. The prune runs at the stage's own write, not
+once after the gatherer's last stage, and another stage's rows are never touched. A detail row names
+the stage that wrote it, which is the stage that raised its defect, and that stage stages its
+details the same way after its defects, pruning the details of its own stage and kind that the
+reading no longer states under a defect it still raises, the kind read off the defect a detail hangs
+under, as a pair carrying no kind is sliced by the kind of the fill it hangs under, and as
+`fact-model.adoc` describes for every stage-written relation.
 
 A stage that states a relation and refuses what the relation cannot hold decides once, in the
 relation's rule, and the defect is the stored relation's absence: the rule writes no row for a

@@ -1,5 +1,10 @@
 # Under <begin><fields>EVERY_MUTATION</fields>, a configured target that does not resolve is a
-# defect at the <outbox> block, naming what is wrong with it as the one at each @outbox does.
+# defect at the <outbox> block, naming what is wrong with it as the one at each @outbox does. The
+# outbox stage judges both, so it raises defects of two kinds in one reading: an entry defect at
+# Mutation.createFilm's @outbox and a configuration defect at <outbox>, each under stage outbox,
+# neither write pruning the other's. The second reading, under WITH_OUTBOX, is the configuration
+# defect's near miss: it prunes that defect and its detail and keeps the entry defect and its own.
+# The entry defect's near miss is outbox-target-invalid's.
 
 extend schema @withConfiguration(
   outboxTable: "no_such_outbox",
@@ -8,30 +13,69 @@ extend schema @withConfiguration(
   outboxBeginFields: "EVERY_MUTATION"
 )
 
-interface Node { id: ID! }
-
-type Film implements Node @table(name: "film") @node {
-  id: ID! @nodeId
-  title: String
-}
-
-input FilmInput { title: String }
-
-type Query { films: [Film] }
-
-type Mutation {
-  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
-}
+extend schema @withFacts(docs: [
+  {path: "shapes/outbox-every-mutation-target-invalid/m-t0", as: "outbox-every-mutation-target-invalid.m"}])
 
 extend schema @expectEquals(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'", rows: """
   place,    code,                  stage
-  <outbox>, OUTBOX_TARGET_INVALID, configuration
+  <outbox>, OUTBOX_TARGET_INVALID, outbox
   """)
 
-extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'OUTBOX_TARGET_INVALID'",
-    rows: """
-  place,    detail
-  <outbox>, "<table> no_such_outbox is not one table of the jOOQ catalog with a type column and a payload column that is JSON, JSONB or text"
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  OUTBOX_TARGET_INVALID, Mutation.createFilm
   """)
 
-extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+# Both kinds under the one stage, the entry defect's place being its written position.
+extend schema @expectEquals(relation: "graphitron_defect", where: "code = 'OUTBOX_TARGET_INVALID'", rows: """
+  stage,  kind
+  outbox, CONFIGURATION
+  outbox, ENTRY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'OUTBOX_TARGET_INVALID' AND place = '<outbox>'", rows: """
+  stage,  part, detail
+  outbox, 0,    "<table> no_such_outbox is not one table of the jOOQ catalog with a type column and a payload column that is JSON, JSONB or text"
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'OUTBOX_TARGET_INVALID' AND place <> '<outbox>'", rows: """
+  stage,  part, detail
+  outbox, 0,    "<table> no_such_outbox is not one table of the jOOQ catalog with a type column and a payload column that is JSON, JSONB or text"
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withConfiguration(
+  outboxTable: "no_such_outbox",
+  outboxPayload: "execution: $scope.executionId",
+  outboxBegin: true,
+  outboxBeginFields: "WITH_OUTBOX"
+)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/outbox-every-mutation-target-invalid/m-t0", as: "outbox-every-mutation-target-invalid.m"}])
+
+# The outbox stage ran again and pruned its configuration slice, the detail with it; its entry
+# slice, and the detail under it, stay.
+extend schema @assertEmpty(relation: "graphitron_configuration_defect", where: "parameter <> 'sessionState'")
+
+extend schema @assertEmpty(relation: "graphitron_defect_detail",
+    where: "code = 'OUTBOX_TARGET_INVALID' AND place = '<outbox>'")
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  OUTBOX_TARGET_INVALID, Mutation.createFilm
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect", where: "code = 'OUTBOX_TARGET_INVALID'", rows: """
+  stage,  kind
+  outbox, ENTRY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'OUTBOX_TARGET_INVALID' AND place <> '<outbox>'", rows: """
+  stage,  part, detail
+  outbox, 0,    "<table> no_such_outbox is not one table of the jOOQ catalog with a type column and a payload column that is JSON, JSONB or text"
+  """)
