@@ -227,24 +227,24 @@ type Mutation {
 # hop from the routine's result into rental, whose arrival columns are rental's key
 # (Mutation.rentFilmPayload.rental), which is rental all the same.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: """
-  coordinate,                              read,     arity, key_table, key_constraint, origin, start_target_type, start_position
-  Query.filmDetailsBatch.language,         COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  coordinate,                              read,     arity, key_table, key_constraint, origin, path_target_type, start_position
+  Query.filmDetailsBatch.language,         COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Language,
   Query.filmDetailsBatch.inventories,      COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Inventory,         0
-  Query.filmDetailsBatch.conditionedActors, COLUMNS, ONE,   film,      film_pkey,      SOURCE, ,
-  Query.categoryKeys.parent,               COLUMNS,  ONE,   category,  category_pkey,  SOURCE, ,
+  Query.filmDetailsBatch.conditionedActors, COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor,
+  Query.categoryKeys.parent,               COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,
   Query.categoryKeys.children,             COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,          0
-  Query.recentlyCreatedFilmsBatched.films, ACCESSOR, MANY,  film,      film_pkey,      TARGET, ,
-  Query.nestedRecentlyCreatedFilms.films,  ACCESSOR, MANY,  film,      film_pkey,      TARGET, ,
-  Query.serviceFilmById.film,              COLUMNS,  ONE,   film,      film_pkey,      TARGET, ,
+  Query.recentlyCreatedFilmsBatched.films, ACCESSOR, MANY,  film,      film_pkey,      TARGET, Film,
+  Query.nestedRecentlyCreatedFilms.films,  ACCESSOR, MANY,  film,      film_pkey,      TARGET, Film,
+  Query.serviceFilmById.film,              COLUMNS,  ONE,   film,      film_pkey,      TARGET, Film,
   Query.serviceFilmById.census,            COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
-  Query.filmKeySummaries.keyCensus,        ACCESSOR, ONE,   film,      film_pkey,      SOURCE, ,
-  Query.filmKeySummaries.languages,        ACCESSOR, ONE,   film,      film_pkey,      SOURCE, ,
-  Query.occupantsBatch.occupants,          ACCESSOR, MANY,  address,   address_pkey,   SOURCE, ,
-  Query.schemaAEvents.events,              ACCESSOR, MANY,  event,     event_pkey,     TARGET, ,
+  Query.filmKeySummaries.keyCensus,        ACCESSOR, ONE,   film,      film_pkey,      SOURCE, String,
+  Query.filmKeySummaries.languages,        ACCESSOR, ONE,   film,      film_pkey,      SOURCE, Language,
+  Query.occupantsBatch.occupants,          ACCESSOR, MANY,  address,   address_pkey,   SOURCE, AddressOccupant,
+  Query.schemaAEvents.events,              ACCESSOR, MANY,  event,     event_pkey,     TARGET, Event,
   Query.referredFilm.referrer,             COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
   Query.referredFilm.referrers,            COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
-  Query.handedReferredFilm.film,           ACCESSOR, ONE,   film,      film_pkey,      SOURCE, ,
-  Query.filmBox.details.language,          COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Query.handedReferredFilm.film,           ACCESSOR, ONE,   film,      film_pkey,      SOURCE, FilmReferrer,
+  Query.filmBox.details.language,          COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Language,
   Film.titleUppercase,                     COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
   Film.languageByService,                  COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
   Film.castMembers,                        COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
@@ -254,13 +254,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", row
   Mutation.rentFilmPayload.rental,         COLUMNS,  ONE,   rental,    rental_pkey,    TARGET, Rental,            0
   Film.languageSplit,                      COLUMNS,  ONE,   language,  language_pkey,  TARGET, Language,          0
   Film.actors,                             COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Actor,             0
-  Film.conditionedActors,                  COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Film.conditionedActors,                  COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Actor,
   Film.details.language,                   COLUMNS,  ONE,   language,  language_pkey,  TARGET, Language,          0
   Language.films,                          COLUMNS,  ONE,   language,  language_pkey,  SOURCE, Film,              0
-  Customer.address,                        COLUMNS,  ONE,   customer,  customer_pkey,  SOURCE, ,
+  Customer.address,                        COLUMNS,  ONE,   customer,  customer_pkey,  SOURCE, Address,
   Category.parent,                         COLUMNS,  ONE,   category,  category_pkey,  TARGET, Category,          0
   Category.children,                       COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,          0
-  Category.grandparent,                    COLUMNS,  ONE,   category,  category_pkey,  SOURCE, ,
+  Category.grandparent,                    COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,
   """)
 
 # The key each column step's columns are exactly on each of its sides: on its arrival, as film to

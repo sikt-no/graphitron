@@ -41,6 +41,6 @@ extend schema @expectEquals(relation: "graphitron_join_path_step",
 # the step from the function's result to film.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
     where: "coordinate LIKE 'Query.%'", rows: """
-  coordinate,          read,    arity, key_table, key_constraint, origin, start_target_type, start_position
+  coordinate,          read,    arity, key_table, key_constraint, origin, path_target_type, start_position
   Query.wrapped.films, COLUMNS, MANY,  film,      film_pkey,      TARGET, Film,              0
   """)

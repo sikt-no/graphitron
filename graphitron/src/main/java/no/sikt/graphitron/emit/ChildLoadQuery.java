@@ -17,7 +17,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION_CARRIER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_EDGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
@@ -28,12 +30,15 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
 import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.select;
@@ -43,8 +48,8 @@ import static org.jooq.impl.DSL.selectOne;
  * The child connections the store loads, as {@link ReadAdmission} admits them: per occurrence, the
  * page each parent is read ({@link PageValues}: the table, the field's default order, its page size,
  * what it selects and the condition method the table has),
- * the table its parent's key is of and how the one hop its lift starts at pairs that key with the
- * shared table, and the frame and connection its fetcher runs in. {@link ChildLoadEmitter} renders its
+ * the table its parent's key is read off, the table that key binds and the columns it binds there,
+ * the hops on from that table to the shared one, and the frame and connection its fetcher runs in. {@link ChildLoadEmitter} renders its
  * body.
  */
 public final class ChildLoadQuery {
@@ -52,8 +57,9 @@ public final class ChildLoadQuery {
     private ChildLoadQuery() {}
 
     /**
-     * One column pair of the hop a child's page is correlated by, as the step states it from the
-     * parent's side: the key's column on the parent's table, and the shared table's column it equals.
+     * One column of the key a child's page is correlated by, as its lift states it
+     * ({@code graphitron_occurrence_producer_lift_column}): the column of the parent's table the value
+     * is read off, and the column of the table the page starts at that it equals.
      */
     public record Correlation(ColumnRef key, ColumnRef base) {
         public Correlation {
@@ -63,15 +69,19 @@ public final class ChildLoadQuery {
     }
 
     /**
-     * One child connection the store loads: the page each parent reads, the parent's key table, the
-     * hop's pairs, and its frame and connection.
+     * One child connection the store loads: the page each parent reads, the table the parent's key is
+     * read off, the table the page starts at, which the key binds, the key's columns in key order, the
+     * hops on from that table to the shared one, none where the page starts at it, and its frame and
+     * connection.
      */
-    public record Load(PageValues page, TableRef parentTable, List<Correlation> correlation, FrameQuery.Row frame,
-                       Optional<ConnectionQuery.Row> connection) {
+    public record Load(PageValues page, TableRef parentTable, TableRef anchor, List<Correlation> correlation,
+                       List<RootQuery.JoinHop> hops, FrameQuery.Row frame, Optional<ConnectionQuery.Row> connection) {
         public Load {
             Objects.requireNonNull(page, "page");
             Objects.requireNonNull(parentTable, "parentTable");
+            Objects.requireNonNull(anchor, "anchor");
             correlation = List.copyOf(correlation);
+            hops = List.copyOf(hops);
             Objects.requireNonNull(frame, "frame");
             Objects.requireNonNull(connection, "connection");
         }
@@ -111,6 +121,38 @@ public final class ChildLoadQuery {
         }
     }
 
+    /** One step on from the table a load's key binds, as stored: the table it reaches, its column pairs and condition methods. */
+    private record Step(String source, String schema, String table, List<List<String>> pairs,
+                        List<RootQuery.JoinMethod> methods) {}
+
+    /**
+     * {@code steps} as joins on from {@code anchor}, each pair resolved against the generated classes of
+     * the tables it joins; {@code null} where a step reaches a table the catalog has no class for.
+     */
+    private static List<RootQuery.JoinHop> hops(StoreHandle store, String coordinate, TableRef anchor,
+                                                List<Step> steps) {
+        var hops = new ArrayList<RootQuery.JoinHop>();
+        var left = anchor;
+        for (var step : steps) {
+            var target = RootQuery.tableRef(store, step.source(), step.schema(), step.table());
+            if (target == null) {
+                return null;
+            }
+            var from = left;
+            var pairs = step.pairs().stream().map(pair -> new RootQuery.Pair(RootQuery.columnOf(from, pair.get(0)),
+                RootQuery.columnOf(target, pair.get(1)))).toList();
+            if (pairs.stream().anyMatch(pair -> pair.from() == null || pair.to() == null)
+                    || pairs.isEmpty() && step.methods().isEmpty()) {
+                throw new IllegalStateException("Graphitron generator bug (child load): the store states "
+                    + coordinate + " a step to " + step.table() + " pairing a column its table's generated class"
+                    + " does not carry, or joining by neither a column pair nor a condition");
+            }
+            hops.add(new RootQuery.JoinHop(target, pairs, step.methods()));
+            left = target;
+        }
+        return hops;
+    }
+
     /** The default order of one load: its choice, the table it is read against, and its keys in order. */
     private record Order(RootQuery.DefaultOrder order, List<RootQuery.Key> keys) {}
 
@@ -144,22 +186,42 @@ public final class ChildLoadQuery {
         var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
         var ts = GRAPHITRON_TABLETYPE_SESSION;
         var m = STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
-        var sc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
+        var lc = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+        var lc0 = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN.as("child_load_first_key_column");
         var fc = SQL_COLUMN.as("child_load_key_column");
         var tc = SQL_COLUMN.as("child_load_base_column");
-        // The pairs of the hop the lift starts at, from the key's side, in pair order.
+        // The key's columns as the lift states them, read off the parent and bound where the page starts, in key order.
         var correlation = multiset(select(fc.COLUMN_NAME, fc.JOOQ_NAME, fc.BINDING_TYPE, fc.DATABASE_TYPE,
                     tc.COLUMN_NAME, tc.JOOQ_NAME, tc.BINDING_TYPE, tc.DATABASE_TYPE)
-                .from(sc)
-                .join(fc).on(fc.SOURCE_NAME.eq(sc.FROM_SOURCE_NAME), fc.TABLE_SCHEMA.eq(sc.FROM_SCHEMA),
-                    fc.TABLE_NAME.eq(sc.FROM_TABLE), fc.COLUMN_NAME.eq(sc.FROM_COLUMN))
-                .join(tc).on(tc.SOURCE_NAME.eq(sc.TO_SOURCE_NAME), tc.TABLE_SCHEMA.eq(sc.TO_SCHEMA),
-                    tc.TABLE_NAME.eq(sc.TO_TABLE), tc.COLUMN_NAME.eq(sc.TO_COLUMN))
-                .where(sc.GRAPH_NAME.eq(kr.GRAPH_NAME), sc.COORDINATE.eq(kr.COORDINATE),
-                    sc.TARGET_TYPE.eq(kr.START_TARGET_TYPE), sc.POSITION.eq(kr.START_POSITION))
-                .orderBy(sc.ORDINAL))
+                .from(lc)
+                .join(fc).on(fc.SOURCE_NAME.eq(lc.READ_SOURCE_NAME), fc.TABLE_SCHEMA.eq(lc.READ_SCHEMA),
+                    fc.TABLE_NAME.eq(lc.READ_TABLE), fc.COLUMN_NAME.eq(lc.READ_COLUMN))
+                .join(tc).on(tc.SOURCE_NAME.eq(lc.BOUND_SOURCE_NAME), tc.TABLE_SCHEMA.eq(lc.BOUND_SCHEMA),
+                    tc.TABLE_NAME.eq(lc.BOUND_TABLE), tc.COLUMN_NAME.eq(lc.BOUND_COLUMN))
+                .where(lc.GRAPH_NAME.eq(kr.GRAPH_NAME), lc.COORDINATE.eq(kr.COORDINATE))
+                .orderBy(lc.KEY_POSITION))
             .convertFrom(rs -> rs.map(r -> new Correlation(new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
                 new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));
+        // The hops on from the table the key binds, toward the need the lift walks: after the one the
+        // query starts at, else every one; each with its column pairs and its condition methods.
+        var js = GRAPHITRON_JOIN_PATH_STEP;
+        var sc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
+        var sm = GRAPHITRON_JOIN_PATH_STEP_METHOD;
+        var steps = multiset(select(js.TO_SOURCE_NAME, js.TO_SCHEMA, js.TO_TABLE,
+                    multiset(select(sc.FROM_COLUMN, sc.TO_COLUMN).from(sc)
+                        .where(sc.GRAPH_NAME.eq(js.GRAPH_NAME), sc.COORDINATE.eq(js.COORDINATE),
+                            sc.TARGET_TYPE.eq(js.TARGET_TYPE), sc.POSITION.eq(js.POSITION))
+                        .orderBy(sc.ORDINAL)).convertFrom(rs -> rs.map(r -> List.of(r.value1(), r.value2()))),
+                    multiset(select(sm.METHOD_CLASS_NAME, sm.METHOD_NAME).from(sm)
+                        .where(sm.GRAPH_NAME.eq(js.GRAPH_NAME), sm.COORDINATE.eq(js.COORDINATE),
+                            sm.TARGET_TYPE.eq(js.TARGET_TYPE), sm.POSITION.eq(js.POSITION))
+                        .orderBy(sm.METHOD_CLASS_NAME, sm.METHOD_NAME))
+                        .convertFrom(rs -> rs.map(r -> new RootQuery.JoinMethod(r.value1(), r.value2()))))
+                .from(js)
+                .where(js.GRAPH_NAME.eq(kr.GRAPH_NAME), js.COORDINATE.eq(kr.COORDINATE),
+                    js.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE), js.POSITION.gt(coalesce(kr.START_POSITION, inline(-1))))
+                .orderBy(js.POSITION))
+            .convertFrom(rs -> rs.map(r -> new Step(r.value1(), r.value2(), r.value3(), r.value4(), r.value5())));
         var session = field(exists(selectOne().from(ts)
             .where(ts.GRAPH_NAME.eq(ge.GRAPH_NAME), ts.TYPE_NAME.eq(ge.ITEM_TYPE_NAME))));
         // The condition method the shared table has, where the field filters it: the one table the
@@ -169,8 +231,9 @@ public final class ChildLoadQuery {
         var out = new LinkedHashMap<String, Load>();
         store.dsl()
             .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, ge.ITEM_TYPE_NAME, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
-                te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, kr.KEY_SOURCE_NAME, kr.KEY_SCHEMA, kr.KEY_TABLE, correlation,
-                m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS)
+                te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lc0.READ_SOURCE_NAME, lc0.READ_SCHEMA, lc0.READ_TABLE, correlation,
+                m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
+                lc0.BOUND_SOURCE_NAME, lc0.BOUND_SCHEMA, lc0.BOUND_TABLE, steps)
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(cn).on(cn.GRAPH_NAME.eq(o.GRAPH_NAME), cn.COORDINATE.eq(o.COORDINATE))
@@ -178,6 +241,7 @@ public final class ChildLoadQuery {
             .join(ge).on(ge.GRAPH_NAME.eq(gc.GRAPH_NAME), ge.TYPE_NAME.eq(gc.EDGE_TYPE_NAME))
             .join(te).on(te.GRAPH_NAME.eq(ge.GRAPH_NAME), te.TYPE_NAME.eq(ge.ITEM_TYPE_NAME))
             .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE))
+            .leftJoin(lc0).on(lc0.GRAPH_NAME.eq(kr.GRAPH_NAME), lc0.COORDINATE.eq(kr.COORDINATE), lc0.KEY_POSITION.eq(0))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
             .leftJoin(m).on(m.GRAPH_NAME.eq(o.GRAPH_NAME))
             .leftJoin(bt).on(bt.GRAPH_NAME.eq(o.GRAPH_NAME), bt.COORDINATE.eq(o.COORDINATE),
@@ -189,12 +253,19 @@ public final class ChildLoadQuery {
             .forEach(row -> {
                 String coordinate = row.value1();
                 var table = RootQuery.tableRef(store, row.value5(), row.value6(), row.value7());
-                var parent = RootQuery.tableRef(store, row.value9(), row.value10(), row.value11());
+                var parent = row.value9() == null ? null : RootQuery.tableRef(store, row.value9(), row.value10(), row.value11());
+                var anchor = row.value18() == null ? null : RootQuery.tableRef(store, row.value18(), row.value19(), row.value20());
                 var order = orders.get(coordinate);
-                if (table == null || parent == null || order == null || row.value12().isEmpty()) {
+                if (table == null || parent == null || anchor == null || order == null || row.value12().isEmpty()) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
-                        + coordinate + " and states it no table, parent table, default order or hop its lift"
-                        + " starts at; a connection with nothing to order by is LIST_ORDER_UNDETERMINED");
+                        + coordinate + " and states it no table, key column, default order or table its key binds;"
+                        + " a connection with nothing to order by is LIST_ORDER_UNDETERMINED");
+                }
+                // The hops on from the table the key binds: after the one the lift starts at, else every one.
+                var hops = hops(store, coordinate, anchor, row.value21());
+                if (hops == null || !(hops.isEmpty() ? anchor : hops.getLast().target()).equals(table)) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                        + coordinate + " and states no path from the table its key binds to the table it reads");
                 }
                 // Participants where the admission reads the occurrence's as told apart by a discriminator.
                 var told = discriminated.get(coordinate);
@@ -218,7 +289,7 @@ public final class ChildLoadQuery {
                     connection.map(ConnectionQuery.Row::outcome).orElse(null),
                     row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
                         row.value17()));
-                out.put(coordinate, new Load(page, parent, row.value12(), frame, connection));
+                out.put(coordinate, new Load(page, parent, anchor, row.value12(), hops, frame, connection));
             });
         if (!out.keySet().equals(admitted)) {
             var missing = new java.util.TreeSet<>(admitted);

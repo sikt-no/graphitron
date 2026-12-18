@@ -11,13 +11,16 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONNECTION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FIRST_HOP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONNECTION_PART;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
@@ -89,14 +92,19 @@ public final class ReadAdmission {
          * the response path and what routes it.
          */
         SCATTERED,
-        /** No key the parent's row is read by: no column lift, a lift off the target, or no key constraint. */
-        KEY,
         /**
-         * A path the keyed page does not correlate: its lift states no hop its query starts at (the
-         * path opens on a hop joined by a condition method, or on one whose columns on the parent's
-         * side are not the key), or the path takes more than that one hop.
+         * No key the parent's row is read by: no lift read off the parent's columns, as where the
+         * parent's table has no primary key, or no key constraint.
          */
-        PATH,
+        KEY,
+        /** A path stepping through a table-valued routine, whose rows the keyed page does not join to. */
+        ROUTINE_STEP,
+        /**
+         * A connection routed by the tenant its parent's row names, where that column is not among the
+         * columns the parent is batched by, so no key the page is handed names the tenant: a path of
+         * several hops off a global table whose first hop carries the tenant.
+         */
+        TENANT_SLOT,
         /**
          * A field read at several occurrences, under a type with no table reached from several places.
          * Its fetcher is wired once per field, and which occurrence a fetch serves is its coordinate
@@ -137,7 +145,10 @@ public final class ReadAdmission {
         var oc = GRAPHITRON_OCCURRENCE_CONNECTION;
         var lk = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
         var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-        var fh = GRAPHITRON_OCCURRENCE_FIRST_HOP;
+        var sr = GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
+        var lc = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+        var vp = GRAPHITRON_OCCURRENCE_CONNECTION_PART;
+        var ts = GRAPHITRON_OCCURRENCE_TENANT_SLOT;
         var p2 = GRAPHITRON_OCCURRENCE_PRODUCER.as("admission_sibling");
         var o2 = GRAPHITRON_OCCURRENCE.as("admission_sibling_occurrence");
         var discriminated = selectOne().from(x).where(x.GRAPH_NAME.eq(p.GRAPH_NAME), x.COORDINATE.eq(p.COORDINATE),
@@ -162,10 +173,19 @@ public final class ReadAdmission {
                 inline(Exclusion.CONDITION.name()))
             .when(exists(selectOne().from(oc).where(oc.GRAPH_NAME.eq(p.GRAPH_NAME), oc.COORDINATE.eq(p.COORDINATE),
                 oc.OUTCOME.eq("SCATTER"))), inline(Exclusion.SCATTERED.name()))
-            .when(kr.COORDINATE.isNull().or(kr.READ.ne("COLUMNS")).or(kr.KEY_CONSTRAINT.isNull())
-                .or(kr.ORIGIN.ne("SOURCE")), inline(Exclusion.KEY.name()))
-            .when(kr.START_TARGET_TYPE.isNull().or(fh.COORDINATE.isNull()).or(fh.HOPS.ne(1)),
-                inline(Exclusion.PATH.name()))
+            .when(exists(selectOne().from(sr).where(sr.GRAPH_NAME.eq(p.GRAPH_NAME), sr.COORDINATE.eq(p.COORDINATE))),
+                inline(Exclusion.ROUTINE_STEP.name()))
+            // Routed by the parent's row, and the key the parent is batched by holds no column naming its tenant.
+            .when(exists(selectOne().from(oc).where(oc.GRAPH_NAME.eq(p.GRAPH_NAME), oc.COORDINATE.eq(p.COORDINATE),
+                    oc.OUTCOME.eq("ROUTED")))
+                .and(notExists(selectOne().from(vp).where(vp.GRAPH_NAME.eq(p.GRAPH_NAME),
+                    vp.COORDINATE.eq(p.COORDINATE), vp.PART.eq("VOUCHED_FOR"))))
+                .and(notExists(selectOne().from(ts).where(ts.GRAPH_NAME.eq(p.GRAPH_NAME),
+                    ts.PRODUCER_COORDINATE.eq(p.COORDINATE), ts.KIND.eq("PARENT_ROW")))),
+                inline(Exclusion.TENANT_SLOT.name()))
+            // The key's columns as the lift stores them: none where it is read off no columns of the parent.
+            .when(notExists(selectOne().from(lc).where(lc.GRAPH_NAME.eq(p.GRAPH_NAME), lc.COORDINATE.eq(p.COORDINATE))),
+                inline(Exclusion.KEY.name()))
             .when(field(selectCount().from(p2)
                 .join(o2).on(o2.GRAPH_NAME.eq(p2.GRAPH_NAME), o2.COORDINATE.eq(p2.COORDINATE))
                 .where(p2.GRAPH_NAME.eq(p.GRAPH_NAME), p2.START.eq("CHILD"),
@@ -179,8 +199,6 @@ public final class ReadAdmission {
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .leftJoin(cn).on(cn.GRAPH_NAME.eq(p.GRAPH_NAME), cn.COORDINATE.eq(p.COORDINATE))
             .leftJoin(kr).on(kr.GRAPH_NAME.eq(p.GRAPH_NAME), kr.COORDINATE.eq(p.COORDINATE))
-            .leftJoin(fh).on(fh.GRAPH_NAME.eq(kr.GRAPH_NAME), fh.COORDINATE.eq(kr.COORDINATE),
-                fh.TARGET_TYPE.eq(kr.START_TARGET_TYPE), fh.POSITION.eq(kr.START_POSITION))
             // Every read over discriminated participants, and every other child select.
             .where(p.GRAPH_NAME.eq(store.graphName()), exists(discriminated)
                 .or(p.START.eq("CHILD").and(p.KIND.eq("SELECT"))))

@@ -7,6 +7,7 @@
 -- other has source origin on the source's primary key, stated only where the source has one: source
 -- origin needs it, and a split from a table without one is left to the walk rather than refused
 -- here. The query starts at the first hop where it stated the key, else at the key's own table.
+-- Either way it walks the need its start hop is on, else the producer's one need.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
@@ -16,7 +17,11 @@ SELECT p.graph_name,
        COALESCE(ck.key_table, src.table_name) AS key_table,
        COALESCE(ck.key_constraint, pk.constraint_name) AS key_constraint,
        CASE WHEN ck.side = 'TO' THEN 'TARGET' ELSE 'SOURCE' END AS origin,
-       ck.target_type AS start_target_type,
+       -- The need the query walks: the one its start hop is on, else the producer's one need.
+       COALESCE(ck.target_type,
+                (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
+                   FROM graphitron_path_need n
+                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
        ck.position AS start_position
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate

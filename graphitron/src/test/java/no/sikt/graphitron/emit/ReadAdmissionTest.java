@@ -67,6 +67,14 @@ class ReadAdmissionTest {
     }
 
     @Test
+    void aConnectionRoutedByAParentColumnItsKeyDoesNotReadStaysOnTheWalk() {
+        var verdict = FACTS.read("scenarios/tenant-row-routes",
+            graph -> ReadAdmission.read(graph.handle()).get("FilmEndorsement.inventoriesConnection"));
+        assertThat(verdict.admitted()).isFalse();
+        assertThat(verdict.exclusion()).isEqualTo(ReadAdmission.Exclusion.TENANT_SLOT);
+    }
+
+    @Test
     void aListChildIsNoConnectionAndStaysOnTheWalk() {
         var verdict = FACTS.read("scenarios/discriminated-child-connection",
             graph -> ReadAdmission.read(graph.handle()).get("Film.contentList"));
@@ -79,7 +87,21 @@ class ReadAdmissionTest {
         var loads = FACTS.read("scenarios/discriminated-child-connection",
             graph -> ChildLoadQuery.read(graph.handle()));
         assertThat(loads.coordinates()).containsExactlyInAnyOrder("Stream.events", "Stream.eventsWhere",
-            "Stream.eventsOfBatch", "Film.contents", "Stream.rows");
+            "Stream.eventsOfBatch", "Film.contents", "Stream.rows", "EventRow.sameStream", "EventRow.streams");
+        // A path opening on a condition starts at the key's own table and joins on by the condition.
+        var sameStream = loads.loadFor("EventRow", "sameStream").orElseThrow();
+        assertThat(sameStream.anchor().tableName()).isEqualTo("jti_event");
+        assertThat(sameStream.hops()).singleElement().satisfies(hop -> {
+            assertThat(hop.pairs()).isEmpty();
+            assertThat(hop.methods()).extracting(RootQuery.JoinMethod::methodName).containsExactly("sameStream");
+        });
+        // A key the parent holds the foreign key of binds at the target's own column, with no hop after it.
+        var streams = loads.loadFor("EventRow", "streams").orElseThrow();
+        assertThat(streams.parentTable().tableName()).isEqualTo("jti_event");
+        assertThat(streams.anchor().tableName()).isEqualTo("jti_event_stream");
+        assertThat(streams.hops()).isEmpty();
+        assertThat(streams.correlation()).extracting(c -> c.key().sqlName(), c -> c.base().sqlName())
+            .containsExactly(tuple("stream_id", "stream_id"));
         assertThat(loads.loadFor("Stream", "rows").orElseThrow().page().selection())
             .as("a plain child selects its one type's projection").isEqualTo(new PageValues.Projected("EventRow", false));
         assertThat(loads.excluded()).containsEntry("Film.contentList",

@@ -77,14 +77,14 @@ class BatchedGlueKeysTest {
     }
 
     @Test
-    void aSplitFieldAndItsConnectionTwin_passTheKeys() {
-        for (var field : List.of("categoryFilmCounts", "categoryFilmCountsConnection")) {
-            var where = row(launchers, "Actor", field).where();
-            assertThat(where).as(field).isNotNull();
-            assertThat(where.takesKeys()).as(field).isTrue();
-            assertThat(where.takesEnv()).as(field).isFalse();
-            assertThat(where.takesDsl()).as(field).isFalse();
-        }
+    void aSplitField_passesTheKeys_andItsConnectionTwinIsTheStores() {
+        var where = row(launchers, "Actor", "categoryFilmCounts").where();
+        assertThat(where).isNotNull();
+        assertThat(where.takesKeys()).isTrue();
+        assertThat(where.takesEnv()).isFalse();
+        assertThat(where.takesDsl()).isFalse();
+        // The connection twin is loaded by the store's keyed page, which hands its condition the batch's keys.
+        assertThat(launchers.rowFor("Actor", "categoryFilmCountsConnection")).isEmpty();
     }
 
     @Test

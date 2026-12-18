@@ -9,6 +9,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
 import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -19,7 +20,7 @@ import static org.jooq.impl.DSL.noCondition;
  * {@link OccurrenceBindings}, the key each producer is filled with and the member an
  * {@code ACCESSOR} fill reads through, a selection's batch key and a service's key parameter alike,
  * the keys from the stage's rule file for each way of taking them, the rest each from the rule file
- * of its name.
+ * of its name: the member an accessor reads through, and the columns a key is read off and bound at.
  *
  * <p>Each is staged, so a member, key or accessor this reading no longer states is gone before
  * anything reads it.
@@ -51,7 +52,7 @@ public final class OccurrenceLifts {
         var l = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
         var liftKey = List.of(l.GRAPH_NAME, l.COORDINATE);
         var liftColumns = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ, l.ARITY, l.KEY_SOURCE_NAME, l.KEY_SCHEMA,
-            l.KEY_TABLE, l.KEY_CONSTRAINT, l.ORIGIN, l.START_TARGET_TYPE, l.START_POSITION);
+            l.KEY_TABLE, l.KEY_CONSTRAINT, l.ORIGIN, l.PATH_TARGET_TYPE, l.START_POSITION);
         var liftIdentity = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ);
         // A rule file per way of taking the keys: through a member, off rows handed over, by a
         // service, or off a row graphitron selected.
@@ -67,6 +68,12 @@ public final class OccurrenceLifts {
             List.of(a.GRAPH_NAME, a.COORDINATE, a.READ, a.SLOT_SOURCE_NAME, a.SLOT_CLASS_NAME, a.SLOT_METHOD_NAME,
                 a.SLOT_DESCRIPTOR),
             noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_accessor_rule",
+            graph);
+        var k = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+        RuleText.stage(dsl, k, List.of(k.GRAPH_NAME, k.COORDINATE, k.KEY_POSITION),
+            List.of(k.GRAPH_NAME, k.COORDINATE, k.READ, k.KEY_POSITION, k.READ_SOURCE_NAME, k.READ_SCHEMA,
+                k.READ_TABLE, k.READ_COLUMN, k.BOUND_SOURCE_NAME, k.BOUND_SCHEMA, k.BOUND_TABLE, k.BOUND_COLUMN),
+            noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_column_rule",
             graph);
     }
 }

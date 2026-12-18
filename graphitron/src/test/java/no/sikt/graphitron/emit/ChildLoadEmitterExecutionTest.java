@@ -18,6 +18,7 @@ import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.Record1;
 import org.jooq.SQLDialect;
@@ -60,8 +61,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * own looked up once across every parent's rows; and every parent's count one grouped statement, read
  * the first time any parent's is, each page and count filtered by the field's condition methods called on
  * the shared table. A plain child connection beside them, {@code Stream.rows}, is the same keyed page
- * selecting one type's projection, with no restriction and no lookup. Each test writes its rows in a transaction that is rolled back, in an id range of
- * its own.
+ * selecting one type's projection, with no restriction and no lookup. {@code EventRow.sameStream}
+ * starts at the parent's own table and joins back to it on a condition, and {@code EventRow.streams}
+ * binds a key the parent holds the foreign key of at the target's own column. Each test writes its
+ * rows in a transaction that is rolled back, in an id range of its own.
  */
 @ExecutionTier
 class ChildLoadEmitterExecutionTest {
@@ -141,7 +144,7 @@ class ChildLoadEmitterExecutionTest {
             NodeIdDecodeQuery.read(graph.handle()), BuildQuery.read(graph.handle())));
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         for (var field : List.of("Stream.events", "Stream.eventsWhere", "Stream.eventsOfBatch", "Film.contents",
-                "Stream.rows")) {
+                "Stream.rows", "EventRow.sameStream", "EventRow.streams")) {
             var parts = field.split("\\.");
             var load = read.loads().loadFor(parts[0], parts[1]).orElse(null);
             assertThat(load).as(field).isNotNull();
@@ -176,7 +179,7 @@ class ChildLoadEmitterExecutionTest {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
         units.add(JavaFile.builder(PACKAGE, DiscriminatedRootEmitterExecutionTest.selectionStub()).build());
-        for (var type : List.of("Plain", "Note", "Badge", "FilmContent", "ShortContent", "EventRow")) {
+        for (var type : List.of("Plain", "Note", "Badge", "FilmContent", "ShortContent", "EventRow", "Stream")) {
             units.add(JavaFile.builder(PACKAGE, DiscriminatedRootEmitterExecutionTest.projectionStub(PACKAGE, type)).build());
         }
         units.addAll(OrderMethodEmitter.render(read.orders(), PACKAGE, PACKAGE + ".util"));
@@ -412,6 +415,37 @@ class ChildLoadEmitterExecutionTest {
         assertThat(ran.ids(B)).containsExactly(930121, 930123);
     }
 
+    @Test
+    void aPathOpeningOnAConditionBackToItsOwnTableIsJoinedFromTheParentsKey() {
+        var ran = rolledBack(tx -> {
+            streams(tx);
+            var loaded = load(tx, "sameStreamLoad", Map.of("first", 3), Tables.JTI_EVENT.EVENT_ID, 930111, 930121);
+            return new Object[] {loaded, counts(tx, loaded, 930111, 930121)};
+        });
+        var loaded = (Ran) ran[0];
+        assertThat(loaded.statements()).as("one page for every parent").isEqualTo(1);
+        assertThat(loaded.ids(930111)).as("every event of the parent's stream, the parent among them")
+            .containsExactly(930111, 930112, 930113);
+        assertThat(loaded.hasNext(930111)).isTrue();
+        assertThat(loaded.ids(930121)).containsExactly(930121, 930122, 930123);
+        assertThat(loaded.hasNext(930121)).isFalse();
+        assertThat(ran[1]).as("each parent's count, then one grouped statement").isEqualTo(List.of(4, 3, 1));
+    }
+
+    @Test
+    void aKeyTheParentHoldsTheForeignKeyOfIsBoundAtTheTargetsOwnColumn() {
+        var ran = rolledBack(tx -> {
+            streams(tx);
+            event(tx, 930131, "PLAIN");
+            return load(tx, "streamsLoad", Map.of("first", 2), Tables.JTI_EVENT.STREAM_ID, A, B, 930131);
+        });
+        assertThat(ran.statements()).as("one page for every parent").isEqualTo(1);
+        assertThat(ran.ids(A, Tables.JTI_EVENT_STREAM.STREAM_ID)).containsExactly(A);
+        assertThat(ran.ids(B, Tables.JTI_EVENT_STREAM.STREAM_ID)).containsExactly(B);
+        assertThat(ran.ids(930131, Tables.JTI_EVENT_STREAM.STREAM_ID)).as("a key matching no stream has an empty page")
+            .isEmpty();
+    }
+
     private static void untitled(DSLContext tx, int id) {
         tx.update(Tables.JTI_EVENT).set(Tables.JTI_EVENT.TITLE, (String) null).where(Tables.JTI_EVENT.EVENT_ID.eq(id))
             .execute();
@@ -446,7 +480,11 @@ class ChildLoadEmitterExecutionTest {
         }
 
         List<Integer> ids(int stream) {
-            return nodes(stream).stream().map(r -> r.get(Tables.JTI_EVENT.EVENT_ID)).toList();
+            return ids(stream, Tables.JTI_EVENT.EVENT_ID);
+        }
+
+        List<Integer> ids(int parent, Field<Integer> key) {
+            return nodes(parent).stream().map(r -> r.get(key)).toList();
         }
 
         List<String> cursors(int stream) {
@@ -485,11 +523,17 @@ class ChildLoadEmitterExecutionTest {
 
     /** Calls the keyed page {@code body} with one key per stream, in one batch. */
     private static Ran load(DSLContext tx, String body, Map<String, Object> arguments, int... streams) {
+        return load(tx, body, arguments, Tables.JTI_EVENT_STREAM.STREAM_ID, streams);
+    }
+
+    /** Calls the keyed page {@code body} with one key per parent, each the parent's {@code column}, in one batch. */
+    private static Ran load(DSLContext tx, String body, Map<String, Object> arguments, Field<Integer> column,
+                            int... streams) {
         var counted = counting(tx);
         var keys = new LinkedHashSet<Record1<Integer>>();
         var byStream = new LinkedHashMap<Integer, Record1<Integer>>();
         for (int stream : streams) {
-            var key = DSL.using(SQLDialect.POSTGRES).newRecord(Tables.JTI_EVENT_STREAM.STREAM_ID);
+            var key = DSL.using(SQLDialect.POSTGRES).newRecord(column);
             key.value1(stream);
             keys.add(key);
             byStream.put(stream, key);

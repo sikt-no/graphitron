@@ -24,7 +24,9 @@ SELECT p.graph_name,
        st.table_name AS key_table,
        k.constraint_name AS key_constraint,
        'TARGET' AS origin,
-       CAST(NULL AS VARCHAR) AS start_target_type,
+       (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
+          FROM graphitron_path_need n
+         WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) AS path_target_type,
        CAST(NULL AS INT) AS start_position
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -70,7 +72,11 @@ SELECT p.graph_name,
        st.table_name AS key_table,
        k.constraint_name AS key_constraint,
        'SOURCE' AS origin,
-       ck.target_type AS start_target_type,
+       -- The need the query walks: the one its start hop is on, else the producer's one need.
+       COALESCE(ck.target_type,
+                (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
+                   FROM graphitron_path_need n
+                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
        ck.position AS start_position
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -163,7 +169,11 @@ SELECT p.graph_name,
          WHERE k.source_name = b.table_source_name AND k.table_schema = b.table_schema
            AND k.table_name = b.table_name AND k.constraint_type = 'PRIMARY KEY') AS key_constraint,
        'TARGET' AS origin,
-       ck.target_type AS start_target_type,
+       -- The need the query walks: the one its start hop is on, else the producer's one need.
+       COALESCE(ck.target_type,
+                (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
+                   FROM graphitron_path_need n
+                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
        ck.position AS start_position
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate

@@ -485,7 +485,7 @@ public final class RootQuery {
      */
     public record Routine(String routinesClass, String method, TableRef result,
                           List<RoutineArgumentQuery.Argument> arguments, Map<String, NodeIdDecodeQuery.Decode> decodes,
-                          List<RoutineHop> hops) {
+                          List<JoinHop> hops) {
         public Routine {
             Objects.requireNonNull(routinesClass, "routinesClass");
             Objects.requireNonNull(method, "method");
@@ -507,13 +507,14 @@ public final class RootQuery {
     }
 
     /**
-     * One step from a routine's result toward its rows' table, a join: the table it reaches, the column
-     * pairs it joins by from the table it leaves, and the condition methods it joins on beside them,
-     * each taking the table left and the one reached. A step written as a condition alone pairs no
-     * columns and joins on its methods; one of the two is never empty.
+     * One step of a read's path toward its rows' table, a join: the table it reaches, the column pairs
+     * it joins by from the table it leaves, and the condition methods it joins on beside them, each
+     * taking the table left and the one reached. A step written as a condition alone pairs no columns
+     * and joins on its methods; one of the two is never empty. A routine read joins its result on to
+     * its rows' table by them, and a child load the table its parent's key binds.
      */
-    public record RoutineHop(TableRef target, List<Pair> pairs, List<JoinMethod> methods) {
-        public RoutineHop {
+    public record JoinHop(TableRef target, List<Pair> pairs, List<JoinMethod> methods) {
+        public JoinHop {
             Objects.requireNonNull(target, "target");
             pairs = List.copyOf(pairs);
             methods = List.copyOf(methods);
@@ -817,55 +818,77 @@ public final class RootQuery {
             }
         }
         // The steps on from the result, as the field's path states them toward the type it returns.
+        var fieldCoordinate = at.parentType() + "." + at.fieldName();
+        var hops = hops(store, fieldCoordinate, at.returnType(), result);
+        if (hops == null) {
+            return RoutineRead.held(Reason.NOT_ONE_TABLE);
+        }
+        var left = hops.isEmpty() ? result : hops.getLast().target();
+        var js = GRAPHITRON_JOIN_PATH_STEP;
+        var last = store.dsl()
+            .select(js.TO_SCHEMA, js.TO_TABLE)
+            .from(js)
+            .where(js.GRAPH_NAME.eq(graph), js.COORDINATE.eq(fieldCoordinate), js.TARGET_TYPE.eq(at.returnType()))
+            .orderBy(js.POSITION.desc())
+            .limit(1)
+            .fetchOne();
+        String bound = last == null ? call.value2() + "." + call.value3() : last.value1() + "." + last.value2();
+        return new RoutineRead(new Routine(call.value4(), call.value5(), result, arguments, decodes, hops), left,
+            bound, null);
+    }
+
+    /**
+     * The steps of a routine read's path toward {@code targetType}, in order, each a {@link JoinHop} on
+     * from the table the one before reaches, the first on from the routine's result {@code start}.
+     * {@code null} where a step reaches a table the catalog has no class for.
+     */
+    private static List<JoinHop> hops(StoreHandle store, String coordinate, String targetType, TableRef start) {
+        var graph = store.graphName();
         var js = GRAPHITRON_JOIN_PATH_STEP;
         var sc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
         var sm = GRAPHITRON_JOIN_PATH_STEP_METHOD;
-        var fieldCoordinate = at.parentType() + "." + at.fieldName();
         var steps = store.dsl()
             .select(js.POSITION, js.TO_SOURCE_NAME, js.TO_SCHEMA, js.TO_TABLE)
             .from(js)
-            .where(js.GRAPH_NAME.eq(graph), js.COORDINATE.eq(fieldCoordinate), js.TARGET_TYPE.eq(at.returnType()))
+            .where(js.GRAPH_NAME.eq(graph), js.COORDINATE.eq(coordinate), js.TARGET_TYPE.eq(targetType))
             .orderBy(js.POSITION)
             .fetch();
-        var hops = new ArrayList<RoutineHop>();
-        var left = result;
-        String bound = call.value2() + "." + call.value3();
+        var hops = new ArrayList<JoinHop>();
+        var left = start;
         for (var step : steps) {
             var target = tableRef(store, step.value2(), step.value3(), step.value4());
             if (target == null) {
-                return RoutineRead.held(Reason.NOT_ONE_TABLE);
+                return null;
             }
             var from = left;
             var pairs = store.dsl()
                 .select(sc.FROM_COLUMN, sc.TO_COLUMN)
                 .from(sc)
-                .where(sc.GRAPH_NAME.eq(graph), sc.COORDINATE.eq(fieldCoordinate), sc.TARGET_TYPE.eq(at.returnType()),
+                .where(sc.GRAPH_NAME.eq(graph), sc.COORDINATE.eq(coordinate), sc.TARGET_TYPE.eq(targetType),
                     sc.POSITION.eq(step.value1()))
                 .orderBy(sc.ORDINAL)
                 .fetch(pair -> new Pair(columnOf(from, pair.value1()), columnOf(target, pair.value2())));
             if (pairs.stream().anyMatch(pair -> pair.from() == null || pair.to() == null)) {
                 throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
-                    + at.coordinate() + " a step to " + step.value3() + "." + step.value4()
+                    + coordinate + " a step to " + step.value3() + "." + step.value4()
                     + " pairing a column its table's generated class does not carry");
             }
             var methods = store.dsl()
                 .select(sm.METHOD_CLASS_NAME, sm.METHOD_NAME)
                 .from(sm)
-                .where(sm.GRAPH_NAME.eq(graph), sm.COORDINATE.eq(fieldCoordinate), sm.TARGET_TYPE.eq(at.returnType()),
+                .where(sm.GRAPH_NAME.eq(graph), sm.COORDINATE.eq(coordinate), sm.TARGET_TYPE.eq(targetType),
                     sm.POSITION.eq(step.value1()))
                 .orderBy(sm.METHOD_CLASS_NAME, sm.METHOD_NAME)
                 .fetch(method -> new JoinMethod(method.value1(), method.value2()));
             if (pairs.isEmpty() && methods.isEmpty()) {
                 throw new IllegalStateException("Graphitron generator bug (root routine read): the store states "
-                    + at.coordinate() + " a step to " + step.value3() + "." + step.value4()
+                    + coordinate + " a step to " + step.value3() + "." + step.value4()
                     + " joining by neither a column pair nor a condition");
             }
-            hops.add(new RoutineHop(target, pairs, methods));
+            hops.add(new JoinHop(target, pairs, methods));
             left = target;
-            bound = step.value3() + "." + step.value4();
         }
-        return new RoutineRead(new Routine(call.value4(), call.value5(), result, arguments, decodes, hops), left,
-            bound, null);
+        return hops;
     }
 
     /** {@code read}'s value, read the first time it is asked for and kept. */
@@ -882,7 +905,7 @@ public final class RootQuery {
     }
 
     /** The column of {@code table} of the given SQL name, {@code null} where it has none. */
-    private static ColumnRef columnOf(TableRef table, String sqlName) {
+    static ColumnRef columnOf(TableRef table, String sqlName) {
         return table.allColumns().stream().filter(c -> c.sqlName().equals(sqlName)).findFirst().orElse(null);
     }
 

@@ -16,7 +16,7 @@ SELECT p.graph_name,
        COALESCE(dtt.table_name, pst.table_name, st.table_name) AS key_table,
        k.constraint_name AS key_constraint,
        'SOURCE' AS origin,
-       CAST(NULL AS VARCHAR) AS start_target_type,
+       CAST(NULL AS VARCHAR) AS path_target_type,
        CAST(NULL AS INT) AS start_position
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate

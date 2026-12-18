@@ -41,6 +41,11 @@ public final class EventConditionFixtures {
         return note.NOTE.startsWith(notePrefix);
     }
 
+    /** A path's condition from an event to the events of its stream, itself among them: a hop from jti_event back to jti_event. */
+    public static Condition sameStream(JtiEvent event, JtiEvent other) {
+        return event.STREAM_ID.eq(other.STREAM_ID);
+    }
+
     /** Every call's streams, in the order the calls came, for a test reading what the method was handed. */
     public static final List<Set<Record1<Integer>>> RECEIVED = Collections.synchronizedList(new ArrayList<>());
 

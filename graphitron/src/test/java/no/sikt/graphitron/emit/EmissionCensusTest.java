@@ -469,8 +469,9 @@ class EmissionCensusTest {
     @Test
     void theCensusOfTheExampleSchemasChildLoads() {
         assertThat(childLoads.coordinates()).as("the child connections the store loads")
-            .containsExactlyInAnyOrder("Actor.filmCountsByCategory", "EventStream.events", "EventStream.eventsTitled",
-                "FanOwner.fanItemsConnection", "Film.filmContentsConnection", "Language.filmsByOriginalLanguage",
+            .containsExactlyInAnyOrder("Actor.categoryFilmCountsConnection", "Actor.filmCountsByCategory",
+                "EventStream.events", "EventStream.eventsTitled", "FanOwner.fanItemsConnection",
+                "Film.actorsConnection", "Film.filmContentsConnection", "Language.filmsByOriginalLanguage",
                 "Language.filmsByRentalRate");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reason) ->
@@ -497,9 +498,8 @@ class EmissionCensusTest {
             // A connection the client orders through an @orderBy argument.
             .containsEntry("ORDER_BY", List.of(
                 "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Film.actorsOrderedConnection"))
-            // A path the keyed page does not correlate: several hops, or a hop joined by a condition.
-            .containsEntry("PATH", List.of(
-                "Actor.categoryFilmCountsConnection", "Actor.recentFilmsConnection", "Film.actorsConnection"))
+            // A path stepping through a table-valued routine, whose rows the keyed page does not join to.
+            .containsEntry("ROUTINE_STEP", List.of("Actor.recentFilmsConnection"))
             // A faceted connection, whose facets the keyed page does not count per parent yet.
             .containsEntry("FACETED", List.of(
                 "Film.actorsExceptEdFaceted", "Film.actorsFaceted", "Film.filmContentsFaceted",
@@ -515,7 +515,7 @@ class EmissionCensusTest {
                 "Query.occupantsNonNullWithErrors.occupants", "Query.occupantsRecordWithErrors.occupant",
                 "Query.occupantsRecordWithErrors.occupantsConnection", "Query.occupantsWithErrors.firstOccupant",
                 "Query.occupantsWithErrors.occupants", "Store.contact"))
-            .containsOnlyKeys("NOT_A_CONNECTION", "ORDER_BY", "PATH", "FACETED", "TABLE_PARTICIPANTS");
+            .containsOnlyKeys("NOT_A_CONNECTION", "ORDER_BY", "ROUTINE_STEP", "FACETED", "TABLE_PARTICIPANTS");
     }
 
     /**

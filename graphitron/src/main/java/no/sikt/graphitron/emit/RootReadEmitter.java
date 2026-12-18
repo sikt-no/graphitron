@@ -541,10 +541,23 @@ public final class RootReadEmitter {
         code.addStatement("$T $L = $T.$L($L)", CatalogRefs.tableClass(routine.result()), resultLocal,
             CatalogRefs.className(routine.routinesClass()), routine.method(),
             CodeBlock.join(arguments.arguments(), ", "));
-        var from = CodeBlock.builder().add("$L", resultLocal);
-        String left = resultLocal;
+        var joined = join(code, locals, resultLocal, routine.hops());
+        return new Source(code.build(), joined.terminal(), joined.from(), new Shape.Stated(), arguments.helpers());
+    }
+
+    /** What a run of hops reaches: the last table's local, and the joins from the first on. */
+    record Joined(String terminal, CodeBlock from) {}
+
+    /**
+     * Joins {@code hops} on from the table {@code start} holds, declaring each table a hop reaches
+     * into {@code code}, a table already among {@code locals} aliased apart from the first: each hop
+     * joins on the columns it pairs and the condition methods it states, never filters by them.
+     */
+    static Joined join(CodeBlock.Builder code, Set<String> locals, String start, List<RootQuery.JoinHop> hops) {
+        var from = CodeBlock.builder().add("$L", start);
+        String left = start;
         int step = 0;
-        for (var hop : routine.hops()) {
+        for (var hop : hops) {
             step++;
             String local = localOf(hop.target());
             // A table reached twice is aliased apart from the first.
@@ -557,7 +570,6 @@ public final class RootReadEmitter {
             } else {
                 code.add(declare(hop.target(), local));
             }
-            // A step is a join, never a filter: its column pairs and its condition methods are its ON.
             var on = new ArrayList<CodeBlock>();
             for (var pair : hop.pairs()) {
                 on.add(ColumnComparison.equality(left, pair.from(), local, pair.to()));
@@ -569,7 +581,7 @@ public final class RootReadEmitter {
             from.add(".join($L).on($L)", local, CodeBlock.join(on, ", "));
             left = local;
         }
-        return new Source(code.build(), left, from.build(), new Shape.Stated(), arguments.helpers());
+        return new Joined(left, from.build());
     }
 
     /** The generated runtime a node id argument is decoded through, placed by the run's output package. */

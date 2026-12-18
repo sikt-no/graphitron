@@ -132,17 +132,20 @@ public final class ProjectionCommands {
             String outputPackage, no.sikt.graphitron.emit.VoucherBindingQuery.Rows vouchers,
             List<FrameQuery.Row> frames) {
         return produce(schema, conditions, outputPackage, vouchers, frames,
-            no.sikt.graphitron.emit.ProjectionFlip.none());
+            no.sikt.graphitron.emit.ProjectionFlip.none(), no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
     }
 
     /**
      * As {@link #produce(GraphitronSchema, ConditionRelation, String,
      * no.sikt.graphitron.emit.VoucherBindingQuery.Rows, List)}, minting no row for a type whose unit
-     * {@code flip} has the store emit, nor for the nesting units beneath it.
+     * {@code flip} has the store emit, nor for the nesting units beneath it. A child connection among
+     * {@code childLoads} is read by the store on the key its lift reads off the parent row, so the
+     * parent's unit selects those columns for it, whatever key the walk's own fetcher would read.
      */
     public static ProjectionRelation produce(GraphitronSchema schema, ConditionRelation conditions,
             String outputPackage, no.sikt.graphitron.emit.VoucherBindingQuery.Rows vouchers,
-            List<FrameQuery.Row> frames, no.sikt.graphitron.emit.ProjectionFlip flip) {
+            List<FrameQuery.Row> frames, no.sikt.graphitron.emit.ProjectionFlip flip,
+            no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
         var serviceKeys = ServiceKeys.of(frames);
         var units = new GeneratedUnits(outputPackage);
         var glueEnvByMethod = conditions.rows().stream()
@@ -160,6 +163,7 @@ public final class ProjectionCommands {
                 schema, schema.fieldsOf(typeName), anchor, typeName, units, glueEnvByMethod,
                 census, serviceKeys, false);
             contributions.addAll(serviceKeys.contributions(typeName, typeName, type.table()));
+            contributions.replaceAll(c -> loadKey(childLoads, typeName, c));
             vouchers.of(typeName).forEach((field, columns) -> contributions.add(new Contribution.Project(field,
                 columns.stream()
                     .map(col -> (SelectTerm) new SelectTerm.Column(col, TermAlias.BY_COLUMN_IDENTITY))
@@ -635,6 +639,21 @@ public final class ProjectionCommands {
                 .map(col -> (SelectTerm) new SelectTerm.Column(col, TermAlias.BY_COLUMN_IDENTITY))
                 .toList(),
             AliasOwner.shared(), AliasScope.rowOwner()));
+    }
+
+    /**
+     * {@code contribution}, or, where it is the key arm of a child connection the store loads under
+     * {@code typeName}, the projection of the columns the load's lift reads its key off, in key order.
+     */
+    private static Contribution loadKey(no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
+            String typeName, Contribution contribution) {
+        return childLoads.loadFor(typeName, contribution.field())
+            .<Contribution>map(load -> new Contribution.Project(contribution.field(),
+                load.correlation().stream()
+                    .map(c -> (SelectTerm) new SelectTerm.Column(c.key(), TermAlias.BY_COLUMN_IDENTITY))
+                    .toList(),
+                AliasOwner.shared(), AliasScope.rowOwner()))
+            .orElse(contribution);
     }
 
     /**

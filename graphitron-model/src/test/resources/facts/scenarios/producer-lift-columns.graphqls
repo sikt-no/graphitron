@@ -1,0 +1,46 @@
+# Where a child producer's key is read off its parent and what it binds, per position in the key
+# (graphitron_occurrence_producer_lift_column), each way the lift states its start. Every child here
+# is batched, so each is a producer with a lift.
+#
+# Language.films keys on language's primary key, the source's, and its query starts at its one hop:
+# language_id is read off the parent's row and bound at film.language_id, the hop's arrival.
+# Film.language holds the foreign key itself, so its key is the target's: film.language_id is read off
+# the parent and bound at language.language_id. Film.actors goes two hops through film_actor on film's
+# primary key and starts at the first: film_id read off the film, bound at film_actor.film_id. Film's
+# filmActors joins by a condition method alone, so its query starts at the key's own table: film_id
+# read off the film and bound at film.film_id, the film re-read under the condition. Query.films is a
+# root, with no lift and no row.
+
+type Film @table(name: "film") {
+  title: String
+  language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+  actors(first: Int, after: String): [Actor!]! @asConnection
+    @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
+  filmActors: [FilmActor!]! @splitQuery @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "filmToFilmActor"}}])
+}
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+
+type FilmActor @table(name: "film_actor") { lastUpdate: String @field(name: "last_update") }
+
+type Query {
+  films: [Film!]!
+  languages: [Language!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column", rows: """
+  coordinate,      key_position, read_table, read_column, bound_table, bound_column
+  Film.actors,     0,            film,       film_id,     film_actor,  film_id
+  Film.filmActors, 0,            film,       film_id,     film,        film_id
+  Film.language,   0,            film,       language_id, language,    language_id
+  Language.films,  0,            language,   language_id, film,        language_id
+  """)

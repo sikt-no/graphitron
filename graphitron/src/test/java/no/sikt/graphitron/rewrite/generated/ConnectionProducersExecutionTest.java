@@ -20,6 +20,8 @@ import org.jooq.ExecuteListener;
 import org.jooq.Field;
 import org.jooq.Param;
 import org.jooq.Record;
+import org.jooq.Record1;
+import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.jooq.impl.DefaultExecuteListenerProvider;
 import org.junit.jupiter.api.Test;
@@ -166,8 +168,10 @@ class ConnectionProducersExecutionTest {
         var dsl = counting(statements);
         var env = env(dsl, Map.of("first", 1));
 
-        List<Connections.ActorsConnection> pages = FilmFetchers.rowsActors(
-            List.of(DSL.row(1), DSL.row(2), DSL.row(3)), env);
+        var films = List.of(film(1), film(2), film(3));
+        Map<Record1<Integer>, Connections.ActorsConnection> byFilm =
+            FilmFetchers.actorsLoad(new java.util.LinkedHashSet<>(films), env, dsl);
+        var pages = films.stream().map(byFilm::get).toList();
         assertThat(statements).as("the batch's pages are one statement").hasValue(1);
 
         assertThat(pages).hasSize(3);
@@ -180,6 +184,11 @@ class ConnectionProducersExecutionTest {
 
         assertThat(pages.stream().map(p -> p.totalCount(env)).toList()).containsExactly(2, 2, 1);
         assertThat(statements).as("every parent's count is one grouped statement").hasValue(2);
+    }
+
+    /** A film's key, as the frame reads it off the parent's row. */
+    private static Record1<Integer> film(int id) {
+        return DSL.using(SQLDialect.POSTGRES).newRecord(DSL.field(DSL.name("film_id"), Integer.class)).values(id);
     }
 
     /** The key and type an occupant's cursor decodes back to, as {@code Customer 2}. */

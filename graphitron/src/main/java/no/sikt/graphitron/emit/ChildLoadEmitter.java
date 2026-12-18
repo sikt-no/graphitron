@@ -10,13 +10,17 @@ import no.sikt.graphitron.render.CatalogRefs;
 
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 
 /**
  * The body of a child connection the store loads ({@link ChildLoadQuery}): one page per parent, every
  * parent of the batch read by one statement. The batch's keys are a derived table ({@link KeyedValues});
- * each parent's page is a {@code LATERAL} read of the table correlated with its key on the hop's pairs,
- * filtered by the field's condition method where it has one, called on that table with the arguments
+ * each parent's page is a {@code LATERAL} read starting at the table its key binds, correlated with the
+ * key on the columns its lift binds there, and joined on to the shared table by the path's hops after
+ * that ({@link RootReadEmitter#join}, the routine read's joins), a condition hop on its condition method;
+ * it is filtered by the field's condition method where it has one, called on the shared table with the arguments
  * the field was fetched with as a root's is ({@link RootReadEmitter#conditionCall}), ordered and sought
  * by the field's default order ({@link OrderedEmitter}'s {@code page}) and cut at the page's limit,
  * numbering its rows in that order inside so the outer statement hands them back by parent and then in
@@ -99,7 +103,7 @@ public final class ChildLoadEmitter {
         var root = load.page();
         if (root.pageSize() == null || connection == null || connection.faceted() || load.correlation().isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (child load): " + load.coordinate()
-                + " is no connection without facets, with a connection class and a correlated hop, which the"
+                + " is no connection without facets, with a connection class and a key correlating it, which the"
                 + " store admits alone");
         }
         var helper = names.connectionHelper();
@@ -128,9 +132,13 @@ public final class ChildLoadEmitter {
         method.addStatement("for ($T k : parents) $L.add($L)", keyType, RootReadEmitter.KEY_ROWS, values.keyRow(cells));
         method.addCode(values.declare(INPUT, CodeBlock.of("parents.size()"), CodeBlock.of("i"), RootReadEmitter.KEY_ROWS));
 
-        var source = RootReadEmitter.table(root.table());
-        String table = source.terminal();
-        method.addCode(source.declarations());
+        // The table the key binds, then the hops on from it to the shared table, whose rows the page reads.
+        var start = RootReadEmitter.table(load.anchor());
+        String anchor = start.terminal();
+        var declarations = CodeBlock.builder().add(start.declarations());
+        var joined = RootReadEmitter.join(declarations, new HashSet<>(Set.of(anchor)), anchor, load.hops());
+        String table = joined.terminal();
+        method.addCode(declarations.build());
         var scope = ProjectionCalls.SelectionScope.of(true);
         var slot = switch (root.selection()) {
             case PageValues.Projected projected -> projected(root, projected, names, table, scope);
@@ -139,8 +147,8 @@ public final class ChildLoadEmitter {
         method.addCode(slot.condition());
         var on = new ArrayList<CodeBlock>();
         for (var pair : load.correlation()) {
-            on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", table, pair.base().javaName(), INPUT,
-                pair.key().sqlName(), table, pair.base().javaName()));
+            on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", anchor, pair.base().javaName(), INPUT,
+                pair.key().sqlName(), anchor, pair.base().javaName()));
         }
         method.addStatement("$T correlation = $L", CONDITION, chain(on));
 
@@ -175,7 +183,7 @@ public final class ChildLoadEmitter {
             .addStatement("$T pageTable = ordered.page(dsl.select(pageFields).from($L).where(condition.and(correlation)),\n"
                 + "    page.backward(), page.backward() ? page.before() : page.after())\n"
                 + ".limit(page.limit())\n"
-                + ".asTable($S)", ANY_TABLE, source.from(), "page")
+                + ".asTable($S)", ANY_TABLE, joined.from(), "page")
             .addStatement("flat = $L", fetch)
             .nextControlFlow("else")
             .addStatement("flat = dsl.newResult()")
@@ -190,7 +198,7 @@ public final class ChildLoadEmitter {
         // Every parent's count, one statement grouped by parent the first time one is read.
         var batchCounts = helper.nestedClass("BatchCounts");
         method.addStatement("$T countSource = dsl.select($L.as($S)).from($L).join($L).on(correlation).where(condition)"
-                + ".asTable($S)", ANY_TABLE, index, KeyedValues.INDEX, source.from(), INPUT, "countSource")
+                + ".asTable($S)", ANY_TABLE, index, KeyedValues.INDEX, joined.from(), INPUT, "countSource")
             .addStatement("$T batchCounts = new $T(countSource, countSource.field($S, $T.class), parents.size())",
                 batchCounts, batchCounts, KeyedValues.INDEX, Integer.class);
         var count = ConnectionConstruction.countOf(CodeBlock.of("batchCounts.slot(slot).count($L)",

@@ -233,8 +233,8 @@ UNION ALL
 -- caller's own. Raised here, where the routed connection and every fact the load's verdict reads are
 -- written. The arm mirrors the child load's exclusions for vouched connections and empties as the load
 -- takes them: a lookup or a routine's rows, a facet, a client order choice, a condition taking the
--- batch's keys by a key other than the parent table's primary key, a parent key not read as columns
--- off the parent's row by a key constraint, and a path not opening on its one hop. A scatter never
+-- batch's keys by a key other than the parent table's primary key, a path stepping through a routine,
+-- and a parent key not read as columns off the parent's row. A scatter never
 -- reaches it, a graph that accepts vouchers having no tenant column; nor does a field read at several
 -- occurrences, since an accepting type has a resolvable @key and so a table, and a field of a
 -- table-bound type is one occurrence. A list over the same participants is the fetchers stage's.
@@ -252,9 +252,6 @@ SELECT DISTINCT s.graph_name, s.source_name, s.source_line, s.source_column,
     ON cn.graph_name = p.graph_name AND cn.coordinate = p.coordinate
   LEFT JOIN graphitron_occurrence_producer_lift kr
     ON kr.graph_name = p.graph_name AND kr.coordinate = p.coordinate
-  LEFT JOIN graphitron_occurrence_first_hop fh
-    ON fh.graph_name = kr.graph_name AND fh.coordinate = kr.coordinate
-   AND fh.target_type = kr.start_target_type AND fh.position = kr.start_position
  WHERE vp.graph_name = ?1 AND vp.part = 'VOUCHED_FOR'
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
                 WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
@@ -278,8 +275,9 @@ SELECT DISTINCT s.graph_name, s.source_name, s.source_line, s.source_column,
                                          AND pk.table_schema = kr.key_schema
                                          AND pk.table_name = kr.key_table
                                          AND pk.constraint_name = kr.key_constraint))
+        -- ROUTINE_STEP.
+        OR EXISTS (SELECT 1 FROM graphitron_join_path_step_routine sr
+                    WHERE sr.graph_name = p.graph_name AND sr.coordinate = p.coordinate)
         -- KEY.
-        OR kr.coordinate IS NULL OR kr.read <> 'COLUMNS' OR kr.key_constraint IS NULL
-        OR kr.origin <> 'SOURCE'
-        -- PATH.
-        OR kr.start_target_type IS NULL OR fh.coordinate IS NULL OR fh.hops <> 1)
+        OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift_column lc
+                        WHERE lc.graph_name = p.graph_name AND lc.coordinate = p.coordinate))

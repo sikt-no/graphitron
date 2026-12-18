@@ -73,7 +73,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_connection
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", where: "coordinate IN ('Stream.events', 'Archive.events')", rows: """
-  coordinate,     read,    arity, key_table,        key_constraint,        origin, start_target_type, start_position
+  coordinate,     read,    arity, key_table,        key_constraint,        origin, path_target_type, start_position
   Archive.events, COLUMNS, ONE,   jti_event_stream, jti_event_stream_pkey, SOURCE, Event,             0
   Stream.events,  COLUMNS, ONE,   jti_event_stream, jti_event_stream_pkey, SOURCE, Event,             0
   """)

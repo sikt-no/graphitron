@@ -15,7 +15,11 @@ SELECT p.graph_name,
        c.table_name AS key_table,
        k.constraint_name AS key_constraint,
        c.origin,
-       ck.target_type AS start_target_type,
+       -- The need the query walks: the one its start hop is on, else the producer's one need.
+       COALESCE(ck.target_type,
+                (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
+                   FROM graphitron_path_need n
+                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
        ck.position AS start_position
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_lift_candidate c

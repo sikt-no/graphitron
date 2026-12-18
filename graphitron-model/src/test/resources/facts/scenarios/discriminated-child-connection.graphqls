@@ -23,6 +23,13 @@
 #
 # Stream.rows pages EventRow, a plain type on jti_event with no participants, over the same hop: the
 # same keyed page selecting one type's projection, its lift the one Stream.events has.
+#
+# EventRow.sameStream pages EventRow again, from an event to the events of its stream over a path
+# whose one hop is a condition from jti_event back to jti_event: no hop the query can start at, so its
+# lift reads the parent's event_id by jti_event_pkey and binds it at jti_event itself, which the page
+# joins on to the shared table by the condition. EventRow.streams pages Stream over jti_event_stream_fk
+# from the side holding the foreign key, so its key is the target's: read off the parent's stream_id and
+# bound at jti_event_stream.stream_id, the table its query starts at.
 
 interface Event @table(name: "jti_event") @discriminate(on: "event_kind") {
   eventId: Int! @field(name: "event_id")
@@ -63,6 +70,9 @@ type ShortContent implements Content @table(name: "content") @discriminator(valu
 type EventRow @table(name: "jti_event") {
   eventId: Int! @field(name: "event_id")
   title: String @field(name: "title")
+  sameStream(first: Int, after: String): [EventRow!]! @asConnection
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "sameStream"}}])
+  streams(first: Int, after: String): [Stream!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
 }
 
 type Stream @table(name: "jti_event_stream") {
@@ -99,13 +109,22 @@ type Query {
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: """
-  coordinate, read, arity, key_table, key_constraint, origin, start_target_type, start_position
+  coordinate, read, arity, key_table, key_constraint, origin, path_target_type, start_position
+  EventRow.sameStream, COLUMNS, ONE, jti_event, jti_event_pkey, SOURCE, EventRow,
+  EventRow.streams, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, TARGET, Stream, 0
   Film.contentList, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
   Film.contents, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
   Stream.events, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
   Stream.eventsOfBatch, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
   Stream.eventsWhere, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
   Stream.rows, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, EventRow, 0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column", where: "coordinate IN ('EventRow.sameStream', 'EventRow.streams', 'Stream.rows')", rows: """
+  coordinate, key_position, read_table, read_column, bound_table, bound_column
+  EventRow.sameStream, 0, jti_event, event_id, jti_event, event_id
+  EventRow.streams, 0, jti_event, stream_id, jti_event_stream, stream_id
+  Stream.rows, 0, jti_event_stream, stream_id, jti_event, stream_id
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_step_column", where: "coordinate IN ('Stream.events', 'Film.contents', 'Film.contentList')", rows: """
