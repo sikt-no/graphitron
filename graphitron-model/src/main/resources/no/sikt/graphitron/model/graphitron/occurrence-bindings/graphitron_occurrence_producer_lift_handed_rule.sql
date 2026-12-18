@@ -11,24 +11,14 @@
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
 -- the target's. An empty path takes no hop, so the query starts at the key's table. Under a write's
--- payload the write says how many rows a parent holds, whatever the field declares, as its author
--- wrote it: many where its argument is a list or it is written multiRow, one otherwise. A delete's
--- payload among them, whose rows are gone and whose re-read REREAD_OF_DELETED_ROWS refuses. Elsewhere
--- the field does.
+-- payload the write's count says how many rows a parent holds, whatever the field declares, as
+-- graphitron_occurrence_producer_cardinality states it. A delete's payload among them, whose rows are
+-- gone and whose re-read REREAD_OF_DELETED_ROWS refuses. Elsewhere the field does.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
-       CASE WHEN pw.coordinate IS NULL THEN CASE WHEN f.is_list THEN 'MANY' ELSE 'ONE' END
-            WHEN pw.matches = 'MANY'
-                 OR EXISTS (SELECT 1 FROM graphitron_occurrence wo
-                              JOIN graphitron_field wf
-                                ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
-                              JOIN graphitron_argument wa
-                                ON wa.graph_name = wf.graph_name AND wa.type_name = wf.type_name
-                               AND wa.field_name = wf.field_name AND wa.is_list
-                             WHERE wo.graph_name = pw.graph_name AND wo.coordinate = pw.coordinate)
-              THEN 'MANY'
-            ELSE 'ONE' END AS arity,
+       CASE WHEN pc.coordinate IS NULL THEN CASE WHEN f.is_list THEN 'MANY' ELSE 'ONE' END
+            ELSE pc.cardinality END AS arity,
        st.table_source_name AS key_source_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
@@ -44,8 +34,8 @@ SELECT p.graph_name,
   LEFT JOIN sql_constraint k
     ON k.source_name = st.table_source_name AND k.table_schema = st.table_schema
    AND k.table_name = st.table_name AND k.constraint_type = 'PRIMARY KEY'
-  LEFT JOIN graphitron_occurrence_producer_write pw
-    ON pw.graph_name = o.graph_name AND pw.coordinate = o.parent_coordinate
+  LEFT JOIN graphitron_occurrence_producer_cardinality pc
+    ON pc.graph_name = o.graph_name AND pc.coordinate = o.parent_coordinate
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
    AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
                     WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name)
@@ -69,21 +59,12 @@ SELECT p.graph_name,
 UNION ALL
 -- A selection under a record handed over whose path takes a step, whatever key it rides, or whose
 -- target is a union or an interface: keyed on the record table's primary key, the source's, read
--- off it, the one key the record is sure to hold. Under a write's payload the write says how many
--- rows a parent holds, as for a re-fetch.
+-- off it, the one key the record is sure to hold. Under a write's payload the write's count says how
+-- many rows a parent holds, as for a re-fetch; elsewhere a parent holds one.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
-       CASE WHEN pw.matches = 'MANY'
-                 OR EXISTS (SELECT 1 FROM graphitron_occurrence wo
-                              JOIN graphitron_field wf
-                                ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
-                              JOIN graphitron_argument wa
-                                ON wa.graph_name = wf.graph_name AND wa.type_name = wf.type_name
-                               AND wa.field_name = wf.field_name AND wa.is_list
-                             WHERE wo.graph_name = pw.graph_name AND wo.coordinate = pw.coordinate)
-              THEN 'MANY'
-            ELSE 'ONE' END AS arity,
+       COALESCE(pc.cardinality, 'ONE') AS arity,
        st.table_source_name AS key_source_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
@@ -98,8 +79,8 @@ SELECT p.graph_name,
   LEFT JOIN sql_constraint k
     ON k.source_name = st.table_source_name AND k.table_schema = st.table_schema
    AND k.table_name = st.table_name AND k.constraint_type = 'PRIMARY KEY'
-  LEFT JOIN graphitron_occurrence_producer_write pw
-    ON pw.graph_name = o.graph_name AND pw.coordinate = o.parent_coordinate
+  LEFT JOIN graphitron_occurrence_producer_cardinality pc
+    ON pc.graph_name = o.graph_name AND pc.coordinate = o.parent_coordinate
   LEFT JOIN graphitron_join_path_step_column_key ck
     ON ck.graph_name = p.graph_name AND ck.coordinate = p.coordinate AND ck.side = 'FROM'
    AND ck.key_source_name = st.table_source_name AND ck.key_schema = st.table_schema

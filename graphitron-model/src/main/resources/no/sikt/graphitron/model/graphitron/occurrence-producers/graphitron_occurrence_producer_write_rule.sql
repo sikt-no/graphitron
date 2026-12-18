@@ -1,7 +1,7 @@
 -- Write call rule: the rows the occurrence-producers stage writes into graphitron_occurrence_producer_write.
--- The table a write producer writes and, for an identifying write, how many rows one input may match
--- as multiRow was written. How many rows the write answers is authored, its argument being a list or
--- multiRow written, so no column states it.
+-- The table a write producer writes and, for an update or a delete, multiRow as written, the author's
+-- permission to match by a filter. How many rows the write answers is
+-- graphitron_occurrence_producer_cardinality's, staged off this.
 SELECT p.graph_name,
        p.coordinate,
        p.kind,

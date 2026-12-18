@@ -18,6 +18,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CARDINALITY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
@@ -54,12 +55,12 @@ public final class InsertQuery {
     /**
      * One insert: its coordinate and field, the argument built into the written table's record and
      * whether it is a list, how the record is built, the written table and its primary key, the
-     * columns its RETURNING carries ({@code graphitron_occurrence_producer_write_returning}), how many
-     * rows it hands its answer, and the answer.
+     * columns its RETURNING carries ({@code graphitron_occurrence_producer_write_returning}), whether it
+     * answers a list ({@code graphitron_occurrence_producer_cardinality}), and the answer.
      */
     public record Row(String coordinate, String typeName, String fieldName, String argumentName,
                       boolean argumentList, BuildQuery.Result.Columns build, LiftQuery.Table table,
-                      List<LiftQuery.KeyColumn> key, List<LiftQuery.KeyColumn> returning, boolean handsMany,
+                      List<LiftQuery.KeyColumn> key, List<LiftQuery.KeyColumn> returning, boolean many,
                       Answer answer, List<Length> lengths, boolean validates) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
@@ -145,7 +146,7 @@ public final class InsertQuery {
 
     private record Insert(String coordinate, String typeName, String fieldName, String namedType, boolean list,
                           String shape, String argumentCoordinate, String argumentName, boolean argumentList,
-                          boolean handsMany, LiftQuery.Table table, List<LiftQuery.KeyColumn> key,
+                          boolean many, LiftQuery.Table table, List<LiftQuery.KeyColumn> key,
                           String typeKind) {}
 
     record PayloadField(String parent, String coordinate, String fieldName, boolean list, int ordinal,
@@ -256,7 +257,7 @@ public final class InsertQuery {
                 continue;
             }
             out.add(new Row(insert.coordinate(), insert.typeName(), insert.fieldName(), insert.argumentName(),
-                insert.argumentList(), columns, insert.table(), insert.key(), returned, insert.handsMany(),
+                insert.argumentList(), columns, insert.table(), insert.key(), returned, insert.many(),
                 answer.get(), lengths.getOrDefault(insert.coordinate(), List.of()),
                 validating.contains(insert.coordinate())));
         }
@@ -369,6 +370,7 @@ public final class InsertQuery {
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+        var pc = GRAPHITRON_OCCURRENCE_PRODUCER_CARDINALITY;
         var a = GRAPHITRON_OCCURRENCE.as("argument");
         var ga = GRAPHITRON_ARGUMENT;
         var bc = GRAPHITRON_OCCURRENCE_BUILT_CLASS;
@@ -377,12 +379,13 @@ public final class InsertQuery {
         var s = SQL_SCHEMA;
         return store.dsl()
             .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST, r.SHAPE, a.COORDINATE,
-                a.NAME, ga.IS_LIST, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
+                a.NAME, ga.IS_LIST, pc.CARDINALITY, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
                 t.RECORD_CLASS_FQN, LiftQuery.key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), nt.KIND)
             .from(w)
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(r).on(r.GRAPH_NAME.eq(w.GRAPH_NAME), r.COORDINATE.eq(w.COORDINATE))
+            .join(pc).on(pc.GRAPH_NAME.eq(w.GRAPH_NAME), pc.COORDINATE.eq(w.COORDINATE))
             .join(nt).on(nt.GRAPH_NAME.eq(f.GRAPH_NAME), nt.TYPE_NAME.eq(f.NAMED_TYPE))
             // The argument built into the written table's record.
             .join(a).on(a.GRAPH_NAME.eq(w.GRAPH_NAME), a.PARENT_COORDINATE.eq(w.COORDINATE),
@@ -397,11 +400,9 @@ public final class InsertQuery {
             .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("INSERT"))
             .orderBy(w.COORDINATE)
             .fetch(rec -> new Insert(rec.value1(), rec.value2(), rec.value3(), rec.value4(), rec.value5(),
-                rec.value6(), rec.value7(), rec.value8(), rec.value9(),
-                // An insert answers a list where its argument is one: multiRow is refused on an insert.
-                rec.value9(),
-                new LiftQuery.Table(rec.value10(), rec.value11(), rec.value12(), rec.value13(), rec.value14()),
-                rec.value15(), rec.value16()));
+                rec.value6(), rec.value7(), rec.value8(), rec.value9(), "MANY".equals(rec.value10()),
+                new LiftQuery.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15()),
+                rec.value16(), rec.value17()));
     }
 
     /**

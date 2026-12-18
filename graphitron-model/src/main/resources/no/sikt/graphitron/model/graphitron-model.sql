@@ -9676,7 +9676,7 @@ COMMENT ON COLUMN graphitron_producer_write.graph_name IS 'the owning graph''s p
 COMMENT ON COLUMN graphitron_producer_write.type_name IS 'the mutation-root type declaring the field';
 COMMENT ON COLUMN graphitron_producer_write.field_name IS 'the field; with the type and the kind, a graphitron_producer key';
 COMMENT ON COLUMN graphitron_producer_write.kind IS 'INSERT, UPDATE or DELETE, pinned so the foreign key holds the producer to a write';
-COMMENT ON COLUMN graphitron_producer_write.matches IS 'ONE or MANY as multiRow was written, ONE by default: one row per input, or a filter per input that may match several. NULL on an insert, which identifies no row. The model records the intention as written; whether a write matches many rows is decided where its input''s key is, in graphitron_occurrence_identifying_write_key and graphitron_occurrence_identifying_write_match';
+COMMENT ON COLUMN graphitron_producer_write.matches IS 'ONE or MANY, @mutation(multiRow:) as written, ONE by default; NULL on an insert, which identifies no row. MANY is read as the author''s permission to match rows by a filter, which a write whose input covers no key needs, graphitron_occurrence_identifying_write_key saying whether it covers one. How many rows the write answers is graphitron_occurrence_producer_cardinality''s';
 COMMENT ON COLUMN graphitron_producer_write.source_name IS 'the file the @mutation was written in; with the line and column, its graphitron_ast_mutation_entry';
 COMMENT ON COLUMN graphitron_producer_write.source_line IS 'the @mutation''s source line';
 COMMENT ON COLUMN graphitron_producer_write.source_column IS 'the @mutation''s source column';
@@ -11663,10 +11663,30 @@ COMMENT ON TABLE graphitron_occurrence_producer_write IS 'The statement a write 
 COMMENT ON COLUMN graphitron_occurrence_producer_write.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.coordinate IS 'the producing occurrence, the whole key: one statement per producer';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.kind IS 'INSERT, UPDATE or DELETE, pinned so the foreign key holds the producer to a write';
-COMMENT ON COLUMN graphitron_occurrence_producer_write.matches IS 'ONE or MANY as multiRow was written, NULL for an INSERT, which matches none and is refused multiRow. MANY makes the write answer a list whatever key its input covers, as a list argument does; how many rows one input matches in SQL is graphitron_occurrence_identifying_write_match''s, a write whose input covers a key matching one row by each input';
+COMMENT ON COLUMN graphitron_occurrence_producer_write.matches IS 'ONE or MANY, @mutation(multiRow:) as written, NULL for an INSERT, which matches none and is refused multiRow. MANY is read as the author''s permission to match rows by a filter, which a write whose input covers no key needs, graphitron_occurrence_identifying_write_key saying whether it covers one; a write whose input covers a key matches one row by each input whatever this says. How many rows the write answers is graphitron_occurrence_producer_cardinality''s';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_source_name IS 'the catalog entry of the table it writes; with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_name IS 'the table it writes';
+
+-- A write's count, stated once at the producer's grain for every reader: the write defects, the lift of
+-- a payload's re-read, an update's miss reading and the emitters. Split by kind, as the producer's
+-- other subtypes are, so the foreign key holds a row to a write producer.
+CREATE TABLE graphitron_occurrence_producer_cardinality (
+  graph_name  VARCHAR NOT NULL,
+  coordinate  VARCHAR NOT NULL,
+  kind        VARCHAR NOT NULL,
+  cardinality VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate, kind)
+    REFERENCES graphitron_occurrence_producer (graph_name, coordinate, kind) ON DELETE CASCADE,
+  CHECK (kind IN ('INSERT', 'UPDATE', 'DELETE')),
+  CHECK (cardinality IN ('ONE', 'MANY'))
+);
+COMMENT ON TABLE graphitron_occurrence_producer_cardinality IS 'How many rows a write answers, at most one or a list: one row per insert, update or delete producer whose table resolved. For example Mutation.updateFilm(in: FilmUpdateInput!) @mutation(typeName: UPDATE, table: "film") answers ONE, and Mutation.deleteFilms(in: FilmDeleteInput!) @mutation(typeName: DELETE, multiRow: true, table: "film") answers MANY though its input covers film_id.';
+COMMENT ON COLUMN graphitron_occurrence_producer_cardinality.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_producer_cardinality.coordinate IS 'the write''s producing occurrence, the whole key: one count per write';
+COMMENT ON COLUMN graphitron_occurrence_producer_cardinality.kind IS 'INSERT, UPDATE or DELETE, the write''s own, pinned so the foreign key holds the row to a write producer';
+COMMENT ON COLUMN graphitron_occurrence_producer_cardinality.cardinality IS 'how many rows the write answers. MANY, a list, where its input argument is a list or it is written @mutation(multiRow: true), whatever key its input covers; ONE otherwise, at most one row: an update whose key matches none answers null. Not graphitron_field.is_list, the list-ness the write''s field declares, which the write defects hold to this; nor how many rows one input matches in SQL, one by each input where the input covers a key and every row its filter finds where it covers none';
 
 CREATE TABLE graphitron_occurrence_producer_write_returning (
   graph_name        VARCHAR NOT NULL,
@@ -13065,20 +13085,6 @@ COMMENT ON COLUMN graphitron_occurrence_identifying_write.graph_name IS 'the own
 COMMENT ON COLUMN graphitron_occurrence_identifying_write.coordinate IS 'the write''s producing occurrence, the whole key: one reading per write';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write.kind IS 'UPDATE or DELETE, the write''s own, carried so the reading is one its kind gives';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write.on_miss IS 'what a key matching no row reads as. A delete: ANSWER_INPUT_KEY, answered with the key the input sent as if its row had been deleted, which an input keyed by exactly the primary key allows, directly or through a node id, filtering beside it only on columns the row''s own node id encodes, a plain field binding one of them agreeing with the id; FAIL, @mutation(failOnMissing: true), the call failing before anything is deleted. An update: ANSWER_NULL, one row handed, answered null; FAIL_COUNTING_MISSES, many rows handed into a payload, the call failing before anything is committed with a ZeroRowsMatchedException counting every input that missed; LEAVE_OUT, many rows handed into a list of the table''s type or of ids, the inputs that missed left out of the answer';
-
-CREATE TABLE graphitron_occurrence_identifying_write_match (
-  graph_name VARCHAR NOT NULL,
-  coordinate VARCHAR NOT NULL,
-  matches    VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, coordinate),
-  FOREIGN KEY (graph_name, coordinate)
-    REFERENCES graphitron_occurrence_producer_write (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (matches IN ('ONE', 'MANY'))
-);
-COMMENT ON TABLE graphitron_occurrence_identifying_write_match IS 'How many rows an identifying write matches by one input, as decided by the key its input covers: one row per update or delete. For example Mutation.dropFilms(in: [FilmDeleteInput!]!) @mutation(typeName: DELETE, multiRow: true, table: "film") keyed by film_id matches ONE, and the same delete filtered by release_year alone matches MANY.';
-COMMENT ON COLUMN graphitron_occurrence_identifying_write_match.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_identifying_write_match.coordinate IS 'the write''s producing occurrence, the whole key';
-COMMENT ON COLUMN graphitron_occurrence_identifying_write_match.matches IS 'MANY where the input covers no key and @mutation(multiRow: true) admits matching whatever the filter does; ONE otherwise, a write whose input covers a key matching one row by each input whatever multiRow says';
 
 CREATE TABLE graphitron_occurrence_identifying_write_overlap (
   graph_name        VARCHAR NOT NULL,
@@ -15074,7 +15080,6 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-lookup-keys', 'graphitron_occurrence_identifying_write_column'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_identifying_write_overlap'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_identifying_write_clause'),
-  ('occurrence-lookup-keys', 'graphitron_occurrence_identifying_write_match'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_identifying_write'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_identifying_write_null_clear'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id_carried'),
@@ -15181,6 +15186,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-producers', 'graphitron_occurrence_producer_service'),
   ('occurrence-producers', 'graphitron_occurrence_mutation_writer'),
   ('occurrence-producers', 'graphitron_occurrence_producer_write'),
+  ('occurrence-producers', 'graphitron_occurrence_producer_cardinality'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_producer_write_returning'),
   ('occurrence-source-claims', 'graphitron_field_handed_class'),
   ('occurrence-source-claims', 'graphitron_field_handed_record'),
@@ -17795,6 +17801,10 @@ INSERT INTO meta_relation VALUES
    'The statement a write producer runs: the table it mutates and how many rows one input may match as written; one row per write producer whose table resolved.',
    'For example Mutation.dropFilms @mutation(typeName: DELETE, multiRow: true, table: "film") deletes from film, MANY a key as written.',
    'Stated per occurrence rather than per declared field, since a field reached under two parents can start differently under each; read today off the field-keyed producer relations through the occurrence''s field, so the two agree until the rule reads the occurrence''s source, and written by occurrence-producers ahead of the source''s loop, whose sources read it.'),
+  ('graphitron_occurrence_producer_cardinality', 'graph-occurrence', 'graphitron',
+   'How many rows a write answers, at most one or a list: one row per insert, update or delete producer whose table resolved.',
+   'For example Mutation.updateFilm(in: FilmUpdateInput!) @mutation(typeName: UPDATE, table: "film") answers ONE, and Mutation.deleteFilms(in: FilmDeleteInput!) @mutation(typeName: DELETE, multiRow: true, table: "film") answers MANY though its input covers film_id.',
+   'A write''s count was re-derived wherever it was read, as its input argument being a list or multiRow as written: the write defects, the lift of a payload''s re-read, an update''s miss reading and the INSERT, UPDATE and DELETE emitters each joined the write to its field''s arguments. A fact several readers need is stored once rather than derived at each: stated here at the producer''s grain, written by occurrence-producers beside graphitron_occurrence_producer_write off its matches and the field''s arguments, so each reader reads one row. A subtype of the producer by its kind, cascading from it; a routine write states no count here yet.'),
   ('graphitron_occurrence_producer_write_returning', 'occurrence-write-returning', 'graphitron',
    'One column of the written table a write''s RETURNING carries: one row per write and column of the written table its RETURNING carries.',
    'For example Mutation.addFilm @mutation(typeName: INSERT) returning Film returns film_id, film''s primary key, and an insert into a table whose node is keyed on another column returns that column beside the primary key where an ID is encoded off the written row.',
@@ -18584,10 +18594,6 @@ INSERT INTO meta_relation VALUES
    'One column a nullable reference of an update''s input carries, and what an explicit null for the reference does to it: one row per update, nullable reference input field and column it carries.',
    'For example UpdateFilmSceneParentInput.parent, film_scene''s foreign key to itself, carries film_id, KEPT by the row''s own id, and parent_scene_no, CLEARED, so parent: null sets parent_scene_no null.',
    'A reference given an explicit null clears only the columns no other input sets or holds as a key, and none that belongs to another reference not being cleared. What the schema decides is stated here per column; which of the other inputs a call gives a value only the call can say, so a column other optional inputs set is SHARED and the emitter clears it where none of them is given one. Derived by the occurrence-lookup-keys stage off graphitron_occurrence_identifying_write_column, staged.'),
-  ('graphitron_occurrence_identifying_write_match', 'graph-occurrence', 'graphitron',
-   'How many rows an identifying write matches by one input, as decided by the key its input covers: one row per update or delete.',
-   'For example Mutation.dropFilms(in: [FilmDeleteInput!]!) @mutation(typeName: DELETE, multiRow: true, table: "film") keyed by film_id matches ONE, and the same delete filtered by release_year alone matches MANY.',
-   'multiRow as written is the author''s intention, which graphitron_occurrence_producer_write keeps; whether a write matches many rows is decided by the key its input covers, which is known only once the bindings are, so the decided match is stated here rather than restated off multiRow upstream. How many rows the write answers is not stated here or anywhere: it is authored, a list argument or multiRow as written making it a list. Derived by the occurrence-lookup-keys stage off graphitron_occurrence_identifying_write_key, staged; no rule or emitter reads it now that the count is read off what was authored.'),
   ('graphitron_occurrence_input_order', 'graph-occurrence', 'graphitron',
    'One producer owing its answer in the order of its input, a plural identifying field: one row per producing occurrence answering one item per element of a list argument.',
    'For example Query.filmsByKey(film_id: [Int!] @lookupKey) owes its films in the order of film_id, declared by LOOKUP_KEY, and Mutation.createFilms(in: [FilmInput!]!) in the order of in, by WRITE_SHAPE.',

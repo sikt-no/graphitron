@@ -1,12 +1,12 @@
-# How many rows a write answers, as its author wrote it: several where its argument is a list or it is
-# written @mutation(multiRow: true), at most one otherwise, for every verb. No relation states it; what
-# the store states is multiRow as written (graphitron_occurrence_producer_write.matches) and, for an
-# update or a delete, how many rows one input matches in SQL, decided by the key its input covers
-# (graphitron_occurrence_identifying_write_match). Those two differ where a write written multiRow
-# covers a key: it matches one row by each input and still answers a list (dropKeyedFilms,
-# updateKeyedFilms, updateKeyedFilmPayload). One whose input covers no key, with multiRow, matches every
-# row its filter does, whether the argument is a list (dropFilmsOfYear) or one filter
-# (dropFilmsOfOneYear).
+# How many rows a write answers, graphitron_occurrence_producer_cardinality: MANY, a list, where its
+# input argument is a list or it is written @mutation(multiRow: true), ONE, at most one row, otherwise,
+# for every verb. multiRow as written is graphitron_occurrence_producer_write.matches, the author's
+# permission to match by a filter. How many rows one input matches in SQL is a third thing, decided by
+# the key its input covers (graphitron_occurrence_identifying_write_key): a write written multiRow that
+# covers a key matches one row by each input and still answers a list (dropKeyedFilms,
+# updateKeyedFilms, updateKeyedFilmPayload), and one whose input covers no key, with multiRow, has no
+# key row and matches every row its filter does, whether the argument is a list (dropFilmsOfYear) or
+# one filter (dropFilmsOfOneYear).
 #
 # The count decides an update's miss: answering at most one row a miss answers null (updateFilm),
 # answering a list of the table's type leaves the miss out (updateFilms, updateKeyedFilms), and
@@ -65,19 +65,34 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_write", ro
   Mutation.dropKeyedFilms,         DELETE, MANY
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_match", rows: """
-  coordinate,                      matches
-  Mutation.updateFilm,             ONE
-  Mutation.updateFilmPayload,      ONE
-  Mutation.updateFilms,            ONE
-  Mutation.updateFilmsPayload,     ONE
-  Mutation.updateKeyedFilms,       ONE
-  Mutation.updateKeyedFilmPayload, ONE
-  Mutation.dropFilm,               ONE
-  Mutation.dropFilms,              ONE
-  Mutation.dropFilmsOfYear,        MANY
-  Mutation.dropFilmsOfOneYear,     MANY
-  Mutation.dropKeyedFilms,         ONE
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_cardinality", rows: """
+  coordinate,                      kind,   cardinality
+  Mutation.addFilm,                INSERT, ONE
+  Mutation.addFilms,               INSERT, MANY
+  Mutation.updateFilm,             UPDATE, ONE
+  Mutation.updateFilmPayload,      UPDATE, ONE
+  Mutation.updateFilms,            UPDATE, MANY
+  Mutation.updateFilmsPayload,     UPDATE, MANY
+  Mutation.updateKeyedFilms,       UPDATE, MANY
+  Mutation.updateKeyedFilmPayload, UPDATE, MANY
+  Mutation.dropFilm,               DELETE, ONE
+  Mutation.dropFilms,              DELETE, MANY
+  Mutation.dropFilmsOfYear,        DELETE, MANY
+  Mutation.dropFilmsOfOneYear,     DELETE, MANY
+  Mutation.dropKeyedFilms,         DELETE, MANY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_key", rows: """
+  coordinate,                      kind
+  Mutation.updateFilm,             UPDATE
+  Mutation.updateFilmPayload,      UPDATE
+  Mutation.updateFilms,            UPDATE
+  Mutation.updateFilmsPayload,     UPDATE
+  Mutation.updateKeyedFilms,       UPDATE
+  Mutation.updateKeyedFilmPayload, UPDATE
+  Mutation.dropFilm,               DELETE
+  Mutation.dropFilms,              DELETE
+  Mutation.dropKeyedFilms,         DELETE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write", rows: """

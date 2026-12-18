@@ -131,7 +131,7 @@ public final class DeleteEmitter {
             .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
         var match = CodeBlock.join(row.match().stream()
             .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
-        boolean many = row.handsMany();
+        boolean many = row.many();
         TypeName writtenType = many ? ParameterizedTypeName.get(RESULT, record) : record;
         boolean fails = row.onMiss().filter(m -> m == DeleteQuery.OnMiss.FAIL).isPresent();
 

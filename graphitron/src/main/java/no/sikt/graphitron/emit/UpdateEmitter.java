@@ -166,7 +166,7 @@ public final class UpdateEmitter {
             .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
         var settable = CodeBlock.join(row.set().stream()
             .map(c -> CodeBlock.of("$L.$L", table, c.javaName())).toList(), ", ");
-        boolean many = row.handsMany();
+        boolean many = row.many();
         TypeName writtenType = many ? ParameterizedTypeName.get(RESULT, record) : record;
         boolean failsCounting = row.onMiss() == UpdateQuery.OnMiss.FAIL_COUNTING_MISSES;
         String cellsName = row.name() + "Cells";

@@ -21,6 +21,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_NULL_CLEAR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CARDINALITY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -39,8 +40,8 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * several inputs bind, which must agree ({@code graphitron_occurrence_identifying_write_overlap}), what
  * an explicit null for a nullable reference clears
  * ({@code graphitron_occurrence_identifying_write_null_clear}), what a key matching no row reads as
- * ({@code graphitron_occurrence_identifying_write}), how many rows it answers, as authored (a list
- * argument or {@code multiRow} as written), the columns its RETURNING carries
+ * ({@code graphitron_occurrence_identifying_write}), how many rows it answers, at most one or a list
+ * ({@code graphitron_occurrence_producer_cardinality}), the columns its RETURNING carries
  * ({@code graphitron_occurrence_producer_write_returning}), and the answer, read as an insert's is
  * ({@link InsertQuery.Answer}): the rows written lifted by their keys, their node ids, or a payload.
  *
@@ -69,13 +70,16 @@ public final class UpdateQuery {
      *                written, in the written table's column order
      * @param clears  what an explicit null for each nullable reference does to the columns it carries
      * @param lengths the text columns of a declared length the write writes into, checked before it
+     * @param many    whether the update answers a list, {@code MANY} in
+     *                {@code graphitron_occurrence_producer_cardinality}, rather than at most one row;
+     *                {@code argumentList} is the input's shape, which need not agree
      * @param validates whether the update's outcome claims validation
      */
     public record Row(String coordinate, String typeName, String fieldName, String argumentName,
                       boolean argumentList, BuildQuery.Result.Columns build, LiftQuery.Table table,
                       List<LiftQuery.KeyColumn> match, List<LiftQuery.KeyColumn> set, List<LiftQuery.KeyColumn> key,
                       List<LiftQuery.KeyColumn> agree, List<Clear> clears, List<LiftQuery.KeyColumn> returning,
-                      OnMiss onMiss, boolean handsMany, InsertQuery.Answer answer,
+                      OnMiss onMiss, boolean many, InsertQuery.Answer answer,
                       List<InsertQuery.Length> lengths, boolean validates) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
@@ -133,7 +137,7 @@ public final class UpdateQuery {
 
     private record Update(String coordinate, String typeName, String fieldName, String namedType, boolean list,
                           String shape, String argumentCoordinate, String argumentName, boolean argumentList,
-                          boolean handsMany, LiftQuery.Table table, String typeKind) {}
+                          boolean many, LiftQuery.Table table, String typeKind) {}
 
     /**
      * Every update with what its fetchers are rendered from beside it: the frames, the connections the
@@ -254,7 +258,7 @@ public final class UpdateQuery {
                 sets.getOrDefault(update.coordinate(), List.of()), key,
                 agreements.getOrDefault(update.coordinate(), List.of()),
                 clears.getOrDefault(update.coordinate(), List.of()), returned,
-                OnMiss.valueOf(onMiss), update.handsMany(), answer.get(),
+                OnMiss.valueOf(onMiss), update.many(), answer.get(),
                 lengths.getOrDefault(update.coordinate(), List.of()), validating.contains(update.coordinate())));
         }
         return List.copyOf(out);
@@ -266,6 +270,7 @@ public final class UpdateQuery {
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+        var pc = GRAPHITRON_OCCURRENCE_PRODUCER_CARDINALITY;
         var a = GRAPHITRON_OCCURRENCE.as("argument");
         var ga = GRAPHITRON_ARGUMENT;
         var bc = GRAPHITRON_OCCURRENCE_BUILT_CLASS;
@@ -274,12 +279,13 @@ public final class UpdateQuery {
         var s = SQL_SCHEMA;
         return store.dsl()
             .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST, r.SHAPE, a.COORDINATE,
-                a.NAME, ga.IS_LIST, w.MATCHES, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
+                a.NAME, ga.IS_LIST, pc.CARDINALITY, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
                 t.RECORD_CLASS_FQN, nt.KIND)
             .from(w)
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(r).on(r.GRAPH_NAME.eq(w.GRAPH_NAME), r.COORDINATE.eq(w.COORDINATE))
+            .join(pc).on(pc.GRAPH_NAME.eq(w.GRAPH_NAME), pc.COORDINATE.eq(w.COORDINATE))
             .join(nt).on(nt.GRAPH_NAME.eq(f.GRAPH_NAME), nt.TYPE_NAME.eq(f.NAMED_TYPE))
             // The argument built into the written table's record.
             .join(a).on(a.GRAPH_NAME.eq(w.GRAPH_NAME), a.PARENT_COORDINATE.eq(w.COORDINATE),
@@ -294,9 +300,7 @@ public final class UpdateQuery {
             .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq("UPDATE"))
             .orderBy(w.COORDINATE)
             .fetch(rec -> new Update(rec.value1(), rec.value2(), rec.value3(), rec.value4(), rec.value5(),
-                rec.value6(), rec.value7(), rec.value8(), rec.value9(),
-                // A list argument or multiRow as written answers a list.
-                rec.value9() || "MANY".equals(rec.value10()),
+                rec.value6(), rec.value7(), rec.value8(), rec.value9(), "MANY".equals(rec.value10()),
                 new LiftQuery.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15()),
                 rec.value16()));
     }

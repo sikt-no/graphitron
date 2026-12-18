@@ -19,6 +19,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_EMP
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET_FILTER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CARDINALITY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
@@ -129,6 +130,11 @@ public final class OccurrenceProducers {
             List.of(pw.GRAPH_NAME, pw.COORDINATE, pw.KIND, pw.MATCHES, pw.TABLE_SOURCE_NAME, pw.TABLE_SCHEMA,
                 pw.TABLE_NAME),
             "graphitron_occurrence_producer_write_rule", graph);
+        // How many rows each write answers, off the write just staged and its field's arguments.
+        var pc = GRAPHITRON_OCCURRENCE_PRODUCER_CARDINALITY;
+        stage(dsl, pc, List.of(pc.GRAPH_NAME, pc.COORDINATE),
+            List.of(pc.GRAPH_NAME, pc.COORDINATE, pc.KIND, pc.CARDINALITY),
+            "graphitron_occurrence_producer_cardinality_rule", graph);
         // The mutation root's writers and who owns each one's transaction, once the service subtype
         // states whether a service owns its own.
         var mw = GRAPHITRON_OCCURRENCE_MUTATION_WRITER;

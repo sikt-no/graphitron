@@ -275,8 +275,9 @@ class SupertypeSignatureGateTest {
         // A producer's call stated per declared field and per occurrence: the occurrence producer's
         // routine is read off the field-keyed one through the occurrence's field, and the field-keyed
         // one leaves this roster with the producer family when its readers have moved. The write's
-        // pair is one on the same terms: it left while the occurrence's write carried how many rows it
-        // hands its payload, and came back when that count went, being authored rather than stated.
+        // pair is one on the same terms: the occurrence's write carries the table and multiRow as
+        // written off the field-keyed one, and how many rows the write answers is stated beside it, in
+        // graphitron_occurrence_producer_cardinality, so the pair shares only what was written.
         Set.of("graphitron_occurrence_producer_routine", "graphitron_producer_routine"),
         Set.of("graphitron_occurrence_producer_write", "graphitron_producer_write"),
         // The enum-value site's two sorting pairs, on the terms every pair above is on: an
