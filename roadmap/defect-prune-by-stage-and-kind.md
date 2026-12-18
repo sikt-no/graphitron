@@ -1,13 +1,13 @@
 ---
 id: R1273
 title: "A stage raises defects at every kind of place its facts are judged at"
-status: Ready
+status: In Progress
 bucket: architecture
 priority: 5
 theme: model-cleanup
 depends-on: []
 created: 2026-12-16
-last-updated: 2026-12-17
+last-updated: 2026-12-18
 ---
 
 # A stage raises defects at every kind of place its facts are judged at
