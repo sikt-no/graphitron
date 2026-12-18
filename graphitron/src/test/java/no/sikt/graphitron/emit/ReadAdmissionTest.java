@@ -11,9 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_DETAIL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -71,7 +69,7 @@ class ReadAdmissionTest {
         var verdict = FACTS.read("scenarios/tenant-row-routes",
             graph -> ReadAdmission.read(graph.handle()).get("FilmEndorsement.inventoriesConnection"));
         assertThat(verdict.admitted()).isFalse();
-        assertThat(verdict.exclusion()).isEqualTo(ReadAdmission.Exclusion.TENANT_SLOT);
+        assertThat(verdict.exclusions()).containsExactly(ReadAdmission.Exclusion.TENANT_SLOT);
     }
 
     @Test
@@ -79,7 +77,7 @@ class ReadAdmissionTest {
         var verdict = FACTS.read("scenarios/discriminated-child-connection",
             graph -> ReadAdmission.read(graph.handle()).get("Film.contentList"));
         assertThat(verdict.admitted()).isFalse();
-        assertThat(verdict.exclusion()).isEqualTo(ReadAdmission.Exclusion.NOT_A_CONNECTION);
+        assertThat(verdict.exclusions()).containsExactly(ReadAdmission.Exclusion.NOT_A_CONNECTION);
     }
 
     @Test
@@ -105,7 +103,7 @@ class ReadAdmissionTest {
         assertThat(loads.loadFor("Stream", "rows").orElseThrow().page().selection())
             .as("a plain child selects its one type's projection").isEqualTo(new PageValues.Projected("EventRow", false));
         assertThat(loads.excluded()).containsEntry("Film.contentList",
-            ReadAdmission.Exclusion.NOT_A_CONNECTION);
+            Set.of(ReadAdmission.Exclusion.NOT_A_CONNECTION));
         var events = loads.loadFor("Stream", "events").orElseThrow();
         assertThat(events.page().table().tableName()).isEqualTo("jti_event");
         assertThat(events.page().selection().projectedTypes()).containsExactlyInAnyOrder("Plain", "Note", "Badge");
@@ -176,43 +174,6 @@ class ReadAdmissionTest {
             .isEqualTo(new FrameEmitter.Connection.ParentRowRouted(ClassName.get(Integer.class),
                 ROUTING.ownedConnections(), ROUTING.connectionKey(), 1, Optional.empty()));
         assertThat(loads.excluded()).isEmpty();
-    }
-
-    /**
-     * The store refuses a vouched connection the keyed page does not take at its marker, so the walk
-     * never reads one on the caller's own connection, and its rule says the same as the admission: the
-     * connections it refuses are exactly the vouched ones the admission excludes for a reason other
-     * than not being a connection, which the fetchers stage refuses instead. The rule reads
-     * connections over discriminated participants alone: a plain vouched child the load does not take
-     * is the walk's, which routes it by its voucher itself.
-     */
-    @Test
-    void theStoreRefusesExactlyTheVouchedConnectionsTheAdmissionDoesNotLoad() {
-        for (var document : List.of("defects/voucher-guard-refusals", "scenarios/discriminated-child-connection-routed")) {
-            var sides = FACTS.read(document, graph -> {
-                var d = GRAPHITRON_DEFECT_DETAIL;
-                Set<String> refused = graph.handle().dsl().select(d.DETAIL).from(d)
-                    .where(d.GRAPH_NAME.eq(graph.handle().graphName()), d.CODE.eq("VOUCHER_GUARD_TARGET_UNSUPPORTED"),
-                        d.STAGE.eq("occurrence-routes"))
-                    .fetchSet(d.DETAIL);
-                var vouched = VoucherRouteQuery.read(graph.handle());
-                Map<String, ReadAdmission.Exclusion> unloaded = new TreeMap<>();
-                ReadAdmission.read(graph.handle()).values().stream()
-                    .filter(v -> !v.root() && v.discriminated() && !v.admitted()
-                        && v.exclusion() != ReadAdmission.Exclusion.NOT_A_CONNECTION
-                        && vouched.contains(v.parentType() + "." + v.fieldName()))
-                    .forEach(v -> unloaded.put(v.parentType() + "." + v.fieldName(), v.exclusion()));
-                return Map.entry(refused, unloaded);
-            });
-            assertThat(sides.getKey()).as(document).isEqualTo(sides.getValue().keySet());
-            if (document.startsWith("defects/")) {
-                assertThat(sides.getValue()).as("the ordered and the faceted connection; not the plain one, which it loads")
-                    .containsExactly(Map.entry("Catalogued.contentsFaceted", ReadAdmission.Exclusion.FACETED),
-                        Map.entry("Catalogued.contentsOrdered", ReadAdmission.Exclusion.ORDER_BY));
-            } else {
-                assertThat(sides.getValue()).isEmpty();
-            }
-        }
     }
 
     @Test

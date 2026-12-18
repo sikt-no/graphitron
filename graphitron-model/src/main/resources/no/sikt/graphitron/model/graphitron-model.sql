@@ -12813,6 +12813,32 @@ COMMENT ON COLUMN graphitron_occurrence_connection_part.part IS 'which part of t
 COMMENT ON COLUMN graphitron_occurrence_connection_part.outcome IS 'ROUTED, pinned so the foreign key holds the part to a routed connection';
 COMMENT ON COLUMN graphitron_occurrence_connection_part.when_empty IS 'what a call whose sources name none gets: UNREACHABLE where a source is always there, a parent column that may not be null among them; EMPTY where every source is read per element of its own argument''s list and the producer has an empty answer, which it returns without a connection, or where the parent row''s column may be null, its child then answering empty; REFUSE otherwise, a client error naming the arguments; NULL where the parent carries no voucher, the field then answering null without a connection';
 
+CREATE TABLE graphitron_occurrence_read (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_read IS 'A producer reading rows that the store decides whether it loads: one row per producer over participants a discriminator tells apart, at a root or under an object, and per other child select. For example Query.allContent, a page over a discriminated interface, and Film.actorsConnection, a child connection over actors.';
+COMMENT ON COLUMN graphitron_occurrence_read.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_read.coordinate IS 'the producer''s occurrence; with the graph, the key. The store loads it where no graphitron_occurrence_read_exclusion row names it';
+
+CREATE TABLE graphitron_occurrence_read_exclusion (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  exclusion  VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, exclusion),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_read (graph_name, coordinate) ON DELETE CASCADE,
+  CHECK (exclusion IN ('LOOKUP', 'ROUTINE', 'TABLE_PARTICIPANTS', 'NOT_A_CONNECTION', 'FACETED', 'ORDER_BY',
+                       'CONDITION', 'SCATTERED', 'ROUTINE_STEP', 'TENANT_SLOT', 'KEY', 'SHARED_FIELD'))
+);
+COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example Catalogued.contentsOrdered is ORDER_BY, a connection a client orders through an @orderBy argument, and Film.contentList is NOT_A_CONNECTION.';
+COMMENT ON COLUMN graphitron_occurrence_read_exclusion.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_read_exclusion.coordinate IS 'the read''s producer, a graphitron_occurrence_read key; with the exclusion, the key';
+COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'LOOKUP, a lookup, whose keys the keyed page does not read; ROUTINE, a routine''s rows; under an object only: TABLE_PARTICIPANTS, participants each on a table of their own; NOT_A_CONNECTION, a list or one record; FACETED, a connection filling facets; ORDER_BY, ordered through an @orderBy argument; CONDITION, a condition method taking the batch''s keys where the lift''s key is not the parent table''s primary key; SCATTERED, a connection marked @tenantFanOut; ROUTINE_STEP, a path stepping through a table-valued routine; TENANT_SLOT, routed by its parent row''s tenant where no key the parent is batched by names it; KEY, no key read off the parent''s columns; SHARED_FIELD, a field read at several occurrences, whose fetcher is wired once';
+
 CREATE TABLE graphitron_occurrence_condition (
   graph_name       VARCHAR   NOT NULL,
   coordinate       VARCHAR   NOT NULL,
@@ -14772,13 +14798,14 @@ INSERT INTO meta_stage VALUES
   ('occurrence-builds', 'graphitron', 45, 'no.sikt.graphitron.model.derive.OccurrenceBuilds'),
   ('occurrence-tenants', 'graphitron', 46, 'no.sikt.graphitron.model.derive.OccurrenceTenants'),
   ('occurrence-routes', 'graphitron', 47, 'no.sikt.graphitron.model.derive.OccurrenceRoutes'),
-  ('occurrence-depth-defects', 'graphitron', 48, 'no.sikt.graphitron.model.derive.OccurrenceDepthDefects'),
-  ('occurrence-values', 'graphitron', 49, 'no.sikt.graphitron.model.derive.OccurrenceValues'),
-  ('nodes-served-by-id', 'graphitron', 50, 'no.sikt.graphitron.model.derive.NodesServedById'),
-  ('entity-key-alternatives', 'graphitron', 51, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
-  ('outbox', 'graphitron', 52, 'no.sikt.graphitron.model.derive.Outboxes'),
-  ('configuration', 'graphitron', 53, 'no.sikt.graphitron.model.derive.ConfigurationDefects'),
-  ('lint-findings', 'graphitron', 54, 'no.sikt.graphitron.model.lint.LintFindingStage');
+  ('occurrence-read-admissions', 'graphitron', 48, 'no.sikt.graphitron.model.derive.OccurrenceReadAdmissions'),
+  ('occurrence-depth-defects', 'graphitron', 49, 'no.sikt.graphitron.model.derive.OccurrenceDepthDefects'),
+  ('occurrence-values', 'graphitron', 50, 'no.sikt.graphitron.model.derive.OccurrenceValues'),
+  ('nodes-served-by-id', 'graphitron', 51, 'no.sikt.graphitron.model.derive.NodesServedById'),
+  ('entity-key-alternatives', 'graphitron', 52, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
+  ('outbox', 'graphitron', 53, 'no.sikt.graphitron.model.derive.Outboxes'),
+  ('configuration', 'graphitron', 54, 'no.sikt.graphitron.model.derive.ConfigurationDefects'),
+  ('lint-findings', 'graphitron', 55, 'no.sikt.graphitron.model.lint.LintFindingStage');
 
 -- The code gatherer's anchor phase, in the order CodeCapture.STAGES runs it: what it reads of the
 -- graph is store_graph_source and store_graph_dependency, which run upstream of it by declared
@@ -15054,6 +15081,11 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-routes', 'graphitron_defect_detail'),
   ('occurrence-routes', 'graphitron_occurrence_connection'),
   ('occurrence-routes', 'graphitron_occurrence_connection_part'),
+  ('occurrence-read-admissions', 'graphitron_occurrence_read'),
+  ('occurrence-read-admissions', 'graphitron_occurrence_read_exclusion'),
+  ('occurrence-read-admissions', 'graphitron_entry_defect'),
+  ('occurrence-read-admissions', 'graphitron_defect'),
+  ('occurrence-read-admissions', 'graphitron_defect_detail'),
   ('occurrence-tenants', 'graphitron_entry_defect'),
   ('occurrence-tenants', 'graphitron_defect'),
   ('occurrence-tenants', 'graphitron_defect_detail'),
@@ -15603,6 +15635,18 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-producers', 'table-types'),
   ('occurrence-producers', 'type-backing-seeds'),
   ('occurrence-producers', 'type-backings'),
+  ('occurrence-read-admissions', 'directive-applications'),
+  ('occurrence-read-admissions', 'macro-expansion'),
+  ('occurrence-read-admissions', 'occurrence-bindings'),
+  ('occurrence-read-admissions', 'occurrence-depths'),
+  ('occurrence-read-admissions', 'occurrence-lookup-keys'),
+  ('occurrence-read-admissions', 'occurrence-orderings'),
+  ('occurrence-read-admissions', 'occurrence-participants'),
+  ('occurrence-read-admissions', 'occurrence-producers'),
+  ('occurrence-read-admissions', 'occurrence-routes'),
+  ('occurrence-read-admissions', 'occurrence-tenants'),
+  ('occurrence-read-admissions', 'occurrences'),
+  ('occurrence-read-admissions', 'vouchers'),
   ('occurrence-routes', 'argmapping-landings'),
   ('occurrence-routes', 'argmapping-pairs'),
   ('occurrence-routes', 'directive-applications'),
@@ -15766,6 +15810,7 @@ INSERT INTO meta_stage_write_kind VALUES
 -- defects after occurrence-routes, whose rows that read never reaches.
 INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-tenants', 'graphitron_entry_defect', 'stage', 'occurrence-tenants'),
+  ('occurrence-read-admissions', 'graphitron_entry_defect', 'stage', 'occurrence-read-admissions'),
   ('occurrence-depth-defects', 'graphitron_entry_defect', 'stage', 'occurrence-depth-defects'),
   ('entity-key-alternatives', 'graphitron_entry_defect', 'stage', 'entity-key-alternatives'),
   ('occurrence-values', 'graphitron_entry_defect', 'stage', 'occurrence-values'),
@@ -16493,6 +16538,9 @@ INSERT INTO meta_grain VALUES
   ('graph-occurrence-call',
    'one call one occurrence makes, in one graph',
    'graph_name, coordinate, call', 'sdl'),
+  ('graph-occurrence-read-exclusion',
+   'one reason one producer''s read of rows is not loaded by the store, in one graph',
+   'graph_name, coordinate, exclusion', 'sdl'),
   ('graph-occurrence-lift-column',
    'one position in the key of one child producer''s lift read off columns, in one graph',
    'graph_name, coordinate, key_position', 'sdl'),
@@ -17815,6 +17863,14 @@ INSERT INTO meta_relation VALUES
    'The member an ACCESSOR lift reads its keys through: one row per such lift.',
    'For example CreateFilmsPayload.films takes its film keys from the records CreateFilmsPayload.films() returns.',
    'A subtype of the lift, so only a lift read through a member names one, the member being its one candidate. Written with the lift.'),
+  ('graphitron_occurrence_read', 'graph-occurrence', 'graphitron',
+   'A producer reading rows that the store decides whether it loads: one row per producer over participants a discriminator tells apart, at a root or under an object, and per other child select.',
+   'For example Query.allContent, a page over a discriminated interface, and Film.actorsConnection, a child connection over actors.',
+   'The reads whose loading the store decides, stated once so every site deciding one reads the same rows: the root read, the keyed child page, the launchers stepping aside for both, the projection flip and the voucher refusal. A read is loaded where no exclusion names it. Written by occurrence-read-admissions.'),
+  ('graphitron_occurrence_read_exclusion', 'graph-occurrence-read-exclusion', 'graphitron',
+   'Why the store does not load a read it decides on: one row per read and exclusion that holds.',
+   'For example Catalogued.contentsOrdered is ORDER_BY, a connection a client orders through an @orderBy argument, and Film.contentList is NOT_A_CONNECTION.',
+   'One row per exclusion that holds rather than the first by some order, so each is a fact of its own and a landing that takes a shape deletes its arm and nothing else. A subtype of graphitron_occurrence_read, so only a read the store decides on is excluded. Written with it.'),
   ('graphitron_occurrence_producer_lift_column', 'graph-occurrence-lift-column', 'graphitron',
    'Where a COLUMNS lift''s key is read and what it binds: one row per such lift and position in its key.',
    'For example Film.actorsConnection keys on film_id read off the parent''s film row, bound at film_actor.film_id.',

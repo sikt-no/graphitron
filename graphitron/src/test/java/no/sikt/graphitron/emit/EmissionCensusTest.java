@@ -474,32 +474,42 @@ class EmissionCensusTest {
                 "Film.actorsConnection", "Film.filmContentsConnection", "Language.filmsByOriginalLanguage",
                 "Language.filmsByRentalRate");
         var excluded = new TreeMap<String, List<String>>();
-        childLoads.excluded().forEach((coordinate, reason) ->
-            excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate));
+        childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
+            excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate)));
         excluded.values().forEach(java.util.Collections::sort);
         assertThat(excluded)
+            // Each read counts under every exclusion that holds for it, the store stating them all.
             // A list or one record, which the walk's batched rows still read.
             .containsEntry("NOT_A_CONNECTION", List.of(
-                "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.filmCardsSplit", "Actor.filmsSplit",
-                "Actor.recentFilmsSplit", "ActorMember.films", "ConverterCampus.organisation",
-                "ConverterOrg.campuses", "Customer.addressSplit", "Customer.storeAddressSplit",
-                "DivergedRefChild.splitOrganisation", "DivergedRefOrg.splitChildren", "FanAlpha.targetLoaded",
-                "FanBeta.targetLoaded", "Film.actorsByCondition", "Film.actorsOrderedBySplit",
-                "Film.actorsViaJunctionCondition", "Film.castCategoryFilmCounts", "Film.filmContent",
-                "Film.filmContents", "Film.filmContentsByFilmTitle", "Film.info.cast", "Film.pricesSplit",
-                "Film.sameRowSplit", "Film.titleTranslationsSplit", "FilmActor.categoryFilmCounts",
-                "FilmInventory.films", "Language.films", "Language.filmsByMixedFilterSplit",
-                "Language.filmsListByOriginalLanguage", "Language.filmsListByOriginalLanguageDesc",
-                "Language.filmsSplitByOriginalLanguageList", "PartyCircle.members",
-                "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit", "PresenceHost.holdingsSplit.items",
-                "RoleHolder.roles", "SplitFilterParent.targetSplit", "SplitParent.tags",
+                "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.filmCardsSplit",
+                "Actor.filmsSplit", "Actor.recentFilmsSplit", "ActorMember.films", "Address.occupants",
+                "Category.childRefs", "Category.parentRef", "ConverterCampus.organisation", "ConverterOrg.campuses",
+                "Customer.addressSplit", "Customer.storeAddressSplit", "DivergedRefChild.polyOrg",
+                "DivergedRefChild.splitOrganisation", "DivergedRefOrg.polyChildren", "DivergedRefOrg.splitChildren",
+                "FanAlpha.targetLoaded", "FanBeta.targetLoaded", "Film.actorsByCondition",
+                "Film.actorsOrderedBySplit", "Film.actorsViaJunctionCondition", "Film.castByCondition",
+                "Film.castCategoryFilmCounts", "Film.filmContent", "Film.filmContents",
+                "Film.filmContentsByFilmTitle", "Film.firstByCondition", "Film.firstMemberViaJunction",
+                "Film.info.cast", "Film.membersViaJunction", "Film.pricesSplit", "Film.sameRowSplit",
+                "Film.titleTranslationsSplit", "FilmActor.categoryFilmCounts", "FilmInventory.films",
+                "Language.films", "Language.filmsByMixedFilterSplit", "Language.filmsListByOriginalLanguage",
+                "Language.filmsListByOriginalLanguageDesc", "Language.filmsSplitByOriginalLanguageList",
+                "PartyCircle.members", "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit",
+                "PresenceHost.holdingsSplit.items", "Query.addressOccupantCarrier.firstOccupant",
+                "Query.nestedOccupantCarrier.firstOccupant", "Query.occupantsBatch.occupants",
+                "Query.occupantsNonNullWithErrors.occupants", "Query.occupantsRecordWithErrors.occupant",
+                "Query.occupantsWithErrors.firstOccupant", "Query.occupantsWithErrors.occupants", "RoleHolder.roles",
+                "SplitFilterParent.targetSplit", "SplitParent.tags", "Store.contact",
                 "Store.customersByAddressDistrictSplit", "Store.customersByFirstNameSplit",
                 "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.manager"))
-            // A connection the client orders through an @orderBy argument.
+            // Ordered by the client through an @orderBy argument.
             .containsEntry("ORDER_BY", List.of(
-                "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Film.actorsOrderedConnection"))
+                "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Film.actorsOrderedBySplit",
+                "Film.actorsOrderedConnection"))
             // A path stepping through a table-valued routine, whose rows the keyed page does not join to.
-            .containsEntry("ROUTINE_STEP", List.of("Actor.recentFilmsConnection"))
+            .containsEntry("ROUTINE_STEP", List.of(
+                "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit",
+                "Actor.recentFilmsConnection", "Actor.recentFilmsSplit"))
             // A faceted connection, whose facets the keyed page does not count per parent yet.
             .containsEntry("FACETED", List.of(
                 "Film.actorsExceptEdFaceted", "Film.actorsFaceted", "Film.filmContentsFaceted",
@@ -515,7 +525,12 @@ class EmissionCensusTest {
                 "Query.occupantsNonNullWithErrors.occupants", "Query.occupantsRecordWithErrors.occupant",
                 "Query.occupantsRecordWithErrors.occupantsConnection", "Query.occupantsWithErrors.firstOccupant",
                 "Query.occupantsWithErrors.occupants", "Store.contact"))
-            .containsOnlyKeys("NOT_A_CONNECTION", "ORDER_BY", "ROUTINE_STEP", "FACETED", "TABLE_PARTICIPANTS");
+            // No key read off the parent's columns: a child of a payload object with no table, read through a member.
+            .containsEntry("KEY", List.of(
+                "Query.addressOccupantCarrier.firstOccupant", "Query.nestedOccupantCarrier.firstOccupant",
+                "Query.occupantsBatch.occupants", "Query.occupantsNonNullWithErrors.occupants",
+                "Query.occupantsWithErrors.firstOccupant", "Query.occupantsWithErrors.occupants"))
+            .containsOnlyKeys("NOT_A_CONNECTION", "ORDER_BY", "ROUTINE_STEP", "FACETED", "TABLE_PARTICIPANTS", "KEY");
     }
 
     /**

@@ -22,6 +22,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RES
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ_SCOPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ_EXCLUSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TENANT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -30,6 +32,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
@@ -121,7 +124,7 @@ public final class ConnectionQuery {
      * The connections the store routes whole, by the schema coordinate the walk's tenant fold keys its
      * edges by, one outcome per occurrence: each {@code @service} producer's, each insert's, update's and delete's, and each query root
      * {@code @routine} read's, the routine its read scope states, whose tenant only its {@code @tenant}
-     * names; and each routed child connection the store's child load takes ({@link ReadAdmission}), whose keyed page runs on the key its
+     * names; and each routed child connection the store's child load takes (a read no exclusion names, {@link ReadAdmission}), whose keyed page runs on the key its
      * parent's row or voucher names. The fold leaves those fields' routing to the store and reads what
      * each hands its subtree off this.
      */
@@ -130,10 +133,8 @@ public final class ConnectionQuery {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var o = GRAPHITRON_OCCURRENCE;
         var rsc = GRAPHITRON_OCCURRENCE_READ_SCOPE;
-        var loadedRouted = ReadAdmission.read(store).values().stream()
-            .filter(verdict -> !verdict.root() && verdict.admitted())
-            .map(ReadAdmission.Verdict::coordinate)
-            .toList();
+        var r = GRAPHITRON_OCCURRENCE_READ;
+        var e = GRAPHITRON_OCCURRENCE_READ_EXCLUSION;
         return Map.copyOf(store.dsl().selectDistinct(o.ELEMENT_COORDINATE, c.OUTCOME)
             .from(c)
             .join(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME), p.COORDINATE.eq(c.COORDINATE))
@@ -141,7 +142,9 @@ public final class ConnectionQuery {
             .where(c.GRAPH_NAME.eq(store.graphName()), p.KIND.in("SERVICE", "INSERT", "UPDATE", "DELETE")
                 .or(p.KIND.eq("ROUTINE").and(exists(selectOne().from(rsc)
                     .where(rsc.GRAPH_NAME.eq(p.GRAPH_NAME), rsc.COORDINATE.eq(p.COORDINATE)))))
-                .or(c.OUTCOME.eq("ROUTED").and(c.COORDINATE.in(loadedRouted))))
+                .or(c.OUTCOME.eq("ROUTED").and(p.START.eq("CHILD"))
+                    .and(exists(selectOne().from(r).where(r.GRAPH_NAME.eq(c.GRAPH_NAME), r.COORDINATE.eq(c.COORDINATE))))
+                    .and(notExists(selectOne().from(e).where(e.GRAPH_NAME.eq(c.GRAPH_NAME), e.COORDINATE.eq(c.COORDINATE))))))
             .fetch()
             .stream()
             .collect(Collectors.groupingBy(rec -> rec.value1(),

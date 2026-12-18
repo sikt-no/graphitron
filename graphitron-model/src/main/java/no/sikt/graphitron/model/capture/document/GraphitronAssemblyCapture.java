@@ -7,6 +7,7 @@ import no.sikt.graphitron.model.derive.CallParameterTables;
 import no.sikt.graphitron.model.derive.ConfigurationDefects;
 import no.sikt.graphitron.model.derive.TenantColumns;
 import no.sikt.graphitron.model.derive.OccurrenceTenants;
+import no.sikt.graphitron.model.derive.OccurrenceReadAdmissions;
 import no.sikt.graphitron.model.derive.OccurrenceRoutes;
 import no.sikt.graphitron.model.derive.ArgMappingCandidates;
 import no.sikt.graphitron.model.derive.BindingClaims;
@@ -214,6 +215,10 @@ public final class GraphitronAssemblyCapture {
         // Which database each root service call of a database-per-tenant graph runs on, off the slots
         // just written, or the defect saying why none can be stated.
         new AnchorStage("occurrence-routes", OccurrenceRoutes.class, OccurrenceRoutes::derive),
+        // Which reads of rows the store loads, and why it loads none of the rest, off the connections
+        // just stated and the lifts, orderings and conditions above; then the voucher refusal reading it.
+        new AnchorStage("occurrence-read-admissions", OccurrenceReadAdmissions.class,
+            OccurrenceReadAdmissions::derive),
         // The defects judging a child producer's lift and a field's column, off the two stages above.
         new AnchorStage("occurrence-depth-defects", OccurrenceDepthDefects.class,
             OccurrenceDepthDefects::derive),

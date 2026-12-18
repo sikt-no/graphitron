@@ -308,6 +308,10 @@ public final class EntryDefects {
     public static final Rule ROUTES =
         Rule.file("graphitron", "occurrence-routes", "graphitron_occurrence_route_entry_defect_rule");
 
+    /** The refusal of a voucher-guarded connection the store does not load, {@link OccurrenceReadAdmissions}. */
+    public static final Rule READ_ADMISSIONS =
+        Rule.file("graphitron", "occurrence-read-admissions", "graphitron_occurrence_read_admission_entry_defect_rule");
+
     /**
      * The tenant binding defects' rule, {@link OccurrenceTenants}. The stage raises its argument
      * read, filter column and generated scalar families from rules of their own beside it, so no rule

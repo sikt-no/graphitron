@@ -93,11 +93,11 @@ public final class ChildLoadQuery {
 
     /**
      * The graph's child loads by occurrence, and the child reads the store does not load, by
-     * occurrence, with the reason. A field read at several occurrences is none
+     * occurrence, with every reason that holds. A field read at several occurrences is none
      * of the loads ({@link ReadAdmission.Exclusion#SHARED_FIELD}), so a field names at most
      * one load.
      */
-    public record Loads(Map<String, Load> byOccurrence, Map<String, ReadAdmission.Exclusion> excluded) {
+    public record Loads(Map<String, Load> byOccurrence, Map<String, java.util.Set<ReadAdmission.Exclusion>> excluded) {
         public Loads {
             byOccurrence = Map.copyOf(byOccurrence);
             excluded = Map.copyOf(excluded);
@@ -159,13 +159,13 @@ public final class ChildLoadQuery {
     /** Every child load the store states, and every child read it does not. */
     public static Loads read(StoreHandle store) {
         var verdicts = ReadAdmission.read(store);
-        var excluded = new LinkedHashMap<String, ReadAdmission.Exclusion>();
+        var excluded = new LinkedHashMap<String, java.util.Set<ReadAdmission.Exclusion>>();
         var admitted = new java.util.TreeSet<String>();
         var overParticipants = new java.util.HashSet<String>();
         verdicts.values().stream().filter(v -> !v.root()).forEach(v -> {
             if (v.admitted() && v.discriminated()) overParticipants.add(v.coordinate());
             if (v.admitted()) admitted.add(v.coordinate());
-            else excluded.put(v.coordinate(), v.exclusion());
+            else excluded.put(v.coordinate(), v.exclusions());
         });
         if (admitted.isEmpty()) {
             return new Loads(Map.of(), excluded);

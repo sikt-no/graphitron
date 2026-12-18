@@ -64,8 +64,8 @@ type NonNull @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vou
 # as it is on a field a @service answers. A connection over an interface a discriminator tells apart is
 # read by the store's keyed page on that connection, so Catalogued.contentsPage is not refused, while
 # Catalogued.contents, the same participants as a list, is, by the fetchers stage. A connection the
-# keyed page does not take is refused at its marker too, by the occurrence-routes stage, where the
-# facts deciding that are written: Catalogued.contentsOrdered, which the client orders through an
+# keyed page does not take is refused at its marker too, by the occurrence-read-admissions stage, where
+# the store states which reads it loads: Catalogued.contentsOrdered, which the client orders through an
 # @orderBy argument, and Catalogued.contentsFaceted, which fills facets.
 type Polymorphic @table(name: "address") @key(fields: "addressId") @accept(scope: "s", vouchesFor: "title") {
   addressId: ID! @field(name: "address_id")
@@ -215,17 +215,26 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   """)
 
 # The two stages raising VOUCHER_GUARD_TARGET_UNSUPPORTED, each where its own facts are: the fetchers
-# stage at a marker on a union, a non-connection interface or a @service, and occurrence-routes at one
-# on a connection over discriminated participants the child load does not take. The admitted
+# stage at a marker on a union, a non-connection interface or a @service, and occurrence-read-admissions
+# at one on a connection over discriminated participants the child load does not take. The admitted
 # connection, Catalogued.contentsPage, draws neither.
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'VOUCHER_GUARD_TARGET_UNSUPPORTED'", rows: """
-  stage,             detail
-  fetchers,          Polymorphic.occupants
-  fetchers,          Polymorphic.residents
-  fetchers,          Catalogued.contents
-  fetchers,          Serviced.details
-  occurrence-routes, Catalogued.contentsOrdered
-  occurrence-routes, Catalogued.contentsFaceted
+  stage,                      detail
+  fetchers,                   Polymorphic.occupants
+  fetchers,                   Polymorphic.residents
+  fetchers,                   Catalogued.contents
+  fetchers,                   Serviced.details
+  occurrence-read-admissions, Catalogued.contentsOrdered
+  occurrence-read-admissions, Catalogued.contentsFaceted
+  """)
+
+# What the refusal reads: the store loads none of the three it refuses or leaves to the fetchers stage,
+# each for the reasons that hold, and loads Catalogued.contentsPage, which no exclusion names.
+extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Catalogued.%'", rows: """
+  coordinate,                 exclusion
+  Catalogued.contents,        NOT_A_CONNECTION
+  Catalogued.contentsOrdered, ORDER_BY
+  Catalogued.contentsFaceted, FACETED
   """)
 
 # Each guard is stated where it is written, whatever is refused about it.
