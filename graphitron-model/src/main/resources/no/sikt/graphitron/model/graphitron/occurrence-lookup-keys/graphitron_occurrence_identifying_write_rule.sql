@@ -63,20 +63,14 @@ UNION ALL
 -- An update: every one has a reading, by how many rows it answers, as
 -- graphitron_occurrence_producer_cardinality states it, and what its field returns. One answering at
 -- most one answers null, a payload included, as if the field had found nothing. One answering a list
--- into a payload, an object type bound to no table, fails the call before anything is committed, counting every input that missed. One
+-- into a graphitron_payload_type fails the call before anything is committed, counting every input that missed. One
 -- answering a list of the table's type or of ids leaves the inputs that missed out of its answer.
 SELECT w.graph_name, w.coordinate, w.kind,
        CASE WHEN c.cardinality = 'ONE' THEN 'ANSWER_NULL'
             WHEN EXISTS (SELECT 1 FROM graphitron_occurrence po
                            JOIN graphitron_field pf ON pf.graph_name = po.graph_name AND pf.coordinate = po.element_coordinate
-                           JOIN graphitron_field_target pt
-                             ON pt.graph_name = pf.graph_name AND pt.type_name = pf.type_name AND pt.field_name = pf.field_name
-                            AND pt.wrapper_type_name IS NULL
-                           JOIN graphitron_type py
-                             ON py.graph_name = pt.graph_name AND py.type_name = pt.target_type_name AND py.kind = 'OBJECT'
-                          WHERE po.graph_name = w.graph_name AND po.coordinate = w.coordinate
-                            AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pb
-                                             WHERE pb.graph_name = pt.graph_name AND pb.type_name = pt.target_type_name))
+                           JOIN graphitron_payload_type pp ON pp.graph_name = pf.graph_name AND pp.type_name = pf.named_type
+                          WHERE po.graph_name = w.graph_name AND po.coordinate = w.coordinate)
             THEN 'FAIL_COUNTING_MISSES'
             ELSE 'LEAVE_OUT' END
   FROM graphitron_occurrence_identifying_write_key w

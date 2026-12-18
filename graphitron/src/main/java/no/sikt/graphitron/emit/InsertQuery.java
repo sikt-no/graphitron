@@ -21,7 +21,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RES
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CARDINALITY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
@@ -441,18 +441,15 @@ public final class InsertQuery {
 
     /**
      * The shape a write's answer is rendered by: its result's {@code shape}, except that the records a write
-     * hands under {@code namedType} of {@code graph}, an object type bound to no table, are rendered as the
-     * payload holding them, {@code OBJECT}.
+     * hands under {@code namedType} of {@code graph}, a payload type, are rendered as the payload holding them,
+     * {@code OBJECT}.
      */
     static org.jooq.Field<String> answerShape(org.jooq.Field<String> shape, org.jooq.Field<String> graph,
                                               org.jooq.Field<String> namedType) {
-        var pt = GRAPHITRON_TYPE.as("payload_type");
-        var pb = GRAPHITRON_TABLETYPE.as("payload_table");
+        var pp = GRAPHITRON_PAYLOAD_TYPE.as("payload");
         return org.jooq.impl.DSL.when(shape.in("SINGLE_RECORD", "RECORD_LIST")
-                .and(org.jooq.impl.DSL.exists(org.jooq.impl.DSL.selectOne().from(pt)
-                    .where(pt.GRAPH_NAME.eq(graph), pt.TYPE_NAME.eq(namedType), pt.KIND.eq("OBJECT"))))
-                .and(org.jooq.impl.DSL.notExists(org.jooq.impl.DSL.selectOne().from(pb)
-                    .where(pb.GRAPH_NAME.eq(graph), pb.TYPE_NAME.eq(namedType)))),
+                .and(org.jooq.impl.DSL.exists(org.jooq.impl.DSL.selectOne().from(pp)
+                    .where(pp.GRAPH_NAME.eq(graph), pp.TYPE_NAME.eq(namedType)))),
                 org.jooq.impl.DSL.inline("OBJECT"))
             .otherwise(shape);
     }
