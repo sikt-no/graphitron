@@ -1,7 +1,7 @@
 ---
 id: R1273
 title: "A stage raises defects at every kind of place its facts are judged at"
-status: In Progress
+status: In Review
 bucket: architecture
 priority: 5
 theme: model-cleanup

@@ -58,10 +58,10 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-08 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
-| `R1273` | A stage raises defects at every kind of place its facts are judged at | In Progress | 2026-12-18 <sub>created 2026-12-16</sub> | [plan](defect-prune-by-stage-and-kind.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
+| `R1273` | A stage raises defects at every kind of place its facts are judged at | In Review | 2026-12-18 <sub>created 2026-12-16</sub> | [plan](defect-prune-by-stage-and-kind.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R1129` | A build can have every mutation field write a begin message, with or without @outbox | In Review | 2026-12-16 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
@@ -784,7 +784,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R827` [**The registered targets index exemptions are a Java set in a test, so the measurement that argues each one is not in the model**](target-index-exemptions-in-the-model.md) — Backlog, model
 - `R830` [**meta_relation_reference costs 153 ms, and it is the key-constraint projection inlined at both namings**](meta-relation-reference-inlined-key-projection.md) — Backlog, model
 - `R1258` [**A discriminated root's default order lists each key once**](discriminated-root-default-order-lists-each-key-once.md) — Backlog, architecture
-- `R1273` [**A stage raises defects at every kind of place its facts are judged at**](defect-prune-by-stage-and-kind.md) — In Progress, architecture
+- `R1273` [**A stage raises defects at every kind of place its facts are judged at**](defect-prune-by-stage-and-kind.md) — In Review, architecture
 - `R528` [**Carry backed-vs-unbacked by permit identity across GraphitronType and ReturnTypeRef**](graphitron-type-permit-identity-splits.md) — Backlog, cleanup
 - `R702` [**Catalog-vs-catalog name comparisons in Java fold case as a hedge; make them exact**](exact-catalog-name-comparisons.md) — Backlog, cleanup
 - `R960` [**Fourteen sql_ relations declare the catalog gatherer while JooqFactCapture writes them**](jooq-written-sql-relations-declare-the-catalog-gatherer.md) — Backlog, cleanup
