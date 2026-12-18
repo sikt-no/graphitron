@@ -4,7 +4,9 @@
 # null where no row is: a film with no original language, one that is gone, and a record handed back
 # as null. filmStoreManagers fans out through inventory, so it answers the rows found, and a copy
 # held by a store with no manager answers nothing. filmCategoriesNotRoot filters its hop, so a film
-# filed only under a root category answers nothing either.
+# filed only under a root category answers nothing either. filmCategoryChildren ends on category's
+# key to itself, and a list walks such a step back to the rows pointing here, so it answers each film's
+# categories' children, and a film filed only under a leaf category answers nothing.
 
 type Language @table(name: "language") { name: String }
 type Category @table(name: "category") { name: String }
@@ -25,12 +27,34 @@ type Mutation {
     @reference(path: [{table: "film"}, {table: "film_category"}, {table: "category",
       condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
         method: "categoryIsNotRoot"}}])
+  filmCategoryChildren(actorId: Int!, minLength: Int!): [Category]
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @reference(path: [{table: "film"}, {table: "film_category"}, {table: "category"},
+      {key: "category_parent_category_id_fkey"}])
 }
+
+# The step from category to itself leaves on its key and arrives on the foreign key's own column, the
+# children, so it may reach several.
+extend schema @expectEquals(relation: "graphitron_join_path_step_column",
+    where: "coordinate = 'Mutation.filmCategoryChildren' AND position = 3", rows: """
+  coordinate,                    target_type, position, from_column, to_column
+  Mutation.filmCategoryChildren, Category,    3,        category_id, parent_category_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_to_one",
+    where: "coordinate = 'Mutation.filmCategoryChildren'", rows: """
+  coordinate,                    target_type, position, to_one
+  Mutation.filmCategoryChildren, Category,    0,        TRUE
+  Mutation.filmCategoryChildren, Category,    1,        FALSE
+  Mutation.filmCategoryChildren, Category,    2,        TRUE
+  Mutation.filmCategoryChildren, Category,    3,        FALSE
+  """)
 
 # Each write lifts its records from film, the table its path's first step reaches.
 extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
   coordinate,                     shape,       anchor_table
   Mutation.filmCategoriesNotRoot, RECORD_LIST, film
+  Mutation.filmCategoryChildren,  RECORD_LIST, film
   Mutation.filmOriginalLanguages, RECORD_LIST, film
   Mutation.filmStoreManagers,     RECORD_LIST, film
   """)

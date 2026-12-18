@@ -13,7 +13,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
@@ -91,31 +90,19 @@ public final class LiftQuery {
     /** One cell of a hop's column pairing: the departing table's column and the arriving one's. */
     public record Pair(Column from, Column to) {}
 
-    /** How a hop's join is keyed. */
-    public sealed interface Keying {
-
-        /** By a foreign key the generated model publishes as {@code <keysClass>.<constant>}. */
-        record ForeignKey(String keysClassName, String constantName) implements Keying {}
-
-        /** By the hop's column pairs, compared side for side: a step riding no published key. */
-        record NameMatched() implements Keying {}
-    }
-
     /** An authored two-argument condition method, {@code (from, to) -> Condition}, a hop filters by. */
     public record Condition(String className, String methodName) {}
 
     /**
      * One step of the lift's path after its anchor, in path order: the table it arrives at and that
-     * table's primary key, its alias, how it joins, its column pairs, the condition it filters by
+     * table's primary key, its alias, its column pairs, which are how it joins, the condition it filters by
      * ({@code null} where it has none), and whether it reaches one row of its table ({@code null}
      * where the store states no reach for it).
      */
-    public record Hop(int position, String alias, Table table, List<KeyColumn> key, Keying keying,
-                      List<Pair> pairs, Condition filter, Boolean toOne) {
+    public record Hop(int position, String alias, Table table, List<KeyColumn> key, List<Pair> pairs, Condition filter, Boolean toOne) {
         public Hop {
             Objects.requireNonNull(alias, "alias");
             Objects.requireNonNull(table, "table");
-            Objects.requireNonNull(keying, "keying");
             key = List.copyOf(key);
             pairs = List.copyOf(pairs);
         }
@@ -353,35 +340,22 @@ public final class LiftQuery {
 
     /**
      * The steps of {@code anchor}'s path after it, in path order, each with its table and that
-     * table's key, the foreign key it rides where it rides one, its column pairs, the condition
-     * method it filters by and whether it reaches one row.
+     * table's key, its column pairs as the store orients them, the condition method it filters by
+     * and whether it reaches one row.
      */
     private static Field<List<Hop>> hops(no.sikt.graphitron.model.tables.GraphitronJoinPathStep anchor) {
         var s = GRAPHITRON_JOIN_PATH_STEP.as("hop_step");
-        var sk = GRAPHITRON_JOIN_PATH_STEP_KEY;
         var m = GRAPHITRON_JOIN_PATH_STEP_METHOD;
         var one = GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
         var t = SQL_TABLE.as("hop_table");
         var ts = SQL_SCHEMA.as("hop_table_schema");
-        var k = SQL_CONSTRAINT.as("hop_key");
-        var ks = SQL_SCHEMA.as("hop_key_schema");
-        Field<String> keySource = sk.CONSTRAINT_SOURCE_NAME;
-        Field<String> keySchema = sk.CONSTRAINT_SCHEMA;
-        Field<String> keyTable = sk.CONSTRAINT_TABLE;
-        Field<String> keyName = sk.CONSTRAINT_NAME;
         return multiset(
             select(s.POSITION, t.TABLE_NAME, t.CLASS_FQN, ts.TABLES_CLASS_FQN, t.JOOQ_NAME, t.RECORD_CLASS_FQN,
-                key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), keyName, ks.KEYS_CLASS_FQN, k.JOOQ_NAME,
-                pairs(s), m.METHOD_CLASS_NAME, m.METHOD_NAME, one.TO_ONE)
+                key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), pairs(s), m.METHOD_CLASS_NAME, m.METHOD_NAME, one.TO_ONE)
                 .from(s)
                 .join(t).on(t.SOURCE_NAME.eq(s.TO_SOURCE_NAME), t.TABLE_SCHEMA.eq(s.TO_SCHEMA),
                     t.TABLE_NAME.eq(s.TO_TABLE))
                 .join(ts).on(ts.SOURCE_NAME.eq(t.SOURCE_NAME), ts.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-                .leftJoin(sk).on(sk.GRAPH_NAME.eq(s.GRAPH_NAME), sk.COORDINATE.eq(s.COORDINATE),
-                    sk.TARGET_TYPE.eq(s.TARGET_TYPE), sk.POSITION.eq(s.POSITION))
-                .leftJoin(k).on(k.SOURCE_NAME.eq(keySource), k.TABLE_SCHEMA.eq(keySchema),
-                    k.TABLE_NAME.eq(keyTable), k.CONSTRAINT_NAME.eq(keyName))
-                .leftJoin(ks).on(ks.SOURCE_NAME.eq(k.SOURCE_NAME), ks.TABLE_SCHEMA.eq(k.TABLE_SCHEMA))
                 .leftJoin(m).on(m.GRAPH_NAME.eq(s.GRAPH_NAME), m.COORDINATE.eq(s.COORDINATE),
                     m.TARGET_TYPE.eq(s.TARGET_TYPE), m.POSITION.eq(s.POSITION))
                 .leftJoin(one).on(one.GRAPH_NAME.eq(s.GRAPH_NAME), one.COORDINATE.eq(s.COORDINATE),
@@ -390,26 +364,9 @@ public final class LiftQuery {
                     s.TARGET_TYPE.eq(anchor.TARGET_TYPE), s.POSITION.gt(anchor.POSITION))
                 .orderBy(s.POSITION))
             .convertFrom(rs -> rs.map(h -> new Hop(h.value1(), "hop" + h.value1(),
-                new Table(h.value2(), h.value3(), h.value4(), h.value5(), h.value6()), h.value7(),
-                keying(h.value2(), h.value8(), h.value9(), h.value10()), h.value11(),
-                h.value12() == null || h.value13() == null ? null : new Condition(h.value12(), h.value13()),
-                h.value14())));
-    }
-
-    /**
-     * A step riding a foreign key joins on its published constant; one riding none joins on its
-     * column pairs. A key the generated model publishes no constant for is refused: the emitted join
-     * would name a constant that does not exist.
-     */
-    private static Keying keying(String table, String keyName, String keysClassName, String constantName) {
-        if (keyName == null) {
-            return new Keying.NameMatched();
-        }
-        if (keysClassName == null || constantName == null) {
-            throw new IllegalStateException("the lift's step to " + table + " rides the foreign key "
-                + keyName + ", which the generated model publishes no constant for");
-        }
-        return new Keying.ForeignKey(keysClassName, constantName);
+                new Table(h.value2(), h.value3(), h.value4(), h.value5(), h.value6()), h.value7(), h.value8(),
+                h.value9() == null || h.value10() == null ? null : new Condition(h.value9(), h.value10()),
+                h.value11())));
     }
 
     /** A step's column pairs, in the order the step pairs them. */

@@ -280,28 +280,23 @@ public final class LiftEmitter {
     }
 
     /**
-     * One hop's join from {@code previous}: on its foreign key's generated constant, or on its column
-     * pairs, each compared through {@link ColumnComparison} so a converter on one side still compiles.
-     * An inner join, carrying the hop's condition where it has one, so a row missing along the path,
-     * or one the condition refuses, is no row.
+     * One hop's join from {@code previous}, {@code .join(<hop>).on(<previous>.<from> = <hop>.<to> ...)}:
+     * on its column pairs as the store orients the step, each compared through {@link ColumnComparison}
+     * so a converter on one side still compiles. Never on a key's constant: a constant names no side,
+     * so where the statement holds a table twice, as a step from a table to itself does, jOOQ would
+     * pick the side itself. An inner join, carrying the hop's condition where it has one, so a row
+     * missing along the path, or one the condition refuses, is no row.
      */
     private static CodeBlock hopJoin(LiftQuery.Hop hop, String previous) {
-        String join = "join";
-        var on = switch (hop.keying()) {
-            case LiftQuery.Keying.ForeignKey k -> CodeBlock.of(".$L($L).onKey($T.$L)", join, hop.alias(),
-                CatalogRefs.className(k.keysClassName()), k.constantName());
-            case LiftQuery.Keying.NameMatched ignored -> {
-                var pairs = new ArrayList<CodeBlock>();
-                for (var pair : hop.pairs()) {
-                    pairs.add(ColumnComparison.equality(
-                        CodeBlock.of("$L.$L", previous, pair.from().javaName()),
-                        CatalogRefs.decodeBindingType(pair.from().bindingType()),
-                        CodeBlock.of("$L.$L", hop.alias(), pair.to().javaName()),
-                        CatalogRefs.decodeBindingType(pair.to().bindingType())));
-                }
-                yield CodeBlock.of(".$L($L).on($L)", join, hop.alias(), chained(pairs));
-            }
-        };
+        var pairs = new ArrayList<CodeBlock>();
+        for (var pair : hop.pairs()) {
+            pairs.add(ColumnComparison.equality(
+                CodeBlock.of("$L.$L", previous, pair.from().javaName()),
+                CatalogRefs.decodeBindingType(pair.from().bindingType()),
+                CodeBlock.of("$L.$L", hop.alias(), pair.to().javaName()),
+                CatalogRefs.decodeBindingType(pair.to().bindingType())));
+        }
+        var on = CodeBlock.of(".join($L).on($L)", hop.alias(), chained(pairs));
         if (hop.filter() == null) {
             return on;
         }

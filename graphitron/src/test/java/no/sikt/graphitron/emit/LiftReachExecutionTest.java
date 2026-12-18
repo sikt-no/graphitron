@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * against PostgreSQL over the {@code scenarios/routine-write-reach} fact document. A path of plain
  * to-one hops answers every record in its own slot, a null where no row is; a path that fans out or
  * filters answers the rows it finds, in the records' order, so a record whose row is gone after such
- * a hop answers nothing.
+ * a hop answers nothing. A step from a table to itself walks the way the store orients its columns.
  */
 @ExecutionTier
 class LiftReachExecutionTest {
@@ -159,5 +159,15 @@ class LiftReachExecutionTest {
         assertThat(lift("filmCategoriesNotRoot", List.of(film(2), film(999999), film(1), film(3))))
             .extracting(LiftReachExecutionTest::categoryName)
             .containsExactly("Comedy", "Animation");
+    }
+
+    @Test
+    void aStepFromATableToItselfWalksTheWayTheStoreOrientsIt() throws Exception {
+        // A list walks category's key to itself back to the rows pointing here: film 1 is filed under
+        // Comedy, which has none, and film 2 under Genre, whose children are Action, Animation and
+        // Comedy. Joined on the key's constant, the step walked to Genre instead.
+        assertThat(lift("filmCategoryChildren", List.of(film(1), film(2))))
+            .extracting(LiftReachExecutionTest::categoryName)
+            .containsExactly("Action", "Animation", "Comedy");
     }
 }

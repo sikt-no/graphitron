@@ -941,15 +941,25 @@ consider an sql query a private thing and each emitter should have its own").
     lift's origin, `TARGET` and `SOURCE`. The hops before the last are walked where the sentinel is
     written, so no lift walks a path, and a write's returned keys, `Query.node` and a lookup by
     primary key call it too.
-  * **L18. A self-referencing step's reach follows the side its columns leave on** `open`. The step
-    `category` to its parent on `category_parent_category_id_fkey` leaves on the key's own column, the
-    foreign key's forward direction, and the emitted join walks it child to parent, yet
-    `graphitron_join_path_step_to_one` states it `false`, so a single-record routine write along it
-    would be refused as `ROUTINE_WRITE_PATH_FANS_OUT`. Check first whether that refusal is reachable
-    from a valid schema; if it is, it is a regression and lands next (`defects-as-facts.adoc`).
-    The fault is either the orientation of the step's column pairs or the `FORWARD`/`BACKWARD` test in
-    `graphitron_join_path_step_to_one_rule.sql`. Pinned by claiming the step's reach in
-    `facts/scenarios/field-key-row.graphqls`, beside L7's `Category` steps (architect, 2026-12-16).
+  * **L18. A self-referencing step's reach follows the side its columns leave on** `done`. Half the
+    premise held. The store was right: a step from a table to itself has its column pairs oriented by
+    the occurrence's cardinality (`Steps.keyColumns`), a single-valued field toward the row the key
+    points at and a list or connection back to the rows pointing here, as the walk always did, and
+    `graphitron_join_path_step_to_one_rule.sql` reads that orientation. The emitted join was not: a
+    lift joined every hop riding a key on the key's constant, and on a key from a table to itself
+    jOOQ's `onKey` picks the side, walking to the parent whatever the store stated. Every lift hop now
+    joins on the store's column pairs, naming the alias it leaves from, so the store's orientation is
+    the only one; `LiftQuery.Keying`, the key-constant columns `LiftQuery` read for it and its refusal
+    of a key with no published constant are gone, and no store emitter calls `onKey` (architect,
+    2026-12-18, over a shape that kept the constant where the table was not rejoined, which also missed
+    a later hop leaving a table the statement holds twice). This is R1245's lift half; its walk half,
+    `JoinFragments.emitKeyedJoin`, remains there. A single-record routine write rides every such step forward
+    in the store too, so `ROUTINE_WRITE_PATH_FANS_OUT` was never reachable through one; the fault was
+    a list write whose path ends on the key, which read the parents where the store states the
+    children. Pinned by `LiftReachExecutionTest` over `facts/scenarios/routine-write-reach.graphqls`,
+    whose `filmCategoryChildren` answered `Genre` before, and by `facts/scenarios/field-key-row.graphqls`
+    claiming each of `Category`'s steps' reach. Whether a written step should be able to state its
+    direction, which a list reached through another step's fan-out cannot today, is R1280.
   * **L19. A path's reach is stored once, at the path's grain** `open`, ahead of L3. Whether a path
     reaches at most one row per departing row is read twice today, by the
     `ROUTINE_WRITE_PATH_FANS_OUT` arm of `graphitron_occurrence_routine_write_entry_defect_rule.sql`

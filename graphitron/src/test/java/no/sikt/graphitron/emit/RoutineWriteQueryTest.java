@@ -143,19 +143,13 @@ class RoutineWriteQueryTest {
     }
 
     /**
-     * A hop crossing a real foreign key names that key's generated constant, which is what lets the
-     * emitter spell the join with no live catalog.
+     * A hop crossing a real foreign key carries that key's column pairs, oriented the way the step
+     * walks it, which is what the emitter joins on.
      */
     @Test
-    void aHopAfterTheAnchorNamesTheForeignKeyItCrosses() {
+    void aHopAfterTheAnchorPairsTheForeignKeyItCrosses() {
         var hop = liftOf("rentFilmCustomer").hops().getFirst();
-        var fk = (On.Keying.ForeignKey) ((On.ColumnPairs)
-            ((JoinStep.Hop) hopsOf("rentFilmCustomer").get(1)).on()).keying();
 
-        assertThat(hop.keying())
-            .as("the hop is keyed by the classified foreign key, named as its generated constant")
-            .isEqualTo(new LiftQuery.Keying.ForeignKey(
-                fk.fk().keysClassName(), fk.fk().constantName()));
         assertThat(hop.pairs())
             .extracting(p -> p.from().javaName(), p -> p.to().javaName())
             .as("and pairs the two ends of that key, side for side")

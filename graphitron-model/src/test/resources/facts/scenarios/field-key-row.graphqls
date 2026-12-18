@@ -282,6 +282,20 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_column_key",
   Category.grandparent, Category,    1,        TO,   category,   category_pkey
   """)
 
+# Whether each of category's self-referencing steps reaches one row: toward the parent it leaves on
+# the foreign key's own column, so it rides the key forward and reaches one; toward the children it
+# leaves on the key, backward, and reaches many.
+extend schema @expectEquals(relation: "graphitron_join_path_step_to_one",
+    where: "coordinate IN ('Category.parent', 'Category.children', 'Category.grandparent', 'Query.categoryKeys.parent', 'Query.categoryKeys.children')", rows: """
+  coordinate,                  target_type, position, to_one
+  Category.parent,             Category,    0,        TRUE
+  Category.children,           Category,    0,        FALSE
+  Category.grandparent,        Category,    0,        TRUE
+  Category.grandparent,        Category,    1,        TRUE
+  Query.categoryKeys.parent,   Category,    0,        TRUE
+  Query.categoryKeys.children, Category,    0,        FALSE
+  """)
+
 # The first hop of an occurrence with one need, where it joins on columns with no condition, and how
 # many steps its path takes. Film.conditionedActors' first hop carries a condition and
 # Query.referredFilm.referrer has several needs, so neither has a row.
