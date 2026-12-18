@@ -1,5 +1,5 @@
 -- Why the store does not load a child read it decides on, by what the keyed page cannot read yet: facets,
--- an @orderBy argument, a condition taking the batch's keys by a key other than the parent table's
+-- a condition taking the batch's keys by a key other than the parent table's
 -- primary key, a path through a routine, or no key read off the parent's columns. Each row a reason that
 -- holds; the reads are the stored graphitron_occurrence_read rows, written first.
 -- FACETED: a connection filling facets, not yet counted per parent.
@@ -10,16 +10,6 @@ SELECT r.graph_name, r.coordinate, 'FACETED' AS exclusion
   JOIN graphitron_occurrence_producer_connection cn
     ON cn.graph_name = p.graph_name AND cn.coordinate = p.coordinate AND cn.faceted
  WHERE r.graph_name = ?1
-UNION ALL
--- ORDER_BY: a connection the client orders through an @orderBy argument.
-SELECT r.graph_name, r.coordinate, 'ORDER_BY'
-  FROM graphitron_occurrence_read r
-  JOIN graphitron_occurrence_producer p
-    ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate AND p.start = 'CHILD'
- WHERE r.graph_name = ?1
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_ordering_choice ch
-                WHERE ch.graph_name = p.graph_name AND ch.coordinate = p.coordinate
-                  AND ch.kind = 'ENUM_VALUE')
 UNION ALL
 -- CONDITION: a condition method taking the batch's keys by another key than the parent table's
 -- primary key, the one the page holds them by.

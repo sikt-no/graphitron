@@ -38,7 +38,7 @@ import java.util.stream.IntStream;
  * column, and the completion, is the column itself, selected under its own name: a computed column,
  * database-side or client-side, that jOOQ renders by name in {@code ORDER BY} needs a select-list alias of
  * that name, and selecting the column is what gives it one. A key read down a path is its subselect under
- * {@link OrderKeys#cursorAlias}, so it keeps its own value beside a selected column of the name jOOQ gives
+ * {@link OrderMethodEmitter#cursorAlias}, so it keeps its own value beside a selected column of the name jOOQ gives
  * the subselect or of its leaf column. A position whose element the database writes reads its sort field
  * bare instead: the connection helper selects its text under the helper's positional alias in its place.
  * The carrier passes its cursor columns through {@code reversed()} unchanged.

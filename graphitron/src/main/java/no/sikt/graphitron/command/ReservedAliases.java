@@ -15,7 +15,7 @@ import no.sikt.graphitron.rewrite.model.AliasOwner;
  * {@code __rk___rk_foo}, still distinct), and {@link #DISCRIMINATOR} is aliased precisely so the
  * routing read cannot collide with a real catalog column of the same name. The one reserved alias
  * held elsewhere, a derived sort key's cursor column {@code __sk_<n>}, is spelled by
- * {@link no.sikt.graphitron.emit.OrderKeys#cursorAlias}, the store emitters' side of the namespace,
+ * {@link no.sikt.graphitron.emit.OrderMethodEmitter#cursorAlias}, the store emitters' side of the namespace,
  * and is disjoint from every alias here on its prefix.
  *
  * <p>The result-key namespace has a second axis, the alias <em>owner</em>

@@ -54,7 +54,7 @@ import java.util.List;
  * <p>Whether a position's cursor column is bare or aliased is decided here, from the store: a key on the
  * table's own column, and each completion column, is the column itself, uncollated, so the page selects it
  * under its own name, which a computed column jOOQ renders by name in {@code ORDER BY} needs; a key read
- * down a path is its subquery under {@link OrderKeys#cursorAlias}, keyed by its ordinal among the order's
+ * down a path is its subquery under {@link #cursorAlias}, keyed by its ordinal among the order's
  * path keys, so it keeps its own value beside a selected column of its names.
  */
 public final class OrderMethodEmitter {
@@ -91,6 +91,16 @@ public final class OrderMethodEmitter {
         String schema = schemaPackage.substring(schemaPackage.lastIndexOf('.') + 1);
         String pkg = outputPackage + "." + PACKAGE + (schema.isEmpty() ? "" : "." + schema);
         return ClassName.get(pkg, tableClass.simpleName() + "Orders");
+    }
+
+    /**
+     * The alias a key down a path is selected under as its cursor column, so the selection merge, which
+     * dedupes by {@code Field.getName()}, keeps it beside a selected column of the same name and the
+     * cursor reads exactly the value the order sorts on. Keyed by the key's ordinal among its order's
+     * keys down a path.
+     */
+    public static String cursorAlias(int ordinal) {
+        return "__sk_" + ordinal;
     }
 
     /**
@@ -177,7 +187,7 @@ public final class OrderMethodEmitter {
             var value = value(key);
             terms.add(term(collated(value, key), key.nullable(), key.direction(), directed));
             cursorColumns.add(key.path().isEmpty() ? value
-                : CodeBlock.of("$L.as($S)", value, OrderKeys.cursorAlias(pathKeys++)));
+                : CodeBlock.of("$L.as($S)", value, cursorAlias(pathKeys++)));
         }
         for (var column : order.completion()) {
             columns.add(column);

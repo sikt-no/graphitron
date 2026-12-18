@@ -115,39 +115,11 @@ public final class ProjectionQuery {
     }
 
     /**
-     * One order a list can be read in, named as {@link OrderMethodQuery} names it rather than by its keys:
-     * the name of the sort enum's value a client picks it by, null for the default; its choice, which
-     * names its method ({@link OrderMethodEmitter#methodName}); and the table it is read against,
-     * with that table's generated {@code Tables} class and table class, which name the unit holding the
-     * method ({@link OrderMethodEmitter#className(String, com.palantir.javapoet.ClassName,
-     * com.palantir.javapoet.ClassName)}).
+     * What a list states about reading it: the tables it reads, the dispatch it picks its order by where
+     * it is read in one ({@link OrderDispatchQuery}), and whether anything else narrows it, an argument
+     * other than the one picking its order or a {@code @condition}.
      */
-    public record Order(String value, String choice, TableKey table, String constantsClassName,
-                        String tableClassName) {
-        public Order {
-            Objects.requireNonNull(choice, "choice");
-            Objects.requireNonNull(table, "table");
-            Objects.requireNonNull(constantsClassName, "constantsClassName");
-            Objects.requireNonNull(tableClassName, "tableClassName");
-        }
-    }
-
-    /**
-     * The argument a client picks a list's order through, one value of it: its name, the fields of its
-     * input object naming the sort enum's value and the direction, and the order each value picks.
-     */
-    public record Choice(String argument, String sortField, String directionField, List<Order> orders) {
-        public Choice {
-            orders = List.copyOf(orders);
-        }
-    }
-
-    /**
-     * What a list states about reading it: the tables it reads, its default order where it has one,
-     * the argument a client picks one through where it has one, and whether anything else narrows it, an
-     * argument other than that one or a {@code @condition}.
-     */
-    public record ListRead(List<String> bounds, Order defaultOrder, Choice choice, boolean narrowed) {
+    public record ListRead(List<String> bounds, OrderDispatchQuery.Dispatch dispatch, boolean narrowed) {
         public ListRead {
             bounds = List.copyOf(bounds);
         }
@@ -480,58 +452,25 @@ public final class ProjectionQuery {
     }
 
     /**
-     * Each list occurrence's orders, each by its choice, as {@link OrderMethodQuery} names its method,
-     * against the table it is read on: its default, the choices by the argument picking them, and whether an argument besides
-     * that one or a {@code @condition} narrows it. A list read inline takes no choice, which
-     * ORDER_CHOICE_ON_INLINE_LIST refuses, so its default is never an argument's default value, whose
-     * direction would turn it.
+     * Each list occurrence's read: the tables it binds, the dispatch it picks its order by
+     * ({@link OrderDispatchQuery}), and whether an argument besides the one picking it or a
+     * {@code @condition} narrows it. A list read inline takes no choice, which
+     * ORDER_CHOICE_ON_INLINE_LIST refuses.
      */
     private static Map<String, ListRead> lists(StoreHandle store) {
         var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
         var og = GRAPHITRON_OCCURRENCE_ORDERING;
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-        var t = SQL_TABLE;
-        var sch = SQL_SCHEMA;
-        var ev = GRAPHITRON_ENUM_VALUE;
-        var ao = GRAPHITRON_OCCURRENCE.as("ao");
-        var ga = GRAPHITRON_ARGUMENT;
-        var oi = GRAPHITRON_ORDER_INPUT;
         var bounds = new LinkedHashMap<String, Set<String>>();
-        var defaults = new LinkedHashMap<String, Order>();
-        var arguments = new LinkedHashMap<String, Choice>();
-        var picks = new LinkedHashMap<String, Map<String, Order>>();
         store.dsl()
-            .select(ch.COORDINATE, bt.BOUND, ch.KIND, ev.VALUE_NAME, ao.NAME, oi.SORT_FIELD_NAME,
-                oi.DIRECTION_FIELD_NAME, ch.CHOICE, bt.TABLE_SOURCE_NAME, bt.TABLE_SCHEMA,
-                bt.TABLE_NAME, sch.TABLES_CLASS_FQN, t.CLASS_FQN, field(ch.CHOICE.eq(og.DEFAULT_CHOICE)))
+            .selectDistinct(ch.COORDINATE, bt.BOUND)
             .from(ch)
             .join(og).on(og.GRAPH_NAME.eq(ch.GRAPH_NAME), og.COORDINATE.eq(ch.COORDINATE))
             .join(bt).on(bt.GRAPH_NAME.eq(ch.GRAPH_NAME), bt.COORDINATE.eq(ch.COORDINATE))
-            .join(t).on(t.SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), t.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
-                t.TABLE_NAME.eq(bt.TABLE_NAME))
-            .join(sch).on(sch.SOURCE_NAME.eq(t.SOURCE_NAME), sch.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .leftJoin(ev).on(ev.GRAPH_NAME.eq(ch.GRAPH_NAME), ev.COORDINATE.eq(ch.CHOICE), ch.KIND.eq("ENUM_VALUE"))
-            .leftJoin(ao).on(ao.GRAPH_NAME.eq(og.GRAPH_NAME), ao.COORDINATE.eq(og.ARGUMENT_COORDINATE))
-            .leftJoin(ga).on(ga.GRAPH_NAME.eq(ao.GRAPH_NAME), ga.COORDINATE.eq(ao.ELEMENT_COORDINATE))
-            .leftJoin(oi).on(oi.GRAPH_NAME.eq(ga.GRAPH_NAME), oi.TYPE_NAME.eq(ga.NAMED_TYPE))
-            // The choices a list reads: each value its sort enum offers, and its default.
-            .where(ch.GRAPH_NAME.eq(store.graphName()), ch.KIND.eq("ENUM_VALUE").or(ch.CHOICE.eq(og.DEFAULT_CHOICE)))
-            .orderBy(ch.COORDINATE, bt.BOUND, ev.ORDINAL.nullsFirst())
-            .forEach(row -> {
-                String coordinate = row.value1();
-                bounds.computeIfAbsent(coordinate, x -> new LinkedHashSet<>()).add(row.value2());
-                var table = new TableKey(row.value9(), row.value10(), row.value11());
-                String name = row.value8();
-                if (Boolean.TRUE.equals(row.value14())) {
-                    defaults.putIfAbsent(coordinate, new Order(null, name, table, row.value12(), row.value13()));
-                }
-                if ("ENUM_VALUE".equals(row.value3())) {
-                    arguments.putIfAbsent(coordinate, new Choice(row.value5(), row.value6(), row.value7(),
-                        List.of()));
-                    picks.computeIfAbsent(coordinate, x -> new LinkedHashMap<>()).putIfAbsent(row.value4(),
-                        new Order(row.value4(), name, table, row.value12(), row.value13()));
-                }
-            });
+            .where(ch.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(ch.COORDINATE, bt.BOUND)
+            .forEach(row -> bounds.computeIfAbsent(row.value1(), x -> new LinkedHashSet<>()).add(row.value2()));
+        var dispatches = OrderDispatchQuery.read(store);
 
         // An argument besides the one picking the order, or a @condition at the occurrence, narrows it.
         var o = GRAPHITRON_OCCURRENCE;
@@ -549,13 +488,8 @@ public final class ProjectionQuery {
             .forEach(row -> narrowed.add(row.value1()));
 
         var lists = new LinkedHashMap<String, ListRead>();
-        bounds.forEach((coordinate, bound) -> {
-            var argument = arguments.get(coordinate);
-            Choice choice = argument == null ? null : new Choice(argument.argument(), argument.sortField(),
-                argument.directionField(), List.copyOf(picks.get(coordinate).values()));
-            lists.put(coordinate, new ListRead(List.copyOf(bound), defaults.get(coordinate), choice,
-                narrowed.contains(coordinate)));
-        });
+        bounds.forEach((coordinate, bound) -> lists.put(coordinate,
+            new ListRead(List.copyOf(bound), dispatches.get(coordinate), narrowed.contains(coordinate))));
         return lists;
     }
 

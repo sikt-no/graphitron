@@ -149,16 +149,6 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
         return index.rowFor(parentTypeName, fieldName);
     }
 
-    /**
-     * The root at this coordinate whose {@code @orderBy} helper {@link no.sikt.graphitron.emit.OrderByHelperEmitter}
-     * renders: one the store states whole with a choice. The fetcher generator renders the walk's helper
-     * only where this is empty, so the two ends cannot drift.
-     */
-    public Optional<no.sikt.graphitron.emit.RootQuery.Emitted> orderHelperFor(String parentTypeName, String fieldName) {
-        return Optional.ofNullable(roots.get(FieldCoordinates.coordinates(parentTypeName, fieldName)))
-            .filter(root -> root.choice() != null);
-    }
-
     /** The store's node fetcher at {@code parentTypeName.fieldName}, where it states one. */
     public Optional<no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetcherFor(String parentTypeName,
             String fieldName) {

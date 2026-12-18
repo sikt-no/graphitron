@@ -471,7 +471,7 @@ class EmissionCensusTest {
         assertThat(childLoads.coordinates()).as("the child connections the store loads")
             .containsExactlyInAnyOrder("Actor.categoryFilmCountsConnection", "Actor.filmCountsByCategory",
                 "EventStream.events", "EventStream.eventsTitled", "FanOwner.fanItemsConnection",
-                "Film.actorsConnection", "Film.filmContentsConnection", "Language.filmsByOriginalLanguage",
+                "Film.actorsConnection", "Film.actorsOrderedConnection", "Film.filmContentsConnection", "Language.filmsByOriginalLanguage",
                 "Language.filmsByRentalRate");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
@@ -502,10 +502,6 @@ class EmissionCensusTest {
                 "SplitFilterParent.targetSplit", "SplitParent.tags", "Store.contact",
                 "Store.customersByAddressDistrictSplit", "Store.customersByFirstNameSplit",
                 "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.manager"))
-            // Ordered by the client through an @orderBy argument.
-            .containsEntry("ORDER_BY", List.of(
-                "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Film.actorsOrderedBySplit",
-                "Film.actorsOrderedConnection"))
             // A path stepping through a table-valued routine, whose rows the keyed page does not join to.
             .containsEntry("ROUTINE_STEP", List.of(
                 "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit",
@@ -530,7 +526,7 @@ class EmissionCensusTest {
                 "Query.addressOccupantCarrier.firstOccupant", "Query.nestedOccupantCarrier.firstOccupant",
                 "Query.occupantsBatch.occupants", "Query.occupantsNonNullWithErrors.occupants",
                 "Query.occupantsWithErrors.firstOccupant", "Query.occupantsWithErrors.occupants"))
-            .containsOnlyKeys("NOT_A_CONNECTION", "ORDER_BY", "ROUTINE_STEP", "FACETED", "TABLE_PARTICIPANTS", "KEY");
+            .containsOnlyKeys("NOT_A_CONNECTION", "ROUTINE_STEP", "FACETED", "TABLE_PARTICIPANTS", "KEY");
     }
 
     /**
@@ -647,7 +643,7 @@ class EmissionCensusTest {
             .filter(RootQuery.Emitted.class::isInstance).map(RootQuery.Emitted.class::cast)
             .filter(RootReadEmitter::callsOrderMethod)
             .map(root -> root.coordinate() + " " + OrderMethodEmitter.methodName(
-                root.defaultOrder().choice()))
+                root.dispatch().defaultOrder().choice()))
             .sorted().toList();
         org.assertj.core.api.SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(written).as("the order methods the store's orders are written as").containsExactly(
@@ -755,15 +751,14 @@ class EmissionCensusTest {
                 "public_.FilmsForActorOrders#film$castFilms", "public_.FilmsForActorOrders#query$actorFilmsFiltered",
                 "public_.FilmsForActorOrders#query$filmsForActorByRentalRate", "public_.InventoryOrders#film$Length",
                 "public_.InventoryOrders#filmDetailsCarrier$inventories", "public_.InventoryOrders#tableKey",
-                "public_.JtiAppAccountOrders#tableKey", "public_.JtiEventBadgeOrders#tableKey",
-                "public_.JtiEventNoteOrders#tableKey", "public_.JtiEventOrders#tableKey",
+                "public_.JtiEventOrders#tableKey",
                 "public_.JtiEventStreamOrders#tableKey",
-                "public_.JtiPersonOrders#tableKey", "public_.JtiSubjectOrders#tableKey",
+                "public_.JtiSubjectOrders#tableKey",
                 "public_.KeyedNodeOrders#tableKey", "public_.LanguageOrders#tableKey",
                 "public_.LevelIntervalOrders#query$levelIntervals", "public_.MailboxOrders#tableKey",
                 "public_.PagedAOrders#query$pagedItemsByName", "public_.PagedAOrders#tableKey",
                 "public_.PagedBOrders#query$pagedItemsByName", "public_.PagedBOrders#tableKey", "public_.PartyCircleOrders#tableKey",
-                "public_.PartyCompanyOrders#tableKey", "public_.PartyIndividualOrders#tableKey", "public_.PartyOrders#tableKey",
+                "public_.PartyIndividualOrders#tableKey", "public_.PartyOrders#tableKey",
                 "public_.PaymentOrders#tableKey", "public_.PivotNestingHostOrders#tableKey",
                 "public_.PresenceDetailOrders#tableKey", "public_.PresenceHostOrders#tableKey",
                 "public_.PresenceItemOrders#tableKey", "public_.ProjectEventOrders#tableKey",
@@ -806,14 +801,13 @@ class EmissionCensusTest {
                 "Query.allActors tableKey", "Query.allContent tableKey",
                 "Query.allContentByFilmTitle query$allContentByFilmTitle", "Query.allContentConnection tableKey",
                 "Query.allContentConnectionByFilmTitle query$allContentConnectionByFilmTitle",
-                "Query.allContentFaceted tableKey",
-                "Query.allEvents tableKey", "Query.allEventsConnection tableKey", "Query.allEventsFaceted tableKey",
-                "Query.allFanItems tableKey",
-                "Query.allFanLabelled tableKey", "Query.allFanOwners tableKey", "Query.allIndividuals tableKey",
-                "Query.allParties tableKey", "Query.allPartiesConnection tableKey", "Query.allSubjects tableKey",
+                "Query.allContentFaceted tableKey", "Query.allEvents tableKey", "Query.allEventsConnection tableKey",
+                "Query.allEventsFaceted tableKey", "Query.allFanItems tableKey", "Query.allFanLabelled tableKey",
+                "Query.allFanOwners tableKey", "Query.allIndividuals tableKey", "Query.allParties tableKey",
+                "Query.allPartiesConnection tableKey", "Query.allSubjects tableKey",
                 "Query.citiesByCountryFilter tableKey", "Query.citiesByCountryName tableKey",
-                "Query.citiesFaceted query$citiesFaceted", "Query.constructFilms tableKey", "Query.constructLanguages tableKey",
-                "Query.converterCampusTermByNodeId tableKey",
+                "Query.citiesFaceted query$citiesFaceted", "Query.constructFilms tableKey",
+                "Query.constructLanguages tableKey", "Query.converterCampusTermByNodeId tableKey",
                 "Query.converterCampusTerms query$converterCampusTerms",
                 "Query.converterCampusTermsByNodeIds tableKey", "Query.converterCampuses query$converterCampuses",
                 "Query.converterCampusesByOrgCode query$converterCampusesByOrgCode",
@@ -831,13 +825,14 @@ class EmissionCensusTest {
                 "Query.customersOfPrincipal query$customersOfPrincipal", "Query.customersSeenByUser tableKey",
                 "Query.divergedRefChildren query$divergedRefChildren", "Query.divergedRefOrgs query$divergedRefOrgs",
                 "Query.endorsementsByNodeId tableKey", "Query.eventStreams tableKey", "Query.eventsTitled tableKey",
-                "Query.filmActorBySingularCompositeNodeId tableKey",
-                "Query.filmActorsByCompositeNodeIds tableKey", "Query.filmActorsByNullableNodeIds tableKey",
-                "Query.filmActorsByPairList tableKey", "Query.filmActorsByPairs tableKey",
-                "Query.filmActorsFaceted query$filmActorsFaceted", "Query.filmSameRows tableKey", "Query.films tableKey",
-                "Query.filmsByBridgedActorFirstName tableKey", "Query.filmsByCastNames tableKey",
-                "Query.filmsByEffectiveNullability tableKey", "Query.filmsByJunctionActorId tableKey",
-                "Query.filmsByLanguagePairs tableKey", "Query.filmsByNodeIdArg tableKey",
+                "Query.filmActorBySingularCompositeNodeId tableKey", "Query.filmActorsByCompositeNodeIds tableKey",
+                "Query.filmActorsByNullableNodeIds tableKey", "Query.filmActorsByPairList tableKey",
+                "Query.filmActorsByPairs tableKey", "Query.filmActorsFaceted query$filmActorsFaceted",
+                "Query.filmSameRows tableKey", "Query.films tableKey", "Query.filmsByBridgedActorFirstName tableKey",
+                "Query.filmsByCastNames tableKey", "Query.filmsByEffectiveNullability tableKey",
+                "Query.filmsByJunctionActorId tableKey", "Query.filmsByLanguagePairs tableKey",
+                "Query.filmsByLanguages query$filmsByLanguages",
+                "Query.filmsByLanguagesList query$filmsByLanguagesList", "Query.filmsByNodeIdArg tableKey",
                 "Query.filmsByNodeIdArgWithTitleFilter tableKey", "Query.filmsByNullableNodeIds tableKey",
                 "Query.filmsByOneOf tableKey", "Query.filmsByOptionalLanguage query$filmsByOptionalLanguage",
                 "Query.filmsByOptionalLanguages tableKey",
@@ -856,37 +851,41 @@ class EmissionCensusTest {
                 "Query.filmsConnectionByOptionalIds query$filmsConnectionByOptionalIds",
                 "Query.filmsConnectionByRequiredIds query$filmsConnectionByRequiredIds",
                 "Query.filmsConnectionDesc query$filmsConnectionDesc", "Query.filmsFaceted query$filmsFaceted",
+                "Query.filmsForActorByRentalRate query$filmsForActorByRentalRate",
                 "Query.filmsForOptionalActor tableKey", "Query.filmsForOptionalActorFilter tableKey",
-                "Query.filmsNestedInput tableKey",
-                "Query.filmsOfLanguageIds query$filmsOfLanguageIds",
+                "Query.filmsNestedInput tableKey", "Query.filmsOfLanguageIds query$filmsOfLanguageIds",
                 "Query.filmsOfLanguageIdsFilter query$filmsOfLanguageIdsFilter",
                 "Query.filmsOfLanguageIdsWithOriginal query$filmsOfLanguageIdsWithOriginal",
                 "Query.filmsOfPickedLanguageIds query$filmsOfPickedLanguageIds",
+                "Query.filmsOrdered query$filmsOrdered",
+                "Query.filmsOrderedByOneKeyConnection query$filmsOrderedByOneKeyConnection",
+                "Query.filmsOrderedConnection query$filmsOrderedConnection",
                 "Query.filmsOuterOverrideFilterInput tableKey", "Query.filmsOuterOverridePlainInput tableKey",
                 "Query.filmsWithActors query$filmsWithActors", "Query.filmsWithImplicitInput tableKey",
-                "Query.filmsWithImplicitInputOuterOverride tableKey",
-                "Query.filmsWithInputFieldCondition tableKey", "Query.filmsWithInputFieldOverride tableKey",
-                "Query.filmsWithMultiImplicit tableKey", "Query.filmsWithNestedImplicit tableKey",
-                "Query.hostLabelRows tableKey", "Query.inventoryItemsByIds tableKey",
-                "Query.levelIntervals query$levelIntervals", "Query.namedCitiesByCountryName tableKey",
-                "Query.partiesWhere tableKey", "Query.partyCircles tableKey", "Query.pivotHosts tableKey", "Query.presenceHosts tableKey",
+                "Query.filmsWithImplicitInputOuterOverride tableKey", "Query.filmsWithInputFieldCondition tableKey",
+                "Query.filmsWithInputFieldOverride tableKey", "Query.filmsWithMultiImplicit tableKey",
+                "Query.filmsWithNestedImplicit tableKey", "Query.hostLabelRows tableKey",
+                "Query.inventoryItemsByIds tableKey", "Query.levelIntervals query$levelIntervals",
+                "Query.namedCitiesByCountryName tableKey", "Query.partiesWhere tableKey",
+                "Query.partyCircles tableKey", "Query.pivotHosts tableKey", "Query.presenceHosts tableKey",
                 "Query.projectNotesByPlainFilter tableKey", "Query.projectNotesByPlainFilterConnection tableKey",
                 "Query.projectNotesByProject tableKey", "Query.projects tableKey",
                 "Query.recentComedyFilmsForActor tableKey", "Query.recentFilmsForActor tableKey",
-                "Query.recentFilmsForActorConnection tableKey",
-                "Query.recentFilmsForActorInferred tableKey", "Query.rentalsByInventoryItem tableKey",
-                "Query.roleAssignments tableKey",
+                "Query.recentFilmsForActorConnection tableKey", "Query.recentFilmsForActorInferred tableKey",
+                "Query.rentalsByInventoryItem tableKey", "Query.roleAssignments tableKey",
                 "Query.roleHolders query$roleHolders", "Query.secureNotes query$secureNotes",
                 "Query.sessionStores query$sessionStores", "Query.splitFilterParents query$splitFilterParents",
                 "Query.splitFilterParentsByTargetLabel tableKey", "Query.splitParents query$splitParents",
-                "Query.stores query$stores", "Query.studyLevels query$studyLevels",
-                "Query.tilganger query$tilganger", "Query.tilgangerAdmin query$tilgangerAdmin",
-                "Query.tilgangerConnection query$tilgangerConnection",
+                "Query.squadMembers query$squadMembers", "Query.stores query$stores",
+                "Query.studyLevels query$studyLevels", "Query.tilganger query$tilganger",
+                "Query.tilgangerAdmin query$tilgangerAdmin", "Query.tilgangerConnection query$tilgangerConnection",
+                "Query.tilgangerSortert query$tilgangerSortert",
                 "Query.validityPeriodsByValidTo query$validityPeriodsByValidTo",
                 "Query.validityPeriodsByValidToDesc query$validityPeriodsByValidToDesc",
                 "Query.validityPeriodsByValidToDescList query$validityPeriodsByValidToDescList",
-                "Query.xlatChildByParentId tableKey", "Query.xlatChildrenByFilter tableKey",
-                "Query.xlatChildrenByParentIds tableKey", "Query.xlatCompChildrenByParentIds tableKey");
+                "Query.validityPeriodsOrdered tableKey", "Query.xlatChildByParentId tableKey",
+                "Query.xlatChildrenByFilter tableKey", "Query.xlatChildrenByParentIds tableKey",
+                "Query.xlatCompChildrenByParentIds tableKey");
         });
     }
 

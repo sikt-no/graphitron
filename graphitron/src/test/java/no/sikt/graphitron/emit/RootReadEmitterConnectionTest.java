@@ -13,7 +13,6 @@ import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
-import no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.db.TestDatabase;
@@ -64,10 +63,6 @@ class RootReadEmitterConnectionTest {
             return fieldName;
         }
 
-        @Override
-        public String orderByHelper(String parentType, String fieldName) {
-            return fieldName + "OrderBy";
-        }
 
         @Override
         public ClassName conditionsClass(String parentType) {
@@ -112,10 +107,6 @@ class RootReadEmitterConnectionTest {
             return ClassName.get(PACKAGE + ".util", ConnectionHelperClassGenerator.CLASS_NAME);
         }
 
-        @Override
-        public ClassName orderByResult() {
-            return ClassName.get(PACKAGE + ".util", OrderByResultClassGenerator.CLASS_NAME);
-        }
 
         @Override
         public String outputPackage() {
@@ -123,17 +114,6 @@ class RootReadEmitterConnectionTest {
         }
     };
 
-    private static final OrderByHelperEmitter.Names HELPER_NAMES = new OrderByHelperEmitter.Names() {
-        @Override
-        public String orderByHelper(String parentType, String fieldName) {
-            return fieldName + "OrderBy";
-        }
-
-        @Override
-        public ClassName orderByResult() {
-            return ClassName.get(PACKAGE + ".util", OrderByResultClassGenerator.CLASS_NAME);
-        }
-    };
 
     private static EmittedCodeHarness harness;
     private static Map<String, Method> bodies;
@@ -148,9 +128,6 @@ class RootReadEmitterConnectionTest {
         for (var field : List.of("filmsPage", "filmsPicked", "filmsByOriginalLanguage")) {
             var root = (RootQuery.Emitted) read.roots().get("Query." + field);
             host.addMethod(RootReadEmitter.render(root, NAMES, read.byField().at("Query", field)).body());
-            if (root.choice() != null) {
-                host.addMethod(OrderByHelperEmitter.render(root, HELPER_NAMES));
-            }
         }
 
         var units = new ArrayList<JavaFile>();
@@ -176,9 +153,6 @@ class RootReadEmitterConnectionTest {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
         for (var spec : ColumnValuesClassGenerator.generate()) {
-            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
-        }
-        for (var spec : OrderByResultClassGenerator.generate()) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
         for (var spec : GraphitronClientExceptionClassGenerator.generate()) {

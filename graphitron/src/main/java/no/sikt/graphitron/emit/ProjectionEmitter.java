@@ -120,7 +120,6 @@ public final class ProjectionEmitter {
     private static final ClassName SET = ClassName.get("java.util", "Set");
     private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
     private static final ClassName ARRAY_LIST = ClassName.get(ArrayList.class);
-    private static final ClassName SORT_FIELD = ClassName.get("org.jooq", "SortField");
     private static final ClassName SORT_ORDER = ClassName.get("org.jooq", "SortOrder");
     private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
 
@@ -566,15 +565,12 @@ public final class ProjectionEmitter {
         var callee = callable.get(arm.targetType());
         var landing = landing(arm, unitTable);
         if (callee == null || landing == null || !landing.equals(callee.key())) return false;
-        return orders(list).stream().allMatch(order -> order.table().equals(landing));
+        return orders(list).stream().allMatch(order -> order.key().equals(landing));
     }
 
     /** The orders {@code list} can be read in, its default first where it has one, then its choices. */
-    static List<ProjectionQuery.Order> orders(ProjectionQuery.ListRead list) {
-        var orders = new ArrayList<ProjectionQuery.Order>();
-        if (list.defaultOrder() != null) orders.add(list.defaultOrder());
-        if (list.choice() != null) orders.addAll(list.choice().orders());
-        return orders;
+    static List<OrderDispatchQuery.Order> orders(ProjectionQuery.ListRead list) {
+        return list.dispatch() == null ? List.of() : list.dispatch().orders();
     }
 
     /**
@@ -712,51 +708,27 @@ public final class ProjectionEmitter {
                 TableAliasFragments.nested(outputPackage, "table", step.javaFieldName(), String.valueOf(i)));
         }
         String listed = "x" + (steps.size() - 1);
-        body.addStatement("$T<$T<?>> order = new $T<>()", LIST, SORT_FIELD, ARRAY_LIST);
-        if (list.choice() != null) {
-            var choice = list.choice();
-            // The order is read off the field's own arguments, so every occurrence under its result
-            // key has to agree on them.
-            body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
-            body.addStatement("$T chosen = sf.getArguments().get($S)", Object.class, choice.argument());
-            body.beginControlFlow("if (chosen instanceof $T<?, ?> pick)", MAP);
-            body.addStatement("$T dir = $S.equals(String.valueOf(pick.get($S))) ? $T.DESC : $T.ASC", SORT_ORDER,
-                "DESC", choice.directionField(), SORT_ORDER, SORT_ORDER);
-            body.beginControlFlow("switch (String.valueOf(pick.get($S)))", choice.sortField());
-            for (var order : choice.orders()) {
-                body.add("case $S -> order.addAll($L);\n", order.value(), orderCall(order, listed, "dir", outputPackage));
+        var dispatch = list.dispatch();
+        if (dispatch != null) {
+            if (dispatch.choice() != null) {
+                // The order is read off the field's own arguments, so every occurrence under its result
+                // key has to agree on them.
+                body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
             }
-            body.add("default -> { }\n");
-            body.endControlFlow();
-            body.endControlFlow();
-        }
-        if (list.defaultOrder() != null) {
-            body.beginControlFlow("if (order.isEmpty())");
-            body.addStatement("order.addAll($L)", orderCall(list.defaultOrder(), listed, null, outputPackage));
-            body.endControlFlow();
+            body.add(OrderDispatchEmitter.ordered(dispatch, listed,
+                argument -> CodeBlock.of("sf.getArguments().get($S)", argument), outputPackage));
         }
         var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL, callee(arm, occurrences, listed, outputPackage));
         for (int i = 1; i < steps.size(); i++) {
             select.add(".join(x$L).on($L)", i, pairs(steps.get(i).pairs(), "x" + (i - 1), "x" + i));
         }
-        select.add(".where($L)$L.orderBy(order)", pairs(steps.get(0).pairs(), "table", "x0"), rowGate(arm));
+        select.add(".where($L)$L", pairs(steps.get(0).pairs(), "table", "x0"), rowGate(arm));
+        if (dispatch != null) {
+            select.add(".orderBy($L.$L())", OrderDispatchEmitter.ORDERED, OrderedEmitter.SORT_FIELDS);
+        }
         body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         return body.unindent().add("}\n").build();
-    }
-
-    /**
-     * The sort fields of {@code order} over the list's table {@code table}, as its order's method returns
-     * them: in the request's direction {@code dir} where a client picks it, the method's directed
-     * overload, else in its written directions.
-     */
-    private static CodeBlock orderCall(ProjectionQuery.Order order, String table, String dir, String outputPackage) {
-        var unit = OrderMethodEmitter.className(outputPackage, ClassName.bestGuess(order.constantsClassName()),
-            ClassName.bestGuess(order.tableClassName()));
-        var method = OrderMethodEmitter.methodName(order.choice());
-        return dir == null
-            ? CodeBlock.of("$T.$L($L).$L()", unit, method, table, OrderedEmitter.SORT_FIELDS)
-            : CodeBlock.of("$T.$L($L, $L).$L()", unit, method, table, dir, OrderedEmitter.SORT_FIELDS);
     }
 
     /**

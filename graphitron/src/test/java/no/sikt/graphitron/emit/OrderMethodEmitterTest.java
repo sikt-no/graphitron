@@ -514,7 +514,7 @@ class OrderMethodEmitterTest {
         var language = fields(cursorFields, "ORIGINAL_LANGUAGE");
         assertThat(language).hasSize(2);
         assertThat(language.get(0)).isInstanceOf(QOM.FieldAlias.class)
-            .extracting(Field::getName).isEqualTo(OrderKeys.cursorAlias(0));
+            .extracting(Field::getName).isEqualTo(OrderMethodEmitter.cursorAlias(0));
         assertThat(((QOM.FieldAlias<?>) language.get(0)).$aliased()).isInstanceOf(QOM.ScalarSubquery.class);
         assertThat(language.get(1)).isEqualTo(Tables.FILM.FILM_ID);
         assertThat(language.get(1).getName()).isEqualTo("film_id");

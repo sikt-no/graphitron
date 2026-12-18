@@ -27,7 +27,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
@@ -153,9 +152,6 @@ public final class ChildLoadQuery {
         return hops;
     }
 
-    /** The default order of one load: its choice, the table it is read against, and its keys in order. */
-    private record Order(RootQuery.DefaultOrder order, List<RootQuery.Key> keys) {}
-
     /** Every child load the store states, and every child read it does not. */
     public static Loads read(StoreHandle store) {
         var verdicts = ReadAdmission.read(store);
@@ -175,7 +171,7 @@ public final class ChildLoadQuery {
         FrameQuery.read(store, admitted).stream().filter(row -> admitted.contains(row.coordinate()))
             .forEach(row -> frames.put(row.coordinate(), row));
         var connections = ConnectionQuery.read(store);
-        var orders = orders(store, admitted);
+        var orders = OrderDispatchQuery.read(store);
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var cn = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
@@ -285,7 +281,7 @@ public final class ChildLoadQuery {
                         : OptionalInt.of(row.value13()));
                 var connection = Optional.ofNullable(connections.get(coordinate));
                 var page = new PageValues(coordinate, row.value2(), row.value3(), row.value4(), table,
-                    order.keys(), order.order(), pageSize, selection,
+                    order, pageSize, selection,
                     connection.map(ConnectionQuery.Row::outcome).orElse(null),
                     row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
                         row.value17()));
@@ -298,80 +294,5 @@ public final class ChildLoadQuery {
                 + " and states no connection of a table type it is read off; the queries have drifted");
         }
         return new Loads(out, excluded);
-    }
-
-    /**
-     * Each load's default order, by occurrence: the choice it is read in where the client picks none,
-     * the table that choice is read against, and its keys, its written keys in sequence on the shared
-     * table and then the columns completing them, each turned where the default is read descending. The
-     * keyed page sorts and seeks through the order's method, which walks a key's hops itself, so a key
-     * here names only the column the method's carrier holds.
-     */
-    private static Map<String, Order> orders(StoreHandle store, java.util.Set<String> admitted) {
-        var o = GRAPHITRON_OCCURRENCE_ORDERING;
-        var k = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
-        var kc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
-        var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-        var other = GRAPHITRON_OCCURRENCE_BINDING_TABLE.as("child_order_other_bound");
-        var sc = GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
-        var op = GRAPHITRON_OCCURRENCE_PARTICIPANT;
-        var c = SQL_COLUMN;
-        var cc = SQL_COLUMN.as("child_order_completion_column");
-        // The written keys, on the table the participants share and not on a participant's own.
-        var keys = multiset(select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE, k.KIND,
-                    k.DIRECTION, k.COLLATION, bt.TABLE_SOURCE_NAME, bt.TABLE_SCHEMA, bt.TABLE_NAME)
-                .from(k)
-                .join(bt).on(bt.GRAPH_NAME.eq(k.GRAPH_NAME), bt.COORDINATE.eq(k.COORDINATE), bt.BOUND.eq(k.BOUND))
-                .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.COORDINATE.eq(k.COORDINATE),
-                    kc.CHOICE.eq(k.CHOICE), kc.BOUND.eq(k.BOUND), kc.POSITION.eq(k.POSITION))
-                .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
-                    c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-                .where(k.GRAPH_NAME.eq(o.GRAPH_NAME), k.COORDINATE.eq(o.COORDINATE), k.CHOICE.eq(o.DEFAULT_CHOICE),
-                    notExists(selectOne().from(op).where(op.GRAPH_NAME.eq(bt.GRAPH_NAME),
-                        op.COORDINATE.eq(bt.COORDINATE), op.RECOGNIZED_BY.eq("DISCRIMINATOR"),
-                        op.TABLE_SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), op.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
-                        op.TABLE_NAME.eq(bt.TABLE_NAME), op.TABLE_NAME.ne(op.BASE_NAME))))
-                .orderBy(k.POSITION, k.BOUND));
-        // The columns completing them, where the occurrence binds one table.
-        var completion = multiset(select(cc.COLUMN_NAME, cc.JOOQ_NAME, cc.BINDING_TYPE, cc.DATABASE_TYPE, sc.DIRECTION)
-                .from(sc)
-                .join(cc).on(cc.SOURCE_NAME.eq(sc.TABLE_SOURCE_NAME), cc.TABLE_SCHEMA.eq(sc.TABLE_SCHEMA),
-                    cc.TABLE_NAME.eq(sc.TABLE_NAME), cc.COLUMN_NAME.eq(sc.COLUMN_NAME))
-                .where(sc.GRAPH_NAME.eq(o.GRAPH_NAME), sc.COORDINATE.eq(o.COORDINATE), sc.CHOICE.eq(o.DEFAULT_CHOICE),
-                    notExists(selectOne().from(other).where(other.GRAPH_NAME.eq(sc.GRAPH_NAME),
-                        other.COORDINATE.eq(sc.COORDINATE), other.BOUND.ne(sc.BOUND))))
-                .orderBy(sc.POSITION));
-        var out = new LinkedHashMap<String, Order>();
-        store.dsl()
-            .select(o.COORDINATE, o.DEFAULT_CHOICE, o.DEFAULT_DIRECTION, keys, completion)
-            .from(o)
-            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(admitted))
-            .forEach(row -> {
-                if (row.value4().isEmpty()) {
-                    return;
-                }
-                boolean descending = "DESC".equals(row.value3());
-                var first = row.value4().getFirst();
-                var table = RootQuery.tableRef(store, first.value9(), first.value10(), first.value11());
-                if (table == null) {
-                    return;
-                }
-                var ordered = new ArrayList<RootQuery.Key>();
-                row.value4().forEach(key -> ordered.add(new RootQuery.Key(
-                    key.value1() == null ? null : new ColumnRef(key.value1(), key.value2(), key.value3(), key.value4()),
-                    // A key down a path sorts a parent with no related row on null.
-                    "PATH".equals(key.value6()) || Boolean.TRUE.equals(key.value5()),
-                    turned(key.value7(), descending), key.value8())));
-                row.value5().forEach(key -> ordered.add(new RootQuery.Key(
-                    new ColumnRef(key.value1(), key.value2(), key.value3(), key.value4()), false,
-                    turned(key.value5(), descending), null)));
-                out.put(row.value1(), new Order(new RootQuery.DefaultOrder(row.value2(), table), ordered));
-            });
-        return out;
-    }
-
-    /** A key's direction as the default reads it: turned where the default is read descending. */
-    private static String turned(String direction, boolean descending) {
-        return !descending ? direction : "DESC".equals(direction) ? "ASC" : "DESC";
     }
 }

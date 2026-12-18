@@ -4941,6 +4941,43 @@ class GraphQLQueryTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    void splitQueryConnection_dynamicOrderByArgLeftOut_readsEachPartitionInItsDefaultOrder() {
+        // The same connection with no order argument reads each film's actors in its @defaultOrder,
+        // the primary key ascending: actor 1, PENELOPE GUINESS, comes first in both films.
+        var twins = castTwins();
+        Map<String, Object> data = execute(
+            "{ filmById(film_id: [" + twins.ids() + "]) { filmId actorsOrderedConnection(first: 1) "
+                + "{ nodes { actorId lastName } } } }");
+        List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("filmById");
+        assertThat(films).allSatisfy(film -> assertThat(
+            (List<Map<String, Object>>) ((Map<String, Object>) film.get("actorsOrderedConnection")).get("nodes"))
+            .extracting(actor -> actor.get("lastName")).containsExactly("GUINESS"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void splitQueryConnection_dynamicOrderByArg_pagesOnInThePickedOrder() {
+        // A cursor handed out under the picked order reads the next page in it: film 1's actors by
+        // last name descending are WAHLBERG then GUINESS, so the page after the first holds GUINESS.
+        var twins = castTwins();
+        String query = "{ filmById(film_id: [\"" + twins.one() + "\"]) { actorsOrderedConnection("
+            + "order: {field: LAST_NAME, direction: DESC}, first: 1%s) "
+            + "{ nodes { lastName } pageInfo { endCursor hasNextPage } } } }";
+        Map<String, Object> first = (Map<String, Object>) ((List<Map<String, Object>>) execute(
+            String.format(query, "")).get("filmById")).get(0).get("actorsOrderedConnection");
+        assertThat((List<Map<String, Object>>) first.get("nodes")).extracting(a -> a.get("lastName"))
+            .containsExactly("WAHLBERG");
+        var pageInfo = (Map<String, Object>) first.get("pageInfo");
+        assertThat(pageInfo.get("hasNextPage")).isEqualTo(true);
+        Map<String, Object> next = (Map<String, Object>) ((List<Map<String, Object>>) execute(
+            String.format(query, ", after: \"" + pageInfo.get("endCursor") + "\"")).get("filmById")).get(0)
+            .get("actorsOrderedConnection");
+        assertThat((List<Map<String, Object>>) next.get("nodes")).extracting(a -> a.get("lastName"))
+            .containsExactly("GUINESS");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     void splitQueryList_dynamicOrderByArg_sortsEachParentsRowsByNamedField() {
         // The list-cardinality twin of the connection case above: the same dynamic @orderBy
         // argument on a @splitQuery child that is a plain list. The batched list arm projects

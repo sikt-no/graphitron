@@ -55,8 +55,6 @@ public final class ReadAdmission {
         NOT_A_CONNECTION,
         /** A connection filling facets, which the keyed page does not count per parent yet. */
         FACETED,
-        /** A connection the client orders through an {@code @orderBy} argument. */
-        ORDER_BY,
         /**
          * A field whose condition method takes the keys of the batch ({@code $parentKeys}) where the
          * lift's key is not its parent table's primary key, the key the page holds the batch by. Any

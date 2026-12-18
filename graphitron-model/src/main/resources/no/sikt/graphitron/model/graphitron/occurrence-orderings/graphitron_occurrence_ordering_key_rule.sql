@@ -23,6 +23,14 @@ SELECT c.graph_name, c.coordinate, c.choice, bt.bound, cc.position, 'COLUMN' AS 
     ON cc.source_name = rk.source_name AND cc.table_schema = rk.table_schema
    AND cc.table_name = rk.table_name AND cc.constraint_name = rk.constraint_name
  WHERE c.graph_name = ?1 AND c.kind = 'TABLE_KEY'
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
+                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
+                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
 UNION ALL
 -- #tableKey on a table with no row key: every column whose type sorts, numbered in column order.
 SELECT c.graph_name, c.coordinate, c.choice, bt.bound,
@@ -37,6 +45,14 @@ SELECT c.graph_name, c.coordinate, c.choice, bt.bound,
     ON sc.source_name = bt.table_source_name AND sc.table_schema = bt.table_schema
    AND sc.table_name = bt.table_name AND LOWER(sc.sql_type) NOT IN ('json', 'xml')
  WHERE c.graph_name = ?1 AND c.kind = 'TABLE_KEY'
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
+                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
+                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
    AND NOT EXISTS (SELECT 1 FROM sql_row_key rk
                     WHERE rk.source_name = bt.table_source_name AND rk.table_schema = bt.table_schema
                       AND rk.table_name = bt.table_name)
@@ -60,6 +76,14 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, bt.bound, cc.position, 'CO
     ON cc.source_name = pk.source_name AND cc.table_schema = pk.table_schema
    AND cc.table_name = pk.table_name AND cc.constraint_name = pk.constraint_name
  WHERE c.graph_name = ?1 AND c.kind <> 'TABLE_KEY' AND oe.surface = 'PRIMARY_KEY'
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
+                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
+                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
 UNION ALL
 -- The choice's index's columns, in its order.
 SELECT x.graph_name, x.coordinate, x.choice, x.bound, ic.position, 'COLUMN', COALESCE(oe.direction, 'ASC'),
@@ -92,3 +116,11 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, bt.bound, fe.position, fe.
     ON fe.graph_name = ra.graph_name AND fe.source_name = ra.source_name
    AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
  WHERE c.graph_name = ?1 AND c.kind <> 'TABLE_KEY' AND oe.surface = 'FIELDS' AND fe.shape IN ('COLUMN', 'PATH')
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
+                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
+                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))

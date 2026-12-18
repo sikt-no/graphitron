@@ -153,7 +153,7 @@ public final class RootQuery {
      * connection surfaces, in the order it surfaces them, as {@link RootFacetsQuery} reads them, none for
      * a connection surfacing none and for a list or a record.
      */
-    public record Emitted(PageValues page, boolean list, List<LookupArg> keys, Choice choice,
+    public record Emitted(PageValues page, boolean list, List<LookupArg> keys,
                           List<RootFacetsQuery.Facet> facets, Routine routine)
             implements Result {
         public Emitted {
@@ -183,12 +183,9 @@ public final class RootQuery {
             return page.table();
         }
 
-        public List<Key> order() {
-            return page.order();
-        }
-
-        public DefaultOrder defaultOrder() {
-            return page.defaultOrder();
+        /** The dispatch it picks its order by, {@code null} where it reads in no order of its own. */
+        public OrderDispatchQuery.Dispatch dispatch() {
+            return page.dispatch();
         }
 
         public Integer pageSize() {
@@ -395,30 +392,6 @@ public final class RootQuery {
     /** A condition method a step joins by, taking the table it leaves and the one it reaches. */
     public record JoinMethod(String className, String methodName) {}
 
-    /**
-     * An {@code @orderBy} argument, which takes one order: its name, its input type, whether it is
-     * required, the input's sort and direction fields, and each value the sort field takes with the keys
-     * it sorts by, in the enum's order, each followed by the row key completing it.
-     */
-    public record Choice(String argument, String inputType, boolean nonNull, String sortField,
-                         String directionField, Map<String, List<Key>> orders) {
-        public Choice {
-            orders = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(orders));
-        }
-    }
-
-    /**
-     * The order a root list is read in where the client picks none, as {@link OrderMethodQuery} names
-     * it: its choice, which names its method, and the table it is read against, which names the unit
-     * holding the method ({@link OrderMethodEmitter#className}).
-     */
-    public record DefaultOrder(String choice, TableRef table) {
-        public DefaultOrder {
-            Objects.requireNonNull(choice, "choice");
-            Objects.requireNonNull(table, "table");
-        }
-    }
-
     /** One key of an order: the column, whether it holds nulls, its direction and its collation. */
     public record Key(ColumnRef column, boolean nullable, String direction, String collation, Derived derived) {
         /** A key reading a column of the list's own table. */
@@ -598,11 +571,9 @@ public final class RootQuery {
             .orderBy(p.COORDINATE)
             .fetch();
 
-        var defaults = new LinkedHashMap<String, DefaultOrder>();
-        var orders = orders(store, defaults);
+        var dispatches = OrderDispatchQuery.read(store);
         var signatures = signatures(store);
         var lookups = lookups(store);
-        var choices = choices(store);
         var maxPageSize = maxPageSize(store);
         var discriminated = DiscriminatedPageQuery.read(store);
         var admission = ReadAdmission.read(store);
@@ -694,7 +665,7 @@ public final class RootQuery {
                     + at.coordinate() + " a sort key down a path landing on no column, which"
                     + " SORT_KEY_COLUMN_OFF_PATH or SORT_KEY_PATH_UNRESOLVED refuses");
             }
-            else if (connection && !orders.containsKey(at.coordinate()) && !choices.containsKey(at.coordinate())) {
+            else if (connection && !dispatches.containsKey(at.coordinate())) {
                 reason = Reason.NO_ORDER;
             }
             if (reason != null) {
@@ -743,15 +714,13 @@ public final class RootQuery {
             }
             var page = new PageValues(at.coordinate(), at.parentType(), at.fieldName(), at.returnType(), table,
                 // A lookup has no order of its own: its list follows its keys.
-                list && !lookup ? orders.getOrDefault(at.coordinate(), List.of()) : List.of(),
-                list && !lookup ? defaults.get(at.coordinate()) : null,
+                list && !lookup ? dispatches.get(at.coordinate()) : null,
                 pageSize, told == null || !admission.get(at.coordinate()).admitted()
                     ? new PageValues.Projected(at.returnType(), sessionTypes.contains(at.returnType()))
                     : new PageValues.Participants(told),
                 row.value20() == null ? null : ConnectionQuery.Outcome.valueOf(row.value20()), signature);
             out.put(at.coordinate(), new Emitted(page, list,
                 lookup ? lookups.get(at.coordinate()) : List.of(),
-                lookup ? null : choices.get(at.coordinate()),
                 surfaced, routine == null ? null : routine.routine()));
         }
         return out;
@@ -1193,81 +1162,6 @@ public final class RootQuery {
                 r.value5()));
     }
 
-    /**
-     * Each root list's {@code @orderBy} argument: the argument and its order input's fields, and each
-     * choice's keys in sequence, then the row-key columns the store completes it with.
-     */
-    private static Map<String, Choice> choices(StoreHandle store) {
-        var o = GRAPHITRON_OCCURRENCE_ORDERING;
-        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
-        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var ao = GRAPHITRON_OCCURRENCE.as("ao");
-        var ga = GRAPHITRON_ARGUMENT;
-        var oi = GRAPHITRON_ORDER_INPUT;
-        var ev = GRAPHITRON_ENUM_VALUE;
-        var k = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
-        var kc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
-        var sc = GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
-        var c = SQL_COLUMN;
-        record Head(String argument, String inputType, boolean nonNull, String sortField, String directionField) {}
-        var heads = new LinkedHashMap<String, Head>();
-        var keys = new LinkedHashMap<String, Map<String, List<Key>>>();
-        // The argument, read whether or not its choices sort by columns: a choice with a path key
-        // still takes one order, and the sort-key check holds it back.
-        store.dsl()
-            .select(o.COORDINATE, ao.NAME, ga.NAMED_TYPE, ga.NON_NULL, oi.SORT_FIELD_NAME, oi.DIRECTION_FIELD_NAME)
-            .from(o)
-            .join(p).on(p.GRAPH_NAME.eq(o.GRAPH_NAME), p.COORDINATE.eq(o.COORDINATE), p.START.eq("ROOT"))
-            .join(ao).on(ao.GRAPH_NAME.eq(o.GRAPH_NAME), ao.COORDINATE.eq(o.ARGUMENT_COORDINATE))
-            .join(ga).on(ga.GRAPH_NAME.eq(ao.GRAPH_NAME), ga.COORDINATE.eq(ao.ELEMENT_COORDINATE))
-            .join(oi).on(oi.GRAPH_NAME.eq(ga.GRAPH_NAME), oi.TYPE_NAME.eq(ga.NAMED_TYPE))
-            .where(o.GRAPH_NAME.eq(store.graphName()), offersChoice(o))
-            .orderBy(o.COORDINATE)
-            .forEach(row -> heads.putIfAbsent(row.value1(), new Head(row.value2(), row.value3(),
-                Boolean.TRUE.equals(row.value4()), row.value5(), row.value6())));
-        var hops = sortKeyHops(store);
-        store.dsl()
-            .select(ch.COORDINATE, ev.VALUE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
-                c.NULLABLE, k.DIRECTION, k.COLLATION, k.KIND, k.CHOICE, k.BOUND, k.POSITION)
-            .from(ch)
-            .join(p).on(p.GRAPH_NAME.eq(ch.GRAPH_NAME), p.COORDINATE.eq(ch.COORDINATE), p.START.eq("ROOT"))
-            .join(ev).on(ev.GRAPH_NAME.eq(ch.GRAPH_NAME), ev.COORDINATE.eq(ch.CHOICE))
-            .join(k).on(k.GRAPH_NAME.eq(ch.GRAPH_NAME), k.COORDINATE.eq(ch.COORDINATE), k.CHOICE.eq(ch.CHOICE))
-            .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.COORDINATE.eq(k.COORDINATE), kc.CHOICE.eq(k.CHOICE),
-                kc.BOUND.eq(k.BOUND), kc.POSITION.eq(k.POSITION))
-            .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-            .where(ch.GRAPH_NAME.eq(store.graphName()), ch.KIND.eq("ENUM_VALUE"))
-            .orderBy(ch.COORDINATE, ev.ORDINAL, k.POSITION, k.BOUND)
-            .forEach(row -> keys.computeIfAbsent(row.value1(), x -> new LinkedHashMap<>())
-                .computeIfAbsent(row.value2(), x -> new ArrayList<>())
-                .add(keyOf(row.value3() == null ? null : new ColumnRef(row.value3(), row.value4(), row.value5(),
-                        row.value6()), Boolean.TRUE.equals(row.value7()), row.value8(), row.value9(), row.value10(),
-                    List.of(row.value1(), row.value11(), row.value12(), row.value13()), hops)));
-        store.dsl()
-            .select(ch.COORDINATE, ev.VALUE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
-                sc.DIRECTION)
-            .from(ch)
-            .join(sc).on(sc.GRAPH_NAME.eq(ch.GRAPH_NAME), sc.COORDINATE.eq(ch.COORDINATE), sc.CHOICE.eq(ch.CHOICE))
-            .join(ev).on(ev.GRAPH_NAME.eq(ch.GRAPH_NAME), ev.COORDINATE.eq(ch.CHOICE))
-            .join(c).on(c.SOURCE_NAME.eq(sc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(sc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(sc.TABLE_NAME), c.COLUMN_NAME.eq(sc.COLUMN_NAME))
-            .where(ch.GRAPH_NAME.eq(store.graphName()), ch.KIND.eq("ENUM_VALUE"),
-                oneTable(sc.GRAPH_NAME, sc.COORDINATE, sc.BOUND))
-            .orderBy(ch.COORDINATE, ev.ORDINAL, sc.POSITION)
-            .forEach(row -> {
-                var byValue = keys.get(row.value1());
-                if (byValue != null && byValue.containsKey(row.value2())) {
-                    byValue.get(row.value2()).add(new Key(new ColumnRef(row.value3(), row.value4(), row.value5(),
-                        row.value6()), false, row.value7(), null));
-                }
-            });
-        var out = new LinkedHashMap<String, Choice>();
-        heads.forEach((coordinate, head) -> out.put(coordinate, new Choice(head.argument(), head.inputType(),
-            head.nonNull(), head.sortField(), head.directionField(), keys.getOrDefault(coordinate, Map.of()))));
-        return out;
-    }
-
     /** The largest page the graph's build lets a connection serve, where it set one. */
     private static java.util.OptionalInt maxPageSize(StoreHandle store) {
         var m = STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
@@ -1434,164 +1328,11 @@ public final class RootQuery {
         return out;
     }
 
-    /**
-     * The occurrence reads one table: a read over several appends each participant's whole primary key
-     * instead of its order's completion.
-     */
-    private static org.jooq.Condition oneTable(Field<String> graph, Field<String> coordinate, Field<String> bound) {
-        var other = GRAPHITRON_OCCURRENCE_BINDING_TABLE.as("other_bound");
-        return notExists(selectOne().from(other).where(other.GRAPH_NAME.eq(graph),
-            other.COORDINATE.eq(coordinate), other.BOUND.ne(bound)));
-    }
-
     /** The occurrence's {@code @orderBy} argument offers a choice: a value of its sort enum the store reads as one. */
     private static org.jooq.Condition offersChoice(GraphitronOccurrenceOrdering o) {
         var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
         return o.ARGUMENT_COORDINATE.isNotNull().and(exists(selectOne().from(ch).where(
             ch.GRAPH_NAME.eq(o.GRAPH_NAME), ch.COORDINATE.eq(o.COORDINATE), ch.KIND.eq("ENUM_VALUE"))));
-    }
-
-    /**
-     * One key of a root's order: a column of the list's own table, or a column down a path, read off
-     * the store's rows for the key at its occurrence, choice and position. A path key is nullable
-     * whatever it reads, a parent with no related row sorting on null.
-     */
-    private static Key keyOf(ColumnRef column, boolean nullable, String direction, String collation, String kind,
-                             List<Object> at, Map<List<Object>, List<Hop>> hops) {
-        return "PATH".equals(kind)
-            ? new Key(column, true, direction, collation, new Derived.Path(hops.getOrDefault(at, List.of())))
-            : new Key(column, nullable, direction, collation);
-    }
-
-    /**
-     * Each root's path keys' hops, by occurrence, choice, table and position, in hop order: the table
-     * each leaves and the one it reaches, the foreign key it rides as the catalog names it or, from a
-     * function's result, none, and its column pairs from the side it leaves to the side it reaches, as
-     * the store pairs them.
-     */
-    private static Map<List<Object>, List<Hop>> sortKeyHops(StoreHandle store) {
-        var h = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP;
-        var hk = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_KEY;
-        var hp = GRAPHITRON_OCCURRENCE_ORDERING_KEY_HOP_PAIR;
-        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var k = SQL_CONSTRAINT;
-        var s = SQL_SCHEMA;
-        var fcol = SQL_COLUMN.as("fcol");
-        var tcol = SQL_COLUMN.as("tcol");
-        var out = new LinkedHashMap<List<Object>, List<Hop>>();
-        var rows = store.dsl()
-            .select(h.COORDINATE, h.CHOICE, h.POSITION, h.HOP, h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE,
-                h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE, k.JOOQ_NAME, s.KEYS_CLASS_FQN, h.BOUND, hk.CONSTRAINT_NAME,
-                h.KIND)
-            .from(h)
-            .leftJoin(hk).on(hk.GRAPH_NAME.eq(h.GRAPH_NAME), hk.COORDINATE.eq(h.COORDINATE), hk.CHOICE.eq(h.CHOICE),
-                hk.BOUND.eq(h.BOUND), hk.POSITION.eq(h.POSITION), hk.HOP.eq(h.HOP))
-            .join(p).on(p.GRAPH_NAME.eq(h.GRAPH_NAME), p.COORDINATE.eq(h.COORDINATE), p.START.eq("ROOT"))
-            .leftJoin(k).on(k.SOURCE_NAME.eq(hk.CONSTRAINT_SOURCE_NAME), k.TABLE_SCHEMA.eq(hk.CONSTRAINT_SCHEMA),
-                k.TABLE_NAME.eq(hk.CONSTRAINT_TABLE), k.CONSTRAINT_NAME.eq(hk.CONSTRAINT_NAME))
-            .leftJoin(s).on(s.SOURCE_NAME.eq(k.SOURCE_NAME), s.TABLE_SCHEMA.eq(k.TABLE_SCHEMA))
-            .where(h.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(h.COORDINATE, h.CHOICE, h.BOUND, h.POSITION, h.HOP)
-            .fetch();
-        for (var row : rows) {
-            var pairs = store.dsl()
-                .select(fcol.COLUMN_NAME, fcol.JOOQ_NAME, fcol.BINDING_TYPE, fcol.DATABASE_TYPE,
-                    tcol.COLUMN_NAME, tcol.JOOQ_NAME, tcol.BINDING_TYPE, tcol.DATABASE_TYPE)
-                .from(hp)
-                .join(fcol).on(fcol.SOURCE_NAME.eq(hp.FROM_SOURCE_NAME), fcol.TABLE_SCHEMA.eq(hp.FROM_SCHEMA),
-                    fcol.TABLE_NAME.eq(hp.FROM_TABLE), fcol.COLUMN_NAME.eq(hp.FROM_COLUMN))
-                .join(tcol).on(tcol.SOURCE_NAME.eq(hp.TO_SOURCE_NAME), tcol.TABLE_SCHEMA.eq(hp.TO_SCHEMA),
-                    tcol.TABLE_NAME.eq(hp.TO_TABLE), tcol.COLUMN_NAME.eq(hp.TO_COLUMN))
-                .where(hp.GRAPH_NAME.eq(store.graphName()), hp.COORDINATE.eq(row.value1()), hp.CHOICE.eq(row.value2()),
-                    hp.BOUND.eq(row.value13()), hp.POSITION.eq(row.value3()), hp.HOP.eq(row.value4()))
-                .orderBy(hp.ORDINAL)
-                .fetch(r -> new Pair(new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
-                    new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8())));
-            var origin = tableRef(store, row.value5(), row.value6(), row.value7());
-            var target = tableRef(store, row.value8(), row.value9(), row.value10());
-            Hop hop = switch (row.value15()) {
-                case "KEY" -> new Hop.KeyHop(origin, target, new ForeignKeyRef(row.value14(), row.value12(), row.value11()),
-                    pairs);
-                case "MATCHED" -> new Hop.MatchedHop(origin, target, pairs);
-                default -> throw new IllegalStateException("Graphitron generator bug (root order): the store states "
-                    + row.value1() + " a sort key hop of kind " + row.value15() + ", where a hop is KEY or MATCHED");
-            };
-            out.computeIfAbsent(List.of(row.value1(), row.value2(), row.value13(), row.value3()), x -> new ArrayList<>())
-                .add(hop);
-        }
-        return out;
-    }
-
-    /**
-     * Each root list's default order, the choice it is read in where the client picks none: its written
-     * keys in sequence, then the row-key columns the store completes it with, each turned where the
-     * default is read descending. A completing column identifies the row, so it sorts no nulls apart.
-     * Into {@code defaults} goes each root's default order by its choice, as {@link OrderMethodQuery}
-     * names its method.
-     */
-    private static Map<String, List<Key>> orders(StoreHandle store, Map<String, DefaultOrder> defaults) {
-        var o = GRAPHITRON_OCCURRENCE_ORDERING;
-        var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
-        var k = GRAPHITRON_OCCURRENCE_ORDERING_KEY;
-        var kc = GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
-        var sc = GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
-        var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-        var c = SQL_COLUMN;
-        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var out = new LinkedHashMap<String, List<Key>>();
-        var descending = new java.util.HashSet<String>();
-        var hops = sortKeyHops(store);
-        // A root over participants a discriminator tells apart reads a page of the table they share,
-        // so its order is that table's, and not the order of a participant's table of its own, which
-        // the root binds for its lookup.
-        var op = GRAPHITRON_OCCURRENCE_PARTICIPANT;
-        var notOwnTable = notExists(selectOne().from(op).where(op.GRAPH_NAME.eq(bt.GRAPH_NAME),
-            op.COORDINATE.eq(bt.COORDINATE), op.RECOGNIZED_BY.eq("DISCRIMINATOR"),
-            op.TABLE_SOURCE_NAME.eq(bt.TABLE_SOURCE_NAME), op.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA),
-            op.TABLE_NAME.eq(bt.TABLE_NAME), op.TABLE_NAME.ne(op.BASE_NAME)));
-        store.dsl()
-            .select(o.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE,
-                k.DIRECTION, k.COLLATION, k.KIND, k.CHOICE, k.BOUND, k.POSITION, bt.TABLE_SOURCE_NAME,
-                bt.TABLE_SCHEMA, bt.TABLE_NAME, o.DEFAULT_DIRECTION)
-            .from(o)
-            .join(p).on(p.GRAPH_NAME.eq(o.GRAPH_NAME), p.COORDINATE.eq(o.COORDINATE), p.START.eq("ROOT"))
-            .join(ch).on(ch.GRAPH_NAME.eq(o.GRAPH_NAME), ch.COORDINATE.eq(o.COORDINATE), ch.CHOICE.eq(o.DEFAULT_CHOICE))
-            .join(k).on(k.GRAPH_NAME.eq(ch.GRAPH_NAME), k.COORDINATE.eq(ch.COORDINATE), k.CHOICE.eq(ch.CHOICE))
-            .join(bt).on(bt.GRAPH_NAME.eq(k.GRAPH_NAME), bt.COORDINATE.eq(k.COORDINATE), bt.BOUND.eq(k.BOUND))
-            .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.COORDINATE.eq(k.COORDINATE), kc.CHOICE.eq(k.CHOICE),
-                kc.BOUND.eq(k.BOUND), kc.POSITION.eq(k.POSITION))
-            .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-            .where(o.GRAPH_NAME.eq(store.graphName()), notOwnTable)
-            .orderBy(o.COORDINATE, k.POSITION, k.BOUND)
-            .forEach(row -> {
-                out.computeIfAbsent(row.value1(), x -> new ArrayList<>()).add(keyOf(
-                    row.value2() == null ? null : new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5()),
-                    Boolean.TRUE.equals(row.value6()), row.value7(), row.value8(), row.value9(),
-                    List.of(row.value1(), row.value10(), row.value11(), row.value12()), hops));
-                if ("DESC".equals(row.value16())) {
-                    descending.add(row.value1());
-                }
-                if (!defaults.containsKey(row.value1())) {
-                    var table = tableRef(store, row.value13(), row.value14(), row.value15());
-                    if (table != null) {
-                        defaults.put(row.value1(), new DefaultOrder(row.value10(), table));
-                    }
-                }
-            });
-        store.dsl()
-            .select(o.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, sc.DIRECTION)
-            .from(o)
-            .join(sc).on(sc.GRAPH_NAME.eq(o.GRAPH_NAME), sc.COORDINATE.eq(o.COORDINATE), sc.CHOICE.eq(o.DEFAULT_CHOICE))
-            .join(p).on(p.GRAPH_NAME.eq(o.GRAPH_NAME), p.COORDINATE.eq(o.COORDINATE), p.START.eq("ROOT"))
-            .join(c).on(c.SOURCE_NAME.eq(sc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(sc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(sc.TABLE_NAME), c.COLUMN_NAME.eq(sc.COLUMN_NAME))
-            .where(o.GRAPH_NAME.eq(store.graphName()), oneTable(sc.GRAPH_NAME, sc.COORDINATE, sc.BOUND))
-            .orderBy(o.COORDINATE, sc.POSITION)
-            .forEach(row -> out.computeIfAbsent(row.value1(), x -> new ArrayList<>()).add(new Key(
-                new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5()), false, row.value6(), null)));
-        descending.forEach(coordinate -> out.computeIfPresent(coordinate, (x, keys) -> directed(keys, true)));
-        return out;
     }
 
     /** Each root's condition method, by occurrence and bound table. */

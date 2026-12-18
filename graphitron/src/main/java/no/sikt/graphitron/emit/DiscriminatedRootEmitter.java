@@ -128,7 +128,7 @@ public final class DiscriminatedRootEmitter {
             method.addStatement("return $L(env, dsl, $T.of(one), 1).get(0)", participantsName, LIST);
             return new RootReadEmitter.Rendered(method.build(), helpers);
         }
-        boolean ordered = root.choice() != null || !root.order().isEmpty();
+        boolean ordered = root.dispatch() != null;
         if (ordered) {
             method.addCode(RootReadEmitter.order(root, names, table, false));
         }

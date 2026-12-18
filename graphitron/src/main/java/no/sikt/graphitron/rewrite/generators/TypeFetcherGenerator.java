@@ -1148,11 +1148,9 @@ public class TypeFetcherGenerator {
         // (minted on the rows) and the @orderBy helpers' (collected as each helper is emitted).
         var sortKeyMethods = launcherSortKeyMethods(typeName, fields, launchers);
         for (var field : fields) {
-            var storeHelper = launchers.orderHelperFor(typeName, field.name());
-            if (storeHelper.isPresent()) {
-                // A root the store states whole with a choice: its helper, path keys inline, is the store's.
-                builder.addMethod(no.sikt.graphitron.emit.OrderByHelperEmitter.render(storeHelper.get(),
-                    orderHelperNames(namingVocabulary)));
+            if (launchers.rootReadFor(typeName, field.name()).isPresent()) {
+                // A root the store renders picks its order by its own dispatch, calling no helper.
+                continue;
             } else if (field instanceof QueryField.QueryTableField qtf
                     && qtf.orderBy() instanceof OrderBySpec.Argument arg) {
                 var tableRef = qtf.returnType().table();
@@ -1358,11 +1356,6 @@ public class TypeFetcherGenerator {
             }
 
             @Override
-            public String orderByHelper(String parentType, String fieldName) {
-                return units.orderByHelperMethod(parentType, fieldName).methodName();
-            }
-
-            @Override
             public ClassName projectionUnit(String typeName) {
                 var unit = units.typeClass(typeName);
                 return ClassName.get(unit.packageName(), unit.simpleName());
@@ -1380,11 +1373,6 @@ public class TypeFetcherGenerator {
                 return ClassName.get(unit.packageName(), unit.simpleName());
             }
 
-            @Override
-            public ClassName orderByResult() {
-                var unit = units.orderByResult();
-                return ClassName.get(unit.packageName(), unit.simpleName());
-            }
         };
     }
 
@@ -4545,23 +4533,6 @@ public class TypeFetcherGenerator {
 
     // -----------------------------------------------------------------------
     // OrderBy helper method generation
-    /** The names a store-rendered {@code @orderBy} helper is declared and returns by, as the units mint them. */
-    private static no.sikt.graphitron.emit.OrderByHelperEmitter.Names orderHelperNames(
-            no.sikt.graphitron.plan.GeneratedUnits units) {
-        return new no.sikt.graphitron.emit.OrderByHelperEmitter.Names() {
-            @Override
-            public String orderByHelper(String parentType, String fieldName) {
-                return units.orderByHelperMethod(parentType, fieldName).methodName();
-            }
-
-            @Override
-            public ClassName orderByResult() {
-                var unit = units.orderByResult();
-                return ClassName.get(unit.packageName(), unit.simpleName());
-            }
-        };
-    }
-
     // -----------------------------------------------------------------------
 
     /**

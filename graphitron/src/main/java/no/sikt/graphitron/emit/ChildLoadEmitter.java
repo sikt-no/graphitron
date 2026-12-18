@@ -22,7 +22,8 @@ import java.util.List;
  * that ({@link RootReadEmitter#join}, the routine read's joins), a condition hop on its condition method;
  * it is filtered by the field's condition method where it has one, called on the shared table with the arguments
  * the field was fetched with as a root's is ({@link RootReadEmitter#conditionCall}), ordered and sought
- * by the field's default order ({@link OrderedEmitter}'s {@code page}) and cut at the page's limit,
+ * by the order its dispatch picks, as a root's is ({@link OrderDispatchEmitter}, then {@link OrderedEmitter}'s
+ * {@code page}), and cut at the page's limit,
  * numbering its rows in that order inside so the outer statement hands them back by parent and then in
  * page order. What the page selects is its {@link PageValues.Selection}'s: one type's projection, or
  * participants a discriminator tells apart, kept to their values and selected as the discriminated
@@ -153,7 +154,7 @@ public final class ChildLoadEmitter {
         method.addStatement("$T correlation = $L", CONDITION, chain(on));
 
         method.addCode(slot.selection());
-        method.addCode(RootReadEmitter.defaultOrder(root, names, table));
+        method.addCode(RootReadEmitter.order(root, names, table, true));
         method.addStatement("Integer first = env.getArgument($S)", "first");
         method.addStatement("Integer last = env.getArgument($S)", "last");
         method.addStatement("String after = env.getArgument($S)", "after");

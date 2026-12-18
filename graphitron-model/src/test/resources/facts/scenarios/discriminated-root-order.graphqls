@@ -1,0 +1,58 @@
+# An order on a Query root over an interface a discriminator tells apart, whose participants sit on
+# detail tables of their own: the rows are a page of the shared table, so the order is read on that
+# table alone, the page's own, and a column only the shared table has orders them. The detail tables
+# carry no key of any choice and complete none, so display_name, which jti_person and jti_app_account
+# lack, is no unresolved column there.
+#
+# Query.subjectsByName orders by a written default, Query.subjectsPicked offers a client choice whose
+# NAME value reads the same column, and Query.subjects, writing no order, reads the shared table's key.
+
+interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
+  subjectKind: String @field(name: "subject_kind")
+}
+
+type Person implements Subject @table(name: "jti_person") @discriminator(value: "PERSON") {
+  subjectKind: String @field(name: "subject_kind")
+  fullName: String @field(name: "full_name")
+}
+
+type AppAccount implements Subject @table(name: "jti_app_account") @discriminator(value: "APP") {
+  subjectKind: String @field(name: "subject_kind")
+  clientId: String @field(name: "client_id")
+}
+
+enum SubjectSort {
+  ID   @order(primaryKey: true)
+  NAME @order(fields: [{name: "display_name"}])
+}
+
+input SubjectOrderBy {
+  field:     SubjectSort!
+  direction: SortDirection
+}
+
+type Query {
+  subjectsByName: [Subject!]! @defaultOrder(fields: [{name: "display_name"}])
+  subjectsPicked(order: SubjectOrderBy @orderBy): [Subject!]! @defaultOrder(primaryKey: true)
+  subjects: [Subject!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", where: "coordinate LIKE 'Query.subjects%'", rows: """
+  coordinate,           choice,                bound,              position
+  Query.subjects,       #tableKey,             public.jti_subject, 0
+  Query.subjectsByName, #tableKey,             public.jti_subject, 0
+  Query.subjectsByName, Query.subjectsByName,  public.jti_subject, 0
+  Query.subjectsPicked, #tableKey,             public.jti_subject, 0
+  Query.subjectsPicked, Query.subjectsPicked,  public.jti_subject, 0
+  Query.subjectsPicked, SubjectSort.ID,        public.jti_subject, 0
+  Query.subjectsPicked, SubjectSort.NAME,      public.jti_subject, 0
+  """)
+
+# A written order on display_name is completed by the shared table's key, and on that table only.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_completion", where: "coordinate LIKE 'Query.subjects%'", rows: """
+  coordinate,           choice,                bound,              position, column_name
+  Query.subjectsByName, Query.subjectsByName,  public.jti_subject, 0,        jti_subject_id
+  Query.subjectsPicked, SubjectSort.NAME,      public.jti_subject, 0,        jti_subject_id
+  """)

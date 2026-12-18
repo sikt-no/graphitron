@@ -3393,10 +3393,8 @@ type Film implements Node & Searchable @table(name: "film") @node {
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ]) @defaultOrder(primaryKey: true)
-    # plan-split-query-connection.md §2: dynamic @orderBy on a child connection.
-    # The emitted `actorsOrderedConnectionOrderBy(env, <ActorTable>)` helper accepts the
-    # FK-chain terminal alias as parameter, so the column refs resolve against the Split
-    # query's aliased jOOQ Table instance rather than a hard-coded canonical alias.
+    # A dynamic @orderBy on a child connection: each film's page picks its order by the client's
+    # choice, calling that choice's order method over the table its rows are read off.
     actorsOrderedConnection(
         order: ActorOrderBy @orderBy,
         first: Int, last: Int, after: String, before: String

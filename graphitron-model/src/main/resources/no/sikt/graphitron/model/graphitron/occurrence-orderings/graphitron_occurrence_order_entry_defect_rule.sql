@@ -20,6 +20,14 @@ SELECT DISTINCT c.graph_name, ra.source_name, ra.source_line, ra.source_column, 
     ON oe.graph_name = ra.graph_name AND oe.source_name = ra.source_name
    AND oe.source_line = ra.source_line AND oe.source_column = ra.source_column
  WHERE c.graph_name = ?1 AND c.kind <> 'TABLE_KEY' AND oe.surface = 'PRIMARY_KEY'
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
+                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
+                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
    AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
                     WHERE pk.source_name = bt.table_source_name AND pk.table_schema = bt.table_schema
                       AND pk.table_name = bt.table_name)
@@ -44,6 +52,14 @@ SELECT DISTINCT c.graph_name, ra.source_name, ra.source_line, ra.source_column, 
         OR NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                         WHERE d.graph_name = ra.graph_name AND d.coordinate = ra.coordinate
                           AND d.directive_name = 'order'))
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
+                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
+                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_ordering_index x
                     WHERE x.graph_name = c.graph_name AND x.coordinate = c.coordinate
                       AND x.choice = c.choice AND x.bound = bt.bound)

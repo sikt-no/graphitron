@@ -664,7 +664,7 @@ public final class PlanCompileGraph {
                     flip.calls(type).forEach(callee -> precise(unit, units.typeClass(callee)));
                     // A list it reads inline orders by its order's method, over the carrier it returns.
                     for (var order : flip.orders(type)) {
-                        precise(unit, units.orders(order.constantsClassName(), order.tableClassName()));
+                        precise(unit, units.orders(order.table()));
                         precise(unit, units.ordered());
                     }
                 }
@@ -735,16 +735,16 @@ public final class PlanCompileGraph {
                     precise(owner, units.conditions(root.parentType()));
                 }
                 declared(owner, require(GlobalUnitKind.SELECTION_OCCURRENCES));
-                if (root.choice() != null) {
-                    precise(owner, require(GlobalUnitKind.ORDER_BY_RESULT));
-                }
                 if (root.pageSize() != null) {
                     precise(owner, require(GlobalUnitKind.CONNECTION_HELPER));
                     refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
                 }
-                // A list or a page in its default order calls the order's method and orders by the carrier it returns.
+                // A list or a page in an order of its own picks it by its dispatch, calling each order's method
+                // and ordering by the carrier it returns.
                 if (no.sikt.graphitron.emit.RootReadEmitter.callsOrderMethod(root)) {
-                    precise(owner, units.orders(root.defaultOrder().table()));
+                    for (var order : root.dispatch().orders()) {
+                        precise(owner, units.orders(order.table()));
+                    }
                     precise(owner, units.ordered());
                 }
                 if (no.sikt.graphitron.emit.RootReadEmitter.decodesNodeId(root)) {

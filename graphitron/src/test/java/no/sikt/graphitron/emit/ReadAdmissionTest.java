@@ -109,7 +109,8 @@ class ReadAdmissionTest {
         assertThat(events.page().selection().projectedTypes()).containsExactlyInAnyOrder("Plain", "Note", "Badge");
         assertThat(events.frame().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
             .containsExactly("stream_id");
-        assertThat(events.page().order()).as("read in the field's default order").isNotEmpty();
+        assertThat(events.page().dispatch().defaultOrder().table().tableName())
+            .as("read in the field's default order, on the table the participants share").isEqualTo("jti_event");
         assertThat(events.parentTable().tableName()).isEqualTo("jti_event_stream");
         assertThat(events.correlation())
             .extracting(c -> c.key().sqlName(), c -> c.base().sqlName())

@@ -22,7 +22,16 @@ SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
   LEFT JOIN graphitron_occurrence_producer p ON p.graph_name = o.graph_name AND p.coordinate = o.coordinate
- WHERE t.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_field_many m
+ WHERE t.graph_name = ?1
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = t.graph_name AND dp.coordinate = t.coordinate
+                      AND dp.table_source_name = t.table_source_name AND dp.table_schema = t.table_schema
+                      AND dp.table_name = t.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
+   AND EXISTS (SELECT 1 FROM graphitron_field_many m
                 WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
    AND (p.kind IS NULL OR p.kind = 'SELECT'
         OR p.kind = 'ROUTINE'
@@ -37,7 +46,13 @@ SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 
    AND NOT (p.start IS NOT DISTINCT FROM 'ROOT'
             AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_table ot
                              WHERE ot.graph_name = t.graph_name AND ot.coordinate = t.coordinate
-                               AND ot.bound <> t.bound)
+                               AND ot.bound <> t.bound
+                               AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                                                WHERE dp.graph_name = ot.graph_name AND dp.coordinate = ot.coordinate
+                                                  AND dp.table_source_name = ot.table_source_name AND dp.table_schema = ot.table_schema
+                                                  AND dp.table_name = ot.table_name AND dp.base_name IS NOT NULL
+                                                  AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                                                           AND dp.base_name = dp.table_name)))
             AND EXISTS (SELECT 1 FROM sql_table st
                          WHERE st.source_name = t.table_source_name AND st.table_schema = t.table_schema
                            AND st.table_name = t.table_name AND st.table_type <> 'FUNCTION')
@@ -85,6 +100,20 @@ SELECT DISTINCT c.graph_name, ra.source_name, ra.source_line, ra.source_column, 
   JOIN graphitron_occurrence_binding_table s
     ON s.graph_name = r.graph_name AND s.coordinate = r.coordinate AND s.bound <> r.bound
  WHERE c.graph_name = ?1 AND c.kind <> 'TABLE_KEY'
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = r.graph_name AND dp.coordinate = r.coordinate
+                      AND dp.table_source_name = r.table_source_name AND dp.table_schema = r.table_schema
+                      AND dp.table_name = r.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = s.graph_name AND dp.coordinate = s.coordinate
+                      AND dp.table_source_name = s.table_source_name AND dp.table_schema = s.table_schema
+                      AND dp.table_name = s.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
    AND (ra.directive_name <> 'index'
         OR NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                         WHERE d.graph_name = ra.graph_name AND d.coordinate = ra.coordinate

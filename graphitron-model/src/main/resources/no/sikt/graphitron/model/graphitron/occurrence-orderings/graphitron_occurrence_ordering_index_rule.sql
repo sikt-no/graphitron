@@ -24,6 +24,14 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, bt.bound,
    AND ix.table_name = bt.table_name
    AND UPPER(ix.index_name) = UPPER(COALESCE(oe.index_ref, ie.index_ref))
  WHERE c.graph_name = ?1 AND c.kind <> 'TABLE_KEY' AND (oe.surface = 'INDEX' OR ie.index_ref IS NOT NULL)
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = bt.graph_name AND dp.coordinate = bt.coordinate
+                      AND dp.table_source_name = bt.table_source_name AND dp.table_schema = bt.table_schema
+                      AND dp.table_name = bt.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
    AND (ra.directive_name <> 'index'
         OR NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                         WHERE d.graph_name = ra.graph_name AND d.coordinate = ra.coordinate

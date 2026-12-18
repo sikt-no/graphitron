@@ -116,7 +116,7 @@ public final class ProjectionFlip {
 
     private final Map<String, TypeSpec> units;
     private final Map<String, List<String>> calls;
-    private final Map<String, List<ProjectionQuery.Order>> orders;
+    private final Map<String, List<OrderDispatchQuery.Order>> orders;
     private final Map<String, Nesting> nestings;
     private final List<String> nestingTypes;
     private final Map<String, Reason> held;
@@ -125,7 +125,7 @@ public final class ProjectionFlip {
     private final Map<String, String> built;
 
     private ProjectionFlip(Map<String, TypeSpec> units, Map<String, List<String>> calls,
-                           Map<String, List<ProjectionQuery.Order>> orders, Map<String, Nesting> nestings,
+                           Map<String, List<OrderDispatchQuery.Order>> orders, Map<String, Nesting> nestings,
                            List<String> nestingTypes, Map<String, Reason> held, Map<String, Hold> heldUnits,
                            ConstructEmission constructs, Map<String, String> built) {
         this.units = units;
@@ -217,7 +217,7 @@ public final class ProjectionFlip {
 
         var emitted = new LinkedHashMap<String, TypeSpec>();
         var calls = new LinkedHashMap<String, List<String>>();
-        var orders = new LinkedHashMap<String, List<ProjectionQuery.Order>>();
+        var orders = new LinkedHashMap<String, List<OrderDispatchQuery.Order>>();
         var nestings = new LinkedHashMap<String, Nesting>();
         var built = new LinkedHashMap<String, String>();
         for (String type : flipped) {
@@ -322,7 +322,7 @@ public final class ProjectionFlip {
     }
 
     /** The orders whose methods a flipped {@code type}'s unit calls, each of a list it reads inline. */
-    public List<ProjectionQuery.Order> orders(String type) {
+    public List<OrderDispatchQuery.Order> orders(String type) {
         return orders.getOrDefault(type, List.of());
     }
 
@@ -385,8 +385,8 @@ public final class ProjectionFlip {
     }
 
     /** The orders of the lists {@code unit} reads inline, each once. */
-    private static List<ProjectionQuery.Order> orderMethods(ProjectionQuery.Unit unit) {
-        var orders = new LinkedHashSet<ProjectionQuery.Order>();
+    private static List<OrderDispatchQuery.Order> orderMethods(ProjectionQuery.Unit unit) {
+        var orders = new LinkedHashSet<OrderDispatchQuery.Order>();
         walk(unit.arms(), arm -> {
             if (inline(arm) && arm.listDepth() > 0 && arm.list() != null) {
                 orders.addAll(ProjectionEmitter.orders(arm.list()));

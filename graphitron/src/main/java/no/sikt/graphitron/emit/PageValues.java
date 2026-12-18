@@ -8,14 +8,14 @@ import java.util.Objects;
 /**
  * What a read of one table's rows in order needs stated, at a root ({@link RootQuery.Emitted}) or
  * under a parent ({@link ChildLoadQuery.Load}): its occurrence and field, the type it returns, the
- * table its rows are read off, the keys of its default order and the order method it is read in, the
+ * table its rows are read off, the dispatch it picks its order by ({@link OrderDispatchQuery}), the
  * page it serves where the client asks for none ({@code null} for a list or a record), what it selects
  * off its rows ({@link Selection}), the connection it runs on where the store states one, and the
  * condition method its table has, {@code null} where it has none, which the read calls on that table
  * ({@link RootReadEmitter#conditionCall}).
  */
 public record PageValues(String coordinate, String parentType, String fieldName, String returnType,
-                         TableRef table, List<RootQuery.Key> order, RootQuery.DefaultOrder defaultOrder,
+                         TableRef table, OrderDispatchQuery.Dispatch dispatch,
                          Integer pageSize, Selection selection, ConnectionQuery.Outcome connection,
                          RootQuery.Signature condition) {
     public PageValues {
@@ -24,7 +24,6 @@ public record PageValues(String coordinate, String parentType, String fieldName,
         Objects.requireNonNull(fieldName, "fieldName");
         Objects.requireNonNull(returnType, "returnType");
         Objects.requireNonNull(table, "table");
-        order = List.copyOf(order);
         Objects.requireNonNull(selection, "selection");
     }
 

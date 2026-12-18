@@ -88,10 +88,6 @@ class DiscriminatedRootEmitterExecutionTest {
             return fieldName;
         }
 
-        @Override
-        public String orderByHelper(String parentType, String fieldName) {
-            return fieldName + "OrderBy";
-        }
 
         @Override
         public ClassName conditionsClass(String parentType) {
@@ -136,10 +132,6 @@ class DiscriminatedRootEmitterExecutionTest {
             return ClassName.get(PACKAGE + ".util", "ConnectionHelper");
         }
 
-        @Override
-        public ClassName orderByResult() {
-            return ClassName.get(PACKAGE + ".util", "OrderByResult");
-        }
 
         @Override
         public String outputPackage() {

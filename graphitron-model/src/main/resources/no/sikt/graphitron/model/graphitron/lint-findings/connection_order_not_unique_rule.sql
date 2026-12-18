@@ -36,7 +36,21 @@ SELECT DISTINCT o.graph_name,
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_connection pc
                     WHERE pc.graph_name = o.graph_name AND pc.coordinate = o.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_table ot
-                    WHERE ot.graph_name = t.graph_name AND ot.coordinate = t.coordinate AND ot.bound <> t.bound)
+                    WHERE ot.graph_name = t.graph_name AND ot.coordinate = t.coordinate AND ot.bound <> t.bound
+                    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                                     WHERE dp.graph_name = ot.graph_name AND dp.coordinate = ot.coordinate
+                                       AND dp.table_source_name = ot.table_source_name AND dp.table_schema = ot.table_schema
+                                       AND dp.table_name = ot.table_name AND dp.base_name IS NOT NULL
+                                       AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                                                AND dp.base_name = dp.table_name)))
+   -- Not a discriminated participant's detail table: an order is read on the table the participants
+   -- share, the page's own, which is where every key it names lives.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
+                    WHERE dp.graph_name = t.graph_name AND dp.coordinate = t.coordinate
+                      AND dp.table_source_name = t.table_source_name AND dp.table_schema = t.table_schema
+                      AND dp.table_name = t.table_name AND dp.base_name IS NOT NULL
+                      AND NOT (dp.base_source_name = dp.table_source_name AND dp.base_schema = dp.table_schema
+                               AND dp.base_name = dp.table_name))
    AND NOT EXISTS (SELECT 1 FROM sql_row_key rk
                     WHERE rk.source_name = t.table_source_name AND rk.table_schema = t.table_schema
                       AND rk.table_name = t.table_name)

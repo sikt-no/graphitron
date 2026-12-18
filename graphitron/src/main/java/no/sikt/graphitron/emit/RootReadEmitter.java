@@ -66,14 +66,12 @@ public final class RootReadEmitter {
 
     /**
      * The names a root read calls by: its own method, the conditions class and method its occurrence's
-     * filter is rendered as, the {@code @orderBy} helper its choice is rendered as, the projection unit of
-     * the type it returns, the selection scaffold, the carrier that helper hands back, and the connection
-     * helper a page is requested and its connection built through. Each is the name the emitter of that
+     * filter is rendered as, the projection unit of the type it returns, the selection scaffold, and the
+     * connection helper a page is requested and its connection built through. Each is the name the emitter of that
      * unit gives it.
      */
     public interface Names {
         String launcherMethod(String parentType, String fieldName);
-        String orderByHelper(String parentType, String fieldName);
         ClassName conditionsClass(String parentType);
         String conditionMethod(String parentType, String fieldName);
 
@@ -89,7 +87,6 @@ public final class RootReadEmitter {
         ClassName projectionUnit(String typeName);
         ClassName selectionOccurrences();
         ClassName connectionHelper();
-        ClassName orderByResult();
 
         /**
          * The run's output package, which places the generated node-id encoder a lookup's node id is
@@ -124,14 +121,13 @@ public final class RootReadEmitter {
     }
 
     /**
-     * Whether {@code root}'s body orders its rows by calling its default order's method on the order's
-     * {@code <Table>Orders} unit ({@link OrderMethodEmitter}): a list or a connection's page this emitter
-     * renders, read in its fixed default order, with no {@code @orderBy} choice. A page orders, seeks
-     * and writes its cursors through the {@link OrderedEmitter} carrier the method returns.
+     * Whether {@code root}'s body orders its rows by its order dispatch ({@link OrderDispatchEmitter}),
+     * calling its orders' methods on their {@code <Table>Orders} units ({@link OrderMethodEmitter}): a
+     * list or a connection's page this emitter renders, read in an order of its own. A page orders,
+     * seeks and writes its cursors through the {@link OrderedEmitter} carrier the method returns.
      */
     public static boolean callsOrderMethod(Emitted root) {
-        return renders(root) && root.list() && root.keys().isEmpty() && root.choice() == null
-            && !root.order().isEmpty();
+        return renders(root) && root.list() && root.keys().isEmpty() && root.dispatch() != null;
     }
 
     /**
@@ -221,7 +217,7 @@ public final class RootReadEmitter {
             method.addCode(keyedList(source, keyed, projection));
             return new Rendered(method.build(), source.helpers());
         }
-        boolean ordered = root.list() && (root.choice() != null || !root.order().isEmpty());
+        boolean ordered = root.list() && root.dispatch() != null;
         if (ordered) {
             method.addCode(order(root, names, source.terminal(), false));
         }
@@ -270,60 +266,34 @@ public final class RootReadEmitter {
     }
 
     /**
-     * The order a list or a page is read in. Where the request's argument chooses it, or the default, the
-     * root's {@code @orderBy} helper's: the {@code orderBy} local, and for a page the {@code extraFields}
-     * its cursor reads. Else the carrier its default order's method returns, the {@code ordered} local,
-     * and for a list the {@code orderBy} local of its sort fields; a page orders, seeks and reads its
-     * cursor through the carrier itself.
+     * The order a list or a page is read in: the {@link OrderDispatchEmitter#ORDERED} carrier its dispatch
+     * picks over {@code table}, the client's pick read off the request, and for a list the
+     * {@code orderBy} local of its sort fields; a page orders, seeks and reads its cursor through the
+     * carrier itself.
      */
     static CodeBlock order(Emitted root, Names names, String table, boolean page) {
-        var code = CodeBlock.builder();
-        if (root.choice() != null) {
-            var helper = names.orderByHelper(root.parentType(), root.fieldName());
-            if (!page) {
-                return code.addStatement("$T orderBy = $L(env, $L).sortFields()", SORT_FIELD_LIST, helper, table).build();
-            }
-            code.addStatement("$T ordering = $L(env, $L)", names.orderByResult(), helper, table);
-            code.addStatement("$T orderBy = ordering.sortFields()", SORT_FIELD_LIST);
-            return code.addStatement("$T extraFields = ordering.columns()", FIELD_LIST).build();
-        }
-        code.add(defaultOrder(root.page(), names, table));
-        if (page) {
-            return code.build();
-        }
-        var fields = new ArrayList<CodeBlock>();
-        for (int i = 1; i <= root.order().size(); i++) {
-            fields.add(CodeBlock.of("ordered.s$L()", i));
-        }
-        return code.addStatement("$T orderBy = $T.of($L)", SORT_FIELD_LIST, LIST, CodeBlock.join(fields, ", "))
-            .build();
+        return order(root.page(), names, table, page);
     }
 
-    /**
-     * The {@code ordered} local of a list or page read in its default order, at a root or under a
-     * parent: the carrier its order's method returns over {@code table}, each of the order's keys and
-     * then its completion.
-     */
-    static CodeBlock defaultOrder(PageValues page, Names names, String table) {
-        var order = page.defaultOrder();
-        if (order == null || page.order().isEmpty()) {
-            throw new IllegalStateException("Graphitron generator bug (root read): the store states " + page.coordinate()
-                + " a read in an order of " + page.order().size() + " keys and " + (order == null ? "no" : "a")
-                + " default order it is read in; a read in its default order states both");
+    /** {@link #order(Emitted, Names, String, boolean)} for a read at a root or under a parent alike. */
+    static CodeBlock order(PageValues values, Names names, String table, boolean page) {
+        var dispatch = values.dispatch();
+        if (dispatch == null) {
+            throw new IllegalStateException("Graphitron generator bug (root read): the store states "
+                + values.coordinate() + " a read in an order and no order it is read in");
         }
-        var carrier = OrderMethodEmitter.returnType(names.outputPackage() + ".util",
-            page.order().stream().map(Key::column).toList());
-        return CodeBlock.builder()
-            .addStatement("$T ordered = $T.$L($L)", carrier,
-                OrderMethodEmitter.className(names.outputPackage(), order.table()),
-                OrderMethodEmitter.methodName(order.choice()), table)
-            .build();
+        var code = CodeBlock.builder().add(OrderDispatchEmitter.ordered(dispatch, table,
+            argument -> CodeBlock.of("env.getArgument($S)", argument), names.outputPackage()));
+        if (!page) {
+            code.addStatement("$T orderBy = $L.$L()", SORT_FIELD_LIST, OrderDispatchEmitter.ORDERED,
+                OrderedEmitter.SORT_FIELDS);
+        }
+        return code.build();
     }
 
     /**
      * A connection's page: the four page arguments, the page the helper requests over the order and the
-     * projection, the seek over it, the order's carrier ordering and seeking where the page reads its
-     * default order and the helper's where the request's argument chooses it, and the store's
+     * projection, the order's carrier its dispatch picks ordering and seeking it, and the store's
      * connection class built over the page, its count reading the same source and condition the page
      * ran under on the root's own connection where the store states one, else on the request's, and
      * where it surfaces facets, their buckets counted on that connection too ({@link #facets}). The
@@ -339,20 +309,16 @@ public final class RootReadEmitter {
         code.addStatement("Integer last = env.getArgument($S)", "last");
         code.addStatement("String after = env.getArgument($S)", "after");
         code.addStatement("String before = env.getArgument($S)", "before");
-        boolean chosen = root.choice() != null;
         code.addStatement("$T page = $T.pageRequest(first, last, after, before, $L, $L, $L, $L)",
             helper.nestedClass("PageRequest"), helper, root.pageSize(),
-            chosen ? "orderBy" : "ordered." + OrderedEmitter.SORT_FIELDS + "()",
-            chosen ? "extraFields" : "ordered.cursorFields()", projection);
+            "ordered." + OrderedEmitter.SORT_FIELDS + "()", "ordered.cursorFields()", projection);
         var select = CodeBlock.builder()
             .add("dsl\n")
             .add(".select(page.selectFields())\n")
             .add(".from($L)\n", source.from())
             .add(".where(condition)");
-        var fetch = chosen
-            ? select.add("\n.orderBy(page.effectiveOrderBy())\n").add(".seek(page.seekFields())\n")
-            : CodeBlock.builder().add("ordered.page($L,\n", select.build())
-                .add("    page.backward(), page.backward() ? page.before() : page.after())\n");
+        var fetch = CodeBlock.builder().add("ordered.page($L,\n", select.build())
+            .add("    page.backward(), page.backward() ? page.before() : page.after())\n");
         code.add(ConnectionConstruction.fetchPage(helper, connection, RESULT_OF_RECORD, "result",
             fetch.add(".limit(page.limit())\n").add(".fetch()").build()));
         code.addStatement("$T pageCondition = condition", CONDITION);
