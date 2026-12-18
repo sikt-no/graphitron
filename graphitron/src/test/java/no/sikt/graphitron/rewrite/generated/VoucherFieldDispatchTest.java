@@ -119,8 +119,18 @@ class VoucherFieldDispatchTest {
 
     /** This scenario's audit lines: the logger is shared with the tests running beside this one. */
     private List<String> auditLines() {
-        return audit.list.stream().map(ILoggingEvent::getFormattedMessage)
+        return events().stream().map(ILoggingEvent::getFormattedMessage)
             .filter(line -> line.contains("scope " + SCOPE)).toList();
+    }
+
+    /**
+     * The events logged so far, copied under the appender's own lock: logback appends while holding it,
+     * and a thread logging while this test reads would otherwise break the read.
+     */
+    private List<ILoggingEvent> events() {
+        synchronized (audit) {
+            return List.copyOf(audit.list);
+        }
     }
 
     private static Logger auditLogger() {

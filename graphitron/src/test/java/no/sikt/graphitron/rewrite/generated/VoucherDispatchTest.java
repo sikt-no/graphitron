@@ -105,7 +105,23 @@ class VoucherDispatchTest {
     }
 
     private List<String> auditLines() {
-        return audit.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        return events().stream().map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    /**
+     * The events logged so far, copied under the appender's own lock: logback appends while holding it,
+     * and a thread logging while this test reads would otherwise break the read.
+     */
+    private List<ILoggingEvent> events() {
+        synchronized (audit) {
+            return List.copyOf(audit.list);
+        }
+    }
+
+    private void clearEvents() {
+        synchronized (audit) {
+            audit.list.clear();
+        }
     }
 
     /** A source that records each key and refuses it, so its batch answers null and runs no SQL. */
@@ -290,15 +306,15 @@ class VoucherDispatchTest {
     void everyRedemptionAndRejectionIsAuditedAtInfoByVouchIdScopeAndOutcome_neverTheTokenOrItsValues() {
         var good = valid("olivia");
         present(List.of(rep("1", good)));
-        assertThat(audit.list).singleElement().satisfies(event -> {
+        assertThat(events()).singleElement().satisfies(event -> {
             assertThat(event.getLevel()).isEqualTo(ch.qos.logback.classic.Level.INFO);
             assertThat(event.getFormattedMessage()).matches("Voucher redeemed: vouch id [0-9a-f-]{36}, scope " + SCOPE);
         });
-        audit.list.clear();
+        clearEvents();
         var tampered = good.substring(0, good.length() - 4) + "AAAA";
         assertThatThrownBy(() -> present(List.of(rep("1", tampered)))).isInstanceOf(VoucherRejectedException.class);
         assertThat(auditLines()).containsExactly("Voucher rejected: vouch id unknown, scope " + SCOPE + ", reason SIGNATURE");
-        audit.list.clear();
+        clearEvents();
         present(capped, ENTITIES, Map.of("representations",
             List.of(rep("1", valid("olivia")), rep("3", valid("peter")), rep("5", valid("anna")))));
         assertThat(auditLines()).hasSize(3).last().asString()
