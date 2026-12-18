@@ -1,7 +1,15 @@
-# A delete's payload is rendered for deletes alone: its ID fields encode the keys of rows that are
-# gone. Mutation.dropFilm returns FilmIdPayload, which the insert Mutation.addFilm returns too, and
-# Mutation.dropFilmTwice returns FilmRefPayload, which the read Query.lastFilm returns too: each delete
-# draws PAYLOAD_SHARED_ACROSS_KINDS at its field, the detail the payload.
+# A payload type a delete returns may be returned by an insert or an update too: each write hands it
+# the records of the table it writes, so the payload's fields read the same source whichever write
+# produced it. Mutation.dropFilm and Mutation.addFilm share FilmIdPayload, whose id reads film's
+# records under both, and draw nothing for sharing it.
+#
+# What a delete cannot fill is refused at the field that needs it, not at the sharing: FilmEchoPayload,
+# which Mutation.addFilmEcho and Mutation.dropFilmEcho both return, re-reads the written film rows in
+# its film field, and the rows a delete removed are gone, so FilmEchoPayload.film draws
+# REREAD_OF_DELETED_ROWS. Its id field draws nothing.
+#
+# Mutation.dropFilmTwice returns FilmRefPayload, which Query.lastFilm returns too with nothing written
+# to fetch it: the query field draws FIELD_WITHOUT_FETCHER, the delete nothing.
 #
 # The near miss draws nothing: Mutation.dropFilms and Mutation.dropFilmsAgain share DroppedFilmsPayload,
 # two deletes reading it alike.
@@ -13,6 +21,7 @@ input FilmKeyInput { filmId: Int! @field(name: "film_id") }
 input FilmInput { title: String! }
 
 type FilmIdPayload { id: ID }
+type FilmEchoPayload { film: Film id: ID }
 type FilmRefPayload { id: ID }
 type DroppedFilmsPayload { ids: [ID!] }
 
@@ -24,20 +33,24 @@ type Query {
 type Mutation {
   dropFilm(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
   addFilm(in: FilmInput!): FilmIdPayload @mutation(typeName: INSERT, table: "film")
+  addFilmEcho(in: FilmInput!): FilmEchoPayload @mutation(typeName: INSERT, table: "film")
+  dropFilmEcho(in: FilmKeyInput!): FilmEchoPayload @mutation(typeName: DELETE, table: "film")
   dropFilmTwice(in: FilmKeyInput!): FilmRefPayload @mutation(typeName: DELETE, table: "film")
 
   dropFilms(in: [FilmKeyInput!]!): DroppedFilmsPayload @mutation(typeName: DELETE, table: "film")
   dropFilmsAgain(in: [FilmKeyInput!]!): DroppedFilmsPayload @mutation(typeName: DELETE, table: "film")
 }
 
-extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'PAYLOAD_SHARED_ACROSS_KINDS'", rows: """
-  code,                        detail
-  PAYLOAD_SHARED_ACROSS_KINDS, FilmIdPayload
-  PAYLOAD_SHARED_ACROSS_KINDS, FilmRefPayload
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                   coordinate
+  REREAD_OF_DELETED_ROWS, FilmEchoPayload.film
+  FIELD_WITHOUT_FETCHER,  Query.lastFilm
   """)
 
-extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
-  code,                        coordinate
-  PAYLOAD_SHARED_ACROSS_KINDS, Mutation.dropFilm
-  PAYLOAD_SHARED_ACROSS_KINDS, Mutation.dropFilmTwice
+# The shared payload's id reads film's records under the delete and the insert alike.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
+    where: "coordinate IN ('Mutation.dropFilm.id', 'Mutation.addFilm.id')", rows: """
+  coordinate,           table_name, basis
+  Mutation.dropFilm.id, film,       HANDED
+  Mutation.addFilm.id,  film,       HANDED
   """)

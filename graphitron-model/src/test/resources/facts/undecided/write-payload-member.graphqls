@@ -1,6 +1,7 @@
 # A field of a root write's payload whose target, a union, binds no table of its own reads the write's
 # table, the rows the write produced, and reaches each member from there: it is a producer lifted
-# from the keys the write returned, keyed on the write table's primary key.
+# from the keys the write returned, keyed on the write table's primary key. The record rule claims it,
+# the write handing its payload the records of the table it writes as a service hands its records.
 # Undecided until the emitter reads the store: the generator refuses a union payload carrier today.
 
 type Film @table(name: "film") { title: String }
@@ -25,7 +26,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
 
 extend schema @assertContains(relation: "graphitron_occurrence_source_claim", rows: """
   coordinate,               rule
-  Mutation.addFilm.touched, writePayloadMember
+  Mutation.addFilm.touched, record
   """)
 
 # One need per member, each starting on the written film rows.

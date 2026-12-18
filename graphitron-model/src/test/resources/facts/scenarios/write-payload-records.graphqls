@@ -1,0 +1,94 @@
+# A write returning a payload, an object type bound to no table, hands it the records of the table it
+# writes, as a service handing records does: its result is SINGLE_RECORD where the write answers at most
+# one row and RECORD_LIST where it can answer several, of the written table's record class. Each
+# verb once with a single input and once with a list: Mutation.addFilm and addFilms insert,
+# retitleFilm and retitleFilms update, dropFilm and dropFilms delete.
+#
+# Every field of such a payload but an errors field reads those records, the record rule claiming the
+# written table, HANDED: a data field re-reading the rows starts on the written table and lands on its
+# target's, and an id field starts and lands on the written table.
+#
+# A delete and an insert may share a payload, each handing it the records of the table it writes:
+# Mutation.dropFilm and insertFilm both return DroppedFilm, whose id reads film's records under either.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+
+input FilmInput @table(name: "film") { title: String }
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+
+type AddedFilm { film: Film id: ID }
+type AddedFilms { films: [Film!] ids: [ID!] }
+type RetitledFilm { film: Film }
+type RetitledFilms { films: [Film!] }
+type DroppedFilm { id: ID }
+type DroppedFilms { ids: [ID!] }
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  addFilm(in: FilmInput!): AddedFilm @mutation(typeName: INSERT)
+  addFilms(in: [FilmInput!]!): AddedFilms @mutation(typeName: INSERT)
+  retitleFilm(in: FilmPatch!): RetitledFilm @mutation(typeName: UPDATE, table: "film")
+  retitleFilms(in: [FilmPatch!]!): RetitledFilms @mutation(typeName: UPDATE, table: "film")
+  dropFilm(in: FilmKeyInput!): DroppedFilm @mutation(typeName: DELETE, table: "film")
+  dropFilms(in: [FilmKeyInput!]!): DroppedFilms @mutation(typeName: DELETE, table: "film")
+  insertFilm(in: FilmInput!): DroppedFilm @mutation(typeName: INSERT, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_result",
+    where: "coordinate LIKE 'Mutation.%' AND coordinate NOT LIKE 'Mutation.%.%'", rows: """
+  coordinate,            shape,         table_name, class_name
+  Mutation.addFilm,      SINGLE_RECORD, film,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Mutation.addFilms,     RECORD_LIST,   film,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Mutation.retitleFilm,  SINGLE_RECORD, film,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Mutation.retitleFilms, RECORD_LIST,   film,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Mutation.dropFilm,     SINGLE_RECORD, film,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Mutation.dropFilms,    RECORD_LIST,   film,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Mutation.insertFilm,    SINGLE_RECORD, film,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  """)
+
+# The payloads' fields, each read off the written film records: the rule whose claim took effect, its
+# basis, and the table.
+extend schema @expectEquals(relation: "graphitron_occurrence_source",
+    where: "coordinate LIKE 'Mutation.%.%' AND coordinate NOT LIKE '%(%'", rows: """
+  coordinate,                  kind,  rule
+  Mutation.addFilm.film,       TABLE, record
+  Mutation.addFilm.id,         TABLE, record
+  Mutation.addFilms.films,     TABLE, record
+  Mutation.addFilms.ids,       TABLE, record
+  Mutation.retitleFilm.film,   TABLE, record
+  Mutation.retitleFilms.films, TABLE, record
+  Mutation.dropFilm.id,        TABLE, record
+  Mutation.dropFilms.ids,      TABLE, record
+  Mutation.insertFilm.id,       TABLE, record
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
+    where: "coordinate LIKE 'Mutation.%.%' AND coordinate NOT LIKE '%(%'", rows: """
+  coordinate,                  table_name, basis
+  Mutation.addFilm.film,       film,       HANDED
+  Mutation.addFilm.id,         film,       HANDED
+  Mutation.addFilms.films,     film,       HANDED
+  Mutation.addFilms.ids,       film,       HANDED
+  Mutation.retitleFilm.film,   film,       HANDED
+  Mutation.retitleFilms.films, film,       HANDED
+  Mutation.dropFilm.id,        film,       HANDED
+  Mutation.dropFilms.ids,      film,       HANDED
+  Mutation.insertFilm.id,       film,       HANDED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_path_need_table",
+    where: "coordinate LIKE 'Mutation.%.%' AND coordinate NOT LIKE '%(%'", rows: """
+  coordinate,                  target_type, start_table, landing_table
+  Mutation.addFilm.film,       Film,        film,        film
+  Mutation.addFilm.id,         ID,          film,        film
+  Mutation.addFilms.films,     Film,        film,        film
+  Mutation.addFilms.ids,       ID,          film,        film
+  Mutation.retitleFilm.film,   Film,        film,        film
+  Mutation.retitleFilms.films, Film,        film,        film
+  Mutation.dropFilm.id,        ID,          film,        film
+  Mutation.dropFilms.ids,      ID,          film,        film
+  Mutation.insertFilm.id,       ID,          film,        film
+  """)

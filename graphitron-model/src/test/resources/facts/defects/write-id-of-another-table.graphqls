@@ -1,6 +1,8 @@
 # An ID a write hands is encoded off the rows it wrote. Mutation.dropFilm's payload names StorageBin on
 # its id, a node of storage_bin, whose key the deleted film rows do not carry: WRITE_ID_OF_ANOTHER_TABLE
-# at the id field, the detail the table the node lies on.
+# at the id field, the detail the table the node lies on. The id field reads the film records the delete
+# hands as a field under any handed records does, and that reading refuses a node id whose node lies
+# on another table with no path to it: NODE_ID_LANDS_ON_TABLE at the same field.
 #
 # The near misses draw nothing: Mutation.dropFilmNamed's payload names Film, the written table's node;
 # and Mutation.addInventory returns Inventory, whose film field is the id of the film the new row
@@ -36,4 +38,5 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code =
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,                      coordinate
   WRITE_ID_OF_ANOTHER_TABLE, BinIdPayload.id
+  NODE_ID_LANDS_ON_TABLE,    BinIdPayload.id
   """)

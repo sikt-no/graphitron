@@ -278,7 +278,8 @@ public final class UpdateQuery {
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
         return store.dsl()
-            .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST, r.SHAPE, a.COORDINATE,
+            .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST,
+                InsertQuery.answerShape(r.SHAPE, f.GRAPH_NAME, f.NAMED_TYPE), a.COORDINATE,
                 a.NAME, ga.IS_LIST, pc.CARDINALITY, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
                 t.RECORD_CLASS_FQN, nt.KIND)
             .from(w)

@@ -21,6 +21,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RES
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CARDINALITY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
@@ -378,7 +379,8 @@ public final class InsertQuery {
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
         return store.dsl()
-            .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST, r.SHAPE, a.COORDINATE,
+            .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST,
+                answerShape(r.SHAPE, f.GRAPH_NAME, f.NAMED_TYPE), a.COORDINATE,
                 a.NAME, ga.IS_LIST, pc.CARDINALITY, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
                 t.RECORD_CLASS_FQN, LiftQuery.key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), nt.KIND)
             .from(w)
@@ -437,17 +439,40 @@ public final class InsertQuery {
         return out;
     }
 
+    /**
+     * The shape a write's answer is rendered by: its result's {@code shape}, except that the records a write
+     * hands under {@code namedType} of {@code graph}, an object type bound to no table, are rendered as the
+     * payload holding them, {@code OBJECT}.
+     */
+    static org.jooq.Field<String> answerShape(org.jooq.Field<String> shape, org.jooq.Field<String> graph,
+                                              org.jooq.Field<String> namedType) {
+        var pt = GRAPHITRON_TYPE.as("payload_type");
+        var pb = GRAPHITRON_TABLETYPE.as("payload_table");
+        return org.jooq.impl.DSL.when(shape.in("SINGLE_RECORD", "RECORD_LIST")
+                .and(org.jooq.impl.DSL.exists(org.jooq.impl.DSL.selectOne().from(pt)
+                    .where(pt.GRAPH_NAME.eq(graph), pt.TYPE_NAME.eq(namedType), pt.KIND.eq("OBJECT"))))
+                .and(org.jooq.impl.DSL.notExists(org.jooq.impl.DSL.selectOne().from(pb)
+                    .where(pb.GRAPH_NAME.eq(graph), pb.TYPE_NAME.eq(namedType)))),
+                org.jooq.impl.DSL.inline("OBJECT"))
+            .otherwise(shape);
+    }
+
     /** The payload field grain: the fields of each payload a write of {@code kind} returns, by the write. */
     static Map<String, List<PayloadField>> payloadFields(StoreHandle store, String kind) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+        var wo = GRAPHITRON_OCCURRENCE.as("write_occurrence");
+        var wf = GRAPHITRON_FIELD.as("write_field");
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var e = GRAPHITRON_ERRORS_FIELD;
         var out = new LinkedHashMap<String, List<PayloadField>>();
         store.dsl().select(w.COORDINATE, o.COORDINATE, f.FIELD_NAME, f.IS_LIST, f.ORDINAL, e.FIELD_NAME)
             .from(w)
-            .join(r).on(r.GRAPH_NAME.eq(w.GRAPH_NAME), r.COORDINATE.eq(w.COORDINATE), r.SHAPE.eq("OBJECT"))
+            .join(r).on(r.GRAPH_NAME.eq(w.GRAPH_NAME), r.COORDINATE.eq(w.COORDINATE))
+            .join(wo).on(wo.GRAPH_NAME.eq(w.GRAPH_NAME), wo.COORDINATE.eq(w.COORDINATE))
+            .join(wf).on(wf.GRAPH_NAME.eq(wo.GRAPH_NAME), wf.COORDINATE.eq(wo.ELEMENT_COORDINATE),
+                answerShape(r.SHAPE, wf.GRAPH_NAME, wf.NAMED_TYPE).eq("OBJECT"))
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.PARENT_COORDINATE.eq(w.COORDINATE), o.KIND.eq("FIELD"))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .leftJoin(e).on(e.GRAPH_NAME.eq(f.GRAPH_NAME), e.TYPE_NAME.eq(f.TYPE_NAME), e.FIELD_NAME.eq(f.FIELD_NAME))
@@ -508,8 +533,9 @@ public final class InsertQuery {
     }
 
     /**
-     * The payload types an insert or an update returns that a field other than an insert or an update
-     * also returns, by name: a field no occurrence of such a write is of.
+     * The payload types an insert or an update returns that a field other than a write also returns, by
+     * name: a field no occurrence of an insert, an update or a delete is of. A delete hands its payload
+     * the rows it answered as an insert and an update do, so a payload it shares with them reads alike.
      */
     private static java.util.Set<String> sharedPayloads(StoreHandle store) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
@@ -526,7 +552,7 @@ public final class InsertQuery {
             .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.in("INSERT", "UPDATE"),
                 org.jooq.impl.DSL.notExists(org.jooq.impl.DSL.selectOne().from(oo)
                     .join(ow).on(ow.GRAPH_NAME.eq(oo.GRAPH_NAME), ow.COORDINATE.eq(oo.COORDINATE),
-                        ow.KIND.in("INSERT", "UPDATE"))
+                        ow.KIND.in("INSERT", "UPDATE", "DELETE"))
                     .where(oo.GRAPH_NAME.eq(other.GRAPH_NAME), oo.ELEMENT_COORDINATE.eq(other.COORDINATE))))
             .fetch(f.NAMED_TYPE));
     }

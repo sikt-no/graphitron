@@ -162,6 +162,8 @@ The input type carries no directive; its fields resolve against the table named 
 
 `@mutation(typeName: DELETE)` returns the ids of the rows it removed, on the field itself or on a field of the payload type it returns. Cardinality follows what the delete answers (<<how-many-rows-a-write-answers>>): `ID` for a single input, `[ID!]` for a list input or a `multiRow` delete.
 
+The payload type may be one an `INSERT` or an `UPDATE` returns too: each write hands it the rows it wrote, so its id fields encode them alike under either. A field of it re-reading the rows is still refused, since the delete's rows are gone (xref:../defects.adoc#reread-of-deleted-rows[`REREAD_OF_DELETED_ROWS`]).
+
 === Echoing the deleted ids
 
 The payload returns the encoded NodeId of each deleted row:
@@ -185,7 +187,6 @@ The response holds one id per input key, in input order: a deleted row's id, or,
 === What you can't return
 
 * Arbitrary non-PK columns of the deleted row. The row is gone; `RETURNING` is narrowed to primary-key columns, plus the node key's other columns where the payload's ids encode them. If you need the full pre-delete state, snapshot it in your application code before issuing the mutation.
-* A payload type another kind of field returns too, an `INSERT`, an `UPDATE`, a `@service` or a read. A delete's payload is rendered for deletes alone, its id fields encoding rows that are gone, so the build rejects the sharing (xref:../defects.adoc#payload-shared-across-kinds[`PAYLOAD_SHARED_ACROSS_KINDS`]); give the delete a payload type of its own. Several deletes may share one.
 * The deleted row's `@table` type, even one whose fields are all primary-key columns. Reading a type by a row's keys finds no row after a DELETE, so the build rejects it (xref:../defects.adoc#reread-of-deleted-rows[`REREAD_OF_DELETED_ROWS`]). Return the ids instead.
 * A bare class-backed payload type. Use a NodeId echo.
 

@@ -93,7 +93,7 @@ type PlainProp implements Prop { label: String }
 interface Shelf @table(name: "film") { title: String }
 
 type AddFilmPayload { film: Film }
-"Returned by an insert, which builds it and holds no class, and by a @service handing back its own FilmRecord: two objects."
+"Returned by an insert, handing it film's records, and by a @service handing back its own FilmRecord: two producers its fields are rendered for once."
 type SharedFilmPayload { film: Film }
 "Returned by two writes, both building it."
 type WrittenFilmPayload { film: Film }
@@ -264,4 +264,14 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   CarriedFilmPayload, RESULT_SHAPES_CONFLICT
   Orphan.label, FIELD_WITHOUT_FETCHER
   Texts.en,     FIELD_WITHOUT_FETCHER
+  """)
+
+# The insert and the service sharing SharedFilmPayload hand it the same source, film's records, so its
+# film field reads film under both; RESULT_SHAPES_CONFLICT above refuses the sharing because the
+# payload's fields are rendered once, for one of the two producers.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
+    where: "coordinate IN ('Mutation.createSharedFilm.film', 'Mutation.carrySharedFilm.film')", rows: """
+  coordinate,                     table_name, basis
+  Mutation.createSharedFilm.film, film,       HANDED
+  Mutation.carrySharedFilm.film,  film,       HANDED
   """)

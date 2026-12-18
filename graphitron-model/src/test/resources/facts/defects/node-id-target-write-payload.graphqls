@@ -3,7 +3,11 @@
 # ID it returns bare. language has no node: Mutation.dropLanguage's ID and the id field of
 # Mutation.dropLanguagePayload's and Mutation.addLanguagePayload's payloads draw
 # NODE_ID_TARGET_UNRESOLVED at their @mutation, the detail the occurrence. category has two:
-# Mutation.dropCategoryPayload's id draws NODE_ID_TARGET_AMBIGUOUS.
+# Mutation.dropCategoryPayload's id draws NODE_ID_TARGET_AMBIGUOUS. A payload's id field reads the
+# records the write hands as a field under any handed records does, and with no one node over the
+# table that reading takes it for a column named id, which neither table has: each of the three
+# payload id fields draws COLUMN_UNRESOLVED at itself too, as it would under a service handing the
+# table's records. The bare ID of Mutation.dropLanguage is the write's own and reads no column.
 #
 # The near miss draws nothing: Mutation.dropFilmPayload's payload id over film, which one node
 # declares itself over.
@@ -40,4 +44,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   NODE_ID_TARGET_UNRESOLVED, Mutation.dropLanguagePayload
   NODE_ID_TARGET_UNRESOLVED, Mutation.addLanguagePayload
   NODE_ID_TARGET_AMBIGUOUS,  Mutation.dropCategoryPayload
+  COLUMN_UNRESOLVED,         LanguageIdPayload.id
+  COLUMN_UNRESOLVED,         LanguageAddedPayload.id
+  COLUMN_UNRESOLVED,         CategoryIdPayload.id
   """)

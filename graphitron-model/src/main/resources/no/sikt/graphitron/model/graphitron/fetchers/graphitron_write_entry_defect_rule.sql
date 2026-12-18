@@ -60,30 +60,6 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND (p.kind = 'DELETE')
 UNION ALL
--- A payload a delete returns that a field of another kind returns too, at the delete's field, the
--- detail the payload: a delete's payload holds the ids of rows that are gone and its errors, rendered
--- for deletes alone, while an insert, an update, a service or a read hands the same type something
--- else to read. Two deletes sharing a payload read it alike.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'PAYLOAD_SHARED_ACROSS_KINDS' AS code, ft.target_type_name AS detail, 'fetchers' AS stage
-  FROM graphitron_producer p
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name
-  JOIN graphitron_type tt
-    ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name AND tt.kind = 'OBJECT'
-  JOIN graphitron_field f
-    ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
-  JOIN graphql_ast_element_entry el
-    ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE p.graph_name = ?1 AND (p.kind = 'DELETE'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
-                    WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
-   AND EXISTS (SELECT 1 FROM graphitron_field of
-                WHERE of.graph_name = ft.graph_name AND of.named_type = ft.target_type_name
-                  AND NOT EXISTS (SELECT 1 FROM graphitron_producer op
-                                   WHERE op.graph_name = of.graph_name AND op.type_name = of.type_name
-                                     AND op.field_name = of.field_name AND op.kind = 'DELETE')))
-UNION ALL
 -- A write the tables it is read on disagree about, at its @mutation: the table its return or the
 -- fields re-reading its written rows bind and the one @mutation(table:) names are not one table, so
 -- graphitron_producer_write states no table for it. A write read on no table at all is not this.

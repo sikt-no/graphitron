@@ -1,5 +1,0 @@
-Reported at the delete's field, the detail naming the payload type.
-
-A `DELETE` hands its payload the keys of the rows it removed, so the payload's `ID` fields are encoded off rows that are gone and its errors field carries what the delete claimed. Graphitron renders such a payload's fields for deletes alone. Another kind of field returning the same type, an `INSERT`, an `UPDATE`, a `@service` or a read, hands it something else to read, which one rendering of the type cannot serve. Two deletes returning one payload read it alike, and are not this.
-
-*Next step.* Give the delete a payload type of its own. See xref:directives/mutation.adoc[`@mutation`].

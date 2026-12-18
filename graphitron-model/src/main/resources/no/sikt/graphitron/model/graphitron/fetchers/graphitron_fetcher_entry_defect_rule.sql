@@ -69,10 +69,11 @@ UNION ALL
 -- handed; an object of no class is not, and neither is an object whose class is a jOOQ record of any
 -- catalog (code_classpath_class.is_jooq_record), the graph's own tables' records among them, since the
 -- fetcher takes any Record it is handed for the row. A class whose chain leaves what the graph reads
--- is CLASS_SUPERTYPE_NOT_READ's below. Two objects break it too: a write's payload, which graphitron
--- builds and holds no class, returned by a @service as well, whose object is a class of its own, so
--- the payload's fields would read two different objects. Where the type is also a row, the mix above
--- is what is judged.
+-- is CLASS_SUPERTYPE_NOT_READ's below. Two producers break it too: a write's payload, holding the
+-- records of the table the write writes, returned by a @service as well, whose object is a class of its
+-- own: the payload's fields are rendered once, for the write or for the service, and
+-- graphitron_result_class names no class for the write's records to tell the two apart by. Where the
+-- type is also a row, the mix above is what is judged.
 -- Each declaration is tested by its own graph and name, every read keyed on both, rather than joined to
 -- a derived list of the conflicting types, which H2 re-evaluated per declaration once the stage's graph
 -- filter was pushed in, or tested against the list, whose own reads then narrowed to no graph.

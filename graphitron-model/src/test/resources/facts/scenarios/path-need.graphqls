@@ -186,6 +186,7 @@ extend schema @expectEquals(relation: "graphitron_path_need_table",
   Mutation.deleteLanguage(in.languageId:),  ID,                      language,        language,        language
   Mutation.deleteLanguages(in:),            DeletedLanguagesPayload, language,        language,        language
   Mutation.deleteLanguages(in.languageId:), DeletedLanguagesPayload, language,        language,        language
+  Mutation.deleteLanguages.deletedIds,      ID,                      language,        language,        language
   Query.filmDetailsBatch.filmId,            Int,                     film,            film,            film
   Query.filmDetailsBatch.language,          Language,                film,            film,            language
   Address.id,                               ID,                      address,         address,         address
@@ -212,8 +213,9 @@ extend schema @expectEquals(relation: "graphitron_path_need_table",
   """)
 
 # Occurrences with no table source have no needs: a root field with no @routine, a write, an errors
-# field, a payload field whose target binds no table, a field and its children read off an object,
-# and a connection's fields.
+# field, a field and its children read off an object, and a connection's fields. A write payload's id
+# list reads the written records as any field under handed records does, starting and landing on
+# the table the write writes.
 extend schema @assertContains(relation: "graphitron_occurrence", rows: """
   coordinate
   Query.films
@@ -223,7 +225,6 @@ extend schema @assertContains(relation: "graphitron_occurrence", rows: """
   Mutation.deleteLanguage
   Query.filmBlurbHolder(filmId:)
   Mutation.addFilm.errors
-  Mutation.deleteLanguages.deletedIds
   Query.filmBlurbHolder.blurb
   Query.filmBlurbHolder.blurb.description
   Query.recentlyCreatedFilmsBatched.films
@@ -241,7 +242,6 @@ extend schema @assertAbsent(relation: "graphitron_path_need_table", rows: """
   Mutation.deleteLanguage
   Query.filmBlurbHolder(filmId:)
   Mutation.addFilm.errors
-  Mutation.deleteLanguages.deletedIds
   Query.filmBlurbHolder.blurb
   Query.filmBlurbHolder.blurb.description
   Query.recentlyCreatedFilmsBatched.films

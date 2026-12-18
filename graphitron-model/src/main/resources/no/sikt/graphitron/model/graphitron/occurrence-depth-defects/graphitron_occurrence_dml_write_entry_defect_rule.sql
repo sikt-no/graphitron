@@ -3,7 +3,7 @@
 -- How many rows a write answers is graphitron_occurrence_producer_cardinality's. A field answering it
 -- is judged against that count, for every verb: a single value over a write answering several is
 -- MANY_KEYS_INTO_ONE, and a list over a write answering at most one is LIST_OVER_ONE_VALUE.
--- The write's own field is judged unless it returns a payload: a mutation answers one payload, a
+-- The write's own field is judged unless it returns a payload, an object type bound to no table: a mutation answers one payload, a
 -- wrapper whose fields carry the rows, and a list of payloads is the result shape rule's.
 SELECT DISTINCT c.graph_name, el.source_name, el.source_line, el.source_column,
        CASE WHEN c.many THEN 'MANY_KEYS_INTO_ONE' ELSE 'LIST_OVER_ONE_VALUE' END AS code,
@@ -18,8 +18,16 @@ SELECT DISTINCT c.graph_name, el.source_name, el.source_line, el.source_column,
   LEFT JOIN graphitron_field_target ft
     ON ft.graph_name = c.graph_name AND ft.type_name = c.type_name AND ft.field_name = c.field_name
  WHERE c.graph_name = ?1 AND c.is_list <> c.many AND ft.wrapper_type_name IS NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_result r
-                    WHERE r.graph_name = c.graph_name AND r.coordinate = c.coordinate AND r.shape = 'OBJECT')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
+             JOIN graphitron_field pf ON pf.graph_name = po.graph_name AND pf.coordinate = po.element_coordinate
+             JOIN graphitron_field_target pt
+               ON pt.graph_name = pf.graph_name AND pt.type_name = pf.type_name AND pt.field_name = pf.field_name
+              AND pt.wrapper_type_name IS NULL
+             JOIN graphitron_type py
+               ON py.graph_name = pt.graph_name AND py.type_name = pt.target_type_name AND py.kind = 'OBJECT'
+            WHERE po.graph_name = c.graph_name AND po.coordinate = c.coordinate
+              AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pb
+                               WHERE pb.graph_name = pt.graph_name AND pb.type_name = pt.target_type_name))
 UNION ALL
 -- An ID field of the payload the write returns, which encodes the written rows' ids: one where the
 -- write answers at most one row, a list where it answers several.
@@ -29,8 +37,16 @@ SELECT DISTINCT c.graph_name, el.source_name, el.source_line, el.source_column,
   FROM (SELECT w.graph_name, w.coordinate, w.cardinality = 'MANY' AS many
           FROM graphitron_occurrence_producer_cardinality w
          WHERE w.graph_name = ?1
-           AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_result r
-                        WHERE r.graph_name = w.graph_name AND r.coordinate = w.coordinate AND r.shape = 'OBJECT')) c
+           AND EXISTS (SELECT 1 FROM graphitron_occurrence po
+                     JOIN graphitron_field pf ON pf.graph_name = po.graph_name AND pf.coordinate = po.element_coordinate
+                     JOIN graphitron_field_target pt
+                       ON pt.graph_name = pf.graph_name AND pt.type_name = pf.type_name AND pt.field_name = pf.field_name
+                      AND pt.wrapper_type_name IS NULL
+                     JOIN graphitron_type py
+                       ON py.graph_name = pt.graph_name AND py.type_name = pt.target_type_name AND py.kind = 'OBJECT'
+                    WHERE po.graph_name = w.graph_name AND po.coordinate = w.coordinate
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pb
+                                       WHERE pb.graph_name = pt.graph_name AND pb.type_name = pt.target_type_name))) c
   JOIN graphitron_occurrence o
     ON o.graph_name = c.graph_name AND o.parent_coordinate = c.coordinate AND o.kind = 'FIELD'
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

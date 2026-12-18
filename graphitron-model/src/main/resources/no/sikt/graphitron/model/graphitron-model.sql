@@ -8135,7 +8135,7 @@ CREATE TABLE graphitron_result_class (
     REFERENCES graphitron_result (graph_name, type_name, shape) ON DELETE CASCADE,
   CHECK (shape = 'OBJECT')
 );
-COMMENT ON TABLE graphitron_result_class IS 'An OBJECT a type holds is an instance of this class: one row per type and class. For example a type a @service returns its own record for holds that record, and a carrier graphitron builds, a connection or a write''s payload, has no row.';
+COMMENT ON TABLE graphitron_result_class IS 'An OBJECT a type holds is an instance of this class: one row per type and class. For example a type a @service returns its own record for holds that record, and a carrier graphitron builds, a connection, has no row; nor does a write''s payload, whose written table''s records graphitron_occurrence_producer_result states at each occurrence.';
 COMMENT ON COLUMN graphitron_result_class.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_result_class.type_name IS 'the type holding the object';
 COMMENT ON COLUMN graphitron_result_class.shape IS 'always OBJECT, pinned so the foreign key holds the type to an object result';
@@ -12543,7 +12543,7 @@ COMMENT ON TABLE graphitron_occurrence_producer_result IS 'What a producer produ
 COMMENT ON COLUMN graphitron_occurrence_producer_result.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.coordinate IS 'the producing occurrence, the whole key: one result per producer';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.shape IS 'SINGLE_RECORD, RECORD_LIST, CONNECTION, OBJECT or SCALAR: a connection''s count, stated by the connection model, is a SCALAR and its facets an OBJECT';
-COMMENT ON COLUMN graphitron_occurrence_producer_result.class_name IS 'the class its values are instances of: a record class, or the element class a @service method declares; NULL for a scalar, a connection, records of no single table and a payload graphitron builds';
+COMMENT ON COLUMN graphitron_occurrence_producer_result.class_name IS 'the class its values are instances of: a record class, a write''s that of the table it writes under a payload as under a table-bound type, or the element class a @service method declares; NULL for a scalar, a connection and records of no single table';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_source_name IS 'for records, the catalog entry of the table they are rows of, with the schema and the name a sql_table key; NULL for records of several tables or of none named. Whether they are lifted, re-read by their keys, is graphitron_occurrence_lift''s';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_name IS 'that table, where the producer''s children''s source starts';
@@ -13931,8 +13931,6 @@ INSERT INTO graphitron_occurrence_source_precedence VALUES
   ('record', 'TABLE', 'occurrence-depths', 80),
   ('object', 'OBJECT', 'occurrence-depths', 90),
   ('objectMember', 'OBJECT', 'occurrence-depths', 100),
-  ('writePayload', 'TABLE', 'occurrence-depths', 110),
-  ('writePayloadMember', 'TABLE', 'occurrence-depths', 120),
   ('nestedCopy', 'TABLE', 'occurrence-depths', 130),
   ('nestedPath', 'TABLE', 'occurrence-depths', 140),
   ('argumentCopy', 'TABLE', 'occurrence-depths', 150),
@@ -15608,6 +15606,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-lists', 'occurrences'),
   ('occurrence-lookup-keys', 'directive-applications'),
   ('occurrence-lookup-keys', 'fetchers'),
+  ('occurrence-lookup-keys', 'field-targets'),
   ('occurrence-lookup-keys', 'macro-expansion'),
   ('occurrence-lookup-keys', 'node-key-columns'),
   ('occurrence-lookup-keys', 'occurrence-lists'),
@@ -15615,6 +15614,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-lookup-keys', 'occurrence-participants'),
   ('occurrence-lookup-keys', 'occurrence-producers'),
   ('occurrence-lookup-keys', 'occurrences'),
+  ('occurrence-lookup-keys', 'table-types'),
   ('occurrence-orderings', 'directive-applications'),
   ('occurrence-orderings', 'federation-vocabulary'),
   ('occurrence-orderings', 'field-targets'),
@@ -17183,8 +17183,6 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @service under a VALIDATION handler validates a jOOQ record, but the record reads some of the columns it writes through no public getter of the default name, so the constraints on those columns'' properties are not run; a generator strategy that renames getters causes this.'),
   ('REREAD_OF_DELETED_ROWS', 'error', 'GRAPHITRON', 'GRAPHITRON_REREAD_OF_DELETED_ROWS',
    'A field re-reads the rows a delete removed, and they are gone once it runs: a delete hands back the keys of its rows, so return their ids.'),
-  ('PAYLOAD_SHARED_ACROSS_KINDS', 'error', 'UNSUPPORTED', 'GRAPHITRON_PAYLOAD_SHARED_ACROSS_KINDS',
-   'A @mutation(typeName: DELETE) returns a payload type another kind of field returns too, an insert, an update, a service or a read, and a delete''s payload is rendered for deletes alone, its id fields encoding rows that are gone: give the delete a payload type of its own.'),
   ('ROUTE_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTE_AMBIGUOUS',
    'A step reaches its destination by more than one route, a chain link or a sort key''s path element naming a table two keys reach, or a field with no path written between two tables more than one foreign key joins, so the generator has a join to emit and nothing to pick it by; naming the foreign key settles it.'),
   ('REFERENCE_FOR_DUPLICATE_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_REFERENCE_FOR_DUPLICATE_TYPE',
@@ -19323,7 +19321,7 @@ INSERT INTO meta_relation VALUES
    'A pivot''s row is neither a table''s nor nested in its parent''s: each slot is an aggregate over the rows at the end of the pivot field''s path, filtered to the slot''s token.'),
   ('graphitron_result_class', 'result-class', 'graphitron',
    'An OBJECT a type holds is an instance of this class: one row per type and class.',
-   'For example a type a @service returns its own record for holds that record, and a carrier graphitron builds, a connection or a write''s payload, has no row.',
+   'For example a type a @service returns its own record for holds that record, and a carrier graphitron builds, a connection, has no row; nor does a write''s payload, whose written table''s records graphitron_occurrence_producer_result states at each occurrence.',
    'The class an object result is an instance of, read off graphitron_type_backing for the types that hold one, so a reader holding a type reaches the class in one join.'),
   ('graphitron_type_schema_reach', 'expanded-type', 'graphitron',
    'A type the schema leads to from an entrance: one row per object, interface or union type an operation root or a resolvable federation entity is, or a field of a reached type returns, itself or as a union''s or interface''s member or the container of a reached member.',
