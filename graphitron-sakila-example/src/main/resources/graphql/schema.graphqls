@@ -2228,6 +2228,13 @@ type DeletedFilmsIdWithErrorsPayload {
     errors: [FilmCreateError]
 }
 
+# One payload an INSERT and a DELETE both return: each answers the ids of the film rows it wrote,
+# the DELETE echoing a key that matched no row. Pinned by GraphQLQueryTest's filmIdsShared_* cases.
+type FilmIdsSharedPayload {
+    ids: [ID!]! @nodeId(typeName: "Film")
+    errors: [FilmCreateError]
+}
+
 # A strict bulk DELETE whose errors field claims the miss: a key matching no row throws the
 # generated ZeroRowsMatchedException, an IllegalStateException whose message says "matched zero
 # rows", which this GENERIC handler turns into a typed error. Pinned by GraphQLQueryTest's
@@ -6683,6 +6690,10 @@ type Mutation {
     # film violates a foreign key, the batch rolls back, and deletedIds renders []. Pinned by
     # GraphQLQueryTest's deleteFilmsIdCarrierWithErrors_* cases.
     deleteFilmsIdCarrierWithErrors(in: [FilmDeleteInput!]!): DeletedFilmsIdWithErrorsPayload @mutation(typeName: DELETE, table: "film")
+
+    # An INSERT and a DELETE sharing FilmIdsSharedPayload, rendered once for both.
+    createFilmsSharingIds(in: [FilmCreateInput!]!): FilmIdsSharedPayload @mutation(typeName: INSERT, table: "film")
+    deleteFilmsSharingIds(in: [FilmDeleteInput!]!): FilmIdsSharedPayload @mutation(typeName: DELETE, table: "film")
     deleteFilmsStrictWithErrors(in: [FilmDeleteInput!]!): DeletedFilmsStrictPayload
         @mutation(typeName: DELETE, table: "film", failOnMissing: true)
     deleteFilmsOfReleaseYear(in: FilmReleaseYearDeleteInput!): DeletedFilmsOfYearPayload

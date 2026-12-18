@@ -11683,6 +11683,65 @@ class GraphQLQueryTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void filmIdsShared_insert_answersTheInsertedIds() {
+        // FilmIdsSharedPayload is returned by an INSERT and a DELETE alike; under the insert its ids
+        // are the inserted rows', in input order.
+        String title = "SHARED-INS-" + java.util.UUID.randomUUID();
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmsSharingIds(in: [
+                    { title: "%s-a", languageId: 1 },
+                    { title: "%s-b", languageId: 1 }
+                ]) {
+                    ids
+                    errors { __typename }
+                }
+            }
+            """.formatted(title, title));
+        var inserted = dsl.select(DSL.field("film_id", Integer.class)).from(DSL.table("film"))
+            .where(DSL.field("title", String.class).in(title + "-a", title + "-b"))
+            .orderBy(DSL.field("title"))
+            .fetch(0, Integer.class);
+        assertThat(inserted).hasSize(2);
+        var payload = assertThat(data).extractingByKey("createFilmsSharingIds", as(MAP));
+        payload.containsEntry("errors", null);
+        payload.extractingByKey("ids", as(LIST)).containsExactly(
+            no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", inserted.get(0)),
+            no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", inserted.get(1)));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void filmIdsShared_delete_answersEveryInputKeyAMissedOneIncluded() {
+        // Under the delete the same payload answers the deleted rows' ids, and a key that matches no
+        // row counts as already deleted: the call commits and the key is echoed in input order.
+        String title = "SHARED-DEL-" + java.util.UUID.randomUUID();
+        Integer filmId = dsl.insertInto(DSL.table("film"),
+                DSL.field("title", String.class), DSL.field("language_id", Integer.class))
+            .values(title, 1)
+            .returningResult(DSL.field("film_id", Integer.class))
+            .fetchOne(0, Integer.class);
+        int missing = 999_999;
+        Map<String, Object> data = execute("""
+            mutation {
+                deleteFilmsSharingIds(in: [{ filmId: %d }, { filmId: %d }]) {
+                    ids
+                    errors { __typename }
+                }
+            }
+            """.formatted(missing, filmId));
+        var payload = assertThat(data).extractingByKey("deleteFilmsSharingIds", as(MAP));
+        payload.containsEntry("errors", null);
+        payload.extractingByKey("ids", as(LIST)).containsExactly(
+            no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", missing),
+            no.sikt.graphitron.generated.util.NodeIdEncoder.encode("Film", filmId));
+        assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("film_id", Integer.class).eq(filmId)))
+            .as("the existing row was deleted")
+            .isZero();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void updateFilmWithErrors_existingFilm_returnsTheUpdatedRow() {
         // A single-row UPDATE whose key matches a row: the payload carries the updated row and
         // a null errors list. The row is this test's own, so seeded film 1 stays read-only.
