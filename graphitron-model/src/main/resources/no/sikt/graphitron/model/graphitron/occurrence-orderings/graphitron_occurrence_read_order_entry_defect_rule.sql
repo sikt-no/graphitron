@@ -3,7 +3,7 @@
 -- each such table: read inside its parent's query, by a select of its own at the root or split from
 -- its parent, or by a routine read, its rows the routine's result or the table a path from it ends on,
 -- one row per keyless participant table where the rows are several types'. A lookup answers in its keys' order, the index each row carries back being what it
--- is scattered by, so it needs no ORDER BY; a service or a write answers in the order it hands back;
+-- is scattered by, so it needs no ORDER BY and takes none written (ORDER_ON_LOOKUP, below); a service or a write answers in the order it hands back;
 -- a mutation's routine is a write, whose plural order ROUTINE_WRITE_PLURAL_UNORDERED owns. A child
 -- handed a record over a keyless table has no key to be re-read by, which is NO_KEY_FROM_PARENT's,
 -- so nothing here exempts it. An @orderBy whose input offers no choice is ORDER_INPUT_SHAPE's, not
@@ -158,3 +158,29 @@ SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column,
                                                 AND kr.table_schema = ic.table_schema
                                                 AND kr.table_name = ic.table_name
                                                 AND kr.column_name = ic.column_name)))))
+UNION ALL
+-- A @defaultOrder on a field taking a @lookupKey argument, at the root or below it, at the directive:
+-- a lookup answers one position per key in its keys' order, so a written order states nothing it
+-- keeps. The detail names the directive.
+SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_ON_LOOKUP',
+       da.directive_name, 'occurrence-orderings'
+  FROM graphitron_directive_application_authored da
+  JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
+ WHERE da.graph_name = ?1 AND da.directive_name = 'defaultOrder'
+   AND EXISTS (SELECT 1 FROM graphitron_argument a
+                 JOIN graphql_directive_application lk
+                   ON lk.graph_name = a.graph_name AND lk.coordinate = a.coordinate
+                  AND lk.directive_name = 'lookupKey'
+                WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name AND a.field_name = f.field_name)
+UNION ALL
+-- An @orderBy argument beside a @lookupKey argument, at the @orderBy, for the same reason.
+SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_ON_LOOKUP',
+       da.directive_name, 'occurrence-orderings'
+  FROM graphitron_directive_application_authored da
+  JOIN graphitron_argument oa ON oa.graph_name = da.graph_name AND oa.coordinate = da.coordinate
+ WHERE da.graph_name = ?1 AND da.directive_name = 'orderBy'
+   AND EXISTS (SELECT 1 FROM graphitron_argument a
+                 JOIN graphql_directive_application lk
+                   ON lk.graph_name = a.graph_name AND lk.coordinate = a.coordinate
+                  AND lk.directive_name = 'lookupKey'
+                WHERE a.graph_name = oa.graph_name AND a.type_name = oa.type_name AND a.field_name = oa.field_name)

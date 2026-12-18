@@ -10,7 +10,6 @@ import no.sikt.graphitron.rewrite.model.Presence.NullContract;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.JoinStep;
-import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ResultKeyAliasedField;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
@@ -688,13 +687,6 @@ public class GraphitronSchemaValidator {
             errors.add(new ValidationError(
                 field.qualifiedName(),
         Rejection.invalidSchema("Field '" + field.qualifiedName() + "': result type does not match input cardinality"),
-                field.location()
-            ));
-        }
-        if (field.orderBy() instanceof OrderBySpec.Argument) {
-            errors.add(new ValidationError(
-                field.qualifiedName(),
-            Rejection.invalidSchema("Field '" + field.qualifiedName() + "': @orderBy is not valid on a lookup field"),
                 field.location()
             ));
         }

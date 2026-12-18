@@ -140,11 +140,7 @@ class RootLookupValidationTest {
 
         VALID_WITH_TABLE_INPUT_TYPE_ARG("table-bound input type arg — skipped, empty filters, valid with single return",
             singleReturn(List.of(), new OrderBySpec.None()),
-            List.of()),
-
-        ORDERBY_ARG("@orderBy on a lookup field — not valid on lookup",
-            singleReturn(List.of(), new OrderBySpec.Argument("order", "FilmOrder", false, List.of(), "sortField", "direction", new OrderBySpec.None())),
-            List.of("Field 'Query.filmById': @orderBy is not valid on a lookup field"));
+            List.of());
 
         private final String description;
         private final GraphitronField field;

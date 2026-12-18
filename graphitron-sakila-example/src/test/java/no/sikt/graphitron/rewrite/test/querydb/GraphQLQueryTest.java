@@ -4966,28 +4966,6 @@ class GraphQLQueryTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    void splitQueryLookupList_dynamicOrderByArg_answersInKeyOrder() {
-        // A lookup answers one position per key in key order, so the @orderBy argument beside it
-        // has nothing to order: the same argument that inverts the plain sibling leaves this one
-        // in key order, a film without the key holding null at its position.
-        var twins = castTwins();
-        Map<String, Object> data = execute(
-            "{ filmById(film_id: [" + twins.ids() + "]) { filmId actorsOrderedBySplitLookup("
-                + "actor_id: [1, 2, 3], order: {field: LAST_NAME, direction: DESC}) "
-                + "{ actorId lastName } } }");
-        List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("filmById");
-        var byId = films.stream().collect(java.util.stream.Collectors.toMap(
-            f -> (Integer) f.get("filmId"),
-            f -> (List<Map<String, Object>>) f.get("actorsOrderedBySplitLookup")));
-        assertThat(byId.get(twins.one())).extracting(a -> a == null ? null : a.get("lastName"))
-            .as("one position per key, in key order")
-            .containsExactly("GUINESS", "WAHLBERG", null);
-        assertThat(byId.get(twins.two())).extracting(a -> a == null ? null : a.get("lastName"))
-            .containsExactly("GUINESS", null, "CHASE");
-    }
-
-    @SuppressWarnings("unchecked")
-    @Test
     void splitQueryConnection_backwardPagination_returnsLastNAscending() {
         // last: 1 with no cursor: the CTE inverts the ORDER BY (actor_id DESC) so ROW_NUMBER()
         // picks the largest actor_id per partition, then ConnectionHelper.trim

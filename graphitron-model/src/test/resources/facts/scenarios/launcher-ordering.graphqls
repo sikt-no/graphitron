@@ -1,5 +1,5 @@
 # One coordinate per launcher family that can return a list: an ordered root, one ordered by its
-# client, batched children with a client-supplied, a fixed and a lookup ordering, an inline child
+# client, batched children with a client-supplied and a fixed ordering and a lookup in its keys' order, an inline child
 # list with a fixed one, and a bulk DML update whose re-read selects a list of written rows.
 type Query {
   films: [Film!]! @defaultOrder(primaryKey: true)
@@ -14,7 +14,6 @@ type Film @table(name: "film") {
       @defaultOrder(primaryKey: true)
       @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
   actorsLookupSplit(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery
-      @defaultOrder(primaryKey: true)
       @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
   actorsInline: [Actor!]! @defaultOrder(primaryKey: true)
       @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])

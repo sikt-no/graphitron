@@ -282,7 +282,6 @@ class LauncherCommandsPipelineTest {
                 actorsSplit: [Actor!]! @splitQuery @defaultOrder(primaryKey: true)
                     @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
                 actorsByLookup(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery
-                    @defaultOrder(primaryKey: true)
                     @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
                 languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
             }

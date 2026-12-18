@@ -1,0 +1,46 @@
+# A lookup answers one position per key, in the order the keys are given, so an ordering written on
+# a field taking a @lookupKey argument is refused at the directive, at the root and below it: a
+# @defaultOrder on the field and an @orderBy argument beside the keys. The near misses are the same
+# fields without @lookupKey, whose keys filter and whose ordering is applied: filmsOrdered,
+# filmsSorted and actorsOrdered draw nothing.
+
+type Film @table(name: "film") {
+  title: String
+  actorsByKey(actor_id: [Int] @lookupKey): [Actor] @splitQuery
+    @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+  actorsSortedByKey(actor_id: [Int] @lookupKey, order: ActorOrderBy @orderBy): [Actor] @splitQuery
+    @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
+  actorsOrdered(actor_id: [Int]): [Actor] @splitQuery
+    @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+}
+
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+
+enum FilmSort { FILM_ID @order(primaryKey: true) }
+input FilmOrderBy { field: FilmSort!  direction: SortDirection }
+enum ActorSort { FIRST_NAME @order(fields: [{name: "first_name"}]) }
+input ActorOrderBy { field: ActorSort!  direction: SortDirection }
+
+type Query {
+  filmsByKey(film_id: [Int] @lookupKey): [Film] @defaultOrder(primaryKey: true)
+  filmsSortedByKey(film_id: [Int] @lookupKey, order: FilmOrderBy @orderBy): [Film]
+  filmsOrdered(film_id: [Int]): [Film] @defaultOrder(primaryKey: true)
+  filmsSorted(film_id: [Int], order: FilmOrderBy! @orderBy): [Film]
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'ORDER_ON_LOOKUP'", rows: """
+  source_line, code,            coordinate
+  11,          ORDER_ON_LOOKUP, Film.actorsByKey
+  12,          ORDER_ON_LOOKUP, Film.actorsSortedByKey(order:)
+  27,          ORDER_ON_LOOKUP, Query.filmsByKey
+  28,          ORDER_ON_LOOKUP, Query.filmsSortedByKey(order:)
+  """)
+
+extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
+  code,            detail
+  ORDER_ON_LOOKUP, defaultOrder
+  ORDER_ON_LOOKUP, orderBy
+  """)

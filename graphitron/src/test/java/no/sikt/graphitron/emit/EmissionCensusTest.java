@@ -264,7 +264,7 @@ class EmissionCensusTest {
         // Every condition the example filters by is emitted from the store or has nothing to compare;
         // a shape the store accepted and the emitter does not emit would be a generator bug.
         assertThat(census)
-            .containsEntry("NOTHING", List.of("Film.actors actor", "Film.actorsBySplitLookup actor", "Film.actorsOrderedBySplitLookup actor",
+            .containsEntry("NOTHING", List.of("Film.actors actor", "Film.actorsBySplitLookup actor",
                 "Film.filmDetails.actorsByLookup actor", "Film.info.castByKey actor",
                 "Film.inlineBundle.actorsByKey actor", "Film.inlineBundle.actorsByKeyViaJunctionCondition actor",
                 "Language.filmByKey film",
@@ -646,7 +646,6 @@ class EmissionCensusTest {
                 "public_.ActorOrders#actorSort$LAST_NAME", "public_.ActorOrders#film$actorsByCondition",
                 "public_.ActorOrders#film$actorsConnection", "public_.ActorOrders#film$actorsExceptEdFaceted",
                 "public_.ActorOrders#film$actorsFaceted", "public_.ActorOrders#film$actorsOrderedBySplit",
-                "public_.ActorOrders#film$actorsOrderedBySplitLookup",
                 "public_.ActorOrders#film$actorsOrderedConnection",
                 "public_.ActorOrders#film$actorsViaJunctionCondition", "public_.ActorOrders#film$castActorsViaChain",
                 "public_.ActorOrders#filmInfo$castFaceted", "public_.ActorOrders#query$actorsByFilmFilterConnection",
@@ -755,7 +754,7 @@ class EmissionCensusTest {
                 "public_.PresenceItemOrders#tableKey", "public_.ProjectEventOrders#tableKey",
                 "public_.ProjectNoteOrders#tableKey", "public_.ProjectOrders#tableKey",
                 "public_.RecordlessNoteOrders#tableKey", "public_.RentalOrders#tableKey",
-                "public_.RoleAssignmentOrders#roleHolder$roles", "public_.RoleAssignmentOrders#roleHolder$rolesByCode",
+                "public_.RoleAssignmentOrders#roleHolder$roles",
                 "public_.RoleAssignmentOrders#tableKey", "public_.RoleHolderOrders#query$roleHolders",
                 "public_.SecureNoteOrders#query$secureNotes",
                 "public_.SplitFilterParentOrders#query$splitFilterParents", "public_.SplitFilterParentOrders#tableKey",

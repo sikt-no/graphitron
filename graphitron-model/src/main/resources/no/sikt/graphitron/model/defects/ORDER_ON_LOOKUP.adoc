@@ -1,0 +1,5 @@
+Reported at the `@defaultOrder` or the `@orderBy`, at the root and below it.
+
+A field with a `@lookupKey` argument answers one position per key, in the order the caller gave the keys, with `null` where a key matched no row. Its order is its keys', so an ordering written beside them would be accepted and change nothing.
+
+*Next step.* Remove the `@defaultOrder` or the `@orderBy` argument. A client wanting the rows in another order sends its keys in that order, or reads them through a field that is not a lookup. See xref:directives/lookupKey.adoc#constraints[`@lookupKey` constraints].

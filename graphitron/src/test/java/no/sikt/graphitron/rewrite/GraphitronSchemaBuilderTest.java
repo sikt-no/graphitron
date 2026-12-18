@@ -5557,40 +5557,17 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(QueryField.QueryTableField.class); }
         },
 
-        LOOKUP_FIELD_ORDERBY_ARG(
-            "@orderBy arg with valid input type structure → OrderBySpec.Argument with resolved field names",
-            """
-            enum FilmOrderField { TITLE @order(primaryKey: true) }
-            enum Direction { ASC DESC }
-            input FilmOrder { sortField: FilmOrderField! direction: Direction! }
-            type Film @table(name: "film") { title: String }
-            type Query { filmById(film_id: [ID] @lookupKey, order: FilmOrder @orderBy): [Film!]! }
-            """,
-            schema -> {
-                var f = (QueryField.QueryTableField) schema.field("Query", "filmById");
-                assertThat(f.orderBy()).isInstanceOf(OrderBySpec.Argument.class);
-                var orderBy = (OrderBySpec.Argument) f.orderBy();
-                assertThat(orderBy.sortFieldName()).isEqualTo("sortField");
-                assertThat(orderBy.directionFieldName()).isEqualTo("direction");
-                assertThat(orderBy.namedOrders()).hasSize(1);
-                assertThat(orderBy.namedOrders().get(0).name()).isEqualTo("TITLE");
-                assertThat(f.filters()).isEmpty();
-                var cm2 = (no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping) keyedMappingOf(f.lookup());
-                assertThat(cm2.args()).hasSize(1);
-                assertThat(cm2.args().get(0).argName()).isEqualTo("film_id");
-            }),
-
-        LOOKUP_FIELD_ORDERBY_ARG_BAD_STRUCTURE(
+        ORDERBY_ARG_BAD_STRUCTURE(
             "@orderBy arg whose type is not an input type → UnclassifiedField",
             """
             enum FilmOrder { TITLE }
             type Film @table(name: "film") { title: String }
-            type Query { filmById(film_id: [ID] @lookupKey, order: FilmOrder @orderBy): [Film!]! }
+            type Query { films(order: FilmOrder @orderBy): [Film!]! }
             """,
             schema -> {
-                assertThat(schema.field("Query", "filmById"))
+                assertThat(schema.field("Query", "films"))
                     .isInstanceOf(UnclassifiedField.class);
-                var uf = (UnclassifiedField) schema.field("Query", "filmById");
+                var uf = (UnclassifiedField) schema.field("Query", "films");
                 assertThat(uf.reason()).contains("not an input type");
             }),
 

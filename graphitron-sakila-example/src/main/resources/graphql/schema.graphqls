@@ -2662,7 +2662,7 @@ type SplitParentTag @table(name: "split_parent_tag") {
 # validator no key to fall back on, so it compels an explicit @defaultOrder on any list field
 # returning role_assignment and the author cannot opt out of the contract; the batched emission
 # then has to honour it. `rolesByCode` is the @lookupKey sibling over the same target, which answers
-# one position per key in key order instead, its @defaultOrder having nothing to order. The seed
+# one position per key in key order instead and so takes no ordering directive. The seed
 # stores each holder's rows in an order that contradicts role_code, so the assertions can fail.
 type RoleHolder @table(name: "role_holder") {
     holderId:   Int!    @field(name: "HOLDER_ID")
@@ -2672,7 +2672,6 @@ type RoleHolder @table(name: "role_holder") {
         @defaultOrder(fields: [{name: "ROLE_CODE"}])
     rolesByCode(role_code: [String!] @lookupKey): [RoleAssignment]! @splitQuery
         @reference(path: [{key: "role_assignment_holder_id_fkey"}])
-        @defaultOrder(fields: [{name: "ROLE_CODE"}])
 }
 
 type RoleAssignment @table(name: "role_assignment") {
@@ -3416,15 +3415,6 @@ type Film implements Node & Searchable @table(name: "film") @node {
     # cardinality, and a helper emitted only for connections leaves this coordinate calling a
     # method the fetchers class never wrote.
     actorsOrderedBySplit(order: ActorOrderBy @orderBy): [Actor!]! @splitQuery @reference(path: [
-        {key: "film_actor_film_id_fkey"},
-        {key: "film_actor_actor_id_fkey"}
-    ]) @defaultOrder(primaryKey: true)
-    # The lookup-keyed sibling of actorsOrderedBySplit, covering the second batched arm that
-    # projects ordering (the keyed-lookup rows method) rather than only the plain one.
-    actorsOrderedBySplitLookup(
-        actor_id: [Int!] @lookupKey,
-        order: ActorOrderBy @orderBy
-    ): [Actor]! @splitQuery @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ]) @defaultOrder(primaryKey: true)
