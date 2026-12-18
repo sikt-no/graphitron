@@ -779,7 +779,7 @@ consider an sql query a private thing and each emitter should have its own").
     columns and it carries no condition, else the source's table. Origin stays apart from how the key
     is read (`read`) and how many keys a parent holds (`arity`). A fact document claims a first hop, a
     conditioned first hop and a self-referencing key, and the page's rule changes with it.
-  * **L2. One keyed derived table renders every store-side batch** `blocked`, on L2a, L2b and L2c. A
+  * **L2. One keyed derived table renders every store-side batch** `done`, with L2a, L2b and L2c. A
     plain-value helper, the spike's `KeyedValues`, builds the derived table for `RootReadEmitter`'s
     lookup, `QueryNodeEmitter`, `LiftEmitter` and the split query, `SplitRowsMethodEmitter` and the
     batched-rows fragments it renders through, whose parent input is the same keyed derived table;
@@ -798,12 +798,16 @@ consider an sql query a private thing and each emitter should have its own").
       routine-write paragraph). Decided once by `LiftQuery.Row.slotted`, and pinned by
       `LiftReachExecutionTest` over `scenarios/routine-write-reach`, whose fan-out case answered a
       `null` before.
-    * **L2c. The split query's parent input is `KeyedValues`** `open`. `BatchedRowsFragments`'
-      `parentInput` and the index `SplitRowsMethodEmitter` reads move, then every mechanical walk caller,
-      `ValuesJoinRowBuilder` going or listed under "Retired vocabulary"; `batch-lookups.adoc` follows.
-      Narrowed (2026-12-17): R1274's child load deletes the batched child paths, so L2c moves only the
-      callers that outlive it, `batchedRow` and `CorrelatedChain` for an `@lookupKey` child (L9), the
-      `@splitQuery` pivot and a child routine as first step.
+    * **L2c. The split query's parent input is `KeyedValues`** `done`. Every walk derived table is a
+      `KeyedValues`: `BatchedRowsFragments`' `parentInput`, shared by the correlated prelude and the
+      `@splitQuery` pivot, and its `@lookupKey` sibling; `MultiTablePolymorphicEmitter`'s parent input
+      and its per-participant stage 2, root and child; the `_entities` dispatch (`SelectMethodBody`);
+      the DML re-read's list arm (`ReentryRowsFragments`); and the inline lookup multiset, whose
+      `LookupRows` helper now returns typed key rows. `ValuesJoinRowBuilder` goes rather than surviving
+      for callers R1274 and L5 delete, since a surviving builder would be a second spelling of the
+      derived table with its own index label; `ReservedAliases.IDX` is `KeyedValues.INDEX`, and every
+      reader takes the index by that label. The rows carry no unchecked cast; the key restriction's
+      per-column arrays still do. Pinned where it runs, by the existing execution tests of each shape.
   * **L3. A batched list or single child is loaded from the store** `blocked`, taken by R1274's
     landing 7 (Alf, 2026-12-17: the store takes every child shape, plain `@table` children included,
     the discriminated load being the plain load with its participants' restriction, selection and
@@ -940,7 +944,7 @@ consider an sql query a private thing and each emitter should have its own").
     foreign key's forward direction, and the emitted join walks it child to parent, yet
     `graphitron_join_path_step_to_one` states it `false`, so a single-record routine write along it
     would be refused as `ROUTINE_WRITE_PATH_FANS_OUT`. Check first whether that refusal is reachable
-    from a valid schema; if it is, it is a regression and lands ahead of L2c (`defects-as-facts.adoc`).
+    from a valid schema; if it is, it is a regression and lands next (`defects-as-facts.adoc`).
     The fault is either the orientation of the step's column pairs or the `FORWARD`/`BACKWARD` test in
     `graphitron_join_path_step_to_one_rule.sql`. Pinned by claiming the step's reach in
     `facts/scenarios/field-key-row.graphqls`, beside L7's `Category` steps (architect, 2026-12-16).
@@ -1470,6 +1474,12 @@ Recorded as each node lands.
   `RoutinePayloadEmitter.ReRead.source` and `.sourceTable`,
   `TypeFetcherEmissionContext.claimNestedType`: a lift's keys are a local `KeyedValues` table, and
   what a key reaching no row answers is `LiftQuery.Row.slotted`'s.
+* `ValuesJoinRowBuilder` and its `rowClass`, `recordClass`, `rowTypeArgs`, `emitRowArrayDecl`,
+  `cellsCode`, `aliasArgs`, `onCondition`, `rowArrayType` and `inputTableType`;
+  `LookupRows.rowArrayType`, `.inputTableType`, `.aliasArgs` and `.onCondition`;
+  `MultiTablePolymorphicEmitter.rowClass` and `.recordClass`; a derived table's `idx` column and its
+  positional read `parentInput.field(0, Integer.class)`: every derived table is a `KeyedValues`, its
+  index `__idx__`, read by `KeyedValues.index`.
 
 ## Reviewer findings
 

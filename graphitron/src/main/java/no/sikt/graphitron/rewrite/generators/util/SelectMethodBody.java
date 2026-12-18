@@ -5,9 +5,8 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.CodeBlock;
 import no.sikt.graphitron.render.ProjectionCall;
-import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
+import no.sikt.graphitron.emit.KeyedValues;
 import com.palantir.javapoet.MethodSpec;
-import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.model.jooq.ColumnRef;
@@ -16,24 +15,19 @@ import no.sikt.graphitron.rewrite.model.TenantBinding;
 
 import javax.lang.model.element.Modifier;
 import java.util.List;
-import java.util.function.Function;
 
 /**
  * Emits the per-(type, alternative) {@code select<TypeName>Alt<N>} method that issues the
- * {@code VALUES (idx, col1, col2, ...) JOIN <table> ON ... ORDER BY idx} SELECT for one
+ * {@code VALUES (__idx__, col1, col2, ...) JOIN <table> ON ... ORDER BY __idx__} SELECT for one
  * batched group and scatters result rows back to {@code result[idx]}.
  *
  * <p>Sibling shape to a root {@code @lookupKey} read (rendered by
  * {@link no.sikt.graphitron.emit.RootReadEmitter}) but rooted in
- * representations rather than GraphQL arguments. The shared row-construction core (typed row
- * array, alias-args list) lives in {@link ValuesJoinRowBuilder}; only the dispatcher-specific
- * outer plumbing (per-rep binding tuple decode, {@code result[idx] = r} scatter, the
- * {@code __typename} literal projection, and the join's {@code ON} predicate) lives here. See
- * {@link EntityFetcherDispatchClassGenerator}'s class Javadoc for the surrounding dispatch shape.
- *
- * <p>The join reads the derived table back through {@link ValuesJoinRowBuilder#onCondition}. The
- * SQL-shape regression test ({@code GraphQLQueryTest.nodes_perTypeIdBatch_emitsValuesJoinOrderByIdxShape})
- * gates the {@code values}/{@code join}/{@code order by} substring shape across both call sites.
+ * representations rather than GraphQL arguments. The derived table, its cells and the join's
+ * {@code ON} predicate are {@link KeyedValues}'; only the dispatcher-specific outer plumbing
+ * (per-rep binding tuple decode, {@code result[idx] = r} scatter, the {@code __typename} literal
+ * projection) lives here. See {@link EntityFetcherDispatchClassGenerator}'s class Javadoc for the
+ * surrounding dispatch shape.
  */
 final class SelectMethodBody {
 
@@ -41,14 +35,10 @@ final class SelectMethodBody {
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
     private static final ClassName ENV        = ClassName.get("graphql.schema", "DataFetchingEnvironment");
     private static final ClassName RECORD     = ClassName.get("org.jooq", "Record");
-    private static final ClassName TABLE      = ClassName.get("org.jooq", "Table");
     private static final ClassName FIELD      = ClassName.get("org.jooq", "Field");
     private static final ClassName CONDITION  = ClassName.get("org.jooq", "Condition");
     private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
     private static final ClassName DSL        = ClassName.get("org.jooq.impl", "DSL");
-
-    /** Directive context surfaced in {@link ValuesJoinRowBuilder}'s arity-cap error messages. */
-    private static final String DIRECTIVE_CONTEXT = "@key";
 
     private SelectMethodBody() {}
 
@@ -87,28 +77,24 @@ final class SelectMethodBody {
             case TenantBinding.EntityRepBound.TenantSource.KeyColumn ignored -> EntityKeys.columns(alt);
             case TenantBinding.EntityRepBound.TenantSource.NoTenant ignored -> EntityKeys.columns(alt);
         };
-        Function<ColumnRef, ColumnRef> column = Function.identity();
+        var input = new KeyedValues(inputAlias, CodeBlock.of("$L", tableLocal), columns);
 
         var b = CodeBlock.builder();
         b.addStatement("if (bindings.isEmpty()) return");
         b.addStatement("$T $L = $T.$L", jooqTableClass, tableLocal, jooqTableClass,
             entity.tableField());
 
-        // The for-loop body stays here (not in the shared row-builder) because it decodes the
-        // dispatcher-specific (idx, cols) binding tuple.
-        ValuesJoinRowBuilder.emitRowArrayDecl(b, columns, column, DIRECTIVE_CONTEXT, "rows", "bindings.size()");
-        b.beginControlFlow("for (int i = 0; i < bindings.size(); i++)");
-        b.addStatement("Object[] binding = bindings.get(i)");
-        b.addStatement("int idx = (int) binding[0]");
+        // Each binding is its slot in the result and its key's column values.
+        b.addStatement("$T<$T> keys = new $T<>(bindings.size())", LIST, input.keyRowType(), ARRAY_LIST);
+        b.beginControlFlow("for ($T binding : bindings)", ArrayTypeName.of(ClassName.get(Object.class)));
         b.addStatement("Object[] cols = (Object[]) binding[1]");
-        CodeBlock cells = ValuesJoinRowBuilder.cellsCode(
-            columns, column, CodeBlock.of("$T.val(idx, $T.class)", DSL, Integer.class), tableLocal,
-            (_, idx) -> CodeBlock.of("cols[$L]", idx));
-        b.addStatement("rows[i] = $T.row($L)", DSL, cells);
+        var values = new java.util.ArrayList<CodeBlock>();
+        for (int j = 0; j < columns.size(); j++) {
+            values.add(CodeBlock.of("cols[$L]", j));
+        }
+        b.addStatement("keys.add($L)", input.keyRow(values));
         b.endControlFlow();
-
-        b.addStatement("$T<?> input = $T.values(rows).as($L)",
-            TABLE, DSL, ValuesJoinRowBuilder.aliasArgs(columns, column, inputAlias));
+        b.add(input.declare("input", CodeBlock.of("bindings.size()"), CodeBlock.of("(int) bindings.get(i)[0]"), "keys"));
 
         // Field projection. The env is the dispatching field's (_entities, Query.node or
         // Query.nodes), whose immediate fields carry every concrete type's fragment fields, so the
@@ -130,8 +116,7 @@ final class SelectMethodBody {
         // The input derived table's idx column is referenced by both the projection and the
         // ORDER BY clause; materialise it once so both sites share the same Field.
         var fieldOfInteger = ParameterizedTypeName.get(FIELD, ClassName.get(Integer.class));
-        b.addStatement("$T idxCol = input.field($S, $T.class)",
-            fieldOfInteger, "idx", Integer.class);
+        b.addStatement("$T idxCol = $L", fieldOfInteger, KeyedValues.index("input"));
         b.addStatement("fields.add(idxCol)");
 
         // Empty WHERE clause keeps the chain symmetric with the lookup-site emission; when
@@ -140,7 +125,7 @@ final class SelectMethodBody {
         b.addStatement("$T condition = $T.noCondition()", CONDITION, DSL);
 
         b.beginControlFlow("for ($T r : dsl.select(fields).from($L).join(input).on($L).where(condition).orderBy(idxCol).fetch())",
-            RECORD, tableLocal, ValuesJoinRowBuilder.onCondition(columns, column, tableLocal, "input"));
+            RECORD, tableLocal, input.on("input"));
         b.addStatement("int outIdx = r.get(idxCol)");
         b.addStatement("result[outIdx] = r");
         b.endControlFlow();

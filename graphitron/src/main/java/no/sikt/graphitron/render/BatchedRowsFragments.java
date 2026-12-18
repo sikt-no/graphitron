@@ -1,6 +1,6 @@
 package no.sikt.graphitron.render;
 
-import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
+import no.sikt.graphitron.emit.KeyedValues;
 import no.sikt.graphitron.emit.ConnectionConstruction;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
@@ -94,17 +94,15 @@ public final class BatchedRowsFragments {
             return body.build();
         }
 
-        // Projection: $project(env.getSelectionSet(), terminalAlias, env) + idx.as("__idx__").
-        // Typed idx access via parentInput.field(0, Integer.class); see the retired emitter's
-        // note on Table.fieldsRow's untyped return.
+        // Projection: $project(env.getSelectionSet(), terminalAlias, env) plus the parent input's
+        // index, read by its label.
         TypeName wildField = ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class));
         TypeName listOfField = ParameterizedTypeName.get(LIST_CN, wildField);
         body.addStatement("$T selectFields = new $T<>($L)",
             listOfField, ARRAY_LIST,
             ProjectionCall.fromLauncher(className(chain.projection()), prelude.terminalAlias(),
                 no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row));
-        body.addStatement("selectFields.add(parentInput.field(0, $T.class).as($S))",
-            Integer.class, IDX_COLUMN);
+        body.addStatement("selectFields.add($L.as($S))", parentIndex(), IDX_COLUMN);
         // A single child's null contract: the presence columns its fetcher checks (skipped when
         // the projection already selects one) and its probe, both over the terminal row, so the
         // field's own continuation can collapse an absent object without another statement.
@@ -119,21 +117,23 @@ public final class BatchedRowsFragments {
                     TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
         }
 
-        // The lookup sibling's key-set narrowing: the emitted input-rows helper's typed
-        // Row<M+1>[] (idx + one cell per @lookupKey slot), the arm-entailed empty-input
-        // short-circuit (every parent gets an empty list before any SQL; jOOQ rejects an empty
-        // VALUES), and the second derived table the topology joins against the terminal.
+        // The lookup sibling's key-set narrowing: the emitted input-rows helper's typed key rows
+        // (one per @lookupKey position), the arm-entailed empty-input short-circuit (every parent
+        // gets an empty list before any SQL; jOOQ rejects an empty VALUES), and the second
+        // derived table the topology joins against the terminal.
         String diagnostic = row.coordinate().getTypeName() + "." + fieldName;
+        KeyedValues lookupValues = chain instanceof LaunchSource.CorrelatedLookupChain lookup
+            ? LookupRows.keyedValues(lookup.mapping(), LookupRows.inputTableAlias(fieldName),
+                CodeBlock.of("$L", prelude.terminalAlias()), diagnostic)
+            : null;
         if (chain instanceof LaunchSource.CorrelatedLookupChain lookup) {
-            body.addStatement("$T lookupRows = $L(env, $L)",
-                LookupRows.rowArrayType(lookup.mapping(), diagnostic),
+            body.addStatement("$T<$T> lookupRows = $L(env, $L)", LIST_CN, lookupValues.keyRowType(),
                 lookup.inputRows().methodName(), prelude.terminalAlias());
-            body.beginControlFlow("if (lookupRows.length == 0)");
+            body.beginControlFlow("if (lookupRows.isEmpty())");
             body.addStatement("return emptyScatter(keys.size())");
             body.endControlFlow();
-            body.addStatement("$T lookupInput = $T.values(lookupRows).as($L)",
-                LookupRows.inputTableType(lookup.mapping(), diagnostic), DSL,
-                LookupRows.aliasArgs(lookup.mapping(), LookupRows.inputTableAlias(fieldName), diagnostic));
+            body.add(lookupValues.declare("lookupInput", CodeBlock.of("lookupRows.size()"), CodeBlock.of("i"),
+                "lookupRows"));
         }
 
         // The list arm's declared sort, one global ORDER BY over the whole batch. The
@@ -155,9 +155,8 @@ public final class BatchedRowsFragments {
         sel.add(".select(selectFields)\n");
         fromBridgeAndParentJoin(sel, chain.joinPath(), prelude.aliases(), prelude.firstAlias(),
             chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(), prelude.joinOnParentCols(), prelude.keyRestriction());
-        if (chain instanceof LaunchSource.CorrelatedLookupChain lookup) {
-            sel.add(".join(lookupInput).on($L)\n", LookupRows.onCondition(lookup.mapping(),
-                prelude.terminalAlias(), "lookupInput", diagnostic));
+        if (lookupValues != null) {
+            sel.add(".join(lookupInput).on($L)\n", lookupValues.on("lookupInput"));
         }
         sel.add(".where($L)\n", whereCondition(row, chain, prelude));
         if (ordering != null) {
@@ -231,8 +230,7 @@ public final class BatchedRowsFragments {
         body.addStatement("$T selectFields = new $T<>($L)",
             listOfField, ARRAY_LIST,
             ProjectionCall.pivotFromLauncher(className(pivot.projection()), pivotAlias, row));
-        body.addStatement("selectFields.add(parentInput.field(0, $T.class).as($S))",
-            Integer.class, IDX_COLUMN);
+        body.addStatement("selectFields.add($L.as($S))", parentIndex(), IDX_COLUMN);
 
         // The key-preserving LEFT JOIN's ON, over the correlation's slot pairs (arity-generic):
         // attribute side by column reference, parent-input side by sqlName plus the owner
@@ -256,7 +254,7 @@ public final class BatchedRowsFragments {
         sel.add(".select(selectFields)\n");
         sel.add(".from(parentInput)\n");
         sel.add(".leftJoin($L).on($L)\n", pivotAlias, onCond.build());
-        sel.add(".groupBy(parentInput.field(0, $T.class))\n", Integer.class);
+        sel.add(".groupBy($L)\n", parentIndex());
         sel.add(".fetch();\n");
         sel.unindent();
         body.add(sel.build());
@@ -313,8 +311,8 @@ public final class BatchedRowsFragments {
         }
 
         var list = (no.sikt.graphitron.command.ResultShape.RecordList) row.result();
-        body.addStatement("$L.add(parentInput.field(0, $T.class).as($S))",
-            DiscriminatedTableFragments.FIELDS_LOCAL, Integer.class, IDX_COLUMN);
+        body.addStatement("$L.add($L.as($S))",
+            DiscriminatedTableFragments.FIELDS_LOCAL, parentIndex(), IDX_COLUMN);
 
         var step = CodeBlock.builder();
         step.add("$T step = dsl\n", ParameterizedTypeName.get(
@@ -506,8 +504,7 @@ public final class BatchedRowsFragments {
             CodeBlock countFromTopology, String whereLocal,
             no.sikt.graphitron.command.ResultShape.Connection conn, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection built,
             no.sikt.graphitron.command.CarrierDsl carrierDsl, CodeBlock facets) {
-        body.addStatement("$T<Integer> idxField = parentInput.field(0, $T.class)",
-            FIELD, Integer.class);
+        body.addStatement("$T<Integer> idxField = $L", FIELD, parentIndex());
         body.addStatement("selectFields.add(idxField.as($S))", IDX_COLUMN);
         body.addStatement("selectFields.add($T.rowNumber().over($T.partitionBy(idxField).orderBy(page.effectiveOrderBy())).as($S))",
             DSL, DSL, RN_COLUMN);
@@ -679,47 +676,38 @@ public final class BatchedRowsFragments {
             restriction.map(r -> keyRestrictionCondition(firstAlias, r, sourceKey)).orElse(null));
     }
 
+    /** The parent input's local, the batch's keys as a {@link KeyedValues} derived table. */
+    private static final String PARENT_INPUT = "parentInput";
+
+    /** The local the parent input's typed key rows are collected in before it is declared. */
+    private static final String PARENT_KEYS = "parentKeys";
+
+    /** {@code parentInput.field("__idx__", Integer.class)}: the parent input's index. */
+    private static CodeBlock parentIndex() {
+        return KeyedValues.index(PARENT_INPUT);
+    }
+
     /**
-     * The parent-input VALUES derived table's declarations: typed {@code parentRows[]} with
-     * its scoped {@code @SuppressWarnings} cast (Java forbids generic array creation), one
-     * row per batch key through {@link #parentKeyValue}, the {@link KeyRestriction}'s
-     * per-column arrays of the same values when there is one, and the {@code parentInput}
-     * derived-table aliasing ({@code "parentInput", "idx", <key sqlNames...>}). Shared by the
-     * correlated prelude and the pivot arm, which anchor the same batch shape before diverging
-     * on topology.
+     * The parent input, the batch's keys as the {@link KeyedValues} table {@code parentInput}:
+     * one typed key row per batch key through {@link #parentKeyValue}, collected in
+     * {@code parentKeys}, and the {@link KeyRestriction}'s per-column arrays of the same values
+     * when there is one, filled in the same loop. Shared by the correlated prelude and the pivot
+     * arm, which anchor the same batch shape before diverging on topology.
      */
     private static void declareParentInput(CodeBlock.Builder body, SourceKey sourceKey,
             TableRef ownerTable, java.util.Optional<KeyRestriction> restriction) {
         List<ColumnRef> pkCols = sourceKey.columns();
         TypeName keyElement = sourceKey.keyElementType();
+        CodeBlock ownerExpr = CodeBlock.of("$T.$L", CatalogRefs.constantsClass(ownerTable), ownerTable.javaFieldName());
+        var input = new KeyedValues(PARENT_INPUT, ownerExpr, pkCols);
+        var valueExpr = parentKeyValue(sourceKey);
 
-        int parentRowArity = pkCols.size() + 1;
-        if (parentRowArity > 22) {
-            throw new IllegalStateException(
-                "Parent PK arity " + pkCols.size() + " + idx exceeds jOOQ's typed Row/Record arity limit (22)");
-        }
-        TypeName[] parentRowTypeArgs = new TypeName[parentRowArity];
-        parentRowTypeArgs[0] = ClassName.get(Integer.class);
-        for (int i = 0; i < pkCols.size(); i++) {
-            parentRowTypeArgs[i + 1] = CatalogRefs.columnType(pkCols.get(i));
-        }
-        // ValuesJoinRowBuilder's schemes take the slot count and add the idx cell themselves.
-        TypeName parentRowType = ParameterizedTypeName.get(ValuesJoinRowBuilder.rowClass(pkCols.size()), parentRowTypeArgs);
-        TypeName parentRecordType = ParameterizedTypeName.get(ValuesJoinRowBuilder.recordClass(pkCols.size()), parentRowTypeArgs);
-        TypeName parentInputTableType = ParameterizedTypeName.get(TABLE, parentRecordType);
-
-        // Parent-input VALUES rows, fully typed: one Row<N+1><Integer, pkType1, ...> per key[i].
-        // Generic array creation is an unavoidable unchecked cast, scoped to this line.
-        body.add("@$T({$S, $S})\n", ClassName.get("java.lang", "SuppressWarnings"), "unchecked", "rawtypes");
-        body.addStatement("$T[] parentRows = ($T[]) new $T[keys.size()]",
-            parentRowType, parentRowType, ValuesJoinRowBuilder.rowClass(pkCols.size()));
+        body.addStatement("$T<$T> $L = new $T<>(keys.size())", LIST_CN, input.keyRowType(), PARENT_KEYS, ARRAY_LIST);
         // The key restriction's arrays, one per key column, filled in the same loop through the
-        // same extraction as the VALUES cells. Each is created from the owner column's own Java
+        // same extraction as the key rows. Each is created from the owner column's own Java
         // class, so its element type is the column's user type, converter or not: a converter's
         // user type may be generic, which a typed array creation cannot spell, and a Row key's
         // extraction is untyped, so its value is cast through the same class.
-        CodeBlock ownerExpr = CodeBlock.of("$T.$L", CatalogRefs.constantsClass(ownerTable), ownerTable.javaFieldName());
-        var valueExpr = parentKeyValue(sourceKey);
         if (restriction.isPresent()) {
             for (int c = 0; c < pkCols.size(); c++) {
                 TypeName elementType = CatalogRefs.columnType(pkCols.get(c));
@@ -732,9 +720,11 @@ public final class BatchedRowsFragments {
         }
         body.beginControlFlow("for (int i = 0; i < keys.size(); i++)");
         body.addStatement("$T k = keys.get(i)", keyElement);
-        body.addStatement("parentRows[i] = $T.row($L)", DSL,
-            ValuesJoinRowBuilder.cellsCode(pkCols, java.util.function.Function.identity(),
-                CodeBlock.of("$T.inline(i)", DSL), ownerExpr, valueExpr));
+        var values = new java.util.ArrayList<CodeBlock>();
+        for (int c = 0; c < pkCols.size(); c++) {
+            values.add(valueExpr.apply(pkCols.get(c), c));
+        }
+        body.addStatement("$L.add($L)", PARENT_KEYS, input.keyRow(values));
         if (restriction.isPresent()) {
             for (int c = 0; c < pkCols.size(); c++) {
                 body.addStatement("$L[i] = $L.$L.getType().cast($L)", parentKeysLocal(c),
@@ -742,14 +732,7 @@ public final class BatchedRowsFragments {
             }
         }
         body.endControlFlow();
-
-        var parentInputAlias = CodeBlock.builder();
-        parentInputAlias.add("$S, $S", "parentInput", "idx");
-        for (var col : pkCols) {
-            parentInputAlias.add(", $S", col.sqlName());
-        }
-        body.addStatement("$T parentInput = $T.values(parentRows).as($L)",
-            parentInputTableType, DSL, parentInputAlias.build());
+        body.add(input.declare(PARENT_INPUT, CodeBlock.of("keys.size()"), CodeBlock.of("i"), PARENT_KEYS));
     }
 
     /**
@@ -759,8 +742,7 @@ public final class BatchedRowsFragments {
      * {@code k.valueN()}; {@code Row} keys recover the value from the bind {@code Param} via the
      * per-class {@code parentKeyCellValue} helper; {@code TableRecord} keys never reach the
      * parent-input seam. The VALUES cells bind each value at the column's registered
-     * {@code DataType} through {@link ValuesJoinRowBuilder#cellsCode}, the single VALUES-cell
-     * authority.
+     * {@code DataType} through {@link KeyedValues#keyRow}, the single VALUES-cell authority.
      */
     private static java.util.function.BiFunction<ColumnRef, Integer, CodeBlock> parentKeyValue(SourceKey sourceKey) {
         return switch (sourceKey.wrap()) {

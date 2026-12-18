@@ -626,7 +626,7 @@ public class GraphitronSchemaValidator {
     /**
      * Multi-table polymorphic child guard (both list and connection arms): rejects parent-key
      * arity above jOOQ's typed Row22 cap. The cap is uniform across both arms because the
-     * shared {@code parentInput VALUES} emitter widens the parent key by an {@code idx} column
+     * shared {@code parentInput VALUES} emitter widens the parent key by an {@code __idx__} column
      * on every batched-rows method (see {@code MultiTablePolymorphicEmitter.buildParentInputValuesEmitter}),
      * so the resulting {@code Row<N+1>} tops out at jOOQ's {@code Row22} on either arm.
      * Field-level cap therefore is parent-key arity 21.
@@ -716,11 +716,11 @@ public class GraphitronSchemaValidator {
     /**
      * DML reentry key guard, the sibling of {@link #validateChildMultiTableParentPk} on the
      * mutation side: a bulk projected / discriminated DML return re-fetches through the
-     * {@code rows<Name>} companion's {@code VALUES (idx, key...)} join, whose typed row tops
-     * out at jOOQ's {@code Row22} ({@code ValuesJoinRowBuilder}'s cap), so the carried reentry
+     * {@code rows<Name>} companion's {@code VALUES (__idx__, key...)} join, whose typed row tops
+     * out at jOOQ's {@code Row22} ({@link no.sikt.graphitron.emit.KeyedValues#MAX_KEY_COLUMNS}), so the carried reentry
      * key (the bound table's primary key) is capped at 21 columns on the list-cardinality arms.
-     * Surfaces the constraint as a validate-time rejection instead of the row builder's
-     * codegen-time {@code IllegalStateException}. Single-cardinality arms render plain key
+     * Surfaces the constraint as a validate-time rejection instead of {@code KeyedValues}'
+     * codegen-time {@code IllegalArgumentException}. Single-cardinality arms render plain key
      * equality with no {@code idx} slot and are exempt; {@code Encoded*} arms carry no reentry
      * and are skipped.
      */

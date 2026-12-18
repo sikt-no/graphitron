@@ -102,10 +102,11 @@ public final class ReservedAliases {
     /**
      * The scatter key: an input VALUES table's index column projected under a synthetic name and
      * read back by the per-class scatter helpers that place each flat row at its key's position,
-     * written by the batched launcher body (regrouping per DataLoader key). A store-side derived
-     * table labels its index column the same, {@link no.sikt.graphitron.emit.KeyedValues#INDEX}.
+     * written by the batched launcher body (regrouping per DataLoader key). It is the derived
+     * table's own label, {@link no.sikt.graphitron.emit.KeyedValues#INDEX}, so a row carries its
+     * index out under the name the table gave it.
      */
-    public static final String IDX = "__idx__";
+    public static final String IDX = no.sikt.graphitron.emit.KeyedValues.INDEX;
 
     /**
      * The batched connection page's windowed row number ({@code ROW_NUMBER() OVER (PARTITION BY

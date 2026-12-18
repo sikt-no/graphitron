@@ -1292,7 +1292,7 @@ type Query {
     # Searchable is a multi-table interface implemented by Film and Actor — heterogeneous
     # tables, no shared discriminator column. The generator emits a two-stage fetcher:
     # stage 1 narrow UNION ALL projecting (__typename, __pk0__) per branch, ordered on the key;
-    # stage 2 per-typename batched lookup using the dispatcher-shape ValuesJoinRowBuilder.
+    # stage 2 per-typename batched lookup over a keyed VALUES table, the dispatcher shape.
     # Records carry __typename so the TypeResolver routes per row.
     search: [Searchable!]!
 

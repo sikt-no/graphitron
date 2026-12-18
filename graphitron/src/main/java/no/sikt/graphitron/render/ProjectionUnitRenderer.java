@@ -1,5 +1,7 @@
 package no.sikt.graphitron.render;
 
+import no.sikt.graphitron.emit.KeyedValues;
+
 import no.sikt.graphitron.command.Arity;
 import no.sikt.graphitron.command.CallWrap;
 import no.sikt.graphitron.command.Contribution;
@@ -437,13 +439,14 @@ public final class ProjectionUnitRenderer {
         declareHopAliases(argHelpers, code, path, aliases, "", outputPackage);
 
         String diagnostic = c.callee().simpleName() + "." + c.field();
-        code.addStatement("$T rows = $L(sf, $L)",
-            LookupRows.rowArrayType(lm.mapping(), diagnostic),
+        var input = LookupRows.keyedValues(lm.mapping(), c.field() + "Input", CodeBlock.of("$L", terminalAlias),
+            diagnostic);
+        code.addStatement("$T<$T> rows = $L(sf, $L)", ClassName.get("java.util", "List"), input.keyRowType(),
             lm.inputRowsHelper().methodName(), terminalAlias);
 
         // Empty input short-circuits in Java, not SQL (jOOQ rejects DSL.values([])): a
         // falseCondition multiset keeps the aliased slot on the parent record for the reader.
-        code.beginControlFlow("if (rows.length == 0)");
+        code.beginControlFlow("if (rows.isEmpty())");
         code.addStatement("fields.add($T.multiset($T.select($L).from($L).where($L)).as($L))",
             DSL, DSL,
             ProjectionCall.fromOccurrences(c.callee(), CodeBlock.of("entry.getValue()"),
@@ -451,13 +454,9 @@ public final class ProjectionUnitRenderer {
             terminalAlias, gated(CodeBlock.of("$T.falseCondition()", DSL), rowGate), rkAlias(c));
         code.nextControlFlow("else");
 
-        // VALUES derived-table alias: "idx" + one column per lookup key, labelled by SQL name so
-        // the ON predicate resolves (PostgreSQL treats quoted identifiers case-sensitively).
-        code.addStatement("$T input = $T.values(rows).as($L)",
-            LookupRows.inputTableType(lm.mapping(), diagnostic), DSL,
-            LookupRows.aliasArgs(lm.mapping(), c.field() + "Input", diagnostic));
+        code.add(input.declare("input", CodeBlock.of("rows.size()"), CodeBlock.of("i"), "rows"));
 
-        var onCondition = LookupRows.onCondition(lm.mapping(), terminalAlias, "input", diagnostic);
+        var onCondition = input.on("input");
 
         code.addStatement("fields.add($T.multiset($L).as($L))",
             DSL, lookupInnerSelect(c, lm, aliases, terminalAlias, onCondition, rowGate, outputPackage),
@@ -495,7 +494,7 @@ public final class ProjectionUnitRenderer {
             where.add("\n        .and($L)", rowGate);
         }
         sel.add("\n        .where($L)", where.build());
-        sel.add("\n        .orderBy(input.field($S))", "idx");
+        sel.add("\n        .orderBy($L)", KeyedValues.index("input"));
         return sel.build();
     }
 

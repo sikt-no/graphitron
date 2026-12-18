@@ -610,7 +610,7 @@ class TypeFetcherGeneratorTest {
     // ===== QueryInterfaceField / QueryUnionField (multi-table polymorphic) =====
     //
     // Two-stage emission: Stage 1 narrow UNION ALL projecting (typename, pk, sort) per branch.
-    // Stage 2 per-typename batched lookup using the ValuesJoinRowBuilder primitive
+    // Stage 2 per-typename batched lookup over a KeyedValues table
     // with the dispatcher-shape .on(...) join. Result records carry __typename so the
     // schema-class TypeResolver routes each row to its concrete GraphQL type.
 
@@ -909,7 +909,7 @@ class TypeFetcherGeneratorTest {
         assertThat(rowsMethod.code().toString())
             .as("rows method emits a parentInput VALUES table and unions per-branch SELECTs")
             .contains("parentInput")
-            .contains("DSL.values(parentRows)")
+            .contains("DSL.values(")
             .contains(".join(parentInput).on(");
     }
 

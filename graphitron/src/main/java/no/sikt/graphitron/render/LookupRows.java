@@ -1,9 +1,10 @@
 package no.sikt.graphitron.render;
 
-import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
+import no.sikt.graphitron.emit.KeyedValues;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
+import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.model.jooq.ColumnRef;
@@ -17,8 +18,8 @@ import java.util.Map;
 
 /**
  * Row-construction core for the {@code @lookupKey} VALUES + JOIN keyset: the generated
- * {@code <field>InputRows} helper (typed {@code Row<N+1>[]} off the lookup arguments) and the
- * type fragments the enclosing SELECT composes with. Driven entirely by the
+ * {@code <field>InputRows} helper (one typed key row per position off the lookup arguments) and
+ * the {@link KeyedValues} the enclosing SELECT declares its derived table and join through. Driven entirely by the
  * {@link ColumnMapping} data; the two argument sources ({@code DataFetchingEnvironment} at
  * root / batched sites, {@code SelectedField} at inline sites) fork only the root-extraction
  * statements, selected by {@link ArgSource}.
@@ -30,11 +31,8 @@ import java.util.Map;
  */
 public final class LookupRows {
 
-    /** Directive context surfaced in {@link ValuesJoinRowBuilder}'s arity-cap error messages. */
-    private static final String DIRECTIVE_CONTEXT = "@lookupKey";
-
     private static final ClassName LIST_CLASS = ClassName.get("java.util", "List");
-    private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
+    private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
 
     private LookupRows() {}
 
@@ -47,14 +45,13 @@ public final class LookupRows {
     }
 
     /**
-     * Generates the {@code private static Row<N+1>[] <methodName>(<carrier>, <TargetTable> table)}
-     * helper: one typed {@code DSL.row(DSL.inline(i), DSL.val(v, table.COL.getDataType()), …)}, a
-     * plain slot's wire value coerced first through {@code ColumnValues.fromWire}, so an over-large
-     * key is no key rather than text jOOQ parses
-     * per input index. Row count is the length of the first list-typed argument, broadcasting
-     * scalar arguments across all rows ({@code n = 1} with no list arg); returns a zero-length
-     * array when the list arg is null or empty, and callers short-circuit on
-     * {@code rows.length == 0}.
+     * Generates the {@code private static List<Row<N>> <methodName>(<carrier>, <TargetTable> table)}
+     * helper: one typed key row {@code DSL.row(DSL.val(v, table.COL.getDataType()), …)} per input
+     * index, a plain slot's wire value coerced first through {@code ColumnValues.fromWire}, so an
+     * over-large key is no key rather than text jOOQ parses. Row count is the length of the first
+     * list-typed argument, broadcasting scalar arguments across all rows ({@code n = 1} with no list
+     * arg); returns an empty list when the list arg is null or empty, and callers short-circuit on
+     * {@code rows.isEmpty()}, since {@code VALUES} takes no empty set of rows.
      *
      * <p>{@code outputPackage} locates the generated client-error type an id that does not decode
      * raises, through {@link NodeIdDecodeFailure}, and the generated {@code ColumnValues}.
@@ -66,9 +63,10 @@ public final class LookupRows {
         List<Slot> slots = requireSlots(cm, diagnosticName);
         Map<String, RootSource> roots = rootSources(slots);
 
+        var keyed = keyed(slots, "input", CodeBlock.of("table"));
         var builder = MethodSpec.methodBuilder(methodName)
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
-            .returns(ValuesJoinRowBuilder.rowArrayType(slots, Slot::targetColumn, DIRECTIVE_CONTEXT));
+            .returns(ParameterizedTypeName.get(LIST_CLASS, keyed.keyRowType()));
         switch (argSource) {
             case ENV -> builder.addParameter(
                 ClassName.get("graphql.schema", "DataFetchingEnvironment"), "env");
@@ -105,32 +103,22 @@ public final class LookupRows {
             }
         }
 
-        addRowBuildingCore(builder, slots, roots, clientException, outputPackage);
+        addRowBuildingCore(builder, keyed, slots, roots, clientException, outputPackage);
         return builder.build();
     }
 
-    /** {@code Row<N+1>[]} for the helper's return / call-site local declaration. */
-    public static TypeName rowArrayType(ColumnMapping cm, String diagnosticName) {
-        return ValuesJoinRowBuilder.rowArrayType(requireSlots(cm, diagnosticName),
-            Slot::targetColumn, DIRECTIVE_CONTEXT);
+    /**
+     * The lookup's derived table, aliased {@code alias}, its cells bound at the columns of
+     * {@code table}: what a caller declares the helper's rows as ({@link KeyedValues#declare}) and
+     * joins the target by ({@link KeyedValues#on(String)}). The helper's return type is its
+     * {@link KeyedValues#keyRowType} in a {@code List}.
+     */
+    public static KeyedValues keyedValues(ColumnMapping cm, String alias, CodeBlock table, String diagnosticName) {
+        return keyed(requireSlots(cm, diagnosticName), alias, table);
     }
 
-    /** {@code Table<Record<N+1><Integer, c1, …>>} for the VALUES derived-table local. */
-    public static TypeName inputTableType(ColumnMapping cm, String diagnosticName) {
-        return ValuesJoinRowBuilder.inputTableType(requireSlots(cm, diagnosticName),
-            Slot::targetColumn, DIRECTIVE_CONTEXT);
-    }
-
-    /** Alias-args for {@code DSL.values(rows).as(alias, "idx", "<sqlName1>", …)}. */
-    public static CodeBlock aliasArgs(ColumnMapping cm, String alias, String diagnosticName) {
-        return ValuesJoinRowBuilder.aliasArgs(requireSlots(cm, diagnosticName), Slot::targetColumn, alias);
-    }
-
-    /** The {@code .join(<inputLocal>).on(…)} predicate over the labels {@link #aliasArgs} wrote. */
-    public static CodeBlock onCondition(ColumnMapping cm, String tableLocal, String inputLocal,
-            String diagnosticName) {
-        return ValuesJoinRowBuilder.onCondition(requireSlots(cm, diagnosticName), Slot::targetColumn,
-            tableLocal, inputLocal);
+    private static KeyedValues keyed(List<Slot> slots, String alias, CodeBlock table) {
+        return new KeyedValues(alias, table, slots.stream().map(Slot::targetColumn).toList());
     }
 
     /**
@@ -239,11 +227,10 @@ public final class LookupRows {
     }
 
     /**
-     * Shared row-building tail: row-count computation, typed-row-array creation, per-row decode
-     * locals for NodeId-decoded args (Throw fails the request, Skip drops the row from the
-     * VALUES set and trims the array), typed-value loop, return.
+     * Shared row-building tail: row-count computation, the key-row list, per-row decode locals
+     * for NodeId-decoded args (a malformed id fails the request), typed-value loop, return.
      */
-    private static void addRowBuildingCore(MethodSpec.Builder builder,
+    private static void addRowBuildingCore(MethodSpec.Builder builder, KeyedValues keyed,
             List<Slot> slots, Map<String, RootSource> roots, ClassName clientException, String outputPackage) {
         var primaryList = roots.values().stream().filter(RootSource::list).findFirst().orElse(null);
         if (primaryList == null) {
@@ -253,9 +240,7 @@ public final class LookupRows {
             builder.addStatement("int n = $L == null ? 0 : $L.size()", local, local);
         }
 
-        var arrayCode = CodeBlock.builder();
-        ValuesJoinRowBuilder.emitRowArrayDecl(arrayCode, slots, Slot::targetColumn, DIRECTIVE_CONTEXT, "rows", "n");
-        builder.addCode(arrayCode.build());
+        builder.addStatement("$T<$T> rows = new $T<>(n)", LIST_CLASS, keyed.keyRowType(), ARRAY_LIST);
 
         Map<String, DecodeBinding> decodeArgs = new LinkedHashMap<>();
         for (var slot : slots) {
@@ -291,10 +276,8 @@ public final class LookupRows {
             builder.endControlFlow();
         }
 
-        CodeBlock cells = ValuesJoinRowBuilder.cellsCode(
-            slots, Slot::targetColumn, CodeBlock.of("$T.inline(i)", DSL), "table",
-            (slot, idx) -> slotValueExpr(slot, roots.get(slot.argName()), outputPackage));
-        builder.addStatement("rows[i] = $T.row($L)", DSL, cells);
+        builder.addStatement("rows.add($L)", keyed.keyRow(slots.stream()
+            .map(slot -> slotValueExpr(slot, roots.get(slot.argName()), outputPackage)).toList()));
         builder.endControlFlow();
         builder.addStatement("return rows");
     }

@@ -1,6 +1,6 @@
 package no.sikt.graphitron.render;
 
-import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
+import no.sikt.graphitron.emit.KeyedValues;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.ResultShape;
@@ -18,10 +18,9 @@ import java.util.List;
  * captured, rendered from the row's {@link LaunchSource.Reentry} arm. A mutation's write
  * captures the keys through {@code RETURNING} and calls this companion. The companion resolves its correlation (the carried
  * {@link ParentCorrelation.OnLiftedSlots} fact) through one seam at two cardinalities: the list
- * arm renders the shared VALUES-join primitive (a {@code VALUES(idx, key...)} derived table
- * built through {@link ValuesJoinRowBuilder}, joined to the target over the correlation,
- * ordered by {@code idx} so the payload aligns one-to-one and in order with the keys the caller
- * handed over); the single arm renders the legible degenerate, plain key equality,
+ * arm renders the keys as a {@link KeyedValues} table, {@code VALUES (__idx__, key...)},
+ * joined to the target over the correlation and ordered by its index so the payload aligns
+ * one-to-one and in order with the keys the caller handed over; the single arm renders the legible degenerate, plain key equality,
  * with no VALUES table and no ORDER BY.
  *
  * <p>Deliberately no empty-input gate: the caller owns it. The write emitter has the no-match
@@ -43,14 +42,6 @@ public final class ReentryRowsFragments {
     /** Generated-local names for the list arm's VALUES-join primitive. */
     private static final String KEY_ROWS = "keyRows";
     private static final String KEYS_INPUT = "keysInput";
-
-    /**
-     * Generation-time context string for {@link ValuesJoinRowBuilder}'s arity-cap diagnostics.
-     * {@code GraphitronSchemaValidator} rejects an over-arity reentry key at validate time
-     * (mirroring this cap, at both callers), so the row builder's own throw is a backstop for
-     * model objects constructed outside the pipeline.
-     */
-    private static final String ROW_CONTEXT = "@table-return reentry key";
 
     /**
      * The companion's {@code keys} parameter type, derived from the row's one correlation fact
@@ -103,8 +94,7 @@ public final class ReentryRowsFragments {
             b.add(valuesJoinDecls(correlation))
                 .add("return dsl.select($L)\n", select)
                 .add("    .from($L)\n", tableLocal)
-                .add("    .join($L).on($L)\n", KEYS_INPUT, ValuesJoinRowBuilder.onCondition(
-                    correlation.columns(), c -> c, ownerExpr(correlation), KEYS_INPUT))
+                .add("    .join($L).on($L)\n", KEYS_INPUT, keyed(correlation).on(KEYS_INPUT))
                 .add("    .orderBy($L)\n", idxField())
                 .add("    .fetch(r -> r);\n");
         } else {
@@ -140,8 +130,7 @@ public final class ReentryRowsFragments {
                     ProjectionCall.scopeOf(row.result()),
                     TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())))
                 .addStatement("return step.join($L).on($L).where(condition).orderBy($L).fetch()",
-                    KEYS_INPUT, ValuesJoinRowBuilder.onCondition(
-                        correlation.columns(), c -> c, ownerExpr(correlation), KEYS_INPUT),
+                    KEYS_INPUT, keyed(correlation).on(KEYS_INPUT),
                     idxField());
         } else {
             b.addStatement("$T condition = $L", CONDITION, keyEquality(correlation))
@@ -154,32 +143,29 @@ public final class ReentryRowsFragments {
     }
 
     /**
-     * The list arm's correlation resolution: declares the typed {@code keyRows} array (one
-     * {@code Row<N+1>(idx, key...)} per captured key row) and the {@code keysInput}
-     * derived table ({@code DSL.values(keyRows).as("keysInput", "idx", ...)}) the follow-up
+     * The list arm's correlation resolution: collects one typed key row per captured key row in
+     * {@code keyRows} and declares the {@code keysInput} {@link KeyedValues} table the follow-up
      * SELECT joins. Requires the {@code keys} local ({@code Result<RecordN<...>>}) in scope.
-     * Row typing, cell binds (through each column's registered Converter), and alias args all
-     * come from {@link ValuesJoinRowBuilder}, the same core the batched rows methods render.
      */
     private static CodeBlock valuesJoinDecls(ParentCorrelation.OnLiftedSlots correlation) {
         var cols = correlation.columns();
         CodeBlock tableExpr = ownerExpr(correlation);
+        var input = keyed(correlation);
         var keyRowType = SourceKey.keyElementType(new SourceKey.Wrap.Record(), cols);
         var b = CodeBlock.builder();
-        ValuesJoinRowBuilder.emitRowArrayDecl(b, cols, c -> c, ROW_CONTEXT,
-            KEY_ROWS, "keys.size()");
-        b.beginControlFlow("for (int i = 0; i < keys.size(); i++)");
-        b.addStatement("$T k = keys.get(i)", keyRowType);
-        b.addStatement("$L[i] = $T.row($L)", KEY_ROWS, DSL,
-            ValuesJoinRowBuilder.cellsCode(cols, c -> c,
-                CodeBlock.of("$T.val(i, $T.class)", DSL, Integer.class), tableExpr,
-                (col, ci) -> CodeBlock.of("k.get($L.$L)", tableExpr, col.javaName())));
+        b.addStatement("$T<$T> $L = new $T<>(keys.size())", LIST, input.keyRowType(),
+            KEY_ROWS, ClassName.get("java.util", "ArrayList"));
+        b.beginControlFlow("for ($T k : keys)", keyRowType);
+        b.addStatement("$L.add($L)", KEY_ROWS, input.keyRow(cols.stream()
+            .map(col -> CodeBlock.of("k.get($L.$L)", tableExpr, col.javaName())).toList()));
         b.endControlFlow();
-        b.addStatement("$T $L = $T.values($L).as($L)",
-            ValuesJoinRowBuilder.inputTableType(cols, c -> c, ROW_CONTEXT),
-            KEYS_INPUT, DSL, KEY_ROWS,
-            ValuesJoinRowBuilder.aliasArgs(cols, c -> c, KEYS_INPUT));
+        b.add(input.declare(KEYS_INPUT, CodeBlock.of("keys.size()"), CodeBlock.of("i"), KEY_ROWS));
         return b.build();
+    }
+
+    /** The correlation's keys as the {@code keysInput} table, bound at the correlation's target table. */
+    private static KeyedValues keyed(ParentCorrelation.OnLiftedSlots correlation) {
+        return new KeyedValues(KEYS_INPUT, ownerExpr(correlation), correlation.columns());
     }
 
     /**
@@ -191,9 +177,9 @@ public final class ReentryRowsFragments {
         return CodeBlock.of("$T.$L", CatalogRefs.constantsClass(owner), owner.javaFieldName());
     }
 
-    /** The list arm's ordering field: {@code keysInput.field("idx", Integer.class)}. */
+    /** The list arm's ordering field, the {@code keysInput} table's index. */
     private static CodeBlock idxField() {
-        return CodeBlock.of("$L.field($S, $T.class)", KEYS_INPUT, "idx", Integer.class);
+        return KeyedValues.index(KEYS_INPUT);
     }
 
     /**

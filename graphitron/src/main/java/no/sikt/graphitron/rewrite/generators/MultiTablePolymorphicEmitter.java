@@ -14,7 +14,7 @@ import no.sikt.graphitron.render.ColumnComparison;
 import no.sikt.graphitron.render.CompositeDecodeHelperRegistry;
 import no.sikt.graphitron.emit.LoaderConstruction;
 import no.sikt.graphitron.render.ProjectionCall;
-import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
+import no.sikt.graphitron.emit.KeyedValues;
 import no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator;
 import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.rewrite.model.BatchKeyField;
@@ -42,7 +42,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
 
 import static no.sikt.graphitron.rewrite.generators.GeneratorUtils.*;
 
@@ -53,13 +52,11 @@ import static no.sikt.graphitron.rewrite.generators.GeneratorUtils.*;
  * <p>Stage 1 is one SQL statement: a narrow UNION ALL across participant tables projecting
  * {@code (__typename, __pk0__, ..., __pkN__)} per branch, plus any order slots. The database
  * orders the union in one shot, on plain columns: any declared order slots, then the key columns,
- * then {@code __typename}, which every dialect compares the same way. Stage 2 dispatches per {@code __typename} using {@link ValuesJoinRowBuilder} (the same
+ * then {@code __typename}, which every dialect compares the same way. Stage 2 dispatches per {@code __typename} over a {@link KeyedValues} table (the same
  * shape the federation {@code _entities} dispatcher uses): one
- * {@code SELECT <Type>.$project(...) FROM t JOIN VALUES(...) ON t.PK = input.PK ORDER BY idx} per
+ * {@code SELECT <Type>.$project(...) FROM t JOIN VALUES(...) ON t.PK = input.PK ORDER BY __idx__} per
  * non-empty group. Result records carry the synthetic {@code __typename} column projected as a
  * literal so the schema-class TypeResolver routes each row to the correct concrete GraphQL type.
- *
- * <p>The join reads the derived table back through {@link ValuesJoinRowBuilder#onCondition}.
  *
  * <p>Scope: PK-bearing participants with uniform PK arity per interface or union. The store's
  * {@code PARTICIPANT_WITHOUT_PRIMARY_KEY} and {@code PARTICIPANT_KEYS_DIFFER_IN_ARITY} refuse the rest
@@ -152,10 +149,6 @@ public final class MultiTablePolymorphicEmitter {
     private static final ClassName ROW1                = ClassName.get("org.jooq", "Row1");
     private static final ClassName ROW2                = ClassName.get("org.jooq", "Row2");
     private static final ClassName RECORD2             = ClassName.get("org.jooq", "Record2");
-    /** Returns {@code org.jooq.RowN} for the given arity (1..22). jOOQ's typed Row tops out at Row22. */
-    private static ClassName rowClass(int arity) { return ClassName.get("org.jooq", "Row" + arity); }
-    /** Returns {@code org.jooq.RecordN} for the given arity (1..22). jOOQ's typed Record tops out at Record22. */
-    private static ClassName recordClass(int arity) { return ClassName.get("org.jooq", "Record" + arity); }
     private static final ClassName DATA_LOADER         = ClassName.get("org.dataloader", "DataLoader");
     private static final ClassName BATCH_LOADER_ENV    = ClassName.get("org.dataloader", "BatchLoaderEnvironment");
     private static final ClassName COMPLETABLE_FUTURE  = ClassName.get("java.util.concurrent", "CompletableFuture");
@@ -164,8 +157,6 @@ public final class MultiTablePolymorphicEmitter {
     private static final String CONNECTION_PAGES_ALIAS = "pages";
     /** Local variable name carrying the UNION-ALL derived table — referenced by both the page query and the carrier's {@code totalCount} count source. */
     private static final String CONNECTION_PAGES_LOCAL = "pagesTable";
-    /** Directive context surfaced in {@link ValuesJoinRowBuilder}'s arity-cap error messages. */
-    private static final String DIRECTIVE_CONTEXT = "@interface participant PK";
     /** The env-dependent subject every fetcher here hands the {@link ParentSourceBinding}. */
     private static final CodeBlock ENV_SOURCE = CodeBlock.of("env.getSource()");
 
@@ -858,7 +849,7 @@ public final class MultiTablePolymorphicEmitter {
 
         // Stage 1.5: group stage-1 rows by __typename into (idx, pks) bindings. Reads all
         // {@code __pk0__..__pkN__} columns per row so the per-typename helper has the full PK
-        // tuple for ValuesJoinRowBuilder dispatch.
+        // tuple for its keyed VALUES table.
         builder.addStatement("Object[] result = new Object[stage1.size()]");
         var listOfObjArray = ParameterizedTypeName.get(LIST, ArrayTypeName.of(ClassName.get(Object.class)));
         var byTypeMap = ParameterizedTypeName.get(MAP, ClassName.get(String.class), listOfObjArray);
@@ -1773,7 +1764,7 @@ public final class MultiTablePolymorphicEmitter {
 
     /**
      * Batched connection per-branch projection: same shape as {@link #branchProjection} but
-     * additionally projects {@code parentInput.field(0).as(IDX_COLUMN)} so the windowed CTE can
+     * additionally projects the parent input's index as {@code IDX_COLUMN} so the windowed CTE can
      * partition by the parent index. Projects the first key column only, which is all this arm
      * orders, seeks and dispatches on.
      */
@@ -1782,7 +1773,7 @@ public final class MultiTablePolymorphicEmitter {
         var b = CodeBlock.builder();
         b.add("$T.inline($S).as($S)", DSL, participant.typeName(), TYPENAME_COLUMN);
         b.add(", $L.$L.as($S)", tableAlias, pks.get(0).javaName(), keyAlias(0));
-        b.add(", parentInput.field(0, $T.class).as($S)", ClassName.get(Integer.class), IDX_COLUMN);
+        b.add(", $L.as($S)", KeyedValues.index(PARENT_INPUT), IDX_COLUMN);
         return b.build();
     }
 
@@ -1882,8 +1873,8 @@ public final class MultiTablePolymorphicEmitter {
     /**
      * Stage-2 per-typename SELECT helper: takes the stage-1 binding tuples for one typename,
      * issues the {@code VALUES (idx, pk0, ..., pkN) JOIN <table> ON t.PK = input.pk0 ... ORDER BY idx}
-     * SELECT, and scatters each typed Record back into {@code result[idx]}. The join predicate
-     * is {@link ValuesJoinRowBuilder#onCondition}.
+     * SELECT over a {@link KeyedValues} table, and scatters each typed Record back into
+     * {@code result[idx]}.
      */
     private static MethodSpec buildPerTypenameSelect(
             String fieldName, ParticipantRef.TableBound participant,
@@ -1897,27 +1888,23 @@ public final class MultiTablePolymorphicEmitter {
         String tableLocal = "t";
         String inputAlias = decap(participant.typeName()) + "Input";
         List<ColumnRef> columns = participant.table().primaryKeyColumns();
-        Function<ColumnRef, ColumnRef> columnFn = Function.identity();
+        var input = new KeyedValues(inputAlias, CodeBlock.of("$L", tableLocal), columns);
 
         var b = CodeBlock.builder();
         b.addStatement("if (bindings.isEmpty()) return");
         b.addStatement("$T $L = $T.$L", jooqTableClass, tableLocal, CatalogRefs.constantsClass(participant.table()), participant.table().javaFieldName());
 
-        // Typed Row<N+1>[] declaration delegated to ValuesJoinRowBuilder. The for-loop body
-        // unpacks the dispatcher's (idx, pks) binding tuple into row cells.
-        ValuesJoinRowBuilder.emitRowArrayDecl(b, columns, columnFn, DIRECTIVE_CONTEXT, "rows", "bindings.size()");
-        b.beginControlFlow("for (int i = 0; i < bindings.size(); i++)");
-        b.addStatement("Object[] binding = bindings.get(i)");
-        b.addStatement("int idx = (int) binding[0]");
+        // Each binding is its slot in the result and the participant's key values.
+        b.addStatement("$T<$T> keys = new $T<>(bindings.size())", LIST, input.keyRowType(), ARRAY_LIST);
+        b.beginControlFlow("for ($T binding : bindings)", ArrayTypeName.of(ClassName.get(Object.class)));
         b.addStatement("Object[] cols = (Object[]) binding[1]");
-        CodeBlock cells = ValuesJoinRowBuilder.cellsCode(
-            columns, columnFn, CodeBlock.of("$T.val(idx, $T.class)", DSL, Integer.class), tableLocal,
-            (_, idx) -> CodeBlock.of("cols[$L]", idx));
-        b.addStatement("rows[i] = $T.row($L)", DSL, cells);
+        var values = new java.util.ArrayList<CodeBlock>();
+        for (int j = 0; j < columns.size(); j++) {
+            values.add(CodeBlock.of("cols[$L]", j));
+        }
+        b.addStatement("keys.add($L)", input.keyRow(values));
         b.endControlFlow();
-
-        b.addStatement("$T<?> input = $T.values(rows).as($L)",
-            TABLE, DSL, ValuesJoinRowBuilder.aliasArgs(columns, columnFn, inputAlias));
+        b.add(input.declare("input", CodeBlock.of("bindings.size()"), CodeBlock.of("(int) bindings.get(i)[0]"), "keys"));
 
         // Field projection: <TypeName>.$project(...) plus the synthetic __typename literal so
         // the schema-class TypeResolver routes each row back to its concrete GraphQL type.
@@ -1978,11 +1965,11 @@ public final class MultiTablePolymorphicEmitter {
         // idx column from the input derived table — needed both for the projection and the
         // ORDER BY, so materialise once.
         var fieldOfInteger = ParameterizedTypeName.get(FIELD, ClassName.get(Integer.class));
-        b.addStatement("$T idxCol = input.field($S, $T.class)", fieldOfInteger, "idx", Integer.class);
+        b.addStatement("$T idxCol = $L", fieldOfInteger, KeyedValues.index("input"));
         b.addStatement("fields.add(idxCol)");
 
         b.beginControlFlow("for ($T r : dsl.select(fields).from($L).join(input).on($L).orderBy(idxCol).fetch())",
-            RECORD, tableLocal, ValuesJoinRowBuilder.onCondition(columns, columnFn, tableLocal, "input"));
+            RECORD, tableLocal, input.on("input"));
         b.addStatement("int outIdx = r.get(idxCol)");
         b.addStatement("result[outIdx] = r");
         b.endControlFlow();
@@ -1999,69 +1986,45 @@ public final class MultiTablePolymorphicEmitter {
         return method.addCode(b.build()).build();
     }
 
+    /** The batched arms' parent input local, the batch's keys as a {@link KeyedValues} table. */
+    private static final String PARENT_INPUT = "parentInput";
+
     /**
-     * Shared {@code parentInput VALUES} table emitter. Materialises the DataLoader keys into a
-     * typed {@code Row<N+1><Integer, T1...Tn>[]} array (idx + parent PK), then aliases as
-     * {@code parentInput("idx", pk_col_0_sqlName, ..., pk_col_N-1_sqlName)}. Used by every
-     * batched-rows method (list arm and connection arm) so the JOIN parentInput predicate has a
-     * consistent shape.
-     *
-     * <p>Cells are delegated to {@link ValuesJoinRowBuilder#cellsCode} (the single VALUES-cell
-     * authority) so each cell binds as
-     * {@code DSL.val(<scalar>, Tables.<OWNER>.<COL>.getDataType())} through the parent-key
-     * column's registered Converter. The scalar extraction forks on the key's
+     * The batched arms' parent input: the DataLoader keys as the {@link KeyedValues} table
+     * {@code parentInput}, one typed key row per key, each cell bound at the parent-key column of
+     * {@code parentKeyOwnerTable}, the parent/hub table owning {@code parentSourceKey.columns()}.
+     * Used by every batched-rows method (list arm and connection arm) so the JOIN parentInput
+     * predicate has a consistent shape. The scalar extraction forks on the key's
      * {@link SourceKey.Wrap}: {@code RecordN} keys expose {@code k.valueN()}; {@code RowN} keys
      * have no value accessors, so the value is recovered from the bind {@code Param} via the
      * per-fetcher-class {@code parentKeyCellValue} helper (emission gated in
-     * {@code TypeFetcherGenerator}). {@code parentKeyOwnerTable} is the parent/hub table owning
-     * {@code parentSourceKey.columns()}, threaded from the field's classification site.
+     * {@code TypeFetcherGenerator}).
      */
     private static CodeBlock buildParentInputValuesEmitter(
             SourceKey parentSourceKey, TableRef parentKeyOwnerTable) {
         List<ColumnRef> parentPkCols = parentSourceKey.columns();
         TypeName keyType = parentSourceKey.keyElementType();
-        var integerClass = ClassName.get(Integer.class);
-        int parentKeyArity = parentPkCols.size();
-        int parentRowArity = parentKeyArity + 1;
-        TypeName[] parentRowTypeArgs = new TypeName[parentRowArity];
-        parentRowTypeArgs[0] = integerClass;
-        for (int i = 0; i < parentKeyArity; i++) {
-            parentRowTypeArgs[i + 1] = CatalogRefs.columnType(parentPkCols.get(i));
-        }
-        TypeName parentRowType = ParameterizedTypeName.get(rowClass(parentRowArity), parentRowTypeArgs);
-        TypeName parentRecordType = ParameterizedTypeName.get(recordClass(parentRowArity), parentRowTypeArgs);
-        TypeName parentInputTableType = ParameterizedTypeName.get(TABLE, parentRecordType);
-
-        var b = CodeBlock.builder();
-        b.add("@$T({$S, $S})\n", ClassName.get("java.lang", "SuppressWarnings"), "unchecked", "rawtypes");
-        b.addStatement("$T[] parentRows = ($T[]) new $T[keys.size()]",
-            parentRowType, parentRowType, rowClass(parentRowArity));
-        b.beginControlFlow("for (int i = 0; i < keys.size(); i++)");
-        b.addStatement("$T k = keys.get(i)", keyType);
         CodeBlock ownerExpr = CodeBlock.of("$T.$L",
             CatalogRefs.constantsClass(parentKeyOwnerTable), parentKeyOwnerTable.javaFieldName());
-        java.util.function.BiFunction<ColumnRef, Integer, CodeBlock> valueExpr =
+        var input = new KeyedValues(PARENT_INPUT, ownerExpr, parentPkCols);
+        java.util.function.IntFunction<CodeBlock> valueExpr =
             switch (parentSourceKey.wrap()) {
-                case SourceKey.Wrap.Record ignored -> (col, i) -> CodeBlock.of("k.value$L()", i + 1);
-                case SourceKey.Wrap.Row ignored -> (col, i) -> CodeBlock.of("parentKeyCellValue(k.field$L())", i + 1);
+                case SourceKey.Wrap.Record ignored -> i -> CodeBlock.of("k.value$L()", i + 1);
+                case SourceKey.Wrap.Row ignored -> i -> CodeBlock.of("parentKeyCellValue(k.field$L())", i + 1);
                 case SourceKey.Wrap.TableRecord tr -> throw new IllegalStateException(
                     "SourceKey.Wrap.TableRecord (" + tr.className() + ") cannot reach the "
                     + "polymorphic parent-input VALUES seam; the resolution sites produce "
                     + "Wrap.Row (table-backed parents) or Wrap.Record (accessor arms) keys only.");
             };
-        CodeBlock cells = ValuesJoinRowBuilder.cellsCode(
-            parentPkCols, Function.identity(),
-            CodeBlock.of("$T.inline(i)", DSL), ownerExpr, valueExpr);
-        b.addStatement("parentRows[i] = $T.row($L)", DSL, cells);
-        b.endControlFlow();
-
-        var parentInputAliasArgs = CodeBlock.builder();
-        parentInputAliasArgs.add("$S, $S", "parentInput", "idx");
-        for (var col : parentPkCols) {
-            parentInputAliasArgs.add(", $S", col.sqlName());
+        var values = new java.util.ArrayList<CodeBlock>();
+        for (int i = 0; i < parentPkCols.size(); i++) {
+            values.add(valueExpr.apply(i));
         }
-        b.addStatement("$T parentInput = $T.values(parentRows).as($L)",
-            parentInputTableType, DSL, parentInputAliasArgs.build());
+
+        var b = CodeBlock.builder();
+        b.addStatement("$T<$T> parentKeys = new $T<>(keys.size())", LIST, input.keyRowType(), ARRAY_LIST);
+        b.addStatement("for ($T k : keys) parentKeys.add($L)", keyType, input.keyRow(values));
+        b.add(input.declare(PARENT_INPUT, CodeBlock.of("keys.size()"), CodeBlock.of("i"), "parentKeys"));
         return b.build();
     }
 
@@ -2203,7 +2166,7 @@ public final class MultiTablePolymorphicEmitter {
         for (int s = 0; s < pks.size(); s++) {
             b.add(", $L.$L.as($S)", tableAlias, pks.get(s).javaName(), keyAlias(s));
         }
-        b.add(", parentInput.field(0, $T.class).as($S)", ClassName.get(Integer.class), IDX_COLUMN);
+        b.add(", $L.as($S)", KeyedValues.index(PARENT_INPUT), IDX_COLUMN);
         return b.build();
     }
 

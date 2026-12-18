@@ -7404,7 +7404,7 @@ class GraphQLQueryTest {
     // Searchable is implemented by Film (table: film) and Actor (table: actor) on
     // heterogeneous tables. The generated fetcher is two-stage: stage 1 is a narrow
     // UNION ALL projecting (typename, pk0, sort) per branch; stage 2 dispatches per
-    // typename via ValuesJoinRowBuilder. Records carry a synthetic __typename column
+    // typename over a keyed VALUES table. Records carry a synthetic __typename column
     // so the schema-class TypeResolver routes each row back to its concrete type.
 
     @Test
