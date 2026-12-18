@@ -3,6 +3,7 @@ package no.sikt.graphitron.emit;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.ParameterizedTypeName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -125,7 +126,8 @@ class ReadAdmissionTest {
         assertThat(connection.parentKeyPosition()).as("routed by a voucher, not by a slot of the parent row").isEmpty();
         assertThat(FrameConnections.of(events.frame(), events.connection(), false, Optional.empty(), ROUTING,
                 "Stream.events"))
-            .isEqualTo(new FrameEmitter.Connection.VoucherRouted(ROUTING.ownedConnections(), ROUTING.vouchedSet(),
+            .isEqualTo(new FrameEmitter.Connection.VoucherRouted(ROUTING.ownedConnections(),
+                ParameterizedTypeName.get(ROUTING.vouchedSet(), ClassName.get("g", "ConnectionKey", "VouchedStream", "Row")),
                 ROUTING.entityDispatch(), "admitStreamVoucher"));
 
         var archive = loads.loadFor("Archive", "events").orElseThrow();

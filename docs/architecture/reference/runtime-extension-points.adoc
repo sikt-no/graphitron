@@ -453,8 +453,7 @@ the router's plan, decides nothing: they are read in two sets. A field the vouch
 loader per set, so no batch mixes two sets' values. Every closed set's key stays usable for reading until the request
 ends: each holds only values vouched for to the same caller in the same request.
 
-A set belongs to the accepting type that admitted it (Filip, 2026-12-18, amending "the set is
-type-blind", 2026-11-24). A vouched key names its accepting type: its rows have that type's own
+A set belongs to the accepting type that admitted it. A vouched key names its accepting type: its rows have that type's own
 vouched-for fields in that type's own `vouchesFor` order, so a connection source sets, and a type's
 policies test, only the values vouched for that type, under the names it chose. Two accepting types never
 share a set, even where their shapes agree. Sharing by shape was accepted while no issuing subgraph was
@@ -496,7 +495,7 @@ tenant set are gone; the source names the fan-out domain:
   is logged, the remaining leases are still released, and the first failure surfaces.
 * Tenancy is not a mode. `ConnectionKey` is generated in every build with exactly the parts the schema
   has: a record with an `Optional` tenant where it has a tenant column, and with no component in one
-  with neither. A build that accepts vouchers has a sealed key instead (Filip, 2026-12-18): `Own`, the
+  with neither. A build that accepts vouchers has a sealed key instead: `Own`, the
   request's own key, and an arm per accepting type holding the set of rows admitted for that type, so
   the arms are a sum, a set being admitted under exactly one accepting type, and such a build has no
   tenant column. What an empty part, or the own key, means is the source's decision.
