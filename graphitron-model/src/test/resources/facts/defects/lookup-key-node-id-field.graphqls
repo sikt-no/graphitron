@@ -7,13 +7,13 @@
 # the same input object at the root, whose lookup states the node id as a key and is refused by nothing.
 
 type Store @table(name: "store") {
-    customersByIdKey(key: [CustomerIdKey!]! @lookupKey): [Customer!]!
+    customersByIdKey(key: [CustomerIdKey!]! @lookupKey): [Customer]!
         @reference(path: [{key: "customer_store_id_fkey"}])
-    customersByIdKeySplit(key: [CustomerIdKey!]! @lookupKey): [Customer!]! @splitQuery
+    customersByIdKeySplit(key: [CustomerIdKey!]! @lookupKey): [Customer]! @splitQuery
         @reference(path: [{key: "customer_store_id_fkey"}])
-    customersById(id: [ID!]! @nodeId(typeName: "Customer") @lookupKey): [Customer!]!
+    customersById(id: [ID!]! @nodeId(typeName: "Customer") @lookupKey): [Customer]!
         @reference(path: [{key: "customer_store_id_fkey"}])
-    customersByEmailKey(key: [CustomerEmailKey!]! @lookupKey): [Customer!]!
+    customersByEmailKey(key: [CustomerEmailKey!]! @lookupKey): [Customer]!
         @reference(path: [{key: "customer_store_id_fkey"}])
 }
 

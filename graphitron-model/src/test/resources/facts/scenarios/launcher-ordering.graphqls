@@ -13,7 +13,7 @@ type Film @table(name: "film") {
   actorsOrderedSplit(order: ActorOrderBy @orderBy): [Actor!]! @splitQuery
       @defaultOrder(primaryKey: true)
       @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-  actorsLookupSplit(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery
+  actorsLookupSplit(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery
       @defaultOrder(primaryKey: true)
       @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
   actorsInline: [Actor!]! @defaultOrder(primaryKey: true)

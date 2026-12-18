@@ -134,6 +134,9 @@ public final class BatchedRowsFragments {
             body.endControlFlow();
             body.add(lookupValues.declare("lookupInput", CodeBlock.of("lookupRows.size()"), CodeBlock.of("i"),
                 "lookupRows"));
+            // The key's position rides beside the parent's, so the scatter below places each row
+            // at its key's position in its parent's list.
+            body.addStatement("selectFields.add($L)", LookupRows.keyPositionField("lookupInput"));
         }
 
         // The list arm's declared sort, one global ORDER BY over the whole batch. The
@@ -165,6 +168,13 @@ public final class BatchedRowsFragments {
         sel.add(".fetch();\n");
         sel.unindent();
 
+        if (chain instanceof LaunchSource.CorrelatedLookupChain) {
+            // A lookup answers by position: per parent one slot per key, in key order, null where
+            // the key matched no row. Single-tenant by the command's backstop.
+            body.add(sel.build());
+            body.add(LookupRows.scatterByParentAndKey("flat", "keys.size()", "lookupRows.size()"));
+            return body.build();
+        }
         if (row.tenancy() instanceof TenantStrategy.Fanned fanned) {
             // The fanned batched form: the same batch statement, one execution per domain
             // tenant through the scatter helper; per-key groups merge across tenants with

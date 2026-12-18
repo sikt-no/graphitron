@@ -1,12 +1,12 @@
-# A key may match no row, and a lookup answers such a key with null: one value holds null, at the
-# root or below it, and a root lookup's list holds null at the key's position. A result declared
-# non-null cannot hold it, so one miss would null the whole field, or the list with every matched key
-# in it. Query.filmByKeyStrict's Film!, Query.filmsByKeyStrict's [Film!]! and
-# AddressRow.neighbourStrict's City! are LOOKUP_RESULT_NON_NULL at the field, the detail the type.
+# A key may match no row, and a lookup answers such a key with null: one value holds null, and a
+# list holds null at the key's position, at the root or below it. A result declared non-null cannot
+# hold it, so one miss would null the whole field, or the list with every matched key in it.
+# Query.filmByKeyStrict's Film!, Query.filmsByKeyStrict's [Film!]!, AddressRow.neighbourStrict's
+# City! and AddressRow.neighboursStrict's [City!]! are LOOKUP_RESULT_NON_NULL at the field, the
+# detail the type.
 #
-# The near misses draw nothing: the same three nullable, Film, [Film]! and City; and a list below the
-# root, AddressRow.neighbours, whose [City!]! may refuse null, since a child lookup narrows the
-# parent's rows rather than answering positions.
+# The near misses draw nothing: the same four nullable, Film, [Film]!, City and AddressRow.neighbours'
+# [City]!, whose list may refuse null where its elements may not.
 
 type Film @table(name: "film") {
     title: String
@@ -22,7 +22,9 @@ type AddressRow @table(name: "address") {
         @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
     neighbourStrict(city_id: Int! @lookupKey @field(name: "city_id")): City!
         @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
-    neighbours(city_id: [Int!] @lookupKey @field(name: "city_id")): [City!]!
+    neighbours(city_id: [Int!] @lookupKey @field(name: "city_id")): [City]!
+        @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
+    neighboursStrict(city_id: [Int!] @lookupKey @field(name: "city_id")): [City!]!
         @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
 }
 
@@ -35,15 +37,17 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
-  coordinate,                 code
-  AddressRow.neighbourStrict, LOOKUP_RESULT_NON_NULL
-  Query.filmByKeyStrict,      LOOKUP_RESULT_NON_NULL
-  Query.filmsByKeyStrict,     LOOKUP_RESULT_NON_NULL
+  coordinate,                  code
+  AddressRow.neighbourStrict,  LOOKUP_RESULT_NON_NULL
+  AddressRow.neighboursStrict, LOOKUP_RESULT_NON_NULL
+  Query.filmByKeyStrict,       LOOKUP_RESULT_NON_NULL
+  Query.filmsByKeyStrict,      LOOKUP_RESULT_NON_NULL
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'LOOKUP_RESULT_NON_NULL'", rows: """
   code,                   detail
   LOOKUP_RESULT_NON_NULL, City!
+  LOOKUP_RESULT_NON_NULL, [City!]!
   LOOKUP_RESULT_NON_NULL, Film!
   LOOKUP_RESULT_NON_NULL, [Film!]!
   """)

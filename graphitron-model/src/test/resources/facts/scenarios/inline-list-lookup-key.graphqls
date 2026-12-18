@@ -22,25 +22,25 @@ type Film @table(name: "film") {
     title: String
 
     # A scalar key on the table a junction path lands on.
-    actors(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+    actors(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
 
     # The near miss beside the key: first_name filters, it does not narrow.
-    actorsNamed(actor_id: [Int!] @lookupKey, first_name: String @field(name: "first_name")): [Actor!]!
+    actorsNamed(actor_id: [Int!] @lookupKey, first_name: String @field(name: "first_name")): [Actor]!
         @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
 
     # An input object's fields, each a column of the list's table, in declaration order.
-    cast(key: [FilmActorKey!] @lookupKey): [FilmActor!]!
+    cast(key: [FilmActorKey!] @lookupKey): [FilmActor]!
         @reference(path: [{key: "film_actor_film_id_fkey"}])
 
     # A node id, unpacked into its node's key columns.
-    actorsById(id: [ID!] @nodeId(typeName: "Actor") @lookupKey): [Actor!]!
+    actorsById(id: [ID!] @nodeId(typeName: "Actor") @lookupKey): [Actor]!
         @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
 
     # Read by a split query: the keys are the same fact.
-    actorsSplit(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery
+    actorsSplit(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery
         @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
 
     # A list no argument narrows holds no key.

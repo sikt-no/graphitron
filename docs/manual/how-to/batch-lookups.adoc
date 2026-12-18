@@ -2,17 +2,17 @@
 :description: Drive a positional batch fetch with @lookupKey across single, correlated, composite, NodeId-encoded, and per-parent shapes.
 :!toc:
 
-xref:../reference/directives/lookupKey.adoc[`@lookupKey`] turns a query into a Relay https://graphql.org/learn/global-object-identification/[plural identifying root field]: the client sends a list of key values, the server returns a list of results in the same positions, and unmatched keys surface as `null` at the corresponding output index. The reference page covers the directive's signature and the four canonical shapes; this recipe walks the operational variations: correlated multi-arg keys, composite keys behind an input type, NodeId-encoded keys and the failure-mode split they imply, the `@splitQuery` interaction (per-parent narrowed batches), and the constraints that bite when keys are too many, the wrong shape, or paired with the wrong directive.
+xref:../reference/directives/lookupKey.adoc[`@lookupKey`] turns a query into a Relay https://graphql.org/learn/global-object-identification/[plural identifying root field]: the client sends a list of key values, the server returns a list of results in the same positions, and unmatched keys surface as `null` at the corresponding output index. The reference page covers the directive's signature and the four canonical shapes; this recipe walks the operational variations: correlated multi-arg keys, composite keys behind an input type, NodeId-encoded keys and the failure-mode split they imply, the `@splitQuery` interaction (per-parent positional batches), and the constraints that bite when keys are too many, the wrong shape, or paired with the wrong directive.
 
 include::../_generator-internals-note.adoc[]
 
 == The positional contract
 
-Every `@lookupKey` shape compiles around the same join: a `VALUES(__idx__, key1, key2, ...)` derived table joined against the target table on the key columns. What that join delivers depends on where the field sits, and the contract this section describes is the *root* field's.
+Every `@lookupKey` shape compiles around the same join: a `VALUES(__idx__, key1, key2, ...)` derived table joined against the target table on the key columns, and every shape answers by position, at the root and below it.
 
 At a root field, the output list is the same length as the input key list; unmatched keys produce `null` at their input position. Each key is answered on its own, so nothing is deduplicated or reordered: `filmById(film_id: ["1", "1", "1"])` returns three copies of film 1. The `VALUES` table is what makes that true, carrying one row per input position rather than a set of distinct keys. The slot-per-key shape is the join result scattered by `idx`, not the join result itself: `idx` rides the select list and the fetched rows are placed at their key's position afterwards, which is also what carries input order, so no `ORDER BY` is emitted. That scatter is why a root lookup's element type has to be nullable: a root lookup field declaring `[Film!]!` is refused at build time (`LOOKUP_RESULT_NON_NULL`), because one unmatched key would otherwise null the entire field. xref:sort-results.adoc[Sorts] do not apply: the order is the input order, full stop.
 
-A child `@lookupKey` coordinate is a different animal, and none of the paragraph above reaches it. The same `VALUES` join runs, but it narrows each parent's child list rather than filling positions: there is no scatter, an unmatched key contributes no element instead of a `null`, and the element type stays whatever the list needs, so `[Actor!]!` is both correct and accepted there. The `@splitQuery` and class-backed-parent sections below cover those shapes.
+A child `@lookupKey` coordinate answers the same way, once per parent: each parent's list has one position per key, in key order, holding the row that key reaches from that parent or `null` where it reaches none. `Film.actors(actor_id: [3, 999, 3])` answers three positions for every film, actor 3 twice and a `null` between, and a film actor 3 never appeared in holds `null` at both of its positions. The scatter is per parent and per key: the key's `idx` rides the select list beside the parent's, and each row lands at both. So a child list lookup's elements must be nullable too, `[Actor]!` rather than `[Actor!]!`, refused as `LOOKUP_RESULT_NON_NULL` otherwise, and sorts do not apply there either. The `@splitQuery` and class-backed-parent sections below cover those shapes.
 
 Adding xref:../reference/directives/asConnection.adoc[`@asConnection`] on top of a `@lookupKey` field is rejected on root and child fields alike, by one check: the build reports `LOOKUP_KEY_ON_CONNECTION` at the `@lookupKey`, since a lookup answers the keys it is given where a connection pages through rows. The composition is unavailable; reach for `@asConnection` on the child list when a paginated child list is what you want (a child connection is split already).
 
@@ -100,37 +100,37 @@ type Query {
 
 The pairing is rejected only when the `@nodeId` targets a *different* table than the field returns (an FK-target `@nodeId`, where `@lookupKey` has nothing to key on): the build reports `LOOKUP_KEY_OFF_TABLE`. For decode-side guidance on stable IDs, xref:global-id.adoc[How-to: Global object IDs] covers the encoder/decoder layout.
 
-== `@splitQuery` + `@lookupKey` (per-parent narrowed batch)
+== `@splitQuery` + `@lookupKey` (per-parent positional batch)
 
-When a `@lookupKey` field hangs off a list parent and you want each parent to receive only its own filtered child list, combine `@splitQuery` with `@lookupKey`. The fetcher emits a flat `SELECT` joined against two `VALUES` tables: one for the per-parent dispatch keys (driven by the `DataLoader`), one for the caller-provided lookup keys.
+When a `@lookupKey` field hangs off a list parent and you want its lookups read in one query rather than inside the parent's, combine `@splitQuery` with `@lookupKey`. The fetcher emits a flat `SELECT` joined against two `VALUES` tables: one for the per-parent dispatch keys (driven by the `DataLoader`), one for the caller-provided lookup keys.
 
 [source,graphql]
 ----
 type Film @table(name: "film") {
-    actorsBySplitLookup(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery @reference(path: [
+    actorsBySplitLookup(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
 }
 ----
 
-Per request, the framework gathers every parent Film's `film_id`, dispatches one batched query that joins `film_actor` against the per-parent key set *and* the caller's `actor_id` list, then scatters rows back to their parents by `__idx__`. Each Film receives a list filtered by the caller's actor keys; absence of an actor in a film yields no row (not `null`) at the child position, since this is a list output, not a positional one. That is why the field above declares `[Actor!]!`: nothing here can hold a `null` element, and the root lookup's nullable-element requirement does not apply.
+Per request, the framework gathers every parent Film's `film_id`, dispatches one batched query that joins `film_actor` against the per-parent key set *and* the caller's `actor_id` list, then places each row at its parent (`__idx__`) and its key (`__key_idx__`). Each Film receives one position per caller key, in key order; an actor not in that film holds `null` at its position, which is why the field above declares `[Actor]!`.
 
-Without `@splitQuery`, the same `[Actor!]!` field with `@lookupKey` paginates across *all* parents in one wide SELECT: the lookup keys narrow the union of all parents' actors, not per-parent slices. That is rarely the right shape at the child level. The `actors(actor_id: [Int!] @lookupKey)` field on `Film` shows the inline (non-split) variant: it ships an inline correlated subquery per parent, useful when parent fan-out is small but wasteful at scale.
+Without `@splitQuery` the answer is the same, read differently: the `actors(actor_id: [Int!] @lookupKey)` field on `Film` shows the inline variant, an inline correlated subquery per parent, useful when parent fan-out is small but wasteful at scale.
 
 The same composition applies at deeper nesting depths through plain-object `NestingField` parents. `Film.info.castByKey(actor_id: [Int!] @lookupKey)` (`info: FilmInfo`, `FilmInfo` plain-object) treats the nested arm as just another Table-sourced lookup-keyed `BatchedTableField`: same DataLoader shape, deeper path.
 
-`@splitQuery` + `@lookupKey` + `@asConnection` is *not* a valid composition. The `@asConnection` rejection mentioned above applies to any `@lookupKey` field, including `@splitQuery` ones; use `@asConnection` on the child list (covered in xref:connections.adoc[connections]; a child connection is split already) for per-parent paginated children, or `@splitQuery` + `@lookupKey` for per-parent narrowed batches, but not both at once.
+`@splitQuery` + `@lookupKey` + `@asConnection` is *not* a valid composition. The `@asConnection` rejection mentioned above applies to any `@lookupKey` field, including `@splitQuery` ones; use `@asConnection` on the child list (covered in xref:connections.adoc[connections]; a child connection is split already) for per-parent paginated children, or `@splitQuery` + `@lookupKey` for per-parent positional batches, but not both at once.
 
 == `@lookupKey` on class-backed parents
 
-A class-backed parent reachable from `@service` is implicitly DataLoader-batched on its `@table`-typed children (`classifyChildFieldOnResultType` never inspects `@splitQuery` on record-parent table-bound fields). That same pattern admits `@lookupKey`: a record-sourced lookup-keyed `BatchedTableField` batches keyed by the parent record's PK and narrowed by the caller-provided lookup keys. Explicit `@splitQuery` is redundant on these fields, not rejected.
+A class-backed parent reachable from `@service` is implicitly DataLoader-batched on its `@table`-typed children (`classifyChildFieldOnResultType` never inspects `@splitQuery` on record-parent table-bound fields). That same pattern admits `@lookupKey`: a record-sourced lookup-keyed `BatchedTableField` batches keyed by the parent record's PK and answers one position per caller-provided lookup key. Explicit `@splitQuery` is redundant on these fields, not rejected.
 
 [source,graphql]
 ----
 # backed by no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, reflected from its producing field's return type
 type FilmDetails {
-    actorsByLookup(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+    actorsByLookup(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
@@ -151,13 +151,13 @@ The same VALUES-pair join applies; the difference is purely on the parent side, 
 * Empty lookup-input short-circuits before SQL. Selecting `filmById(film_id: [])` returns `[]` without dispatching to the database. (A `@nodeId` arg on the filter rail is the opposite: an empty list narrows by nothing and returns the unfiltered table.)
 * A key must identify at most one row, since it is answered in one output slot. That is a property of the key's *columns*, not of the values sent: repeating a value is always fine, binding a key to a non-unique column is not. Several rows matching one key collapses to one returned row (driver-dependent which); use `@condition` for non-uniquely-keyed filtering, not `@lookupKey`.
 * `@lookupKey` args are exempt from the implicit `column = ?` predicate path. The cascade in xref:condition-cascade.adoc[Stacking and overriding conditions] excludes `@lookupKey`-bound names from `walkInputFieldConditions`, so a lookup arg doesn't double-filter via VALUES join AND a redundant `column IN (...)`. The exemption covers the key argument only. A non-key filterable argument on the same field keeps its implicit predicate and lands in the `WHERE` beside the lookup join, which is how a lookup narrows on something other than its keys. Such a filter narrows *rows*, not keys: a key whose row fails the predicate keeps its position and holds `null` there, exactly as an unmatched key does.
-* A lookup's result must be able to hold the `null` a miss answers: a *root* lookup field's list elements, and a single result at the root or below it. `[Film]!`, `[Film]` and `Film` are accepted; `[Film!]!`, `[Film!]` and `Film!` are refused as `LOOKUP_RESULT_NON_NULL`, since one miss would otherwise null the whole field. The list rule is root-only: a child lookup coordinate narrows a per-parent list instead of holding positions, so `[Actor!]!` is right there and nothing rejects it.
+* A lookup's result must be able to hold the `null` a miss answers: a list's elements and a single result, at the root or below it. `[Film]!`, `[Film]` and `Film` are accepted; `[Film!]!`, `[Film!]` and `Film!` are refused as `LOOKUP_RESULT_NON_NULL`, since one miss would otherwise null the whole field.
 * Only arguments on root-level fields (or on their referenced input types) and on child fields with arguments may be keys.
 
 == See also
 
 * xref:../reference/directives/lookupKey.adoc[`@lookupKey`] is the directive surface and the canonical-shapes catalog.
-* xref:../reference/directives/splitQuery.adoc[`@splitQuery`] composes with `@lookupKey` for per-parent narrowed child batches.
+* xref:../reference/directives/splitQuery.adoc[`@splitQuery`] composes with `@lookupKey` for per-parent positional child batches.
 * xref:../reference/directives/nodeId.adoc[`@nodeId`] supplies the encoded-id decode plumbing; same-table `@nodeId` args synthesise `@lookupKey` automatically.
 * xref:global-id.adoc[How-to: Global object IDs] covers stable-id strategies and the decode-side argument and input contracts that NodeId-keyed lookups depend on.
 * xref:condition-cascade.adoc[How-to: Stacking and overriding conditions] covers the `@lookupKey` exemption from the implicit-predicate path.

@@ -132,8 +132,9 @@ public sealed interface CallWrap {
      * {@code inputRowsHelper} on this unit's class builds the typed {@code Row<N+1>[]} off the
      * canonical occurrence's arguments; an empty input short-circuits in Java to a
      * {@code falseCondition()} multiset (jOOQ rejects {@code DSL.values([])}), keeping the
-     * aliased slot on the parent record. Ordering is structurally {@code input.idx} (input-row
-     * order); the occurrence-argument guard is structurally unconditional because the
+     * aliased slot on the parent record. A list is positional: each matched row carries its
+     * key's position and a converter places it there, a key matching no row holding {@code null};
+     * the occurrence-argument guard is structurally unconditional because the
      * {@code @lookupKey} read is what the arm is.
      *
      * @param path           the resolved join path, never empty
@@ -143,6 +144,8 @@ public sealed interface CallWrap {
      *                       rows helper are built from
      * @param inputRowsHelper the per-field rows-helper method generated onto this unit's class
      * @param filter         the coordinate's non-key condition glue call, or {@code null}
+     * @param arity          a list answers one position per key; a single value is the one
+     *                       matched row, read off the multiset as its first record
      */
     record LookupMultiset(
         List<JoinStep> path,
@@ -150,10 +153,12 @@ public sealed interface CallWrap {
         TableRef terminalTable,
         LookupMapping.ColumnMapping mapping,
         UnitMethodRef inputRowsHelper,
-        GlueCall filter
+        GlueCall filter,
+        Arity arity
     ) implements CallWrap {
         public LookupMultiset {
             path = List.copyOf(path);
+            Objects.requireNonNull(arity, "arity");
             Objects.requireNonNull(terminalTable, "terminalTable");
             Objects.requireNonNull(mapping, "mapping");
             Objects.requireNonNull(inputRowsHelper, "inputRowsHelper");

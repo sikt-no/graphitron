@@ -415,7 +415,8 @@ public final class ProjectionCommands {
                     ttf.returnType().table(),
                     mapping,
                     units.inputRowsMethod(owner, ttf.name()),
-                    glueFor(ttf.parentTypeName(), ttf.name(), ttf.filters(), units, glueEnvByMethod)),
+                    glueFor(ttf.parentTypeName(), ttf.name(), ttf.filters(), units, glueEnvByMethod),
+                    ttf.returnType().wrapper() instanceof FieldWrapper.Single ? Arity.SINGLE : Arity.LIST),
                 aliasOwnerOf(ttf), aliasScopeOf(ttf)));
         }
         // A single inline child carries its null contract inside the multiset; a list has none.

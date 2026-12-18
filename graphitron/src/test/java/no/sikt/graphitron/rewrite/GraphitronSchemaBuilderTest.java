@@ -824,7 +824,7 @@ class GraphitronSchemaBuilderTest {
             """
             type Customer @table(name: "customer") { firstName: String }
             type Store @table(name: "store") {
-                customers(customer_id: ID! @lookupKey): [Customer!]! @splitQuery
+                customers(customer_id: ID! @lookupKey): [Customer]! @splitQuery
             }
             type Query { store: Store }
             """,
@@ -2295,7 +2295,7 @@ class GraphitronSchemaBuilderTest {
             """
             type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }
             type FilmDetails {
-              inventories(inventory_id: [Int!] @lookupKey): [Inventory!]!
+              inventories(inventory_id: [Int!] @lookupKey): [Inventory]!
             }
             type Film @table(name: "film") { details: FilmDetails }
             type Query {
@@ -2911,7 +2911,7 @@ class GraphitronSchemaBuilderTest {
             """
             type Actor @table(name: "actor") { name: String }
             type FilmActor @table(name: "film_actor") {
-                actors(actor_id: [Int!]! @lookupKey): [Actor!]!
+                actors(actor_id: [Int!]! @lookupKey): [Actor]!
             }
             type Query { filmActor: FilmActor }
             """,
@@ -6117,7 +6117,7 @@ class GraphitronSchemaBuilderTest {
         var schema = build(TILGANG_TYPE + """
             type Film @table(name: "film") {
               title: String
-              tilganger(serviceId: String!, feideId: [String!]! @lookupKey): [Tilgang!] @splitQuery
+              tilganger(serviceId: String!, feideId: [String!]! @lookupKey): [Tilgang] @splitQuery
                 @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
                          argMapping: "pEnv: $source.title, pServiceId: serviceId, pFeideId: feideId")
             }

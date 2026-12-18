@@ -48,7 +48,7 @@ Multi-hop list with `@lookupKey` (a Table-sourced `BatchedTableField` carrying t
 [source,graphql]
 ----
 type Film @table(name: "film") {
-    actorsBySplitLookup(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery @reference(path: [
+    actorsBySplitLookup(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
@@ -93,7 +93,7 @@ type Film @table(name: "film") {
 * Without `@splitQuery`, one statement nests at most 32 levels of correlated reads (`TableAliases.MAX_DEPTH` in the generated `util` package). A query that nests an inline field deeper, typically by following an inline cycle such as `Category.parent` or a pair of types referencing each other, is refused with a client error before any SQL runs, whether or not the application installs a query-depth limit of its own. Each `@splitQuery` boundary starts a new statement, and so a new count.
 * Redundant but not rejected beside xref:service.adoc[`@service`] on a non-root field. A child service is always called once per batch of parents, so the split the directive asks for is already the delivery. Writing `@splitQuery` there yields a lint warning (`splitquery-redundant-on-service-child`) offering to delete it, and the directive is ignored.
 * Rejected at build time (`FIELD_WITHOUT_FETCHER`) on a field returning a union or interface none of whose implementers is xref:table.adoc[`@table`]-bound (an interface's own `@table` not counting): the split fetches each table-bound participant's rows, so there is nothing to fetch.
-* Composes with xref:lookupKey.adoc[`@lookupKey`]: the lookup key narrows the per-parent batch (each parent's child list filtered by the caller-provided keys).
+* Composes with xref:lookupKey.adoc[`@lookupKey`]: each parent's list answers one position per caller-provided key, in key order, `null` where the key reaches no row from that parent.
 * On root (`Query`/`Mutation`) fields and on fields with arguments, `@splitQuery` is irrelevant; those always have explicit data fetchers. The directive is silently ignored there.
 * Nullable FKs on parent-holds-FK single-cardinality fields short-circuit to `null` *before* dispatching to the DataLoader (saves a round-trip when no parents have a non-null FK value).
 * Does not change whether a nullable single object resolves to `null`: a split field answers exactly as its inline form, within the same batched statement, and a split field inside an object counts toward that object by its value. See xref:../../how-to/map-types-to-tables.adoc#single-object-null[When a single object resolves to `null`].
@@ -102,7 +102,7 @@ type Film @table(name: "film") {
 
 * xref:reference.adoc[`@reference`] supplies the FK chain; `@splitQuery` decides whether to inline or batch it.
 * xref:asConnection.adoc[`@asConnection`] on a child list adds per-parent Relay pagination; the split under it is inferred.
-* xref:lookupKey.adoc[`@lookupKey`] narrows the per-parent batch to caller-provided keys.
+* xref:lookupKey.adoc[`@lookupKey`] answers each parent one position per caller-provided key.
 * A xref:condition.adoc#parameter-binding[`@condition`] on a split field can take the batch's parent keys with `$parentKeys`, to restrict a view the field reaches inside the batch's statement.
 * Class-backed parents reachable from xref:service.adoc[`@service`] get implicit `@splitQuery` on `@table`-typed children.
 * xref:../../how-to/split-vs-inline.adoc[How-to: When to split queries] covers the round-trip-vs-fan-out trade-off, self-FK rules, and DataLoader caching behaviour.

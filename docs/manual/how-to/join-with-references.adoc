@@ -83,7 +83,7 @@ Multi-hop chains are how junction tables work too. A many-to-many through `film_
 [source,graphql]
 ----
 type Film @table(name: "film") {
-    actors(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+    actors(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])

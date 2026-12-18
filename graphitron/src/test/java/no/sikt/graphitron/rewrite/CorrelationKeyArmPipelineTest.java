@@ -49,7 +49,7 @@ class CorrelationKeyArmPipelineTest {
             type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
             type Film @table(name: "film") {
                 title: String
-                actors(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery @reference(path: [
+                actors(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery @reference(path: [
                     {key: "film_actor_film_id_fkey"},
                     {key: "film_actor_actor_id_fkey"}
                 ])

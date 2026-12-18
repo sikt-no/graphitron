@@ -82,18 +82,19 @@ class ConditionExecutionTest {
     }
 
     @Test
-    void inlineChildLookupWithGeneratedFilter_keepsOnlyTheMatchingKey() {
+    void inlineChildLookupWithGeneratedFilter_holdsNullWhereTheFilterFails() {
         // Film 1's cast is actors 1 (PENELOPE) and 2 (NICK); actor 99 does not exist.
         var films = list(execute(
             "{ filmById(film_id: [\"1\"]) { actorsGenerated(actor_id: [1, 2, 99], first_name: \"PENELOPE\") { actorId } } }"),
             "filmById");
         assertThat(films).singleElement()
             .extracting(f -> (List<Map<String, Object>>) f.get("actorsGenerated"))
-            .satisfies(actors -> assertThat(actors).extracting(a -> a.get("actorId")).containsExactly(1));
+            .satisfies(actors -> assertThat(actors).extracting(a -> a == null ? null : a.get("actorId"))
+                .containsExactly(1, null, null));
     }
 
     @Test
-    void batchedChildLookupWithGeneratedFilter_keepsOnlyTheMatchingKey() {
+    void batchedChildLookupWithGeneratedFilter_holdsNullWhereTheFilterFails() {
         STATEMENT_COUNT.set(0);
         var films = list(execute(
             "{ filmById(film_id: [\"1\"]) { actorsBySplitLookupGenerated(actor_id: [1, 2, 99], first_name: \"PENELOPE\") { actorId } } }"),
@@ -101,7 +102,8 @@ class ConditionExecutionTest {
         assertThat(STATEMENT_COUNT.get()).as("the parent statement and one batched child statement").isEqualTo(2);
         assertThat(films).singleElement()
             .extracting(f -> (List<Map<String, Object>>) f.get("actorsBySplitLookupGenerated"))
-            .satisfies(actors -> assertThat(actors).extracting(a -> a.get("actorId")).containsExactly(1));
+            .satisfies(actors -> assertThat(actors).extracting(a -> a == null ? null : a.get("actorId"))
+                .containsExactly(1, null, null));
     }
 
     @Test

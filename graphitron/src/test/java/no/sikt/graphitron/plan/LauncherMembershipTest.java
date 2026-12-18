@@ -61,7 +61,7 @@ class LauncherMembershipTest {
           title: String
           titleTextsSplit: TranslatedTexts @splitQuery @reference(path: [{table: "film_translation"}])
                                       @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak")
-          actorsSplit(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery @reference(path: [
+          actorsSplit(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery @reference(path: [
             {key: "film_actor_film_id_fkey"},
             {key: "film_actor_actor_id_fkey"}
           ])

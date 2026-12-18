@@ -128,7 +128,7 @@ class BatchedTableFieldPipelineTest {
         var schema = TestSchemaHelper.buildSchema("""
             type Actor @table(name: "actor") { name: String }
             type Film @table(name: "film") {
-                actorsByKey(actor_id: [Int!]! @lookupKey): [Actor!]! @splitQuery
+                actorsByKey(actor_id: [Int!]! @lookupKey): [Actor]! @splitQuery
                     @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
             }
             type Query { film: Film }

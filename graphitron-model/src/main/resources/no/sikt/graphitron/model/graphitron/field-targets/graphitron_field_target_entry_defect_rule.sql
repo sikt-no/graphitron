@@ -12,10 +12,9 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE da.graph_name = ?1 AND (da.directive_name = 'lookupKey' AND ft.wrapper_type_name IS NOT NULL)
 UNION ALL
 -- A lookup whose result cannot be null where a key matches no row, at the field, the detail its type
--- as the generator reads it: one value, at the root or below it, a miss being null, and the elements
--- of a root lookup's list, each key answering at its own position and an unmatched key's position
--- null. Below the root a list lookup narrows the parent's rows and fills no positions, so its
--- elements may refuse null. A connection is LOOKUP_KEY_ON_CONNECTION's above.
+-- as the generator reads it: one value, a miss being null, and the elements of a list, each key
+-- answering at its own position and an unmatched key's position null, at the root or below it. A
+-- connection is LOOKUP_KEY_ON_CONNECTION's above.
 SELECT DISTINCT f.graph_name, el.source_name, el.source_line, el.source_column,
        'LOOKUP_RESULT_NON_NULL' AS code, f.type_sdl AS detail, 'field-targets' AS stage
   FROM graphitron_field f
@@ -28,10 +27,7 @@ SELECT DISTINCT f.graph_name, el.source_name, el.source_line, el.source_column,
                    ON da.graph_name = a.graph_name AND da.coordinate = a.coordinate
                   AND da.directive_name = 'lookupKey'
                 WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name AND a.field_name = f.field_name)
-   AND (NOT f.is_list AND f.non_null
-        OR f.is_list AND f.item_non_null
-           AND EXISTS (SELECT 1 FROM graphql_root_operation ro
-                        WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name))
+   AND (NOT f.is_list AND f.non_null OR f.is_list AND f.item_non_null)
 UNION ALL
 -- A lookup below the root returning one value, read in a query of its own with @splitQuery, at the
 -- field: the batched lookup answering one value per parent is not generated yet, where the inline

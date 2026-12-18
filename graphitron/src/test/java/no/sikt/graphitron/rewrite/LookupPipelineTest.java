@@ -27,7 +27,7 @@ class LookupPipelineTest {
         var schema = TestSchemaHelper.buildSchema("""
             type Actor @table(name: "actor") { name: String }
             type Film @table(name: "film") {
-                actors(actor_id: [Int!]! @lookupKey): [Actor!]!
+                actors(actor_id: [Int!]! @lookupKey): [Actor]!
                     @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
             }
             type Query { film: Film }
@@ -49,7 +49,7 @@ class LookupPipelineTest {
         var schema = TestSchemaHelper.buildSchema("""
             type Actor @table(name: "actor") { name: String }
             type Film @table(name: "film") {
-                actors(actor_id: [Int!]! @lookupKey): [Actor!]!
+                actors(actor_id: [Int!]! @lookupKey): [Actor]!
                     @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
             }
             type Query { film: Film }
@@ -79,7 +79,7 @@ class LookupPipelineTest {
             }
             type FilmActor @table(name: "film_actor") { lastUpdate: String @field(name: "last_update") }
             type Film @table(name: "film") {
-                filmActors(key: [FilmActorKey!]! @lookupKey): [FilmActor!]!
+                filmActors(key: [FilmActorKey!]! @lookupKey): [FilmActor]!
             }
             type Query { film: Film }
             """);

@@ -40,7 +40,7 @@ class MultisetPathInvariantTest {
             film);
         var units = new GeneratedUnits(DEFAULT_OUTPUT_PACKAGE);
         assertThatThrownBy(() -> new CallWrap.LookupMultiset(List.of(), null, film, mapping,
-                units.inputRowsMethod(units.fetchers("Query"), "films"), null))
+                units.inputRowsMethod(units.fetchers("Query"), "films"), null, Arity.LIST))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("an empty one correlates nothing to the parent");
     }

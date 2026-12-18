@@ -3017,7 +3017,7 @@ class GraphQLQueryTest {
         assertThat(data).extractingByKey("filmById", as(LIST))
             .first(as(MAP)).extractingByKey("actors", as(list(Map.class)))
             .extracting(a -> a.get("firstName"))
-            .containsExactlyInAnyOrder("PENELOPE", "NICK");
+            .containsExactly("PENELOPE", "NICK");
     }
 
     @Test
@@ -3032,14 +3032,26 @@ class GraphQLQueryTest {
     }
 
     @Test
-    void inlineLookupTableField_fkFilter_excludesActorsNotInFilm() {
-        // Film 1 cast: actors 1, 2. Actor 3 (ED) is not in film 1 — the FK chain drops him.
+    void inlineLookupTableField_actorNotInFilm_answersNullAtItsPosition() {
+        // The film's cast: actors 1, 2. Actor 3 (ED) is not in it, so his key reaches no row from
+        // this film and holds null at its position.
         int film = ownFilm(1, 2);
         Map<String, Object> data = execute(
             "{ filmById(film_id: [\"" + film + "\"]) { actors(actor_id: [1, 3]) { firstName } } }");
         assertThat(data).extractingByKey("filmById", as(LIST))
             .first(as(MAP)).extractingByKey("actors", as(list(Map.class)))
-            .extracting(a -> a.get("firstName")).containsExactly("PENELOPE");
+            .extracting(a -> a == null ? null : a.get("firstName")).containsExactly("PENELOPE", null);
+    }
+
+    @Test
+    void inlineLookupTableField_repeatedKey_answersEachPosition() {
+        // A key is answered at each of its positions, never deduplicated.
+        Map<String, Object> data = execute(
+            "{ filmById(film_id: [\"1\"]) { actors(actor_id: [2, 1, 2]) { firstName } } }");
+        assertThat(data).extractingByKey("filmById", as(LIST))
+            .first(as(MAP)).extractingByKey("actors", as(list(Map.class)))
+            .extracting(a -> a.get("firstName"))
+            .containsExactly("NICK", "PENELOPE", "NICK");
     }
 
     @Test
@@ -3064,10 +3076,10 @@ class GraphQLQueryTest {
     }
 
     @Test
-    void inlineLookupTableField_acrossMultipleParents_perFilmFiltering() {
+    void inlineLookupTableField_acrossMultipleParents_perFilmPositions() {
         // Film 1 cast: PENELOPE (1), NICK (2). Film 2 cast: PENELOPE (1), ED (3). The two films
         // are the test's own, cast the same way (castTwins).
-        // Same input [1, 3] on both → film 1 has only PENELOPE; film 2 has both.
+        // Same input [1, 3] on both: film 1 answers PENELOPE and null; film 2 answers both.
         var twins = castTwins();
         Map<String, Object> data = execute(
             "{ filmById(film_id: [" + twins.ids() + "]) { filmId actors(actor_id: [1, 3]) { firstName } } }");
@@ -3075,12 +3087,12 @@ class GraphQLQueryTest {
 
         var film1 = films.element(0, as(MAP)).containsEntry("filmId", twins.one());
         film1.extractingByKey("actors", as(list(Map.class)))
-            .extracting(a -> a.get("firstName")).containsExactly("PENELOPE");
+            .extracting(a -> a == null ? null : a.get("firstName")).containsExactly("PENELOPE", null);
 
         var film2 = films.element(1, as(MAP)).containsEntry("filmId", twins.two());
         film2.extractingByKey("actors", as(list(Map.class)))
             .extracting(a -> a.get("firstName"))
-            .containsExactlyInAnyOrder("PENELOPE", "ED");
+            .containsExactly("PENELOPE", "ED");
     }
 
     // ===== @splitQuery Batched(Lookup)TableField DataLoader fan-out =====
@@ -3211,23 +3223,22 @@ class GraphQLQueryTest {
     }
 
     @Test
-    void splitTableFieldList_honoursDefaultOrder_underALookupKeyNarrowing() {
-        // The @lookupKey arm of the same coordinate family. @lookupKey narrows which rows the
-        // batch returns; it is not an axis on which a declared sort may turn, so the narrowed
-        // batch carries the same ORDER BY its plain sibling carries. Both holders keep rows
-        // after the narrowing, and both are stored contradicting the sort, so each element list
-        // is an independent proof.
+    void splitTableFieldList_underALookupKey_answersOnePositionPerKeyInKeyOrder() {
+        // The @lookupKey sibling answers by position, not by its @defaultOrder: per holder one slot
+        // per key, in key order, null where the key reaches none of that holder's rows, a repeated
+        // key answered at each of its positions. Holder 1 stores ZETA, ALFA, MIKE and holder 2
+        // BRAVO, YOTA, so key order contradicts both storage order and the declared sort.
         Map<String, Object> data = execute(
             "{ roleHolders { holderName "
-                + "rolesByCode(role_code: [\"ZETA\", \"ALFA\", \"YOTA\", \"BRAVO\"]) { roleCode } } }");
+                + "rolesByCode(role_code: [\"ZETA\", \"ALFA\", \"YOTA\", \"ZETA\"]) { roleCode } } }");
 
         var holders = assertThat(data).extractingByKey("roleHolders", as(list(Map.class)));
         holders.element(0, as(MAP)).extractingByKey("rolesByCode", as(list(Map.class)))
-            .extracting(r -> r.get("roleCode"))
-            .containsExactly("ALFA", "ZETA");
+            .extracting(r -> r == null ? null : r.get("roleCode"))
+            .containsExactly("ZETA", "ALFA", null, "ZETA");
         holders.element(1, as(MAP)).extractingByKey("rolesByCode", as(list(Map.class)))
-            .extracting(r -> r.get("roleCode"))
-            .containsExactly("BRAVO", "YOTA");
+            .extracting(r -> r == null ? null : r.get("roleCode"))
+            .containsExactly(null, null, "YOTA", null);
     }
 
     @SuppressWarnings("unchecked")
@@ -3451,17 +3462,17 @@ class GraphQLQueryTest {
         var byId = films.stream().collect(java.util.stream.Collectors.toMap(
             f -> (Integer) f.get("filmId"), f -> (List<Map<String, Object>>) f.get("actorsBySplitLookup")));
 
-        assertThat(byId.get(twins.one())).extracting(a -> a.get("actorId")).containsExactlyInAnyOrder(1, 2);
-        assertThat(byId.get(twins.two())).extracting(a -> a.get("actorId")).containsExactly(1);
-        // Film 3 is cast by a sibling class too (actor 2 among others), so only the seeded pair is named.
-        assertThat(byId.get(3)).extracting(a -> a.get("actorId")).contains(1);
+        assertThat(byId.get(twins.one())).extracting(a -> a.get("actorId")).containsExactly(1, 2);
+        assertThat(byId.get(twins.two())).extracting(a -> a == null ? null : a.get("actorId")).containsExactly(1, null);
+        // Film 3 is cast by a sibling class too (actor 2 among others), so only the seeded actor is named.
+        assertThat(byId.get(3)).hasSize(2).first().extracting(a -> a.get("actorId")).isEqualTo(1);
     }
 
     @SuppressWarnings("unchecked")
     @Test
     void splitLookupTableField_filterExcludesActorsNotInFilm() {
-        // actor_id: [3] → only films 2 and 5 have actor 3. Films 1, 3, 4 return empty lists;
-        // scatter correctly places empty sublists in their slots.
+        // actor_id: [3]: only films 2 and 5 have actor 3. Every film answers one position, holding
+        // null where the film does not have actor 3.
         var twins = castTwins();
         Map<String, Object> data = execute(
             "{ films { filmId actorsBySplitLookup(actor_id: [3]) { actorId } } }");
@@ -3471,11 +3482,11 @@ class GraphQLQueryTest {
             f -> (Integer) f.get("filmId"), f -> (List<Map<String, Object>>) f.get("actorsBySplitLookup")));
 
         // Films 3 and 4 are cast by a sibling class too (actor 3 among others), so for those two
-        // the filter is proven by no actor other than 3 coming back, whether the list is empty or holds 3.
-        assertThat(byId.get(twins.one())).isEmpty();
+        // the position is proven by no actor other than 3 coming back, whether it holds null or 3.
+        assertThat(byId.get(twins.one())).containsExactly((Map<String, Object>) null);
         assertThat(byId.get(twins.two())).extracting(a -> a.get("actorId")).containsExactly(3);
-        assertThat(byId.get(3)).extracting(a -> a.get("actorId")).isSubsetOf(3);
-        assertThat(byId.get(4)).extracting(a -> a.get("actorId")).isSubsetOf(3);
+        assertThat(byId.get(3)).hasSize(1).extracting(a -> a == null ? null : a.get("actorId")).isSubsetOf(3, null);
+        assertThat(byId.get(4)).hasSize(1).extracting(a -> a == null ? null : a.get("actorId")).isSubsetOf(3, null);
         assertThat(byId.get(5)).extracting(a -> a.get("actorId")).containsExactly(3);
     }
 
@@ -4290,7 +4301,7 @@ class GraphQLQueryTest {
     @Test
     void recordLookupTableField_singleFilm_returnsFilteredActors() {
         // FilmDetails.actorsByLookup: record-sourced lookup-keyed batched read, DataLoader-batched and keyed by
-        // the Film record's film_id, narrowed by the caller's actor_id list via VALUES-join.
+        // the Film record's film_id, one position per caller actor_id via the VALUES join.
         // Film 1 (ACADEMY DINOSAUR) cast: PENELOPE (1), NICK (2).
         Map<String, Object> data = execute(
             "{ filmById(film_id: [\"1\"]) { filmDetails { actorsByLookup(actor_id: [1, 2]) { actorId firstName } } } }");
@@ -4312,7 +4323,7 @@ class GraphQLQueryTest {
             .first(as(MAP))
             .extractingByKey("filmDetails", as(MAP))
             .extractingByKey("actorsByLookup", as(list(Map.class)))
-            .extracting(a -> a.get("firstName")).containsExactly("PENELOPE");
+            .extracting(a -> a == null ? null : a.get("firstName")).containsExactly("PENELOPE", null);
     }
 
     @SuppressWarnings("unchecked")
@@ -4321,8 +4332,8 @@ class GraphQLQueryTest {
         // FilmDetailsCarrier is record-backed (Query.filmDetailsBatch returns List<FilmRecord>), so
         // actorsByLookup is a record-sourced lookup-keyed batched read. 3 carriers + 1 batched
         // lookup child = 2 round-trips. Unbatched: 1 + 3 = 4.
-        // Film 2 cast: PENELOPE (1), ED (3). Film 3 cast: PENELOPE (1). actor_id: [1, 3] →
-        // film 1 gets {1}; film 2 gets {1, 3}; film 3 gets {1}.
+        // Film 2 cast: PENELOPE (1), ED (3). Film 3 cast: PENELOPE (1). actor_id: [1, 3]: film 1
+        // answers 1 and null; film 2 answers 1 and 3; film 3 answers 1 and, at the second, 3 or null.
         var twins = castTwins();
         QUERY_COUNT.set(0);
         Map<String, Object> data = execute(
@@ -4334,10 +4345,12 @@ class GraphQLQueryTest {
             f -> (Integer) f.get("filmId"),
             f -> (List<Map<String, Object>>) f.get("actorsByLookup")));
 
-        assertThat(byId.get(twins.one())).extracting(a -> a.get("actorId")).containsExactly(1);
-        assertThat(byId.get(twins.two())).extracting(a -> a.get("actorId")).containsExactlyInAnyOrder(1, 3);
-        // A sibling class may also cast actor 3 in film 3, so film 3 names its seeded actor and the filter's bound.
-        assertThat(byId.get(3)).extracting(a -> a.get("actorId")).contains(1).isSubsetOf(1, 3);
+        assertThat(byId.get(twins.one())).extracting(a -> a == null ? null : a.get("actorId")).containsExactly(1, null);
+        assertThat(byId.get(twins.two())).extracting(a -> a.get("actorId")).containsExactly(1, 3);
+        // A sibling class may also cast actor 3 in film 3, so film 3 names its seeded actor and the second position's bound.
+        assertThat(byId.get(3)).hasSize(2).first().extracting(a -> a.get("actorId")).isEqualTo(1);
+        assertThat(byId.get(3).get(1)).satisfiesAnyOf(
+            a -> assertThat(a).isNull(), a -> assertThat(a).containsEntry("actorId", 3));
     }
 
     @SuppressWarnings("unchecked")
@@ -4953,9 +4966,10 @@ class GraphQLQueryTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    void splitQueryLookupList_dynamicOrderByArg_sortsEachParentsRowsByNamedField() {
-        // The second batched arm that carries an ordering slot: the keyed-lookup rows method.
-        // Same argument, same inversion of the primary-key default, one call site over.
+    void splitQueryLookupList_dynamicOrderByArg_answersInKeyOrder() {
+        // A lookup answers one position per key in key order, so the @orderBy argument beside it
+        // has nothing to order: the same argument that inverts the plain sibling leaves this one
+        // in key order, a film without the key holding null at its position.
         var twins = castTwins();
         Map<String, Object> data = execute(
             "{ filmById(film_id: [" + twins.ids() + "]) { filmId actorsOrderedBySplitLookup("
@@ -4965,11 +4979,11 @@ class GraphQLQueryTest {
         var byId = films.stream().collect(java.util.stream.Collectors.toMap(
             f -> (Integer) f.get("filmId"),
             f -> (List<Map<String, Object>>) f.get("actorsOrderedBySplitLookup")));
-        assertThat(byId.get(twins.one())).extracting(a -> a.get("lastName"))
-            .as("the lookup key narrows the rows; the argument still orders what survives")
-            .containsExactly("WAHLBERG", "GUINESS");
-        assertThat(byId.get(twins.two())).extracting(a -> a.get("lastName"))
-            .containsExactly("GUINESS", "CHASE");
+        assertThat(byId.get(twins.one())).extracting(a -> a == null ? null : a.get("lastName"))
+            .as("one position per key, in key order")
+            .containsExactly("GUINESS", "WAHLBERG", null);
+        assertThat(byId.get(twins.two())).extracting(a -> a == null ? null : a.get("lastName"))
+            .containsExactly("GUINESS", null, "CHASE");
     }
 
     @SuppressWarnings("unchecked")
@@ -5766,7 +5780,7 @@ class GraphQLQueryTest {
         // classifier, emitter, and wiring all route via BatchKeyField uniformly, so
         // @splitQuery + @lookupKey at nested depth takes the same path as the top-level
         // Film.actorsBySplitLookup.
-        // actor_id: [1, 2] → film 1 gets {1, 2}; film 2 gets {1}.
+        // actor_id: [1, 2]: film 1 answers 1 and 2; film 2 answers 1 and null.
         var twins = castTwins();
         QUERY_COUNT.set(0);
         Map<String, Object> data = execute(
@@ -5776,8 +5790,8 @@ class GraphQLQueryTest {
         var byId = films.stream().collect(java.util.stream.Collectors.toMap(
             f -> (Integer) f.get("filmId"),
             f -> (List<Map<String, Object>>) ((Map<String, Object>) f.get("info")).get("castByKey")));
-        assertThat(byId.get(twins.one())).extracting(a -> a.get("actorId")).containsExactlyInAnyOrder(1, 2);
-        assertThat(byId.get(twins.two())).extracting(a -> a.get("actorId")).containsExactly(1);
+        assertThat(byId.get(twins.one())).extracting(a -> a.get("actorId")).containsExactly(1, 2);
+        assertThat(byId.get(twins.two())).extracting(a -> a == null ? null : a.get("actorId")).containsExactly(1, null);
     }
 
     // ===== stores — directive-driven @asConnection (emit-time synthesis) =====

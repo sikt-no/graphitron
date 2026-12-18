@@ -251,7 +251,7 @@ class QueryViewRendererTest {
         String out = render("""
             type Customer @table(name: "customer") { firstName: String @field(name: "FIRST_NAME") }
             type Store @table(name: "store") {
-              customers(customer_id: ID! @lookupKey): [Customer!]! @splitQuery
+              customers(customer_id: ID! @lookupKey): [Customer]! @splitQuery
             }
             extend type Query { store: Store }
             """, "{ store { customers { firstName } } }");

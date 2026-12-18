@@ -1002,9 +1002,8 @@ public final class LauncherCommands {
      * on it rather than asserting a shape the model contradicts; the validator accepts that
      * schema today, a recorded mirror gap.
      *
-     * <p>The list shape carries the coordinate's ordering, the same projection
-     * {@link #batchedResultOf} performs for the plain batched sibling: the two are one leaf type
-     * rendered by one method, so {@code @lookupKey} is not an axis a declared sort may turn on.
+     * <p>The list shape carries no ordering: a lookup answers one position per key, in key order,
+     * so a declared sort has nothing to order.
      */
     private static LauncherCommand batchedLookupRow(
             no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField blf,
@@ -1031,8 +1030,7 @@ public final class LauncherCommands {
             where,
             new Invocation.Batched(blf.sourceKey(), blf.loaderRegistration()),
             tenancy,
-            new ResultShape.RecordList(
-                orderingOf(blf.orderBy(), blf.parentTypeName(), blf.name(), units)),
+            new ResultShape.RecordList(null),
             units.selectionOccurrences());
     }
 
@@ -1463,7 +1461,8 @@ public final class LauncherCommands {
             case LaunchSource.AnchorTable ignored -> false;
             case LaunchSource.DiscriminatedTable ignored -> false;
             case LaunchSource.CorrelatedChain ignored -> false;
-            case LaunchSource.CorrelatedLookupChain ignored -> false;
+            // A lookup places each row at its key's position, so key order is the list's order.
+            case LaunchSource.CorrelatedLookupChain ignored -> true;
             case LaunchSource.DiscriminatedCorrelatedChain ignored -> false;
             case LaunchSource.PivotAggregate ignored -> false;
         };

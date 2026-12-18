@@ -109,6 +109,13 @@ public final class ReservedAliases {
     public static final String IDX = no.sikt.graphitron.emit.KeyedValues.INDEX;
 
     /**
+     * A child {@code @lookupKey}'s key position: the lookup derived table's index column, relabelled
+     * so it is projected beside a parent input's {@link #IDX}, read back by the lookup's own scatter, which places each row at its
+     * key's position in its parent's list.
+     */
+    public static final String KEY_IDX = "__key_idx__";
+
+    /**
      * The batched connection page's windowed row number ({@code ROW_NUMBER() OVER (PARTITION BY
      * <idx>)}): written by the batched connection launcher's ranked projection, read by its own
      * outer page filter and by the connection scatter helper's per-parent slice.

@@ -178,7 +178,7 @@ class FetcherPipelineTest {
     private static final String RECORD_LOOKUP_TABLE_SDL = """
             type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
             type FilmDetails {
-              actorsByLookup(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+              actorsByLookup(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
                 {key: "film_actor_film_id_fkey"},
                 {key: "film_actor_actor_id_fkey"}
               ])

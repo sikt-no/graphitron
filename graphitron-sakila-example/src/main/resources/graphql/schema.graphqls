@@ -2661,8 +2661,8 @@ type SplitParentTag @table(name: "split_parent_tag") {
 # NO primary key, the shape a consumer reported. A keyless target leaves the deterministic-order
 # validator no key to fall back on, so it compels an explicit @defaultOrder on any list field
 # returning role_assignment and the author cannot opt out of the contract; the batched emission
-# then has to honour it. Two coordinates over the same target so both batched list arms are
-# covered: `roles` is the plain batched child, `rolesByCode` the @lookupKey-narrowed one. The seed
+# then has to honour it. `rolesByCode` is the @lookupKey sibling over the same target, which answers
+# one position per key in key order instead, its @defaultOrder having nothing to order. The seed
 # stores each holder's rows in an order that contradicts role_code, so the assertions can fail.
 type RoleHolder @table(name: "role_holder") {
     holderId:   Int!    @field(name: "HOLDER_ID")
@@ -2670,7 +2670,7 @@ type RoleHolder @table(name: "role_holder") {
     roles: [RoleAssignment!]! @splitQuery
         @reference(path: [{key: "role_assignment_holder_id_fkey"}])
         @defaultOrder(fields: [{name: "ROLE_CODE"}])
-    rolesByCode(role_code: [String!] @lookupKey): [RoleAssignment!]! @splitQuery
+    rolesByCode(role_code: [String!] @lookupKey): [RoleAssignment]! @splitQuery
         @reference(path: [{key: "role_assignment_holder_id_fkey"}])
         @defaultOrder(fields: [{name: "ROLE_CODE"}])
 }
@@ -3010,10 +3010,10 @@ type FilmDetails {
     language: [Language!]! @reference(path: [{key: "film_language_id_fkey"}])
     # Record-backed parent + @lookupKey. Classifies as a record-sourced
     # Lookup-keyed batched read — DataLoader-batches actor lookups keyed by the Film record's
-    # film_id, with the lookup-input VALUES join narrowing by the caller-provided actor_id list.
+    # film_id, answering one position per caller-provided actor_id through the lookup-input VALUES join.
     # @splitQuery is not needed on record-parent fields; classifyChildFieldOnResultType never
     # inspects it (record-parent table-bound fields are DataLoader-batched unconditionally).
-    actorsByLookup(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+    actorsByLookup(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
@@ -3039,7 +3039,7 @@ type FilmDetailsCarrier {
         method: "titleTitlecase"
     })
     language: [Language!]! @reference(path: [{key: "film_language_id_fkey"}])
-    actorsByLookup(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+    actorsByLookup(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
@@ -3335,8 +3335,8 @@ type Film implements Node & Searchable @table(name: "film") @node {
     # (same-table NestingField), then batch-load Language via DataLoader from FilmDetails.language.
     filmDetails: FilmDetails
     # argres Phase 2a: child-level @lookupKey via junction table (film_actor).
-    # VALUES+USING keyset narrows by actor_id; FK chain restricts to the parent film.
-    actors(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+    # VALUES keyset answers one position per actor_id; FK chain restricts to the parent film.
+    actors(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
@@ -3344,21 +3344,21 @@ type Film implements Node & Searchable @table(name: "film") @node {
     # argument, so the emit for actors stays byte-identical. The non-key first_name argument
     # renders its column predicate inside the LookupMultiset inner select's WHERE, beside the FK
     # correlation and the join to the input rows.
-    actorsGenerated(actor_id: [Int!] @lookupKey, first_name: String @field(name: "first_name")): [Actor!]! @reference(path: [
+    actorsGenerated(actor_id: [Int!] @lookupKey, first_name: String @field(name: "first_name")): [Actor]! @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
     # Lookup-keyed batched fixture (@splitQuery + @lookupKey). Same junction-path shape as actors
-    # above, but DataLoader-batched — each Film gets its own filtered actor list via the
+    # above, but DataLoader-batched: each Film gets one position per actor key via the
     # flat-SELECT + VALUES+ON keyset + per-parent scatter shape.
-    actorsBySplitLookup(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery @reference(path: [
+    actorsBySplitLookup(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
     # Generated-filter twin of actorsBySplitLookup above, again a sibling rather than an added
     # argument. The batched loader folds the same glue call into its DSL.noCondition().and(...)
     # WHERE, against the child alias.
-    actorsBySplitLookupGenerated(actor_id: [Int!] @lookupKey, first_name: String @field(name: "first_name")): [Actor!]! @splitQuery @reference(path: [
+    actorsBySplitLookupGenerated(actor_id: [Int!] @lookupKey, first_name: String @field(name: "first_name")): [Actor]! @splitQuery @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
@@ -3424,7 +3424,7 @@ type Film implements Node & Searchable @table(name: "film") @node {
     actorsOrderedBySplitLookup(
         actor_id: [Int!] @lookupKey,
         order: ActorOrderBy @orderBy
-    ): [Actor!]! @splitQuery @reference(path: [
+    ): [Actor]! @splitQuery @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ]) @defaultOrder(primaryKey: true)
@@ -3769,7 +3769,7 @@ type FilmInfo {
     # plain-object NestingField. Classifier, emitter, and wiring paths all
     # treat the batched and batched-lookup leaves uniformly via BatchKeyField;
     # this fixture verifies the lookup arm ships too.
-    castByKey(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery @reference(path: [
+    castByKey(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
@@ -3838,7 +3838,7 @@ type FilmInlineBundle {
         className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
         method: "languageNameStartsWith"}, override: true)): Language
         @reference(path: [{key: "film_language_id_fkey"}])
-    actorsByKey(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+    actorsByKey(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
@@ -3850,7 +3850,7 @@ type FilmInlineBundle {
     # fixture's parameters are the concrete, incompatible jOOQ types FilmActor and Actor, so
     # reversing the two aliases fails to compile in compile-spec. The four sites R284 originally
     # swapped did not include this one, and every Table<?>-typed lookup fixture compiled either way.
-    actorsByKeyViaJunctionCondition(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+    actorsByKeyViaJunctionCondition(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
         {key: "film_actor_film_id_fkey"},
         {condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",

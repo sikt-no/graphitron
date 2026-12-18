@@ -1,6 +1,5 @@
 package no.sikt.graphitron.render;
 
-import no.sikt.graphitron.emit.KeyedValues;
 
 import no.sikt.graphitron.command.Arity;
 import no.sikt.graphitron.command.CallWrap;
@@ -458,9 +457,19 @@ public final class ProjectionUnitRenderer {
 
         var onCondition = input.on("input");
 
-        code.addStatement("fields.add($T.multiset($L).as($L))",
-            DSL, lookupInnerSelect(c, lm, aliases, terminalAlias, onCondition, rowGate, outputPackage),
-            rkAlias(c));
+        // A list answers by position: the matched rows carry their key's position, and the
+        // converter turns them into one slot per key, null where the key matched no row. A single
+        // value is read off the multiset as its first record.
+        if (lm.arity() == Arity.LIST) {
+            code.add(LookupRows.positionsConverter("positions", "rows.size()"));
+            code.addStatement("fields.add($T.multiset($L).convertFrom(positions).as($L))",
+                DSL, lookupInnerSelect(c, lm, aliases, terminalAlias, onCondition, rowGate, outputPackage),
+                rkAlias(c));
+        } else {
+            code.addStatement("fields.add($T.multiset($L).as($L))",
+                DSL, lookupInnerSelect(c, lm, aliases, terminalAlias, onCondition, rowGate, outputPackage),
+                rkAlias(c));
+        }
         code.endControlFlow();
         return code.build();
     }
@@ -473,6 +482,7 @@ public final class ProjectionUnitRenderer {
         sel.add("$T.select($L)", DSL,
             ProjectionCall.fromOccurrences(c.callee(), CodeBlock.of("entry.getValue()"),
                 CodeBlock.of("$L", terminalAlias), NO_ROW_GATE, outputPackage, c.calleeTakesDsl()));
+        sel.add("\n        .select($L)", LookupRows.keyPositionField("input"));
         sel.add("\n        .from($L)", terminalAlias);
         // JOIN chain from the terminal hop back towards step 0.
         for (int i = path.size() - 1; i >= 1; i--) {
@@ -494,7 +504,6 @@ public final class ProjectionUnitRenderer {
             where.add("\n        .and($L)", rowGate);
         }
         sel.add("\n        .where($L)", where.build());
-        sel.add("\n        .orderBy($L)", KeyedValues.index("input"));
         return sel.build();
     }
 

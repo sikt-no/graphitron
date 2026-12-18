@@ -60,11 +60,11 @@ class ProjectionMembershipTest {
                                         @pivot(on: "lang_code", value: "title_txt")
             language: Language @reference(path: [{key: "film_language_id_fkey"}])
             languageName: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])
-            actors(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
+            actors(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
                 {key: "film_actor_film_id_fkey"},
                 {key: "film_actor_actor_id_fkey"}
             ])
-            actorsSplit(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery @reference(path: [
+            actorsSplit(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery @reference(path: [
                 {key: "film_actor_film_id_fkey"},
                 {key: "film_actor_actor_id_fkey"}
             ])

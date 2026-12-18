@@ -1,5 +1,6 @@
 package no.sikt.graphitron.render;
 
+import no.sikt.graphitron.command.ReservedAliases;
 import no.sikt.graphitron.emit.KeyedValues;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -33,6 +34,10 @@ public final class LookupRows {
 
     private static final ClassName LIST_CLASS = ClassName.get("java.util", "List");
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
+    private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
+    private static final ClassName RESULT = ClassName.get("org.jooq", "Result");
+    private static final ClassName COLLECTIONS = ClassName.get("java.util", "Collections");
+    private static final ClassName FUNCTION = ClassName.get("java.util.function", "Function");
 
     private LookupRows() {}
 
@@ -128,6 +133,71 @@ public final class LookupRows {
      */
     public static String inputTableAlias(String fieldName) {
         return fieldName + "Input";
+    }
+
+    /**
+     * The lookup derived table's index column ({@link KeyedValues#index}), the key's position,
+     * relabelled {@link ReservedAliases#KEY_IDX} so it stands apart from a parent input's
+     * {@link KeyedValues#INDEX}: selected beside the projection so the fetched rows can be placed
+     * at their keys' positions afterwards.
+     */
+    public static CodeBlock keyPositionField(String inputLocal) {
+        return CodeBlock.of("$L.as($S)", KeyedValues.index(inputLocal), ReservedAliases.KEY_IDX);
+    }
+
+    /**
+     * The batched child lookup's tail: per parent a list of {@code keyCount} slots, each fetched
+     * row placed at its parent ({@link ReservedAliases#IDX}) and its key
+     * ({@link ReservedAliases#KEY_IDX}), so a key that matched no row leaves its slot {@code null}
+     * and a repeated key fills each of its positions. A key matching several rows keeps the
+     * first, as a root lookup does.
+     */
+    public static CodeBlock scatterByParentAndKey(String flatLocal, String parentCount, String keyCount) {
+        TypeName listOfRecord = ParameterizedTypeName.get(LIST_CLASS, RECORD);
+        TypeName listOfLists = ParameterizedTypeName.get(LIST_CLASS, listOfRecord);
+        return CodeBlock.builder()
+            .addStatement("$T lookupByParent = new $T<>($L)", listOfLists, ARRAY_LIST, parentCount)
+            .beginControlFlow("for (int lookupParent = 0; lookupParent < $L; lookupParent++)", parentCount)
+            .addStatement("lookupByParent.add(new $T<$T>($T.nCopies($L, ($T) null)))",
+                ARRAY_LIST, RECORD, COLLECTIONS, keyCount, RECORD)
+            .endControlFlow()
+            .beginControlFlow("for ($T lookupRow : $L)", RECORD, flatLocal)
+            .addStatement("$T lookupSlots = lookupByParent.get(lookupRow.get($S, $T.class))",
+                listOfRecord, ReservedAliases.IDX, Integer.class)
+            .addStatement("int lookupAt = lookupRow.get($S, $T.class)", ReservedAliases.KEY_IDX, Integer.class)
+            .beginControlFlow("if (lookupSlots.get(lookupAt) == null)")
+            .addStatement("lookupSlots.set(lookupAt, lookupRow)")
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return lookupByParent")
+            .build();
+    }
+
+    /**
+     * The inline child lookup's converter, declared as {@code local}: one parent's matched rows
+     * in, its list out, one slot per key of {@code keyCount}, each row at its key's position
+     * ({@link ReservedAliases#KEY_IDX}), {@code null} where the key matched no row. A key
+     * matching several rows keeps the first, as a root lookup does.
+     */
+    public static CodeBlock positionsConverter(String local, String keyCount) {
+        TypeName listOfRecord = ParameterizedTypeName.get(LIST_CLASS, RECORD);
+        TypeName resultOfRecord = ParameterizedTypeName.get(RESULT, RECORD);
+        TypeName function = ParameterizedTypeName.get(FUNCTION, resultOfRecord, listOfRecord);
+        return CodeBlock.builder()
+            .add("$T $L = lookupFound -> {\n", function, local)
+            .indent()
+            .addStatement("$T lookupSlots = new $T<$T>($T.nCopies($L, ($T) null))",
+                listOfRecord, ARRAY_LIST, RECORD, COLLECTIONS, keyCount, RECORD)
+            .beginControlFlow("for ($T lookupRow : lookupFound)", RECORD)
+            .addStatement("int lookupAt = lookupRow.get($S, $T.class)", ReservedAliases.KEY_IDX, Integer.class)
+            .beginControlFlow("if (lookupSlots.get(lookupAt) == null)")
+            .addStatement("lookupSlots.set(lookupAt, lookupRow)")
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return lookupSlots")
+            .unindent()
+            .add("};\n")
+            .build();
     }
 
     // ------------------------------------------------------------------------------------------
