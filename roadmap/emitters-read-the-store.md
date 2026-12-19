@@ -1009,6 +1009,15 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
   it tests; `CorpusExpectations` and `CorpusDocuments` stay, the fact documents' assertions and loader.
 * **The generator's inputs are values** `open`. `GraphQLRewriteGenerator` takes a `StoreHandle`,
   the `CapturedSchema` and the run's configuration, and its constructor over `CapturedGraph` goes.
+* **The generator writes nothing to the store** `blocked`, on "The generator builds no schema". The
+  dev loop loads the generator's own findings through `ReportFacts`, the walk's refusals into
+  `rejection_validation_error` and its advisories into `build_warning_`, so a reader that never
+  generates (an MCP server that only captures) sees neither; each becomes a defect a stage writes
+  from captured facts, and `ReportFacts`, `RejectionFacts`, `BuildWarningFacts` and the `rejection_`
+  arm of `diagnostic` go (Alf, 2026-12-19: the generator is not allowed to write to the store).
+  * **The walk's refusals and advisories with no stored defect are listed** `open`. Every
+    `Rejection` leaf and `BuildWarning` the walk raises is matched to the stage-written defect that
+    states it, or named as a gap a node here drains, as the pivot's and the UPDATE's refusals are.
 
 ### An emitter reaches a fact one way `open`
 
