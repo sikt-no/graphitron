@@ -18,9 +18,19 @@ A Claude Code instance asked to meet a user's requirement in a graphitron projec
 
 Today the MCP server lives inside the `mvn graphitron:dev` JVM, which someone has to start by hand, on a port fixed at `8488` that allows one per machine, and it answers about the one module the session was started in. Peer subgraphs' facts may sit in the same store, but every read leads with the session's own graph, so an agent working on one subgraph cannot see the others.
 
-When this item lands:
+When this item lands, the agent can, across every subgraph of the reactor:
 
-- **The agent sees every graph in the reactor as one supergraph.** The server discovers every graphitron-configured subgraph of the multi-module build it was started in and captures all of them into the one store it owns, so the agent can ask about any subgraph and about how they meet.
+- **Locate.** Find the types, fields, tables and services a requirement stated in words is about, by name or by meaning, wherever in the supergraph they are. Today only the catalog and the manual are searchable; `schema` takes an exact type name.
+- **See impact.** Given a coordinate, see what references it, inside its own subgraph and from its peers: `@key`s and entity extensions, `@reference` paths, the services and conditions that name it. The store holds these references (the reference-entry and code-reference-site families); no tool asks them today.
+- **Find precedent.** Find an existing pattern to copy, such as a field that joins two tables through a `@reference`, or a mutation writing a given table.
+- **Read a binding whole.** A type's or field's table, join path and backing class in one answer.
+- **Know what graphitron will accept.** Every refusal and defect the capture raises, for any subgraph, and the supergraph-scope ones (such as typeId uniqueness) across them.
+- **Do it within its context.** Every answer is bounded and leads with a summary; the agent reaches an item by search or by coordinate rather than by listing; a list says its total and pages. A dump of thousands of types or tens of thousands of fields is never the default. Today `schema` pages a hundred types at a time with every field of each, and `diagnostics` reads every row before paging in memory, which does not hold at fs-plattform's scale (thousands of types, tens of thousands of fields).
+- **Know how current an answer is.** Every answer says which graphs it covers and how current they are; a recapture inside a call is reported, not silent; while the store is still being captured the agent is told so, and no call blocks without bound.
+
+What changes structurally to make that possible:
+
+- **One server, one store, the whole reactor.** The server discovers every graphitron-configured subgraph of the multi-module build it was started in and captures all of them into the one store it owns, so the agent sees every graph in the reactor as one supergraph.
 - **The store is how the server understands the project.** It runs the model capture itself, without running the generator, answers from what the store holds, and decides what needs doing (what to recapture, what to build) from it.
 - **Current when asked.** The server brings the store up to date when something it is asked depends on has changed, rather than on a watcher's schedule.
 - **The agent owns the server.** The agent's client launches it as a regular Java program over stdio; its life is the agent's session. Any number of worktrees and agents run side by side, and a crash in one takes nothing else down.
@@ -32,6 +42,11 @@ When this item lands:
 ### Graphitron's own developers
 
 The same server serves the people building graphitron. Pointed at a consumer reactor such as fs-plattform, with the newest graphitron (a trunk snapshot or a local build) rather than the version the consumer's poms pin, it captures every subgraph of that reactor with the newest capture, and a graphitron session can ask the store directly what it made of them: which defects and refusals the newest capture raises across sis, opptak-subgraph, utdanningsregisteret and the rest, how they differ from what the pinned version accepts, and what a whole-reactor capture costs. Today that knowledge arrives second-hand, from a separate consumer session building against a trunk snapshot and reporting back ("reported by the fs-plattform session and not verified from here"), and nothing has measured a capture of a whole consumer reactor. So the server's graphitron version is chosen by whoever launches it, independently of the consumer's pom, and a consumer's poms and build are read, never changed.
+
+### How we will know
+
+- **For an agent meeting requirements:** a small set of real requirements from fs-plattform work, replayed by an agent with and without the server; success is the agent reaching a correct change with fewer tool calls and less context spent. Qualitative to begin with, recorded either way.
+- **For graphitron's developers:** a capture of the whole fs-plattform reactor with trunk completes, its cost is recorded, and the difference between its defects and refusals and what the pinned version accepts is readable from the store.
 
 ## Decided
 
@@ -74,6 +89,16 @@ To be researched before the plan is written, not answered here:
 - **Build tools.** Which builds the server runs, how it runs Maven (`mvnd`, the wrapper, plain `mvn`), and how a build's outcome reaches the agent. Whether `execute` belongs here.
 - **Versions.** The server captures with whichever graphitron it was launched as, newest included, against poms that may pin an older plugin: how it reads an older plugin's configuration, how it reports what an older version would have said differently, and what a consumer who wants the pinned version launches.
 - **The supergraph at the tool surface.** How tools present the supergraph and address one subgraph within it, and how answers across subgraphs are shaped; R643's peer doctrine (one peer-set predicate, payload from SDL-derived families only) is the starting point.
+- **Where "real sessions" come from.** fs-plattform session transcripts, a list of requirements Alf supplies, or both; otherwise the first question gets guessed.
+- **Addressing in a multi-graph store.** Whether a coordinate carries its subgraph (`sis:Type.field`), what the scope is when none is given, and how a type several subgraphs declare (an entity) answers: once, or once per subgraph. Every tool today is built around one graph name.
+- **Ranking and summarising.** What orders hits from a search across all subgraphs, and what summary leads. Today's instruction that an answer's first line summarises the whole set is a base to carry forward.
+- **Shared database catalogs.** Whether the subgraphs share one database, so `catalog.*` answers once for the supergraph; an input to what a whole-reactor capture costs. `catalog.search` builds an embedding index per graph at warm-up today, a start-up cost multiplied by the number of subgraphs.
+- **Registration.** How a consumer registers the server (a JBang command in a committed `.mcp.json`) and where it is launched (the reactor root), which the manual will need to say.
+- **Teaching the agent.** The ambient instructions and the `about` prompt are written for the dev JVM; how the server teaches an agent to work a supergraph (search, then coordinate, then drill down).
+- **Peer doctrine for a server with no home graph.** R643's inherited rules (peer answers from SDL-derived families only, never graph-private families or configuration rows) were written for a session that belongs to one graph and looks at its peers. This server has no home graph and promises every subgraph's database and code bindings. Recommended, pending Alf: every graph is first-class here, and the peer set only scopes supergraph-wide questions; R643's inherited constraints would then need the same restatement.
+- **Composition.** Whether full supergraph composition errors are in scope. No composer was found in the tree; recommended, pending Alf: out of scope, graphitron does not compose.
+- **Trying an edit before writing it.** The goal says "what a change would do, before it writes a line", which implies a dry run (hand the server proposed SDL, get the capture's verdict, touch no file); writing the file and recapturing may be enough if recapture is fast. Recommended: keep open until recapture cost is known.
+- **The SQL escape hatch.** Whether R776's read-only SQL becomes the agent's fallback for questions no tool covers, here or after.
 - **Leaving `graphitron:dev`.** What `dev` keeps, and the order of the move relative to R1228's node.
 
 ## Related items
