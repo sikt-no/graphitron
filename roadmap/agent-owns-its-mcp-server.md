@@ -78,7 +78,7 @@ No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal o
 
 **Partly absorbed, or their premise changes**
 
-- R643 "Supergraph peer surface for the dev loop" (Backlog): its MCP half, peer enumeration and peer schema questions, is this item's first outcome; its peer-set predicate and its rule that peer payload comes from SDL-derived families only are the starting point. Its LSP navigation half survives.
+- R643 "The language server navigates across a supergraph's peer subgraphs" (Backlog): its MCP half, peer enumeration and peer schema questions, moved here (Alf, 2026-12-19), and R643 now covers only the LSP's cross-subgraph navigation. Its inherited peer doctrine (one peer-set predicate, minted by whichever item lands first; peer payload from SDL-derived families only; never graph-private families or configuration rows) binds this item too.
 - R913 "An agent re-reads every diagnostic to learn what one edit changed" (Backlog): the capture-finished notification assumes a dev JVM capturing on a watcher's schedule and dissolves when the server recaptures inside the call that needs it; the delta half survives.
 - R594 "Snapshot axis keys are consistent across the snapshot-reporting MCP tools" (Backlog): the freshness axis is the dev snapshot's; whether its spelling still matters depends on how this item reports currency.
 
