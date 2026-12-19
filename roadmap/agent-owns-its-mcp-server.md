@@ -27,11 +27,16 @@ When this item lands:
 - **Building is a developer's build.** Tools that build run Maven as a developer would, `mvnd` included.
 - **`graphitron:dev` stops hosting the MCP server.** The language server is out of scope and stays where it is.
 
+### Graphitron's own developers
+
+The same server serves the people building graphitron. Pointed at a consumer reactor such as fs-plattform, with the newest graphitron (a trunk snapshot or a local build) rather than the version the consumer's poms pin, it captures every subgraph of that reactor with the newest capture, and a graphitron session can ask the store directly what it made of them: which defects and refusals the newest capture raises across sis, opptak-subgraph, utdanningsregisteret and the rest, how they differ from what the pinned version accepts, and what a whole-reactor capture costs. Today that knowledge arrives second-hand, from a separate consumer session building against a trunk snapshot and reporting back ("reported by the fs-plattform session and not verified from here"), and nothing has measured a capture of a whole consumer reactor. So the server's graphitron version is chosen by whoever launches it, independently of the consumer's pom, and a consumer's poms and build are read, never changed.
+
 ## Decided
 
 Rulings from Alf, 2026-12-19, which the plan must hold to:
 
 - "The question is what would make a claude code instance effective at using graphitron to answer requirements for the user. The current graph is a critical source of knowledge and the store is a representation of this in a form the MCP should be able to leverage. The agent must be able to see all graphs in the reactor since they're part of a single supergraph."
+- "Running the newest graphitron capture against the entire fs reactor would be amazing."
 - "We leave the lsp behind and focus on the MCP."
 - "Each lsp and MCP instance own their own stores." / "One MCP instance, one store. Multiple subgraphs in a reactor go to the same store."
 - "Re-scanning can be done on a need basis rather than continuously. Especially in the agentic flow where the agent knows when changes were made."
@@ -63,16 +68,43 @@ To be researched before the plan is written, not answered here:
 - **What "changed" means.** How the server knows the store is out of date when asked (what it checks, what counts as moved, including new and removed files and poms), given that the agent's word alone cannot vouch for files it did not touch.
 - **Deciding from the store.** Which facts decide what to recapture and what to build, and how that choice is reported to the agent.
 - **Build tools.** Which builds the server runs, how it runs Maven (`mvnd`, the wrapper, plain `mvn`), and how a build's outcome reaches the store and the agent. Whether `execute` and the `javac_` compile diagnostics belong here.
-- **Versions.** The server captures with its own graphitron version; what happens when the pom pins a different one.
+- **Versions.** The server captures with whichever graphitron it was launched as, newest included, against poms that may pin an older plugin: how it reads an older plugin's configuration, how it reports what an older version would have said differently, and what a consumer who wants the pinned version launches.
 - **The supergraph at the tool surface.** How tools present the supergraph and address one subgraph within it, and how answers across subgraphs are shaped; R643's peer doctrine (one peer-set predicate, payload from SDL-derived families only) is the starting point.
 - **Leaving `graphitron:dev`.** What `dev` keeps, and the order of the move relative to R1228's node.
 
-## Touches
+## Related items
 
-- R1228's "The generator writes nothing to the store".
-- R643 "Supergraph peer surface for the dev loop" (Backlog): plans the MCP peer tools and the one peer-set predicate this item's supergraph view needs; whether it is absorbed here, becomes a dependency, or is re-scoped is for the plan.
-- The mcp-diagnostics-delta-and-capture-notification item (Backlog), whose capture-finished notification assumed the shared dev JVM.
-- The lsp-compile-diagnostics-publish item (Backlog), the other planned reader of `javac_`.
+No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal of its own. Whether to absorb the halves below, or re-scope their items, is to be decided with Alf.
+
+**Partly absorbed, or their premise changes**
+
+- R643 "Supergraph peer surface for the dev loop" (Backlog): its MCP half, peer enumeration and peer schema questions, is this item's first outcome; its peer-set predicate and its rule that peer payload comes from SDL-derived families only are the starting point. Its LSP navigation half survives.
+- R913 "An agent re-reads every diagnostic to learn what one edit changed" (Backlog): the capture-finished notification assumes a dev JVM capturing on a watcher's schedule and dissolves when the server recaptures inside the call that needs it; the delta half survives.
+- R594 "Snapshot axis keys are consistent across the snapshot-reporting MCP tools" (Backlog): the freshness axis is the dev snapshot's; whether its spelling still matters depends on how this item reports currency.
+
+**Prerequisites**
+
+- R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, refusals reach the store only through the dev loop.
+- R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a whole-reactor store can give a graph a wrong backing depending on capture order until it lands.
+- R973 "A first capture into an empty store writes no classpath facts" (Backlog): a server starting from an empty store answers short until it lands.
+- R857 "A dev round refreshes what the edit touched" (Spec): what makes recapture on need cheap across many subgraphs; framed as a dev round, the mechanism carries over.
+
+**Inputs to the open questions**
+
+- R924 "What must re-run is a walk of the keys the schema already declares" and R872 "The keys say what a source owns, and the gatherer decides how to refresh it": what "changed" means, and refreshing sources several graphs share.
+- R917, R937 and R938 (store size, compaction on close, view count paid at every open), and R757, R868 and R918 (the store home's lifecycle): where the store lives and what start-up costs.
+- R897 "typeId uniqueness is enforced per graph and claimed at supergraph scope": a supergraph-scope check a whole-reactor store could serve.
+
+**Move with the server**
+
+- R1184 "Graphitron reads the database over a live connection" (Ready): its `DevMojo`-to-`GraphitronMcpServer` wiring of `database.definition` moves.
+- R776 (SQL against the store), R786 (`issue.report`), R470, R598 and R716 (MCP features and polish): goals unchanged; they would query a whole-supergraph store, and tests pinned in `graphitron-maven-plugin` move.
+- R684 "consumers share relations, not queries" (Ready): names `DevMojo` as the composition root; the server is a second one.
+
+**Touched only**
+
+- R430 "LSP publishes graphitron:dev compile diagnostics against generated-file URIs": the other planned reader of `javac_`.
+- R212 "IntelliJ plugin wrapping graphitron:dev LSP": its description of one JVM with the MCP server goes stale.
 - `docs/architecture/how-to/dev-loop-internals.adoc`, `explanation/fact-model.adoc`, and the manual's `how-to/dev-loop.adoc` and `how-to/mcp-agent-context.adoc`, which describe the MCP server inside the dev JVM.
 
 ## Architect consult
