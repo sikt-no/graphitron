@@ -22,6 +22,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R923` | A grain declares its corpora, so a cross-corpus grain can say so | Spec | 2026-09-05 | [plan](grain-declares-its-corpora.md) |
 | `R776` | An agent cannot run SQL against the fact store, only the queries we anticipated | Spec | 2026-08-21 | [plan](store-query-mcp-tool.md) |
 | `R1283` | An agent's own MCP server holds the whole supergraph its reactor builds | Spec | 2026-12-19 | [plan](agent-owns-its-mcp-server.md) |
+| `R1284` | Capture a set of Maven modules with the running graphitron, whatever version they configure | Spec | 2026-12-19 | [plan](capture-modules-with-the-running-version.md) |
 | `R1259` | Simplifying the capture model: graphitron reads graphql anchors, not graphql entries | Spec | 2026-12-11 | [plan](simplifying-the-capture-model.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
@@ -840,6 +841,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R776` [**An agent cannot run SQL against the fact store, only the queries we anticipated**](store-query-mcp-tool.md) — Spec, dx
 - `R913` [**An agent re-reads every diagnostic to learn what one edit changed**](mcp-diagnostics-delta-and-capture-notification.md) — Backlog, mcp
 - `R1283` [**An agent's own MCP server holds the whole supergraph its reactor builds**](agent-owns-its-mcp-server.md) — Spec, architecture
+- `R1284` [**Capture a set of Maven modules with the running graphitron, whatever version they configure**](capture-modules-with-the-running-version.md) — Spec, dx
 - `R733` [**Hold the build wall clock with a budget, and take the derived-read slices R732 left unmeasured**](build-wall-clock-guardrail.md) — Backlog, dx
 - `R1021` [**The javadoc reference gate renders 566 MB of HTML to check links javac checks while compiling**](javadoc-reference-gate-runs-in-javac.md) — Backlog, dx
 - `R872` [**The keys say what a source owns, and the gatherer decides how to refresh it**](warm-capture-empties-unpartitioned-catalog-relations.md) — Spec, architecture

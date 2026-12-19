@@ -113,6 +113,7 @@ No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal o
 
 **Prerequisites**
 
+- R1284 "Capture a set of Maven modules with the running graphitron, whatever version they configure" (Spec): the capture this server needs, stated as a tool of its own; the graphitron-developer half of this item rests on it most directly.
 - R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, refusals reach the store only through the dev loop.
 - R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a whole-reactor store can give a graph a wrong backing depending on capture order until it lands.
 - R973 "A first capture into an empty store writes no classpath facts" (Backlog): a server starting from an empty store answers short until it lands.
