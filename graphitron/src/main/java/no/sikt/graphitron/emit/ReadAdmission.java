@@ -53,8 +53,6 @@ public final class ReadAdmission {
         TABLE_PARTICIPANTS,
         /** Under an object, a list or one record rather than a connection. */
         NOT_A_CONNECTION,
-        /** A connection filling facets, which the keyed page does not count per parent yet. */
-        FACETED,
         /**
          * A field whose condition method takes the keys of the batch ({@code $parentKeys}) where the
          * lift's key is not its parent table's primary key, the key the page holds the batch by. Any

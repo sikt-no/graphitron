@@ -85,7 +85,8 @@ class ReadAdmissionTest {
         var loads = FACTS.read("scenarios/discriminated-child-connection",
             graph -> ChildLoadQuery.read(graph.handle()));
         assertThat(loads.coordinates()).containsExactlyInAnyOrder("Stream.events", "Stream.eventsWhere",
-            "Stream.eventsOfBatch", "Film.contents", "Stream.rows", "EventRow.sameStream", "EventRow.streams");
+            "Stream.eventsOfBatch", "Stream.eventsFaceted", "Film.contents", "Stream.rows", "EventRow.sameStream",
+            "EventRow.streams");
         // A path opening on a condition starts at the key's own table and joins on by the condition.
         var sameStream = loads.loadFor("EventRow", "sameStream").orElseThrow();
         assertThat(sameStream.anchor().tableName()).isEqualTo("jti_event");

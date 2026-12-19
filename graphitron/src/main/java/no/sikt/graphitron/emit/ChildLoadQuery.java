@@ -172,6 +172,7 @@ public final class ChildLoadQuery {
             .forEach(row -> frames.put(row.coordinate(), row));
         var connections = ConnectionQuery.read(store);
         var orders = OrderDispatchQuery.read(store);
+        var facets = ConnectionFacetsQuery.read(store);
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var cn = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
@@ -284,7 +285,8 @@ public final class ChildLoadQuery {
                     order, pageSize, selection,
                     connection.map(ConnectionQuery.Row::outcome).orElse(null),
                     row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
-                        row.value17()));
+                        row.value17()),
+                    facets.getOrDefault(coordinate, List.of()));
                 out.put(coordinate, new Load(page, parent, anchor, row.value12(), hops, frame, connection));
             });
         if (!out.keySet().equals(admitted)) {

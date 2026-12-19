@@ -149,17 +149,13 @@ public final class RootQuery {
      * picks its order by, {@code null} where it picks none. A lookup's list follows its keys rather
      * than an order, so it states no order; a list with a choice reads the default order where the
      * client picks none. {@code routine} is the routine whose result its rows are read from, and the
-     * steps on to its table, {@code null} for a read of a table. {@code facets} are the facets a
-     * connection surfaces, in the order it surfaces them, as {@link RootFacetsQuery} reads them, none for
-     * a connection surfacing none and for a list or a record.
+     * steps on to its table, {@code null} for a read of a table.
      */
-    public record Emitted(PageValues page, boolean list, List<LookupArg> keys,
-                          List<RootFacetsQuery.Facet> facets, Routine routine)
+    public record Emitted(PageValues page, boolean list, List<LookupArg> keys, Routine routine)
             implements Result {
         public Emitted {
             Objects.requireNonNull(page, "page");
             keys = List.copyOf(keys);
-            facets = List.copyOf(facets);
         }
 
         @Override
@@ -206,9 +202,17 @@ public final class RootQuery {
             return page.connection();
         }
 
+        /**
+         * The facets its connection surfaces, in the order it surfaces them, none for a connection
+         * surfacing none and for a list or a record.
+         */
+        public List<ConnectionFacetsQuery.Facet> facets() {
+            return page.facets();
+        }
+
         /** Whether the connection surfaces facets. */
         public boolean faceted() {
-            return !facets.isEmpty();
+            return page.faceted();
         }
     }
 
@@ -577,7 +581,7 @@ public final class RootQuery {
         var maxPageSize = maxPageSize(store);
         var discriminated = DiscriminatedPageQuery.read(store);
         var admission = ReadAdmission.read(store);
-        var facets = RootFacetsQuery.read(store);
+        var facets = ConnectionFacetsQuery.read(store);
         // What fills each query root routine's parameters, the routine write's own reader, and the graph's
         // node id decodes, read only where a routine argument decodes one.
         var routineArguments = RoutineArgumentQuery.read(store, producers.stream()
@@ -692,7 +696,7 @@ public final class RootQuery {
             }
             // A faceted connection's facets are stated wherever its facets are generated; the store
             // refuses every other faceted connection.
-            var surfaced = faceted ? facets.get(at.coordinate()) : List.<RootFacetsQuery.Facet>of();
+            var surfaced = faceted ? facets.get(at.coordinate()) : List.<ConnectionFacetsQuery.Facet>of();
             if (surfaced == null || faceted && surfaced.isEmpty()) {
                 throw new IllegalStateException("Graphitron generator bug (root read): the store states "
                     + at.coordinate() + " a connection filling facets and states it no facet it generates, where"
@@ -718,10 +722,10 @@ public final class RootQuery {
                 pageSize, told == null || !admission.get(at.coordinate()).admitted()
                     ? new PageValues.Projected(at.returnType(), sessionTypes.contains(at.returnType()))
                     : new PageValues.Participants(told),
-                row.value20() == null ? null : ConnectionQuery.Outcome.valueOf(row.value20()), signature);
+                row.value20() == null ? null : ConnectionQuery.Outcome.valueOf(row.value20()), signature, surfaced);
             out.put(at.coordinate(), new Emitted(page, list,
                 lookup ? lookups.get(at.coordinate()) : List.of(),
-                surfaced, routine == null ? null : routine.routine()));
+                routine == null ? null : routine.routine()));
         }
         return out;
     }

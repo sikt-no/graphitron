@@ -1,19 +1,10 @@
--- Why the store does not load a child read it decides on, by what the keyed page cannot read yet: facets,
--- a condition taking the batch's keys by a key other than the parent table's
--- primary key, a path through a routine, or no key read off the parent's columns. Each row a reason that
--- holds; the reads are the stored graphitron_occurrence_read rows, written first.
--- FACETED: a connection filling facets, not yet counted per parent.
-SELECT r.graph_name, r.coordinate, 'FACETED' AS exclusion
-  FROM graphitron_occurrence_read r
-  JOIN graphitron_occurrence_producer p
-    ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate AND p.start = 'CHILD'
-  JOIN graphitron_occurrence_producer_connection cn
-    ON cn.graph_name = p.graph_name AND cn.coordinate = p.coordinate AND cn.faceted
- WHERE r.graph_name = ?1
-UNION ALL
+-- Why the store does not load a child read it decides on, by what the keyed page cannot read yet: a
+-- condition taking the batch's keys by a key other than the parent table's primary key, a path through
+-- a routine, or no key read off the parent's columns. Each row a reason that holds; the reads are the
+-- stored graphitron_occurrence_read rows, written first.
 -- CONDITION: a condition method taking the batch's keys by another key than the parent table's
 -- primary key, the one the page holds them by.
-SELECT r.graph_name, r.coordinate, 'CONDITION'
+SELECT r.graph_name, r.coordinate, 'CONDITION' AS exclusion
   FROM graphitron_occurrence_read r
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate AND p.start = 'CHILD'

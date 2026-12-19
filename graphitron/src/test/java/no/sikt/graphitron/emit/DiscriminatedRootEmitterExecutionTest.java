@@ -179,7 +179,7 @@ class DiscriminatedRootEmitterExecutionTest {
         for (var spec : ConnectionsEmitter.emit(read.shapes(), PACKAGE, runtime)) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
-        for (var spec : FacetsClassGenerator.generate(facetsCommand(read.shapes(), read.byField()), PACKAGE)) {
+        for (var spec : FacetsClassGenerator.generate(facetsCommand(read.shapes(), read.byField(), PACKAGE), PACKAGE)) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
         units.add(JavaFile.builder(PACKAGE, selectionStub()).build());
@@ -255,8 +255,8 @@ class DiscriminatedRootEmitterExecutionTest {
      * The facets records the connections build, a component per facet each faceted field surfaces, each
      * naming the value record its buckets are, as the generator's plan reads them off the store.
      */
-    private static GlobalCommand.Facets facetsCommand(ConnectionsQuery.Shapes shapes,
-                                                      ConnectionsQuery.FieldConnections byField) {
+    static GlobalCommand.Facets facetsCommand(ConnectionsQuery.Shapes shapes,
+                                              ConnectionsQuery.FieldConnections byField, String outputPackage) {
         var facetsTypeNames = new java.util.HashMap<String, String>();
         shapes.connections().stream().filter(c -> c.facetsTypeName() != null)
             .forEach(c -> facetsTypeNames.put(c.typeName(), c.facetsTypeName()));
@@ -275,7 +275,7 @@ class DiscriminatedRootEmitterExecutionTest {
             records.add(new GlobalCommand.FacetsRecord(facetsTypeNames.get(connection.connectionTypeName()),
                 components));
         }
-        return new GlobalCommand.Facets(new UnitRef(PACKAGE + ".util", FacetsClassGenerator.CLASS_NAME),
+        return new GlobalCommand.Facets(new UnitRef(outputPackage + ".util", FacetsClassGenerator.CLASS_NAME),
             List.copyOf(valueTypes), records);
     }
 

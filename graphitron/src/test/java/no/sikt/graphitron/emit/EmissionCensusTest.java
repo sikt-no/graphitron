@@ -471,8 +471,9 @@ class EmissionCensusTest {
         assertThat(childLoads.coordinates()).as("the child connections the store loads")
             .containsExactlyInAnyOrder("Actor.categoryFilmCountsConnection", "Actor.filmCountsByCategory",
                 "EventStream.events", "EventStream.eventsTitled", "FanOwner.fanItemsConnection",
-                "Film.actorsConnection", "Film.actorsOrderedConnection", "Film.filmContentsConnection", "Language.filmsByOriginalLanguage",
-                "Language.filmsByRentalRate");
+                "Film.actorsConnection", "Film.actorsExceptEdFaceted", "Film.actorsFaceted",
+                "Film.actorsOrderedConnection", "Film.filmContentsConnection", "Film.filmContentsFaceted",
+                "Film.info.castFaceted", "Language.filmsByOriginalLanguage", "Language.filmsByRentalRate");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
             excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate)));
@@ -506,10 +507,6 @@ class EmissionCensusTest {
             .containsEntry("ROUTINE_STEP", List.of(
                 "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit",
                 "Actor.recentFilmsConnection", "Actor.recentFilmsSplit"))
-            // A faceted connection, whose facets the keyed page does not count per parent yet.
-            .containsEntry("FACETED", List.of(
-                "Film.actorsExceptEdFaceted", "Film.actorsFaceted", "Film.filmContentsFaceted",
-                "Film.info.castFaceted"))
             // Participants each on a table of their own, which no page reads off one table; the read over
             // several tables takes them, not the keyed page.
             .containsEntry("TABLE_PARTICIPANTS", List.of(
@@ -526,7 +523,7 @@ class EmissionCensusTest {
                 "Query.addressOccupantCarrier.firstOccupant", "Query.nestedOccupantCarrier.firstOccupant",
                 "Query.occupantsBatch.occupants", "Query.occupantsNonNullWithErrors.occupants",
                 "Query.occupantsWithErrors.firstOccupant", "Query.occupantsWithErrors.occupants"))
-            .containsOnlyKeys("NOT_A_CONNECTION", "ROUTINE_STEP", "FACETED", "TABLE_PARTICIPANTS", "KEY");
+            .containsOnlyKeys("NOT_A_CONNECTION", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "KEY");
     }
 
     /**

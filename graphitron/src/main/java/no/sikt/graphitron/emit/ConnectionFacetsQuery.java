@@ -17,7 +17,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TABLE_FACETS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
@@ -30,22 +29,21 @@ import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 
 /**
- * The facets a query root's connection groups its rows by, read by the root emitters' own query: one
- * row per faceted query-root connection whose facets the store states it generates
- * ({@code graphitron_occurrence_table_facets}), over a plain table, a discriminated one or a routine's
- * call. Beneath it each facet it surfaces, in the order it surfaces them, the column its counts group by
- * and the steps its filter's path takes from the connection's table to that column's, each with the
- * table it reaches, its column pairs and the condition methods it joins by. A refused connection
- * stops the build before anything reads this, so a faceted root missing here is a generator bug.
- *
- * <p>A child connection's facets are not read here: they are the batched read's.
+ * The facets a connection the store reads groups its rows by, read by the root and child load queries:
+ * one row per faceted connection whose facets the store states it generates
+ * ({@code graphitron_occurrence_table_facets}), at a query root over a plain table, a discriminated one
+ * or a routine's call, and under a parent, where each parent's rows are grouped apart. Beneath it each
+ * facet it surfaces, in the order it surfaces them, the column its counts group by and the steps its
+ * filter's path takes from the connection's table to that column's, each with the table it reaches,
+ * its column pairs and the condition methods it joins by. A refused connection stops the build before
+ * anything reads this, so a faceted connection the store reads missing here is a generator bug.
  */
-public final class RootFacetsQuery {
+public final class ConnectionFacetsQuery {
 
-    private RootFacetsQuery() {}
+    private ConnectionFacetsQuery() {}
 
     /**
-     * One facet of a root connection: the name it surfaces under, which labels its buckets and keys its
+     * One facet of a connection: the name it surfaces under, which labels its buckets and keys its
      * own condition method, whether a value may be null, the column its counts group by, on the
      * connection's table where it takes no step and on the last step's table where it does, and those
      * steps in order.
@@ -89,20 +87,18 @@ public final class RootFacetsQuery {
     /** One facet as stated, its column {@code null} where no column is bound, which only a refused facet has. */
     private record Stated(String name, boolean valueNullable, ColumnRef column, List<Step> steps) {}
 
-    /** Each faceted query-root connection's facets, by producing occurrence, in the order it surfaces them. */
+    /** Each faceted connection's facets, by producing occurrence, in the order it surfaces them. */
     public static Map<String, List<Facet>> read(StoreHandle store) {
         var tf = GRAPHITRON_OCCURRENCE_TABLE_FACETS;
-        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var out = new LinkedHashMap<String, List<Facet>>();
         store.dsl()
             .select(tf.COORDINATE, facets(tf.GRAPH_NAME, tf.COORDINATE))
             .from(tf)
-            .join(p).on(p.GRAPH_NAME.eq(tf.GRAPH_NAME), p.COORDINATE.eq(tf.COORDINATE))
-            .where(tf.GRAPH_NAME.eq(store.graphName()), p.START.eq("ROOT"))
+            .where(tf.GRAPH_NAME.eq(store.graphName()))
             .orderBy(tf.COORDINATE)
             .forEach(row -> out.put(row.value1(), row.value2().stream().map(stated -> {
                 if (stated.column() == null) {
-                    throw new IllegalStateException("Graphitron generator bug (root facets): the store states "
+                    throw new IllegalStateException("Graphitron generator bug (connection facets): the store states "
                         + row.value1() + " a connection whose facets are generated, and its facet " + stated.name()
                         + " no column, where a facet binding none is refused");
                 }
@@ -153,7 +149,7 @@ public final class RootFacetsQuery {
                 .orderBy(js.POSITION))
             .convertFrom(rs -> rs.map(r -> {
                 if (r.value1() == null) {
-                    throw new IllegalStateException("Graphitron generator bug (root facets): a facet's step reaches a"
+                    throw new IllegalStateException("Graphitron generator bug (connection facets): a facet's step reaches a"
                         + " table the catalog does not state, where a path landing on no table is refused");
                 }
                 return new Step(r.value1(), r.value2(), r.value3());

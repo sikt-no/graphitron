@@ -21,6 +21,10 @@
 # @condition takes the batch's keys through $parentKeys, a method taking the parent keys stated on
 # jti_event too; the page holds the batch by jti_event_stream_pkey, the key the method takes.
 #
+# Stream.eventsFaceted pages Event as Stream.eventsOfBatch does and counts its rows by event_kind, and
+# by the note a step to jti_event_note reaches, each parent's buckets apart, under the batch's
+# condition and kept to the participants' values.
+#
 # Stream.rows pages EventRow, a plain type on jti_event with no participants, over the same hop: the
 # same keyed page selecting one type's projection, its lift the one Stream.events has.
 #
@@ -90,6 +94,14 @@ type Stream @table(name: "jti_event_stream") {
     @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "titled"})
   eventsOfBatch(first: Int, after: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
     @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "inStreamsOfBatch", argMapping: "streams: $parentKeys"})
+  eventsFaceted(first: Int, after: String, filter: EventKindFilter): [Event!]! @asConnection
+    @reference(path: [{key: "jti_event_stream_fk"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "inStreamsOfBatch", argMapping: "streams: $parentKeys"})
+}
+
+input EventKindFilter {
+  kind: [String!] @field(name: "event_kind") @asFacet
+  note: [String!] @field(name: "note") @reference(path: [{key: "jti_event_note_event_fk"}]) @asFacet
 }
 
 input EventFilter {
@@ -116,6 +128,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", row
   Film.contents, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
   Stream.events, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
   Stream.eventsOfBatch, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
+  Stream.eventsFaceted, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
   Stream.eventsWhere, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
   Stream.rows, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, EventRow, 0
   """)
@@ -160,6 +173,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_connection
 
 extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature", where: "coordinate LIKE 'Stream.%'", rows: """
   coordinate, bound, takes_context, takes_session, takes_parent_keys
+  Stream.eventsFaceted, public.jti_event, FALSE, FALSE, TRUE
   Stream.eventsOfBatch, public.jti_event, FALSE, FALSE, TRUE
   Stream.eventsWhere, public.jti_event, FALSE, FALSE, FALSE
   """)
@@ -189,3 +203,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_table", whe
   Stream.eventsOfBatch, public.jti_event
   Stream.eventsWhere, public.jti_event
   """)
+
+# The child load takes every connection here, the faceted one included: no read exclusion names one.
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Stream.%'")

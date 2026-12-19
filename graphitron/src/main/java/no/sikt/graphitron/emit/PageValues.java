@@ -12,12 +12,14 @@ import java.util.Objects;
  * page it serves where the client asks for none ({@code null} for a list or a record), what it selects
  * off its rows ({@link Selection}), the connection it runs on where the store states one, and the
  * condition method its table has, {@code null} where it has none, which the read calls on that table
- * ({@link RootReadEmitter#conditionCall}).
+ * ({@link RootReadEmitter#conditionCall}), and the facets its connection surfaces in the order it
+ * surfaces them ({@link ConnectionFacetsQuery}), none for a connection surfacing none and for a list or
+ * a record.
  */
 public record PageValues(String coordinate, String parentType, String fieldName, String returnType,
                          TableRef table, OrderDispatchQuery.Dispatch dispatch,
                          Integer pageSize, Selection selection, ConnectionQuery.Outcome connection,
-                         RootQuery.Signature condition) {
+                         RootQuery.Signature condition, List<ConnectionFacetsQuery.Facet> facets) {
     public PageValues {
         Objects.requireNonNull(coordinate, "coordinate");
         Objects.requireNonNull(parentType, "parentType");
@@ -25,6 +27,12 @@ public record PageValues(String coordinate, String parentType, String fieldName,
         Objects.requireNonNull(returnType, "returnType");
         Objects.requireNonNull(table, "table");
         Objects.requireNonNull(selection, "selection");
+        facets = List.copyOf(facets);
+    }
+
+    /** Whether the connection surfaces facets. */
+    public boolean faceted() {
+        return !facets.isEmpty();
     }
 
     /**

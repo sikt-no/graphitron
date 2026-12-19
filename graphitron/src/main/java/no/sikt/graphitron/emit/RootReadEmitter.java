@@ -328,7 +328,7 @@ public final class RootReadEmitter {
         code.addStatement("$T rows = $L", LIST_OF_RECORD, rows);
         CodeBlock facetsOf = null;
         if (connection.faceted()) {
-            code.add(facets(root, names, source, restriction));
+            code.add(facets(root.page(), names, source, restriction));
             facetsOf = ConnectionConstruction.facetsOf(helper, connection, root.connection() != null);
         } else if (root.faceted()) {
             throw new IllegalStateException("Graphitron generator bug (root read): the store states facets of "
@@ -344,44 +344,46 @@ public final class RootReadEmitter {
      * one, as {@code facetBase}; each facet's own predicate by its name, as {@code facetConditions}; and
      * per facet, as {@code facetSpecs}, what its counts group: a facet taking no step groups the rows of
      * the read's own source by its column and counts rows, and a facet reached by steps joins them onto
-     * the table the rows are read off, each step on its column pairs and the condition methods it joins
+     * that source, from the table the rows are read off, each step on its column pairs and the condition methods it joins
      * by, groups by its column on the last step's table and counts distinct rows of the read's table by
-     * that table's primary key, since a step may reach several rows for one.
+     * that table's primary key, since a step may reach several rows for one. A read under a parent
+     * hands a source joining its batch's keys, so every arm can group by the parent too.
      */
-    private static CodeBlock facets(Emitted root, Names names, Source source, CodeBlock restriction) {
-        if (root.condition() == null) {
-            throw new IllegalStateException("Graphitron generator bug (root read): the store states "
-                + root.coordinate() + " a faceted connection with no condition method, where its facets are"
+    static CodeBlock facets(PageValues page, Names names, Source source, CodeBlock restriction) {
+        if (page.condition() == null) {
+            throw new IllegalStateException("Graphitron generator bug (read): the store states "
+                + page.coordinate() + " a faceted connection with no condition method, where its facets are"
                 + " filters and every filtered field has one");
         }
         var helper = names.connectionHelper();
         String table = source.terminal();
         var code = CodeBlock.builder();
-        var base = conditionsCall(root.page(), names, names.facetBaseConditionMethod(root.parentType(), root.fieldName()), table);
+        var base = conditionsCall(page, names, names.facetBaseConditionMethod(page.parentType(), page.fieldName()), table,
+            true);
         code.addStatement("$T facetBase = $L", CONDITION,
             restriction == null ? base : CodeBlock.of("$L.and($L)", base, restriction));
         code.addStatement("$T<$T, $T> facetConditions = new $T<>()", MAP, String.class, CONDITION,
             ClassName.get("java.util", "LinkedHashMap"));
-        for (var facet : root.facets()) {
-            code.addStatement("facetConditions.put($S, $L)", facet.name(), conditionsCall(root.page(), names,
-                names.facetConditionMethod(root.parentType(), root.fieldName(), facet.name()), table));
+        for (var facet : page.facets()) {
+            code.addStatement("facetConditions.put($S, $L)", facet.name(), conditionsCall(page, names,
+                names.facetConditionMethod(page.parentType(), page.fieldName(), facet.name()), table, false));
         }
         var spec = helper.nestedClass("FacetSpec");
         var anyField = ParameterizedTypeName.get(ClassName.get("org.jooq", "Field"), WildcardTypeName.subtypeOf(Object.class));
         var specs = new ArrayList<CodeBlock>();
-        for (int i = 0; i < root.facets().size(); i++) {
-            var facet = root.facets().get(i);
+        for (int i = 0; i < page.facets().size(); i++) {
+            var facet = page.facets().get(i);
             if (facet.steps().isEmpty()) {
                 specs.add(CodeBlock.of("new $T($S, $L, $L.$L, $L, new $T[0])", spec, facet.name(), source.from(), table,
                     facet.column().javaName(), facet.valueNullable(), anyField));
                 continue;
             }
-            if (root.table().primaryKeyColumns().isEmpty()) {
-                throw new IllegalStateException("Graphitron generator bug (root read): the store states "
-                    + root.coordinate() + " a facet reached by steps over " + root.table().tableName()
+            if (page.table().primaryKeyColumns().isEmpty()) {
+                throw new IllegalStateException("Graphitron generator bug (read): the store states "
+                    + page.coordinate() + " a facet reached by steps over " + page.table().tableName()
                     + ", which has no primary key, where FACET_REFERENCE_WITHOUT_PRIMARY_KEY refuses it");
             }
-            var joined = CodeBlock.builder().add("$L", table);
+            var joined = CodeBlock.builder().add("$L", source.from());
             String left = table;
             for (int h = 0; h < facet.steps().size(); h++) {
                 var step = facet.steps().get(h);
@@ -397,15 +399,15 @@ public final class RootReadEmitter {
                         method.methodName(), left, alias));
                 }
                 if (on.isEmpty()) {
-                    throw new IllegalStateException("Graphitron generator bug (root read): the store states a step"
-                        + " of " + root.coordinate() + "'s facet " + facet.name() + " joining on nothing, where every"
+                    throw new IllegalStateException("Graphitron generator bug (read): the store states a step"
+                        + " of " + page.coordinate() + "'s facet " + facet.name() + " joining on nothing, where every"
                         + " step joins on a key's columns or a condition method");
                 }
                 joined.add(".join($L).on($L)", alias, CodeBlock.join(on, ", "));
                 left = alias;
             }
             var key = new ArrayList<CodeBlock>();
-            for (var column : root.table().primaryKeyColumns()) {
+            for (var column : page.table().primaryKeyColumns()) {
                 key.add(CodeBlock.of("$L.$L", table, column.javaName()));
             }
             specs.add(CodeBlock.of("new $T($S, $L, $L.$L, $L, new $T[] {$L})", spec, facet.name(), joined.build(), left,
@@ -421,8 +423,12 @@ public final class RootReadEmitter {
      */
     static final String KEY_ROWS = "keyRows";
 
-    /** {@code <Conditions>.<method>(<table>, env.getArguments()[, env][, dsl][, keyRows])}, called as the read's own condition is. */
-    private static CodeBlock conditionsCall(PageValues page, Names names, String method, String table) {
+    /**
+     * {@code <Conditions>.<method>(<table>, env.getArguments()[, env][, dsl][, keyRows])}, called as the
+     * read's own condition is, the batch's keys handed over only where {@code keyed}: a facet's own
+     * predicate is its value's filter alone and takes none ({@link ConditionQuery.Row#facetOwn}).
+     */
+    private static CodeBlock conditionsCall(PageValues page, Names names, String method, String table, boolean keyed) {
         var call = CodeBlock.builder().add("$T.$L($L, env.getArguments()", names.conditionsClass(page.parentType()),
             method, table);
         if (page.condition().takesContext()) {
@@ -432,7 +438,7 @@ public final class RootReadEmitter {
             call.add(", dsl");
         }
         // The batch's keys, which a read under a parent holds as rows of its parents' keys.
-        if (page.condition().takesKeys()) {
+        if (keyed && page.condition().takesKeys()) {
             call.add(", $L", KEY_ROWS);
         }
         return call.add(")").build();
@@ -742,6 +748,6 @@ public final class RootReadEmitter {
      * them.
      */
     static CodeBlock conditionCall(PageValues page, Names names, String terminal) {
-        return conditionsCall(page, names, names.conditionMethod(page.parentType(), page.fieldName()), terminal);
+        return conditionsCall(page, names, names.conditionMethod(page.parentType(), page.fieldName()), terminal, true);
     }
 }

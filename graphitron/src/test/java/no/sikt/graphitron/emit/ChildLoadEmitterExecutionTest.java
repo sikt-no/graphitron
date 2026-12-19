@@ -136,7 +136,7 @@ class ChildLoadEmitterExecutionTest {
             NodeIdDecodeQuery.read(graph.handle()), BuildQuery.read(graph.handle())));
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         for (var field : List.of("Stream.events", "Stream.eventsWhere", "Stream.eventsOfBatch", "Film.contents",
-                "Stream.rows", "EventRow.sameStream", "EventRow.streams")) {
+                "Stream.eventsFaceted", "Stream.rows", "EventRow.sameStream", "EventRow.streams")) {
             var parts = field.split("\\.");
             var load = read.loads().loadFor(parts[0], parts[1]).orElse(null);
             assertThat(load).as(field).isNotNull();
@@ -148,15 +148,29 @@ class ChildLoadEmitterExecutionTest {
         units.add(JavaFile.builder(PACKAGE, host.build()).build());
         // The condition method each filtered load calls, rendered from the store as the generator does.
         var conditions = TypeSpec.classBuilder("Conditions").addModifiers(Modifier.PUBLIC);
+        var helperNames = new java.util.HashSet<String>();
         for (var row : read.conditions()) {
             if (!row.coordinate().startsWith("Stream.events")) {
                 continue;
             }
-            var emitted = (ConditionEmitter.Result.Emitted) ConditionEmitter.emit(row,
-                NAMES.conditionMethod(row.parentType(), row.fieldName()), read.decodes(), CONDITION_RUNTIME,
-                no.sikt.graphitron.render.TableAliasFragments.tableAliasesClass(PACKAGE), read.builds());
-            conditions.addMethod(emitted.method());
-            emitted.helpers().forEach(conditions::addMethod);
+            var methods = new LinkedHashMap<String, ConditionQuery.Row>();
+            methods.put(NAMES.conditionMethod(row.parentType(), row.fieldName()), row);
+            if (row.participantType() == null && !row.facets().isEmpty()) {
+                // A faceted field's facet base and each facet's own condition, as the condition unit renders them.
+                methods.put(NAMES.facetBaseConditionMethod(row.parentType(), row.fieldName()), row.facetBase());
+                for (var facet : row.facets()) {
+                    methods.put(NAMES.facetConditionMethod(row.parentType(), row.fieldName(), facet),
+                        row.facetOwn(facet));
+                }
+            }
+            methods.forEach((name, condition) -> {
+                var emitted = (ConditionEmitter.Result.Emitted) ConditionEmitter.emit(condition, name,
+                    read.decodes(), CONDITION_RUNTIME,
+                    no.sikt.graphitron.render.TableAliasFragments.tableAliasesClass(PACKAGE), read.builds());
+                conditions.addMethod(emitted.method());
+                emitted.helpers().stream().filter(helper -> helperNames.add(helper.name()))
+                    .forEach(conditions::addMethod);
+            });
         }
         units.add(JavaFile.builder(PACKAGE, conditions.build()).build());
         for (var spec : no.sikt.graphitron.rewrite.generators.util.TableAliasesClassGenerator.generate(PACKAGE)) {
@@ -168,6 +182,10 @@ class ChildLoadEmitterExecutionTest {
             ClassName.get(PACKAGE + ".util", FacetsClassGenerator.CLASS_NAME),
             ClassName.get(PACKAGE + ".schema", "ErrorRouter"));
         for (var spec : ConnectionsEmitter.emit(read.shapes(), PACKAGE, runtime)) {
+            units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
+        }
+        for (var spec : FacetsClassGenerator.generate(
+                DiscriminatedRootEmitterExecutionTest.facetsCommand(read.shapes(), read.byField(), PACKAGE), PACKAGE)) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
         units.add(JavaFile.builder(PACKAGE, DiscriminatedRootEmitterExecutionTest.selectionStub()).build());
@@ -321,6 +339,45 @@ class ChildLoadEmitterExecutionTest {
         assertThat(ran.ids(A)).containsExactly(930114);
         assertThat(ran.hasPrevious(A)).isTrue();
         assertThat(ran.ids(B)).containsExactly(930123);
+    }
+
+    @Test
+    void everyParentsFacetsAreOneGroupedStatementBucketedUnderItsOwnRows() {
+        var read = rolledBack(tx -> {
+            streams(tx);
+            var ran = load(tx, "eventsFacetedLoad", Map.of("first", 1), List.of("edges", "nodes", "kind", "note"),
+                Tables.JTI_EVENT_STREAM.STREAM_ID, A, B, C);
+            var counted = counting(tx);
+            try {
+                var context = harness.load(PACKAGE + ".schema.GraphitronContext");
+                context.getField("dsl").set(null, counted.dsl());
+                var out = new LinkedHashMap<String, Map<String, Integer>>();
+                for (int stream : List.of(A, B, C)) {
+                    var record = member(ran.connections().get(stream), "facets", ran.env());
+                    for (var facet : List.of("kind", "note")) {
+                        var values = new LinkedHashMap<String, Integer>();
+                        for (var bucket : (List<?>) member(record, FacetsClassGenerator.memberName(facet))) {
+                            values.put(String.valueOf(member(bucket, "value")), (Integer) member(bucket, "count"));
+                        }
+                        out.put(stream + "." + facet, values);
+                    }
+                }
+                return Map.entry(out, counted.statements().get());
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        var buckets = read.getKey();
+        assertThat(buckets.get(A + ".kind")).as("A's rows by kind, whatever its page holds")
+            .containsOnly(Map.entry("NOTE", 1), Map.entry("BADGE", 1), Map.entry("PLAIN", 2));
+        assertThat(buckets.get(B + ".kind")).as("a value no participant states is in no parent's buckets")
+            .containsOnly(Map.entry("NOTE", 1), Map.entry("PLAIN", 1));
+        assertThat(buckets.get(C + ".kind")).as("a parent with no rows has no buckets").isEmpty();
+        assertThat(buckets.get(A + ".note")).as("A's rows by the note their step reaches")
+            .containsOnly(Map.entry("stream note", 1));
+        assertThat(buckets.get(B + ".note")).as("a note with no row of its own reaches no bucket").isEmpty();
+        assertThat(buckets.get(C + ".note")).isEmpty();
+        assertThat(read.getValue()).as("one statement for every parent's facets").isEqualTo(1);
     }
 
     @Test
@@ -521,6 +578,12 @@ class ChildLoadEmitterExecutionTest {
     /** Calls the keyed page {@code body} with one key per parent, each the parent's {@code column}, in one batch. */
     private static Ran load(DSLContext tx, String body, Map<String, Object> arguments, Field<Integer> column,
                             int... streams) {
+        return load(tx, body, arguments, List.of("edges", "nodes", "pageInfo", "totalCount"), column, streams);
+    }
+
+    /** Calls the keyed page {@code body}, the connection's {@code selection} selected, in one batch. */
+    private static Ran load(DSLContext tx, String body, Map<String, Object> arguments, List<String> selection,
+                            Field<Integer> column, int... streams) {
         var counted = counting(tx);
         var keys = new LinkedHashSet<Record1<Integer>>();
         var byStream = new LinkedHashMap<Integer, Record1<Integer>>();
@@ -537,7 +600,7 @@ class ChildLoadEmitterExecutionTest {
                 .arguments(arguments)
                 .graphQLContext(GraphQLContext.newContext()
                     .of(context, context.getConstructor().newInstance()).build())
-                .selectionSet(selecting(List.of("edges", "nodes", "pageInfo", "totalCount"))).build();
+                .selectionSet(selecting(selection)).build();
             var answered = (Map<?, ?>) bodies.get(body).invoke(null, keys, env, counted.dsl());
             var out = new LinkedHashMap<Integer, Object>();
             byStream.forEach((stream, key) -> out.put(stream, answered.get(key)));

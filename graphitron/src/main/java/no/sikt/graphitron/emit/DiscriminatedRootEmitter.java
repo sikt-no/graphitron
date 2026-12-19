@@ -77,7 +77,7 @@ public final class DiscriminatedRootEmitter {
         ParameterizedTypeName.get(LIST, SELECTED_FIELD));
 
     /** The local the page's restriction to the participants' values is bound to. */
-    private static final String KNOWN = "knownValues";
+    static final String KNOWN = "knownValues";
 
     private DiscriminatedRootEmitter() {}
 

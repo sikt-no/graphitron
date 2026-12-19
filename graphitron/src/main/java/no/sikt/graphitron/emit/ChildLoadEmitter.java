@@ -30,7 +30,10 @@ import java.util.List;
  * page selects them ({@link DiscriminatedRootEmitter#selection}), those on tables of their own looked
  * up once over every parent's rows ({@link DiscriminatedRootEmitter#participantHelpers}). Each
  * parent's {@code totalCount} reads its
- * slot of one count grouped by parent, under the same condition, run the first time any parent's is read.
+ * slot of one count grouped by parent, under the same condition, run the first time any parent's is read,
+ * and where the connection surfaces facets, each parent's buckets its slot of one statement grouped by
+ * parent beside each facet's value ({@link RootReadEmitter#facets}, over the page's tables joined to the
+ * batch's keys), likewise.
  *
  * <p>Every parent of a batch is read with one set of arguments, the first fetch's: the loader is
  * registered per response path and declaring type ({@link FrameEmitter}), so its fetches are of one
@@ -102,10 +105,14 @@ public final class ChildLoadEmitter {
     public static RootReadEmitter.Rendered render(ChildLoadQuery.Load load, RootReadEmitter.Names names,
                                                   ConnectionsQuery.FieldConnection connection) {
         var root = load.page();
-        if (root.pageSize() == null || connection == null || connection.faceted() || load.correlation().isEmpty()) {
+        if (root.pageSize() == null || connection == null || load.correlation().isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (child load): " + load.coordinate()
-                + " is no connection without facets, with a connection class and a key correlating it, which the"
-                + " store admits alone");
+                + " is no connection with a connection class and a key correlating it, which the store admits alone");
+        }
+        if (connection.faceted() != root.faceted()) {
+            throw new IllegalStateException("Graphitron generator bug (child load): the store states "
+                + load.coordinate() + (root.faceted() ? " facets" : " no facet") + " and a connection class for its"
+                + " field filling " + (connection.faceted() ? "facets" : "none"));
         }
         var helper = names.connectionHelper();
         var connectionClass = ConnectionConstruction.classOf(helper, connection);
@@ -202,14 +209,29 @@ public final class ChildLoadEmitter {
                 + ".asTable($S)", ANY_TABLE, index, KeyedValues.INDEX, joined.from(), INPUT, "countSource")
             .addStatement("$T batchCounts = new $T(countSource, countSource.field($S, $T.class), parents.size())",
                 batchCounts, batchCounts, KeyedValues.INDEX, Integer.class);
+        boolean routed = load.connection().isPresent();
         var count = ConnectionConstruction.countOf(CodeBlock.of("batchCounts.slot(slot).count($L)",
-            ConnectionConstruction.closureDsl(helper, load.connection().isPresent(), ConnectionConstruction.COUNT_ENV)));
+            ConnectionConstruction.closureDsl(helper, routed, ConnectionConstruction.COUNT_ENV)));
+
+        // Every parent's facets, one statement grouped by parent beside each facet's value, under the
+        // condition the page runs under, the first time one is read: the facets count over the page's
+        // tables joined to the batch's keys, so each arm groups by the parent too.
+        CodeBlock facetsOf = null;
+        if (root.faceted()) {
+            var source = new RootReadEmitter.Source(CodeBlock.of(""), table,
+                CodeBlock.of("$L.join($L).on(correlation)", joined.from(), INPUT));
+            method.addCode(RootReadEmitter.facets(root, names, source, slot.restriction()));
+            var batchFacets = helper.nestedClass("BatchFacets");
+            method.addStatement("$T batchFacets = new $T(facetBase, facetConditions, facetSpecs, $L, parents.size())",
+                batchFacets, batchFacets, index);
+            facetsOf = ConnectionConstruction.batchFacetsOf(helper, connection, routed, CodeBlock.of("slot"));
+        }
         method.addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, connectionClass, HASH_MAP)
             .beginControlFlow("for (int i = 0; i < parents.size(); i++)")
             .addStatement("int slot = i")
             .addStatement("$T pageRows = byParent.get(i)", LIST_OF_RECORD)
             .addStatement("out.put(parents.get(i), $L)", ConnectionConstruction.build(helper, connection, "pageRows",
-                count, null))
+                count, facetsOf))
             .endControlFlow()
             .addStatement("return out");
         return new RootReadEmitter.Rendered(method.build(), slot.helpers());
@@ -217,10 +239,12 @@ public final class ChildLoadEmitter {
 
     /**
      * What a page selects and how its rows come back: the {@code condition} local, holding the field's
-     * condition method and any restriction to the rows the selection reads; the {@code fields} local;
-     * the helpers the body calls; and the rows handed back, every parent's at once.
+     * condition method and any restriction to the rows the selection reads; that restriction alone,
+     * {@code null} where there is none, which the facets count under too; the {@code fields} local; the
+     * helpers the body calls; and the rows handed back, every parent's at once.
      */
-    private record Slot(CodeBlock condition, CodeBlock selection, List<MethodSpec> helpers, CodeBlock rows) {}
+    private record Slot(CodeBlock condition, CodeBlock restriction, CodeBlock selection, List<MethodSpec> helpers,
+                        CodeBlock rows) {}
 
     /** One type's rows: its projection, under the field's condition method alone, handed back as fetched. */
     private static Slot projected(PageValues page, PageValues.Projected projected, RootReadEmitter.Names names,
@@ -229,7 +253,7 @@ public final class ChildLoadEmitter {
             ? CodeBlock.of("$T.noCondition()", DSL)
             : RootReadEmitter.conditionCall(page, names, table);
         return new Slot(
-            CodeBlock.builder().addStatement("$T condition = $L", CONDITION, condition).build(),
+            CodeBlock.builder().addStatement("$T condition = $L", CONDITION, condition).build(), null,
             CodeBlock.builder().addStatement("$T<$T> fields = new $T<>($L)", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET,
                 RootReadEmitter.projection(projected, names, scope, table)).build(),
             List.of(), CodeBlock.of("flat"));
@@ -243,7 +267,7 @@ public final class ChildLoadEmitter {
                                      RootReadEmitter.Names names, String table, ProjectionCalls.SelectionScope scope) {
         var helpers = DiscriminatedRootEmitter.participantHelpers(told, page.table(), participantsName, names, scope);
         return new Slot(DiscriminatedRootEmitter.condition(page, told, names, table),
-            DiscriminatedRootEmitter.selection(told, table, names, scope), helpers,
+            CodeBlock.of("$L", DiscriminatedRootEmitter.KNOWN), DiscriminatedRootEmitter.selection(told, table, names, scope), helpers,
             helpers.isEmpty() ? CodeBlock.of("flat") : CodeBlock.of("$L(env, dsl, flat, flat.size())", participantsName));
     }
 
