@@ -1,7 +1,7 @@
 ---
 id: R1283
 title: "The agent launches and owns its MCP server; graphitron:dev stops hosting it"
-status: Backlog
+status: Spec
 bucket: architecture
 priority: 2
 theme: tooling
