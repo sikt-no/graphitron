@@ -10067,7 +10067,7 @@ COMMENT ON COLUMN graphitron_producer_write.source_line IS 'the @mutation''s sou
 COMMENT ON COLUMN graphitron_producer_write.source_column IS 'the @mutation''s source column';
 COMMENT ON COLUMN graphitron_producer_write.table_source_name IS 'the catalog the mutated table is read from; with the schema and the name, an sql_table key';
 COMMENT ON COLUMN graphitron_producer_write.table_schema IS 'the mutated table''s schema';
-COMMENT ON COLUMN graphitron_producer_write.table_name IS 'the mutated table. The table every table the write is read on agrees on: for an insert or an update the one the return''s @table names, directly or through the fields of the type it returns that re-read the written rows, and the one @mutation(table:) names. It is not the produced type, which is the field''s target: a delete mutates a table and produces ids';
+COMMENT ON COLUMN graphitron_producer_write.table_name IS 'the mutated table, as its author declares it: for an insert or an update the one the return''s @table names, and the one @mutation(table:) names, the two agreeing where both are written. Never the table a field of a payload it returns is bound to. It is not the produced type, which is the field''s target: a delete mutates a table and produces ids';
 
 -- The leaves of an @outbox message: one row per payload key, by the source it reads, resolved against
 -- what the store holds. The mapping's own entries and the configured common payload's, merged.
@@ -17503,7 +17503,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('GENERATED_SCALAR_COLUMN_NOT_TEXT', 'error', 'GRAPHITRON', 'GRAPHITRON_GENERATED_SCALAR_COLUMN_NOT_TEXT',
    'An output field of a @generatedScalar type reads a column that holds no string, and the field hands back the stored text as it is: read a text column, or give the field another type.'),
   ('WRITE_TABLES_DISAGREE', 'error', 'GRAPHITRON', 'GRAPHITRON_WRITE_TABLES_DISAGREE',
-   'A @mutation writes one table, and the tables it is read on are not one: the table its return or the fields re-reading the written rows bind, and the one @mutation(table:) names, disagree, so nothing says which table is written.'),
+   'A @mutation writes the table its author declares, and its two declarations are not one: the table its return''s @table binds and the one @mutation(table:) names disagree, so nothing says which table is written.'),
   ('CONDITION_ON_WRITE_RESULT', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_ON_WRITE_RESULT',
    'A condition on the step out of a @routine write''s result: the write''s statement holds its locks and joins nothing onward, so its result is re-read by its key in a statement of its own, which the function''s result is not part of for a condition to join from. Leave the result by a table or a key, and put the condition on a later step.'),
   ('READ_SURFACE_ON_WRITE', 'error', 'GRAPHITRON', 'GRAPHITRON_READ_SURFACE_ON_WRITE',
@@ -17625,7 +17625,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('WRITE_INPUT_NOT_ONE_OBJECT', 'error', 'GRAPHITRON', 'GRAPHITRON_WRITE_INPUT_NOT_ONE_OBJECT',
    'A @mutation write takes the rows it writes, or the keys it matches them by, from one input object argument, or a list of them, and this field takes none, more than one, or an argument that is no input object, so nothing says what it writes: take one input object argument.'),
   ('WRITE_WITHOUT_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_WRITE_WITHOUT_TABLE',
-   'A @mutation write is read on no table: it names none with @mutation(table:), and neither the type it returns nor a field of that type re-reading the written rows carries @table, so nothing says which table it writes. Return the row''s @table type, or an object whose field is that type, or name the table with @mutation(table:).'),
+   'A @mutation write declares no table: it names none with @mutation(table:) and the type it returns carries no @table, so nothing says which table it writes; a field of its payload bound to a table does not declare it. Name the table with @mutation(table:), or return the row''s @table type.'),
   ('WRITE_RETURN_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_WRITE_RETURN_UNSUPPORTED',
    'A @mutation write returns a scalar other than ID or an enum, and a write answers with the keys of the rows it wrote: return an ID encoded from them, the @table type re-read by them, or an object whose field re-reads them.'),
   ('WRITE_DATA_FIELD_DIRECTIVE', 'error', 'GRAPHITRON', 'GRAPHITRON_WRITE_DATA_FIELD_DIRECTIVE',

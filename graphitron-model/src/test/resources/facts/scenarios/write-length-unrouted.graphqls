@@ -36,9 +36,9 @@ type Query { film: Film }
 
 type Mutation {
   addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
-  addFilmUnrouted(in: FilmInput!): FilmUnroutedPayload @mutation(typeName: INSERT)
-  addFilmChecked(in: FilmInput!): FilmCheckedPayload @mutation(typeName: INSERT)
-  editFilmUnrouted(in: FilmEditInput!): FilmUnroutedPayload @mutation(typeName: UPDATE)
+  addFilmUnrouted(in: FilmInput!): FilmUnroutedPayload @mutation(typeName: INSERT, table: "film")
+  addFilmChecked(in: FilmInput!): FilmCheckedPayload @mutation(typeName: INSERT, table: "film")
+  editFilmUnrouted(in: FilmEditInput!): FilmUnroutedPayload @mutation(typeName: UPDATE, table: "film")
   dropFilmsTitled(in: FilmTitleKey!): FilmDroppedPayload @mutation(typeName: DELETE, table: "film", multiRow: true)
 }
 

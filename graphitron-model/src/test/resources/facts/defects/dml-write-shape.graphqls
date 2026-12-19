@@ -100,7 +100,7 @@ type Mutation {
   addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
   addFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT)
   addFilmId(in: FilmInput!): ID @mutation(typeName: INSERT, table: "film")
-  addFilmPayload(in: FilmInput!): FilmPayload @mutation(typeName: INSERT)
+  addFilmPayload(in: FilmInput!): FilmPayload @mutation(typeName: INSERT, table: "film")
   dropFilm(in: FilmPkInput!): ID @mutation(typeName: DELETE, table: "film", failOnMissing: true)
   dropFilms(in: FilmTitleFilter!): ID @mutation(typeName: DELETE, multiRow: true, table: "film")
   dropFilmsListed(in: FilmTitleFilter!): [ID!]! @mutation(typeName: DELETE, multiRow: true, table: "film")
@@ -125,13 +125,13 @@ type Mutation {
   unionReturn(in: FilmInput!): Thing @mutation(typeName: INSERT, table: "film")
   listInSingleReturn(in: [FilmInput!]!): Film @mutation(typeName: INSERT)
   noPrimaryKey(in: FilmListInput!): FilmList @mutation(typeName: INSERT)
-  validatedTwice(in: FilmInput!): ValidatedTwicePayload @mutation(typeName: INSERT)
-  handledTwice(in: FilmInput!): HandledTwicePayload @mutation(typeName: INSERT)
-  genericTwice(in: FilmInput!): GenericTwicePayload @mutation(typeName: INSERT)
-  genericApart(in: FilmInput!): GenericApartPayload @mutation(typeName: INSERT)
+  validatedTwice(in: FilmInput!): ValidatedTwicePayload @mutation(typeName: INSERT, table: "film")
+  handledTwice(in: FilmInput!): HandledTwicePayload @mutation(typeName: INSERT, table: "film")
+  genericTwice(in: FilmInput!): GenericTwicePayload @mutation(typeName: INSERT, table: "film")
+  genericApart(in: FilmInput!): GenericApartPayload @mutation(typeName: INSERT, table: "film")
   conditionOnField(in: FilmInput!): Film @mutation(typeName: INSERT) @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
-  conditionedData(in: FilmInput!): ConditionedDataPayload @mutation(typeName: INSERT)
-  conditionedArg(in: FilmInput!): ConditionedArgPayload @mutation(typeName: INSERT)
+  conditionedData(in: FilmInput!): ConditionedDataPayload @mutation(typeName: INSERT, table: "film")
+  conditionedArg(in: FilmInput!): ConditionedArgPayload @mutation(typeName: INSERT, table: "film")
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """

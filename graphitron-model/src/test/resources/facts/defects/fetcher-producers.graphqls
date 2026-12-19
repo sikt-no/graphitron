@@ -53,8 +53,8 @@ type Mutation {
   renameFilm(input: FilmInput): Film @mutation(typeName: UPDATE)
   "The same verb on a filter that may match several; it produces ids and mutates the table it names."
   dropFilms(input: [FilmInput!]!): [ID!]! @mutation(typeName: DELETE, multiRow: true, table: "film")
-  "A payload with no table of its own: the insert mutates the table its one data field re-reads."
-  addFilmWithPayload(input: FilmInput): AddFilmPayload @mutation(typeName: INSERT)
+  "A payload with no table of its own: the insert mutates the table its @mutation(table:) names, which its one data field re-reads."
+  addFilmWithPayload(input: FilmInput): AddFilmPayload @mutation(typeName: INSERT, table: "film")
 }
 
 type AddFilmPayload {

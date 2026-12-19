@@ -23,8 +23,8 @@ type Query {
 }
 
 type Mutation {
-  insertFilmsIntoOne(in: [FilmIn!]!): FilmInserted @mutation(typeName: INSERT)
-  insertFilms(in: [FilmIn!]!): FilmsInserted @mutation(typeName: INSERT)
+  insertFilmsIntoOne(in: [FilmIn!]!): FilmInserted @mutation(typeName: INSERT, table: "film")
+  insertFilms(in: [FilmIn!]!): FilmsInserted @mutation(typeName: INSERT, table: "film")
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """

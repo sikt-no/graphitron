@@ -16,8 +16,8 @@ type Query {
 }
 
 type Mutation {
-  updateFilms(title: String): [FilmEcho] @mutation(typeName: UPDATE)
-  updateFilm(title: String): FilmEcho @mutation(typeName: UPDATE)
+  updateFilms(title: String): [FilmEcho] @mutation(typeName: UPDATE, table: "film")
+  updateFilm(title: String): FilmEcho @mutation(typeName: UPDATE, table: "film")
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """

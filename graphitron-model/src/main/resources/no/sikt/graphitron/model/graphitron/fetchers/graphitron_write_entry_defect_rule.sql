@@ -60,9 +60,10 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND (p.kind = 'DELETE')
 UNION ALL
--- A write the tables it is read on disagree about, at its @mutation: the table its return or the
--- fields re-reading its written rows bind and the one @mutation(table:) names are not one table, so
--- graphitron_producer_write states no table for it. A write read on no table at all is not this.
+-- A write whose declarations of its table disagree, at its @mutation: the table its return's @table
+-- binds and the one @mutation(table:) names are not one table, so graphitron_producer_write states no
+-- table for it. A write declaring no table at all is not this, and a field of its payload bound to
+-- another table is judged by the need it starts on the written table, not here.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'WRITE_TABLES_DISAGREE' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_directive_application_authored da
@@ -84,16 +85,8 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                  WHERE m.graph_name = da.graph_name AND m.source_name = da.source_name
                    AND m.source_line = da.source_line AND m.source_column = da.source_column)
         OR (p.kind IN ('INSERT', 'UPDATE')
-            AND (EXISTS (SELECT 1 FROM graphitron_tabletype b
-                          WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
-                 OR EXISTS (SELECT 1 FROM graphitron_producer rr
-                              JOIN graphitron_field_target rt
-                                ON rt.graph_name = rr.graph_name AND rt.type_name = rr.type_name
-                               AND rt.field_name = rr.field_name
-                              JOIN graphitron_tabletype b
-                                ON b.graph_name = rt.graph_name AND b.type_name = rt.target_type_name
-                             WHERE rr.graph_name = ft.graph_name AND rr.type_name = ft.target_type_name
-                               AND rr.kind = 'LOOKUP')))))
+            AND EXISTS (SELECT 1 FROM graphitron_tabletype b
+                         WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name))))
 UNION ALL
 -- More than one @error type of an errors field handling VALIDATION, at the errors field, a service's,
 -- a routine's or a @mutation write's alike: a payload has one place a validation failure fans out into, and two types would compete for it. The

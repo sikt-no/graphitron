@@ -6583,10 +6583,10 @@ type Mutation {
         @mutation(typeName: DELETE, multiRow: true, table: "film")
         @outbox(event: "FilmsDeletedByYear", argMapping: "ids: $result")
     createFilmsPayloadOutbox(in: [FilmCreateInput!]!): FilmsPayload
-        @mutation(typeName: INSERT)
+        @mutation(typeName: INSERT, table: "film")
         @outbox(event: "FilmsPayloadCreated", argMapping: "titles: in.title")
     updateFilmsPayloadOutbox(in: [FilmUpdateInput!]!): FilmsPayload
-        @mutation(typeName: UPDATE)
+        @mutation(typeName: UPDATE, table: "film")
         @outbox(event: "FilmsPayloadUpdated", argMapping: "titles: in.title")
     deleteFilmsIdCarrierOutbox(in: [FilmDeleteInput!]!): DeletedFilmsIdPayload
         @mutation(typeName: DELETE, table: "film")
@@ -6806,15 +6806,15 @@ type Mutation {
     # graphql-java's traversal cannot undo the DML. A DELETE's payload carries the deleted rows'
     # ids instead; see deleteFilmsIdCarrier below. The row is gone after the statement and
     # RETURNING carries only the key, so a full @table projection is impossible.
-    createFilmPayload(in: FilmCreateInput!): FilmPayload @mutation(typeName: INSERT)
-    updateFilmPayload(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE)
+    createFilmPayload(in: FilmCreateInput!): FilmPayload @mutation(typeName: INSERT, table: "film")
+    updateFilmPayload(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE, table: "film")
     # Non-null payload carrier with no errors field: an over-long title fails the column-length
     # check as a top-level error, which on a non-null root field nulls data.
-    createFilmPayloadRequired(in: FilmCreateInput!): FilmPayload! @mutation(typeName: INSERT)
+    createFilmPayloadRequired(in: FilmCreateInput!): FilmPayload! @mutation(typeName: INSERT, table: "film")
     # The rest of the insert shapes: the written film's id in a payload, two data fields, an errors
     # field alone, and a row whose composite key a node id carries. Pinned by GraphQLQueryTest's insertShape_* cases.
     createFilmIdPayload(in: FilmCreateInput!): FilmCreatedIdPayload @mutation(typeName: INSERT, table: "film")
-    createFilmTwicePayload(in: FilmCreateInput!): FilmCreatedTwicePayload @mutation(typeName: INSERT)
+    createFilmTwicePayload(in: FilmCreateInput!): FilmCreatedTwicePayload @mutation(typeName: INSERT, table: "film")
     createFilmErrorsPayload(in: FilmCreateInput!): FilmCreatedErrorsPayload @mutation(typeName: INSERT, table: "film")
     createFilmActor(in: FilmActorCreateInput!): FilmActor @mutation(typeName: INSERT)
     # upsertFilmPayload retired under R144 (UPSERT lifts via R145).
@@ -6827,13 +6827,13 @@ type Mutation {
     # (SingleRecordPayloadDmlTest / DmlBulkMutationsExecutionTest assert the SQL on a real PG).
     createFilmNested(in: FilmCreateNestedInput!): Film @mutation(typeName: INSERT)
     updateFilmNested(in: FilmUpdateNestedInput!): Film @mutation(typeName: UPDATE)
-    updateFilmNestedPayload(in: FilmUpdateNestedInput!): FilmPayload @mutation(typeName: UPDATE)
+    updateFilmNestedPayload(in: FilmUpdateNestedInput!): FilmPayload @mutation(typeName: UPDATE, table: "film")
     # Direct-@table-return bulk UPDATE → the Postgres UPDATE ... FROM (VALUES ...) join form, whose
     # column list is gated on the first row's present nested leaves and guarded by a per-nesting-node
     # uniform-shape check (every row must agree on its nested keySet). Exercises the bulk SET emitters
     # (emitSetVColNameAdds / emitSetBulkCellAdds / emitSetVFieldPuts) with nested access paths.
     updateFilmsNested(in: [FilmUpdateNestedInput!]!): [Film!]! @mutation(typeName: UPDATE)
-    updateFilmsNestedPayload(in: [FilmUpdateNestedInput!]!): FilmsPayload @mutation(typeName: UPDATE)
+    updateFilmsNestedPayload(in: [FilmUpdateNestedInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
     deleteFilmNested(in: FilmDeleteNestedInput!): ID @mutation(typeName: DELETE, table: "film")
 
     # R141: bulk-input single-carrier list-data-field DML mutations. The classifier routes the
@@ -6844,13 +6844,13 @@ type Mutation {
     # invariant (output.data[i] corresponds to input[i]) is exercised by
     # DmlBulkMutationsExecutionTest's deliberately-non-PK-ordered round-trip. UPSERT is deferred
     # to R145 under R144's cardinality-safety regime.
-    createFilmsPayload(in: [FilmCreateInput!]!): FilmsPayload @mutation(typeName: INSERT)
-    updateFilmsPayload(in: [FilmUpdateInput!]!): FilmsPayload @mutation(typeName: UPDATE)
+    createFilmsPayload(in: [FilmCreateInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film")
+    updateFilmsPayload(in: [FilmUpdateInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
 
     # INSERT write-target-from-return fixture: same bulk payload shape as createFilmsPayload; the
     # write target (film) is derived from the payload's @table-element data field. Round-tripped by
     # DmlBulkMutationsExecutionTest to confirm the return-derived carrier executes end to end.
-    createFilmsReturnDerivedPayload(in: [FilmCreateReturnDerivedInput!]!): FilmsReturnDerivedPayload @mutation(typeName: INSERT)
+    createFilmsReturnDerivedPayload(in: [FilmCreateReturnDerivedInput!]!): FilmsReturnDerivedPayload @mutation(typeName: INSERT, table: "film")
 
     # Execute-tier fixtures: carrier-walk DML mutations that return a payload with an errors
     # field. Happy path mirrors createFilmPayload (PK-only RETURNING in a transaction, follow-up
@@ -6864,16 +6864,16 @@ type Mutation {
     # The non-null list sibling of createFilmsWithErrors: a mapped failure renders films [] instead
     # of null. Pinned by GraphQLQueryTest's createFilmsWithErrorsNonNull_* cases.
     createFilmsWithErrorsNonNull(in: [FilmCreateInput!]!): FilmsCreateCheckedNonNullPayload @mutation(typeName: INSERT, table: "film")
-    updateFilmWithErrors(in: FilmUpdateInput!): FilmUpdateCheckedPayload @mutation(typeName: UPDATE)
+    updateFilmWithErrors(in: FilmUpdateInput!): FilmUpdateCheckedPayload @mutation(typeName: UPDATE, table: "film")
 
     # A numeric overflow on either price column maps to the error type whose DATABASE matches
     # names that column; see FilmPriceOverflowError. The second carrier's union holds only the
     # rental-rate type, so a replacement-cost overflow there redacts.
-    updateFilmPrice(in: FilmPriceUpdateInput!): FilmPriceUpdatePayload @mutation(typeName: UPDATE)
-    updateFilmRentalRate(in: FilmPriceUpdateInput!): FilmRentalRateUpdatePayload @mutation(typeName: UPDATE)
+    updateFilmPrice(in: FilmPriceUpdateInput!): FilmPriceUpdatePayload @mutation(typeName: UPDATE, table: "film")
+    updateFilmRentalRate(in: FilmPriceUpdateInput!): FilmRentalRateUpdatePayload @mutation(typeName: UPDATE, table: "film")
     # The same write behind a catch-all declared first; see FilmRentalRateGuardedError. Its failure
     # message names the member the response shows (OutboxFailureExecutionTest).
-    updateFilmRentalRateGuarded(in: FilmPriceUpdateInput!): FilmRentalRateGuardedUpdatePayload @mutation(typeName: UPDATE)
+    updateFilmRentalRateGuarded(in: FilmPriceUpdateInput!): FilmRentalRateGuardedUpdatePayload @mutation(typeName: UPDATE, table: "film")
         @outbox(on: ERROR, event: "FilmRentalRateRefused", argMapping: "kind: $error.__typename, detail: $error.message, alias: $scope.alias")
 
     # A DML INSERT whose errors field is a union of two @error types claiming different
@@ -6965,16 +6965,16 @@ type Mutation {
     # carries. Pinned by DmlBulkMutationsExecutionTest's superkey cases. updateInventoryUnitsDirect is
     # a list UPDATE, which fails on a key named twice, comparing the primary key, so two ids differing
     # only in store_id name one key twice.
-    updateInventoryUnit(in: InventoryUnitUpdateInput!): InventoryUnitPayload @mutation(typeName: UPDATE)
-    refileInventoryUnit(in: InventoryUnitRefileInput!): InventoryUnitPayload @mutation(typeName: UPDATE)
-    updateInventoryUnits(in: [InventoryUnitUpdateInput!]!): InventoryUnitsPayload @mutation(typeName: UPDATE)
+    updateInventoryUnit(in: InventoryUnitUpdateInput!): InventoryUnitPayload @mutation(typeName: UPDATE, table: "inventory")
+    refileInventoryUnit(in: InventoryUnitRefileInput!): InventoryUnitPayload @mutation(typeName: UPDATE, table: "inventory")
+    updateInventoryUnits(in: [InventoryUnitUpdateInput!]!): InventoryUnitsPayload @mutation(typeName: UPDATE, table: "inventory")
     updateInventoryUnitsDirect(in: [InventoryUnitUpdateInput!]!): [InventoryUnit!] @mutation(typeName: UPDATE)
     deleteInventoryUnit(in: InventoryUnitDeleteInput!): DeletedInventoryUnitPayload
         @mutation(typeName: DELETE, table: "inventory")
 
     # Legacy node key shapes (InventoryItem above): pinned by LegacyNodeKeyExecutionTest.
-    updateInventoryItem(in: InventoryItemUpdateInput!): InventoryItemPayload @mutation(typeName: UPDATE)
-    updateInventoryItems(in: [InventoryItemUpdateInput!]!): InventoryItemsPayload @mutation(typeName: UPDATE)
+    updateInventoryItem(in: InventoryItemUpdateInput!): InventoryItemPayload @mutation(typeName: UPDATE, table: "inventory")
+    updateInventoryItems(in: [InventoryItemUpdateInput!]!): InventoryItemsPayload @mutation(typeName: UPDATE, table: "inventory")
     updateInventoryItemsDirect(in: [InventoryItemUpdateInput!]!): [InventoryItem!] @mutation(typeName: UPDATE)
     deleteInventoryItem(in: InventoryItemDeleteInput!): DeletedInventoryItemPayload
         @mutation(typeName: DELETE, table: "inventory")
@@ -7492,7 +7492,7 @@ type Mutation {
     # bookmarked_film, so it never conflicts with a value bookmarkedFilm sends.
     updateBookmarkOverlap(in: UpdateBookmarkOverlapInput!): FilmBookmark @mutation(typeName: UPDATE)
     updateBookmarksOverlap(in: [UpdateBookmarkOverlapInput!]!): [FilmBookmark!]! @mutation(typeName: UPDATE)
-    updateBookmarkOverlapPayload(in: UpdateBookmarkOverlapInput!): FilmBookmarkPayload @mutation(typeName: UPDATE)
+    updateBookmarkOverlapPayload(in: UpdateBookmarkOverlapInput!): FilmBookmarkPayload @mutation(typeName: UPDATE, table: "film_bookmark")
 
     # Compile-tier pins for the wire-map descent's primary-expression guarantee, one per DML arm that
     # splices the descent into an operand slot. `ref` nests the two overlapping writers one level
@@ -7568,8 +7568,8 @@ type Mutation {
     # coverage of a straddling reference at all and so never ran their agreement preamble.
     shelveCatalogueItem(in: ShelveCatalogueItemInput!): CatalogueItem @mutation(typeName: UPDATE)
     shelveCatalogueItems(in: [ShelveCatalogueItemInput!]!): [CatalogueItem!]! @mutation(typeName: UPDATE)
-    shelveCatalogueItemPayload(in: ShelveCatalogueItemInput!): CatalogueItemPayload @mutation(typeName: UPDATE)
-    shelveCatalogueItemsPayload(in: [ShelveCatalogueItemInput!]!): CatalogueItemsPayload @mutation(typeName: UPDATE)
+    shelveCatalogueItemPayload(in: ShelveCatalogueItemInput!): CatalogueItemPayload @mutation(typeName: UPDATE, table: "catalogue_item")
+    shelveCatalogueItemsPayload(in: [ShelveCatalogueItemInput!]!): CatalogueItemsPayload @mutation(typeName: UPDATE, table: "catalogue_item")
 
     # R315 D4 execution pin: a nullable same-table identity (addressId: ID @nodeId(typeName: "Address"))
     # on a jOOQ AddressRecord @service param, resolving to the record's own serial PK (address_id).

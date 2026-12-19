@@ -25,8 +25,8 @@ type FilmActorPayload { filmActor: FilmActor }
 type Query { languages: [Language!]! }
 
 type Mutation {
-  retitleFilms(in: [FilmRetitle!]!): FilmsPayload @mutation(typeName: UPDATE)
-  retitleFilm(in: FilmRetitle!): FilmPayload @mutation(typeName: UPDATE)
+  retitleFilms(in: [FilmRetitle!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
+  retitleFilm(in: FilmRetitle!): FilmPayload @mutation(typeName: UPDATE, table: "film")
   castActors(in: [FilmActorCast!]!): FilmActorsPayload @mutation(typeName: INSERT, table: "film_actor")
   castActor(in: FilmActorCast!): FilmActorPayload @mutation(typeName: INSERT, table: "film_actor")
 }

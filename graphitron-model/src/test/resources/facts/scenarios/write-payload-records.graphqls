@@ -28,8 +28,8 @@ type DroppedFilms { ids: [ID!] }
 type Query { films: [Film!]! }
 
 type Mutation {
-  addFilm(in: FilmInput!): AddedFilm @mutation(typeName: INSERT)
-  addFilms(in: [FilmInput!]!): AddedFilms @mutation(typeName: INSERT)
+  addFilm(in: FilmInput!): AddedFilm @mutation(typeName: INSERT, table: "film")
+  addFilms(in: [FilmInput!]!): AddedFilms @mutation(typeName: INSERT, table: "film")
   retitleFilm(in: FilmPatch!): RetitledFilm @mutation(typeName: UPDATE, table: "film")
   retitleFilms(in: [FilmPatch!]!): RetitledFilms @mutation(typeName: UPDATE, table: "film")
   dropFilm(in: FilmKeyInput!): DroppedFilm @mutation(typeName: DELETE, table: "film")

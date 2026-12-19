@@ -1,43 +1,39 @@
-# A @mutation writes one table, the one every table it is read on agrees on: the table its return
-# binds, or that the fields of the type it returns re-read the written rows on, however many such
-# fields there are, and the table @mutation(table:) names, an insert's as an update's. Where they disagree nothing says which
-# table is written, at the @mutation. Two fields re-reading the same table agree, and the write
-# has its table.
+# A @mutation writes the table its author declares: the table its return's @table binds, an insert's
+# as an update's, and the table @mutation(table:) names. Where both are written and disagree nothing
+# says which table is written, at the @mutation; where they agree the write has its table.
+#
+# The fields of a payload the write returns declare nothing about it. updateFilmAsActor and
+# insertFilmAsActor write actor, as their @mutation(table:) says, though their payload's fields are
+# film's: each field reads under the written actor rows, its need judged as any field's is
+# (defects/write-payload-reread-other-table.graphqls).
 
 type Film @table(name: "film") { title: String }
 type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
 
 type FilmEcho { film: Film, again: Film }
-type FilmActorEcho { film: Film, actor: Actor }
 
 type Query {
   films: [Film]
 }
 
 type Mutation {
-  updateFilmTwice(title: String): FilmEcho @mutation(typeName: UPDATE)
-  updateFilmAsActor(title: String): FilmEcho @mutation(typeName: UPDATE, table: "actor")
-  updateFilmAndActor(title: String): FilmActorEcho @mutation(typeName: UPDATE)
+  updateFilmRow(title: String): Film @mutation(typeName: UPDATE, table: "film")
   updateFilmRowAsActor(title: String): Film @mutation(typeName: UPDATE, table: "actor")
   insertFilmRowAsActor(title: String): Film @mutation(typeName: INSERT, table: "actor")
+  updateFilmAsActor(title: String): FilmEcho @mutation(typeName: UPDATE, table: "actor")
   insertFilmAsActor(title: String): FilmEcho @mutation(typeName: INSERT, table: "actor")
 }
 
-extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'WRITE_TABLES_DISAGREE'", rows: """
   code,                  coordinate
-  WRITE_TABLES_DISAGREE, Mutation.updateFilmAsActor
-  WRITE_TABLES_DISAGREE, Mutation.updateFilmAndActor
   WRITE_TABLES_DISAGREE, Mutation.updateFilmRowAsActor
   WRITE_TABLES_DISAGREE, Mutation.insertFilmRowAsActor
-  WRITE_TABLES_DISAGREE, Mutation.insertFilmAsActor
-  """)
-
-extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
-  code,                  coordinate
-  WRITE_TABLES_DISAGREE, Mutation.updateFilmTwice
   """)
 
 extend schema @expectEquals(relation: "graphitron_producer_write", rows: """
-  type_name, field_name,      kind,   table_name
-  Mutation,  updateFilmTwice, UPDATE, film
+  type_name, field_name,        kind,   table_name
+  Mutation,  updateFilmRow,     UPDATE, film
+  Mutation,  updateFilmAsActor, UPDATE, actor
+  Mutation,  insertFilmAsActor, INSERT, actor
   """)

@@ -63,9 +63,9 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
                     WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
                       AND p.field_name = f.field_name AND p.kind = 'ROUTINE')
 UNION ALL
--- A write read on no table at all, at its @mutation: it names none with @mutation(table:), and neither
--- the type it returns nor a field of that type re-reading the written rows carries @table, so nothing
--- says what it writes. A @table or a @mutation(table:) naming a table the catalog lacks is the spelled
+-- A write declaring no table, at its @mutation: it names none with @mutation(table:) and the type it
+-- returns carries no @table, so nothing says what it writes. A field of a payload it returns bound to
+-- a table declares nothing about the write. A @table or a @mutation(table:) naming a table the catalog lacks is the spelled
 -- tables stage's, and tables that disagree WRITE_TABLES_DISAGREE. A graph captured with no catalog has
 -- said nothing about any table.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
@@ -86,11 +86,6 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application t
                     WHERE t.graph_name = f.graph_name AND t.coordinate = f.named_type
                       AND t.directive_name = 'table')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_field df
-                     JOIN graphql_directive_application t
-                       ON t.graph_name = df.graph_name AND t.coordinate = df.named_type
-                      AND t.directive_name = 'table'
-                    WHERE df.graph_name = f.graph_name AND df.type_name = f.named_type)
    AND EXISTS (SELECT 1 FROM sql_table st
                 WHERE st.source_name IN (SELECT g.source_name FROM store_graph_source g
                                           WHERE g.graph_name = ?1))

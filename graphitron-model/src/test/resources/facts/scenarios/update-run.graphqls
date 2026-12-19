@@ -50,10 +50,10 @@ type Query { films: [Film!]! }
 
 type Mutation {
   patchFilm(in: FilmPatch!): Film @mutation(typeName: UPDATE)
-  patchFilmPayload(in: FilmPatch!): FilmPayload @mutation(typeName: UPDATE)
+  patchFilmPayload(in: FilmPatch!): FilmPayload @mutation(typeName: UPDATE, table: "film")
   patchFilms(in: [FilmPatch!]!): [Film!] @mutation(typeName: UPDATE)
   patchFilmIds(in: [FilmPatch!]!): [ID!] @mutation(typeName: UPDATE, table: "film")
-  patchFilmsPayload(in: [FilmPatch!]!): FilmsPayload @mutation(typeName: UPDATE)
+  patchFilmsPayload(in: [FilmPatch!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
   reparentScene(in: SceneParentInput!): FilmScene @mutation(typeName: UPDATE)
   refileInventoryUnit(in: InventoryUnitRefile!): InventoryUnit @mutation(typeName: UPDATE)
 }

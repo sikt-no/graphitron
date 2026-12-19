@@ -158,7 +158,7 @@ type Query {
 }
 
 type Mutation {
-  addFilm(input: FilmInput): AddFilmOutcome @mutation(typeName: INSERT)
+  addFilm(input: FilmInput): AddFilmOutcome @mutation(typeName: INSERT, table: "film")
   deleteLanguages(in: [LanguageDeleteInput!]!): DeletedLanguagesPayload
     @mutation(typeName: DELETE, table: "language")
   # A write returning a scalar: its argument and input field start and land on the table it mutates.

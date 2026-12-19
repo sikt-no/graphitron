@@ -17,7 +17,7 @@ type Query {
 
 type Mutation {
   updateFilmTitle(title: String): FilmTitleEcho @mutation(typeName: UPDATE, table: "film")
-  updateFilm(title: String): FilmReread @mutation(typeName: UPDATE)
+  updateFilm(title: String): FilmReread @mutation(typeName: UPDATE, table: "film")
   rentFilmStamp(inventoryId: Int!, customerId: Int!): RentalStamp
     @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
 }

@@ -67,7 +67,7 @@ type Query {
 type Mutation {
   createFilm: FilmOutcome
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
-  addFilm(input: FilmInput): AddFilmOutcome @mutation(typeName: INSERT)
+  addFilm(input: FilmInput): AddFilmOutcome @mutation(typeName: INSERT, table: "film")
   strictValue: StrictValueOutcome
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
   direct: DirectPayload

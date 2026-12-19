@@ -1,0 +1,100 @@
+# A write's table is the one its author declares, never one a field of its payload is bound to. Every
+# field of the payload but an errors field reads the records the write hands it, of the written table,
+# HANDED, so a field bound to another table is a need starting on the written table and landing on
+# its target's, judged as any field's need is: the one foreign key joining the two is inferred, none
+# is NO_ROUTE_TO_TARGET and several ROUTE_AMBIGUOUS, at the field, naming the two tables.
+#
+# restockInventory updates inventory and its payload's film rides inventory_film_id_fkey, the one key
+# between inventory and film. retitleFilmWithActors updates film, and no key joins film and actor.
+# retitleFilmWithLanguage updates film, and two keys join film and language. renameActorAsFilm
+# updates actor, as its @mutation(table:) says, and no key joins actor and film.
+#
+# retitleFilmUndeclared declares no table: its payload's film field is bound to film, which says
+# nothing about what it writes, so it is WRITE_WITHOUT_TABLE.
+
+type Film @table(name: "film") { title: String }
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+type Language @table(name: "language") { name: String }
+type Inventory @table(name: "inventory") { storeId: Int @field(name: "store_id") }
+
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+input ActorPatch { actorId: Int! @field(name: "actor_id") firstName: String @field(name: "first_name") }
+input InventoryPatch { inventoryId: Int! @field(name: "inventory_id") storeId: Int @field(name: "store_id") }
+
+type RestockedInventory { inventory: Inventory film: Film }
+type FilmWithActors { film: Film actors: [Actor!] }
+type FilmWithLanguage { film: Film language: Language }
+type ActorAsFilm { film: Film }
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  restockInventory(in: InventoryPatch!): RestockedInventory @mutation(typeName: UPDATE, table: "inventory")
+  retitleFilmWithActors(in: FilmPatch!): FilmWithActors @mutation(typeName: UPDATE, table: "film")
+  retitleFilmWithLanguage(in: FilmPatch!): FilmWithLanguage @mutation(typeName: UPDATE, table: "film")
+  renameActorAsFilm(in: ActorPatch!): ActorAsFilm @mutation(typeName: UPDATE, table: "actor")
+  retitleFilmUndeclared(in: FilmPatch!): FilmWithActors @mutation(typeName: UPDATE)
+}
+
+extend schema @expectEquals(relation: "graphitron_producer_write", rows: """
+  type_name, field_name,              kind,   table_name
+  Mutation,  restockInventory,        UPDATE, inventory
+  Mutation,  retitleFilmWithActors,   UPDATE, film
+  Mutation,  retitleFilmWithLanguage, UPDATE, film
+  Mutation,  renameActorAsFilm,       UPDATE, actor
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
+    where: "coordinate LIKE 'Mutation.%.%' AND coordinate NOT LIKE '%(%'", rows: """
+  coordinate,                               table_name, basis
+  Mutation.restockInventory.inventory,      inventory,  HANDED
+  Mutation.restockInventory.film,           inventory,  HANDED
+  Mutation.retitleFilmWithActors.film,      film,       HANDED
+  Mutation.retitleFilmWithActors.actors,    film,       HANDED
+  Mutation.retitleFilmWithLanguage.film,    film,       HANDED
+  Mutation.retitleFilmWithLanguage.language, film,      HANDED
+  Mutation.renameActorAsFilm.film,          actor,      HANDED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_path_need_table",
+    where: "coordinate LIKE 'Mutation.%.%' AND coordinate NOT LIKE '%(%'", rows: """
+  coordinate,                                target_type, start_table, landing_table
+  Mutation.restockInventory.inventory,       Inventory,   inventory,   inventory
+  Mutation.restockInventory.film,            Film,        inventory,   film
+  Mutation.retitleFilmWithActors.film,       Film,        film,        film
+  Mutation.retitleFilmWithActors.actors,     Actor,       film,        actor
+  Mutation.retitleFilmWithLanguage.film,     Film,        film,        film
+  Mutation.retitleFilmWithLanguage.language, Language,    film,        language
+  Mutation.renameActorAsFilm.film,           Film,        actor,       film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('NO_ROUTE_TO_TARGET', 'ROUTE_AMBIGUOUS', 'WRITE_WITHOUT_TABLE', 'WRITE_TABLES_DISAGREE')", rows: """
+  code,                coordinate
+  NO_ROUTE_TO_TARGET,  FilmWithActors.actors
+  ROUTE_AMBIGUOUS,     FilmWithLanguage.language
+  NO_ROUTE_TO_TARGET,  ActorAsFilm.film
+  WRITE_WITHOUT_TABLE, Mutation.retitleFilmUndeclared
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('NO_ROUTE_TO_TARGET', 'ROUTE_AMBIGUOUS')", rows: """
+  code,               detail
+  NO_ROUTE_TO_TARGET, public.film to public.actor
+  ROUTE_AMBIGUOUS,    public.film to public.language by film_language_id_fkey or film_original_language_id_fkey
+  NO_ROUTE_TO_TARGET, public.actor to public.film
+  """)
+
+# The film under the restocked inventory joins over the one key, from the inventory row the write
+# handed to the film it points at.
+extend schema @expectEquals(relation: "graphitron_path",
+    where: "coordinate LIKE 'Mutation.%.%' AND origin <> 'EMPTY'", rows: """
+  coordinate,                    target_type, kind, origin
+  Mutation.restockInventory.film, Film,       JOIN, INFERRED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_key",
+    where: "coordinate = 'Mutation.restockInventory.film'", rows: """
+  coordinate,                     target_type, position, constraint_name
+  Mutation.restockInventory.film, Film,        0,        inventory_film_id_fkey
+  """)

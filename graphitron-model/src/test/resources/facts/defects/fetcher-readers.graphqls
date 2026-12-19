@@ -131,14 +131,14 @@ type Query {
 
 type Mutation {
   "The insert's payload is an object; its data field re-reads film's row."
-  addFilmWithPayload(input: FilmInput): AddFilmPayload @mutation(typeName: INSERT)
+  addFilmWithPayload(input: FilmInput): AddFilmPayload @mutation(typeName: INSERT, table: "film")
   "Nothing written, so nothing runs: a mutation-root field with no fetcher."
   nothing: Film
-  createSharedFilm(input: FilmInput!): SharedFilmPayload @mutation(typeName: INSERT)
+  createSharedFilm(input: FilmInput!): SharedFilmPayload @mutation(typeName: INSERT, table: "film")
   carrySharedFilm(id: Int!): SharedFilmPayload
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
-  insertWrittenFilm(input: FilmInput!): WrittenFilmPayload @mutation(typeName: INSERT)
-  updateWrittenFilm(input: FilmInput!): WrittenFilmPayload @mutation(typeName: UPDATE)
+  insertWrittenFilm(input: FilmInput!): WrittenFilmPayload @mutation(typeName: INSERT, table: "film")
+  updateWrittenFilm(input: FilmInput!): WrittenFilmPayload @mutation(typeName: UPDATE, table: "film")
   carryFilm(id: Int!): CarriedFilmPayload
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
 }
