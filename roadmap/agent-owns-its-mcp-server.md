@@ -26,6 +26,8 @@ When this item lands:
 - **The agent owns the server.** The agent's client launches it as a regular Java program over stdio; its life is the agent's session. Any number of worktrees and agents run side by side, and a crash in one takes nothing else down.
 - **Building is a developer's build.** Tools that build run Maven as a developer would, `mvnd` included.
 - **`graphitron:dev` stops hosting the MCP server.** The language server is out of scope and stays where it is.
+- **The Maven plugin is detached from the MCP server.** The server needs no part of `graphitron-maven-plugin`, and the plugin no longer depends on `graphitron-mcp` (today it does, to host the server in `DevMojo`), so the MCP module's RAG stack and its natives leave the plugin's classpath. What the two still share lives below both, in `graphitron-model`.
+- **The `javac_` family is retired.** It transcribes the dev loop's in-process javac round over the generated sources into `javac_diagnostic`, wholesale, one graph's partition replaced per round. Its own writer's javadoc says the store is "a delivery channel, not a cache" for it: nothing derives from it, its one reader is the `diagnostic` view's `compile` arm, and the only consumer of that arm is the MCP `diagnostics` tool, the LSP filtering it out and the lsp-compile-diagnostics-publish item not planning to read it from the store. It is a fact about the generator's output rather than about the graph, and once the server leaves the dev JVM its channel has no recipient; compile errors reach the agent as the output of a build it ran. `CompileFacts`, `javac_diagnostic`, the `compile` arm and the `compile` value of the `diagnostics` tool's `source` go.
 
 ### Graphitron's own developers
 
@@ -37,6 +39,8 @@ Rulings from Alf, 2026-12-19, which the plan must hold to:
 
 - "The question is what would make a claude code instance effective at using graphitron to answer requirements for the user. The current graph is a critical source of knowledge and the store is a representation of this in a form the MCP should be able to leverage. The agent must be able to see all graphs in the reactor since they're part of a single supergraph."
 - "Running the newest graphitron capture against the entire fs reactor would be amazing."
+- "Let's make sure the spec mentions that the maven plugin is detached from the MCP. It's no longer needed when this lands."
+- On the `javac_` gatherer: "Seems to me that it's redundant and shouldn't need to be captured into the store?"
 - "We leave the lsp behind and focus on the MCP."
 - "Each lsp and MCP instance own their own stores." / "One MCP instance, one store. Multiple subgraphs in a reactor go to the same store."
 - "Re-scanning can be done on a need basis rather than continuously. Especially in the agentic flow where the agent knows when changes were made."
@@ -67,7 +71,7 @@ To be researched before the plan is written, not answered here:
 - **Reading the workspace without running Maven.** How the server gets each subgraph's configuration and compile classpath through Maven's libraries, and how that relates to how the plugin's mojos read the same configuration.
 - **What "changed" means.** How the server knows the store is out of date when asked (what it checks, what counts as moved, including new and removed files and poms), given that the agent's word alone cannot vouch for files it did not touch.
 - **Deciding from the store.** Which facts decide what to recapture and what to build, and how that choice is reported to the agent.
-- **Build tools.** Which builds the server runs, how it runs Maven (`mvnd`, the wrapper, plain `mvn`), and how a build's outcome reaches the store and the agent. Whether `execute` and the `javac_` compile diagnostics belong here.
+- **Build tools.** Which builds the server runs, how it runs Maven (`mvnd`, the wrapper, plain `mvn`), and how a build's outcome reaches the agent. Whether `execute` belongs here.
 - **Versions.** The server captures with whichever graphitron it was launched as, newest included, against poms that may pin an older plugin: how it reads an older plugin's configuration, how it reports what an older version would have said differently, and what a consumer who wants the pinned version launches.
 - **The supergraph at the tool surface.** How tools present the supergraph and address one subgraph within it, and how answers across subgraphs are shaped; R643's peer doctrine (one peer-set predicate, payload from SDL-derived families only) is the starting point.
 - **Leaving `graphitron:dev`.** What `dev` keeps, and the order of the move relative to R1228's node.
@@ -103,10 +107,10 @@ No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal o
 
 **Touched only**
 
-- R430 "LSP publishes graphitron:dev compile diagnostics against generated-file URIs": the other planned reader of `javac_`.
+- R430 "LSP publishes graphitron:dev compile diagnostics against generated-file URIs": publishes the dev loop's compile rounds to the editor; it does not read them from the store, so retiring `javac_` leaves it untouched.
 - R212 "IntelliJ plugin wrapping graphitron:dev LSP": its description of one JVM with the MCP server goes stale.
 - `docs/architecture/how-to/dev-loop-internals.adoc`, `explanation/fact-model.adoc`, and the manual's `how-to/dev-loop.adoc` and `how-to/mcp-agent-context.adoc`, which describe the MCP server inside the dev JVM.
 
 ## Architect consult
 
-Consulted at filing and on an earlier, more detailed draft. Points that shape the open questions: the walk-loaded `rejection_` arm (now R1228's node); a recapture baseline belongs in the store rather than in server state; a check standing in for a watcher has to say so in `Observation`'s terms; reads across subgraphs go through the per-graph guard while recapture can run; subgraph enumeration has a stated axis in `store_graph` / `store_graph_supergraph`; `javac_` keeps a writer and loses its reader when the server leaves `dev`. Not yet consulted on the goal as now stated.
+Consulted at filing and on an earlier, more detailed draft. Points that shape the open questions: the walk-loaded `rejection_` arm (now R1228's node); a recapture baseline belongs in the store rather than in server state; a check standing in for a watcher has to say so in `Observation`'s terms; reads across subgraphs go through the per-graph guard while recapture can run; subgraph enumeration has a stated axis in `store_graph` / `store_graph_supergraph`; `javac_` keeps a writer and loses its reader when the server leaves `dev` (now retired outright). Not yet consulted on the goal as now stated.
