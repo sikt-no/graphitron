@@ -7,21 +7,22 @@ priority: 2
 theme: tooling
 depends-on: []
 created: 2026-12-19
-last-updated: 2026-12-19
+last-updated: 2026-12-20
 ---
 
 # Capture a set of Maven modules with the running graphitron, whatever version they configure
 
 ## Goal
 
-A graphitron developer can point the graphitron they are running (a trunk snapshot, a local build, a release) at a set of Maven modules, such as the whole fs-plattform reactor or a few of its subgraphs, and get every one of their graphs captured by that graphitron, regardless of the graphitron version each module's pom configures. The result is a store holding all of those graphs that can be queried: which defects and refusals this graphitron raises for them, what the capture cost, and how that differs from what the pinned version says.
+A graphitron developer can point the graphitron they are running (a trunk snapshot, a local build, a release) at a set of Maven modules, such as all of fs-plattform or a few of its subgraphs, and get every one of their graphs captured by that graphitron, regardless of the graphitron version each module's pom configures. The result is a store holding all of those graphs that can be queried: which defects and refusals this graphitron raises for them, what the capture cost, and how that differs from what the pinned version says.
 
 Today a graphitron change meets a real consumer only second-hand. A separate session in the consumer's repository bumps the plugin to a trunk snapshot, builds, and reports back; the changelog records such results as "reported by the fs-plattform session and not verified from here". Nothing has captured a whole consumer reactor, so its capture cost is unknown, and a capture only ever runs with the version the module pins, inside that module's Maven build.
 
 When this item lands:
 
 - **The running graphitron captures, not the pinned one.** Which graphitron captures is chosen by whoever runs the tool; each module's configured plugin version is read and reported, never used to pick the capture.
-- **A set of modules, one store.** The tool takes a set of modules (a reactor root, or modules named within it) and captures every graphitron-configured one among them into one store, each graph in its own partition.
+- **Both shapes a consumer comes in.** Several Maven projects with one subgraph each, as fs-plattform is (ten reactors side by side and no root pom), and a single reactor with several subgraphs, whether spread over modules or configured as several executions of one module, as the sakila example is. The tool takes any mix of the two: one or more project roots, or modules named within them.
+- **One store for the set.** Every graphitron-configured graph found goes into one store, each in its own partition, including the several graphs one module configures.
 - **The consumer is read, never changed.** No pom is edited, no plugin version bumped, nothing in the consumer's build output written.
 - **Capture only.** The generator does not run.
 
@@ -37,6 +38,11 @@ Rulings from Alf, 2026-12-19, carried over from R1283 where they bind this narro
 - "One MCP instance, one store. Multiple subgraphs in a reactor go to the same store."
 - "The generator is not allowed to write to the store."
 
+Alf, 2026-12-20, on the spike below:
+
+- "The failures are related to missing jOOQ packages. The bug has been reported upstream." (filed as R1285) "Let's conclude that the spike has already proven worthwhile."
+- "We must support both multiple maven projects with one subgraph each and a single reactor with multiple subgraphs."
+
 ## What the tree already has
 
 Facts the plan can lean on, not choices:
@@ -47,19 +53,30 @@ Facts the plan can lean on, not choices:
 - A module's graphitron configuration reaches capture today only through the plugin's mojo parameters, injected by Maven inside that module's build; nothing reads another module's configuration.
 - The audit `roadmap/audits/2026-11-11-what-a-capture-costs-by-store.md` measured one graph's capture; nothing has measured a whole consumer reactor.
 
+## What the spike showed
+
+A throwaway spike (2026-12-19) did the whole of this goal crudely: a JBang script reading poms with Maven's libraries through MIMA and capturing with the trunk snapshot on its own classpath, run against the sakila example (one reactor, thirteen graphs in one module) and against fs-plattform (ten reactors with a subgraph each, pinning 10.0.0-RC66). What it established, as facts the plan can lean on:
+
+- **Reading a project without running Maven is cheap.** Each fs-plattform reactor's effective model read in under 0.2 s, no Maven process involved, and a module's compile classpath resolved in 1 to 2 s through a workspace reader that maps reactor siblings to their own output.
+- **JBang works as a launcher.** `//DEPS` on the `10-SNAPSHOT` resolved from the local repository, so pointing the tool at a local build is a dependency line.
+- **Capture cost is seconds per subgraph.** Without catalogs: hendelseslogg-app (258 types) 14 s, fskode-subgraph 8.7 s, kompetanse-subgraph 5.5 s, kreg-graphql 2.7 s; the sakila example's thirteen graphs 41 s together. Three fs-plattform graphs did not finish, which R1285 explains: with no resolving catalog every `@table` type expands as nested.
+- **A fresh checkout has no sibling output.** No jOOQ module had been built, so no graph had its catalog. fs-plattform's jOOQ is the commercial `org.jooq.pro`, which Maven Central does not serve, and all its dependencies resolve through a GitLab virtual registry needing a token with `Package: Read`; one reactor (`sis`) names a GitLab repository in its pom and could not be read without it.
+- **Decoding a plugin block is real work.** The decoding of `<lint>`, `<sessionState>`, `<outbox>` and the other nested parameters lives in the plugin's binding classes, which a reader outside a mojo cannot use. The spike decoded only the scalar parameters, and the blocks it skipped turned into defects of their own (1,159 lint findings on the sakila example's main graph).
+- **Graph names collide in one store.** The sakila example's module configures thirteen executions; one sets `<graphName>` and eleven of the rest default to the artifactId the first already holds. A build keeps each execution's store apart, one store for the set cannot.
+- **One failing graph ends the run.** A capture that failed closed the store, so every graph after it failed with "Database is already closed"; with the heap exhausted, H2 spun in the rollback and the first exception never surfaced.
+
 ## Open questions
 
-To be researched before the plan is written, not answered here. A throwaway spike (2026-12-19: a JBang script reading poms with Maven's libraries through MIMA, capturing with the trunk snapshot on its own classpath) ran against `graphitron-sakila-example` and against fs-plattform's ten reactors (fs-plattform pins 10.0.0-RC66); where it found something, the question carries it. The spike is evidence, not a design.
+To be researched before the plan is written, not answered here:
 
-- **Reading a module without running its build.** How the tool gets each module's effective graphitron configuration and its compile classpath through Maven's libraries, including inheritance, `pluginManagement`, profiles and reactor siblings, and how that relates to how the plugin's mojos read the same configuration. *Spike:* the effective model of every fs-plattform reactor read in under 0.2 s each with no Maven process, and a module's compile classpath resolved in 1 to 2 s through a workspace reader mapping siblings to their output. Reading the poms is the cheap part.
-- **Configuration written for another version.** A module may configure an older (or newer) plugin whose parameters the running graphitron names differently, has removed, or does not know yet. What the tool does with each case, and how it reports it. *Spike:* decoding a `<configuration>` block into a `SubjectConfig` is not small. The decoding lives in the plugin's binding classes (`LintBinding`, `SessionStateBinding`, `OutboxBinding` and the rest), which a reader outside a mojo cannot use. The spike decoded only the scalar parameters, and the blocks it skipped produced defects of their own: 1,159 lint findings on the sakila example's main graph, and outbox and session-state defects on several graphs. Whatever reads another module's configuration needs that decoding somewhere it can reach.
-- **What a graph is when one module configures several.** One store partitions by `graph_name`, which defaults to the artifactId. The sakila example has thirteen executions and only one sets `<graphName>`, so eleven others default to the same name the first holds. A build holds each execution's store apart; one store for the reactor cannot, so the tool needs a graph identity per execution and a rule for naming it. R1283 meets the same question.
+- **Naming the set.** How the developer names projects that share no root pom (fs-plattform's reactors) and modules within a reactor in one invocation, and whether the tool discovers projects under a directory or is told each root.
+- **A graph's identity when one module configures several.** One store partitions by `graph_name`; the tool needs an identity per execution and a rule for naming the executions that set no `<graphName>`. R1283 meets the same question, and both should answer it once.
+- **Configuration written for another version.** Where the decoding of a plugin block lives so that something outside a mojo reaches it (moving it out of the plugin's binding classes is one way), and what the tool does with a parameter the running graphitron names differently, has removed, or does not know yet.
+- **What a sibling's output means.** Whether the tool requires the consumer built first or builds it (R1283 builds with mvnd, as a developer would), how it reports a sibling that is stale or absent, and how it reaches the registry credentials the consumer's own build uses without the tool holding them.
+- **One graph's failure, contained.** Each graph's capture fails alone and is reported, and the graphs after it are captured.
 - **Comparing with the pinned version.** Whether "how that differs from what the pinned version says" is in this item (capturing twice, or reading a store the pinned build left) or a follow-up.
-- **Where the store goes and who reads it.** In memory for the run, a file the developer keeps, or something else; and how it is read afterwards (R776's SQL, the MCP tools, the store console). *Spike:* a file store; one graph's capture drove one to 38 GB (see Cost), so where it lives and what bounds it matters.
-- **What a sibling's output means.** A module's classpath points at siblings' `target/classes`, which may be stale or absent; whether the tool requires a prior build of the consumer, and how it reports what it found. *Spike:* on a fresh fs-plattform checkout no sibling had output, the jOOQ modules included, so every graph was captured without its catalog. The commercial `org.jooq.pro` artifacts cannot be had from Maven Central, and fs-plattform resolves everything through a GitLab virtual registry that needs a token with `Package: Read`; one reactor (`sis`) names a GitLab repository in its pom and could not be read at all without it. A useful capture of fs-plattform needs the consumer built first, by the developer or by the tool, and the registry credentials the consumer's own build uses.
-- **One graph that fails, and the rest.** *Spike:* a capture that failed closed the store, so every graph after it in the same run failed with "Database is already closed". With the heap exhausted, H2 spun for minutes in the rollback (`MVStore.registerVersionUsage`) and the original exception never surfaced. A tool capturing a reactor needs a graph's failure contained and reported, not carried into the next graph.
-- **Surface and launch.** A command-line program (JBang is a candidate), a tool on R1283's server, or both; and what it prints at the end of a run. *Spike:* JBang worked as the launcher, with `//DEPS` on the `10-SNAPSHOT` resolved from the local repository, so pointing it at a local build is a dependency line.
-- **Cost.** What a capture of the whole fs-plattform reactor costs with the running graphitron. *Spike, without catalogs:* hendelseslogg-app (258 types) 14 s, fskode-subgraph 8.7 s, kompetanse-subgraph 5.5 s, kreg-graphql 2.7 s, and the sakila example's thirteen executions 41 s together. Three graphs did not finish, all in the merge into `graphitron_occurrence_chain` (`Occurrences.derive`): tilgangsstyring-app (239 types) drove the store to 38 GB and a 10 GB heap to its limit in 13 minutes and filled the disk; opptak-subgraph (1,324 types) failed on a statement timeout after 6 minutes; utdanningsregisteret-graphql-spec (304 types) passed 15 GB before it was stopped. Size does not explain it, since hendelseslogg is as large as tilgangsstyring; the schema's shape does. Until that relation is bounded, this tool cannot capture fs-plattform whole, and whether a build on trunk meets the same wall is unchecked.
+- **Where the store goes and who reads it.** A file the developer keeps or something else, and how it is read afterwards (R776's SQL, the MCP tools, the store console).
+- **Surface.** A command-line program (JBang proved a workable launcher), a tool on R1283's server, or both; and what it prints at the end of a run.
 
 ## Related items
 
@@ -67,4 +84,5 @@ To be researched before the plan is written, not answered here. A throwaway spik
 - R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, refusals reach the store only through the dev loop, so a capture-only store does not show them.
 - R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a store holding many graphs can give a graph a wrong backing depending on capture order until it lands.
 - R973 "A first capture into an empty store writes no classpath facts" (Backlog).
+- R1285 "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially" (Backlog): the bug behind the spike's three unfinished fs-plattform graphs; until it lands, a capture over unbuilt siblings is unbounded.
 - R776 "An agent cannot run SQL against the fact store" (Spec): one way to read the result.
