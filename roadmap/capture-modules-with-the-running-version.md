@@ -88,3 +88,27 @@ To be researched before the plan is written, not answered here:
 - R1198 "Two plugin executions sharing a graph name are refused, or captured apart, instead of colliding on a duplicate key" (Backlog): a reactor configuring several graphs in one module meets it as soon as two of them leave `<graphName>` unset.
 - R1285 "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially" (Backlog): the bug behind the spike's three unfinished fs-plattform graphs; until it lands, a capture over unbuilt siblings is unbounded.
 - R776 "An agent cannot run SQL against the fact store" (Spec): one way to read the result.
+
+## Reviewer findings
+
+### Round 1 (2026-12-20)
+
+**Verdict: request revisions. Question 2 fails; question 1 holds with two tensions to settle.**
+
+The goal reads well on its own: a graphitron developer runs the graphitron in hand against a consumer's modules, as many Maven projects or one multi-graph reactor, without touching the consumer, and gets one store holding every graph, captured by that graphitron and named as each pom names it. The tree claims under "What the tree already has" hold as stated (`GraphitronStore.capture(GraphitronModelStore, GraphIdentity, SubjectConfig, List, ClassLoader)`, `AbstractRewriteMojo.workspaceModules(Path)`, the `*Binding` classes, `graph_name` partitioning, the audit, and every related item's title and status).
+
+**1. There is no proposed solution to judge (question 2).** The body says the open questions are "to be researched before the plan is written", and no plan follows. Several of them are exactly the forks question 2 asks about, so the gate cannot be answered until they are settled:
+
+- *Surface and home.* A command-line program, a tool on R1283's server, or both, and which module it lives in. This decides what depends on what (a CLI beside `graphitron-mcp`, inside it, or a new module) and whether Maven's resolver libraries (the spike's MIMA) become a dependency of a shipped module; the root pom has no such dependency today.
+- *Where the shared decoding goes.* "Decided" rules that the `<configuration>`-to-`SubjectConfig` decoding moves out of the plugin's binding classes (`LintBinding`, `SessionStateBinding`, `OutboxBinding`, the parameter defaults in `AbstractRewriteMojo`, and today `SubjectConfig.of(ctx)` in `DevMojo`) "to where the plugin and this tool both call it". The plan has to name that place, the input it takes (an Xpp3/`PlexusConfiguration` tree, a map, something else), and how the parameter defaults stop living only in `@Parameter` annotations. This is the item's main architectural change and is unstated.
+- *Workspace discovery.* `AbstractRewriteMojo` already finds the outermost aggregator, its modules and a sibling's output; the spike wrote its own workspace reader mapping siblings to output. The plan should say whether the tool reuses the mojo's discovery (moved out, like the decoding) or stands a second one beside it, and if the latter, why.
+- *Failure containment.* The spike showed one failing graph closing the store for the rest. Whether that is fixed in `GraphitronStore`/`ModelCapture` (so the dev loop benefits too) or worked around in the tool is an architecture choice.
+
+What would satisfy it: answer the open questions that shape the code (surface and module, the decoding's new home and input, discovery reuse, failure containment), and state the plan that follows, so a reviewer can say whether it extends the plugin's shapes or parallels them. Questions that are scope rather than shape (where the store file goes, what the run prints) may stay with a stated default.
+
+**2. The goal promises more than the plan may deliver (question 1).** Two parts of the Goal are hedged elsewhere in the body:
+
+- "how that differs from what the pinned version says" is in the Goal's first paragraph, but "Comparing with the pinned version" is an open question that may move it to a follow-up. Either keep it in scope with a plan, or drop it from the Goal and name the follow-up.
+- "which defects and refusals this graphitron raises" is promised, but Related items says a capture-only store does not show refusals until R1228's "the generator writes nothing to the store" lands, and "Capture only" rules out running the generator. Either `depends-on` R1228 (and say so), or narrow the Goal to defects. Likewise R1285 makes a capture over unbuilt siblings unbounded and R1198 collides the sakila example's graphs in one store; the plan should say whether those are prerequisites (`depends-on` is empty) or whether the tool lands with them as known limits and how it reports them.
+
+What would satisfy it: a Goal that states only what this item delivers, with `depends-on` matching what it cannot deliver without.
