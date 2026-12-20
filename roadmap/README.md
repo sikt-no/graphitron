@@ -18,7 +18,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1274` | A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants | In Progress | 2026-12-16 | [plan](joined-table-interfaces-from-the-store.md) |
 | `R876` | Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject | In Progress | 2026-11-12 <sub>created 2026-08-28</sub> | [plan](derived-read-cost-is-a-shape-problem.md) |
 | `R1228` | Generated code is emitted from the store, each emitter owning its query and its side of every seam | In Progress | 2026-12-12 <sub>created 2026-12-01</sub> | [plan](emitters-read-the-store.md) |
-| `R1285` | A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially | Spec | 2026-12-20 | [plan](occurrence-expansion-bounded-without-catalog.md) |
 | `R857` | A dev round refreshes what the edit touched <sub>blocked by: [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)</sub> | Spec | 2026-09-04 <sub>created 2026-08-27</sub> | [plan](refresh-what-the-edit-touched.md) |
 | `R923` | A grain declares its corpora, so a cross-corpus grain can say so | Spec | 2026-09-05 | [plan](grain-declares-its-corpora.md) |
 | `R776` | An agent cannot run SQL against the fact store, only the queries we anticipated | Spec | 2026-08-21 | [plan](store-query-mcp-tool.md) |
@@ -27,6 +26,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1259` | Simplifying the capture model: graphitron reads graphql anchors, not graphql entries | Spec | 2026-12-11 | [plan](simplifying-the-capture-model.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
+| `R1285` | A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially | Ready | 2026-12-20 | [plan](occurrence-expansion-bounded-without-catalog.md) |
 | `R899` | A registration's alternative is counted from the schema, so the last lever stops being the first one reached for | Spec | 2026-09-08 <sub>created 2026-08-31</sub> | [plan](read-budget-with-nothing-materialized.md) |
 | `R942` | A rule that evaluates an unregistered view once per driving row fails the build, whoever writes the next one | Spec | 2026-09-09 | [plan](per-row-view-naming-fails-the-build.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-12-01 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
@@ -765,7 +765,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R876` [**Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject**](derived-read-cost-is-a-shape-problem.md) — In Progress, architecture
 - `R1228` [**Generated code is emitted from the store, each emitter owning its query and its side of every seam**](emitters-read-the-store.md) — In Progress, architecture
 - `R979` [**The spec is a Mikado graph, because a plan written before the work is a guess and four sessions cannot share a phase list**](mikado-graph-replaces-the-phase-plan.md) — Backlog, architecture
-- `R1285` [**A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially**](occurrence-expansion-bounded-without-catalog.md) — Spec, bug
+- `R1285` [**A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially**](occurrence-expansion-bounded-without-catalog.md) — Ready, bug
 - `R973` [**A first capture into an empty store writes no classpath facts, so every verdict the store derives from the classpath comes out short**](first-capture-writes-no-classpath-facts.md) — Backlog, architecture
 - `R923` [**A grain declares its corpora, so a cross-corpus grain can say so**](grain-declares-its-corpora.md) — Spec, architecture
 - `R984` [**A polymorphic id dispatches to the overload each member lands in, and the generated code widens each arm**](polymorphic-id-dispatches-per-overload.md) — Backlog, architecture
