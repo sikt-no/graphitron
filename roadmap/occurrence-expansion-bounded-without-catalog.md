@@ -1,7 +1,7 @@
 ---
 id: R1285
 title: "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially"
-status: Backlog
+status: Spec
 bucket: bug
 priority: 2
 theme: model-cleanup
@@ -14,19 +14,75 @@ last-updated: 2026-12-20
 
 ## Goal
 
-A capture's occurrences are a function of the schema the author wrote, so a graph captured with no jOOQ catalog, or with `@table` spellings the catalog does not answer, writes the same bounded set of occurrences it writes with one, and no schema can drive the `occurrences` stage into exponential growth: where the expansion would still exceed a budget, the capture stops at once with a refusal that names the types, rather than filling the disk and heap and leaving the store closed.
+Capturing a graph costs the same whether or not its jOOQ catalog resolves the `@table` spellings it names, because what a capture writes about the schema's shape is decided by the schema the author wrote. A graph captured with no catalog, an unbuilt one or a misspelled `@table`, writes the same bounded set of occurrences it writes with a catalog, gets the `TABLE_UNRESOLVED` defect it already gets for an unresolved `@table`, and is never driven into exponential growth. Today four real schemas, among them the in-tree sakila example, fill gigabytes of store and heap and leave the store closed when captured without a catalog, which is exactly the state an agent's first capture of a fresh checkout is in (R1284, R1283).
+
+An *occurrence* is one place a field, argument or input field is reached from where a fetch starts: `Query.films` and `Query.films.title` are two occurrences, and a nested type's fields occur once per path that reaches it. A path *ends* at a field whose type stands for rows of a table, whose own fields then start paths of their own. The relations are `graphitron_occurrence` (one row per occurrence) and `graphitron_occurrence_chain` (the types on its path, which is what stops a cycle).
+
+For example, three types from the sakila example (`graphitron-sakila-example`, `schema.graphqls`, directives other than `@table` elided):
+
+```graphql
+type Film @table(name: "film") {
+  actors(actor_id: [Int!] @lookupKey): [Actor]!
+  languageByService: Language
+}
+type Actor @table(name: "actor") {
+  recentFilmsInferred(minLength: Int!): [Film!]
+}
+type Language @table(name: "language") {
+  filmsInlineByOriginalLanguage: [Film!]!
+}
+```
+
+With its catalog, `Film.actors` ends at `Actor`, whose fields start paths of their own, and the schema writes 3,294 occurrences. Captured with no catalog, today none of the three counts as a table, so every path through them is spelled out (`Film.actors.recentFilmsInferred.languageByService.filmsInlineByOriginalLanguage...` and every sibling), and the schema writes occurrences growing 7,192, 33,682, 105,900, 206,519 over its first depths, past 2 GB of store by depth 4. After this item the `@table` written on each type ends the path whether or not it resolves, and the bare capture writes the same occurrences as the catalog one.
 
 ## What happens today
 
-The `occurrences` stage (`Occurrences.derive`) writes `graphitron_occurrence`, one row per path from a chain start, and `graphitron_occurrence_chain`, every type on that path. A step grows a field occurrence into the fields of its target only when the target is an object type with no row in `graphitron_tabletype`, the catalog-resolved `@table` binding. With no catalog, or none that resolves, that relation is empty, so every `@table` type counts as a nested type, and in a schema whose `@table` types reference each other densely the occurrences are every simple path through the whole graph. The first-visit guard bounds cycles, not the number of simple paths.
+The `occurrences` stage (`Occurrences.derive`, its rules under `graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrences/`) decides whether a field's target ends the path from `graphitron_tabletype`, the type's catalog-resolved table: the start rule's object and interface arms (`graphitron_occurrence_start_rule.sql`) start a type's fields when it has a row there, and the step rule's first arm (`graphitron_occurrence_step_rule.sql`) grows into a target's fields only when it has none. With no catalog, or a spelling the catalog does not answer, that relation has no row for the type, so every `@table` type counts as nested and, where `@table` types reference each other, the occurrences are every simple path through them. The first-visit guard, the chain, bounds cycles, not the number of simple paths.
 
-Reproducer: fs-plattform's `tilgangsstyring/tilgangsstyring-app` (239 types, 23 `@table` types), captured without a catalog. Occurrences per depth are 146, 397, 1,316, 3,392, 7,238, 16,265, 38,755, 80,928, growing about 2.2 times per level, and chain rows are roughly depth times occurrences (413,465 by depth 7, past a 2 GB store); the fs-plattform spike filled 38 GB of store and a 10 GB heap in 13 minutes. The cycle runs through `@table` types that reference each other: `Personbruker.feideBrukere` to `FeideBruker`, `FeideBruker.tilganger` through its connection to `FeideBrukerTilgang`, whose `personbruker`, `tildeltAv` and `organisasjonssamlinger` lead back, and `Organisasjonssamling.opprettetAvBruker` and `Tilgangsrolle.parents`/`children` on top. Reading the 23 `@table` claims as table-bound instead, the same schema has 1,271 occurrences, 2,228 chain rows and depth 3. `opptak/opptak-subgraph` goes 763, 1,615, 8,544, 26,950 by depth 3 (6,358 occurrences in all when its 156 claims end the chain) and `utdanningsregisteret/utdanningsregisteret-graphql-spec` reaches 239,241 at depth 9 (1,692 with its 75 claims). `hendelseslogg-app` finishes without a catalog because its `@table` types barely reference each other (6,264 occurrences, 2,165 with claims). The in-tree sakila example shows the same thing and is the cheapest reproducer: with its catalog it writes 3,294 occurrences and 5,500 chain rows, and without one 7,192, 33,682, 105,900, 206,519 by depth 4, passing 2 GB.
+Measured without a catalog (2026-12-20), occurrences per depth:
 
-Two consequences make it worse than slow. H2 answers an `OutOfMemoryError` inside a statement by shutting the database down, so every later graph captured into the same store fails with "Database is already closed"; and a failed statement rolls back by walking its undo log, which after a statement that wrote hundreds of millions of rows on a nearly full heap spins for minutes and hides the original error.
+- `tilgangsstyring-app` (239 types, 23 `@table` claims): 146, 397, 1,316, 3,392, 7,238, 16,265, 38,755, 80,928; 413,465 chain rows by depth 7, past a 2 GB store. The fs-plattform capture spike filled 38 GB of store and a 10 GB heap in 13 minutes. With the claims ending the path: 1,271 occurrences, 2,228 chain rows, depth 3.
+- `opptak-subgraph`: 763, 1,615, 8,544, 26,950 by depth 3; 6,358 in all with its 156 claims ending the path.
+- `utdanningsregisteret-graphql-spec`: 239,241 at depth 9; 1,692 with its 75 claims.
+- `hendelseslogg-app` finishes, its `@table` types barely referencing each other: 6,264, against 2,165 with claims.
+- The sakila example, the cheapest reproducer: 3,294 occurrences and 5,500 chain rows with its catalog; without one 7,192, 33,682, 105,900, 206,519 by depth 4, past 2 GB.
 
-## Direction
+A failure in the middle of it is worse than slow. H2 answers an `OutOfMemoryError` inside a statement by shutting the database down, so every later graph captured into the same store fails with "Database is already closed"; a failed statement rolls back by walking its undo log, which after a statement that wrote hundreds of millions of rows spins for minutes and hides the original error.
 
-- **Decide "ends the chain" from the written `@table` claim** (`graphitron_claim` kind `TABLE_TYPE`, written by `type-claims`, which runs before `occurrences`) rather than the resolved `graphitron_tabletype`, in the start rule's object and interface arms and in the step rule's output arm together, so an unresolved `@table` type's fields start their own occurrences instead of becoming nobody's start. On sakila the claims and the resolved bindings differ by one input type, and the occurrence counts with the claims equal the stored ones row for row. The reference page's "a field whose type is table-bound ends the chain" says "a type with `@table`" in the same change, and the source and binding stages are checked to raise only the existing unresolved-`@table` defect for such an occurrence.
-- **Keep the per-path grain.** The chain is a linear factor over the occurrences (their depth), never the exponential term, and every reader asks a membership question it answers in one join; a per-type grain or a global first-visit guard would undo the nested coordinate.
-- **An invariant abort, not a refusal**, for what is left: table-less object or input types that are themselves densely cyclic. A per-depth budget checked in `Occurrences.derive` before the next step's statements run fails the capture fast, before a statement writes rows it then has to roll back. Whether a size refusal should ever be a defect code is a question for Alf and Filip, not part of this item.
-- **The store survives a failed graph.** H2 answers an `OutOfMemoryError` inside a statement with `Database.shutdownImmediately`, so any capture driver that puts several graphs into one store has to reopen it after a failure; that belongs to whoever drives several captures (R1284 for the capture tool).
+## Implementation
+
+- **One predicate for "this type stands for rows of a table", from the claim.** A type is *table-shaped* when it carries a winning `TABLE_TYPE` claim in `graphitron_claim` (written by the `type-claims` stage, `graphitron_type_claim_rule.sql`, before `occurrences`): what was written, whether or not the catalog resolves it. `graphitron_claim` decides nothing itself, each reader picking its own winners, so the predicate states the rule once: the claim at priority 0 on an `OBJECT` or `INTERFACE` type, and what a type whose claims conflict (`@table` beside `@error`, which `CLAIMS_CONFLICT` reports) counts as. It lives in one place every reader joins, never restated per rule.
+- **Every reader of `graphitron_tabletype` sorted by the question it asks.** The census covers every rule file that reads it (about ninety-five, in `occurrences`, `occurrence-bindings`, `occurrence-depths`, `occurrence-depth-defects`, `fetchers`, `entity-key-alternatives` and others) and puts each under one of two questions. *Is this type table-shaped*, deciding a shape (where a path ends, where a fetch or a reach starts, which of a pair of `_table_bound` / `_unbound` rules applies), moves to the predicate in this change: the occurrence start rule's object and interface arms and step rule's first arm, and among the rest at least `fetchers/graphitron_result_start_rule.sql`, `graphitron_result_step_rule.sql` and `graphitron_type_schema_reach_start_rule.sql`, `occurrence-bindings/graphitron_tabletype_session_start_rule.sql` and the `occurrence-depths` `graphitron_path_need_claim_*_table_bound` / `_unbound` pairs. *Which table*, reading the resolved table's columns, keys or name, stays on `graphitron_tabletype`, where no row means unresolved. Moving only the occurrences would leave two answers to "does the path end here", which disagree exactly where a claim does not resolve; the census is what keeps them one. The census is recorded in the implementation commit, one line per rule.
+- **An unresolved claim draws `TABLE_UNRESOLVED` and nothing that echoes it.** The defect the `spelled-tables` stage already raises (`graphitron_spelled_table_entry_defect_rule.sql`) is the only one; the "which table" readers write no row for a subject whose table they cannot state, so a defect downstream finds nothing to blame. No rule gains a skip list for unresolved claims; if several would need the same filter, the condition belongs with the predicate.
+- **A per-depth stop in `Occurrences.derive`.** Beside the existing non-convergence guard, the loop checks the rows each step wrote against a budget before the next step's statements run, so a capture that would blow up stops before a statement writes rows it then has to roll back (which is what spares H2's undo log). It covers what is left once the claim ends the path: table-less object or input types that are themselves densely cyclic. A schema like that is legal GraphQL, so the stop is a refusal in effect and an interim one: it fails the capture with a message naming the graph, the depth and the types on the cycle, until Alf and Filip settle whether a size limit is a defect code (see Open questions).
+- **The per-path grain stays.** The chain is a linear factor over the occurrences, never the exponential term, and every reader asks it a membership question answered in one join. A per-type grain or a global first-visit guard would lose the nested coordinate (`Type.field.x`) the readers key on.
+- **The reference page.** `docs/architecture/reference/code-generation-triggers.adoc` says "A field whose type is table-bound ends the chain"; it says "a type with `@table`" in the same change, and so does any other page whose wording a moved reader changes.
+
+A store that survives a failed graph is not this item's: any driver capturing several graphs into one store has to reopen it after a failure, which R1284 owns for the capture tool.
+
+## Tests
+
+- **A minimal pair under `facts/defects/`,** pulling in `defects/entry-defect-table-spelling`'s style: two `@table` types referencing each other through a list and back, one pair whose spellings resolve and one whose spellings name no table. The document claims the occurrences of both pairs end at the `@table` type, the same rows for each, and `TABLE_UNRESOLVED` for the unresolved pair and no other defect.
+- **The occurrences do not depend on the catalog.** A document pair in the manner of `defects/catalog-isolation` and `defects/catalog-isolation-bare`, the same shape read with and without a catalog, claims identical `graphitron_occurrence` and `graphitron_occurrence_chain` rows, over a shape whose `@table` types reference each other densely enough to grow exponentially today. That is the goal's "a function of the schema alone" stated as rows; `graphitron_field_target`, the other input the start and step rules read, reads no catalog (`graphitron_field_target_rule.sql`).
+- The existing occurrence claims across `facts/` hold unchanged, which is the evidence the claim-based start and step equal the resolved ones wherever the catalog resolves.
+- Each moved "is it table-shaped" reader's own claims across `facts/` hold unchanged where the catalog resolves, which is the evidence the predicate equals the resolved binding there.
+- The per-depth stop is tested on a small table-less cycle with the budget lowered, so the test does not have to write the rows it guards against.
+
+## Open questions
+
+- **A size limit as a defect (Alf and Filip).** Whether a schema too densely connected to capture is refused as a defect code the editor can underline, or stays an interim stop; and the budget's number, which no page states today.
+- **Where the predicate lives.** A view over `graphitron_claim`, if it stays a plain filter; a relation `type-claims` stores, if the conflict rule makes it more than one. Nothing claim-keyed that states the outcome exists yet (`graphitron_type_backing` runs after `occurrences`, so it cannot serve).
+
+## Architect consult
+
+At take-up (2026-12-20), the `principles-architect` raised four points, all taken:
+
+- The split (the written claim decides the shape, resolution decides the binding) fits `fact-model.adoc`'s provenance section and `modeling-discipline.adoc`'s "a corpus that does not build still has anchors". It asked for the winner rule over `graphitron_claim`, including a conflicting claim, and a catalog/no-catalog pair of identical occurrence rows as the goal's test: both in the plan above.
+- Moving only `occurrences` would make "table-bound" mean two things; it asked for a census of every `graphitron_tabletype` reader sorted into "is it table-shaped" and "which table": taken as the second Implementation bullet.
+- Downstream silence on an unresolved claim comes from rules writing no row for what they cannot state, not from skip lists (`defects-as-facts.adoc` § Ownership): taken.
+- The Backlog body called the size stop both a refusal and an invariant abort. A dense table-less cycle is legal, so the stop is an interim refusal in effect, with the defect-code question and the budget's number left open for Alf and Filip: taken.
+
+## Roadmap entries
+
+- R1284 "Capture a set of Maven modules with the running graphitron, whatever version they configure" (Spec): its fs-plattform capture is what found this; a capture over unbuilt siblings is unbounded until this lands, and reopening the store after a failed graph is R1284's.
+- R1283 "An agent's own MCP server holds the whole supergraph its reactor builds" (Spec): an agent's first capture of a fresh checkout has no catalog.
