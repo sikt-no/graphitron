@@ -5,7 +5,7 @@ status: Spec
 bucket: dx
 priority: 2
 theme: tooling
-depends-on: []
+depends-on: [graph-name-shared-by-two-executions]
 created: 2026-12-19
 last-updated: 2026-12-20
 ---
@@ -14,7 +14,7 @@ last-updated: 2026-12-20
 
 ## Goal
 
-A graphitron developer can point the graphitron they are running (a trunk snapshot, a local build, a release) at a set of Maven modules, such as all of fs-plattform or a few of its subgraphs, and get every one of their graphs captured by that graphitron, regardless of the graphitron version each module's pom configures. The result is a store holding all of those graphs that can be queried: which defects and refusals this graphitron raises for them, what the capture cost, and how that differs from what the pinned version says.
+A graphitron developer can point the graphitron they are running (a trunk snapshot, a local build, a release) at a set of Maven modules, such as all of fs-plattform or a few of its subgraphs, and get every one of their graphs captured by that graphitron, regardless of the graphitron version each module's pom configures. The result is a store holding all of those graphs that can be queried for what the store states about them, which is the defects this graphitron raises (configuration, schema, lint and module defects; the walk's refusals join them when R1228's "The generator writes nothing to the store" lands), and what each capture cost. Comparing that with what the pinned version says is R1286's.
 
 Today a graphitron change meets a real consumer only second-hand. A separate session in the consumer's repository bumps the plugin to a trunk snapshot, builds, and reports back; the changelog records such results as "reported by the fs-plattform session and not verified from here". Nothing has captured a whole consumer reactor, so its capture cost is unknown, and a capture only ever runs with the version the module pins, inside that module's Maven build.
 
@@ -25,7 +25,8 @@ When this item lands:
 - **One store for the set.** Every graphitron-configured graph found goes into one store, each in its own partition, including the several graphs one module configures.
 - **One reading of a graph's configuration.** The tool and the Maven plugin turn a `<configuration>` block into a graph's configuration through the same code, so a graph captured by the tool is configured exactly as its own build configures it.
 - **The consumer is read, never changed.** No pom is edited, no plugin version bumped, nothing in the consumer's build output written.
-- **Capture only.** The generator does not run.
+- **Capture only.** The generator does not run, and the module holding the tool cannot reach it: it depends on `graphitron-model` and never on `graphitron`.
+- **Every graph accounted for.** A graph whose capture fails is reported and its partition left clean, and the graphs after it are captured; a graph the tool does not capture says why in the store, not only in the tool's output.
 
 This is the capture R1283 "An agent's own MCP server holds the whole supergraph its reactor builds" needs, for its graphitron-developer half most directly, stated as a tool of its own so it can land and be used first.
 
@@ -67,26 +68,56 @@ A throwaway spike (2026-12-19) did the whole of this goal crudely: a JBang scrip
 - **A graph is named by its own configuration.** Every graph carries the subgraph name `<graphName>` gives it (the artifactId when unset) and the supergraph `<supergraph>` declares, which a parent pom can set once in `pluginManagement`; the spike read both from the effective model, so the tool needs no naming rule of its own. Where two executions share a name it meets R1198: eleven of the sakila example's thirteen executions leave `<graphName>` unset and share the artifactId, which today collides in one store.
 - **One failing graph ends the run.** A capture that failed closed the store, so every graph after it failed with "Database is already closed"; with the heap exhausted, H2 spun in the rollback and the first exception never surfaced.
 
+## Implementation
+
+**A new module, `graphitron-capture`.** It holds reading Maven projects, resolving each module's classpath, the run that captures a set of graphs into one store, and a command-line entry point. It depends on `graphitron-model` and on Maven's resolver libraries (MIMA's context, its standalone runtime and its model-reader extension, as the spike used), and on nothing else of graphitron's, so "capture only" is stated by its pom; Maven's resolver is a dependency of this module alone, the way `graphitron-mcp` quarantines its own. It is published like the other modules and listed in `graphitron-bom`, so JBang launches it by coordinates (`jbang no.sikt:graphitron-capture:<version>`, or the local `10-SNAPSHOT`); `docs/architecture/reference/modules.adoc` and `CLAUDE.md` gain its row in the same change (`check-module-enumeration` fails the build otherwise). R1283's server depends on it later; the Maven plugin does not.
+
+**The configuration decoding moves to `graphitron-model`.** One decoder turns a graph's `<configuration>` tree (an `Xpp3Dom`; `plexus-utils` is already a dependency of `graphitron-model`) and the module's facts (artifactId, base directory, pom) into its `SubjectConfig` and graph name. It owns what the plugin holds today: the parameter defaults now in `@Parameter(defaultValue = ...)` (`graphName` from the artifactId), an execution's block over the plugin's, the trimming, and the nested blocks the binding classes carry, building them through the model's existing factories (`LintConfig`, `SessionStateConfig.from`, `OutboxConfig.from`, `SchemaRecipe`). It takes a tree whose values are already evaluated: the tool hands it the effective model's interpolated configuration, read with the developer's `-D` properties as user properties; the plugin hands it its own `MojoExecution` configuration after Maven's expression evaluator has evaluated it, so `-D` overrides and relative paths mean what they mean in a build. The plugin then builds its `SubjectConfig` through the decoder; `SubjectConfig.of(RunContext)` folds into it, and `LintBinding`, `SessionStateBinding`, `OutboxBinding`, `OutboxBeginBinding`, `SchemaInputBinding` and the `build*Config` helpers in `AbstractRewriteMojo` go. The `@Parameter` fields stay declared, so Maven accepts, validates and documents the parameters, and lose the defaults the decoder now owns.
+
+**A parameter the running graphitron does not know is a configuration defect.** A pom written for another graphitron can carry a parameter the running one has renamed, removed or not yet added; the decoder states it as a `graphitron_configuration_defect` at that parameter (with the current name where it was renamed), never as wording the tool invents. The new codes enter `docs/manual/reference/diagnostics-glossary.adoc` in the same change.
+
+**One discovery, one sibling-output rule.** The walk over `<modules>` moves out of `AbstractRewriteMojo.workspaceModules` into `graphitron-model`, over a function giving a pom's module list: the plugin's raw reading as today, the tool's from each root's effective model, so a module a profile adds is seen by the tool. The rule saying where a sibling's output is (its `target/classes`, else its jar in `target`, else the installed copy) moves onto `WorkspaceModule`, which carries the output it resolved to; the plugin's classpath and the tool's resolver workspace reader both read it there rather than each stating the rule. Each root the developer names is a workspace of its own as far as "outermost aggregator" goes; across the roots of one run, every module found is a sibling, so fs-plattform's reactors resolve each other from their own output.
+
+**Siblings must be built.** The tool reads the consumer and builds nothing: a developer builds the consumer first, as they would to run its build (R1283's server builds with mvnd when it needs to). A sibling with no output is resolved from the local repository like any dependency and reported as such. A `<jooqPackage>` whose catalog does not load from the classpath is a configuration defect at `<jooqPackage>` (a new code), stored by the capture; until R1285 lands, the tool captures that graph's configuration and not its schema, since a capture without a catalog is unbounded today, and once R1285 lands the graph is captured whole. Registry credentials are the consumer's own: the tool reads the developer's Maven settings (`~/.m2/settings.xml`, or a settings file named on the command line, as fs-plattform's `.mvn/settings.xml`), and holds none of its own.
+
+**A failing graph is contained in `GraphitronStore`.** A capture that fails leaves no partial partition (its graph's rows are swept as a re-capture sweeps them) and the run captures the next graph, reporting the failure per graph. That lives in the model so the dev loop has it too. H2 shutting the database down on an `OutOfMemoryError` is not contained here; R1287 owns that.
+
+**Naming the set.** The command takes one or more project roots, each a directory with a `pom.xml`, and optionally modules named within them; it captures every graphitron-configured execution it finds. It does not search a directory for projects.
+
+**The store and the report.** The store is a file under a directory the command names (default `./graphitron-capture-store`), so it outlives the run and is read with R776's SQL, the MCP tools or the store console. The run prints one line per graph (its name, the module and execution, the pinned plugin version, what was captured, the time) and, at the end, defect counts per graph and code, read from the store.
+
+## Tests
+
+- **The decoder against the plugin.** For every parameter the plugin descriptor declares, the decoder reads it, and a test fails when the two lists differ; the same test pins `-D` overrides and relative paths through the plugin's evaluated configuration. This is the enforcer that keeps "one reading of a graph's configuration" true.
+- **The decoder's outcomes,** in `graphitron-model`, from configuration trees: defaults, an execution over the plugin's block, each nested block, and an unknown, renamed and removed parameter each drawing its configuration defect, stated as fact documents under `facts/defects/` where the defect is stored.
+- **The `<jooqPackage>` that loads no catalog,** a defect document with its near miss.
+- **Containment,** in `graphitron-model`: a run capturing three graphs into one store whose second fails leaves the first and third captured and the second's partition empty.
+- **The tool end to end,** in `graphitron-capture`, over the in-tree reactor: the sakila example's graphs (one reactor, several graphs, which R1198 lets share a module) plus a second root, captured into one store, each graph's configuration equal to what the plugin's own build decodes.
+
 ## Open questions
 
-To be researched before the plan is written, not answered here:
+- **Siblings that are stale.** A sibling's output older than its sources is read as it is; whether the tool says so, as the dev loop's stale-module defect does, or leaves it to R1283, which builds.
 
-- **Naming the set.** How the developer names projects that share no root pom (fs-plattform's reactors) and modules within a reactor in one invocation, and whether the tool discovers projects under a directory or is told each root.
-- **A parameter the running graphitron does not know.** A pom written for another graphitron can carry a parameter the running one has renamed or removed, or one added since; every name is graphitron's own history, so the plan says what each becomes in the report rather than guessing at it.
-- **What a sibling's output means.** Whether the tool requires the consumer built first or builds it (R1283 builds with mvnd, as a developer would), how it reports a sibling that is stale or absent, and how it reaches the registry credentials the consumer's own build uses without the tool holding them.
-- **One graph's failure, contained.** Each graph's capture fails alone and is reported, and the graphs after it are captured.
-- **Comparing with the pinned version.** Whether "how that differs from what the pinned version says" is in this item (capturing twice, or reading a store the pinned build left) or a follow-up.
-- **Where the store goes and who reads it.** A file the developer keeps or something else, and how it is read afterwards (R776's SQL, the MCP tools, the store console).
-- **Surface.** A command-line program (JBang proved a workable launcher), a tool on R1283's server, or both; and what it prints at the end of a run.
+## Architect consult
+
+At the design fork (2026-12-20), the `principles-architect` read the five leanings this plan now states:
+
+- **New module.** Clean if its dependencies stay narrow (`modules.adoc`'s dependency-quarantine precedent): taken, `graphitron-model` only, never `graphitron`; it also named the `modules.adoc`, `CLAUDE.md` and `graphitron-bom` rows, taken.
+- **Decoding in the model.** The right home ("Boundaries decode and encode; the interior is typed"; configuration is a corpus `graphitron-model`'s capture transcribes); it asked whether the decoder takes an evaluated tree or an evaluator, answered as an evaluated tree, and for the descriptor-against-decoder test with `-D` and relative paths as the enforcer: taken.
+- **Discovery.** One module list, and the sibling-output rule shared too, carried on `WorkspaceModule`; profile-added modules and a per-root aggregator to be stated: all taken.
+- **Containment.** Split: a per-graph failure is in scope, surviving H2's shutdown on `OutOfMemoryError` is not, since an in-memory store would come back empty: taken, filed as R1287.
+- **The skip.** A skip only the tool's output states is a verdict nothing else can read (`defects-as-facts.adoc`, "every tool should read the same verdict"); it asked for a configuration defect at `<jooqPackage>` and the unknown parameter as a configuration defect too: both taken.
 
 ## Related items
 
 - R1283 "An agent's own MCP server holds the whole supergraph its reactor builds" (Spec): builds on this capture.
-- R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, refusals reach the store only through the dev loop, so a capture-only store does not show them.
+- R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, the walk's refusals reach the store only through the dev loop, so this item's store shows defects and not refusals; not a prerequisite.
 - R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a store holding many graphs can give a graph a wrong backing depending on capture order until it lands.
 - R973 "A first capture into an empty store writes no classpath facts" (Backlog).
-- R1198 "Two plugin executions sharing a graph name are refused, or captured apart, instead of colliding on a duplicate key" (Backlog): a reactor configuring several graphs in one module meets it as soon as two of them leave `<graphName>` unset.
-- R1285 "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially" (Backlog): the bug behind the spike's three unfinished fs-plattform graphs; until it lands, a capture over unbuilt siblings is unbounded.
+- R1198 "Two plugin executions sharing a graph name are refused, or captured apart, instead of colliding on a duplicate key" (Backlog), a prerequisite (`depends-on`): a reactor configuring several graphs in one module, as the sakila example does, collides in one store as soon as two of them leave `<graphName>` unset.
+- R1285 "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially" (Spec): the bug behind the spike's three unfinished fs-plattform graphs; until it lands the tool captures only the configuration of a graph whose catalog does not load.
+- R1286 "Compare what the running graphitron captures for a consumer with what its pinned version said" (Backlog): the comparison this item leaves out.
+- R1287 "A capture that runs out of memory leaves its store open for the graphs after it" (Backlog): what containment here does not cover.
 - R776 "An agent cannot run SQL against the fact store" (Spec): one way to read the result.
 
 ## Reviewer findings
@@ -106,9 +137,13 @@ The goal reads well on its own: a graphitron developer runs the graphitron in ha
 
 What would satisfy it: answer the open questions that shape the code (surface and module, the decoding's new home and input, discovery reuse, failure containment), and state the plan that follows, so a reviewer can say whether it extends the plugin's shapes or parallels them. Questions that are scope rather than shape (where the store file goes, what the run prints) may stay with a stated default.
 
+> *Author, 2026-12-20:* answered in a new `## Implementation`, after an architect consult at the fork (recorded under `## Architect consult`). Surface and home: a new module `graphitron-capture` depending on `graphitron-model` only, holding MIMA, with a command-line entry point JBang launches by coordinates. Decoding: moves to `graphitron-model`, from an evaluated `Xpp3Dom` tree plus the module's facts, owning the defaults; the plugin decodes its evaluated `MojoExecution` configuration through it, and the binding classes and `build*Config` helpers go. Discovery: the `<modules>` walk moves to `graphitron-model` and the sibling-output rule onto `WorkspaceModule`, both read by plugin and tool. Containment: per graph in `GraphitronStore`; surviving H2's shutdown on an `OutOfMemoryError` filed as R1287. The store's place and the report have stated defaults; one open question (stale siblings) remains.
+
 **2. The goal promises more than the plan may deliver (question 1).** Two parts of the Goal are hedged elsewhere in the body:
 
 - "how that differs from what the pinned version says" is in the Goal's first paragraph, but "Comparing with the pinned version" is an open question that may move it to a follow-up. Either keep it in scope with a plan, or drop it from the Goal and name the follow-up.
 - "which defects and refusals this graphitron raises" is promised, but Related items says a capture-only store does not show refusals until R1228's "the generator writes nothing to the store" lands, and "Capture only" rules out running the generator. Either `depends-on` R1228 (and say so), or narrow the Goal to defects. Likewise R1285 makes a capture over unbuilt siblings unbounded and R1198 collides the sakila example's graphs in one store; the plan should say whether those are prerequisites (`depends-on` is empty) or whether the tool lands with them as known limits and how it reports them.
 
 What would satisfy it: a Goal that states only what this item delivers, with `depends-on` matching what it cannot deliver without.
+
+> *Author, 2026-12-20:* the Goal now promises what the store states (defects, with the walk's refusals arriving when R1228's node lands, which is not a prerequisite) and the capture cost; the pinned-version comparison is R1286, filed. `depends-on` names R1198, since the sakila example's executions collide in one store without it. R1285 is not a prerequisite: until it lands, a graph whose `<jooqPackage>` loads no catalog draws a configuration defect and the tool captures its configuration and not its schema.
