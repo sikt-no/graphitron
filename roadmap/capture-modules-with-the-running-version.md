@@ -23,6 +23,7 @@ When this item lands:
 - **The running graphitron captures, not the pinned one.** Which graphitron captures is chosen by whoever runs the tool; each module's configured plugin version is read and reported, never used to pick the capture.
 - **Both shapes a consumer comes in.** Several Maven projects with one subgraph each, as fs-plattform is (ten reactors side by side and no root pom), and a single reactor with several subgraphs, whether spread over modules or configured as several executions of one module, as the sakila example is. The tool takes any mix of the two: one or more project roots, or modules named within them.
 - **One store for the set.** Every graphitron-configured graph found goes into one store, each in its own partition, including the several graphs one module configures.
+- **One reading of a graph's configuration.** The tool and the Maven plugin turn a `<configuration>` block into a graph's configuration through the same code, so a graph captured by the tool is configured exactly as its own build configures it.
 - **The consumer is read, never changed.** No pom is edited, no plugin version bumped, nothing in the consumer's build output written.
 - **Capture only.** The generator does not run.
 
@@ -42,6 +43,7 @@ Alf, 2026-12-20, on the spike below:
 
 - "The failures are related to missing jOOQ packages. The bug has been reported upstream." (filed as R1285) "Let's conclude that the spike has already proven worthwhile."
 - "We must support both multiple maven projects with one subgraph each and a single reactor with multiple subgraphs."
+- "You seem to forget that we own all parts of graphitron." Turning a plugin `<configuration>` block into a `SubjectConfig` moves out of the Maven plugin's binding classes to where the plugin and this tool both call it; no second decoding is written.
 
 ## What the tree already has
 
@@ -61,8 +63,8 @@ A throwaway spike (2026-12-19) did the whole of this goal crudely: a JBang scrip
 - **JBang works as a launcher.** `//DEPS` on the `10-SNAPSHOT` resolved from the local repository, so pointing the tool at a local build is a dependency line.
 - **Capture cost is seconds per subgraph.** Without catalogs: hendelseslogg-app (258 types) 14 s, fskode-subgraph 8.7 s, kompetanse-subgraph 5.5 s, kreg-graphql 2.7 s; the sakila example's thirteen graphs 41 s together. Three fs-plattform graphs did not finish, which R1285 explains: with no resolving catalog every `@table` type expands as nested.
 - **A fresh checkout has no sibling output.** No jOOQ module had been built, so no graph had its catalog. fs-plattform's jOOQ is the commercial `org.jooq.pro`, which Maven Central does not serve, and all its dependencies resolve through a GitLab virtual registry needing a token with `Package: Read`; one reactor (`sis`) names a GitLab repository in its pom and could not be read without it.
-- **Decoding a plugin block is real work.** The decoding of `<lint>`, `<sessionState>`, `<outbox>` and the other nested parameters lives in the plugin's binding classes, which a reader outside a mojo cannot use. The spike decoded only the scalar parameters, and the blocks it skipped turned into defects of their own (1,159 lint findings on the sakila example's main graph).
-- **Graph names collide in one store.** The sakila example's module configures thirteen executions; one sets `<graphName>` and eleven of the rest default to the artifactId the first already holds. A build keeps each execution's store apart, one store for the set cannot.
+- **Reading a graph's configuration is reading the pom.** The effective model already carries inheritance, `pluginManagement`, profiles and interpolation, so the graphitron `<configuration>` is XML on it. What turns that XML into a `SubjectConfig` with the meaning the plugin gives it (the parameter defaults its annotations hold, an execution's block over the plugin's, the nested `<lint>`, `<sessionState>` and `<outbox>` blocks) sits today in the plugin's binding classes, where only a mojo reaches it. The spike read the scalar parameters itself and skipped the nested blocks, which then surfaced as defects of their own (1,159 lint findings on the sakila example's main graph).
+- **A graph is named by its own configuration.** Every graph carries the subgraph name `<graphName>` gives it (the artifactId when unset) and the supergraph `<supergraph>` declares, which a parent pom can set once in `pluginManagement`; the spike read both from the effective model, so the tool needs no naming rule of its own. Where two executions share a name it meets R1198: eleven of the sakila example's thirteen executions leave `<graphName>` unset and share the artifactId, which today collides in one store.
 - **One failing graph ends the run.** A capture that failed closed the store, so every graph after it failed with "Database is already closed"; with the heap exhausted, H2 spun in the rollback and the first exception never surfaced.
 
 ## Open questions
@@ -70,8 +72,7 @@ A throwaway spike (2026-12-19) did the whole of this goal crudely: a JBang scrip
 To be researched before the plan is written, not answered here:
 
 - **Naming the set.** How the developer names projects that share no root pom (fs-plattform's reactors) and modules within a reactor in one invocation, and whether the tool discovers projects under a directory or is told each root.
-- **A graph's identity when one module configures several.** One store partitions by `graph_name`; the tool needs an identity per execution and a rule for naming the executions that set no `<graphName>`. R1283 meets the same question, and both should answer it once.
-- **Configuration written for another version.** Where the decoding of a plugin block lives so that something outside a mojo reaches it (moving it out of the plugin's binding classes is one way), and what the tool does with a parameter the running graphitron names differently, has removed, or does not know yet.
+- **A parameter the running graphitron does not know.** A pom written for another graphitron can carry a parameter the running one has renamed or removed, or one added since; every name is graphitron's own history, so the plan says what each becomes in the report rather than guessing at it.
 - **What a sibling's output means.** Whether the tool requires the consumer built first or builds it (R1283 builds with mvnd, as a developer would), how it reports a sibling that is stale or absent, and how it reaches the registry credentials the consumer's own build uses without the tool holding them.
 - **One graph's failure, contained.** Each graph's capture fails alone and is reported, and the graphs after it are captured.
 - **Comparing with the pinned version.** Whether "how that differs from what the pinned version says" is in this item (capturing twice, or reading a store the pinned build left) or a follow-up.
@@ -84,5 +85,6 @@ To be researched before the plan is written, not answered here:
 - R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, refusals reach the store only through the dev loop, so a capture-only store does not show them.
 - R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a store holding many graphs can give a graph a wrong backing depending on capture order until it lands.
 - R973 "A first capture into an empty store writes no classpath facts" (Backlog).
+- R1198 "Two plugin executions sharing a graph name are refused, or captured apart, instead of colliding on a duplicate key" (Backlog): a reactor configuring several graphs in one module meets it as soon as two of them leave `<graphName>` unset.
 - R1285 "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially" (Backlog): the bug behind the spike's three unfinished fs-plattform graphs; until it lands, a capture over unbuilt siblings is unbounded.
 - R776 "An agent cannot run SQL against the fact store" (Spec): one way to read the result.
