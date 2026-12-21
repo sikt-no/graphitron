@@ -29,8 +29,9 @@ import java.util.Set;
  * connection the store states for the write, runs this body on it and routes what it throws; the
  * body holds the write and nothing of the frame.
  *
- * <p><b>The two-statements rule.</b> The write transaction holds the routine call and a projection
- * of the routine's own result columns, and nothing else. Anything past that capture is a
+ * <p><b>The two-statements rule.</b> The write transaction holds the field's begin message first,
+ * where the store states one for it, then the routine call and a projection of the routine's own
+ * result columns, and nothing else. Anything past that capture is a
  * post-commit query under the caller's identity, and the two result shapes differ only there: a
  * {@link RecordsResult} hands the captured keys, typed as its anchor's key fields, to its lift,
  * {@link LiftEmitter#lift}, which reads the type the path lands on along the path from the anchor in
@@ -42,8 +43,7 @@ import java.util.Set;
  * follow-up reads: an error in the routine rolls the write back, and an error in the follow-up is a
  * read's, which cannot undo the committed write and which no {@code @error} handler claims. The
  * transaction is {@link OwnedTransactionBody}'s, the capture its {@link OwnedTransactionBody.Expression}
- * write, so where the store states a begin message for the field it is written first in the same
- * transaction, as for any other write graphitron owns.
+ * write, which is how the begin message comes first, as for any other write graphitron owns.
  *
  * <p>The routine's arguments are the store's fills, {@link RoutineArgumentQuery.Argument}, read off
  * the request by {@link RoutineArgumentEmitter}, which a routine read on the query root shares, all
