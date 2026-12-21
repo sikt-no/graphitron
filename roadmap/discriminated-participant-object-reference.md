@@ -1,13 +1,13 @@
 ---
 id: R1270
 title: "An object-typed @reference on a @discriminate participant is a reference, also when a base-table column shares its name"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 1
 theme: classification-model
 depends-on: []
 created: 2026-12-15
-last-updated: 2026-12-15
+last-updated: 2026-12-21
 ---
 
 # An object-typed @reference on a @discriminate participant is a reference, also when a base-table column shares its name
