@@ -860,7 +860,12 @@ class TypeBuilder {
      *
      * <p>Fields that don't fit the pattern (no {@code @reference}, multi-hop path, condition-only
      * step, or path resolving to the interface's own table) are silently ignored — they reach the
-     * field-level classifier through the normal {@code FieldBuilder} path.
+     * field-level classifier through the normal {@code FieldBuilder} path. So is a field returning
+     * an object type or a table-bound interface: it reads the row its {@code @reference} reaches,
+     * not a column of it, whatever its name, and is classified as a table reference there. The
+     * test is the one {@code graphitron_field_cross_column} states (a named type that is not an
+     * {@code OBJECT} and has no table of its own), so this walk and the store admit the same
+     * fields.
      */
     private List<ParticipantRef.TableBound.CrossTableField> extractCrossTableFields(
             String participantTypeName, TableRef interfaceTable) {
@@ -869,6 +874,7 @@ class TypeBuilder {
         var out = new ArrayList<ParticipantRef.TableBound.CrossTableField>();
         for (var fieldDef : participantObj.getFieldDefinitions()) {
             if (!fieldDef.hasAppliedDirective(DIR_REFERENCE)) continue;
+            if (readsRowNotColumn(fieldDef)) continue;
             String fieldName = fieldDef.getName();
             var parsed = ctx.parsePath(fieldDef, fieldName, interfaceTable.tableName(), null);
             if (parsed.hasError()) continue;
@@ -917,6 +923,18 @@ class TypeBuilder {
             out.add(new ParticipantRef.TableBound.CrossTableField(fieldName, column, fk, aliasName));
         }
         return List.copyOf(out);
+    }
+
+    /**
+     * True when the field's named type is an object type or a {@code @table} interface: the field
+     * reads a row, so it is no cross-table column read whatever its name. The walk-side spelling of
+     * {@code graphitron_field_cross_column}'s type test, which admits a field only when its named
+     * type is not an {@code OBJECT} and not a table type.
+     */
+    private static boolean readsRowNotColumn(GraphQLFieldDefinition fieldDef) {
+        var named = GraphQLTypeUtil.unwrapAll(fieldDef.getType());
+        return named instanceof GraphQLObjectType
+            || named instanceof GraphQLInterfaceType iface && iface.hasAppliedDirective(DIR_TABLE);
     }
 
     /**

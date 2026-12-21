@@ -6992,6 +6992,37 @@ class GraphQLQueryTest {
             .isFalse();
     }
 
+    // ===== an object-typed participant @reference named like a base column =====
+    //
+    // milestone_event.milestone is the discriminator and the FK to the milestone code table, and
+    // each participant's 'milestone' field returns that row. The code and the label differ, so a
+    // read of the base column where the row was asked for, or the row of another participant, is
+    // visible.
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void milestoneEvents_objectReferenceNamedLikeBaseColumn_readsTheCodeTableRow() {
+        Map<String, Object> data = execute("""
+            { allMilestoneEvents {
+                __typename
+                milestoneEventId
+                milestone { code label }
+                ... on CaseClosed { milestoneLabel }
+            } }
+            """);
+        List<Map<String, Object>> events = (List<Map<String, Object>>) data.get("allMilestoneEvents");
+        assertThat(events).extracting(e -> e.get("__typename"))
+            .containsExactly("CaseOpened", "CaseClosed", "CaseOpened");
+        assertThat(events).extracting(e -> e.get("milestone"))
+            .containsExactly(
+                Map.of("code", "OPENED", "label", "Case opened"),
+                Map.of("code", "CLOSED", "label", "Case closed"),
+                Map.of("code", "OPENED", "label", "Case opened"));
+        assertThat(events.get(1).get("milestoneLabel"))
+            .as("the scalar over the same FK stays a cross-table read of the code table's label")
+            .isEqualTo("Case closed");
+    }
+
     /**
      * The {@code fanItemsConnection} payload for one owner. {@code allFanOwners} declares no
      * ordering, so the owner is picked by name rather than by position.

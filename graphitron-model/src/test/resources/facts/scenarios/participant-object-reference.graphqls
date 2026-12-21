@@ -1,0 +1,39 @@
+# A participant field that reads the row its @reference reaches, named like a column of the
+# discriminated base. A case of scenarios/participant-fields, the cross column keystone: there a
+# scalar read one step off the base is a cross column; here an object-typed field over the same kind
+# of step is not one, whatever its name.
+#
+# milestone_event.milestone is the discriminator and the FK to the milestone code table, whose key
+# column is also named milestone: the code -> code table shape. CaseOpened.milestone and
+# CaseClosed.milestone return Milestone over that FK, so each reads the milestone row, and the base
+# column sharing the field's name is no contradiction. CaseClosed.milestoneLabel is the near miss: a
+# scalar over the same FK reading label, which only the code table has, so it is a cross column.
+
+interface MilestoneEvent @table(name: "milestone_event") @discriminate(on: "milestone") {
+  milestoneEventId: Int! @field(name: "milestone_event_id")
+  milestone: Milestone!
+}
+
+type CaseOpened implements MilestoneEvent @table(name: "milestone_event") @discriminator(value: "OPENED") {
+  milestoneEventId: Int! @field(name: "milestone_event_id")
+  milestone: Milestone! @reference(path: [{key: "milestone_event_milestone_fkey"}])
+}
+
+type CaseClosed implements MilestoneEvent @table(name: "milestone_event") @discriminator(value: "CLOSED") {
+  milestoneEventId: Int! @field(name: "milestone_event_id")
+  milestone: Milestone! @reference(path: [{key: "milestone_event_milestone_fkey"}])
+  milestoneLabel: String @reference(path: [{key: "milestone_event_milestone_fkey"}]) @field(name: "label")
+}
+
+type Milestone @table(name: "milestone") {
+  code: String! @field(name: "milestone")
+  label: String! @field(name: "label")
+}
+
+type Query { milestoneEvents: [MilestoneEvent!]! @defaultOrder(primaryKey: true) }
+
+extend schema @expectEquals(relation: "graphitron_field_cross_column",
+    where: "type_name IN ('CaseOpened', 'CaseClosed')", rows: """
+  type_name,  field_name
+  CaseClosed, milestoneLabel
+  """)

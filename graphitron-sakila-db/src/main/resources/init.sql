@@ -807,6 +807,26 @@ BEGIN
 END
 $$;
 
+-- A code table named like its code column, the lookup shape real schemas use for event types:
+-- milestone_event.milestone is both the discriminator and the FK to milestone(milestone), so a
+-- participant's object-typed @reference to the milestone row shares its field name with a column of
+-- the discriminated base. The field reads the milestone row, not that column; milestone.label lives
+-- only on the code table, so a scalar @reference over the same FK reads it across as a cross column.
+-- Labels differ from the codes so a read of the base column where the row was asked for is visible.
+CREATE TABLE milestone (
+    milestone varchar(20) PRIMARY KEY,
+    label     varchar(50) NOT NULL
+);
+INSERT INTO milestone (milestone, label) VALUES ('OPENED', 'Case opened'), ('CLOSED', 'Case closed');
+
+CREATE TABLE milestone_event (
+    milestone_event_id serial      PRIMARY KEY,
+    milestone          varchar(20) NOT NULL REFERENCES milestone(milestone),
+    note               varchar(50) NOT NULL
+);
+INSERT INTO milestone_event (milestone, note) VALUES
+    ('OPENED', 'first'), ('CLOSED', 'second'), ('OPENED', 'third');
+
 -- Composite-PK participants in @asConnection multi-table polymorphic. paged_a + paged_b share a
 -- (Integer, Integer) composite PK shape, so the polymorphic emitter orders and seeks the union on
 -- the key columns (k1, k2) then the type name. Seven rows (3 + 4) paginate with default first: 3;

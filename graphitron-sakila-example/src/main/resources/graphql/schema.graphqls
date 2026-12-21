@@ -1214,6 +1214,11 @@ type Query {
     })
     fanItem(fanBaseId: Int! @field(name: "fan_base_id")): FanItem
 
+    # A participant's object-typed @reference named like a column of the discriminated base: each
+    # MilestoneEvent participant's 'milestone' reads the milestone code-table row over the FK that
+    # milestone_event.milestone carries, not that column.
+    allMilestoneEvents: [MilestoneEvent!]! @defaultOrder(primaryKey: true)
+
     # An @externalField may share its name with a column on its parent table: the computed term is
     # projected and read back under a reserved result-key alias, never under the bare name, so the
     # same-named column cannot shadow it. One root per shape: a plain @table type, and a
@@ -5025,6 +5030,32 @@ type FanAlphaPlacement {
 
 type FanBetaPlacement {
     target: FanTarget @reference(path: [{key: "fan_base_beta_target_id_fkey"}])
+}
+
+# The code -> code-table shape: milestone_event.milestone is the discriminator and the FK to
+# milestone, whose key column has the same name. A participant's 'milestone' returns the Milestone
+# row over that FK, so the base column sharing its name is no contradiction; it is a table reference,
+# as FanAlpha.target is. CaseClosed.milestoneLabel is the scalar beside it over the same FK, reading
+# label, which only the code table has, so it is a cross-table participant field.
+interface MilestoneEvent @table(name: "milestone_event") @discriminate(on: "milestone") {
+    milestoneEventId: Int! @field(name: "milestone_event_id")
+    milestone: Milestone!
+}
+
+type CaseOpened implements MilestoneEvent @table(name: "milestone_event") @discriminator(value: "OPENED") {
+    milestoneEventId: Int! @field(name: "milestone_event_id")
+    milestone: Milestone! @reference(path: [{key: "milestone_event_milestone_fkey"}])
+}
+
+type CaseClosed implements MilestoneEvent @table(name: "milestone_event") @discriminator(value: "CLOSED") {
+    milestoneEventId: Int! @field(name: "milestone_event_id")
+    milestone: Milestone! @reference(path: [{key: "milestone_event_milestone_fkey"}])
+    milestoneLabel: String @reference(path: [{key: "milestone_event_milestone_fkey"}]) @field(name: "label")
+}
+
+type Milestone @table(name: "milestone") {
+    code:  String! @field(name: "milestone")
+    label: String! @field(name: "label")
 }
 
 # 'title' shares its name with the film.title column on purpose: it returns lower(title) from the
