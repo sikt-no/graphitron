@@ -39,7 +39,7 @@ SELECT p.graph_name,
   LEFT JOIN graphitron_occurrence_producer_cardinality pc
     ON pc.graph_name = o.graph_name AND pc.coordinate = o.parent_coordinate
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type dt
                     WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name)
    -- The rows are a record handed over, by a service, a write or an @externalField's Field, the
    -- source's basis says, or a routine's; a plain type under a table-bound one passes a selected row.
@@ -98,7 +98,7 @@ SELECT p.graph_name,
    -- The field is declared on a type bound to no table.
    AND EXISTS (SELECT 1 FROM graphitron_field f
                 WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-                  AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type dt
                                    WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name))
    -- The rows are a record handed over, by a service, a write or an @externalField's Field, the
    -- source's basis says, or a routine's; a plain type under a table-bound one passes a selected row.
@@ -196,7 +196,7 @@ SELECT p.graph_name,
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer pp
                 WHERE pp.graph_name = o.graph_name AND pp.coordinate = o.parent_coordinate
                   AND pp.kind = 'ROUTINE')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type dt
                     WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name)
    -- Where the routine's rows are the target's own the re-fetch above keys them.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st

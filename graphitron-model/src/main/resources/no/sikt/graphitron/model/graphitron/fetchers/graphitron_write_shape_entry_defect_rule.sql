@@ -109,7 +109,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphql_ast_element_entry el
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE') AND f.named_type <> 'ID'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = f.graph_name AND b.type_name = f.named_type)
    AND NOT EXISTS (SELECT 1 FROM graphitron_type t
                     WHERE t.graph_name = f.graph_name AND t.type_name = f.named_type
@@ -152,7 +152,7 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
     ON dc.graph_name = df.graph_name AND dc.coordinate = df.coordinate
    AND dc.directive_name IN ('condition', 'defaultOrder', 'orderBy', 'lookupKey', 'externalField', 'service')
  WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = t.graph_name AND b.type_name = t.type_name)
 UNION ALL
 -- The same on an argument of such a field, at the directive.
@@ -172,5 +172,5 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
     ON dc.graph_name = a.graph_name AND dc.coordinate = a.coordinate
    AND dc.directive_name IN ('condition', 'defaultOrder', 'orderBy', 'lookupKey', 'externalField', 'service')
  WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = t.graph_name AND b.type_name = t.type_name)

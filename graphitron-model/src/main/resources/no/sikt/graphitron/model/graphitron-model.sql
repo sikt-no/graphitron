@@ -4431,6 +4431,26 @@ COMMENT ON VIEW graphitron_producer_claim IS 'One producer claim a field has: on
 -- COMMENT ON COLUMN graphitron_producer_claim.source_line IS 'its line';
 -- COMMENT ON COLUMN graphitron_producer_claim.source_column IS 'its column';
 
+-- Which types stand for rows of a table: the TABLE_TYPE claims an author wrote on an object or an
+-- interface, whether or not the catalog resolves them. The one answer every rule asking whether a
+-- type is table-shaped joins, so where a path ends, where a fetch starts and which of a pair of
+-- table-bound and unbound rules applies are decided by what was written; which table it is stays
+-- graphitron_tabletype's, which has no row for a claim the catalog does not settle. A type whose
+-- claims conflict, @table beside @error, still counts: CLAIMS_CONFLICT reports it, and the claim
+-- holds as graphitron_tabletype's binding does. The three root operation names are left out on the
+-- terms TableTypes leaves them out, so the two answers agree wherever the catalog resolves.
+CREATE VIEW graphitron_table_shaped_type (graph_name, type_name, named_type_kind) AS
+SELECT c.graph_name, c.coordinate, t.kind
+  FROM graphitron_claim c
+  JOIN graphitron_type t
+    ON t.graph_name = c.graph_name AND t.type_name = c.coordinate AND t.kind IN ('OBJECT', 'INTERFACE')
+ WHERE c.kind = 'TABLE_TYPE' AND c.priority = 0
+   AND c.coordinate NOT IN ('Query', 'Mutation', 'Subscription');
+COMMENT ON VIEW graphitron_table_shaped_type IS 'An object or interface type whose written @table claims it stands for rows of a table: one row per such type. For example type Film @table(name: "film") has a row whether or not the catalog holds film, while an @table on a union, or on a type named Query, has none.';
+-- COMMENT ON COLUMN graphitron_table_shaped_type.graph_name IS 'the owning graph''s partition';
+-- COMMENT ON COLUMN graphitron_table_shaped_type.type_name IS 'the type the claim is written on';
+-- COMMENT ON COLUMN graphitron_table_shaped_type.named_type_kind IS 'OBJECT or INTERFACE, as graphitron_tabletype carries it, for a reader asking about one kind';
+
 -- What a binding claim names, beside the claim itself: the binding family's subtype of
 -- graphitron_claim, a row for every binding claim.
 CREATE TABLE graphitron_binding_claim (
@@ -15468,6 +15488,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('field-value-sources', 'producer-claims'),
   ('field-value-sources', 'table-types'),
   ('field-value-sources', 'type-backing-seeds'),
+  ('field-value-sources', 'type-claims'),
   ('type-backings', 'field-value-sources'),
   ('type-backings', 'type-backing-seeds'),
   ('type-backings', 'argmapping-sites'),
@@ -15559,6 +15580,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('spelled-tables', 'field-targets'),
   ('spelled-tables', 'macro-expansion'),
   ('spelled-tables', 'table-types'),
+  ('spelled-tables', 'type-claims'),
   ('table-types', 'macro-expansion'),
   ('vouchers', 'voucher-fields'),
   ('assert-types', 'federation-vocabulary'),
@@ -15584,6 +15606,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-bindings', 'routine-results'),
   ('occurrence-bindings', 'table-types'),
   ('occurrence-bindings', 'tenant-columns'),
+  ('occurrence-bindings', 'type-claims'),
   ('occurrence-builds', 'anchor'),
   ('occurrence-builds', 'argmapping-landings'),
   ('occurrence-builds', 'argmapping-pairs'),
@@ -15628,6 +15651,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-depth-defects', 'type-backing-seeds'),
   ('occurrence-depth-defects', 'field-value-sources'),
   ('occurrence-depth-defects', 'type-backings'),
+  ('occurrence-depth-defects', 'type-claims'),
   ('occurrence-depths', 'binding-claims'),
   ('occurrence-depths', 'call-parameter-tables'),
   ('occurrence-depths', 'code-references'),
@@ -15698,6 +15722,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-producers', 'table-types'),
   ('occurrence-producers', 'type-backing-seeds'),
   ('occurrence-producers', 'type-backings'),
+  ('occurrence-producers', 'type-claims'),
   ('occurrence-read-admissions', 'directive-applications'),
   ('occurrence-read-admissions', 'macro-expansion'),
   ('occurrence-read-admissions', 'occurrence-bindings'),
@@ -15728,6 +15753,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-routes', 'table-types'),
   ('occurrence-routes', 'tenant-columns'),
   ('occurrence-routes', 'vouchers'),
+  ('occurrence-routes', 'type-claims'),
   ('occurrence-source-claims', 'code-references'),
   ('occurrence-source-claims', 'federation-vocabulary'),
   ('occurrence-source-claims', 'fetchers'),
@@ -15738,6 +15764,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-source-claims', 'path-claims'),
   ('occurrence-source-claims', 'routine-results'),
   ('occurrence-source-claims', 'table-types'),
+  ('occurrence-source-claims', 'type-claims'),
   ('occurrence-tenants', 'argmapping-landings'),
   ('occurrence-tenants', 'argmapping-pairs'),
   ('occurrence-tenants', 'binding-claims'),
@@ -15757,6 +15784,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-tenants', 'routine-results'),
   ('occurrence-tenants', 'table-types'),
   ('occurrence-tenants', 'tenant-columns'),
+  ('occurrence-tenants', 'type-claims'),
   ('occurrence-values', 'binding-claims'),
   ('occurrence-values', 'macro-expansion'),
   ('occurrence-values', 'occurrence-bindings'),
@@ -15766,6 +15794,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrences', 'field-targets'),
   ('occurrences', 'macro-expansion'),
   ('occurrences', 'table-types'),
+  ('occurrences', 'type-claims'),
   ('outbox', 'anchor'),
   ('outbox', 'argmapping-landings'),
   ('outbox', 'argmapping-sites'),
@@ -19393,6 +19422,10 @@ INSERT INTO meta_relation VALUES
    'One producer claim a field has: one row per field, kind and claimer.',
    'For example a field carrying both @service and @routine has two rows of two kinds, which is the conflict the entry defects report, and a field claiming nothing has none.',
    'The producer family of graphitron_claim, under the name its readers spell. A plain filter, so a reader''s graph reaches the claims'' key; a reader asking whether a field claims one kind or two counts distinct kinds.'),
+  ('graphitron_table_shaped_type', 'graph-type', 'graphitron',
+   'An object or interface type whose written @table claims it stands for rows of a table: one row per such type.',
+   'For example type Film @table(name: "film") has a row whether or not the catalog holds film, while an @table on a union, or on a type named Query, has none.',
+   'Whether a type is table-shaped is decided by what the author wrote, and which table it is by the catalog. Every rule deciding a shape off the first joins this, so where an occurrence path ends, where a fetch starts and which of a table-bound and an unbound rule applies do not depend on the catalog resolving; a capture without one writes the occurrences a capture with one writes rather than spelling out every path through types it cannot bind. A plain filter over the type claims, so a view: every TABLE_TYPE claim is written at priority 0 by type-claims, and a conflicting claim still counts, as graphitron_tabletype''s binding does. An unresolved claim draws TABLE_UNRESOLVED and nothing downstream, the readers asking which table finding no graphitron_tabletype row.'),
   ('graphitron_binding_claim', 'claim', 'graphitron',
    'What one binding claim names: one row per binding claim in graphitron_claim.',
    'For example a field carrying @field(name: "title") has a COLUMN row naming title, and an input field carrying @nodeId(typeName: "Film") @field(name: "film") a NODE_ID row naming Film with film as its target.',

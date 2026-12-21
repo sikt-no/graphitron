@@ -59,7 +59,7 @@ SELECT w.graph_name,
                  WHERE w.graph_name = ?1 AND (w.kind IN ('INSERT', 'UPDATE')
                    -- A type of no table of its own; a table type's lookups are its children, not a
                    -- re-read.
-                   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype own
+                   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type own
                                     WHERE own.graph_name = ft.graph_name
                                       AND own.type_name = ft.target_type_name))
                 UNION

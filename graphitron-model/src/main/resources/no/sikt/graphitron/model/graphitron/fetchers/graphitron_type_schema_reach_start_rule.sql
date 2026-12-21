@@ -1,7 +1,8 @@
 -- The type reach rule's entrances, at depth 0: an operation root, or an entity a federation router
--- enters by its key through _entities, whether or not any field returns it: a table-bound type
--- carrying a @key whose resolvable is not false, the author's or one graphitron mints for a node or an
--- accepting type, the same entities graphitron_result_start_rule hands a row. An authored @key seeds in a
+-- enters by its key through _entities, whether or not any field returns it: a type with a @table,
+-- resolved or not, carrying a @key whose resolvable is not false, the author's or one graphitron mints
+-- for a node or an accepting type, the entities graphitron_result_start_rule hands a row where the
+-- @table resolves. An authored @key seeds in a
 -- graph with no federation @link too, where no router enters it: that keeps a fetcher nothing calls,
 -- which is accepted rather than read off the link. A field nothing reaches is one nothing in the
 -- schema leads to; graphitron_type_schema_reach_step_rule steps from these.
@@ -14,7 +15,8 @@ SELECT ro.graph_name, ro.type_name, 0 AS depth
 UNION
 SELECT da.graph_name, da.coordinate, 0
   FROM graphitron_directive_application da
-  JOIN graphitron_tabletype b ON b.graph_name = da.graph_name AND b.type_name = da.coordinate
+  JOIN graphitron_table_shaped_type b
+    ON b.graph_name = ?1 AND b.graph_name = da.graph_name AND b.type_name = da.coordinate
   JOIN graphitron_type t ON t.graph_name = da.graph_name AND t.type_name = da.coordinate
  WHERE da.graph_name = ?1 AND (da.directive_name = 'key' AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION')
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_arg a

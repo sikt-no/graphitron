@@ -51,7 +51,7 @@ SELECT p.graph_name,
                                     AND ck.key_constraint = pk.constraint_name)))))
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind <> 'SERVICE'
    AND (EXISTS (SELECT 1 FROM graphitron_field f
-                  JOIN graphitron_tabletype dt ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
+                  JOIN graphitron_table_shaped_type dt ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
                  WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate)
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_nesting ns
                     WHERE ns.graph_name = o.graph_name AND ns.coordinate = o.parent_coordinate))

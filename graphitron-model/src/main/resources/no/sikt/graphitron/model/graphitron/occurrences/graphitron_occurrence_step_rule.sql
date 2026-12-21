@@ -3,11 +3,11 @@
 -- Emne.navn.en under Emne.navn, Query.films(filter:) under Query.films, and Query.films(filter.cast:)
 -- under Query.films(filter:).
 -- One step down from an occurrence at the depth above: into the fields of the object type with
--- no table a field targets, the connection type for a field returning one rather than the element
+-- no @table a field targets, a @table counting as written whether or not it resolves, the connection type for a field returning one rather than the element
 -- the target names, onto a field's arguments, and into the fields of the input type an argument
 -- or an input field is, spelled inside the argument's parentheses, so Type.field.x is only ever a
--- nested output field. The chain grows only through a nested field, so a target with a table, an
--- interface or a union ends it, its participants' fields starting their own. A step enters no type
+-- nested output field. The chain grows only through a nested field, so a target with a @table,
+-- an interface or a union ends it, its participants' fields starting their own. A step enters no type
 -- already on its parent's chain, as graphitron_occurrence_chain states it: the occurrence that would
 -- close a cycle keeps its row and grows none. Each arm reads its parents off graphitron_occurrence at
 -- the depth ?2.
@@ -23,7 +23,7 @@ SELECT p.graph_name, p.coordinate || '.' || c.field_name AS coordinate, c.coordi
    AND t.type_name = COALESCE(ft.wrapper_type_name, ft.target_type_name) AND t.kind = 'OBJECT'
   JOIN graphitron_field c ON c.graph_name = t.graph_name AND c.type_name = t.type_name
  WHERE p.graph_name = ?1 AND p.depth = ?2 AND p.kind = 'FIELD'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = t.graph_name AND b.type_name = t.type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_chain ch
                     WHERE ch.graph_name = p.graph_name AND ch.coordinate = p.coordinate

@@ -61,10 +61,12 @@ the field of `FilmDetails`, which has no table of its own and is only reached un
 and `Query.films(filter.title:)` for an input field inside an argument. The element coordinate names
 what it is an occurrence of, so a field declared once is an occurrence at every place it is reached.
 
-A chain starts at a field of a root type or of a table-bound type, and grows through each field
-whose type has no table of its own: an argument hangs under its field, an input field under its
-argument. A field whose type is table-bound ends the chain, and that type's fields start chains of
-their own.
+A chain starts at a field of a root type or of a type with `@table`, and grows through each field
+whose type has no `@table` of its own: an argument hangs under its field, an input field under its
+argument. A field whose type has `@table` ends the chain, and that type's fields start chains of
+their own. The `@table` counts as written, whether or not the catalog resolves it: an unresolved one
+is its own defect, and where chains run is a function of the schema alone, so a capture with no
+catalog writes the occurrences a capture with one writes.
 
 include::examples/_code-generation-triggers.adoc[tag=RunningExample-graphitron_occurrence]
 

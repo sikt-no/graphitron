@@ -45,7 +45,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
                 WHERE t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name
                   AND t.kind IN ('INTERFACE', 'UNION'))
    AND (ro.operation = 'QUERY'
-        OR NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+        OR NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                         WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name))
 UNION ALL
 -- The same under a parent, at the field: a field of a type no root operation names, written with a
@@ -66,5 +66,5 @@ SELECT DISTINCT da.graph_name, el.source_name, el.source_line, el.source_column,
  WHERE da.graph_name = ?1 AND da.directive_name = 'routine'
    AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
                     WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)

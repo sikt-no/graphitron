@@ -22,7 +22,7 @@ SELECT DISTINCT o.graph_name, o.coordinate, pm.member_type_name AS target_type, 
   LEFT JOIN graphitron_tabletype it ON it.graph_name = ft.graph_name AND it.type_name = ft.target_type_name
   LEFT JOIN graphitron_join_path_claim cl ON cl.graph_name = o.graph_name AND cl.element_coordinate = o.element_coordinate AND (cl.claim_kind <> 'REFERENCE_FOR' OR cl.target_type = pm.member_type_name)
  WHERE o.graph_name = ?1 AND o.depth = ?3 AND o.kind = 'FIELD_ARGUMENT'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type dt
                       JOIN graphql_directive_application da
                         ON da.graph_name = dt.graph_name AND da.coordinate = dt.type_name
                        AND da.directive_name = 'discriminate'

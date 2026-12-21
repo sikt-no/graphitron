@@ -8,5 +8,5 @@ SELECT DISTINCT o.graph_name, o.coordinate, 'argumentRoutine' AS rule, 'TABLE' A
     ON rr.graph_name = pf.graph_name AND rr.type_name = pf.type_name AND rr.field_name = pf.field_name
  -- A return a table is bound to steps on from the result to that table, whose rows are filtered.
  WHERE o.graph_name = ?1 AND (o.kind = 'FIELD_ARGUMENT'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                     WHERE tt.graph_name = rr.graph_name AND tt.type_name = rr.target_type_name))

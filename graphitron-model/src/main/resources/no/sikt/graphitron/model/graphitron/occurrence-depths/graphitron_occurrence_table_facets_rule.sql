@@ -4,7 +4,7 @@
 --
 -- * a SELECT producer at the root of Query or under another type, whose path steps through no
 --   @routine at any position (no graphitron_join_path_step_routine row, which the depth loop writes),
---   whose element is a table-bound object or interface (graphitron_tabletype);
+--   whose element is an object or interface with @table (graphitron_table_shaped_type);
 -- * a ROUTINE producer at the root of Query, whose rows are its routine's call, or the table its
 --   path steps on to from that call, which the root's statement reads and its facets group.
 --
@@ -27,7 +27,7 @@ SELECT pc.graph_name, pc.coordinate, pc.faceted
               OR EXISTS (SELECT 1 FROM graphql_root_operation ro
                           WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
                             AND ro.operation = 'QUERY'))
-         AND EXISTS (SELECT 1 FROM graphitron_tabletype tt
+         AND EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                       WHERE tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name)
          AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_routine sr
                           WHERE sr.graph_name = pc.graph_name AND sr.coordinate = pc.coordinate))

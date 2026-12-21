@@ -29,14 +29,10 @@ SELECT f.graph_name,
    -- A union or interface under a row is fetched per table-bound participant, so one with none
    -- reads nothing off the row and nothing fetches it: the field is left without a fetcher. Its own
    -- @table does not count, as graphitron_producer_candidate_rule's landing says. Under an object its
-   -- value is read off the object. A participant is bound with a table resolved or written.
+   -- value is read off the object. A participant is bound with a table resolved or written, as
+   -- graphitron_table_shaped_type states it.
    AND NOT (r.shape = 'ROW' AND tt.kind IN ('INTERFACE', 'UNION')
             AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
-                              JOIN graphitron_tabletype b
+                              JOIN graphitron_table_shaped_type b
                                 ON b.graph_name = m.graph_name AND b.type_name = m.member_type_name
-                             WHERE m.graph_name = tt.graph_name AND m.container_name = tt.type_name)
-            AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
-                              JOIN graphitron_directive_application d
-                                ON d.graph_name = m.graph_name AND d.coordinate = m.member_type_name
-                               AND d.directive_name = 'table'
                              WHERE m.graph_name = tt.graph_name AND m.container_name = tt.type_name)))

@@ -218,7 +218,7 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
                     WHERE l.graph_name = p.graph_name AND l.coordinate = p.coordinate)
    AND EXISTS (SELECT 1 FROM graphitron_field f
                 WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-                  AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                                    WHERE tt.graph_name = f.graph_name AND tt.type_name = f.type_name))
 UNION ALL
 -- A child @service on a type with no table under which the batch has no key, no lift stated for it,
@@ -261,7 +261,7 @@ SELECT x.graph_name, d.source_name, d.source_line, d.source_column,
           LEFT JOIN graphitron_occurrence_source_claim_object co
             ON co.graph_name = p.graph_name AND co.coordinate = p.coordinate
          WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND p.start = 'CHILD'
-           AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+           AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                             WHERE tt.graph_name = f.graph_name AND tt.type_name = f.type_name)
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift pl
                             WHERE pl.graph_name = p.graph_name AND pl.coordinate = p.coordinate)) x

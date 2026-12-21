@@ -426,6 +426,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_claim_contender", Arm.DERIVED);
         registrations.put("graphitron_condition_parent_keys_fill", Arm.DERIVED);
         registrations.put("graphitron_producer_claim", Arm.DERIVED);
+        registrations.put("graphitron_table_shaped_type", Arm.DERIVED);
         registrations.put("graphitron_result", Arm.DERIVED);
         registrations.put("graphitron_result_table", Arm.DERIVED);
         registrations.put("graphitron_result_pivot", Arm.DERIVED);

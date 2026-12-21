@@ -198,7 +198,7 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
                  WHERE ft.graph_name = f.graph_name AND ft.type_name = f.type_name
                    AND ft.field_name = f.field_name AND t.kind IN ('INTERFACE', 'UNION')
                    AND NOT (t.kind = 'INTERFACE' AND ft.wrapper_type_name IS NOT NULL
-                            AND EXISTS (SELECT 1 FROM graphitron_tabletype it
+                            AND EXISTS (SELECT 1 FROM graphitron_table_shaped_type it
                                          WHERE it.graph_name = t.graph_name AND it.type_name = t.type_name)
                             AND EXISTS (SELECT 1 FROM graphitron_directive_application d
                                          WHERE d.graph_name = t.graph_name AND d.coordinate = t.type_name

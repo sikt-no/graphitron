@@ -80,7 +80,7 @@ SELECT DISTINCT sc.graph_name, d.source_name, d.source_line, d.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_tenant_column ptc
                     WHERE ptc.graph_name = sc.graph_name AND ptc.source_name = sc.from_source_name
                       AND ptc.table_schema = sc.from_schema AND ptc.table_name = sc.from_table)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype t WHERE t.graph_name = f.graph_name AND t.type_name = f.type_name)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type t WHERE t.graph_name = f.graph_name AND t.type_name = f.type_name)
 UNION ALL
 -- A child @service of a graph with a tenant column routed by its parent row's tenant, at the field: a
 -- frame grouping its parents by the tenant each names is not emitted yet, so it is refused until then.

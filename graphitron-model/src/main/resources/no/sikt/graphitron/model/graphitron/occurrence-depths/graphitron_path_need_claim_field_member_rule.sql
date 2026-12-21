@@ -17,7 +17,7 @@ SELECT DISTINCT o.graph_name, o.coordinate, pm.member_type_name AS target_type, 
   JOIN graphitron_type_member pm ON pm.graph_name = ft.graph_name AND pm.container_name = ft.target_type_name
   JOIN graphitron_tabletype mt ON mt.graph_name = pm.graph_name AND mt.type_name = pm.member_type_name
  WHERE o.graph_name = ?1 AND o.depth = ?3 AND o.kind = 'FIELD'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type dt
                       JOIN graphql_directive_application da
                         ON da.graph_name = dt.graph_name AND da.coordinate = dt.type_name
                        AND da.directive_name = 'discriminate'

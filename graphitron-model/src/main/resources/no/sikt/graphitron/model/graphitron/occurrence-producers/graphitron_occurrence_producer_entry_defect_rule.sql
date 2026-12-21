@@ -75,7 +75,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
     ON t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name AND t.kind IN ('INTERFACE', 'UNION')
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
 UNION ALL
 -- An input object reached again inside itself under a class a call builds, at the input field that

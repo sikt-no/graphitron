@@ -20,7 +20,7 @@ SELECT DISTINCT el.graph_name,
   JOIN graphitron_field f ON f.graph_name = dp.graph_name AND f.type_name = dp.participant_type
   JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type AND t.kind = 'OBJECT'
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE el.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+ WHERE el.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                     WHERE tt.graph_name = f.graph_name AND tt.type_name = f.named_type)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence no
                     WHERE no.graph_name = f.graph_name AND no.element_coordinate = f.coordinate
@@ -50,7 +50,7 @@ SELECT DISTINCT el.graph_name,
   JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type AND t.kind <> 'OBJECT'
   JOIN graphitron_join_path jp ON jp.graph_name = f.graph_name AND jp.coordinate = f.coordinate AND jp.kind = 'JOIN'
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE el.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+ WHERE el.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                     WHERE tt.graph_name = f.graph_name AND tt.type_name = f.named_type)
    AND NOT (jp.target_source_name = dp.base_source_name AND jp.target_schema = dp.base_schema
             AND jp.target_table = dp.base_name)

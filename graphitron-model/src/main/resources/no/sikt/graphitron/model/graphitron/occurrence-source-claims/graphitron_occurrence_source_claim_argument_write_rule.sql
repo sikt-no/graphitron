@@ -13,9 +13,9 @@ SELECT DISTINCT o.graph_name, o.coordinate, 'argumentWrite' AS rule, 'TABLE' AS 
    AND NOT EXISTS (SELECT 1 FROM graphitron_type gt
                      WHERE gt.graph_name = ft.graph_name AND gt.type_name = ft.target_type_name
                        AND gt.kind IN ('INTERFACE', 'UNION'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                      WHERE tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_member pm
-                     JOIN graphitron_tabletype mt
+                     JOIN graphitron_table_shaped_type mt
                        ON mt.graph_name = pm.graph_name AND mt.type_name = pm.member_type_name
                     WHERE pm.graph_name = ft.graph_name AND pm.container_name = ft.target_type_name))

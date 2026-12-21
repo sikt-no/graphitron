@@ -13,7 +13,7 @@ SELECT o.graph_name,
     ON p.graph_name = o.graph_name AND p.coordinate = o.coordinate AND p.target_type = ft.target_type_name
  WHERE o.graph_name = ?1 AND (o.kind = 'FIELD' AND f.list_depth = 0 AND gt.kind = 'OBJECT'
    AND p.kind = 'JOIN' AND p.origin = 'EMPTY'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                      WHERE tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer op
                      WHERE op.graph_name = o.graph_name AND op.coordinate = o.coordinate)

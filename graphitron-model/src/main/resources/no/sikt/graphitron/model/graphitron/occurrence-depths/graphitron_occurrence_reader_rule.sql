@@ -37,11 +37,6 @@ SELECT o.graph_name, o.coordinate,
    -- graphitron_reader_rule says.
    AND NOT (r.shape = 'ROW' AND tt.kind IN ('INTERFACE', 'UNION')
             AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
-                              JOIN graphitron_tabletype b
+                              JOIN graphitron_table_shaped_type b
                                 ON b.graph_name = m.graph_name AND b.type_name = m.member_type_name
-                             WHERE m.graph_name = tt.graph_name AND m.container_name = tt.type_name)
-            AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
-                              JOIN graphitron_directive_application d
-                                ON d.graph_name = m.graph_name AND d.coordinate = m.member_type_name
-                               AND d.directive_name = 'table'
                              WHERE m.graph_name = tt.graph_name AND m.container_name = tt.type_name))

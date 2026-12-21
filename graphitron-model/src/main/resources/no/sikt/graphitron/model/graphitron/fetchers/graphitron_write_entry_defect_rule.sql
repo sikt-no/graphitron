@@ -36,7 +36,7 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND (p.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE')
    AND f.named_type <> 'ID'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
                     WHERE rc.graph_name = ft.graph_name AND rc.type_name = ft.target_type_name)

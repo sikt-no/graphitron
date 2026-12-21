@@ -72,7 +72,7 @@ SELECT graph_name,
              -- edges' fields, nodes and Edge.node among them, run nothing of their own.
              WHEN EXISTS (SELECT 1 FROM graphitron_field_target w
                            WHERE w.graph_name = f.graph_name AND w.wrapper_type_name = f.type_name)
-               OR (NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+               OR (NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                                 WHERE b.graph_name = f.graph_name AND b.type_name = f.type_name)
                    AND EXISTS (SELECT 1 FROM graphitron_field_target e
                                 WHERE e.graph_name = f.graph_name AND e.target_type_name = f.type_name

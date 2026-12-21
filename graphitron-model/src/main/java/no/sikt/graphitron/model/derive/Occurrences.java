@@ -6,6 +6,7 @@ import org.jooq.Field;
 
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CHAIN;
@@ -47,11 +48,44 @@ public final class Occurrences {
         GRAPHITRON_OCCURRENCE.KIND, GRAPHITRON_OCCURRENCE.DEPTH, GRAPHITRON_OCCURRENCE.ELEMENT_GRAPH_REF,
         GRAPHITRON_OCCURRENCE.ELEMENT_COORDINATE_REF);
 
+    /**
+     * How many occurrences one graph may write before the stage refuses it: a provisional bound, not
+     * yet a defect code. Once a written {@code @table} ends a path, the densest schemas measured
+     * write a few thousand (6,358 the most), where one whose table-less types are densely cyclic
+     * grows by a factor of several per depth into the hundreds of thousands. The check runs after a
+     * step, so a graph can pass the bound by one depth's growth before it stops; the margin above the
+     * measured schemas leaves room for that and still stops short of the rows a store cannot hold.
+     */
+    static final int OCCURRENCE_BUDGET = 50_000;
+
+    /** Stages the graph's occurrences under {@link #OCCURRENCE_BUDGET}; see the class javadoc. */
     public static void derive(DSLContext dsl, String graph) {
-        starts(dsl, graph);
+        derive(dsl, graph, OCCURRENCE_BUDGET);
+    }
+
+    /**
+     * Stages the graph's occurrences, refusing the graph once the occurrences written pass
+     * {@code budget}: checked after each depth's step and before the chain and the next step are
+     * written, so the stage stops before a statement writes rows it would have to roll back.
+     */
+    static void derive(DSLContext dsl, String graph, int budget) {
+        int written = starts(dsl, graph);
         chain(dsl, graph, 0);
         int bound = 1 + dsl.fetchCount(GRAPHITRON_TYPE, GRAPHITRON_TYPE.GRAPH_NAME.eq(graph));
-        for (int depth = 0; step(dsl, graph, depth) > 0; depth++) {
+        for (int depth = 0;; depth++) {
+            int stepped = step(dsl, graph, depth);
+            if (stepped == 0) {
+                break;
+            }
+            written += stepped;
+            if (written > budget) {
+                throw new IllegalStateException("graphitron_occurrence for " + graph + " passed "
+                    + budget + " occurrences at depth " + (depth + 1) + " (" + written
+                    + " written); the paths still growing run through "
+                    + String.join(", ", growing(dsl, graph, depth + 1))
+                    + ", types with no @table reaching each other densely enough that every path through"
+                    + " them is an occurrence");
+            }
             if (depth > bound) {
                 throw new IllegalStateException("graphitron_occurrence did not converge for " + graph
                     + " in " + bound + " depths; the first-visit guard has stopped being effective");
@@ -59,6 +93,21 @@ public final class Occurrences {
             chain(dsl, graph, depth + 1);
         }
         inputTypes(dsl, graph);
+    }
+
+    /**
+     * The types declaring the fields and input fields at {@code depth}: where the paths a refused
+     * graph was still growing run, which are the types on its cycles.
+     */
+    private static List<String> growing(DSLContext dsl, String graph, int depth) {
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        return dsl.selectDistinct(f.TYPE_NAME)
+            .from(o)
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .where(o.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth))
+            .orderBy(f.TYPE_NAME)
+            .fetch(f.TYPE_NAME);
     }
 
     /**
@@ -83,9 +132,9 @@ public final class Occurrences {
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_input_type_rule", graph);
     }
 
-    /** The chains' starts, at depth 0. */
-    private static void starts(DSLContext dsl, String graph) {
-        write(dsl, "graphitron_occurrence_start_rule", graph, 0);
+    /** The chains' starts, at depth 0, answering how many the reading states. */
+    private static int starts(DSLContext dsl, String graph) {
+        return write(dsl, "graphitron_occurrence_start_rule", graph, 0);
     }
 
     /**

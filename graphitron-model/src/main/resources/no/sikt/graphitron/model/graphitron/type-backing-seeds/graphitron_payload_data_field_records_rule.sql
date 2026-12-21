@@ -30,7 +30,7 @@ SELECT f.graph_name,
                                    WHERE pc2.graph_name = pc.graph_name
                                      AND pc2.coordinate = pc.coordinate
                                      AND pc2.kind <> pc.kind))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pb
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type pb
                     WHERE pb.graph_name = f.graph_name AND pb.type_name = f.type_name)
    AND EXISTS (SELECT 1 FROM graphitron_directive_application b
                 WHERE b.graph_name = f.graph_name AND b.coordinate = ft.target_type_name

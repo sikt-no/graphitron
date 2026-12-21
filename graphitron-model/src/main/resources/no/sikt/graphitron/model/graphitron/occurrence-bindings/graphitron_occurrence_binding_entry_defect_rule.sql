@@ -184,7 +184,7 @@ SELECT s.graph_name,
           JOIN graphitron_producer_write pw
             ON pw.graph_name = pf.graph_name AND pw.type_name = pf.type_name AND pw.field_name = pf.field_name
          WHERE pw.graph_name = ?1 AND o.kind = 'FIELD'
-           AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+           AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                             WHERE b.graph_name = f.graph_name AND b.type_name = f.type_name)) s
   LEFT JOIN graphitron_node_table nt
     ON nt.graph_name = s.graph_name AND nt.table_source_name = s.table_source_name

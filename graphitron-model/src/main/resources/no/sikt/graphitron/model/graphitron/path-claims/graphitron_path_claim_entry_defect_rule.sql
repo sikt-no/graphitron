@@ -22,7 +22,7 @@ SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
     ON t.graph_name = c.graph_name AND t.type_name = c.target_type
  WHERE c.graph_name = ?1 AND (c.claim_kind IN ('FIELD', 'REFERENCE_FOR')
    AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                     WHERE tt.graph_name = c.graph_name AND tt.type_name = c.target_type)
    -- a path ending on a @routine, its last element under the claim a @routine application
    AND NOT EXISTS (SELECT 1 FROM graphitron_ast_path_entry lp
@@ -76,7 +76,7 @@ SELECT fd.graph_name, fd.source_name, fd.source_line, fd.source_column,
   JOIN graphql_ast_field_definition_entry fd
     ON fd.graph_name = f.graph_name AND fd.type_name = f.type_name AND fd.name = f.field_name
  WHERE c.graph_name = ?1 AND (c.claim_kind = 'FIELD'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                     WHERE tt.graph_name = c.graph_name AND tt.type_name = c.target_type)
    AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender o
                     WHERE o.graph_name = c.graph_name AND o.coordinate = c.element_coordinate

@@ -15,10 +15,10 @@ SELECT DISTINCT m.graph_name,
   LEFT JOIN graphitron_join_path jp ON jp.graph_name = f.graph_name AND jp.coordinate = f.coordinate AND jp.kind = 'JOIN'
  WHERE m.graph_name = ?1 AND m.container_kind = 'INTERFACE'
    AND ((t.kind = 'OBJECT'
-         AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype nt WHERE nt.graph_name = f.graph_name AND nt.type_name = f.named_type)
+         AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type nt WHERE nt.graph_name = f.graph_name AND nt.type_name = f.named_type)
          AND (jp.target_table IS NULL OR jp.target_table = pt.table_name))
     OR (EXISTS (SELECT 1 FROM graphitron_field df
                  WHERE df.graph_name = m.graph_name AND df.type_name = m.container_name AND df.field_name = f.field_name)
         AND (t.kind = 'OBJECT'
-             OR EXISTS (SELECT 1 FROM graphitron_tabletype nt WHERE nt.graph_name = f.graph_name AND nt.type_name = f.named_type)
+             OR EXISTS (SELECT 1 FROM graphitron_table_shaped_type nt WHERE nt.graph_name = f.graph_name AND nt.type_name = f.named_type)
              OR jp.target_table <> pt.table_name)))

@@ -9,7 +9,7 @@ SELECT DISTINCT f.graph_name,
   JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type
   JOIN graphitron_join_path jp ON jp.graph_name = f.graph_name AND jp.coordinate = f.coordinate AND jp.kind = 'JOIN'
  WHERE f.graph_name = ?1 AND (t.kind <> 'OBJECT'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype nt WHERE nt.graph_name = f.graph_name AND nt.type_name = f.named_type)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type nt WHERE nt.graph_name = f.graph_name AND nt.type_name = f.named_type)
    AND jp.target_table <> tt.table_name
    AND EXISTS (SELECT 1 FROM graphitron_join_path_step_column sc
                 WHERE sc.graph_name = jp.graph_name AND sc.coordinate = jp.coordinate

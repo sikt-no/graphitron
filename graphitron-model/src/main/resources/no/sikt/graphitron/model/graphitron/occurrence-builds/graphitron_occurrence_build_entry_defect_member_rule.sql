@@ -27,7 +27,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    -- A place under a @service.
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_slot_service ss
                 WHERE ss.graph_name = s.graph_name AND ss.coordinate = s.coordinate AND ss.slot = s.slot)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype ct
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ct
                     WHERE ct.graph_name = cl.graph_name AND ct.type_name = cl.named)
    -- A container with a member that is no node is refused on that member first.
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_member x

@@ -29,7 +29,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphql_ast_element_entry el
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND p.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE') AND f.is_list
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
 UNION ALL
 -- An outcome in a list, at the field: a producer catching into an outcome hands back one, its
@@ -62,7 +62,7 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
     ON l.graph_name = child.graph_name AND l.coordinate = child.coordinate
   JOIN graphitron_field df ON df.graph_name = child.graph_name AND df.coordinate = child.element_coordinate
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND f.is_list AND df.is_list
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                     WHERE tt.graph_name = f.graph_name AND tt.type_name = f.named_type)
    -- The payload's field re-reads the records themselves, its type bound to their table and taking
    -- no step; a field following a path off each record is a field of the record, not the payload's,

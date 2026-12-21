@@ -102,7 +102,7 @@ SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
                    ON bt.graph_name = m.graph_name AND bt.type_name = m.member_type_name
                 WHERE ft.graph_name = o.graph_name AND ft.type_name = o.type_name
                   AND ft.field_name = o.field_name
-                  AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype cb
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type cb
                                    WHERE cb.graph_name = ft.graph_name
                                      AND cb.type_name = ft.target_type_name))
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored mu

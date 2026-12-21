@@ -21,7 +21,7 @@ SELECT f.graph_name, f.type_name, f.field_name,
                           WHERE pc.graph_name = f.graph_name AND pc.element_coordinate = f.coordinate
                             AND pc.claim_kind = 'FIELD')
             THEN 'PATH'
-            WHEN EXISTS (SELECT 1 FROM graphitron_tabletype pt
+            WHEN EXISTS (SELECT 1 FROM graphitron_table_shaped_type pt
                           WHERE pt.graph_name = f.graph_name AND pt.type_name = f.type_name)
             THEN 'COLUMN'
             -- The parent's producer class is the target table's record class.

@@ -23,25 +23,25 @@
 SELECT h.graph_name, h.member AS type_name,
        CASE WHEN dp.coordinate IS NOT NULL THEN 'ROW'
             WHEN de.coordinate IS NOT NULL THEN 'OBJECT'
-            WHEN b.type_name IS NOT NULL OR amb.coordinate IS NOT NULL THEN 'ROW'
+            WHEN b.type_name IS NOT NULL OR ts.type_name IS NOT NULL THEN 'ROW'
             ELSE h.shape END AS shape,
        CASE WHEN dp.coordinate IS NOT NULL OR de.coordinate IS NOT NULL THEN NULL
             WHEN b.type_name IS NOT NULL THEN b.table_source_name
-            WHEN amb.coordinate IS NOT NULL THEN NULL
+            WHEN ts.type_name IS NOT NULL THEN NULL
             ELSE h.table_source_name END AS table_source_name,
        CASE WHEN dp.coordinate IS NOT NULL OR de.coordinate IS NOT NULL THEN NULL
             WHEN b.type_name IS NOT NULL THEN b.table_schema
-            WHEN amb.coordinate IS NOT NULL THEN NULL
+            WHEN ts.type_name IS NOT NULL THEN NULL
             ELSE h.table_schema END AS table_schema,
        CASE WHEN dp.coordinate IS NOT NULL OR de.coordinate IS NOT NULL THEN NULL
             WHEN b.type_name IS NOT NULL THEN b.table_name
-            WHEN amb.coordinate IS NOT NULL THEN NULL
+            WHEN ts.type_name IS NOT NULL THEN NULL
             ELSE h.table_name END AS table_name,
        CASE WHEN dp.coordinate IS NOT NULL THEN h.field_type
-            WHEN de.coordinate IS NOT NULL OR b.type_name IS NOT NULL OR amb.coordinate IS NOT NULL THEN NULL
+            WHEN de.coordinate IS NOT NULL OR b.type_name IS NOT NULL OR ts.type_name IS NOT NULL THEN NULL
             ELSE h.pivot_type_name END AS pivot_type_name,
        CASE WHEN dp.coordinate IS NOT NULL THEN h.field_name
-            WHEN de.coordinate IS NOT NULL OR b.type_name IS NOT NULL OR amb.coordinate IS NOT NULL THEN NULL
+            WHEN de.coordinate IS NOT NULL OR b.type_name IS NOT NULL OR ts.type_name IS NOT NULL THEN NULL
             ELSE h.pivot_field_name END AS pivot_field_name,
        CAST(?3 AS INT) AS depth
   FROM (
@@ -219,7 +219,7 @@ SELECT h.graph_name, h.member AS type_name,
       ) e
       JOIN graphitron_type t
         ON t.graph_name = e.graph_name AND t.type_name = e.target AND t.kind = 'INTERFACE'
-     WHERE e.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_tabletype ib
+     WHERE e.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_table_shaped_type ib
                     WHERE ib.graph_name = e.graph_name AND ib.type_name = e.target))
   ) h
   LEFT JOIN graphitron_directive_application dp
@@ -228,8 +228,9 @@ SELECT h.graph_name, h.member AS type_name,
     ON de.graph_name = h.graph_name AND de.coordinate = h.member AND de.directive_name = 'error'
   LEFT JOIN graphitron_tabletype b
     ON b.graph_name = h.graph_name AND b.type_name = h.member
-  -- A written @table that binds no table, unresolved or ambiguous, is its own defect, and the type
-  -- is a row of no table rather than of whatever its parent holds.
-  LEFT JOIN graphitron_directive_application amb
-    ON amb.graph_name = h.graph_name AND amb.coordinate = h.member AND amb.directive_name = 'table'
+  -- A written @table is a row whether or not it binds: one that binds no table, unresolved or
+  -- ambiguous, is a row of no table rather than of whatever its parent holds, the binding's own defect
+  -- naming it.
+  LEFT JOIN graphitron_table_shaped_type ts
+    ON ts.graph_name = h.graph_name AND ts.type_name = h.member
  WHERE h.graph_name = ?1

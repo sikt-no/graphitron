@@ -24,7 +24,7 @@ SELECT n.graph_name, n.coordinate, n.target_type, ii.interface_name,
     ON ifc.graph_name = inf.graph_name AND ifc.element_coordinate = inf.coordinate
    AND ifc.claim_kind = 'FIELD'
    AND (ifc.target_type = n.target_type
-        OR EXISTS (SELECT 1 FROM graphitron_tabletype it
+        OR EXISTS (SELECT 1 FROM graphitron_table_shaped_type it
                      JOIN graphql_implements_interface im
                        ON im.graph_name = it.graph_name AND im.interface_name = it.type_name
                     WHERE it.graph_name = ifc.graph_name AND it.type_name = ifc.target_type

@@ -61,7 +61,7 @@ SELECT r.graph_name,
                                   AND pd.kind = 'RECORDS'),
                        b.table_source_name, b.table_schema, b.table_name,
                        EXISTS (SELECT 1 FROM graphitron_type_member pm
-                                 JOIN graphitron_tabletype mb
+                                 JOIN graphitron_table_shaped_type mb
                                    ON mb.graph_name = pm.graph_name AND mb.type_name = pm.member_type_name
                                 WHERE pm.graph_name = ft.graph_name AND pm.container_name = ft.target_type_name),
                        rr.table_source_name, rr.table_schema, rr.table_name,

@@ -61,7 +61,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
                        ON pc.graph_name = po.graph_name AND pc.element_coordinate = po.element_coordinate
                       AND pc.claim_kind IN ('FIELD', 'REFERENCE_FOR')
                     WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
-                      AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                                        WHERE tt.graph_name = f.graph_name AND tt.type_name = f.type_name))
    AND NOT (cl.named IS NULL AND o.name = 'id' AND f.named_type = 'ID'
             AND (EXISTS (SELECT 1 FROM graphql_implements_interface ii
@@ -182,7 +182,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
                        ON pc.graph_name = po.graph_name AND pc.element_coordinate = po.element_coordinate
                       AND pc.claim_kind IN ('FIELD', 'REFERENCE_FOR')
                     WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
-                      AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                                        WHERE tt.graph_name = f.graph_name AND tt.type_name = f.type_name))
    AND NOT (cl.named IS NULL AND o.name = 'id' AND f.named_type = 'ID'
             AND (EXISTS (SELECT 1 FROM graphql_implements_interface ii

@@ -9,9 +9,9 @@ SELECT DISTINCT o.graph_name, o.coordinate, 'argumentCopy' AS rule, 'TABLE' AS k
  WHERE o.graph_name = ?1 AND o.depth = ?2 AND (o.kind = 'FIELD_ARGUMENT' AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_claim wpc
                  WHERE wpc.graph_name = pf.graph_name AND wpc.element_coordinate = pf.coordinate
                    AND wpc.claim_kind = 'FIELD' AND wpc.last_place >= wpc.first_place)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                      WHERE tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_member pm
-                     JOIN graphitron_tabletype mt
+                     JOIN graphitron_table_shaped_type mt
                        ON mt.graph_name = pm.graph_name AND mt.type_name = pm.member_type_name
                     WHERE pm.graph_name = ft.graph_name AND pm.container_name = ft.target_type_name))

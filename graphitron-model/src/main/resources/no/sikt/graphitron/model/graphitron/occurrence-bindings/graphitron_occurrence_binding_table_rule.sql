@@ -83,7 +83,7 @@ SELECT o.graph_name,
   JOIN graphitron_routine_result rr
     ON rr.graph_name = f.graph_name AND rr.type_name = f.type_name AND rr.field_name = f.field_name
  WHERE o.graph_name = ?1 AND o.kind = 'FIELD' AND p.start = 'ROOT' AND p.kind = 'ROUTINE'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                     WHERE tt.graph_name = rr.graph_name AND tt.type_name = rr.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant pt
                     WHERE pt.graph_name = o.graph_name AND pt.coordinate = o.coordinate)
@@ -104,7 +104,7 @@ SELECT o.graph_name,
  WHERE o.graph_name = ?1 AND o.kind = 'FIELD'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer p
                     WHERE p.graph_name = o.graph_name AND p.coordinate = o.coordinate AND p.start = 'ROOT')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                     WHERE tt.graph_name = rr.graph_name AND tt.type_name = rr.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant pt
                     WHERE pt.graph_name = o.graph_name AND pt.coordinate = o.coordinate)

@@ -158,7 +158,7 @@ SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE
    AND COALESCE(jp.target_table, n.landing_table) IS NOT NULL
    -- The field's rows are a union's or an interface's, each participant's table, a field returning one
    -- table-bound type being the filter arm's.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype ftt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ftt
                     WHERE ftt.graph_name = ft.graph_name AND ftt.type_name = ft.target_type_name)
    -- A field that selects the rows, so a filter reads them: a node fetcher looks up the ids it is
    -- handed, and its other arguments are no filter.
