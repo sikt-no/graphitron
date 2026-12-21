@@ -64,8 +64,8 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
+| `R1129` | A build can have every mutation field write a begin message, with or without @outbox | Ready | 2026-12-21 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
-| `R1129` | A build can have every mutation field write a begin message, with or without @outbox | In Review | 2026-12-16 <sub>created 2026-10-29</sub> | [plan](mutation-transaction-hook.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
 | `R427` | Type-ahead search backed by native database indexes | Ready | 2026-08-06 <sub>created 2026-07-02</sub> | [plan](relevance-ranked-search.md) |
 | `R242` | DML payload positional input/output alignment | Spec | 2026-07-15 <sub>created 2026-05-26</sub> | [plan](dml-payload-positional-alignment.md) |
@@ -683,7 +683,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1264` [**An @outbox argMapping path on $error that ends on a node id may name a key column after it**](outbox-error-node-id-key-column.md) — Backlog, feature
 - `R460` [**Targeted read-only enforcement for query paths graphitron does not control (@routine, @service)**](query-read-only-enforcement.md) — Backlog, architecture
 - `R1108` [**The user manual documents the owned-connection engine as the primary path**](manual-catches-up-with-owned-connection-engine.md) — Backlog, docs
-- `R1129` [**A build can have every mutation field write a begin message, with or without @outbox**](mutation-transaction-hook.md) — In Review, feature
+- `R1129` [**A build can have every mutation field write a begin message, with or without @outbox**](mutation-transaction-hook.md) — Ready, feature
 - `R996` [**A tenant-scoped row referencing another tenant routes on the referenced tenant**](cross-tenant-reference-from-tenant-scoped-parent.md) — Backlog, architecture
 - `R505` [**Tenant-index tables: per-row tenant routing off an index parent**](tenant-index-parent-row-routing.md) — Backlog, architecture
 - `R995` [**The cross-scope tenant check sees every table a batched statement joins**](tenant-reach-includes-join-path-tables.md) — Backlog, architecture

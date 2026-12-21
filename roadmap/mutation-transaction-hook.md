@@ -1,13 +1,13 @@
 ---
 id: R1129
 title: "A build can have every mutation field write a begin message, with or without @outbox"
-status: In Review
+status: Ready
 bucket: feature
 priority: 6
 theme: runtime-connection
 depends-on: []
 created: 2026-10-29
-last-updated: 2026-12-16
+last-updated: 2026-12-21
 ---
 
 # A build can have every mutation field write a begin message, with or without @outbox
@@ -267,3 +267,19 @@ Non-blocking:
 * *Passages this changes*: the `outbox` row of `mojo-configuration.adoc`'s parameter table ("Where the messages of every `@outbox` field go ... Omit when no field uses `@outbox`") is a separate passage from the section opening, and goes stale in the same way.
 
   > **Response:** Done, in Plan § Passages and the user documentation draft, which says what the row gains.
+
+### Round 3: In Review → Done, rework requested (session_01FY5UvtK2SabNunrA4onXAn, 2026-12-21)
+
+The implementation is correct, and it is the change the spec approved. On trunk at `dbcd763`, `mvn install -Plocal-db -T 1C` is green. `graphitron_occurrence_mutation_writer` is in the tree with its grain, its foreign key to the producer and its `meta_relation` row. The context rule, `OUTBOX_NOT_A_WRITE` and `ServiceEmission.writing` read it. A writer with no context row under `EVERY_MUTATION` throws as a generator fault. The payload-key rule decides each refusal once, and the arms read the anti-join. Routine writes render through `OwnedTransactionBody.Expression`. The user documentation and the guidance fragments say what the draft said. R1273's move of the four arms is recorded in Implementation notes. Every case in the execution tier is in `OutboxEveryMutationExecutionTest` and passes, `beginNone` among them, and the unit-tier routine case is in `OwnedTransactionBodyExecutionTest`. No delivered test asserts on generated method bodies. One finding sends it back.
+
+1. **Three cases the Tests section names are missing from the fact documents, and nothing records why.** (Question 2: the completeness evidence the spec named.)
+   * *The entry no fill reaches at the configuration.* Tests § Payload faults names "a common `<payload>` with an entry no fill reaches (`actor: $session.usrId`) and a key it names twice", and round 2's response promised it ("Tests adds the documents, including `actor: $session.usrId`"). It is the case round 2's finding was about: the actor key silently missing from every begin message in a build with no `@outbox`. `defects/outbox-every-mutation-payload.graphqls` pins a duplicated key and a shared key. No document under `EVERY_MUTATION` holds an unreachable entry. I checked the behaviour with a scratch document, since removed: a common payload of `execution: $scope.executionId, response: $scope.responseKey, actor: $session.usrId` under `EVERY_MUTATION`, with one `@mutation` insert and no `@outbox`, draws one `OUTBOX_PAYLOAD_INVALID` at `<outbox><payload>`, part 0 `actor: $session.usrId`. So the code is right, but no test in the tree would catch it regressing.
+   * *A mutation field that only reads.* The scenario was to hold one, with no writer row and no context. `scenarios/outbox-begin-every-mutation.graphqls` has none. A scratch probe found that the model does not admit one: `film(filmId: Int! @lookupKey @field(name: "film_id")): Film` on `Mutation` draws `FIELD_WITHOUT_FETCHER`. If that holds, the case cannot be built. The Tests section should then say so, and Design § The configuration's "A mutation field that only reads ... gets none", repeated in `mojo-configuration.adoc`, should be checked against it rather than left to describe a field nobody can write.
+   * *A field under a payload.* The scenario was to hold one with no context row (Design: "the Tests section pins this"). The scenario has none. The execution test pins the runtime side: the read transaction after the early commit holds no begin message. Nothing pins the store side: a child producer stays out of `graphitron_occurrence_mutation_writer`.
+
+   What would satisfy: add the unreachable session entry to `defects/outbox-every-mutation-payload.graphqls`, or put it in a document of its own, with its parts. Add a child producer under a mutation payload to `scenarios/outbox-begin-every-mutation.graphqls`, so the exact-rows claims on the writer and context relations show it absent. Then record the read-only mutation field as not admitted, in Tests, in Design § The configuration and, if it is so, in the user documentation, or add it if some shape does admit it. Where a named case is left out on purpose, say so in Implementation notes.
+
+Non-blocking:
+
+* The architect's handover follow-ups 2 to 5 say "a follow-up" and name no item. Those are: the begin read driven from `graphitron_outbox_context`, the writer relation read by `OutboxQuery.services`/`coordinates` and `ServiceEmission.serviceControlled`, the target-fault predicates stated once, and block faults at the configuration under both values. Filing them as Backlog items at the Done gate would keep them from living only in a deleted file.
+* `RoutineWriteEmitter`'s class javadoc still opens its two-statements rule with "and nothing else", and two sentences later says the begin message is written first. Leading with the begin message would read straighter.
