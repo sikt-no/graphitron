@@ -1,12 +1,16 @@
 # Under <begin><fields>EVERY_MUTATION</fields>, each refused entry of a configured payload is a
 # defect at the payload element, one detail part per entry in position order: a key the common
-# payload names twice, at both entries, and a begin key the common payload also names, at the begin
-# entry, the common entry being kept. The execution keys are judged only once the common payload
-# refuses no entry, since a refused entry may be the very key.
+# payload names twice, at both entries, an entry no fill reaches (a member the session handle does
+# not offer, so the key would be missing from every begin message), and a begin key the common
+# payload also names, at the begin entry, the common entry being kept. No field carries @outbox, so
+# the payload element is the only place these faults can be reported. The execution keys are judged
+# only once the common payload refuses no entry, since a refused entry may be the very key.
 
 extend schema @withConfiguration(
+  sessionState: true,
+  sessionHandle: "no.sikt.graphitron.rewrite.test.services.FilmKeySummary",
   outboxTable: "outbox",
-  outboxPayload: "operation: $scope.operationName, operation: $scope.alias, execution: $scope.executionId",
+  outboxPayload: "operation: $scope.operationName, operation: $scope.alias, actor: $session.usrId, execution: $scope.executionId",
   outboxBegin: true,
   outboxBeginPayload: "execution: $scope.alias, who: $scope.operationName",
   outboxBeginFields: "EVERY_MUTATION"
@@ -41,6 +45,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code =
   <outbox><begin><payload>, 0,    "execution: $scope.alias"
   <outbox><payload>,        0,    "operation: $scope.operationName"
   <outbox><payload>,        1,    "operation: $scope.alias"
+  <outbox><payload>,        2,    "actor: $session.usrId"
   """)
 
 extend schema @expectEquals(relation: "graphitron_outbox_payload_key", rows: """
