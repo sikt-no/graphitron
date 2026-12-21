@@ -115,7 +115,7 @@ At the design fork (2026-12-20), the `principles-architect` read the five leanin
 - R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a store holding many graphs can give a graph a wrong backing depending on capture order until it lands.
 - R973 "A first capture into an empty store writes no classpath facts" (Backlog).
 - R1198 "Two plugin executions sharing a graph name are refused, or captured apart, instead of colliding on a duplicate key" (Backlog), a prerequisite (`depends-on`): a reactor configuring several graphs in one module, as the sakila example does, collides in one store as soon as two of them leave `<graphName>` unset.
-- R1285 "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially" (Spec): the bug behind the spike's three unfinished fs-plattform graphs; until it lands the tool captures only the configuration of a graph whose catalog does not load.
+- R1285 "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially" (In Progress): the bug behind the spike's three unfinished fs-plattform graphs; until it lands the tool captures only the configuration of a graph whose catalog does not load.
 - R1286 "Compare what the running graphitron captures for a consumer with what its pinned version said" (Backlog): the comparison this item leaves out.
 - R1287 "A capture that runs out of memory leaves its store open for the graphs after it" (Backlog): what containment here does not cover.
 - R776 "An agent cannot run SQL against the fact store" (Spec): one way to read the result.
@@ -147,3 +147,23 @@ What would satisfy it: answer the open questions that shape the code (surface an
 What would satisfy it: a Goal that states only what this item delivers, with `depends-on` matching what it cannot deliver without.
 
 > *Author, 2026-12-20:* the Goal now promises what the store states (defects, with the walk's refusals arriving when R1228's node lands, which is not a prerequisite) and the capture cost; the pinned-version comparison is R1286, filed. `depends-on` names R1198, since the sakila example's executions collide in one store without it. R1285 is not a prerequisite: until it lands, a graph whose `<jooqPackage>` loads no catalog draws a configuration defect and the tool captures its configuration and not its schema.
+
+### Round 2 (2026-12-21)
+
+**Verdict: request revisions. Question 1 now holds; question 2 fails on one point, with a second that follows from it.**
+
+Round 1 is answered. The Goal now states what this item delivers: defects but not refusals until R1228, the comparison filed as R1286, and R1198 a `depends-on`. The plan's five decisions are stated and checked against the tree. `plexus-utils` is a dependency of `graphitron-model`; `LintConfig`, `SessionStateConfig.from`, `OutboxConfig.from`, `SchemaRecipe`, `WorkspaceModule` and `RunContext` live there; `SubjectConfig.of(RunContext)` exists; `buildLintConfig`, `buildSessionStateConfig` and `buildOutboxConfig` are in `AbstractRewriteMojo`; `graphitron_configuration_defect` and the diagnostics glossary exist; the dev loop's stale-module defect is `StaleModuleDefects`. The decoder, the discovery and the new module all extend shapes already in the tree. One correction made in passing: R1285 is In Progress, not Spec.
+
+**1. Containment stands a second mechanism beside the one the store has (question 2).** The plan says a failed capture "leaves no partial partition (its graph's rows are swept as a re-capture sweeps them)", and the Goal says "its partition left clean"; the containment test asserts "the second's partition empty". The tree already decides what a failed capture leaves, and decides the opposite:
+
+- `Progress` (`graphitron-model`, `sink`): "a reading that stops partway leaves the gatherers it finished committed and the rest as the previous reading left them. Mark and sweep is what makes that safe: a row still true is never deleted." `store_graph_progress` records how far the reading got.
+- `ModelCapture.capture` already calls `Progress.failed` on a throw, writing `store_graph_capture_failure`: the gatherer it stopped in and the error, one row per graph, until the graph's next capture starts.
+- `StoreReader` refuses a read of a graph whose capture is unfinished or failed, as `StoreAnswer.Unfinished`, naming where it stopped and why.
+
+So "a graph the tool does not capture says why in the store" is already true for a capture that throws, and readers already refuse its half-written partition. Sweeping that partition clean would delete rows from the previous reading that are still true, and it would erase the record `store_graph_progress` keeps of how far the reading got. What is left for this item is smaller: the run catches a graph's failure, goes on to the next graph, and reports from `store_graph_capture_failure`. The out-of-memory case that closes the store is R1287's, as the plan already says.
+
+What would satisfy it: add `store_graph_progress`, `store_graph_capture_failure` and `StoreAnswer.Unfinished` to "What the tree already has"; restate the containment bullet, the Goal's "partition left clean" and the containment test in terms of that mechanism (the failed graph's failure row is present and names its gatherer; the first and third graphs read normally; a read of the second is refused as unfinished). If the author does want a failed partition emptied, that is a change to `Progress`'s rule, with the dev loop affected too, and the plan has to argue it.
+
+**2. "Captures that graph's configuration and not its schema" names a capture mode that does not exist (question 2).** Until R1285 lands, the plan has the tool capture only the configuration of a graph whose `<jooqPackage>` loads no catalog. `GraphitronStore.capture` and `ModelCapture.capture` have no such mode: one call runs every gatherer. The plan doesn't say where a configuration-only capture would live, what it writes to `store_graph_progress`, or how readers tell it from a full capture. It would also be thrown away once R1285 lands. R1285 has reached In Progress since this plan was written.
+
+What would satisfy it: either make R1285 a `depends-on` and drop the interim mode (the `<jooqPackage>` configuration defect stays, and the graph is captured whole), or state the mode: where it lives, what the store records about the graph, and that it is removed when R1285 lands.
