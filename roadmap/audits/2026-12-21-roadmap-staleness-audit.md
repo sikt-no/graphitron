@@ -286,6 +286,17 @@ Ready 15, In Progress 10, In Review 4, Done 1 (the Done one is a tombstone, §D)
 
 ## A. Obsolete: should leave the active roadmap
 
+**Actioned 2026-12-21 (Filip):** every row below whose action is a discard was discarded in one
+commit, each with a `Discarded:` changelog line: R209, R899, R761, R941, R942, R1034, R660, R695, R655,
+R536, R665, R274, R402, R707, R960, R1225, R679, R670, R692, R532, R653, R1140, R812, R471, R282, R694,
+R302, R218, R219 and R220, and R846 from the note under the table. The pre-checks two rows asked for
+held: a misspelt bean member draws `MEMBER_UNKNOWN` (`defects/input-object-build.graphqls`,
+`FilmSearchMisspeltInput.Length`) for R695, and `CONDITION_NO_OVERLOAD_FOR_PAIR` is pinned at the
+field with its table pair (`defects/path-rule-defects.graphqls`) for R1140. R1107's neighbour note
+about R282 went in the same commit. **Still open in this section:** R830 (re-measure first) and R901
+(finish its Done transition). R1033 (§B.3), which R1034's row pairs it with, was not touched. The rows
+are kept below as the record of why.
+
 | Item | Status | Why obsolete | Recommended action |
 |---|---|---|---|
 | **R209** field-registry-typed-rejection-trace | Backlog | **Carried, seventh audit running.** Entire deliverable (remove the `RejectionKind.AUTHOR_ERROR` default arm, emit `RejectionKind.of(rejection)`) shipped by R585; nothing remains. **2026-12-16:** its seat is gone too: `FieldRegistry.classifyInput`, "a no-op since the classifier trace went", was deleted with its one call (`ac312f6`), and the trace output it would have typed went with the classifier trace (`95a138a`). | **Discard**, recording R585 as the delivery vehicle and `ac312f6` as what removed the seat. |
