@@ -86,3 +86,13 @@ At take-up (2026-12-20), the `principles-architect` raised four points, all take
 
 - R1284 "Capture a set of Maven modules with the running graphitron, whatever version they configure" (Spec): its fs-plattform capture is what found this; a capture over unbuilt siblings is unbounded until this lands, and reopening the store after a failed graph is R1284's.
 - R1283 "An agent's own MCP server holds the whole supergraph its reactor builds" (Spec): an agent's first capture of a fresh checkout has no catalog.
+
+## Reviewer findings
+
+### Round 1 (2026-12-20)
+
+**Verdict: signed off, Spec -> Ready.** The goal and the plan both hold; the claims the spec makes about the tree were checked and are listed in the sign-off commit's message. Three non-blocking notes for the implementer, none of which changes what is built:
+
+- **Root types.** `TableTypes` leaves `Query`, `Mutation` and `Subscription` out of `graphitron_tabletype`; the predicate as written ("the claim at priority 0 on an `OBJECT` or `INTERFACE` type") does not. A root type carrying `@table` would end paths under the predicate and not today. Either the predicate states the same exclusion, or the census records why it does not matter; the existing occurrence claims catch the difference only if some fact document has such a type.
+- **The budget needs a provisional number.** The open question leaves the per-depth stop's budget to Alf and Filip, but the stop cannot be built without one. A named constant chosen from the measurements above (at most 6,358 occurrences once claims end the path, against hundreds of thousands without) serves until they settle it.
+- **One step of overshoot.** The stop checks the rows a step wrote before the next step runs, so a capture can exceed the budget by one depth's growth before it stops. That still spares H2's undo log in the sense the plan intends; the budget's number should allow for it.
