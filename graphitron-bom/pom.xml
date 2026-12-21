@@ -91,7 +91,7 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>flatten-maven-plugin</artifactId>
-                <version>1.7.3</version>
+                <version>1.10.1</version>
                 <configuration>
                     <!-- Under target, so a clean removes it and nothing lands in the source tree. -->
                     <outputDirectory>${project.build.directory}</outputDirectory>
