@@ -7359,6 +7359,23 @@ COMMENT ON COLUMN graphitron_type_schema_reach.graph_name IS 'the owning graph''
 COMMENT ON COLUMN graphitron_type_schema_reach.type_name IS 'the type reached, an object, interface or union type; with the graph, the grain';
 COMMENT ON COLUMN graphitron_type_schema_reach.depth IS 'the fewest steps the type is from a seed, an operation root or a resolvable federation entity, 0 for a seed: a field of a reached type returning it, or it being a member or the container of a reached type, is one step. Not part of the key, a type being reached once';
 
+-- What the emitted schema publishes, a fact of the types stated once: the printer, the schema-shape
+-- planner and the check refusing a reference to a strictly internal support type read it rather
+-- than each working out again which of the bundled vocabulary's types a consumer sees.
+CREATE TABLE graphitron_type_published (
+  graph_name VARCHAR   NOT NULL,
+  type_name  VARCHAR   NOT NULL,
+  depth      INT       NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  FOREIGN KEY (graph_name, type_name)
+    REFERENCES graphitron_type (graph_name, type_name) ON DELETE CASCADE,
+  CHECK (depth >= 0)
+);
+COMMENT ON TABLE graphitron_type_published IS 'A type the graph''s emitted schema publishes: one row per type the bundled directive vocabulary does not declare, and per type it does declare that a published type''s field, input field or argument references. For example an input FilmOrderBy with direction: SortDirection publishes SortDirection, and ErrorHandler, which nothing published references, is withheld.';
+COMMENT ON COLUMN graphitron_type_published.graph_name IS 'the owning graph''s partition; the leading key dimension that keeps one workspace''s graphs apart';
+COMMENT ON COLUMN graphitron_type_published.type_name IS 'the type published, of any kind; with the graph, the grain. A graphitron_type row with none here is a support type the emitted schema withholds';
+COMMENT ON COLUMN graphitron_type_published.depth IS 'the fewest references the type is from a type the bundled vocabulary does not declare, 0 for such a type: a field, an input field or an argument of a published type naming it is one step. Not part of the key, a type being published once';
+
 CREATE TABLE graphitron_generated_scalar_component (
   kind       VARCHAR NOT NULL,
   component  VARCHAR NOT NULL,
@@ -14783,46 +14800,47 @@ INSERT INTO meta_stage VALUES
   ('federation-imports', 'graphitron', 13, 'no.sikt.graphitron.model.capture.document.FederationLinks'),
   ('federation-vocabulary', 'graphitron', 14, 'no.sikt.graphitron.model.capture.document.FederationVocabulary'),
   ('federation-applications', 'graphitron', 15, 'no.sikt.graphitron.model.capture.document.DirectiveApplications'),
-  ('assert-types', 'graphitron', 16, 'no.sikt.graphitron.model.derive.AssertTypes'),
-  ('call-parameter-tables', 'graphitron', 17, 'no.sikt.graphitron.model.derive.CallParameterTables'),
-  ('tenant-columns', 'graphitron', 18, 'no.sikt.graphitron.model.derive.TenantColumns'),
-  ('argmapping-candidates', 'graphitron', 19, 'no.sikt.graphitron.model.derive.ArgMappingCandidates'),
-  ('node-key-columns', 'graphitron', 20, 'no.sikt.graphitron.model.derive.NodeKeyColumns'),
-  ('node-legacy-key-shapes', 'graphitron', 21, 'no.sikt.graphitron.model.derive.NodeLegacyKeyShapes'),
-  ('field-targets', 'graphitron', 22, 'no.sikt.graphitron.model.capture.document.GraphitronAssemblyCapture'),
-  ('producer-claims', 'graphitron', 23, 'no.sikt.graphitron.model.derive.ProducerClaims'),
-  ('binding-claims', 'graphitron', 24, 'no.sikt.graphitron.model.derive.BindingClaims'),
-  ('type-claims', 'graphitron', 25, 'no.sikt.graphitron.model.derive.TypeClaims'),
-  ('spelled-tables', 'graphitron', 26, 'no.sikt.graphitron.model.derive.SpelledTables'),
-  ('path-elements', 'graphitron', 27, 'no.sikt.graphitron.model.derive.PathElements'),
-  ('routine-results', 'graphitron', 28, 'no.sikt.graphitron.model.derive.RoutineResults'),
-  ('occurrences', 'graphitron', 29, 'no.sikt.graphitron.model.derive.Occurrences'),
-  ('argmapping-landings', 'graphitron', 30, 'no.sikt.graphitron.model.derive.ArgMappingLandings'),
-  ('path-claims', 'graphitron', 31, 'no.sikt.graphitron.model.derive.PathClaims'),
-  ('type-backing-seeds', 'graphitron', 32, 'no.sikt.graphitron.model.derive.TypeBackings'),
-  ('field-value-sources', 'graphitron', 33, 'no.sikt.graphitron.model.derive.FieldValueSources'),
-  ('type-backings', 'graphitron', 34, 'no.sikt.graphitron.model.derive.TypeBackings'),
-  ('fetchers', 'graphitron', 35, 'no.sikt.graphitron.model.derive.Fetchers'),
-  ('occurrence-participants', 'graphitron', 36, 'no.sikt.graphitron.model.derive.OccurrenceParticipants'),
-  ('occurrence-lists', 'graphitron', 37, 'no.sikt.graphitron.model.derive.OccurrenceLists'),
-  ('occurrence-overrides', 'graphitron', 38, 'no.sikt.graphitron.model.derive.OccurrenceOverrides'),
-  ('occurrence-producers', 'graphitron', 39, 'no.sikt.graphitron.model.derive.OccurrenceProducers'),
-  ('occurrence-source-claims', 'graphitron', 40, 'no.sikt.graphitron.model.derive.OccurrenceSourceClaims'),
-  ('occurrence-depths', 'graphitron', 41, 'no.sikt.graphitron.model.derive.OccurrenceDepths'),
-  ('occurrence-bindings', 'graphitron', 42, 'no.sikt.graphitron.model.derive.OccurrenceBindings'),
-  ('occurrence-lookup-keys', 'graphitron', 43, 'no.sikt.graphitron.model.derive.OccurrenceLookupKeys'),
-  ('occurrence-orderings', 'graphitron', 44, 'no.sikt.graphitron.model.derive.OccurrenceOrderings'),
-  ('occurrence-builds', 'graphitron', 45, 'no.sikt.graphitron.model.derive.OccurrenceBuilds'),
-  ('occurrence-tenants', 'graphitron', 46, 'no.sikt.graphitron.model.derive.OccurrenceTenants'),
-  ('occurrence-routes', 'graphitron', 47, 'no.sikt.graphitron.model.derive.OccurrenceRoutes'),
-  ('occurrence-read-admissions', 'graphitron', 48, 'no.sikt.graphitron.model.derive.OccurrenceReadAdmissions'),
-  ('occurrence-depth-defects', 'graphitron', 49, 'no.sikt.graphitron.model.derive.OccurrenceDepthDefects'),
-  ('occurrence-values', 'graphitron', 50, 'no.sikt.graphitron.model.derive.OccurrenceValues'),
-  ('nodes-served-by-id', 'graphitron', 51, 'no.sikt.graphitron.model.derive.NodesServedById'),
-  ('entity-key-alternatives', 'graphitron', 52, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
-  ('outbox', 'graphitron', 53, 'no.sikt.graphitron.model.derive.Outboxes'),
-  ('configuration', 'graphitron', 54, 'no.sikt.graphitron.model.derive.ConfigurationDefects'),
-  ('lint-findings', 'graphitron', 55, 'no.sikt.graphitron.model.lint.LintFindingStage');
+  ('published-types', 'graphitron', 16, 'no.sikt.graphitron.model.derive.PublishedTypes'),
+  ('assert-types', 'graphitron', 17, 'no.sikt.graphitron.model.derive.AssertTypes'),
+  ('call-parameter-tables', 'graphitron', 18, 'no.sikt.graphitron.model.derive.CallParameterTables'),
+  ('tenant-columns', 'graphitron', 19, 'no.sikt.graphitron.model.derive.TenantColumns'),
+  ('argmapping-candidates', 'graphitron', 20, 'no.sikt.graphitron.model.derive.ArgMappingCandidates'),
+  ('node-key-columns', 'graphitron', 21, 'no.sikt.graphitron.model.derive.NodeKeyColumns'),
+  ('node-legacy-key-shapes', 'graphitron', 22, 'no.sikt.graphitron.model.derive.NodeLegacyKeyShapes'),
+  ('field-targets', 'graphitron', 23, 'no.sikt.graphitron.model.capture.document.GraphitronAssemblyCapture'),
+  ('producer-claims', 'graphitron', 24, 'no.sikt.graphitron.model.derive.ProducerClaims'),
+  ('binding-claims', 'graphitron', 25, 'no.sikt.graphitron.model.derive.BindingClaims'),
+  ('type-claims', 'graphitron', 26, 'no.sikt.graphitron.model.derive.TypeClaims'),
+  ('spelled-tables', 'graphitron', 27, 'no.sikt.graphitron.model.derive.SpelledTables'),
+  ('path-elements', 'graphitron', 28, 'no.sikt.graphitron.model.derive.PathElements'),
+  ('routine-results', 'graphitron', 29, 'no.sikt.graphitron.model.derive.RoutineResults'),
+  ('occurrences', 'graphitron', 30, 'no.sikt.graphitron.model.derive.Occurrences'),
+  ('argmapping-landings', 'graphitron', 31, 'no.sikt.graphitron.model.derive.ArgMappingLandings'),
+  ('path-claims', 'graphitron', 32, 'no.sikt.graphitron.model.derive.PathClaims'),
+  ('type-backing-seeds', 'graphitron', 33, 'no.sikt.graphitron.model.derive.TypeBackings'),
+  ('field-value-sources', 'graphitron', 34, 'no.sikt.graphitron.model.derive.FieldValueSources'),
+  ('type-backings', 'graphitron', 35, 'no.sikt.graphitron.model.derive.TypeBackings'),
+  ('fetchers', 'graphitron', 36, 'no.sikt.graphitron.model.derive.Fetchers'),
+  ('occurrence-participants', 'graphitron', 37, 'no.sikt.graphitron.model.derive.OccurrenceParticipants'),
+  ('occurrence-lists', 'graphitron', 38, 'no.sikt.graphitron.model.derive.OccurrenceLists'),
+  ('occurrence-overrides', 'graphitron', 39, 'no.sikt.graphitron.model.derive.OccurrenceOverrides'),
+  ('occurrence-producers', 'graphitron', 40, 'no.sikt.graphitron.model.derive.OccurrenceProducers'),
+  ('occurrence-source-claims', 'graphitron', 41, 'no.sikt.graphitron.model.derive.OccurrenceSourceClaims'),
+  ('occurrence-depths', 'graphitron', 42, 'no.sikt.graphitron.model.derive.OccurrenceDepths'),
+  ('occurrence-bindings', 'graphitron', 43, 'no.sikt.graphitron.model.derive.OccurrenceBindings'),
+  ('occurrence-lookup-keys', 'graphitron', 44, 'no.sikt.graphitron.model.derive.OccurrenceLookupKeys'),
+  ('occurrence-orderings', 'graphitron', 45, 'no.sikt.graphitron.model.derive.OccurrenceOrderings'),
+  ('occurrence-builds', 'graphitron', 46, 'no.sikt.graphitron.model.derive.OccurrenceBuilds'),
+  ('occurrence-tenants', 'graphitron', 47, 'no.sikt.graphitron.model.derive.OccurrenceTenants'),
+  ('occurrence-routes', 'graphitron', 48, 'no.sikt.graphitron.model.derive.OccurrenceRoutes'),
+  ('occurrence-read-admissions', 'graphitron', 49, 'no.sikt.graphitron.model.derive.OccurrenceReadAdmissions'),
+  ('occurrence-depth-defects', 'graphitron', 50, 'no.sikt.graphitron.model.derive.OccurrenceDepthDefects'),
+  ('occurrence-values', 'graphitron', 51, 'no.sikt.graphitron.model.derive.OccurrenceValues'),
+  ('nodes-served-by-id', 'graphitron', 52, 'no.sikt.graphitron.model.derive.NodesServedById'),
+  ('entity-key-alternatives', 'graphitron', 53, 'no.sikt.graphitron.model.derive.EntityKeyAlternatives'),
+  ('outbox', 'graphitron', 54, 'no.sikt.graphitron.model.derive.Outboxes'),
+  ('configuration', 'graphitron', 55, 'no.sikt.graphitron.model.derive.ConfigurationDefects'),
+  ('lint-findings', 'graphitron', 56, 'no.sikt.graphitron.model.lint.LintFindingStage');
 
 -- The code gatherer's anchor phase, in the order CodeCapture.STAGES runs it: what it reads of the
 -- graph is store_graph_source and store_graph_dependency, which run upstream of it by declared
@@ -14885,6 +14903,7 @@ ALTER TABLE graphitron_claim ADD FOREIGN KEY (stage)
 -- Seeded from the anchor phase's writes over the fact documents, the classification corpus and the
 -- scaled fixture.
 INSERT INTO meta_stage_write VALUES
+  ('published-types', 'graphitron_type_published'),
   ('stale-modules', 'graphitron_module_defect'),
   ('stale-modules', 'graphitron_defect'),
   ('stale-modules', 'graphitron_defect_detail'),
@@ -15358,6 +15377,8 @@ INSERT INTO meta_stage_write VALUES
 -- The earlier stages each stage whose rule is a file of its own reads from. A stage whose rule is still
 -- a view gains its rows when it moves.
 INSERT INTO meta_stage_dependency VALUES
+  ('published-types', 'macro-expansion'),
+  ('published-types', 'federation-vocabulary'),
   ('graph-classes', 'class-exits'),
   ('argmapping-landings', 'field-targets'),
   ('binding-claims', 'voucher-fields'),
@@ -19322,6 +19343,10 @@ INSERT INTO meta_relation VALUES
    'An OBJECT a type holds is an instance of this class: one row per type and class.',
    'For example a type a @service returns its own record for holds that record, and a carrier graphitron builds, a connection, has no row; nor does a write''s payload, whose written table''s records graphitron_occurrence_producer_result states at each occurrence.',
    'The class an object result is an instance of, read off graphitron_type_backing for the types that hold one, so a reader holding a type reaches the class in one join.'),
+  ('graphitron_type_published', 'expanded-type', 'graphitron',
+   'A type the graph''s emitted schema publishes: one row per type the bundled directive vocabulary does not declare, and per type it does declare that a published type''s field, input field or argument references.',
+   'For example an input FilmOrderBy with direction: SortDirection publishes SortDirection, and ErrorHandler, which nothing published references, is withheld.',
+   'Which of the bundled vocabulary''s support types a consumer sees is a fact of the types, stated once so the emitted schema''s printer, the schema-shape planner and the check refusing a reference to a strictly internal support type read one table rather than each walking the references again. A support type is told by its declaration in the bundled source rather than by a list of names, so the vocabulary growing a type needs no second edit here. Filled in the graphitron anchor a depth at a time, each step of graphitron_type_published''s rule stepping from the types at the depth above.'),
   ('graphitron_type_schema_reach', 'expanded-type', 'graphitron',
    'A type the schema leads to from an entrance: one row per object, interface or union type an operation root or a resolvable federation entity is, or a field of a reached type returns, itself or as a union''s or interface''s member or the container of a reached member.',
    'For example under schema { query: Api } with Api.allFilms: [Film!]!, Api and Film are reached, and Query, which no field returns, is not.',

@@ -8,6 +8,7 @@ import no.sikt.graphitron.model.derive.MintedKeys;
 import no.sikt.graphitron.model.derive.VoucherFields;
 import no.sikt.graphitron.model.derive.Vouchers;
 import no.sikt.graphitron.model.derive.NodeTables;
+import no.sikt.graphitron.model.derive.PublishedTypes;
 import no.sikt.graphitron.model.derive.Nodes;
 import no.sikt.graphitron.model.derive.TableTypes;
 import no.sikt.graphitron.model.run.GraphIdentity;
@@ -209,6 +210,11 @@ public final class GraphitronAstCapture {
         // Then the applications of what the link brings in, authored, configured and minted, under
         // the names the vocabulary gives them.
         new AnchorStage("federation-applications", DirectiveApplications.class,
-            DirectiveApplications::federation)),
+            DirectiveApplications::federation),
+        // Which types the emitted schema publishes, over the population the vocabulary just completed:
+        // every type but the bundled vocabulary's support types, which publish where a published type
+        // references one.
+        new AnchorStage("published-types", PublishedTypes.class,
+            (dsl, graph, readAt) -> PublishedTypes.derive(dsl, graph))),
         GraphitronAssemblyCapture.STAGES.stream()).toList();
 }

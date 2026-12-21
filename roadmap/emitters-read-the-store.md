@@ -197,20 +197,24 @@ consider an sql query a private thing and each emitter should have its own").
   and its per-kind tables state the handlers, `position` their order within a type, and
   `graphitron_error_handler_source` where they come from. `ErrorMappingsClassGenerator` reads them, a
   choice the walk still makes becoming a defect, and `ErrorType.Handler` and its arms go.
-* **Which types the emitted schema publishes is stated** `open`. Graphitron's own support types,
+* **Which types the emitted schema publishes is stated** `done`. Graphitron's own support types,
   the types the bundled `directives.graphqls` declares, are rows of `graphitron_type` in every graph,
   but the emitted schema withholds each one no published type references, directly or through a
-  support type it keeps. `EmittedRegistry.unpublish` decides that in Java, a fixpoint over the
-  emitted registry seeded by `DirectiveSupportTypes.all()`, so no reader can ask the store which
-  types are published. A derived relation at `graphitron_type`'s grain names the support types
-  withheld: a support type is one declared in the bundled source (`graphql_type_declaration`'s
-  `source_name`), a reference is read off `graphitron_field`, `graphitron_argument` and
-  `graphitron_type_member`, and the closure is stepped a depth at a time. `unpublish` removes what it
-  names. A fact document pins a support type kept through another kept one, an unreferenced one
-  withheld and a strictly internal one kept where referenced. Its readers are "A type's schema-shape
-  class is planned from the store" and R876's `INTERNAL_TYPE_REFERENCED`, which asks the same
-  question (principles-architect, 2026-12-21, after an agreement probe found `graphitron_type` and
-  the published set apart in every graph).
+  support type it keeps. `graphitron_type_published` states the published set at `graphitron_type`'s
+  grain, filled by the `published-types` stage right after the federation vocabulary completes
+  `graphitron_type`: every type the bundled source does not declare (`graphql_type_declaration`'s
+  `source_name`) at depth 0, then each type a published type's field, input field or argument names,
+  stepped a depth at a time. No arm follows a membership, every support type being an input or an
+  enum. `EmittedRegistry.unpublish` removes what `graphitron_type` holds and the relation does not,
+  and its Java fixpoint seeded by `DirectiveSupportTypes` is gone. The scenario `published-types`
+  pins `SortDirection` published a step from an authored input and the rest withheld. Nothing valid
+  reaches depth 2, `SortDirection` naming nothing: the steps past it keep a schema assembling that
+  references a strictly internal type, as the fixpoint did, and are pinned by R876's
+  `INTERNAL_TYPE_REFERENCED` defect document rather than a scenario. Its readers are "A type's
+  schema-shape class is planned from the store", R876's `INTERNAL_TYPE_REFERENCED`, which asks the
+  same question, and `OneOfDirectiveSdl.usesOneOf`, whose strictly-internal skip asks it of the
+  served schema (principles-architect, 2026-12-21, after an agreement probe found `graphitron_type`
+  and the published set apart in every graph).
 * **Each field's wiring is stated** `open`, one family at a time with "`TypeFetcherGenerator` reads
   the store, one family of field at a time": each family's node states the wiring of its fields, the
   cases `FetcherEmitter.bind` switches on.
@@ -1146,17 +1150,20 @@ the store is not, each emitter's query being its own.
   * **An absent emitted form is an invariant failure** `open`. `CarriesObjectForm.formOf`, the enum
     value source and the schema class's scalar form fail rather than fall back, ahead of the variants
     losing their forms.
-  * **A type's schema-shape class is planned from the store** `blocked`, on "Which types the
-    emitted schema publishes is stated". `SchemaShapePlanner` decides
+  * **A type's schema-shape class is planned from the store** `open`, its membership read off
+    "Which types the emitted schema publishes is stated". `SchemaShapePlanner` decides
     which types get a `<Name>Type` class, in which form and whether it carries a `registerFetchers`
     body by a switch over the walk's classified types; the class body already renders from the
     emitted schema. A type only the store mints, a facets type behind an authored connection among
-    them, gets no class. Membership is `graphitron_type` less the types the emitted schema
-    withholds, and the form is its `kind`, a `SCALAR` getting none: `graphitron_type` alone is every
+    them, gets no class. Membership is `graphitron_type_published` less what `graphitron_type.origin`
+    says gets no class, a `FEDERATION` type, and the form is the type's `kind`, a `SCALAR` getting
+    none. Its `depth` is no reach: every type the bundled vocabulary does not declare sits at depth 0,
+    reached or not, so a ruling that an unreachable input gets no class needs a reach fact of its own
+    for inputs and enums, `graphitron_type_schema_reach` holding only objects, interfaces and unions: `graphitron_type` alone is every
     type the generator works with, graphitron's support types included, not the published set (an
     agreement probe over the module's tests and the sakila example, 2026-12-21, found the two apart in
     every graph). If an internal the planner skips by its `_` prefix reaches `graphitron_type`, a
-    stated fact tells it apart, not its name. The enum and input renderers still cast the walk's
+    stated fact tells it apart, not its name: `origin` is that fact. The enum and input renderers still cast the walk's
     type, so "An absent emitted form is an invariant failure" and their move onto the emitted schema
     come before this or with it; a type only the store holds would otherwise throw. Open for Alf and
     Filip: whether an unreachable published type (an `OrphanInput` no field takes) gets a class. The

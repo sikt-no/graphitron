@@ -17,7 +17,6 @@ import graphql.language.InterfaceTypeDefinition;
 import graphql.language.InterfaceTypeExtensionDefinition;
 import graphql.language.NamedNode;
 import graphql.language.Node;
-import graphql.language.NodeTraverser;
 import graphql.language.NodeVisitorStub;
 import graphql.language.ScalarTypeDefinition;
 import graphql.language.UnionTypeDefinition;
@@ -29,7 +28,6 @@ import graphql.language.SourceLocation;
 import graphql.language.StringValue;
 import graphql.language.Type;
 import graphql.language.TypeDefinition;
-import graphql.language.TypeName;
 import graphql.parser.Parser;
 import graphql.schema.idl.ScalarInfo;
 import graphql.schema.idl.TypeDefinitionRegistry;
@@ -44,7 +42,6 @@ import no.sikt.graphitron.model.lint.LintRule;
 import no.sikt.graphitron.model.read.StoreHandle;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -66,6 +63,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_INHERITED_DIRECTIVE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_PUBLISHED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_COINAGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
@@ -74,6 +72,7 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
+import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -542,11 +541,12 @@ public final class EmittedRegistry {
      * generating and have no meaning in the schema a consumer serves. Which they are is a fact the
      * store holds, the directives the bundled vocabulary defines.
      *
-     * <p>Then the support types those directives take go, unless a type outside the support set
-     * references one, directly or through a support type it keeps. Only the published tier,
-     * {@link DirectiveSupportTypes#published()}, may be referenced that way; a reference to a
-     * strictly internal one is an author error the classifier reports, and the type is kept rather
-     * than dropped so the emitted schema still assembles while that error is said.
+     * <p>Then the support types those directives take go, save the ones {@code graphitron_type_published}
+     * holds: those a type outside the support set references, directly or through a support type it
+     * keeps. Only the published tier, {@link DirectiveSupportTypes#published()}, may be referenced
+     * that way; a reference to a strictly internal one is an author error the classifier reports, and
+     * the type is kept rather than dropped so the emitted schema still assembles while that error is
+     * said.
      */
     private static void unpublish(TypeDefinitionRegistry patched, StoreHandle store) {
         var d = GRAPHQL_DIRECTIVE;
@@ -572,24 +572,15 @@ public final class EmittedRegistry {
         }
         apply(patched, replacements);
 
-        var referenced = new HashSet<String>();
+        var t = GRAPHITRON_TYPE;
+        var p = GRAPHITRON_TYPE_PUBLISHED;
+        Set<String> withheld = Set.copyOf(store.dsl().select(t.TYPE_NAME).from(t)
+            .where(t.GRAPH_NAME.eq(store.graphName()))
+            .andNotExists(selectOne().from(p)
+                .where(p.GRAPH_NAME.eq(t.GRAPH_NAME)).and(p.TYPE_NAME.eq(t.TYPE_NAME)))
+            .fetch(t.TYPE_NAME));
         sites(patched).stream()
-            .filter(site -> !DirectiveSupportTypes.isSupportType(((NamedNode<?>) site).getName()))
-            .forEach(site -> referenced.addAll(typeNames(site)));
-        for (boolean grew = true; grew; ) {
-            grew = false;
-            for (var site : sites(patched)) {
-                String name = ((NamedNode<?>) site).getName();
-                if (DirectiveSupportTypes.isSupportType(name) && referenced.contains(name)) {
-                    grew |= referenced.addAll(typeNames(site));
-                }
-            }
-        }
-        sites(patched).stream()
-            .filter(site -> {
-                String name = ((NamedNode<?>) site).getName();
-                return DirectiveSupportTypes.isSupportType(name) && !referenced.contains(name);
-            })
+            .filter(site -> withheld.contains(((NamedNode<?>) site).getName()))
             .toList()
             .forEach(patched::remove);
     }
@@ -608,21 +599,6 @@ public final class EmittedRegistry {
             .flatMap(extensions -> extensions.values().stream())
             .forEach(sites::addAll);
         return sites;
-    }
-
-    /** The names of the types a definition refers to: its fields', arguments', members' and interfaces'. */
-    private static Set<String> typeNames(SDLDefinition<?> site) {
-        var names = new HashSet<String>();
-        new NodeTraverser().depthFirst(new NodeVisitorStub() {
-            // graphql-java's visitor signature names the raw Node.
-            @SuppressWarnings("rawtypes")
-            @Override
-            public TraversalControl visitTypeName(TypeName node, TraverserContext<Node> context) {
-                names.add(node.getName());
-                return TraversalControl.CONTINUE;
-            }
-        }, site);
-        return names;
     }
 
     // ---------------------------------------------------------------------------------------

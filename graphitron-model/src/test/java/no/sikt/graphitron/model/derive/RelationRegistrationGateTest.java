@@ -430,6 +430,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_result_pivot", Arm.DERIVED);
         registrations.put("graphitron_result_class", Arm.DERIVED);
         registrations.put("graphitron_type_schema_reach", Arm.DERIVED);
+        registrations.put("graphitron_type_published", Arm.DERIVED);
         registrations.put("graphitron_reader", Arm.DERIVED);
         registrations.put("graphitron_producer_mutation", Arm.DERIVED);
         registrations.put("graphitron_producer_write", Arm.DERIVED);

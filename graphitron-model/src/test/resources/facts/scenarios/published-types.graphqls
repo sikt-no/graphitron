@@ -1,0 +1,37 @@
+# Which types the emitted schema publishes. Every type graphitron works with publishes, save the
+# support types the bundled directive vocabulary declares for its directives' arguments: one of those
+# publishes only where a published type's field, input field or argument names it, and through it
+# what it names in turn.
+#
+# FilmOrderBy names SortDirection, the one support type an author may reference, so it publishes a
+# step from a type of the author's. ErrorHandler, FieldSort and the other support types nothing
+# published names are withheld, and hold no row. A support type a step further publishes only
+# through one an author may not reference, an author error and no scenario.
+
+type Film @table(name: "film") {
+    filmId: Int!   @field(name: "film_id")
+    title:  String @field(name: "title")
+}
+
+enum FilmOrderByField {
+    TITLE @order(index: "idx_title")
+}
+
+input FilmOrderBy {
+    field:     FilmOrderByField!
+    direction: SortDirection
+}
+
+type Query {
+    films(order: FilmOrderBy @orderBy): [Film!]! @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_type_published",
+    where: "type_name NOT IN ('Boolean', 'Float', 'ID', 'Int', 'String')", rows: """
+  type_name,             depth
+  Film,                  0
+  FilmOrderByField,      0
+  FilmOrderBy,           0
+  Query,                 0
+  SortDirection,         1
+  """)
