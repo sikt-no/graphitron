@@ -64,7 +64,7 @@ class TransactionProviderExecutionTest {
     void aCaughtNestedSqlFailure_onPostgres_rollsBackToTheSavepoint_andTheEnclosingTransactionCommitsItsOtherWrites()
             throws SQLException {
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
-            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { });
+            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { }, Runnable::run);
             DSLContext ctx = DSL.using(new DefaultConfiguration()
                 .set(connection)
                 .set(SQLDialect.POSTGRES)
@@ -96,7 +96,7 @@ class TransactionProviderExecutionTest {
     @Test
     void nestedBegin_overAnAbortedTransaction_isRefusedAtTheSavepoint_andTheEnclosingScopeRollsBack() throws SQLException {
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
-            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { });
+            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { }, Runnable::run);
             DSLContext ctx = DSL.using(new DefaultConfiguration()
                 .set(connection)
                 .set(SQLDialect.POSTGRES)

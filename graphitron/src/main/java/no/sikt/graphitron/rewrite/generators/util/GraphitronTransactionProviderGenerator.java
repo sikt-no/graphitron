@@ -37,7 +37,8 @@ import java.util.List;
  * completion. A site opens a transaction to write; it does not get to choose
  * commit-versus-rollback. Session identity stays orthogonal: the provider knows nothing about
  * hooks, handles, or payloads, and identity survives settles because the mount ran in autocommit
- * as its own committed transaction, not because anything here defends it.
+ * as its own committed transaction, not because anything here defends it. What it does run is what
+ * its scopes were given: the step a scope began, and the after-commit actions registered on it.
  *
  * <h2>Graphitron asserts the transaction mode it settles into</h2>
  * The provider runs over a connection graphitron owns for the operation, so autocommit-on is the
@@ -84,11 +85,29 @@ import java.util.List;
  * the provider for the length of the service call ({@code onOutermost}, restoring the previous step
  * in a {@code finally}). {@code begin} calls the step's {@code outermostBegun} once the outermost scope
  * is recorded, when autocommit is off (or, under {@code ROLLBACK_ONLY}, the outermost scope's savepoint
- * is set), before the provider hands the transaction to the service. If it throws, {@code begin}
- * throws with it, and jOOQ's follow-up rollback of the recorded scope discards what it wrote; nothing
- * of the service's has run in it. {@code outermostClosed} is called as the outermost scope commits or
- * rolls back, once it is popped. A nested scope calls neither. The carrier's own field scopes never
- * run the step: it is set only around a call whose field opens no scope of graphitron's.
+ * is set), before the provider hands the transaction to the service, and records the step on that
+ * scope. If it throws, {@code begin} throws with it, and jOOQ's follow-up rollback of the recorded
+ * scope discards what it wrote; nothing of the service's has run in it. {@code outermostClosed} is
+ * called on the step the scope recorded, from the one close every scope goes through, once the scope
+ * is popped and before its after-commit actions run, so begun and closed pair by construction
+ * whatever is installed by the time the scope closes. Under {@code ROLLBACK_ONLY} the outermost
+ * scope is a savepoint, and its release reports {@code outermostClosed(true)}. A nested scope calls
+ * neither. The carrier's own field scopes never run the step: they are opened through {@code open()},
+ * not {@code begin}, so none records one.
+ *
+ * <h2>Actions after a real commit</h2>
+ * {@code afterCommit} registers an action on the innermost open scope. A savepoint's release hands
+ * its actions to the scope below and its rollback drops them; a top-level scope runs its own once it
+ * committed, was popped and reported to its step, in registration order, each through the runner the
+ * carrier hands the constructor, which is {@code ErrorRouter}'s one containment, so a throw is one
+ * ERROR line and the rest still run. Handed in rather than called, so the provider's bodies keep
+ * depending only on the JDK and jOOQ. They are a
+ * list on the scope rather than a step because the two answer different events: under
+ * {@code ROLLBACK_ONLY} the outermost scope closes successfully as a savepoint release, which the
+ * step must see and where nothing committed. So under {@code ROLLBACK_ONLY} every action is dropped as
+ * it is registered, decided on the policy; under {@code COMMIT} with no scope open the write has
+ * committed in autocommit, and the action runs at once. A commit whose autocommit re-assertion throws
+ * leaves the scope open, and the rollback that follows drops its actions: they run at most once.
  *
  * <p>The same fetcher hands its service a {@code DSLContext} that names, through the carrier's
  * callback, the calling method of every jOOQ write run while no scope is open: a write that
@@ -128,6 +147,9 @@ public final class GraphitronTransactionProviderGenerator {
     private static final ClassName EXECUTE_LISTENER = ClassName.get("org.jooq", "ExecuteListener");
     private static final ClassName EXECUTE_CONTEXT = ClassName.get("org.jooq", "ExecuteContext");
     private static final ClassName EXECUTE_TYPE = ClassName.get("org.jooq", "ExecuteType");
+    private static final ClassName LIST = ClassName.get("java.util", "List");
+    private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
+    private static final ClassName OBJECTS = ClassName.get("java.util", "Objects");
 
     /** The nested interface a step run as each outermost transaction opens and closes is. */
     private static final String OUTERMOST_STEP_INTERFACE_NAME = no.sikt.graphitron.emit.OwnedScope.OUTERMOST_STEP_INTERFACE_NAME;
@@ -204,6 +226,13 @@ public final class GraphitronTransactionProviderGenerator {
                 + "committed on its own, with no {@code @outbox} begin message before it.\n")
             .build();
 
+        var runnerType = ParameterizedTypeName.get(CONSUMER, ClassName.get(Runnable.class));
+        var afterCommitRunnerField = FieldSpec.builder(runnerType, "afterCommitRunner", Modifier.PRIVATE, Modifier.FINAL)
+            .addJavadoc("Runs one after-commit action, contained: the carrier hands in the one containment every\n"
+                + "call into consumer code goes through, so a throw is one ERROR line and changes nothing\n"
+                + "that has committed.\n")
+            .build();
+
         var stepField = FieldSpec.builder(stepType, "outermost", Modifier.PRIVATE)
             .addJavadoc("What runs as each outermost transaction opens and closes, or {@code null}; set only\n"
                 + "around a call whose service owns its transactions.\n")
@@ -214,16 +243,19 @@ public final class GraphitronTransactionProviderGenerator {
             .addParameter(CONNECTION, "connection")
             .addParameter(commitPolicy, "commitPolicy")
             .addParameter(ParameterizedTypeName.get(CONSUMER, ClassName.get(String.class)), "autocommitWrite")
+            .addParameter(runnerType, "afterCommitRunner")
             .addStatement("this.connection = connection")
             .addStatement("this.commitPolicy = commitPolicy")
             .addStatement("this.autocommitWrite = autocommitWrite")
+            .addStatement("this.afterCommitRunner = afterCommitRunner")
             .addJavadoc("Builds a provider over the pinned {@code connection} applying {@code commitPolicy}\n"
                 + "to every top-level transaction it demarcates. One instance per pinned connection,\n"
                 + "constructed inside the carrier entry that owns the connection's one cached\n"
                 + "{@code DSLContext}, so this instance's scope stack is the only record of open\n"
                 + "transactions on that connection. {@code autocommitWrite} receives the calling method\n"
                 + "of each write run outside any scope on a context {@link #warningAutocommitWrites}\n"
-                + "handed out.\n")
+                + "handed out. {@code afterCommitRunner} runs each after-commit action, containing a\n"
+                + "throw.\n")
             .build();
 
         var of = MethodSpec.methodBuilder("of")
@@ -248,6 +280,32 @@ public final class GraphitronTransactionProviderGenerator {
                 + "restores the previous step in a {@code finally}.\n"
                 + "@param step the step, or {@code null} for none\n"
                 + "@return the step it replaces\n")
+            .build();
+
+        var afterCommit = MethodSpec.methodBuilder("afterCommit")
+            .addModifiers(Modifier.PUBLIC)
+            .returns(void.class)
+            .addParameter(Runnable.class, "action")
+            .addStatement("$T.requireNonNull(action, $S)", OBJECTS, "action")
+            .beginControlFlow("if (commitPolicy == $T.ROLLBACK_ONLY)", commitPolicy)
+            .addComment("Nothing commits. Decided on the policy, not the stack: once a field's savepoint")
+            .addComment("closed the stack is empty while the operation transaction stays open, to be")
+            .addComment("discarded by PinnedConnection.release.")
+            .addStatement("return")
+            .endControlFlow()
+            .addStatement("$T innermost = scopes.peek()", scope)
+            .beginControlFlow("if (innermost == null)")
+            .addComment("Under COMMIT an empty stack is autocommit: the write it follows has committed.")
+            .addStatement("afterCommitRunner.accept(action)")
+            .nextControlFlow("else")
+            .addStatement("innermost.actions.add(action)")
+            .endControlFlow()
+            .addJavadoc("Runs {@code action} once the transaction it is registered in has really committed. It\n"
+                + "joins the innermost open scope's actions: a savepoint's are handed to the scope below as\n"
+                + "it is released and dropped as it rolls back, and a top-level scope runs its own, in\n"
+                + "registration order, after its commit. Under {@code COMMIT} with no scope open it runs at\n"
+                + "once. Under {@link CommitPolicy#ROLLBACK_ONLY} it is dropped, wherever it is registered.\n"
+                + "@param action what to run after the commit\n")
             .build();
 
         var warningAutocommitWrites = MethodSpec.methodBuilder("warningAutocommitWrites")
@@ -346,18 +404,23 @@ public final class GraphitronTransactionProviderGenerator {
             .returns(void.class)
             .addParameter(TRANSACTION_CONTEXT, "ctx")
             .addStatement("boolean outermostScope = scopes.isEmpty()")
+            .addStatement("$T opened", scope)
             .beginControlFlow("try")
-            .addStatement("ctx.data($L, outermostScope ? open() : nest())", SCOPE_KEY)
+            .addStatement("opened = outermostScope ? open() : nest()")
             .nextControlFlow("catch ($T e)", SQL_EXCEPTION)
             .addStatement("throw new $T($S, e)", DATA_ACCESS_EXCEPTION, "Could not begin transaction")
             .endControlFlow()
+            .addStatement("ctx.data($L, opened)", SCOPE_KEY)
             .beginControlFlow("if (outermostScope && outermost != null)")
-            .addComment("Recorded, so a throw here is followed by jOOQ's rollback of this scope, which")
-            .addComment("discards what the step wrote and reports it closed uncommitted.")
+            .addComment("The scope records the step it began, so its close reports to that step whatever is")
+            .addComment("installed by then. Recorded first, so a throw here is followed by jOOQ's rollback of")
+            .addComment("this scope, which discards what the step wrote and reports it closed uncommitted.")
+            .addStatement("opened.step = outermost")
             .addStatement("outermost.outermostBegun($T.using(ctx.configuration()))", DSL)
             .endControlFlow()
             .addJavadoc("Opens the outermost scope on an empty stack, and a savepoint on any other. Once an\n"
-                + "outermost scope is recorded, the installed step's {@code outermostBegun} runs in it.\n")
+                + "outermost scope is recorded, the installed step's {@code outermostBegun} runs in it, and\n"
+                + "the scope keeps the step, so its close reports to the step that began it.\n")
             .build();
 
         var close = MethodSpec.methodBuilder("close")
@@ -366,19 +429,59 @@ public final class GraphitronTransactionProviderGenerator {
             .addParameter(scope, "closing")
             .addParameter(boolean.class, "failed")
             .addException(SQL_EXCEPTION)
-            .beginControlFlow("if (closing instanceof $T sp && failed)", savepointed)
+            .beginControlFlow("if (failed)")
+            .addComment("Removed first, so a failed JDBC call leaves nothing to close twice; a failed")
+            .addComment("top-level rollback is left to PinnedConnection.release, whose open-transaction")
+            .addComment("detection covers it. The scope's after-commit actions go with it.")
+            .addStatement("scopes.pop()")
+            .beginControlFlow("try")
+            .beginControlFlow("if (closing instanceof $T sp)", savepointed)
             .addComment("A nested scope or a deferred-rollback field: discard exactly this scope's writes")
             .addComment("and keep the enclosing (or operation) transaction open and usable.")
             .addStatement("connection.rollback(sp.savepoint())")
-            .nextControlFlow("else if (closing instanceof $T sp)", savepointed)
+            .nextControlFlow("else")
+            .addStatement("settle(true)")
+            .endControlFlow()
+            .nextControlFlow("finally")
+            .beginControlFlow("if (closing.step != null)")
+            .addStatement("closing.step.outermostClosed(false)")
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return")
+            .endControlFlow()
+            .beginControlFlow("if (closing instanceof $T sp)", savepointed)
             .addComment("Release the marker; the enclosing (or operation) transaction stays open.")
             .addStatement("releaseSavepoint(sp.savepoint())")
             .nextControlFlow("else")
-            .addComment("Top-level: the commit policy decides persist-vs-discard; failed forces a rollback.")
-            .addStatement("settle(failed)")
+            .addComment("Top-level: the commit, then autocommit re-asserted.")
+            .addStatement("settle(false)")
             .endControlFlow()
-            .addJavadoc("Closes {@code closing}, dispatching on its variant: a savepointed scope rolls back to its savepoint when {@code failed} and releases\n"
-                + "it otherwise; the top-level scope settles. Leaves the stack to the caller.\n")
+            .addComment("Removed only once the close succeeded: a throw above leaves the scope open for the")
+            .addComment("rollback that follows, which drops its actions.")
+            .addStatement("scopes.pop()")
+            .beginControlFlow("if (closing.step != null)")
+            .addStatement("closing.step.outermostClosed(true)")
+            .endControlFlow()
+            .beginControlFlow("if (closing instanceof $T)", savepointed)
+            .addComment("Released, not committed: the actions wait for the scope below. Under COMMIT there")
+            .addComment("always is one, the bottom of the stack being top-level; under ROLLBACK_ONLY no")
+            .addComment("scope holds an action (afterCommit drops them).")
+            .beginControlFlow("if (!closing.actions.isEmpty())")
+            .addStatement("scopes.peek().actions.addAll(closing.actions)")
+            .endControlFlow()
+            .nextControlFlow("else")
+            .addComment("Committed, and graphitron's own record of it settled: now the consumer's actions.")
+            .beginControlFlow("for ($T action : closing.actions)", Runnable.class)
+            .addStatement("afterCommitRunner.accept(action)")
+            .endControlFlow()
+            .endControlFlow()
+            .addJavadoc("Closes {@code closing}, the innermost open scope, and settles everything it owes: the one\n"
+                + "close {@code commit}, {@code rollback} and {@link #end} all reach. On success the scope\n"
+                + "releases its savepoint or commits, is removed, reports to the step it began, and then hands\n"
+                + "its after-commit actions to the scope below (a savepoint) or runs them (a commit). A throw\n"
+                + "from the release or the commit leaves it open for the rollback that follows. On failure it\n"
+                + "is removed first, rolls back to its savepoint or rolls back, reports to its step even when\n"
+                + "the rollback throws, and drops its actions.\n")
             .build();
 
         var innermost = MethodSpec.methodBuilder("requireInnermost")
@@ -407,18 +510,16 @@ public final class GraphitronTransactionProviderGenerator {
                 "Cannot commit a transaction scope that never opened")
             .endControlFlow()
             .addStatement("requireInnermost(closing, $S)", "commit")
-            .addComment("The scope closes (pop, and the context entry cleared) only once its commit succeeded:")
-            .addComment("when anything here throws, the scope stays open, so the rollback jOOQ issues next")
-            .addComment("for the same context closes it exactly once.")
             .beginControlFlow("try")
             .addStatement("close(closing, false)")
             .nextControlFlow("catch ($T e)", SQL_EXCEPTION)
             .addStatement("throw new $T($S, e)", DATA_ACCESS_EXCEPTION, "Could not commit transaction")
-            .endControlFlow()
-            .addStatement("scopes.pop()")
+            .nextControlFlow("finally")
+            .addComment("The context entry goes with the scope: when the commit threw, the scope is still open")
+            .addComment("and the rollback jOOQ issues next for the same context closes it exactly once.")
+            .beginControlFlow("if (scopes.peek() != closing)")
             .addStatement("ctx.data().remove($L)", SCOPE_KEY)
-            .beginControlFlow("if (scopes.isEmpty() && outermost != null)")
-            .addStatement("outermost.outermostClosed(true)")
+            .endControlFlow()
             .endControlFlow()
             .build();
 
@@ -492,19 +593,13 @@ public final class GraphitronTransactionProviderGenerator {
             .addStatement("return")
             .endControlFlow()
             .addStatement("requireInnermost(closing, $S)", "roll back")
-            .addComment("Removed whether or not the JDBC call succeeds: nothing calls rollback for this scope")
-            .addComment("again, and a failed top-level rollback is left to PinnedConnection.release, whose")
-            .addComment("open-transaction detection covers it.")
-            .addStatement("scopes.pop()")
+            .addComment("Cleared whether or not the JDBC call succeeds, as close removes the scope first:")
+            .addComment("nothing calls rollback for this scope again.")
             .addStatement("ctx.data().remove($L)", SCOPE_KEY)
             .beginControlFlow("try")
             .addStatement("close(closing, true)")
             .nextControlFlow("catch ($T e)", SQL_EXCEPTION)
             .addStatement("throw new $T($S, e)", DATA_ACCESS_EXCEPTION, "Could not roll back transaction")
-            .nextControlFlow("finally")
-            .beginControlFlow("if (scopes.isEmpty() && outermost != null)")
-            .addStatement("outermost.outermostClosed(false)")
-            .endControlFlow()
             .endControlFlow()
             .build();
 
@@ -514,22 +609,12 @@ public final class GraphitronTransactionProviderGenerator {
             .addParameter(boolean.class, "failed")
             .addException(SQL_EXCEPTION)
             .addStatement("requireInnermost(closing, failed ? $S : $S)", "roll back", "commit")
-            .beginControlFlow("if (failed)")
-            .addComment("As rollback: removed first, so a failed JDBC call leaves nothing to close twice;")
-            .addComment("a failed top-level rollback is left to PinnedConnection.release.")
-            .addStatement("scopes.pop()")
-            .addStatement("close(closing, true)")
-            .nextControlFlow("else")
-            .addComment("As commit: removed only once the close succeeded, so a failed commit leaves the")
-            .addComment("scope open for the caller's end(closing, true).")
-            .addStatement("close(closing, false)")
-            .addStatement("scopes.pop()")
-            .endControlFlow()
+            .addStatement("close(closing, failed)")
             .addJavadoc("Ends {@code closing} without a {@code TransactionContext}: the connection carrier's\n"
                 + "close for a mutation field's scope, which it opened through {@link #open} and holds\n"
-                + "itself. Same ordering as the jOOQ pair: a successful end pops only once its commit or\n"
-                + "release succeeded, so a throw leaves the scope open for {@code end(closing, true)}; a\n"
-                + "failed end pops first. Refuses a scope that is not innermost with\n"
+                + "itself. The same close as the jOOQ pair: a successful end removes the scope only once its\n"
+                + "commit or release succeeded, so a throw leaves it open for {@code end(closing, true)}; a\n"
+                + "failed end removes it first. Refuses a scope that is not innermost with\n"
                 + "{@link IllegalStateException}, leaving the stack as it is.\n"
                 + "@throws SQLException the commit, release or rollback failure, unwrapped\n")
             .build();
@@ -572,8 +657,19 @@ public final class GraphitronTransactionProviderGenerator {
         var scopeType = TypeSpec.classBuilder("Scope")
             .addModifiers(Modifier.STATIC, Modifier.SEALED, Modifier.ABSTRACT)
             .addJavadoc("One transaction this provider demarcates: the outermost transaction, or a savepoint\n"
-                + "(a nested transaction, or a deferred-rollback field). Compared by identity; every arm\n"
-                + "lives in this compilation unit, so the sealed class needs no {@code permits} clause.\n")
+                + "(a nested transaction, or a deferred-rollback field), with what its close owes. Compared\n"
+                + "by identity; every arm lives in this compilation unit, so the sealed class needs no\n"
+                + "{@code permits} clause.\n")
+            .addField(FieldSpec.builder(stepType, "step", Modifier.PRIVATE)
+                .addJavadoc("The step {@code begin} ran {@code outermostBegun} on as it opened this scope as the\n"
+                    + "outermost one, or {@code null}: the step its close reports to.\n")
+                .build())
+            .addField(FieldSpec.builder(ParameterizedTypeName.get(LIST, ClassName.get(Runnable.class)), "actions",
+                    Modifier.PRIVATE, Modifier.FINAL)
+                .initializer("new $T<>()", ARRAY_LIST)
+                .addJavadoc("The after-commit actions registered while this was the innermost scope, or handed\n"
+                    + "to it as a savepoint above it was released, in registration order.\n")
+                .build())
             .build();
         var topLevelType = TypeSpec.classBuilder("TopLevel")
             .addModifiers(Modifier.STATIC, Modifier.FINAL)
@@ -615,6 +711,7 @@ public final class GraphitronTransactionProviderGenerator {
             .addField(connectionField)
             .addField(policyField)
             .addField(autocommitWriteField)
+            .addField(afterCommitRunnerField)
             .addField(scopesField)
             .addField(stepField)
             .addMethod(canonicalConstructor)
@@ -624,6 +721,7 @@ public final class GraphitronTransactionProviderGenerator {
             .addMethod(commit)
             .addMethod(rollback)
             .addMethod(onOutermost)
+            .addMethod(afterCommit)
             .addMethod(warningAutocommitWrites)
             .addMethod(open)
             .addMethod(nest)

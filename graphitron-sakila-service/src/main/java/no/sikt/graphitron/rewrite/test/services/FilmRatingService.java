@@ -34,6 +34,19 @@ public final class FilmRatingService {
     }
 
     /**
+     * {@link #rateFilms}, writing each rating as a note on its film in the tenant's database first,
+     * and registering an action labelled {@code noted} after each, watched under the rating.
+     */
+    public static RateFilmsPayload rateFilmsAfterCommit(DSLContext dsl, List<FilmRating> ratings) {
+        for (var rating : ratings) {
+            dsl.execute("insert into film_actor_note (actor_id, film_id, lang_code, note_txt) values (0, ?, 'ac', ?)",
+                rating.film().getFilmId(), rating.rating());
+            AfterCommitService.afterCommit(dsl, rating.rating(), "noted");
+        }
+        return rateFilms(dsl, ratings);
+    }
+
+    /**
      * Binds no connection: hands back the decoded records themselves, keyed but otherwise empty.
      * The tenant still rides down to them, so their tenant-scoped children route.
      */

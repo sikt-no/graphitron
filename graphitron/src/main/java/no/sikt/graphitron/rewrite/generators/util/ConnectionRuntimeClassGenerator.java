@@ -1673,7 +1673,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addComment("the runtime keeps sole ownership of close/evict.")
             .addCode("entry = entries.computeIfAbsent(key, k -> {\n")
             .addCode("    $T pinned = $L;\n", pinnedConnection, acquisition)
-            .addCode("    $T provider = new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite);\n", provider, provider)
+            .addCode("    $T provider = new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite,\n"
+                + "        $T::runAfterCommit);\n", provider, provider, self)
             .addCode("    $T dsl = mint(pinned, provider);\n", DSL_CONTEXT);
         if (multiTenant) {
             entryForBuilder
@@ -2142,7 +2143,8 @@ public final class ConnectionRuntimeClassGenerator {
                 .initializer("$T.getLogger($T.class)", SLF4J_LOGGER_FACTORY, self)
                 .build())
             .addField(MutationFieldScopeEmitter.reportedAutocommitWrites())
-            .addMethod(MutationFieldScopeEmitter.warnAutocommitWrite(self));
+            .addMethod(MutationFieldScopeEmitter.warnAutocommitWrite(self))
+            .addMethod(MutationFieldScopeEmitter.runAfterCommit(errorRouter));
         carrier.addType(entryClass)
             .addType(MutationFieldScopeEmitter.fieldScopeType(self, provider, keyType, failureMessages))
             .addType(MutationFieldScopeEmitter.openingType(self, provider))

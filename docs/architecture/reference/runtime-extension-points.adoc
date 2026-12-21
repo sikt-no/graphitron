@@ -368,14 +368,30 @@ lost connection), and it is then reported as failed with the earlier
 connections' writes kept. A tenant whose fan-out worker missed its deadline
 fails the field, and its transaction is discarded with its connection. A worker
 that acquires a connection after its field has settled is refused, so it writes
-nothing.
+nothing. Each connection's after-commit actions run once that connection commits,
+so a field reported as failed because a later connection's commit failed has run
+the actions of the connections that committed before it.
 
 Under `CommitPolicy.ROLLBACK_ONLY`, the dev-execution mode, each field is one
 savepoint in a single operation transaction that is discarded at the end, so
 later fields observe earlier ones, and a nested transaction inside a field is
 a savepoint inside the field's. A write's early commit there releases its
 savepoint, and the field's reads take a fresh one: the operation still rolls
-back whole.
+back whole. Nothing commits, so every after-commit action is dropped as it is
+registered, wherever that is.
+
+Code that must run once a transaction has really committed registers it with
+`Graphitron.afterCommit(ctx, action)`
+(xref:../../manual/reference/runtime-api.adoc#after-commit[Running code after a commit]),
+the owned counterpart of a jOOQ `TransactionListener`, which does not see the
+transaction Graphitron opens for a mutation field and cannot tell a savepoint's
+release from a commit. The transaction provider keeps the actions on the scope
+they were registered in: a savepoint's release hands them to the scope below and
+its rollback drops them, and a top-level scope runs its own after its commit,
+once the scope is closed and the step a service-controlled call installed has
+seen it close, in registration order, each contained so that one that throws is
+logged and the rest still run. With no transaction open under `COMMIT`, the
+write has committed in autocommit and the action runs at once.
 
 On the escape-hatch path Graphitron opens no scope per mutation field; each
 generated write runs in its own transaction on your `DSLContext`, which commits
@@ -740,7 +756,8 @@ metrics collection, or query rewriting. Register a listener on
 the base given to `withConfiguration`, where it sees every statement Graphitron
 runs and every statement a service runs, transactions included; a
 `TransactionListener` there sees the transactions code opens with
-`transaction(...)`, not the one Graphitron opens for a mutation field. See the
+`transaction(...)`, not the one Graphitron opens for a mutation field; code that
+must run after that one commits uses `Graphitron.afterCommit`. See the
 https://www.jooq.org/doc/latest/manual/sql-execution/execute-listeners/[jOOQ ExecuteListener documentation]
 for the full lifecycle and available hooks.
 

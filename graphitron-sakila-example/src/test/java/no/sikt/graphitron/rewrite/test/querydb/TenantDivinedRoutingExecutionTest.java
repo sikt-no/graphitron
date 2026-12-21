@@ -486,6 +486,29 @@ class TenantDivinedRoutingExecutionTest {
     }
 
     @Test
+    void service_anAfterCommitActionOnTheTenantsContext_runsOnceThatConnectionCommitted() {
+        String note = "after-commit-" + java.util.UUID.randomUUID();
+        var seen = java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+        try (var tenant1 = DSL.using(SakilaDatabase.tenantUrl("tenant_1"), jdbcUser, jdbcPassword)) {
+            no.sikt.graphitron.rewrite.test.services.AfterCommitService.watch(note, Graphitron::afterCommit,
+                label -> seen.add(label + ":"
+                    + tenant1.fetchCount(DSL.table("film_actor_note"), DSL.field("note_txt").eq(note))));
+            try {
+                var result = execute("mutation { rateFilmsAfterCommit(in: [{ film: \"" + NodeIdEncoder.encodeFilm(1)
+                    + "\", rating: \"" + note + "\" }]) { ranOn } }");
+
+                assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+                assertThat(seen).as("another connection to tenant 1's database saw the note when the action ran")
+                    .containsExactly("noted:1");
+            } finally {
+                no.sikt.graphitron.rewrite.test.services.AfterCommitService.forget(note);
+                tenant1.execute("delete from film_actor_note where note_txt = ?", note);
+            }
+        }
+        assertThat(TENANT_2_OPENED.get()).isZero();
+    }
+
+    @Test
     void service_batchNamingTwoTenants_isRefusedBeforeTheServiceRuns() {
         var result = execute("mutation { rateFilms(in: [{ film: \"" + NodeIdEncoder.encodeFilm(1)
             + "\" }, { film: \"" + NodeIdEncoder.encodeFilm(2) + "\" }]) { ranOn } }");

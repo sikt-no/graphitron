@@ -7318,6 +7318,25 @@ type Mutation {
             method: "describeStaffAlias"
         })
 
+    # Running code after a real commit (AfterCommitExecutionTest): @service mutations that write
+    # marker rows and register an action through Graphitron.afterCommit, in the field's transaction
+    # and in transactions a service that owns its transactions commits.
+    afterCommitWrite(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.AfterCommitService",
+            method: "writeThenAfterCommit"
+        })
+    afterCommitWriteThenThrow(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.AfterCommitService",
+            method: "writeAfterCommitThenThrow"
+        })
+    afterCommitServiceCommitTwice(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.AfterCommitService",
+            method: "commitTwiceThenAfterCommit"
+        }, transactionControl: SERVICE)
+
     # Owned-path mutation field transactions (MutationScopeExecutionTest): @service mutations that
     # write marker rows into mutation_scope_marker and then end the ways a field can end. Each top-level
     # field is one transaction, so the rows survive only when the field succeeds and commits.

@@ -31,7 +31,9 @@ import java.util.function.Supplier;
  * {@code describe}, the one-line summary a database failure is logged as,
  * {@code loaderOptions}, the {@code DataLoaderOptions} every loader is built with, which carry the
  * consumer's {@code BatchSizeLimit}, a package-private {@code contained} for a hook generated beside
- * the router in some graphs only (the accepting carrier's {@code VouchedValueLimit}),
+ * the router in some graphs only (the accepting carrier's {@code VouchedValueLimit}), and its
+ * package-private subject form, which the connection carrier hands the transaction provider to run
+ * an after-commit action through,
  * plus the nested {@code Mapping} taxonomy the dispatch arms match against. Per-method
  * contracts live in the emitted javadoc (the {@code addJavadoc} strings below).
  *
@@ -250,7 +252,9 @@ public final class ErrorRouterClassGenerator {
                 + "hook's class and the class of what it threw, and the default stands. The consumer's\n"
                 + "{@code BatchSizeLimit} is read and contained the same way ({@code loaderOptions}): it is\n"
                 + "the one hook here that is not about errors, kept on this class so that every call into\n"
-                + "a consumer hook goes through the one containment.\n"
+                + "a consumer hook goes through the one containment. So does every after-commit action the\n"
+                + "transaction provider runs ({@code GraphitronTransactionProvider.afterCommit}), handed to the\n"
+                + "provider by the connection carrier.\n"
                 + "\n"
                 + "<p>Generated alongside {@code ErrorMappings}; preserves the rewrite's\n"
                 + "no-runtime-jar invariant.\n")
@@ -997,13 +1001,14 @@ public final class ErrorRouterClassGenerator {
     /**
      * {@code contained(hookClass, hook, call, subject)}: the one spelling of a call into a consumer
      * hook. The failure line passes no throwable, so neither the hook's exception nor the original
-     * reaches the log through it.
+     * reaches the log through it. Package-private, so the connection carrier, in the same package,
+     * hands it to the transaction provider to run a consumer's after-commit action through.
      */
     private static MethodSpec buildContainedMethod() {
         var typeH = TypeVariableName.get("H");
         var typeR = TypeVariableName.get("R");
         return MethodSpec.methodBuilder("contained")
-            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .addModifiers(Modifier.STATIC)
             .addTypeVariable(typeH)
             .addTypeVariable(typeR)
             .returns(typeR)
@@ -1014,7 +1019,8 @@ public final class ErrorRouterClassGenerator {
             .addJavadoc("Calls {@code call} on the consumer's {@code hook} and returns what it returned, or\n"
                 + "{@code null} when it threw. A throw, or a {@code null} return, is one ERROR line\n"
                 + "naming the hook interface, the hook's class, the class of what it threw and\n"
-                + "{@code subject} (the reference, or the field's path), without any exception's message\n"
+                + "{@code subject} (the reference, the field's path, or what the call was for), without any\n"
+                + "exception's message\n"
                 + "or stack trace; only a {@link VirtualMachineError} propagates.\n")
             .addStatement("$T answer", typeR)
             .beginControlFlow("try")

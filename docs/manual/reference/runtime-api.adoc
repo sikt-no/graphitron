@@ -248,6 +248,23 @@ static Innlogging innlogging(DSLContext ctx) {
 
 It throws `IllegalStateException` on a context Graphitron did not create (the escape hatch) and on one whose lease carried no handle. The handle is one object per connection, shared by every context derived for it, the one inside a `transactionResult` included, so a value the request must change after the lease (an applicant provisioned on first write) is a mutable member of your handle.
 
+[#after-commit]
+=== Running code after a commit: `Graphitron.afterCommit(ctx, action)`
+
+On the owned-connection path, `Graphitron.afterCommit(ctx, action)` runs `action` once the transaction `ctx` is in has committed:
+
+[source,java]
+----
+jobQueue.enqueue(ctx, job);
+Graphitron.afterCommit(ctx, jobRunner::wake);
+----
+
+Inside a mutation field's transaction it runs after the field commits; inside a transaction a `transactionControl: SERVICE` service opens, after that transaction commits. Registered inside a nested `transaction(...)`, it waits for the outermost commit, and is dropped if the nested scope rolls back. It is dropped when the transaction rolls back. Under `CommitPolicy.ROLLBACK_ONLY` every action is dropped, wherever it is registered. Otherwise, with no transaction open, the write it follows has already committed, so it runs at once: register it after the write it depends on.
+
+Actions run in the order registered, on the thread that committed, before the next field starts, so hand slow work to an executor. An action that throws changes nothing that has committed: it is logged as an ERROR naming the action's class and the class of what it threw, and the remaining actions run. An action runs at most once: if closing the transaction fails after its commit went through, its actions are dropped. In a multi-tenant build each connection's actions run once that connection commits, so when a later connection's commit fails and the field is reported as failed, the actions of the connections that already committed have run. An action that opens a transaction of its own on `ctx` gets what any other transaction on it gets; under a `transactionControl: SERVICE` field with `@outbox` begin messages, that is a continuation message. On a `DSLContext` Graphitron did not create (the escape hatch) `afterCommit` throws `IllegalStateException`; use a jOOQ `TransactionListener` there.
+
+Call it from one place of your own, an interface your services depend on, so they do not import the generated facade. If what you need after a commit is to wake a process that listens, `pg_notify` on PostgreSQL or `DBMS_ALERT.SIGNAL` on Oracle, issued in the transaction, does it with no callback.
+
 == See also
 
 * xref:directives/index.adoc[Directive reference] is the SDL-driven half of what generated code looks like; this page is the SDL-independent half.

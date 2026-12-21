@@ -563,6 +563,8 @@ public final class PlanCompileGraph {
                     runtimeUnit("ConnectionSource").ifPresent(x -> precise(facade, x));
                     // acquisitionFailure reads the cause chain through the carrier's static.
                     runtimeUnit("OwnedConnections").ifPresent(t -> precise(facade, t));
+                    // afterCommit registers on the provider a context's transactions run through.
+                    precise(facade, require(GlobalUnitKind.TRANSACTION_PROVIDER));
                     // A federated @oneOf build's schemaSdl prints through the helper.
                     refOf(GlobalUnitKind.ONE_OF_DIRECTIVE_SDL).ifPresent(o -> precise(facade, o));
                 }

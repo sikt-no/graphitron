@@ -219,6 +219,34 @@ public final class GraphitronFacadeGenerator {
                 + "@return what rejected the request, if a request rejection is on the cause chain\n")
             .build();
 
+        var transactionProvider = ClassName.get(schemaPackage,
+            no.sikt.graphitron.rewrite.generators.util.GraphitronTransactionProviderGenerator.CLASS_NAME);
+        var afterCommit = MethodSpec.methodBuilder("afterCommit")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addParameter(dslContext, "ctx")
+            .addParameter(Runnable.class, "action")
+            .addStatement("$T provider = $T.of(ctx)", transactionProvider, transactionProvider)
+            .beginControlFlow("if (provider == null)")
+            .addStatement("throw new $T($S)", IllegalStateException.class,
+                "afterCommit needs a DSLContext Graphitron created over a leased connection; on one the caller"
+                    + " passed (the escape hatch) the caller owns its transactions, so use a jOOQ TransactionListener")
+            .endControlFlow()
+            .addStatement("provider.afterCommit(action)")
+            .addJavadoc("Runs {@code action} once the transaction {@code ctx} is in has committed. Inside a mutation\n"
+                + "field's transaction it runs after the field commits; inside a transaction a\n"
+                + "{@code transactionControl: SERVICE} service opens, after that transaction commits. Registered\n"
+                + "inside a nested {@code transaction(...)}, it waits for the outermost commit, and is dropped if\n"
+                + "the nested scope rolls back. It is dropped when the transaction rolls back, and under\n"
+                + "{@code CommitPolicy.ROLLBACK_ONLY} every action is dropped. Otherwise, with no transaction\n"
+                + "open, the write it follows has already committed, so it runs at once. Actions run in the\n"
+                + "order registered, on the thread that committed, before the next field starts; one that throws\n"
+                + "is logged as an ERROR and the rest run. An action runs at most once.\n"
+                + "@param ctx a context Graphitron created over a leased connection, or one derived from it,\n"
+                + "such as the one inside a {@code transactionResult}\n"
+                + "@param action what to run after the commit\n"
+                + "@throws IllegalStateException on a context Graphitron did not create (the escape hatch)\n")
+            .build();
+
         var self = ClassName.get(outputPackage, CLASS_NAME);
         var logger = ClassName.get("org.slf4j", "Logger");
         var loggerFactory = ClassName.get("org.slf4j", "LoggerFactory");
@@ -249,7 +277,8 @@ public final class GraphitronFacadeGenerator {
             .addMethod(runtime)
             .addMethod(runtimeWithSettings)
             .addMethod(schemaSdl(graphQLSchema, outputPackage, federationLink, usesOneOf))
-            .addMethod(requestRejection);
+            .addMethod(requestRejection)
+            .addMethod(afterCommit);
         // In a build whose mount returns a handle, code that holds only a DSLContext reads it here,
         // typed, through the carrier's guarded read.
         identity.handleType().ifPresent(handleType -> classBuilder.addMethod(

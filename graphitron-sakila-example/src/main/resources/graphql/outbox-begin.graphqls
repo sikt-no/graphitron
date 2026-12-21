@@ -136,6 +136,14 @@ type Mutation {
             method: "rollBackThenCommitTwice"
         }, transactionControl: SERVICE)
         @outbox(event: "OwnWritten", argMapping: "marker: marker, value: $result")
+    # An after-commit action that opens a transaction of its own on the service's context
+    # (AfterCommitExecutionTest): that transaction opens with the continuation.
+    beginAfterCommitOwn(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.AfterCommitService",
+            method: "commitThenAnActionCommitsItsOwn"
+        }, transactionControl: SERVICE)
+        @outbox(event: "AfterCommitOwnWritten", argMapping: "marker: marker")
     # A transaction that only reads still opens with the begin message.
     beginOwnRead(marker: String!): String
         @service(service: {

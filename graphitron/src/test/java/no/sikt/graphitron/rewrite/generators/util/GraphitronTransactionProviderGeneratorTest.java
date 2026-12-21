@@ -65,6 +65,8 @@ class GraphitronTransactionProviderGeneratorTest {
     private SQLException savepointFailure;
     /** When set, the fake connection throws this from {@code setAutoCommit(false)}, after recording it. */
     private SQLException autoCommitOffFailure;
+    /** When set, the fake connection throws this once from {@code setAutoCommit(true)}, after recording it. */
+    private SQLException autoCommitOnFailure;
     /**
      * The contexts of the scopes the direct-invocation helpers opened, innermost first: a
      * successful {@code begin} pushes a fresh context, a successful {@code commit} pops it, a failed
@@ -100,6 +102,7 @@ class GraphitronTransactionProviderGeneratorTest {
         commitFailure = null;
         savepointFailure = null;
         autoCommitOffFailure = null;
+        autoCommitOnFailure = null;
         openContexts.clear();
     }
 
@@ -164,7 +167,7 @@ class GraphitronTransactionProviderGeneratorTest {
         assertThat(providerClass.getConstructors()).hasSize(1);
         assertThat(providerClass.getConstructors()[0].getParameterTypes())
             .containsExactly(harnessConnectionParam(), commitPolicyCommit.getClass(),
-                java.util.function.Consumer.class);
+                java.util.function.Consumer.class, java.util.function.Consumer.class);
         assertThat(java.util.Arrays.stream(providerClass.getDeclaredFields())
             .map(java.lang.reflect.Field::getName))
             .doesNotContain("priorAutoCommit", "depth", "savepoints");
@@ -684,6 +687,272 @@ class GraphitronTransactionProviderGeneratorTest {
             (proxy, method, args) -> objectMethodOrDefault(proxy, method, args, "noop"));
     }
 
+    // --- after-commit actions --------------------------------------------------------------------
+    //
+    // An action registered on a scope runs once the transaction has really committed: handed down
+    // through savepoint releases, dropped on a rollback, never under ROLLBACK_ONLY, and each through
+    // the runner the carrier hands in (here runContained, which stands in for the router's one
+    // containment).
+
+    @Test
+    void anActionInATopLevelScope_runsAfterTheCommit_onceTheScopeIsGone() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        dsl.transactionResult(tx -> {
+            afterCommit(provider, () -> {
+                events.add("action");
+                // Popped already: a transaction the action opens is top-level, not a savepoint.
+                dsl.transactionResult(again -> 1);
+            });
+            return 1;
+        });
+
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "commit", "setAutoCommit:true",
+            "run", "action", "setAutoCommit:false", "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void anActionInAFieldScope_runsAfterTheFieldsEnd() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        Object field = open(provider);
+        afterCommit(provider, () -> events.add("action"));
+        end(provider, field, false);
+
+        assertThat(events).containsExactly("setAutoCommit:false", "commit", "setAutoCommit:true", "run", "action");
+    }
+
+    @Test
+    void anActionInATopLevelScope_isDroppedOnRollback() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        assertThatThrownBy(() -> dsl.transactionResult(tx -> {
+            afterCommit(provider, () -> events.add("action"));
+            throw new IllegalStateException("the service failed");
+        })).hasMessage("the service failed");
+        Object field = open(provider);
+        afterCommit(provider, () -> events.add("field action"));
+        end(provider, field, true);
+
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "rollback", "setAutoCommit:true",
+            "setAutoCommit:false", "rollback", "setAutoCommit:true");
+    }
+
+    @Test
+    void anActionInASavepoint_waitsForTheOutermostCommit() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        dsl.transactionResult(outer -> outer.dsl().transactionResult(inner -> {
+            afterCommit(provider, () -> events.add("action"));
+            return 1;
+        }));
+        Object field = open(provider);
+        dsl.transactionResult(inner -> {
+            afterCommit(provider, () -> events.add("field action"));
+            return 1;
+        });
+        end(provider, field, false);
+
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "releaseSavepoint:sp1", "commit", "setAutoCommit:true",
+            "run", "action",
+            "setAutoCommit:false", "setSavepoint:sp2", "releaseSavepoint:sp2", "commit", "setAutoCommit:true",
+            "run", "field action");
+    }
+
+    @Test
+    void anActionInASavepointThatRollsBack_isDropped_andTheOuterScopesOwnStillRuns() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        dsl.transactionResult(outer -> {
+            afterCommit(provider, () -> events.add("outer action"));
+            try {
+                outer.dsl().transactionResult(inner -> {
+                    afterCommit(provider, () -> events.add("nested action"));
+                    throw new IllegalStateException("the nested write failed");
+                });
+            } catch (IllegalStateException caughtByServiceCode) {
+                // The service catches the nested failure and carries on.
+            }
+            return 1;
+        });
+
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "rollbackToSavepoint:sp1", "commit", "setAutoCommit:true",
+            "run", "outer action");
+    }
+
+    @Test
+    void underCommit_anActionWithNoScopeOpen_runsAtOnce() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        afterCommit(provider, () -> events.add("action"));
+
+        assertThat(events).containsExactly("run", "action");
+    }
+
+    @Test
+    void underRollbackOnly_noActionEverRuns() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyRollbackOnly);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        Object field = open(provider);
+        afterCommit(provider, () -> events.add("in the field's scope"));
+        dsl.transactionResult(nested -> {
+            afterCommit(provider, () -> events.add("in a nested transaction"));
+            return 1;
+        });
+        end(provider, field, false);
+        // The stack is empty again, but the operation transaction is still open with autocommit off.
+        afterCommit(provider, () -> events.add("after the field's end"));
+        dsl.transactionResult(tx -> {
+            afterCommit(provider, () -> events.add("in a later outermost savepoint"));
+            return 1;
+        });
+
+        assertThat(events).containsExactly(
+            "getAutoCommit", "setAutoCommit:false", "setSavepoint:sp1",
+            "setSavepoint:sp2", "releaseSavepoint:sp2", "releaseSavepoint:sp1",
+            "getAutoCommit", "setSavepoint:sp3", "releaseSavepoint:sp3");
+    }
+
+    @Test
+    void aThrowingAction_isContained_andTheNextOneRuns() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        Runnable throwing = () -> {
+            throw new IllegalStateException("the job runner is down");
+        };
+        Object field = open(provider);
+        afterCommit(provider, throwing);
+        afterCommit(provider, () -> events.add("next"));
+        end(provider, field, false);
+
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "commit", "setAutoCommit:true",
+            "run", "contained:" + throwing.getClass().getName() + " threw IllegalStateException",
+            "run", "next");
+    }
+
+    @Test
+    void aCommitWhoseAutocommitReassertionThrows_dropsTheScopesActions() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        autoCommitOnFailure = new SQLException("connection lost after the commit");
+        assertThatThrownBy(() -> dsl.transactionResult(tx -> {
+            afterCommit(provider, () -> events.add("action"));
+            return 1;
+        })).isInstanceOf(DataAccessException.class);
+        autoCommitOnFailure = new SQLException("connection lost after the commit");
+        Object field = open(provider);
+        afterCommit(provider, () -> events.add("field action"));
+        assertThatThrownBy(() -> end(provider, field, false)).isInstanceOf(SQLException.class);
+        end(provider, field, true);
+
+        assertThat(events).as("committed, but the close failed after it: at most once, so never")
+            .containsExactly(
+                "setAutoCommit:false", "commit", "setAutoCommit:true", "rollback", "setAutoCommit:true",
+                "setAutoCommit:false", "commit", "setAutoCommit:true", "rollback", "setAutoCommit:true");
+    }
+
+    @Test
+    void withAStepInstalled_theScopeClosesItsStepBeforeItsActionsRun() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+        install(provider, step());
+
+        dsl.transactionResult(tx -> {
+            afterCommit(provider, () -> events.add("action"));
+            return 1;
+        });
+
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "begun", "commit", "setAutoCommit:true", "closed:true", "run", "action");
+    }
+
+    @Test
+    void underRollbackOnly_theOutermostSavepointClosesItsStep_andRunsNoAction() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyRollbackOnly);
+        var dsl = jooqOver(fakeConnection(), provider);
+        install(provider, step());
+
+        dsl.transactionResult(tx -> {
+            afterCommit(provider, () -> events.add("action"));
+            return 1;
+        });
+
+        assertThat(events).containsExactly(
+            "getAutoCommit", "setAutoCommit:false", "setSavepoint:sp1", "begun", "releaseSavepoint:sp1",
+            "closed:true");
+    }
+
+    @Test
+    void anActionsOwnTransaction_getsTheStepsContinuation_notASecondBegin() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+        // As the @outbox begin step does: a begin message until a transaction committed, then continuations.
+        var committed = new java.util.concurrent.atomic.AtomicBoolean();
+        install(provider, step(() -> events.add(committed.get() ? "continuation" : "begin"),
+            closedCommitted -> committed.compareAndSet(false, closedCommitted)));
+
+        dsl.transactionResult(tx -> {
+            afterCommit(provider, () -> dsl.transactionResult(own -> 1));
+            return 1;
+        });
+
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "begin", "commit", "setAutoCommit:true", "closed:true",
+            "run", "setAutoCommit:false", "continuation", "commit", "setAutoCommit:true", "closed:true");
+    }
+
+    @Test
+    void theStepAScopeBegan_isTheOneItsCloseReportsTo() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        install(provider, step(() -> events.add("begun:first"), c -> events.add("closed:first")));
+        dsl.transactionResult(tx -> {
+            install(provider, step(() -> events.add("begun:second"), c -> events.add("closed:second")));
+            return 1;
+        });
+        install(provider, null);
+        dsl.transactionResult(tx -> {
+            install(provider, step(() -> events.add("begun:third"), c -> events.add("closed:third")));
+            return 1;
+        });
+
+        assertThat(events).as("replaced while open, or installed after the open: not the one closed")
+            .containsExactly(
+                "setAutoCommit:false", "begun:first", "commit", "setAutoCommit:true", "closed:true", "closed:first",
+                "setAutoCommit:false", "commit", "setAutoCommit:true");
+    }
+
+    /** Registers {@code action} through the provider's {@code afterCommit}. */
+    private static void afterCommit(Object provider, Runnable action) throws Throwable {
+        try {
+            providerClass.getMethod("afterCommit", Runnable.class).invoke(provider, action);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
+    /**
+     * The runner the carrier hands the provider, standing in for the router's containment: records
+     * that it was handed an action, and a throw as one line naming the action's class.
+     */
+    private void runContained(Runnable action) {
+        events.add("run");
+        try {
+            action.run();
+        } catch (RuntimeException e) {
+            events.add("contained:" + action.getClass().getName() + " threw " + e.getClass().getSimpleName());
+        }
+    }
+
     // --- the autocommit warning ------------------------------------------------------------------
 
     @Test
@@ -728,6 +997,11 @@ class GraphitronTransactionProviderGeneratorTest {
 
     /** A step whose {@code outermostBegun} runs {@code begun}, and that records each close. */
     private Object step(Runnable begun) {
+        return step(begun, committed -> { });
+    }
+
+    /** A step whose {@code outermostBegun} runs {@code begun}, that records each close and hands it to {@code closed}. */
+    private Object step(Runnable begun, java.util.function.Consumer<Boolean> closed) {
         var type = harness.load(SCHEMA_PACKAGE + ".GraphitronTransactionProvider$OutermostStep");
         return Proxy.newProxyInstance(harness.classLoader(), new Class<?>[]{type}, (p, m, a) -> switch (m.getName()) {
             case "outermostBegun" -> {
@@ -736,6 +1010,7 @@ class GraphitronTransactionProviderGeneratorTest {
             }
             case "outermostClosed" -> {
                 events.add("closed:" + a[0]);
+                closed.accept((Boolean) a[0]);
                 yield null;
             }
             default -> objectMethodOrDefault(p, m, a, "step");
@@ -777,8 +1052,10 @@ class GraphitronTransactionProviderGeneratorTest {
 
     private Object newProvider(Connection connection, Object policy) throws Throwable {
         Class<?> policyClass = policy.getClass();
-        return providerClass.getConstructor(Connection.class, policyClass, java.util.function.Consumer.class)
-            .newInstance(connection, policy, (java.util.function.Consumer<String>) autocommitWrites::add);
+        return providerClass.getConstructor(Connection.class, policyClass, java.util.function.Consumer.class,
+                java.util.function.Consumer.class)
+            .newInstance(connection, policy, (java.util.function.Consumer<String>) autocommitWrites::add,
+                (java.util.function.Consumer<Runnable>) this::runContained);
     }
 
     private void begin(Object provider) throws Throwable {
@@ -842,6 +1119,11 @@ class GraphitronTransactionProviderGeneratorTest {
                 case "setAutoCommit" -> {
                     events.add("setAutoCommit:" + args[0]);
                     if (!(Boolean) args[0] && autoCommitOffFailure != null) throw autoCommitOffFailure;
+                    if ((Boolean) args[0] && autoCommitOnFailure != null) {
+                        var failure = autoCommitOnFailure;
+                        autoCommitOnFailure = null;
+                        throw failure;
+                    }
                     autoCommit.set((Boolean) args[0]);
                     yield null;
                 }

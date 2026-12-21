@@ -38,7 +38,7 @@ class GraphitronFacadeGeneratorTest {
         var spec = GraphitronFacadeGenerator.generate(emptySchema(), "com.example").get(0);
         assertThat(spec.methodSpecs()).extracting(m -> m.name())
             .containsExactly("buildSchema", "buildSchema", "newExecutionInput", "newOwnedExecutionInput", "newGraphQL",
-                "runtime", "runtime", "schemaSdl", "requestRejection");
+                "runtime", "runtime", "schemaSdl", "requestRejection", "afterCommit");
     }
 
     @Test

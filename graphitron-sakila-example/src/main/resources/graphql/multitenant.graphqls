@@ -450,6 +450,11 @@ type Mutation {
     rateFilmsWithLanguage(in: [FilmRatingInput!]!): RatedFilmsLanguagePayload @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService",
         method: "rateFilmsWithLanguage", argMapping: "ratings: in"})
+    # Writes on the tenant's connection and registers an after-commit action there
+    # (TenantDivinedRoutingExecutionTest): the action runs once that connection committed.
+    rateFilmsAfterCommit(in: [FilmRatingInput!]!): RateFilmsPayload @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService",
+        method: "rateFilmsAfterCommit", argMapping: "ratings: in"})
     rateFilmsOffline(in: [FilmRatingInput!]!): RateFilmsPayload @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService",
         method: "rateFilmsOffline", argMapping: "ratings: in"})

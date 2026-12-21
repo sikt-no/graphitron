@@ -194,6 +194,31 @@ class OutboxBeginExecutionTest {
     }
 
     @Test
+    void anAfterCommitActionsOwnTransaction_opensWithTheContinuation_joinedToTheFieldsExecution() {
+        var marker = marker();
+        var ran = java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+        no.sikt.graphitron.rewrite.test.services.AfterCommitService.watch(marker, Graphitron::afterCommit, ran::add);
+        try {
+            var result = execute("mutation { beginAfterCommitOwn(marker: \"" + marker + "\") }");
+
+            assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+            assertThat(ran).containsExactly("own transaction");
+        } finally {
+            no.sikt.graphitron.rewrite.test.services.AfterCommitService.forget(marker);
+        }
+        var rows = rows(marker);
+        assertThat(rows).as("the service's transaction, then the action's").hasSize(2);
+        var begin = messagesIn(rows.get(0).get("tx", String.class), "Mutation.beginAfterCommitOwn.begin");
+        var continuation = messagesIn(rows.get(1).get("tx", String.class), "Mutation.beginAfterCommitOwn.begin.cont");
+        assertThat(begin).as("the begin message opens the service's transaction").hasSize(1);
+        assertThat(continuation).as("the action's transaction opens with the continuation, not a second begin")
+            .hasSize(1);
+        assertThat(messagesIn(rows.get(1).get("tx", String.class), "Mutation.beginAfterCommitOwn.begin")).isEmpty();
+        assertThat(continuation.getFirst().get("execution", String.class))
+            .as("joined to the field's execution").isEqualTo(begin.getFirst().get("execution", String.class));
+    }
+
+    @Test
     void aTransactionThatOnlyReads_opensWithItsBeginMessage_whichCommitsAlone() {
         var marker = marker();
         var result = execute("mutation { beginOwnRead(marker: \"" + marker + "\") }");

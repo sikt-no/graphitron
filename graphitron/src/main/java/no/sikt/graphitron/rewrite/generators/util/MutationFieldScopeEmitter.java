@@ -852,6 +852,22 @@ final class MutationFieldScopeEmitter {
             .build();
     }
 
+    /**
+     * {@code private static void runAfterCommit(Runnable action)}: what every provider the carrier
+     * builds runs an after-commit action through, the router's one containment.
+     */
+    static MethodSpec runAfterCommit(ClassName errorRouter) {
+        return MethodSpec.methodBuilder("runAfterCommit")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .addParameter(Runnable.class, "action")
+            .addStatement("$T.contained($T.class, action, a -> {\n$>a.run();\nreturn $T.TRUE;\n$<}, () -> $S)",
+                errorRouter, Runnable.class, Boolean.class, "after commit")
+            .addJavadoc("Runs one after-commit action a consumer registered through {@code Graphitron.afterCommit},\n"
+                + "contained: a throw is one ERROR line naming the action's class and what it threw, and\n"
+                + "changes nothing that has committed; only a {@code VirtualMachineError} propagates.\n")
+            .build();
+    }
+
     /** {@code public static void markFieldFailed(DataFetchingEnvironment env, Throwable thrown)}. */
     static MethodSpec markFieldFailed(ClassName self) {
         var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
@@ -1239,8 +1255,8 @@ final class MutationFieldScopeEmitter {
             .addStatement("return")
             .endControlFlow()
             .beginControlFlow("try")
-            .addStatement("$T dsl = mint(pinned, new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite))",
-                DSL_CONTEXT, provider);
+            .addStatement("$T dsl = mint(pinned, new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite,"
+                + " $T::runAfterCommit))", DSL_CONTEXT, provider, self);
         return builder
             .addStatement("write.write(dsl, claimed)")
             .nextControlFlow("finally")
