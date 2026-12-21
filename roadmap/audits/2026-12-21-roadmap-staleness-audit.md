@@ -1,8 +1,8 @@
-# Roadmap staleness audit: 2026-12-18
+# Roadmap staleness audit: 2026-12-21
 
 A point-in-time review of every active roadmap item under [`roadmap/`](../) against the **current**
-state of the codebase on `claude/graphitron-rewrite` (HEAD `0a12c4b`, committed 2026-12-17 23:35 UTC,
-audited 2026-12-18). The goal is to find items whose premise no longer holds: work already shipped,
+state of the codebase on `claude/graphitron-rewrite` (HEAD `ac40128`, committed 2026-12-20 23:14 UTC,
+audited 2026-12-21). The goal is to find items whose premise no longer holds: work already shipped,
 constructs renamed or removed, dependencies that have since landed or been discarded, or specs grown
 stale enough to mislead an implementer. Every flagged item carries a recommended action and the reason
 for it.
@@ -11,113 +11,125 @@ This file is an analysis artifact, not a roadmap item: it lives in a subdirector
 (which scans `roadmap/*.md` non-recursively and requires `id:` front-matter on each) ignores it, and it
 is Markdown so the `check-adoc-tables` build step (which scans `.adoc` only) leaves it alone.
 
-This audit supersedes the `2026-12-17` staleness audit, which has been renamed into this file; only the
+This audit supersedes the `2026-12-18` staleness audit, which has been renamed into this file; only the
 latest **staleness** audit is retained. The other files in this directory are provenance (spikes,
 censuses, measurements, lineage notes) that shipped and active items cite by path; they are not staleness
 audits and are left in place.
 
 **The clone was unshallowed before any hash was reasoned about** (`git rev-parse
 --is-shallow-repository` read `true` again at the start of this run; `git fetch --unshallow` fixed it).
-`26ce30e`, the prior baseline, and `00792b0`, the prior audit's own commit, are ancestors of `0a12c4b`;
+`0a12c4b`, the prior baseline, and `4ecaf2d`, the prior audit's own commit, are ancestors of `ac40128`;
 trunk's history was not rewritten.
 
-**Baseline and method.** The prior audit measured trunk at `26ce30e` (`next-id: R1277`, 410 files,
-408 items) and was itself committed as `00792b0`. This audit measures at `0a12c4b` (`next-id: R1279`,
-**411** files, **409** items, max id on the board R1278): a window of **about 20 hours and 55 commits**
-after the prior audit's own. By scope: R1274 17, R1228 16, R876 10, R1273 3, R1248 3, `roadmap` 3,
-R1131 2, R1275 1. No `wip`, `draft` or `spike` subject reached trunk; two `!` commits (`00cf55b`,
-R1228's own-id write match, and `a675653`, R1274's store-loaded discriminated child connections), both
-with a `BREAKING-CHANGE:` footer. The delta below is a real diff, `00792b0..0a12c4b`:
+**Baseline and method.** The prior audit measured trunk at `0a12c4b` (`next-id: R1279`, 411 files,
+409 items) and was itself committed as `4ecaf2d`. This audit measures at `ac40128` (`next-id: R1288`,
+**416** files, **414** items, max id on the board R1287): a window of **about 68 hours and 78 commits**
+after the prior audit's own. By scope: R1228 19, R1274 14, R1275 10, R1283 9, `roadmap` 7, R1284 5,
+R1273 4, R876 3, R1279 3, R1285 2, R1282 1, R1248 1. No `wip`, `draft` or `spike` subject reached
+trunk; four `!` commits, each with a `BREAKING-CHANGE:` footer: R876's `46a6836` (a value parameter is
+filled by name or `argMapping` only, no by-type fallback) and `0d9f387` (a child list lookup answers one
+position per key), R1275's `d000835` (accepting types may vouch for differently shaped values) and
+R1228's `1bde037` (a write's count is read off what was authored). The delta below is a real diff,
+`4ecaf2d..ac40128`:
 
 1. Parse every `roadmap/*.md` front-matter (id, status, slug) at both commits and diff the two tables.
-   **Two ids were allocated (R1277, R1278); no item reached Done; one was discarded**, with a
-   changelog line: **R604** (`2ab4a6b`, on Alf's ruling, as the prior audit's §A recommended). Moves:
-   **R1273** Spec -> Ready (`9fb0fd8`, after a withheld round 1 and Filip's sign-off of the detail
-   sentence); **R1248** Ready -> In Progress -> In Review (`54e496a`, `e003ce5`, Filip having accepted
-   subject 2's regression). New on the board: **R1277** (`list-valued-vouched-for-field`, Backlog,
-   `depends-on` R1275) and **R1278** (`routine-answers-at-most-one-row`, Backlog, filed from an R1228
-   payload-cardinality ruling). `next-id` reads **R1279**.
-2. Diff `00792b0..0a12c4b` outside `roadmap/`: 260 files, 11,765 lines added and 5,211 deleted. Deleted:
-   six defect types (`DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED`,
-   `JOINED_TABLE_CONDITION_UNSUPPORTED`, `NODE_ID_NO_TABLE_MEMBERS`,
-   `PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED`, `PARTICIPANT_DETAIL_UNJOINED`, `WRITE_SETS_PART_OF_OWN_ID`),
-   two rule files, three corpus documents and two defect documents. The code-shaped identifiers present
-   before and absent after (36 type-cased names and 82 method-cased names, plus the deleted codes) were
-   tested against all 409 bodies. Outside the items that record their own progress (R1228, R1274),
-   **two active items cite a name that went**: R679 and R670 both cite
-   `LookupKeyDirectiveResolver.resolveAtChild`, which R876's `c7cce25` deleted (§A).
-3. Reviewer rule, read from each commit's `Claude-Session:` trailer. No In Review -> Done move. One
-   Spec -> Ready move: R1273 (`9fb0fd8`, `...Uvrdb...`), distinct from every session that wrote its
-   spec text (`...UvudL...`, `...UvuEnj...`) and from its round-1 reviewer (`...Uvw8g...`). **The rule
-   held.**
-4. Recheck the prior audit's flags. **Three resolved: R604** (discarded, as §A recommended), **R1228's
-   L5 contradiction** (`78a9d84` restated L5 as "a narrow page, then its participants' lookups", §C.5)
-   and **R1248's structural note** (Filip accepted the regression, `e003ce5` moved it to In Review,
-   §D). **None of the other §A discards (now 24 carried, R302 among them), the three Ready-to-Spec
-   recommendations (R555, R730, R1168), R427's open question, R1217's step 4, R1234's missing
-   changelog line, R901's tombstone, R467's missing `Breaking:` line or the §D backfills was
-   actioned**, and L5 was restated without naming the three Backlog items it settles (R487, R1012,
-   R1074).
+   **Nine ids were allocated (R1279 to R1287); two items reached Done; one was discarded; one was filed
+   and fixed in one commit.** Done: **R1248** (`9a78a39`, with its `Breaking:` line) and **R1273**
+   (`0520a36`, with its line). Discarded: **R1243** (`vouched-for-order-stored-once`, absorbed by R1275
+   in `7f7dfb5`, with a changelog line). **R1282** (the voucher dispatch tests' unlocked appender read)
+   was filed and fixed on Alf's ruling with the workflow bypassed, and has its line. Moves: **R1275**
+   Spec -> Ready -> In Progress -> In Review (`7f7dfb5`, `0f26fe6`, `4401849`); **R1273** Ready -> In
+   Progress -> In Review -> Done; **R1283** Backlog -> Spec (`c7cdcc4`); **R1284** filed straight to Spec
+   (`d746f93`), review round 1 withheld (`b0fb919`); **R1285** Backlog -> Spec -> Ready (`0638a80`,
+   `f628fa2`). New on Backlog: **R1279** (`long-lived-connection-cursors`), **R1280**
+   (`self-referencing-step-direction`), **R1281** (`write-payload-reads-operation-metadata`), **R1286**
+   (`compare-a-capture-with-the-pinned-version`) and **R1287** (`store-survives-an-out-of-memory-capture`).
+   **R643** was narrowed to the LSP half (`bfc2d22`), its MCP half moved to R1283. `next-id` reads
+   **R1288**.
+2. Diff `4ecaf2d..ac40128` outside `roadmap/`: 292 files, 7,007 lines added and 5,710 deleted. Deleted:
+   three defect types (`PARAMETER_AMBIGUOUS`, `PAYLOAD_SHARED_ACROSS_KINDS`,
+   `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`), eleven rule files (among them the four
+   `graphitron_occurrence_condition_*` parameter rules, `graphitron_occurrence_call_parameter_candidate`,
+   `graphitron_occurrence_identifying_write_match` and the `writePayload` source claims), four emitter
+   classes (`DiscriminatedAdmission`, `OrderByHelperEmitter`, `OrderKeys`, `ValuesJoinRowBuilder`) and
+   four fact documents. The code-shaped identifiers present before and absent after (168 after dropping
+   English words) were tested against all 414 bodies. Outside the items that record their own progress
+   (R876, R1228, R1274, R1275), **six active items cite a name that went**: R218, R219, R220 and R655
+   cite `ServiceCatalog.inferBindingsByType`, which R876's `46a6836` deleted with every by-type parameter
+   fill (§A; R655 was already there); R1119 cites `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`, which R1275
+   deleted (§C.5); R213 cites a fixture name, which does not change its §B.1 row.
+3. Reviewer rule, read from each commit's `Claude-Session:` trailer. **Two In Review -> Done moves:**
+   R1248 (`9a78a39`, `...UvsScK...`), distinct from both implementing sessions (`...UvvNjF...`,
+   `...UvwFrn...`); R1273 (`0520a36`, `...UvrhRm...`), distinct from its implementer (`...UvtPmD...`).
+   **Two Spec -> Ready moves:** R1275 (`7f7dfb5`, `...UvsnzG...`), distinct from every spec author
+   (`...UvtqSX...`, `...Uvuk2P...`, `...Uvvqv7...`); R1285 (`f628fa2`, `...JHcr6H...`), distinct from its
+   spec author (`...JGLkBq...`) and its filer (`...JFc5Px...`). **The rule held on all four.**
+4. Recheck the prior audit's flags. **Two resolved:** R1248's owed `Breaking:` line was written at
+   Done (§D), and the R1248 structural note closes with it. **None of the §A discards (26 carried), the
+   three Ready-to-Spec recommendations (R555, R730, R1168), R427's open question, R1217's step 4, R1234's
+   missing changelog line, R901's tombstone, R467's missing `Breaking:` line or the §D backfills was
+   actioned.** R1274 still does not name R288 (§B.3).
 5. Read the window's `feat`/`fix`/`refactor` commits for work that delivers or undercuts a filed item.
-   **R876 moved eight more walk refusals into the store**, each on a ruling of Alf's dated 2026-12-17:
-   an empty `@reference` path (`1a1f650`, `REFERENCE_PATH_EMPTY`), a nesting type that reaches itself
-   (`43baecc`), `@field(name:)` beside `@nodeId` on an argument or input field (`a4405b8`,
-   `NODE_ID_WITH_FIELD_NAME`), a pinned node key disagreeing with the class's (`cb30dc2`), a
-   polymorphic `@nodeId` over a participant that is no node (`4eba8f8`, retiring
-   `NODE_ID_NO_TABLE_MEMBERS`), a lookup whose result cannot hold a miss (`c7cce25`, which also
-   **accepts** a single child lookup and deletes `resolveAtChild`), a lint for a redundant `@lookupKey`
-   (`23f286c`) and a non-enum filter on a jOOQ-enum column (`6b150c2`). **R1274 took every
-   discriminated query root and child connection into the store** (`2e5331d`, `0aa267a`, `a675653`,
-   `84b9eed`: `RootQuery.Joined`, `BaseTerm`, `discriminatedSourceOf` and `storeRootRow`'s facet path
-   gone) and, by Alf's rulings S and T, **its landing 7 now takes every batched child, plain `@table`
-   children included**, absorbing R1228's L3, L4 and the batched child fetcher (`98655746`). **R1228
-   emits UPDATE from the store** (`9f16248`, `00cf55b`). **R1131 made the build Maven 4-safe**
-   (`ce60e59`). Results: one Backlog item delivered outright by a store refusal (R692), one delivered
-   since November with its cited walk message now deleted (R670), one narrowed by a ruling to a third of
-   its subject (R1172), and one N+1 bug whose fix R1274's landing 7j now plans without naming it
-   (R288).
+   **R876's `46a6836` (Alf's ruling 18, 2026-12-17: "navn eller `argMapping`, ingen reserve etter type"
+   holds everywhere)** deleted every by-type parameter fill, at `@condition` and `@service` alike, with
+   the candidate relation and `PARAMETER_AMBIGUOUS`. Three Backlog items exist only to refine that
+   inference (R218, R219, R220: §A), and R876's own node "A `@condition` and a service pair a parameter
+   with an argument by one rule" is still `open` in its body (§B.3). **R876's `0d9f387` made a child list
+   lookup positional and `ce62359` refuses an ordering directive on any lookup (`ORDER_ON_LOOKUP`)**:
+   R679's premise, that a child lookup has no positional contract, is now false outright (§A, sharpened),
+   and R567's ordering and window halves are now store refusals, leaving one production throw (§B.3).
+   **R1228's `1bde037`** restates `multiRow` as "a list, for every verb, an input covering a key
+   included", which R509, R245 and R145 each read differently (§B.3, §C.4). **R1275** lets accepting types
+   vouch for differently shaped values, reversing a rule R1119's design section still states (§C.5).
+   **R1274** took every plain, routed, multi-hop and facet-filling child connection into the store and
+   put every read's `@orderBy` order behind one dispatch over stored facts. **R1228's `425cf7f`**
+   delivered the lift half of R1245, which R1245's body records (clean). **R1283** (Spec) re-scopes the
+   MCP server as agent-owned and lists the items whose premise it changes (R643, R913, R594, R1184,
+   R684); since R1283 itself defers those decisions to Alf, they are notes, not flags (§B.3).
 
 As before, the carried flags are **symbol-evidence-backed, not a full prose read of every body**; the
 recommended action for most is a re-derive that will confirm or dissolve the flag.
 
-## What changed since the 2026-12-17 audit
+## What changed since the 2026-12-18 audit
 
-- **Done: none.** The In Review queue grew to **four**: **R1248** joined (since `e003ce5`); **R1113**
-  (since 2026-11-19, **29 days**), **R534** (since 2026-11-23, **25 days**) and **R1129** (since
-  `6791a76`, two days) still have no review commit. **Recommend reviewing R1113 before R1129** (carried:
-  R1129's begin message is an `@outbox` companion on R1113's directive).
-- **Discarded (one), with a changelog line:** R604 (`2ab4a6b`).
-- **R1248** (In Review): Filip ruled on subject 2 (accept +12.1 s on 69.4 s), recorded in the body with
-  a rework handover for the Done review's two findings. Its `BREAKING-CHANGE:` footer (`f4df813`) still
-  owes a top-of-changelog `Breaking:` line at Done (§D).
-- **R1274** (In Progress, the window's other busiest item): landings 2 to 7b on trunk; rulings K to V.
-  Its body reads clean against the tree (the relations, codes and emitters it names resolve, and the
-  six codes it retired are listed under its own retired vocabulary). It does **not** name R288, whose
-  whole subject its landing 7j deletes (§B.3).
-- **R1228** (In Progress): UPDATE emitted from the store, a write keyed by its own row's node id matched
-  on every column the id encodes (`!`), L5 restated, and L3, L4 and the batched child fetcher handed to
-  R1274's landing 7. The L5 contradiction flagged yesterday is resolved (§C.5).
-- **R876** (In Progress): eight refusals moved into the store (above), each on Alf's ruling; its body
-  now gives every remaining walk refusal theme one node (`1bc1e37`).
-- **R1131** (In Progress): step 47, Maven 4 safety (`ce60e59`). Its first commit in several windows.
-- **Spec (31):** **R1273** left for Ready; **R1275** took a spec review round 1 with sign-off withheld
-  (`0d5c1f3`), its findings in its body. Both clean.
-- **Ready (15):** **R1248** left for In Progress; **R1273** joined, clean.
-- **New Backlog (two): R1277, R1278.** Both read clean. R1277's `depends-on` edge to R1275 is live
-  and its "Before taking this up" section asks the reporter's need be confirmed first, which is the item
-  guarding itself, not drift. R1278 cites `sql_routine`, `graphitron_routine_result` and
-  `ROUTINE_RETURN_NOT_OBJECT`, all of which resolve.
-- **R1107**, **R1160**, **R1119**, **R454**, **R1235**, **R1232** (In Progress): no commit of their
-  own (R1232 is named by an R876 node, `b2c538f`).
-- **Effect on flags.** **New:** R692, R670 (§A), R1172, R288 (§B.3). **Sharpened:** R679 (§A),
-  R76 (§B.1), R487, R1012, R1074 (§B.3). **Resolved:** R604 (discarded), R1228's L5 row (§C.5),
-  R1248's structural note (§D, reduced to the owed `Breaking:` line).
+- **Done (two):** **R1248** (`generate-cold-run-store-in-memory`) and **R1273**
+  (`defect-prune-by-stage-and-kind`), both with changelog lines, R1248's as a `Breaking:` line. R1129's
+  body records that R1273 superseded its "configuration stage writes the outbox's configuration
+  defects" passage (`8cf819a`), which is the practice this audit keeps asking for.
+- **Discarded (one), with a changelog line:** R1243, absorbed by R1275. **Filed and fixed (one):** R1282.
+- **In Review (four):** **R1275** joined (`4401849`). **R1113** (since 2026-11-19, **32 days**),
+  **R534** (since 2026-11-23, **28 days**) and **R1129** (since `6791a76`, five days) still have no
+  review commit. **Recommend reviewing R1113 before R1129** (carried). R1275 owes a `Breaking:` line at
+  Done for `d000835` (§D).
+- **R1228** (In Progress, the window's busiest): UPDATE and DELETE read RETURNING, SET and the null clear
+  from the store; a write's count is authored and stored once, in
+  `graphitron_occurrence_producer_cardinality` (`!`); a write hands its payload the written table's
+  records, and a delete may share a payload (`PAYLOAD_SHARED_ACROSS_KINDS` gone). It filed R1281 when
+  its payload source rulings were withdrawn. Body reads clean against the tree.
+- **R1274** (In Progress): landings 7c to 7f and the facet-filling children; rulings W to AG. Body
+  reads clean; still does not name R288 (§B.3).
+- **R876** (In Progress): three commits, two `!`, none with a `Breaking:` line and none recorded in its
+  body, which was last edited 2026-12-17 (§B.3, §D).
+- **Spec (32):** R1275 left; **R1283** and **R1284** joined; **R1285** passed through to Ready. R1283
+  and R1284 read clean (R1284's round-1 findings are in its body, and its answer filed R1286 and R1287).
+- **Ready (15):** R1273 left; **R1285** joined, clean.
+- **New Backlog (five): R1279, R1280, R1281, R1286, R1287.** All read clean. R1279's
+  `FetchDBMethodGenerator` and `QueryHelper` are 9.4.4 classes it names as the cursor baseline, not live
+  code. R1280 states its own relation to R1245 and R1228's `425cf7f`.
+- **R1107**, **R1160**, **R1119**, **R454**, **R1235**, **R1232**, **R1131** (In Progress): no commit
+  of their own.
+- **Effect on flags.** **New:** R218 (§A), R567 (§B.3). **Moved to §A:** R219 and R220 (from §C.4).
+  **Sharpened:** R679 (§A), R1119 (§C.5), R509 (§B.3), R245 and R145 (§C.4), R876's own body (§B.3).
+  **Resolved:** R1248's owed `Breaking:` line (§D).
 
-**Flag totals.** Prior ~195; four added (R692, R670, R1172, R288), two resolved (R604, R1228's L5
-row): **~197 flagged items: 26 §A (+R901 structural) / ~84 §B / ~87 §C**, plus two live board-level
-structural flags and one note (§D). **The §A backlog is 26 items deep; the only §A row actioned in two
-days was the one Alf ruled on (R604), so the queue is drained by ruling, not by sessions reading this
-file.**
+**Flag totals.** Prior ~197; two added (R218, R567), none resolved among the item flags, and the §A
+table recounted row by row (it held 28 items, not the 26 the prior total said): **~201 flagged items:
+31 §A (+R901 structural) / ~85 §B / ~85 §C**, plus three live board-level structural flags and notes
+(§D). **The §A backlog is now 31 items deep and no §A row was actioned in three days.** The only
+discards this window were made by the absorbing item's own sign-off (R1243), which is the practice that
+works; the §A queue is still drained by ruling, not by sessions reading this file. **The cheapest single
+batch on the board** is R218, R219 and R220: one ruling of Alf's already made them moot, so they need a
+changelog line each, not a decision.
 
 ## Standing headline: the `intent_` family is now wholly gone, and with it the materialization register; about 40 Backlog and Spec items still plan against it
 
@@ -223,37 +235,38 @@ file.**
   gatherers' capture and anchor phases. Items that cite "stratum" or the `intent_` names as live
   mechanisms are the stale set.
 
-## Status snapshot (411 files, 409 items)
+## Status snapshot (416 files, 414 items)
 
-[`roadmap/README.md`](../README.md) is the roll-up. By `status:` front-matter: Backlog 348, Spec 31,
+[`roadmap/README.md`](../README.md) is the roll-up. By `status:` front-matter: Backlog 352, Spec 32,
 Ready 15, In Progress 10, In Review 4, Done 1 (the Done one is a tombstone, §D).
 
-- **In Progress (ten):** **R1274** (`joined-table-interfaces-from-the-store`, the window's busiest item:
-  every discriminated query root and its facets read from the store, the discriminated child connection
-  and its condition methods loaded by the store, landing 7 widened to every batched child), **R1228**
-  (`emitters-read-the-store`: UPDATE emitted from the store, L5 restated, L3 and L4 handed to R1274),
-  **R876** (`derived-read-cost-is-a-shape-problem`: eight walk refusals moved into the store, every
-  remaining refusal theme given a node), **R1131** (`clean-build-under-five-minutes`, step 47), R1232
-  (`construct-builds-a-type-from-the-current-context`, no commit; an R876 node now names it), R1107
-  (`fk-ambiguity-resolved-by-node-key-columns`, no commit since 2026-12-10; see below), R454
-  (`routine-write-result-shapes`, no commit; §C.5), R1119 (`signed-reference-entities-across-subgraphs`,
-  no commit; §C.5), R1160 (`tests-read-shared-fact-stores`, no commit for an eighteenth window; §C.5)
-  and R1235 (`fact-model-page-explains-the-store`, no commit).
+- **In Progress (ten):** **R1228** (`emitters-read-the-store`, the window's busiest item: UPDATE and
+  DELETE read from the store, a write's count authored and stored once, a write's payload handed the
+  written table's records), **R1274** (`joined-table-interfaces-from-the-store`: every plain, routed,
+  multi-hop and facet-filling child connection loaded by the store, every read's `@orderBy` order behind
+  one dispatch), **R876** (`derived-read-cost-is-a-shape-problem`: by-type parameter fills deleted, child
+  list lookups positional, ordering on a lookup refused; its body not updated, §B.3), R1131
+  (`clean-build-under-five-minutes`, no commit), R1232 (`construct-builds-a-type-from-the-current-context`,
+  no commit), R1107 (`fk-ambiguity-resolved-by-node-key-columns`, no commit since 2026-12-10; see below),
+  R454 (`routine-write-result-shapes`, no commit; §C.5), R1119 (`signed-reference-entities-across-subgraphs`,
+  no commit; §C.5, sharpened), R1160 (`tests-read-shared-fact-stores`, no commit for a nineteenth window;
+  §C.5) and R1235 (`fact-model-page-explains-the-store`, no commit).
 - **In Review (four):** **R1113** (`transactional-outbox-directive`), since `fcbceef2` on 2026-11-19,
-  **29 days with no review commit**; its handover describes a carrier R1192 rewrote, cites a deleted
+  **32 days with no review commit**; its handover describes a carrier R1192 rewrote, cites a deleted
   test, names `outboxHook`, which R1228 replaced, and its sample's `rowsCreateFilm`, which went with the
   walk's INSERT path (§C.5). R1249, R1256, R1263 and R1266 (all Done) shipped outbox work on top of it,
   and **R1129** (In Review since `6791a76`) adds a begin message to every mutation field's `@outbox`, so
   its review judges a delivery five later items build on. **R534** (`record-key-decode-null-write-erasure`),
-  since `e140bfa` on 2026-11-23, **25 days** (§C.5). **R1248** (`generate-cold-run-store-in-memory`)
-  joined at `e003ce5` with Filip's ruling recorded; it owes a `Breaking:` line at Done (§D).
+  since `e140bfa` on 2026-11-23, **28 days** (§C.5). **R1275** (`vouched-for-shape-per-accepting-type`)
+  joined at `4401849`; it owes a `Breaking:` line at Done for `d000835` (§D). R1248 left for Done.
   **Recommend reviewing R1113 before R1129.**
-- **Spec (31):** **R1273** left for Ready; **R1275** (`vouched-for-shape-per-accepting-type`) holds a
-  withheld round-1 review, findings in its body. Both clean.
+- **Spec (32):** **R1275** left for Ready and on to In Review; **R1283** (`agent-owns-its-mcp-server`)
+  and **R1284** (`capture-modules-with-the-running-version`, round 1 withheld, answered with a plan)
+  joined; **R1285** passed through to Ready. All clean.
 - **Ready (15):** R427, R555, R684, R730, R838, R1137, R1167, R1168, R1184, R1206, R1217, R1251, R1252,
-  R1270 and R1273. **Eleven of the fifteen carry flags** (§B.3, §C.5): R427, R555, R684, R730, R838,
+  R1270 and R1285 (R1273 left for Done). **Eleven of the fifteen carry flags** (§B.3, §C.5): R427, R555, R684, R730, R838,
   R1137, R1167, R1168, R1184, R1206 and R1217 (step 4 still plans its two refusals into the relation
-  `811f045` deleted). R1251, R1252, R1270 and R1273 are clean. Three should go back to Spec before anyone
+  `811f045` deleted). R1251, R1252, R1270 and R1285 are clean. Three should go back to Spec before anyone
   picks them up: R555, R730 and R1168 (R1168's decision 1 is contradicted outright by
   `<disabledRules>` silencing defect codes, and since `ecb47ff` the "rule 8 goes" half of its plan is
   already done); R1137 needs its plan read against Alf's 2026-12-01 ruling on a second defect for one
@@ -292,7 +305,7 @@ Ready 15, In Progress 10, In Review 4, Done 1 (the Done one is a tombstone, §D)
 | **R707** jooq-record-param-pipeline-body-string-assertions | Backlog | **New.** Wants `JooqRecordServiceParamPipelineTest` to stop asserting on rendered method-body strings (`methodBody`, `singularHelperBodies`, three `contended...` cases). The test class was deleted by `4df4e92` with the rest of the walk's service tests (`InputBeanGroupingPipelineTest` too), the helpers it asserted on are no longer emitted by the walk, and the principle the item argues from is now stated for every emitter: "every emitted unit is compiled and called at the unit tier" (`42c979d`). Last edited 2026-08-18. | **Discard, recording `4df4e92` and `42c979d`.** |
 | **R960** jooq-written-sql-relations-declare-the-catalog-gatherer | Backlog | **New, 2026-12-07; delivered on 2026-09-20 and missed by every prior audit.** Its goal is that the fourteen `sql_` relations declaring owner `catalog` declare `jooq`, the gatherer that writes them. `d2a2e4d` ("The classpath is captured where the classpath is read", 2026-09-20, two days after the filing) changed 21 `sql_` owner rows from `catalog` to `jooq` and deleted `CatalogFactCapture`, whose javadoc the body quotes as its evidence. Today all 26 `sql_` rows in `meta_relation` declare `jooq` and none `catalog`. The question its Tests section leaves open (a gate comparing a declared owner against its writer) is R877's ownership work, as the body itself says. Last edited 2026-09-18. | **Discard, recording `d2a2e4d`.** If an owner-against-writer gate is still wanted, it belongs in R877's plan. |
 | **R1225** accept-onto-node-id-key-refused | Backlog | **New, 2026-12-08: its subject was retired by R1207.** Goal: an `@accept` whose vouchers decode onto a node id key is a stored defect rather than an `IllegalStateException` from `EntityKeyQuery.keySources` ("accepts vouchers decoding onto key #n, whose field 'id' reads no column"), with the open question whether a voucher may decode onto a node id key at all. R1207's `a58fde8` (`feat!`, "the voucher no longer keys an entity") answered it by removing the mechanism: an accepting type is reached by its own `@key` and the voucher travels beside it, the token carries only its vouched-for section (`6c65168`), `@accept` now declares only `scope:` and `vouchesFor:` (no `key:`), and `graphitron_accept_key`, its rule, `graphitron_ast_accept_key_entry` and every `VOUCHER_ACCEPT_KEY_*` code are deleted. The quoted exception message is `grep`=0. Neither R1207's body nor its commits name R1225, so it was not closed with the absorption. Last edited 2026-12-01. | **Discard, recording R1207 (`a58fde8`, `6c65168`)** as what removed the voucher's key decode. R1207 is In Review, so its Done gate is the natural place to write the line. |
-| **R679** child-lookup-positional-rationale | Backlog | **New, 2026-12-08: delivered by deletion.** Goal: correct the rationale `LookupKeyDirectiveResolver.resolveAtChild` gives when it refuses `@asConnection` beside `@lookupKey` on a child (it claims the root lookup's positional contract), with the assertion in `GraphitronSchemaBuilderTest`'s `AS_CONNECTION_LOOKUP_REJECTED` and the `split-lookup` document's prose. R876's `25e527a` deleted that walk refusal and its test case: the store's `LOOKUP_KEY_ON_CONNECTION` refuses the shape first, at root and child (`defects/lookup-key-refusals.graphqls:69-70`), and its message gives the reason the item asked the Spec to confirm ("a lookup answers the keys it is given where a connection pages through rows"). "positional correspondence" is `grep`=0 outside `roadmap/`. Last edited 2026-08-14. **2026-12-18:** the method itself is gone: R876's `c7cce25` deleted `resolveAtChild` with its single-cardinality refusal, so the item's first cited symbol no longer resolves either. | **Discard, recording `25e527a` and `c7cce25`.** |
+| **R679** child-lookup-positional-rationale | Backlog | **New, 2026-12-08: delivered by deletion.** Goal: correct the rationale `LookupKeyDirectiveResolver.resolveAtChild` gives when it refuses `@asConnection` beside `@lookupKey` on a child (it claims the root lookup's positional contract), with the assertion in `GraphitronSchemaBuilderTest`'s `AS_CONNECTION_LOOKUP_REJECTED` and the `split-lookup` document's prose. R876's `25e527a` deleted that walk refusal and its test case: the store's `LOOKUP_KEY_ON_CONNECTION` refuses the shape first, at root and child (`defects/lookup-key-refusals.graphqls:69-70`), and its message gives the reason the item asked the Spec to confirm ("a lookup answers the keys it is given where a connection pages through rows"). "positional correspondence" is `grep`=0 outside `roadmap/`. Last edited 2026-08-14. **2026-12-18:** the method itself is gone: R876's `c7cce25` deleted `resolveAtChild` with its single-cardinality refusal, so the item's first cited symbol no longer resolves either. **2026-12-21: its premise is now false, not just its seat.** R876's `0d9f387` (`fix!`, Alf, 2026-12-18: "Lookup means positional so this is a fix") made a child list lookup answer one position per key, as a root lookup does, so the rationale the item calls wrong is today the manual's contract at every site (`lookupKey.adoc`, `splitQuery.adoc`), and `GraphQLQueryTest.splitLookupTableField_filterExcludesActorsNotInFilm`, the pinned behaviour it leaned on, no longer describes what a child lookup does. | **Discard, recording `25e527a`, `c7cce25` and `0d9f387`.** |
 | **R670** root-lookup-connection-diagnostic | Backlog | **New, 2026-12-18: delivered by the store since 2026-11-15, its cited code now gone.** Goal: a root `@lookupKey` beside `@asConnection` should be told the real problem, not "`@lookupKey` requires a `@table`-annotated return type" off the promoted connection type, by a wrapper check in `LookupKeyDirectiveResolver.resolveAtRoot` reusing `resolveAtChild`'s message. The store's `LOOKUP_KEY_ON_CONNECTION` (R876, `2459067`, 2026-11-15) refuses exactly this shape at the root before the walk reads it (`defects/lookup-key-refusals.graphqls:36`, `Query.filmsPaged`, pinned at `:70`), with the message "The field returns a connection, which pages where a lookup answers the keys it is given". `resolveAtRoot` now only asserts table-boundness and names the store code; `resolveAtChild`, whose message the fix would reuse, was deleted by `c7cce25`. Never flagged before; last edited 2026-08-14. | **Discard, recording `2459067` (the store code) and `c7cce25`.** |
 | **R692** inert-element-less-reference-rejection | Backlog | **New, 2026-12-18: delivered outright by a commit that does not name it.** Goal: `@reference(path: [])` refused wherever it is written (field, argument, input field), the two `ReferenceFilterRemoteColumnPipelineTest` cases pinning the inert binding becoming rejections, and `join-with-references.adoc` stating the rule. R876's `1a1f650` (Alf, 2026-12-17: "Dette er ikke en gyldig form") made it `REFERENCE_PATH_EMPTY` at every site (field, chain, argument, input field, after a root `@routine`), deleted both pipeline cases and the walk's `Local` fallback, and rewrote `join-with-references.adoc`'s pitfall and `reference.adoc`'s constraint; `defects/reference-path-empty.graphqls` pins it. `@referenceFor(path: [])` was left alone, which the item also left alone. Last edited 2026-10-14. | **Discard as delivered, recording `1a1f650`.** |
 | **R532** single-producer-rejection-seed | Backlog | **New, 2026-12-10: delivered by deletion.** Wants `TypeBuilder.surfaceMultiProducerRejections` to call `bindingRejectionVerdict` instead of mirroring its demotion, pinned by `R96RecordBindingPipelineTest.multiProducerInput_reachableThroughTheWalk_keepsTypedRejection`. R876's `1354769` deleted both methods, the look-ahead and participant guards that consumed the verdict, and the test case: the walk no longer refuses a type its producers back with different classes, because the store now refuses it at the type's definition as `TYPE_BACKING_CONTESTED` or `TYPE_BACKING_TABLE_DISAGREES` (`ccb2f43`) and that verdict stops the build before the walk classifies anything. There is no duplicated construction left to route. One residue remains and belongs to R876, not here: `Rejection.AuthorError.RecordBindingMultiProducer` is still declared, kept (per `1354769`) only because `RejectionSeverityCoverageTest` constructed it, and `f35bcf5` moved that test to `RejectionResidueCoverageTest` the same day (cross-cutting 19). | **Discard, recording `1354769` and `ccb2f43`.** |
@@ -303,6 +316,9 @@ Ready 15, In Progress 10, In Review 4, Done 1 (the Done one is a tombstone, §D)
 | **R282** fk-key-hint-sibling-scope | Spec | **New, 2026-12-16: its spine was deleted as unreachable.** Its own Spec findings say the value "lives at the record-FK surface": slice 1 lifts `BuildContext.resolveRecordFkTargetColumns`' `@reference(key:)` miss onto the typed, scoped, namespaced hint and retypes `RecordFkTargets.Rejected`. R876's `9b001f9` found both unreachable from every entry point (only tests called them) and deleted them. Slice 2, scoping `unknownForeignKeyRejection` (still present), is by the item's own finding 1 a **defensive-only** surface no author typo reaches, kept as "cheap symmetry, not as the point". Last edited 2026-07-22. | **Discard, recording `9b001f9`.** The surviving slice is walk polish on a defensive arm, which `1d995ad` rules out of further investment; drop R1107's neighbour note about it in the same commit. |
 | **R694** service-bean-helper-dedup-by-binding-shape | Backlog | **Moved from §B.3: the last cited seat was deleted.** Says the `create<Bean>` helpers on a `<Type>Fetchers` class are deduplicated by bean class alone, at `InputBeanInstantiationEmitter.collectTransitively` and `TypeFetcherGenerator.registerBeanHelper`. `registerBeanHelper` went with `a5b3134`; the prior audit noted `collectTransitively` survived but no `@service` reached it. R876's `1b1ac07` has now deleted `InputBeanInstantiationEmitter` and `FetchersHelperNames` as unreachable from every entry point. A service's inputs are built by the store-fed `BuildEmitter`. Last edited 2026-08-17. | **Discard, recording `a5b3134` and `1b1ac07`.** If a bean class backing two input types is a live concern for `BuildEmitter`, that is one fact document, not this item. |
 | **R302** rename-childfield-to-sourcefield | Backlog | **New, 2026-12-17: its vocabulary and its acceptance gate are gone.** A mechanical rename of the walk's sealed `ChildField` (about 1,200 references today) to `SourceField`, so the code matches "the `Source` carrier" of R222's model. That carrier axis left the code with the arrival fold (`3b17e40`, `Source`, `OnlyChild`, 2026-12-15), its acceptance gate (`LeafCoverageReportTest` leaf count unchanged) went with `89ce375`, and `1d995ad` records the walk's classifier, which `ChildField` is the spine of, as no longer invested in: R1228 deletes it by emitter node. A 1,200-reference rename of a hierarchy being deleted, toward a name that no longer means anything, buys nothing. Last edited 2026-06-13. | **Discard, recording `3b17e40`, `89ce375` and `1d995ad`.** |
+| **R218** binding-provenance-on-paramsource-arg | Backlog | **New, 2026-12-21: its subject was deleted by ruling.** Goal: split `ParamSource.Arg` by how a binding was found (`argMapping`, a same-name match, the arity-unique or type-unique inference branch) so an inferred binding audits cleanly, with an optional "strict mode" disabling inference. R876's `46a6836` (Alf's ruling 18, 2026-12-17: "navn eller `argMapping`, ingen reserve etter type" holds everywhere) deleted every by-type fill at `@condition` and `@service`, `ServiceCatalog.inferBindingsByType` with them; an unfilled parameter is `PARAMETER_UNFILLED` and its statement names the `argMapping` entry to write. Both inferred arms are gone, strict mode is the only mode, and the two provenances left are both authored. | **Discard, recording `46a6836` and ruling 18.** |
+| **R219** unify-inference-rule-by-javatypekey | Backlog | **Moved from §C.4, 2026-12-21: its subject was deleted by ruling.** Goal: collapse the arity-unique and type-unique inference branches of `inferBindingsByType` into one rule over a `JavaTypeKey`. `46a6836` deleted both branches and the method (above), and with them the store's `graphitron_occurrence_call_parameter_candidate` and `PARAMETER_AMBIGUOUS`; `JavaTypeKey` was never built. There is nothing left to unify. | **Discard, recording `46a6836` and ruling 18.** |
+| **R220** consolidate-sources-shape-predicates | Backlog | **Moved from §C.4, 2026-12-21: two of its three predicates are gone and the third has no partner.** Goal: merge `looksLikeSourcesShape`, `couldBeSourcesShape` and `classifySourcesType` into a shape predicate and a coordinate-aware gate, so the by-type inference stops skipping a root `List<XRecord>`. `looksLikeSourcesShape` went earlier (carried §C.4); `couldBeSourcesShape`, the inference gate, went with `46a6836`, since there is no inference to gate. `ServiceCatalog.classifySourcesType` is the one predicate left, with a single caller. | **Discard, recording `46a6836`**; if anything of the root `List<XRecord>` case survives, it is a classification question for R876's `@service` nodes, not this item. |
 | **R901** trailing-segments-is-a-boolean | Done | Structural: see §D. | **Finish the Done transition**: record the changelog entry and delete the file (or hold deliberately and say why). |
 
 R520 (`table-on-input-removal-housekeeping`) stays a coherent deliberately-deferred docs tail. R846
@@ -393,7 +409,7 @@ body and `graphitron-model.sql` as the source of current names; several may then
 | **R468** oracle-ras-session-hook-execution-coverage | Backlog | **Carried from 2026-11-18.** States that session identity "mounts through the `<sessionState>` method hooks (a static `<mount>` method ... passed to `<unmount>`)". Those plugin hooks are retired (R1119 `e3a3ecf68`); mounting is now the consumer's `ConnectionSources.mounting`, so the code an Oracle execution test would cover is consumer-side wiring around a generated source. | **Re-spec** against `ConnectionSources.mounting`, or **discard** if Oracle RAS coverage is now a consumer concern rather than generated code. |
 | **R1159** evicted-connection-returns-to-pool-dead | Backlog | **Carried from 2026-11-18.** Title and premise are "a rejected mount poisons the pool" through `PinnedConnection.evict`. The mount is now the consumer source's (`ConnectionSources.mounting`) and Graphitron "owns each lease's lifecycle" through `release()`/`abort()` (`ConnectionRuntimeClassGenerator`); `abort()` is still how a lease that cannot be settled is discarded, so the Agroal hazard it found may well survive on the settle path. | **Re-derive**: reproduce on the current lease (`abort()` after a failed settle) and retitle off "rejected mount"; discard if the lease path no longer reaches `Connection.abort` on a pooled wrapper. |
 | **R1139** field-condition-override-over-unbound-argument | Backlog | **Carried, sharpened: now very likely delivered.** Goal: under a field-level `@condition(override: true)`, an argument matching no column is accepted when a parameter of the condition method reads it and rejected when none does. The store has stated both halves since the 2026-11-19 window: a filter argument naming no column is `COLUMN_UNRESOLVED` only where "no override reads it" (`95259039f`), and a slot an overriding condition leaves unread is `ARGUMENT_UNBOUND` (`9134c3673`), both read off `graphitron_occurrence_taken`. The prior audit's one open doubt was whether the walk still refused kreg's `spraakkoder` shape first. **The 2026-11-20 window's `540f078` deleted both walk refusals** (`mintCascadeVerdict`'s use-keyed verdict and `projectFilters`' refusal of an `UnboundArg`), keeping only the case of an argument with its own `@condition(override: false)`, which is not this item's. `defects/filter-column-unresolved` pins the shape: `filmsByBogusKeyAndPrefix` has a field-level override whose method reads `titlePrefix`, an argument naming no column, and only the unread `bogusKey` is refused. The check its Direction says to reuse (`SuppressedSlot`, `ReadSet`) is deleted, and the argument-level item it depends on has shipped. | **Discard, recording `9134c3673`, `95259039f` and `540f078`**, after running the item's own minimal case (`@splitQuery` with a `@reference` condition path, which the pinned fact document does not combine) as a fact document. If that combination is still refused, the refusal is a walk leftover and a node of R876, not this item's Direction. **2026-11-24:** R1205 was filed for the `@nodeId` sibling of this shape without naming R1139. **2026-11-25:** R1205 (now Spec) names R1139 and agrees it is delivered; when R1139 is discarded its changelog line should point at R1205 as the case that remains. |
-| **R509** bulk-dml-payload-input-order | Backlog | **Carried from 2026-11-19.** Its product stance is that bulk mutation payloads match input order "wherever we can make that true by construction", with a lint wherever not, worked per verb (UPDATE by a threaded `idx`, INSERT by pinned engine behaviour, DELETE undecided). Alf ruled on 2026-11-18 where input order is **owed**: only on a plural identifying field, declared by `@lookupKey` on a root field or taken by an insert, a delete or a routine write with one list argument answering a list (`docs/architecture/reference/code-generation-triggers.adoc`; `graphitron_occurrence_input_order`, `fc065a143`). That settles the scope question the item leaves to Spec, makes the obligation a stored fact a refusal can read instead of a walk-side lint, and does not name bulk UPDATE among the shapes that owe it. Its mechanism cites (`TypeFetcherGenerator.emitKeysTransaction`, the `rows<Name>` companion) are walk-side. Last edited 2026-07-21. **2026-12-15:** R1268 (`jooq-pro-emission`, Backlog) argues the opposite of this item's INSERT stance: it says `INSERT ... VALUES ... RETURNING` relies on an order SQL does not promise and proposes `MERGE ... RETURNING` a source ordinal (PostgreSQL 17+, jOOQ Pro) to guarantee it. R1228's `7e3d36d` also changed what an INSERT returns (key columns only, the payload read after commit by key), which moves where order is decided. Settle the INSERT stance in one place: either R509 adopts R1268's mechanism as its INSERT answer and names it, or R509 records why pinned engine order is enough and R1268 drops the input-order motivation. **2026-12-16: its DELETE stance is answered.** R1228's DELETE flip (`59330d7`, Alf 2026-12-15) emits a list delete as one statement, `deleteFrom(t).where(row(keys).in(rows)).returning(keys)`, **matched back to input order by key**, a key named twice answered in each slot and a key matching no row answered with the input key; a write matching many rows (input covering no key, `multiRow` set) hands what follows from that, refused into a single `ID` (`MANY_KEYS_INTO_ONE`). That is the "candidate fixes, to be decided at Spec" its bulk-DELETE and multiRow-broadcast bullets leave open. UPDATE is the only verb left on the walk, so its `emitKeysTransaction` UPDATE arm is the next to move. **2026-12-17: UPDATE's stance is being stated by R1228.** `5b999d0` took UPDATE up on Alf's rulings a to h; `810f934` refuses a `multiRow` UPDATE covering no key (`WRITE_BY_FILTER_UNSUPPORTED`) and makes a `multiRow` UPDATE whose input covers a key match one row per key, as a DELETE's does; `26ce30e` stores an UPDATE's miss readings (`ANSWER_NULL`, `FAIL_COUNTING_MISSES`, `LEAVE_OUT`) and the key its input covers. The walk still emits UPDATE until the flip. Of R509's three verbs, DELETE is answered, UPDATE is being answered, and INSERT's stance is contested with R1268. | **Hold until R1228 flips UPDATE, then discard into R1228** with a Discarded line naming the DELETE and UPDATE flips, and move the INSERT input-order question to R1268 (or record there why pinned engine order is enough). Until then, the UPDATE implementer names R509 in the handover. |
+| **R509** bulk-dml-payload-input-order | Backlog | **Carried from 2026-11-19.** Its product stance is that bulk mutation payloads match input order "wherever we can make that true by construction", with a lint wherever not, worked per verb (UPDATE by a threaded `idx`, INSERT by pinned engine behaviour, DELETE undecided). Alf ruled on 2026-11-18 where input order is **owed**: only on a plural identifying field, declared by `@lookupKey` on a root field or taken by an insert, a delete or a routine write with one list argument answering a list (`docs/architecture/reference/code-generation-triggers.adoc`; `graphitron_occurrence_input_order`, `fc065a143`). That settles the scope question the item leaves to Spec, makes the obligation a stored fact a refusal can read instead of a walk-side lint, and does not name bulk UPDATE among the shapes that owe it. Its mechanism cites (`TypeFetcherGenerator.emitKeysTransaction`, the `rows<Name>` companion) are walk-side. Last edited 2026-07-21. **2026-12-15:** R1268 (`jooq-pro-emission`, Backlog) argues the opposite of this item's INSERT stance: it says `INSERT ... VALUES ... RETURNING` relies on an order SQL does not promise and proposes `MERGE ... RETURNING` a source ordinal (PostgreSQL 17+, jOOQ Pro) to guarantee it. R1228's `7e3d36d` also changed what an INSERT returns (key columns only, the payload read after commit by key), which moves where order is decided. Settle the INSERT stance in one place: either R509 adopts R1268's mechanism as its INSERT answer and names it, or R509 records why pinned engine order is enough and R1268 drops the input-order motivation. **2026-12-16: its DELETE stance is answered.** R1228's DELETE flip (`59330d7`, Alf 2026-12-15) emits a list delete as one statement, `deleteFrom(t).where(row(keys).in(rows)).returning(keys)`, **matched back to input order by key**, a key named twice answered in each slot and a key matching no row answered with the input key; a write matching many rows (input covering no key, `multiRow` set) hands what follows from that, refused into a single `ID` (`MANY_KEYS_INTO_ONE`). That is the "candidate fixes, to be decided at Spec" its bulk-DELETE and multiRow-broadcast bullets leave open. UPDATE is the only verb left on the walk, so its `emitKeysTransaction` UPDATE arm is the next to move. **2026-12-17: UPDATE's stance is being stated by R1228.** `5b999d0` took UPDATE up on Alf's rulings a to h; `810f934` refuses a `multiRow` UPDATE covering no key (`WRITE_BY_FILTER_UNSUPPORTED`) and makes a `multiRow` UPDATE whose input covers a key match one row per key, as a DELETE's does; `26ce30e` stores an UPDATE's miss readings (`ANSWER_NULL`, `FAIL_COUNTING_MISSES`, `LEAVE_OUT`) and the key its input covers. The walk still emits UPDATE until the flip. Of R509's three verbs, DELETE is answered, UPDATE is being answered, and INSERT's stance is contested with R1268. **2026-12-21: `multiRow` was restated under it.** R1228's `1bde037` (`feat!`) makes `multiRow` mean "answers a list" for every verb, an input covering a key included (matched one row per key), and refuses a single value over it (`MANY_KEYS_INTO_ONE`) or a list over a one-row write (`LIST_OVER_ONE_VALUE`); `a09ba04` runs a `multiRow` UPDATE and DELETE keyed by the primary key against the database. R509's "multiRow DELETE broadcast: one input row deletes many database rows" bullet no longer describes a keyed `multiRow` write at all. The UPDATE emitter is still the walk's (`TypeFetcherGenerator.emitKeysTransaction` survives; R1228's UPDATE node is `open`, handed over 2026-12-18). | **Hold until R1228 flips UPDATE, then discard into R1228** with a Discarded line naming the DELETE and UPDATE flips, and move the INSERT input-order question to R1268 (or record there why pinned engine order is enough). Until then, the UPDATE implementer names R509 in the handover. |
 | **R1110** single-field-over-to-many-path-returns-arbitrary-row | Backlog | **Carried from 2026-11-19, light.** The defect is live for reads (`OrderByResolver`, `ProjectionUnitRenderer` and `SplitRowsMethodEmitter` all still exist). Two things moved under it: the "target-side columns cover a candidate key" primitive it says both it and a sibling item need is now a stored fact, `graphitron_join_path_step_to_one` (`b346c4f03`), and for the routine-write case Alf ruled the second of its two "Which fix" options, a single-record field over a path that fans out is a defect, refused as `ROUTINE_WRITE_PATH_FANS_OUT` (`578eab1e7`). | **Keep; restate "Open for Spec"** to name `graphitron_join_path_step_to_one` as the to-many test and record the routine-write ruling as precedent for the read side (or say why reads differ). A good candidate to move to Spec now that the primitive exists. |
 | **R592** lint-rule-reference-page | Backlog | **Carried from 2026-11-20, sharpened.** Wants a manual page for "a closed set of fifteen rules" in `LintRule`, on the grounds that `diagnostics-glossary.adoc` is error-only, "a warning has no glossary-shaped home", and a consumer configuring `<lint>` must name ids documented nowhere. `LintRule` held 22 ids at the prior audit and holds **21** now, because a second lint drained into the store this window (`validation-column-unchecked` is the stored warning `VALIDATION_COLUMN_UNCHECKED`, `8fffe9c`). More to the point, the store answered the question for its own warnings in the 2026-11-20 window: every defect code, warnings included, has a guidance fragment and an anchored entry on a reference page rendered from the store (`b489997`, with severity per entry), the editor links to it (`5684aa4`), `<disabledRules>` takes a stored warning's code beside a lint id (`5e2ab52`), and the first walk lint, `splitquery-redundant-on-record-parent`, was retired into the stored warning `SPLIT_QUERY_REDUNDANT` (`e38c49c`), with the commit saying the service-child and discriminated-interface-child lints "join it when they move". So the page it plans would document a set that is draining into one that documents itself, and the coverage meta-test it proposes (`DiagnosticsDocCoverageTest`-shaped) has a store-side equivalent already (the store refuses to create itself while a deferral has no guidance). Last edited 2026-08-04. | **Re-spec, smaller**: decide with R876's owners which `LintRule` ids are staying in Java (the nine `ENGINE` naming rules and the version-lag advisories look like they are) and document only those, on or beside the rendered defects page, so `<disabledRules>` has one place to look ids up. Discard if the ruling is that every lint becomes a stored warning. |
 | **R654** resolver-coordinate-verdict-precedence-sweep | Backlog | **Carried from 2026-11-20, sharpened.** It lists four seats where a reflection or binding rejection masks a coordinate-level verdict. Two are gone, and this window removed the code under them, not only the reporting: the `@sourceRow` seat went with the directive, and the "root `@service` residue" seat went with `ServiceDirectiveResolver` and `FieldBuilder`'s four service classify branches (`93f8329`), after `f67e17b` had taken the `$source` sigil rules. A stored verdict has no reflection step ahead of it to be masked by. `@externalField` (`validateComputedField`, `ServiceCatalog.reflectExternalField`) and `@condition` with `@lookupKey` (`FieldBuilder.projectForFilter`) still resolve, though R555 folds `@externalField` into `@service` and the condition flip is R876's next. Last edited 2026-08-13. | **Re-derive the two surviving seats against the store**: for each, write the masking case as a fact document and see which message the build gives now. Narrow the item to whatever still masks, drop the `@sourceRow` and root-`@service` bullets, and discard if neither does. With the condition flip pending, the cheaper course is to **discard and hand the `@condition` with `@lookupKey` case to that flip as a document**. |
@@ -419,6 +435,9 @@ body and `graphitron-model.sql` as the source of current names; several may then
 | **R288** inline-interface-and-tablemethod-children | Backlog | **New, 2026-12-18: a planned landing deletes its whole subject without naming it.** Its bug: a child field over a single-table interface (`ChildField.TableInterfaceField`) gets a synchronous per-parent fetcher, `TypeFetcherGenerator.buildTableInterfaceFieldFetcher`, an N+1; the fix is to inline it as a correlated multiset or, failing that, a keyed batch. R1274's landing 7j (Alf's rulings S and T, `9243542`) states: "The inline discriminated child steps aside: the store already states it as a child producer, so it is the load of 7i, and `buildTableInterfaceFieldFetcher` with `buildJoinPathCondition` goes. A `feat`: one statement per parent becomes a load." That is R288's keyed-batch outcome, owned by an In Progress item. Last edited 2026-07-15. | **Name R288 in R1274's landing 7j and discard it, recording the landing's commit, when 7j lands.** Not now: 7j is planned, not on trunk. |
 | **R1172** node-id-field-target-compatible | Backlog | **New, 2026-12-18: a ruling took most of its subject.** Goal: when `@field(name:)` sits beside `@nodeId`, check that what it names (a record of the key columns, a table record, or a scalar for a one-column key) can hold the node id, on the 2026-11-11 ruling that "`@nodeId` with `@field` maps the node id onto what the `@field` names". R876's `a4405b8` (Alf, 2026-12-17: "Jeg mener formen er ugyldig. Vi antar at alle nøkler er sammensatte") made `@field(name:)` beside `@nodeId` on an **argument or input field** `NODE_ID_WITH_FIELD_NAME`, refused outright: keys are taken as composite, and `@reference` chooses the foreign key. The record, table-record and scalar target cases the item would check are all input-side, so they are now refused before any compatibility question; `FilmFilter.filmId` and the binding-claim scenario it cites were rewritten. What survives is the **output** site (an `@error` type's `attemptedFilm: ID @nodeId(typeName: "Film") @field(name: "attemptedId")`, where the `@field` names what the id is encoded from; `graphitron_binding_claim.target_name` is kept for it, no rule reads it yet). Last edited 2026-11-11. | **Re-spec to the output site only** (an `@error` extra field's accessor against the node's key columns, read off `graphitron_binding_claim.target_name`), citing `a4405b8` for the input side; or discard if the walk's existing `@error` check (`error.adoc`) is judged enough. Separately, `docs/architecture/explanation/fact-model.adoc:493` still states the 2026-11-11 ruling unqualified ("a record whose members are the columns..., a table record..., or... a single scalar"), which `a4405b8`'s ruling now contradicts on inputs; the page owes a sentence recording the 2026-12-17 ruling, which is not this item's to write. |
 | **R1137** rejected-type-cascades-into-secondary-diagnostics | **Ready** | **New: a ruling now speaks to its design.** Goal: a type the classifier rejects is reported once and nothing whose only cause is it, by threading a typed cascade rejection through the walk's classifier (`ParticipantListResult` and three callers) and skipping cascaded entries in `GraphitronSchemaValidator.validateUnclassifiedType` / `validateUnclassifiedField`. Every name still resolves, but two things moved. Alf ruled on 2026-12-01 (`182fe42`) that "one mistake may draw more than one defect, but only where the second finding is worth something to the author or keeping it out would cost substantial complexity", naming "a skip list threaded through several rules" as that cost; R1137's plan is a skip list threaded through the walk. And its example, an `@error` handler naming a class the module does not declare, is judged by the store (`graphitron_code_reference_entry_defect_rule`, `graphitron_error_handler_source_rule`), which reports before or beside the walk, so the three-error "Before" may no longer be what a build prints. Last edited 2026-10-31. | **Re-derive before pickup**: run the item's own schema and record what the build prints now. If the store's defect stands first and the walk's cascades are the misleading second and third, weigh them against the ruling (the "not table-bound" suggestion on a stable `Error` interface is worth nothing to the author, so the item may survive narrowed); **move back to Spec** if the plan changes, **discard** if the store already reports the one fault alone. |
+| **R567** lookup-unrealized-co-members | Backlog | **New, 2026-12-21: two of its three halves became store refusals this window.** Filed 2026-08-03, never flagged. It lists payloads a lookup coordinate mints with no seam to realize them: an authored `@defaultOrder` or `@orderBy` on a child lookup silently dropped, a pagination window at child grain, and a single-record-per-key batched lookup that fails at production (`LauncherCommands.batchedLookupRow`'s `IllegalStateException`) rather than at validation. R876's `ce62359` refuses a written `@orderBy` or `@defaultOrder` on any field taking a `@lookupKey` argument, root and child (`ORDER_ON_LOOKUP`, on Alf's ruling of 2026-12-18), and `0d9f387` makes a child list lookup answer in key order, so the ordering half is a refusal, not a drop. The window half was already `LOOKUP_KEY_ON_CONNECTION` (`2459067`). What remains is the production throw, still at `LauncherCommands.java:1012` (`emitsSingleRecordPerKey`). Last edited 2026-08-03. | **Re-spec down to the one residue**: a single-record-per-key batched lookup refused in the store (or emitted), recording `ce62359` and `0d9f387` for the rest. If R876 has a lookup node that covers it, discard into that node instead. |
+| **R876** derived-read-cost-is-a-shape-problem | In Progress | **New, 2026-12-21: its own body is behind its own commits.** Three R876 commits landed this window (`46a6836`, `0d9f387`, `ce62359`) and the body was last edited 2026-12-17 (`b2c538f`). The node "A `@condition` and a service pair a parameter with an argument by one rule" is still `open` and describes the two by-type rules it would unify; `46a6836` deleted both, so the node is dissolved rather than done. The "No view reads a view" node still cites `graphitron_occurrence_call_parameter_candidate`, which `46a6836` dropped, and the "A `@condition`'s fills" section still describes the service's and the condition's by-type steps. Neither `!` commit has a `Breaking:` line (§D). | **Record the window in the body**: close the parameter-pairing node as dissolved by ruling 18, strike the candidate relation from the view node, and rewrite the fills section to "name or `argMapping`". Write the two `Breaking:` lines in the same commit. |
+| **R913**, **R594**, **R1184**, **R684** (notes, not flags) | Backlog, Backlog, Ready, Ready | **New, 2026-12-21: R1283 (Spec) changes their premise, and says so.** R1283 (`agent-owns-its-mcp-server`) moves the MCP server out of the `graphitron:dev` JVM into an agent-owned process over a whole-reactor store, and its "Related items" section names R913 (the capture-finished notification dissolves, the delta half survives), R594 (the freshness axis is the dev snapshot's), R1184 (its `DevMojo`-to-`GraphitronMcpServer` wiring of `database.definition` moves) and R684 (`DevMojo` stops being the only composition root). R1283 defers absorbing or re-scoping them to Alf, so they are not flagged yet. | **No action until R1283 is signed off**; whoever signs it off settles these four in the same commit, as `bfc2d22` did for R643. |
 
 ## C. Outdated: update references only (work valid, refs stale)
 
@@ -483,17 +502,27 @@ also `ClasspathScanner`, `PkLessParent`, `intent_authored_field_claim`; R684 als
 (`record-parent-column-read-helper`, `SourceRowDirectiveResolver`, `backingClassOf`), R654 (now §B.3), R412
 (`buildLifterRowKey`; since 2026-11-23 also `checkServiceReturnMatchesPayload` and `computeServiceRecordReturnType`, two of the emit sites in its title's list, so **re-count its sites**), R135 (`validateLift`, still carried). `@sourceRow` was removed by R876.
 
-**C.4 Carried long-standing drift, still `grep`=0:** `TableInputType` (R337, R257, R213), `looksLikeSourcesShape`
-(R220), `ConstraintMapping` / `ConstraintSet` (R98, R170; R92 moved to §B.3), `LookupValuesJoinEmitter` /
+**C.4 Carried long-standing drift, still `grep`=0:** `TableInputType` (R337, R257, R213), `ConstraintMapping` / `ConstraintSet` (R98, R170; R92 moved to §B.3), `LookupValuesJoinEmitter` /
 `SingleRecordTableFieldFromReturning` (R242), `MutationUpsertTableField` /
 `MutationUpdateTableField` / `additionalConditions` (R245, R145), `TypeClassGenerator` /
 `TypeConditionsGenerator` (R35), `DescriptionNoteApplier` / `TagApplier` / `RewriteSchemaLoader` (R252,
-R298), `JavaTypeKey` (R219), `PayloadAccessor` (R537, R304), `FkHop` (R485), `CatalogRefreshTest`
+R298), `PayloadAccessor` (R537, R304), `FkHop` (R485), `CatalogRefreshTest`
 (R764, R822: R832 reworked it), `SchemaDirectiveRegistry` (R599: R494 deleted it, so R599 may be
 subsumed), `RootLauncherSqlBaselineTest` / `DmlSqlBaselineTest` / `BatchedChildSqlBaselineTest` (R774, R669
 (sharpened 2026-11-30, §C.6), R720, R829), `IdReferenceShimClassificationTest` (R615),
 `FetcherBodies` (R280), `walkerDiagnostics` (R601), `descendUnknownArgs` and, since `f35bcf5` (2026-12-09), `RejectionSeverityCoverageTest` (R578; the test is now graphitron-model's `RejectionResidueCoverageTest`, so its "check before flipping" step points there), `PojoInput` (R337),
-`MutationCompoundInsertField` (R122), `ServiceMethodCallWalker` (R257, since 2026-11-23), `ErrorUnionType` / `TableUnionType` (R278).
+`MutationCompoundInsertField` (R122), `ServiceMethodCallWalker` (R257, since 2026-11-23), `ErrorUnionType` / `TableUnionType` (R278). (R219 and R220 left this list for §A on 2026-12-21.)
+
+**C.4 sharpening, 2026-12-21: `multiRow` now means a count, for every verb.** R1228's `1bde037`
+(`feat!`) reads how many rows a write answers off what was authored: several where its input argument
+is a list or it is written `@mutation(multiRow: true)`, at most one otherwise, **an input covering a key
+included, where such a write still matches one row by each key**. **R245** (`wire-condition-emit-on-mutations`)
+plans `else if (multiRow) -> no WHERE` and a broadcast filtered by `@condition`, and **R145**
+(`mutation-cardinality-safety-upsert`) frames UPSERT's cardinality under "the `multiRow:` regime" as an
+opt-out of the one-row-per-input check. Both read `multiRow` as "match many rows per input" where it now
+means "answer a list". Neither is wrong yet about the no-key case, which the commit does not restate,
+but both should be re-read against `1bde037`'s message and the `write-count` fact document before
+anyone specs them.
 
 **C.5 Ready and In Progress items with stale cites (the cheapest-to-fix, highest-impact set):**
 
@@ -515,7 +544,7 @@ subsumed), `RootLauncherSqlBaselineTest` / `DmlSqlBaselineTest` / `BatchedChildS
 | **R454** routine-write-result-shapes | In Progress | **Flag since 2026-12-07 (was a note).** Its slice 1 is blocked on R876's new node (`24332cc`), and R876's other new node, a record class belongs to one table (`d402463`), moves the base-table preference R454's plan spells as `sql_table.record_class_fqn` "of a `TABLE`" (and its `SETOF t` guard) onto one stored fact. **2026-12-07:** slice 4 ("A `@discriminate` interface as a write's data field") locates its crash in "two arms of `graphitron_occurrence_producer_lift_rule`" and plans a fix against that one rule's mutual `NOT EXISTS`; R1228's `36c381f` split the rule into four files, one per way of taking the keys, each reading stored origin facts. Re-run slice 4's reproduction before planning the fix: the crash may be gone or have moved to one file. **2026-12-14:** line 249 places a step of the argMapping readers' Mikado node in `ArgmappingProjectionDefects.unemittableProjections`; `0150330` deleted that class with the last `intent_` views, the store's entry defects now refusing what it reported. | The author should repoint those passages at the node when slice 1 resumes, and drop the `unemittableProjections` step (it went with `0150330`). |
 | ~~R1224~~ outbox-per-service-transaction | Done | **Resolved 2026-12-03: Done** (`932ee0641`, Done gate `5eb03549a` from a different session). Its missing `Breaking:` line is in §D. | None; kept one window. |
 | **R1217** argmapping-binds-encoded-node-id | Ready | **New, 2026-12-09.** Its plan's step 4 puts its two new refusals "both on the pair, in `graphitron_argmapping_pair_defect`". `811f045` deleted that relation and `ArgMappingPairDefects` on Alf's 2026-12-08 ruling that a defect's details are facts of their own: the pair rules now name the refused entries, `EntryDefects` raises the string's defect once per code, and each entry's reason is a part in `graphitron_defect_detail`. The refusals themselves, and the value-slot fit step 4 rests on, are unaffected. | **Restate step 4 at pickup**: the two codes become arms of the pair rules, their entries the defect's detail parts; no re-spec. |
-| **R1119** signed-reference-entities-across-subgraphs | In Progress | **Sharpened 2026-12-09, partly answered.** Its first-client docs draft was rewritten to the form R1207 shipped, so that section is current. Its Implementation section's "Minted keys, stored" bullet still says `graphitron_directive_application_minted` and `graphitron_directive_application_arg_minted` read the minted keys; `97ad6b2` deleted both union views, and a minted key's application is now `graphitron_directive_application_node_key`, a subtype written by the `federation-applications` stage. **2026-12-08: its live sections describe a form R1207 retired.** Slice 8e.3 shipped (`985d185`), and what its body says remains is "the issue-side audit line and the tenant-part ruling"; the composition check and the docs move went to R1207. In the same window R1207's `a58fde8` and `6c65168` (`feat!`) took out the voucher's lookup part, `@accept(key:)`, `graphitron_accept_key`, `graphitron_ast_accept_entry`, `graphitron_voucher_member`, `VoucherMembers` and `VOUCHER_MEMBER_NOT_SCALAR`, all of which R1119's design and slice sections still describe as how the voucher works (it records its own slice 8c and 8e.3 removals, but not these). The tenant-part ruling also overlaps **R1239** (Backlog, new: lift `VOUCHER_ACCEPT_WITH_TENANT_COLUMN` and route a vouched entity by tenant and voucher). | **Close out rather than re-spec**: land or move the two leftovers (the tenant-part ruling to R1239 if that is where it now belongs), add the R1207 retirements to its retired-vocabulary list, and take the Done gate with a reviewer told to read the design sections against R1207 as delivered. |
+| **R1119** signed-reference-entities-across-subgraphs | In Progress | **Sharpened 2026-12-09, partly answered.** Its first-client docs draft was rewritten to the form R1207 shipped, so that section is current. Its Implementation section's "Minted keys, stored" bullet still says `graphitron_directive_application_minted` and `graphitron_directive_application_arg_minted` read the minted keys; `97ad6b2` deleted both union views, and a minted key's application is now `graphitron_directive_application_node_key`, a subtype written by the `federation-applications` stage. **2026-12-08: its live sections describe a form R1207 retired.** Slice 8e.3 shipped (`985d185`), and what its body says remains is "the issue-side audit line and the tenant-part ruling"; the composition check and the docs move went to R1207. In the same window R1207's `a58fde8` and `6c65168` (`feat!`) took out the voucher's lookup part, `@accept(key:)`, `graphitron_accept_key`, `graphitron_ast_accept_entry`, `graphitron_voucher_member`, `VoucherMembers` and `VOUCHER_MEMBER_NOT_SCALAR`, all of which R1119's design and slice sections still describe as how the voucher works (it records its own slice 8c and 8e.3 removals, but not these). The tenant-part ruling also overlaps **R1239** (Backlog, new: lift `VOUCHER_ACCEPT_WITH_TENANT_COLUMN` and route a vouched entity by tenant and voucher). **2026-12-21: one of its design rules was reversed under it.** Its Implementation section says "the graph's `@accept` fields share one vouched-for shape, names and column types, differing shapes refused (`VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`), so the record has one set of components", and its *Rejections* list carries the code. R1275's `d000835` (`feat!`, In Review) lets accepting types vouch for differently shaped values, holds each open vouched set under its row's class (`ae1d2d0`) and deletes the code, its rule arm and its page; R1275's *Signed off* item 2 also amends R1119's rejection of a sealed `ConnectionKey` for builds that accept vouchers, so R1119's key-record passage is overtaken twice. | **Close out rather than re-spec**: land or move the two leftovers (the tenant-part ruling to R1239 if that is where it now belongs), add the R1207 retirements to its retired-vocabulary list, and take the Done gate with a reviewer told to read the design sections against R1207 as delivered, **and against R1275 once it is Done** (strike the one-shape rule and `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`). |
 | **R1074** multi-table-child-connection-truncates-composite-key | Backlog | **Promoted from a note, 2026-12-08.** The bug is intact: `MultiTablePolymorphicEmitter.batchedBranchProjection` still "projects the first key column only" on the batched child-connection arm, while the list arm projects the full key. But its Goal rests on the closing comment of `GraphitronSchemaValidator.validateMultiTableParticipants`, which declined to reject the shape; `fb15452` deleted that method and its "Not enforced here" note (its commit message says "its roadmap item still names the method"), and the participant key refusals it would sit beside are stored (`5048a67`: `PARTICIPANT_WITHOUT_PRIMARY_KEY`, `PARTICIPANT_KEYS_DIFFER_IN_ARITY`). **2026-12-17:** Alf replaced the one-load ruling for polymorphic children (`f3ee516`): every interface is now a page query then batched lookups per participant, and R1228's L5 deletes `MultiTablePolymorphicEmitter` for the multi-table case. The truncation bug lives in that emitter, so it is now a case L5's batched lookup must get right (a composite key carried whole) rather than a walk fix; name it in L5. **2026-12-18:** L5 restated (`78a9d84`), still without naming this item; R1274's 7a loads a discriminated child connection through `KeyedValues` with the participant's whole key (`a675653`), which is the shape the multi-table page source will plug into. | **Refresh the Goal**: drop the validator comment as the reason, and state the interim, if wanted, as a third arm of `graphitron_occurrence_participant_entry_defect_rule` refusing a composite participant key on a child connection. The full-key fix stands as written. |
 | **R1236** docs-state-the-prune-as-the-one-write-mechanism | Backlog | **New, 2026-12-08, minor.** Twice names `code_graph_class` as the relation that shows every relation is staged (lines 25 and 41). R876's `37a9859` replaced it with `code_classpath_class` and four siblings (`code_classpath`, `code_classpath_entry`, `code_classpath_reading_entry`, `code_graph_classpath`), each staged and pruned, and classpaths no graph names are deleted. Substance intact. | Repoint both cites at `code_classpath_class`. |
 
@@ -638,11 +667,21 @@ its §B.3 row.
 
 ## D. Structural
 
-- **Resolved 2026-12-18, a note remains: R1248 is In Review with its ruling recorded.** Filip accepted
-  subject 2's measured regression (+12.1 s on 69.4 s), recorded in the body with a rework handover for
-  the Done review's two findings, and `e003ce5` moved it to In Review. What remains is the `Breaking:`
-  line its `f4df813` footer owes, which the Done review should require.
-- **New, 2026-12-18: two `!` commits this window, neither with a changelog line yet.** `00cf55b`
+- **New, 2026-12-21: four `!` commits this window, none with a `Breaking:` line yet.** R876's
+  `46a6836` (a value parameter of a `@condition`, `@service` or `@routine` is filled by name or
+  `argMapping` only; a parameter left open is `PARAMETER_UNFILLED`, and one compiled without
+  `-parameters` is `PARAMETER_NAMES_MISSING`) and `0d9f387` (a child list lookup answers one position
+  per key, and one with non-null elements is refused as `LOOKUP_RESULT_NON_NULL`) both change what an
+  FS-plattform schema builds or answers, and R876 records each breaking change as a `Breaking:` line
+  when it ships. R1275's `d000835` (In Review) and R1228's `1bde037` (In Progress, a list field over a
+  one-row write refused as `LIST_OVER_ONE_VALUE`, a single value over a `multiRow` write as
+  `MANY_KEYS_INTO_ONE`) may record theirs at Done. Recommended action: **R876 writes its two lines with
+  FS counts in its next roadmap commit; R1275's Done gate requires its line**; R1228's joins its
+  carried note below. `ce62359` (`ORDER_ON_LOOKUP`) is a plain `feat` that refuses a schema which built
+  before, and belongs in the same R876 line as `0d9f387`.
+- **Resolved 2026-12-21: R1248's owed `Breaking:` line was written at Done** (`9a78a39`, the line
+  heading the changelog's breaking entries). R1273's Done line is there too.
+- **Carried from 2026-12-18: two `!` commits, neither with a changelog line yet.** `00cf55b`
   (`feat(R1228)!`: a write keyed by its row's own node id matches on every column the id encodes) and
   `a675653` (`feat(R1274)!`: discriminated child connections are loaded by the store) both carry a
   `BREAKING-CHANGE:` footer. Both items are In Progress and may mean to record them at Done; neither
@@ -680,7 +719,7 @@ its §B.3 row.
   was a count of nothing, and it is a name now". Recommended action: finish the transition (changelog
   entry, delete the file) or, if it is intentionally parked behind R876, say so in its body and move it
   back to a non-Done status.
-- **`next-id` is consistent (resolved 2026-12-07, held through 2026-12-17).** Six filings this window
+- **`next-id` is consistent (resolved 2026-12-07, held through 2026-12-20).** **2026-12-20:** nine filings (R1279 to R1287) left it at **`R1288`**; eight are on the board and R1282 left the same commit it was filed in, with its line. The three items that left the board this window (R1248, R1273 Done; R1243 Discarded) each have a changelog line. **Earlier, 2026-12-17:** Six filings this window
   (R1271 to R1276) went through the allocator and left it at **`R1277`**, one past the highest id ever
   allocated; all six are on the board, and the ten items that left (three Done, seven Discarded) each
   have a changelog line except R1267, whose Done needed none (no author-visible change). The guard the
@@ -772,7 +811,7 @@ its §B.3 row.
   count pending landed in the 2026-11-30 audit's window, still without a line:** `1f167fb8a` (a `@condition` parameter or built member the value
   does not fit is refused) says "FS count pending the capture on !7098's tip", and as a plain `feat` it
   has no changelog line yet; whoever writes it should carry the count.
-- Fifteen items carry a non-empty `depends-on:` (R1192's edge to R1119 left with its file; R1232 depends on R1228; R1228 itself declares no edge to R876 in its front-matter although its review round 2 settled that "the dependency runs from this item to R876 only", a one-line fix when it is next edited), all resolving to existing files (R1201 has an edge to
+- **Eighteen items carry a non-empty `depends-on:` at `ac40128`, all resolving to existing files.** New this window: R1284 on R1198 (`graph-name-shared-by-two-executions`, Backlog); carried and still worth knowing: R1277 on R1275 (now In Review: R1275's Done commit deletes its file, so it should drop R1277's edge in the same commit, as noted for R1201 on R1113 below). Earlier text: (R1192's edge to R1119 left with its file; R1232 depends on R1228; R1228 itself declares no edge to R876 in its front-matter although its review round 2 settled that "the dependency runs from this item to R876 only", a one-line fix when it is next edited), all resolving to existing files (R1201 has an edge to
   R1113, an item In Review; the edge stays valid until R1113's file is deleted on Done,
   when it should be dropped in the same commit).
   Six of them depend on R876 (`derived-read-cost-is-a-shape-problem`), which means **R876 is a
@@ -785,6 +824,20 @@ its §B.3 row.
 - Numbering gaps are harmless; numbers are never reused.
 
 ## Cross-cutting observations
+
+**2026-12-21, the window in one paragraph.** Seventy-eight commits staled items in two ways this
+audit has named before and showed the cure for both. **By ruling:** Alf's ruling 18 (by-type parameter
+fills go, everywhere) emptied three Backlog items in one commit (R218, R219, R220), none of which the
+commit or R876's body names; a grep of Backlog for the deleted method (`inferBindingsByType`) at the time
+of the ruling would have closed them with it. **By a contract changing direction:** "lookup means
+positional" turned R679 from a wrong message into a right one, and "multiRow is a count" moved R509,
+R245 and R145 under their plans. **The cure, done well this window:** R1275's sign-off discarded the
+item it absorbed (R1243) with a changelog line in the same commit; R1228's `425cf7f` recorded the half of
+R1245 it delivered in R1245's own body; R1273 corrected R1129's superseded passage in R1129's body; and
+R1283's filing re-scoped R643 in the same session (`bfc2d22`) and listed every other item whose premise
+it moves. **The two Done items left nothing behind**: both changelog lines, R1248's as a `Breaking:` line.
+What did not happen is any action on the §A queue, now 31 deep, or on the In Review queue's two oldest
+items (R1113 at 32 days, R534 at 28).
 
 1. **R876 is still the root cause of most of the board's staleness and is still In Progress.** It has
    dissolved the `intent_` family, the register, `CompletionData`, `@sourceRow`, the shadow tests, the
