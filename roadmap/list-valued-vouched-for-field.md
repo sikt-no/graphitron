@@ -4,7 +4,7 @@ title: "A vouched-for field may carry a list, one row per element"
 status: Backlog
 bucket: feature
 theme: service
-depends-on: [vouched-for-shape-per-accepting-type]
+depends-on: []
 created: 2026-12-17
 last-updated: 2026-12-17
 ---
@@ -21,7 +21,7 @@ Confirm the need on the issue first. A voucher is issued only when the issuing s
 
 ## Why it comes after R1275
 
-R1275 (one vouched set per accepting type) does not need lists, and this item does not strictly need R1275: under today's single shape a list could flatten into the one `VouchedFor` row type. The reporter's case needs both, since the applicant's shape differs from the case's. Both rewrite the same admission site, the per-type `admit<Type>Voucher` the dispatch emits, which builds the row from a verified voucher; built first, this item's flattening would be reworked by R1275's per-type rows. So it depends on R1275 for sequencing, and builds on its `Vouched<Type>.Row`.
+R1275 (one vouched set per accepting type) does not need lists, and this item does not strictly need R1275: under the single shape before R1275 a list could have flattened into the one `VouchedFor` row type. The reporter's case needs both, since the applicant's shape differs from the case's. Both rewrite the same admission site, the per-type `admit<Type>Voucher` the dispatch emits, which builds the row from a verified voucher; built first, this item's flattening would be reworked by R1275's per-type rows. So it depends on R1275 for sequencing, and builds on its `Vouched<Type>.Row`.
 
 ## What has to change
 

@@ -63,7 +63,7 @@ key carrying vouched-for values, a connection whose session sets them for the po
 | *Lookup part* | The other absorbed fields: the key of the vouched row in B. Navigation only. |
 | *Scope* | A name both markers agree on, so a voucher issued for one purpose is not accepted for another. |
 | *Vouch id* | A random id shared by the vouchers one operation issues under one scope. An audit field only: Graphitron logs it at issue and on every redemption or rejection. |
-| *Connection key* | The generated record a connection is acquired for: one component per part the schema has, each possibly empty: an `Optional` tenant where it has a tenant column, and the set of vouched-for rows the operation admitted where it accepts vouchers (R1199), and no part at all in a build with neither. Equal keys share a connection within a request. |
+| *Connection key* | The generated record a connection is acquired for: one component per part the schema has, each possibly empty: an `Optional` tenant where it has a tenant column, and the set of vouched-for rows the operation admitted where it accepts vouchers (R1199), and no part at all in a build with neither. Equal keys share a connection within a request. In a build that accepts vouchers it is a sealed interface since R1275: `Own`, and an arm per accepting type holding that type's own set of rows. |
 | *Connection source* | The consumer's `ConnectionSource`, given with each request: `Lease acquire(ConnectionKey key)`. Built when the request is, it captures what the consumer needs of the request and takes nothing until Graphitron calls it. |
 | *Lease* | What `acquire` returns: the mounted `connection()`, the session `handle()` where `<handle>` is configured, and `release()`, which Graphitron calls exactly once. |
 | *Vouched connection* | The lease B's connection source returns for a key carrying vouched-for values, one per value per request. What it may read is what B's policies unlock for that value. |
@@ -318,7 +318,8 @@ Decisions the user made on this item; each is stated where it applies below.
   another. `ConnectionKey` is a record with one `Optional` per part the schema has, generated in every
   build, with no part in a build that has neither; what an empty part means is the source's decision.
   The ruling's meaning stands and its words do not: the vouched-for part is a set of rows, empty for
-  the request's own key, not an `Optional` per field (R1199).
+  the request's own key, not an `Optional` per field (R1199). In a build that accepts vouchers the key
+  is sealed instead, `Own` and an arm per accepting type, its set belonging to that type (R1275).
 * Which tenants are valid, and whether a request may reach one, is the source's to decide (2026-11-16):
   it refuses a key by throwing the generated `KeyNotPermitted` from `acquire`, which answers as a refused
   tenant does today: an error located at the field, and `null` with no error in the entity and node
@@ -647,7 +648,8 @@ Decisions the user made on this item; each is stated where it applies below.
   means (the request's own, a tenant's, a vouched value's); a compact constructor refuses some
   vouched-for parts present and others not. The graph's `@accept` fields share one vouched-for shape,
   names and column types, differing shapes refused (`VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`), so the record
-  has one set of components. The shape is computed once from the store and the tenancy configuration and
+  has one set of components. (Superseded by R1275: the refusal is gone, and a build that accepts vouchers
+  has a sealed key, `Own` and an arm per accepting type with that type's own row.) The shape is computed once from the store and the tenancy configuration and
   handed to every generator that needs it; no site evaluates "has accept" or "is multi-tenant" to decide
   how connections are keyed. The `localContext` slot carries a row's key wherever its subtree reads it:
   until slice 8e, wherever the key has a tenant part, as today; an accepting row's key, whose tenant part
@@ -851,6 +853,7 @@ which is enough to try the first client's shape if its documents read that way.
   type by indexed lookups, in `entity-key-alternatives`' defect rule. The fact documents pin it both ways.
 * `VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS`: two `@accept` fields vouching for differently shaped values,
   names or column types, refused at each differing from the first accepting type's (*Rejections*).
+  Retired by R1275: each accepting type has a shape and a key arm of its own.
 * The redaction check (*Redaction*).
 * Execution tests over an RLS fixture and an `accepting` graph of its own beside the `issuing` one: the
   entity and a nested read projected into its SELECT on the vouched connection, under a policy that
@@ -1346,7 +1349,9 @@ want to see the plan.
   Graphitron-owned tenant map beside a default source, and vouchers a second mode beside it.
 * `ConnectionKey` as a sealed hierarchy, one arm per combination of parts: makes a half-present key
   unrepresentable, but the arms are the cross product of the parts and every tenant read becomes a
-  pattern match. A record with one `Optional` per part grows by one component per part.
+  pattern match. A record with one `Optional` per part grows by one component per part. (Amended by
+  R1275 for builds that accept vouchers: there the key is sealed, `Own` and an arm per accepting type, a
+  sum and not a cross product, since a set is admitted under exactly one accepting type.)
 * A nested `VouchedFor` record inside the key: a third shape beside the two above, with nothing either
   lacks.
 * The lease's `abort()`, for a connection something may still run on: that race is Graphitron's own (a
