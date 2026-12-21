@@ -1,0 +1,44 @@
+# The dense @table shape read with no catalog: the occurrences and their chains are row for row those
+# scenarios/occurrence-table-claims-dense claims with the catalog, each type's fields starting paths
+# of their own rather than every path between the types being spelled out.
+
+extend schema @withConfiguration(jooqPackage: null)
+
+extend schema @withFacts(docs: [{path: "shapes/occurrence-table-claims-dense"}])
+
+extend schema @expectEquals(relation: "graphitron_occurrence", rows: """
+  coordinate,         depth
+  Query.films,        0
+  Film.title,         0
+  Film.inventories,   0
+  Inventory.film,     0
+  Inventory.store,    0
+  Inventory.rentals,  0
+  Store.inventories,  0
+  Store.customers,    0
+  Customer.store,     0
+  Customer.rentals,   0
+  Rental.inventory,   0
+  Rental.customer,    0
+  Rental.staff,       0
+  Staff.rentals,      0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_chain", rows: """
+  coordinate,         type_name
+  Query.films,        Query
+  Film.title,         Film
+  Film.inventories,   Film
+  Inventory.film,     Inventory
+  Inventory.store,    Inventory
+  Inventory.rentals,  Inventory
+  Store.inventories,  Store
+  Store.customers,    Store
+  Customer.store,     Customer
+  Customer.rentals,   Customer
+  Rental.inventory,   Rental
+  Rental.customer,    Rental
+  Rental.staff,       Rental
+  Staff.rentals,      Staff
+  """)
+

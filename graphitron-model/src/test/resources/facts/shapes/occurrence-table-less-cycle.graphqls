@@ -1,0 +1,33 @@
+# Object types with no @table referencing each other densely: legal GraphQL, and every simple path
+# through them is an occurrence, so the occurrences grow by a factor per depth until the chain closes
+# each cycle. Small enough here to capture whole; the occurrence budget's stop is tested over it with
+# the budget lowered.
+
+type Query {
+  start: A
+}
+
+type A {
+  name: String
+  b: B
+  c: C
+  d: D
+}
+
+type B {
+  a: A
+  c: C
+  d: D
+}
+
+type C {
+  a: A
+  b: B
+  d: D
+}
+
+type D {
+  a: A
+  b: B
+  c: C
+}

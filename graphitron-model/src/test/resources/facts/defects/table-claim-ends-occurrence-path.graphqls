@@ -1,0 +1,46 @@
+# A @table ends an occurrence path as written, whether or not the catalog resolves it. Film and
+# Inventory reference each other through a list and back over tables the catalog holds; Ghost and
+# Haunt do the same over spellings it does not. Each pair writes the same occurrences, every field
+# of a @table type starting a path of its own and no path stepping into the type a field returns, and
+# the unresolved pair draws TABLE_UNRESOLVED at each @table and no other defect.
+
+type Query {
+  films: [Film!]!
+  ghosts: [Ghost!]!
+}
+
+type Film @table(name: "film") {
+  title: String
+  inventories: [Inventory!]!
+}
+
+type Inventory @table(name: "inventory") {
+  film: Film
+}
+
+type Ghost @table(name: "no_such_ghost") {
+  title: String
+  haunts: [Haunt!]!
+}
+
+type Haunt @table(name: "no_such_haunt") {
+  ghost: Ghost
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence", rows: """
+  coordinate,       depth
+  Query.films,      0
+  Query.ghosts,     0
+  Film.title,       0
+  Film.inventories, 0
+  Inventory.film,   0
+  Ghost.title,      0
+  Ghost.haunts,     0
+  Haunt.ghost,      0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,             coordinate
+  TABLE_UNRESOLVED, Ghost
+  TABLE_UNRESOLVED, Haunt
+  """)

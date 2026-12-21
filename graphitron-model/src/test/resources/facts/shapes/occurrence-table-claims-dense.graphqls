@@ -1,0 +1,39 @@
+# @table types referencing each other densely, through lists and back: were every path between them
+# an occurrence, the occurrences would grow by a factor of several per depth. A @table ends the path
+# as written, so each type's fields start paths of their own and the occurrences are the same read
+# with a catalog or without one.
+
+type Query {
+  films: [Film!]!
+}
+
+type Film @table(name: "film") {
+  title: String
+  inventories: [Inventory!]!
+}
+
+type Inventory @table(name: "inventory") {
+  film: Film
+  store: Store
+  rentals: [Rental!]!
+}
+
+type Store @table(name: "store") {
+  inventories: [Inventory!]!
+  customers: [Customer!]!
+}
+
+type Customer @table(name: "customer") {
+  store: Store
+  rentals: [Rental!]!
+}
+
+type Rental @table(name: "rental") {
+  inventory: Inventory
+  customer: Customer
+  staff: Staff
+}
+
+type Staff @table(name: "staff") {
+  rentals: [Rental!]!
+}
