@@ -708,8 +708,16 @@ consider an sql query a private thing and each emitter should have its own").
     fields returning one connection type can take different arguments (Alf, 2026-11-18).
   * A field an author adds to `PageInfo` beyond the specification is refused (Alf, 2026-11-11); the
     refusal is owed, with an existing code if one fits and the reference page that states it.
-  * **`@asFacet` behind an authored connection type** `blocked`, on emitting the schema's types and
-    their registrations from the store.
+  * **A facets type's fields are registered from the store** `open`. `FetcherRegistrationsEmitter`
+    picks a facets or facet value type's registrations by the walk's `GraphitronType.FacetsType` and
+    `FacetValueType` and reads their components off the walk's form, so a facets type only the store
+    mints registers nothing. It reads them from the store's facet relations instead
+    (`graphitron_connection_facet`, `graphitron_facet_binding`). Carved out of "The facade, dev
+    executor, registrations and schema class read the store" so `@asFacet` does not wait on the node
+    fetcher's fact, which has nothing to do with facets (principles-architect, 2026-12-21); the
+    registrations stay lambdas until this branch moves them to `<TypeName>Fetchers`.
+  * **`@asFacet` behind an authored connection type** `blocked`, on "A type's schema-shape class is
+    planned from the store" and "A facets type's fields are registered from the store".
     `@asFacet` does not need `@asConnection`, and using it hands the facets shape to graphitron,
     which mints the facets type and the connection type's `facets` field, an authored connection
     type included (Alf, 2026-11-13). The store can mint them, but the runtime schema-shape classes
@@ -1124,6 +1132,22 @@ the store is not, each emitter's query being its own.
   * **An absent emitted form is an invariant failure** `open`. `CarriesObjectForm.formOf`, the enum
     value source and the schema class's scalar form fail rather than fall back, ahead of the variants
     losing their forms.
+  * **A type's schema-shape class is planned from the store** `open`. `SchemaShapePlanner` decides
+    which types get a `<Name>Type` class, in which form and whether it carries a `registerFetchers`
+    body by a switch over the walk's classified types; the class body already renders from the
+    emitted schema. A type only the store mints, a facets type behind an authored connection among
+    them, gets no class. Membership and form are read from `graphitron_type`, which holds every
+    authored and minted type and whose `kind` is the form, a `SCALAR` getting none; if an internal
+    the planner skips by its `_` prefix reaches `graphitron_type`, a stated fact tells it apart, not
+    its name. The flag is read in the same query: from the store for a type the walk does not
+    classify, as the payload and constructed-type rows already are, and from the walk's rule
+    otherwise. It collapses each field's registration, so it is not stored, and its walk half goes
+    with "Each field's wiring is stated". `SchemaShapePlanner`, `TypeUnitCommand.SchemaShapeForm`,
+    the plan's schema-shape rows and the membership use of `FetcherOwnership.payloadFields` and
+    `constructedTypeFields` go; `GeneratedUnits.schemaShape` goes with "A seam is named once, from
+    its subject, the same way at both ends". A pipeline test names its rows, among them
+    `scenarios/root-routine-payload`'s payload, a type only the store classifies, getting its class
+    (principles-architect, 2026-12-21).
 * **`TypeFetcherGenerator` reads the store, one family of field at a time** `open`. Root queries
   (taken by "The root query fetchers are emitted from the store"), services, DML writes, routine writes, projected child fields, batched fetches, polymorphic
   fields, pivots and the errors field each render from a query at the grain they emit, the
