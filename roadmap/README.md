@@ -47,7 +47,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-12 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
-| `R1252` | On owned connections a consumer can run an action after a real commit, never after a rollback | In Review | 2026-12-21 <sub>created 2026-12-10</sub> | [plan](owned-connection-after-commit-actions.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
@@ -672,7 +671,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R468` [**Oracle/RAS execution-tier coverage for session identity hooks**](oracle-ras-session-hook-execution-coverage.md) — Backlog, architecture
 - `R1226` [**The emitted frame's routed connection arms run at the unit tier**](frame-emitter-routed-connection-unit-tier.md) — Backlog, testing
 - `R1223` [**A tenant slot past a node id names the node-id row it rests on, so the connection read stops re-deriving its node type**](tenant-slot-names-its-node-id-row.md) — Backlog, cleanup
-- `R1252` [**On owned connections a consumer can run an action after a real commit, never after a rollback**](owned-connection-after-commit-actions.md) — In Review, feature
 - `R1201` [**@outbox events are types in the sending schema, built from the mutation input and result**](outbox-events-are-schema-types.md) — Backlog, feature, blocked by [transactional-outbox-directive](transactional-outbox-directive.md)
 - `R1113` [**@outbox: emit a transactional outbox message in the mutation field transaction**](transactional-outbox-directive.md) — In Review, feature
 - `R1262` [**@tenant names a call's tenant, and $tenant in an argMapping retires**](tenant-marker-names-a-calls-tenant.md) — Backlog, architecture
