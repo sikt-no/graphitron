@@ -1,7 +1,7 @@
 ---
 id: R1129
 title: "A build can have every mutation field write a begin message, with or without @outbox"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 6
 theme: runtime-connection
