@@ -32,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * The connection contract as the carrier keeps it, driven on emitted code: a {@code ConnectionSource}
  * is asked for a key lazily, and never while it holds a lease for that key; the lease's handle reaches
- * {@code $session} reads; every lease is released exactly once on every path; {@code KeyNotPermitted}
+ * {@code $session} reads; every lease is released at most once on every path; {@code KeyNotPermitted}
  * answers as a field error and is remembered per key, so a refused key is never asked again; any
  * other throw rejects the request and
  * nothing more is acquired; a tenanted build's {@code ConnectionSource.of} copies its tenants in

@@ -5136,7 +5136,8 @@ public final class ConnectionRuntimeClassGenerator {
                 + "<p>Where {@code abort()} throws, which a pool may do while another thread is running a\n"
                 + "statement on the connection, the connection is closed only if the failure says it is\n"
                 + "already dead (an SQL state of class {@code 08} in its cause chain). Otherwise it is left\n"
-                + "open and its slot in use, and a warning is logged.\n"
+                + "open and its slot in use, and a warning is logged: do not close it then, since a close\n"
+                + "could lend its live session, and what it holds, to the next borrower.\n"
                 + "@param connection the connection to discard\n"
                 + "@return {@code true} when the connection was ended and closed, {@code false} when it was\n"
                 + "left open\n")

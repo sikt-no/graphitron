@@ -11,7 +11,8 @@ in one of two shapes, and this document is the reference for both:
   connection lifecycle. You give it a dialect once, and per request a
   connection source; it leases a connection from the source when a field first
   needs one, commits each mutation field independently, and releases every
-  lease exactly once at completion. See
+  lease exactly once at completion, or, where another thread is still running
+  on its connection, when that thread is done. See
   <<owned-connection-path,The owned-connection path>>.
 * *The escape-hatch path.* You bring your own `DSLContext` per request and own
   transaction demarcation and identity yourself; Graphitron's owned-connection
@@ -92,8 +93,11 @@ discarded before its release runs: `ConnectionSources.discard` aborts it, so the
 database ends its session, and then closes it, so the pool is told. Where the
 pool refuses the abort, as IronJacamar does while another thread's statement
 holds its lock, the connection is left open rather than closed, since a close
-could lend the live session to the next borrower; the thread running on it
-finishes the job when it returns. The generated
+could lend the live session to the next borrower. For a fan-out worker past its
+deadline, the worker finishes the job when it returns, and the lease is released
+then. For a connection that could not be settled, the lease is released all the
+same, and the connection reaches the release still in a transaction: a source of
+your own discards such a connection rather than clearing and closing it. The generated
 `ConnectionSources.mounting(pool, mount, unmount)` is the ready-made source: it
 takes a connection from the pool the key names, mounts identity on it, and at
 release unmounts, resets (on PostgreSQL) and returns it, discarding it when any of

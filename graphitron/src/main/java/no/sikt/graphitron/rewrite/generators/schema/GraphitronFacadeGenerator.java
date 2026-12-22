@@ -530,7 +530,8 @@ public final class GraphitronFacadeGenerator {
         sb.append("null-checked and read back the same way as on the escape-hatch path.\n");
         sb.append("@param ").append(SOURCE_PARAM)
           .append(" where this request's connections come from: one lease per connection key,\n");
-        sb.append("released by graphitron exactly once; must not be {@code null}\n");
+        sb.append("released by graphitron once, when the request and any thread still running on its\n");
+        sb.append("connection are done with it; must not be {@code null}\n");
         appendContextArgParams(sb, contextArgs);
         sb.append("@return a builder ready for {@code .query(...).build()}\n");
         return sb.toString();
