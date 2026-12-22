@@ -1,71 +1,217 @@
 ---
 id: R754
-title: "A String-typed field over a jOOQ-enum column reads the Java constant name, not the database literal"
-status: Backlog
+title: "A String or ID field over a database enum column answers the value the database stores"
+status: Spec
 bucket: bug
 priority: 6
 theme: codegen-correctness
 depends-on: []
 created: 2026-08-20
-last-updated: 2026-08-20
+last-updated: 2026-12-22
 ---
 
-# A String-typed field over a jOOQ-enum column reads the Java constant name, not the database literal
+# A String or ID field over a database enum column answers the value the database stores
 
-A GraphQL field typed `String` over a column whose Postgres type is an enum returns the *Java
-constant name*, not the value the database stores. The two coincide only while every literal of
-that enum happens to be a valid Java identifier, so the defect is invisible in the current fixture
-tree and appears the moment a consumer's enum carries a literal like `'PG-13'`.
+## Goal
 
-## Where it comes from
+A field typed `String` or `ID` over a column whose database type is an enum answers the value the
+database stores. Today it answers the name of the Java constant jOOQ generated for that value, so a
+film whose rating is stored as `PG-13` comes back as `PG_13`, a string the database does not hold.
 
-The emitted per-column fetcher reads the value off the record through the typed jOOQ field:
+```graphql
+type Film @table(name: "film") {
+  rating: MpaaRating @field(name: "RATING")     # a GraphQL enum: answers PG_13, and still does
+  sameRowNested: FilmSameRowNest
+}
 
-```java
-public static Object subjectKind(Object source) {
-    return ((Record) source).get(Tables.JTI_APP_ACCOUNT.SUBJECT_KIND);
+type FilmSameRowNest {
+  rating: String @field(name: "RATING")         # text: answers "PG_13" today, "PG-13" after
 }
 ```
 
-On an enum column `SUBJECT_KIND` is a `TableField<..., SubjectKind>`, so `get` returns the Java
-enum constant rather than a `String`. graphql-java's `String` coercion then serialises it with
-`String.valueOf(...)`, and a jOOQ-generated enum does not override `toString()`: it carries the
-database literal on `getLiteral()` only. So `MpaaRating.PG_13` serialises as `"PG_13"` where the
-column holds `'PG-13'`.
+`film.rating` is of the Postgres type `mpaa_rating`, whose values are `G`, `PG`, `PG-13`, `R` and
+`NC-17`. The first field keeps answering `PG_13`, because that is the name of a value in the GraphQL
+enum and GraphQL allows no `-` there. The second field promises text, and the text is the column's.
 
-The typed read is not itself wrong; the missing step is asking for the literal. `record.get(field,
-String.class)` converts through the column's binding and yields `'PG-13'`, which is what a
-`String`-typed SDL field promises.
+The two spellings differ only where a database value is no valid Java identifier, which is why the
+fault has gone unseen: the enums behind the `String` fields our tests select all spell the same both
+ways. Where they differ, today's answer is no value of the column: jOOQ reads `PG-13` back as the
+rating and `PG_13` as `null`.
 
-## Scope
+This changes what a client reads, so it ships as a breaking fix (see "Compatibility").
 
-Only the *projection* direction is affected, and only where the SDL type is `String`. Two adjacent
-paths are already correct and should stay untouched:
+## What is affected
 
-* A field typed as a GraphQL enum goes through the enum-mapping path, which
-  `EnumMappingResolver.validateEnumFilter` gates and which resolves the namespace deliberately.
-  `FilmContent.rating: MpaaRating` is the tree's instance.
-* The discriminated `__discriminator__` routing alias projects untyped (`Object.class`) and is read
-  back with `String.class`, so it already carries the database literal. That asymmetry is
-  deliberate and documented on `DiscriminatedTableFragments`.
+Reproduced against PostgreSQL through the sakila example schema: film 3 stores `NC-17`, and
+`sameRowNested { rating }` answered `NC_17`.
 
-Whether a `String` field over an enum column should be *rejected* rather than converted is the
-design question this item has to answer: converting is the least surprising behavior and the SDL
-type is a plain promise, but rejecting would push authors toward declaring the GraphQL enum and
-getting the typed path. The write direction already converts (a `String` mutation input binds
-through `DSL.val(value, col.getDataType())`), which argues for symmetry.
+The generated fetcher reads the typed jOOQ column, `record.get(Tables.FILM.RATING)`, and gets the
+generated Java enum constant. graphql-java's `String` and `ID` scalars turn an object they do not know
+into text with `String.valueOf`, and a jOOQ-generated enum keeps the database value on `getLiteral()`
+alone. The read is right; the step from constant to database value is missing. It is missing wherever a
+column's value reaches a `String` or `ID` without passing through SQL:
 
-## Provenance
+* a column of the type's own table, also through a nested type;
+* a column reached through `@reference`, also on one participant of a `@discriminate` interface, which
+  has a fetcher of its own;
+* a column of a jOOQ record a `@service` returns, directly or as a member of a plain Java object;
+* a field of a type built by `@construct`, where the column fills a slot of the generated record;
+* a field a voucher vouches for. A voucher is the signed token `@issue` puts on a type, carrying some
+  of its field values. The `@issue` page promises the value the field itself answers, so the two change
+  together. Where the accepting side's column is the same enum, a vouched `PG_13` names no value of it.
 
-Surfaced while converting two discriminated fixture families to Postgres enum discriminators. The
-spec being implemented predicted that a `String` field over the converted column would read back as
-the literal and asked for a finding rather than a fixture retype if it turned out otherwise; it
-does turn out otherwise. The conversion itself is unaffected because every converted literal
-(`FILM`, `SHORT`, `PODCAST`, `APP`, `PERSON`) is a valid Java identifier, so the two spellings
-coincide and `Subject.subjectKind` keeps answering correctly.
+The first was run; the others are read from the emitters, and "Tests" runs each.
 
-## Reproduction sketch
+Not affected: an `@outbox` message, which renders a written row's columns to JSON in SQL; a `@pivot`
+slot, which the build refuses to type `String` over an enum column; a connection cursor, which already
+carries the database value; and a node id, whose text must not change, since clients store it.
 
-Give an interface over `film` a `String` field on `rating` (`mpaa_rating`), seed a `PG-13` row, and
-query it: the field answers `"PG_13"`. The existing `Subject.subjectKind: String!` field over
-`jti_subject.subject_kind` is the same shape with literals that hide the divergence.
+## Implementation
+
+**The store states which reads take the database value.** The *store* is the database of facts the
+generator derives from the schema and the jOOQ catalog. A new stored relation,
+`graphitron_scalar_enum_literal`, holds one row per scalar and generated enum class where the scalar
+reads the class's value as its database literal, for example `String` and `MpaaRating`.
+
+* Columns, all in the key: `graph_name`, `type_name`, `source_name`, `class_fqn`. Foreign keys to
+  `graphitron_scalar_class` and to `sql_enum_binding`, the Java enum classes the catalog's columns bind
+  to, both `ON DELETE CASCADE`. A row's presence is the fact, so there is no payload column.
+* Rule: scalars whose `graphitron_scalar_class` row is `BUILT_IN` with class `java.lang.String`, which
+  is `String` and `ID`, against enum classes with a `type_name`, which is those jOOQ generated for a
+  database type. Catalog sources are the graph's own, through `store_graph_source`.
+* Owner: the `macro-expansion` stage, in `MacroExpansion`, directly after `graphitron_scalar_class`. It
+  is the earliest stage holding both inputs, and the `graphitron` gatherer already declares that it
+  reads the `jooq` family. No rule in this stage reads an `sql_` table yet, so check
+  `StageRosterGateTest`.
+* The table comment says what a missing row does *not* mean. It is no claim that the value is passed
+  through unchanged: a GraphQL enum over a text column has no row and is still mapped by its enum, and
+  an array column has none because its element class is not captured.
+
+**One generated helper does the step.** `ColumnValuesClassGenerator` gains
+`ColumnValues.literal(Object value)`: `getLiteral()` for an `org.jooq.EnumType`, any other value
+unchanged, `null` for `null`. `ConnectionHelperClassGenerator`'s `databaseValue` spells that same test
+inline today and calls the helper instead. Asking jOOQ to convert, `record.get(field, String.class)`,
+is no substitute where the column's type is not known: it changes the text of `jsonb` and binary
+values.
+
+**The fetchers.** The classifier that still decides most fetchers, `FieldBuilder` (the "walk"), states
+what happens between read and answer as a `CallSiteCompaction`.
+
+* `CallSiteCompaction.PlainValue` gains an arm, `EnumLiteral`. The read sites switch over `PlainValue`
+  with no default, so the compiler lists them; `FetcherEmitter.plainValueRead` is where it is emitted.
+* `FieldBuilder.databaseReadCompaction` picks the arm when the relation holds the field's scalar and the
+  column's class (`ColumnRef.columnClass`). The rows reach it as a set on `BuildContext`, handed over in
+  `GraphitronSchemaBuilder.buildBundle` as `generatedScalars` and `storeConnections` are.
+* A read by name has no known column class (`ValueLocator.ByName`). There the walk asks only whether the
+  scalar has any row, and the helper tests the value. This is the one site that calls the helper
+  without a matching class.
+* `ChildField.ParticipantColumnReferenceField` has no compaction today and gains one, so its read in
+  `FetcherEmitter` goes through `plainValueRead` like the others.
+
+A type nested under several parents has one fetcher for all of them. The validator already requires
+those parents to agree on the column's Java class, so they agree on the arm.
+
+**The emitters that read the store** ask the same relation in their own query and emit the same helper:
+
+* `VoucherIssueQuery` holds the column's class already; its `Component` says whether the value is
+  read as its literal, and `VoucherIssueEmitter` wraps the value before the scalar serializes it.
+* `ConstructEmission` holds each slot's Java class; `ComponentRead` says the same, and
+  `ProjectionEmitter.componentFetcher` wraps the component it returns.
+
+**What this adds to code on its way out.** The walk is being replaced by emitters that read the store
+(R1228). The arm, the set on `BuildContext` and the slot on `ParticipantColumnReferenceField` go with
+it, at that item's node "A projected child field's fetcher is emitted from the store". The relation, the
+helper and the two store-fed emitters stay. `EnumKnownOrNull`, the arm for a GraphQL enum over a text
+column, is a different fact and stays where it is.
+
+## Left out
+
+* **A list field over a database enum array column**, `[String]` over `mpaa_rating[]`, keeps answering
+  constant names. The store holds no element class for an array column, so the fix starts in the
+  catalog's capture. It is a wrong answer on a valid schema and gets an item of its own.
+* **A hand-written Java enum bound by a converter.** It has no database literal; its answer is
+  unchanged.
+* **A custom scalar** (`@scalarType`, `@generatedScalar`). Its own coercion decides what it answers.
+* **A Java value that is no column's**: a member of a class a `@service` returns, or an `@externalField`
+  method's result. The author's method chose the type; the `@externalField` page requires it to match
+  the scalar.
+* **A GraphQL enum over a database enum column** whose names do not match is R1078.
+* **A `String` facet over an enum column.** The filter it belongs to is refused unless an overriding
+  `@condition` replaces it. Whether a facet can still be reached that way was not run.
+
+## Compatibility
+
+Clients that read such a field see its value change where the two spellings differ, so this is a break
+made on purpose, as "Existing schemas keep working" in `docs/graphitron-principles.adoc` asks. The case
+for it: today's value is one the database does not hold, and the column does not read it back.
+
+Only version 10 clients can hold the old value. By reading the 9.3.0 generator, version 9 passed the
+column's Java enum into a generated class whose component is a `String`, which does not compile.
+
+The commit is `fix(R754)!: ...` with a `BREAKING-CHANGE:` footer: a client comparing such a field with
+the constant's name compares it with the database value instead. Fetchers and vouchers change in the
+same commit, since a voucher must agree with its field.
+
+## User documentation (first-client check)
+
+`docs/manual/how-to/map-types-to-tables.adoc`, § "Enum values: text-column and jOOQ-enum", after the
+jOOQ-typed enum case:
+
+> *Text over a database enum.* A field typed `String` or `ID` over a database enum column answers the
+> value the database stores: `rating: String` over `mpaa_rating` answers `"PG-13"`, where
+> `rating: MpaaRating` answers `PG_13`. Prefer the GraphQL enum, which tells clients which values
+> there are. Text is for a set of values you do not want in the schema. A filter on the column still
+> takes the GraphQL enum, as below. A list over an enum *array* column is not covered: its elements
+> answer the Java constants' names.
+
+`docs/manual/reference/directives/field.adoc` states the rule in one sentence where it describes a
+column on a field, linking to that section. The relation's own comment documents it for contributors.
+
+## Tests
+
+* **Fact document**, `facts/scenarios/scalar-enum-literal.graphqls`: claims the relation whole for a
+  schema using `String`, `ID`, `Int` and a `@scalarType` scalar that delivers `String`; only the first
+  two have rows. The enum class bound by a converter is a near miss too. No column of the test database
+  has one, so either the catalog gains such a column or a capture test over its own catalog covers it.
+* **Unit tier**: `ColumnValues.literal` compiled and called with an enum constant whose literal differs,
+  a `String`, a number, a plain Java enum and `null`. The voucher and construct emitters' output is
+  compiled and called the same way, from rows read from a fact document. No assertion on generated text.
+* **Execution tier, against PostgreSQL**, each on a film whose stored rating is `NC-17` or `PG-13`, since
+  the other three spell the same both ways: `sameRowNested { rating }` answers the stored value (film 3,
+  `NC-17`), as does the same column as `ID`; through `@reference`; on a `@discriminate` participant's
+  `@reference`; on a record a `@service` returns directly and inside a plain object; on a `@construct`
+  type. `Film.rating: MpaaRating` still answers `NC_17` for film 3.
+* **Voucher**: extend `VoucherIssueExecutionTest` with a vouched-for `String` over an enum column whose
+  spellings differ; the voucher carries the value the field answers.
+* **Unchanged neighbours**: a cursor over an enum column and a node id with an enum key column keep
+  their text. Name the existing tests that hold this, or add them.
+
+`GraphitronSchemaBuilderTest.EnumReadCompactionCase` retires with the walk and takes no new cases.
+
+## Roadmap entries
+
+Made when this lands:
+
+* File a Backlog item for a list field over a database enum array column ("Left out", first entry).
+* On R1228's node "A projected child field's fetcher is emitted from the store", note that it reads
+  `graphitron_scalar_enum_literal`; that `EnumKnownOrNull` still needs a stored fact; and that a column
+  of a record held by a plain Java object has no `graphitron_occurrence_column` row, measured
+  2026-12-22 with `films: [FilmRow!]!` on a class returning film records.
+
+## Other solutions we've considered
+
+* **Refuse the schema instead.** The build refuses a `String` *filter* over an enum column
+  (`FILTER_ENUM_COLUMN_NOT_ENUM`), because a client could send a value the column cannot hold. An
+  output has no such risk: every value comes from the column. Refusing would stop schemas that build
+  today, to correct a spelling.
+* **State it per field occurrence**, as `graphitron_occurrence_column_conversion` does for values
+  written. The answer depends on the scalar and the enum class and nothing else about the field, and a
+  fact is not restated at a finer grain than the thing it is about (`fact-model.adoc`). It would also
+  miss the record inside a plain object, which has no occurrence row to hang on. The write side's
+  relation has the same dependency and sits per occurrence, so the two differ; whether to align them
+  is Alf's and Filip's to say, and this plan does not depend on it.
+* **Leave it a join in each reader's query.** The relation is a product of two others, so nothing in it
+  is new. But three readers would each repeat which scalars and which enum classes count, and could
+  come to disagree.
+* **Convert once, in the scalar.** graphql-java refuses a schema that replaces its built-in `String`.
+* **Wait for the store-fed fetchers.** That node is blocked on two others, and the answer is wrong now.
