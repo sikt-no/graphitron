@@ -57,13 +57,14 @@ The store's emitters join on column pairs already (`LiftEmitter.hopJoin`; `Proje
 `siblingsByOriginalLanguage` in `facts/scenarios/projection-unit.graphqls` is shape 1), so one schema
 gets different rows depending on which of the two renders the type.
 
-## Decision for Alf and Filip: shape 4 moves rows an author may rely on
+## Shape 4 is a break, made on purpose
 
 Shape 4 is wrong by the model and right for one reading of the schema. A list of `Category` on `Film`
 along `film_category`, `category` and the parent key can mean each film's categories' parents. The
 model takes the direction from the field being a list and says children; today's rendering returns the
 parents, by accident. After this item it returns the children. `graphitron-principles.adoc` ("Existing
-schemas keep working") makes that a break to decide on, not a side effect.
+schemas keep working") asks for a break to be decided on, and this one is: it is necessary, since the
+only rows it moves are incorrect ones (Filip, 2026-12-22).
 
 An author who means the parents can write them today, and gets the same rows before and after: the
 last element is a `condition:` whose method equates the two columns, in place of the key.
@@ -74,14 +75,12 @@ parentCategories: [Category!]! @reference(path: [
   {condition: {className: "...", method: "toParent"}}])   # child.parent_category_id = parent.category_id
 ```
 
-Recommended: make the break, announced with that path as what to write instead. The parents come from
-one join order, not from the schema: a routine write over the same steps already answers the children,
-the store states the children, so R1228 brings the same change, and an author who meant the children
-gets wrong rows now. Before deciding, count the consumer steps it can move: in
-`graphitron_join_path_step`, a step over a foreign key from a table to itself, on a list or connection,
-past the path's first step or on a first step carrying a condition. In this repository one written
-`{key:}` is such a step, `filmCategoryChildren` in `facts/scenarios/routine-write-reach.graphqls`, the
-routine write above, which this change does not touch.
+The change is announced with that path as what to write instead. The parents come from one join order,
+not from the schema: a routine write over the same steps already answers the children
+(`filmCategoryChildren` in `facts/scenarios/routine-write-reach.graphqls`), the store states the
+children, so R1228 brings the same change, and an author who meant the children gets wrong rows now.
+The steps it can move are those over a foreign key from a table to itself, on a list or connection,
+past the path's first step or on a first step carrying a condition.
 
 Shapes 1 to 3 have no such reading.
 
@@ -89,8 +88,8 @@ Shapes 1 to 3 have no such reading.
 
 The two orders are two functions, and land as two commits. `emitBridgingJoin` corrects shape 2, and
 shape 1 in its order, and moves nothing an author may rely on: `fix(R1245)`. `emitForwardJoin` corrects
-shapes 3 and 4, and shape 1 in its order, and waits for the decision above: `fix(R1245)!`, its
-`BREAKING-CHANGE:` footer giving the `condition:` path.
+shapes 3 and 4, and shape 1 in its order: `fix(R1245)!`, its `BREAKING-CHANGE:` footer giving the
+`condition:` path.
 
 * `render/JoinFragments`: `emitForwardJoin` and `emitBridgingJoin` render the pairs through
   `slotEquality` whatever the keying. `emitKeyedJoin` and `emitForwardJoinOnSlots` go, the second being
@@ -123,7 +122,7 @@ pass without the change. Beside the four:
   order, and shape 3 off a handed record (`CategoryCarrier` in the Sakila example is the model);
 * a hop past the first over a key whose two columns differ in Java type, in each order, which has only
   single-hop fixtures today;
-* the `condition:` path of the decision above, answering the parents before the change and after;
+* the `condition:` path that shape 4 is announced with, answering the parents before the change and after;
 * `Category.parent` and `Category.children` unchanged, selected and handed.
 
 `GeneratedSourcesLintTest` refuses `.onKey(` in emitted sources, whichever emitter wrote them.
@@ -131,16 +130,16 @@ pass without the change. Beside the four:
 ## Documentation
 
 `reference.adoc`, "Inferred on one table", states the direction rule for an inferred path only. It
-gains, as a draft:
+gains:
 
 > A step you write over a self-referencing key takes its direction the same way, wherever it stands in
 > the path: on a single-valued field to the row the key points at, on a list or a connection to the rows
 > pointing back. To read the parents from a list, end the path on a `condition:` element instead of the key.
 
 `join-with-references.adoc` ("Pitfalls") advises replacing a `condition:` hop that is really a key
-equality with `{key:}`, and gains that exception. The direction rule, and a rule in
-`emitter-conventions.adoc` that no emitter joins on a key's constant, each need Alf's or Filip's
-sign-off before the page changes.
+equality with `{key:}`, and gains that exception. `emitter-conventions.adoc` gains the rule that no
+emitter joins on a key's constant, in place of its paragraph on `.onKey`. Both rules are signed off
+(Filip, 2026-12-22) and reach their pages with the commit that makes them true.
 
 ## Retired vocabulary
 
