@@ -1,7 +1,7 @@
 ---
 id: R1159
 title: "Discarding a connection leaks its pool slot, and on IronJacamar the caller's identity"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 2
 theme: runtime-connection
@@ -151,6 +151,14 @@ Filip, 2026-12-22, confirmed after spec review round 2:
 * **Release the lease at once when `abort` is refused**, so that `mounting`'s unmount gets a second try. The promise stays whole, but the consumer's unmount runs on a connection a worker may be using, and the wait is up to three lock limits per tenant: measured at 6, 9 and 15 seconds for limits of 2, 3 and 5. A statement that outlasts all three costs the slot until restart.
 * **Give the connection up on the first refusal, without releasing the lease.** One lock wait, but every such slot is lost until restart.
 * **Make a harmless call between `abort` and `close`**, so that the pool sees an error from the dead connection. Measured, it changed nothing: IronJacamar's sorter does not recognise the error.
+
+## Handover
+
+Implemented at `da6c18f` and `30aa334` (session_01FY5UvruHf6KZNdzxEchn2F). `ConnectionSources.discard` returns `boolean`, `true` when the connection was ended and closed, which is what `PinnedConnection.abort` reads; `isClosed()` after `abort` is the pool-dependent answer this item exists because of.
+
+`principles-architect` was consulted before handover. Taken: the facade's `newOwnedExecutionInput` javadoc and the overview bullet of `runtime-extension-points.adoc` still promised "exactly once" and now carry decision 4's exception; the "thread finishes the job" sentence is scoped to the fan-out worker, and § What a lease must be tells a source of its own to discard a connection still in a transaction at its release, since `release()` releases the lease after a refused discard; `discard`'s javadoc says not to close a connection it left open.
+
+Open, for Alf or Filip: a driver or proxy that answers `abort` with `SQLFeatureNotSupportedException` (SQL state class `0A`) now keeps its slot, where `evict` closed it. That is within the letter of decision 2, but its reasoning is the refusing pool. No arm was added; if such a pool is unsupported, § What a lease must be is the place to say so.
 
 ## Reviewer findings
 
