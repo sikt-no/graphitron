@@ -17,8 +17,8 @@ last-updated: 2026-12-18
 An author can say which way a written step over a foreign key from a table to itself goes, so a list
 can reach the rows a key points at even where the list is many because another step fans out: today
 `[Category]` along `film`, `film_category`, `category` and `category_parent_category_id_fkey`, meant as
-each film's categories' parents, reads their children instead, and nothing in the schema can say
-otherwise.
+each film's categories' parents, is taken by the model to mean their children, and the only way to say
+otherwise is to end the path on a `condition:` element naming a Java method that equates the columns.
 
 ## The problem
 
@@ -43,11 +43,20 @@ readings of that are wrong for what the author likely meant:
 ## Notes for the design
 
 * The author's recommendation: no refusal before that surface exists, since a refusal now breaks
-  schemas that generate today and leaves the parents of a fanned-out set unwritable
-  (`graphitron-principles.adoc`, "Existing schemas keep working").
+  schemas that generate today (`graphitron-principles.adoc`, "Existing schemas keep working"). The
+  parents of a fanned-out set can be written meanwhile, as a path ending on a `condition:` element.
+* An option for the surface, unsettled: a direction on the path element (`ReferenceElement`), first put
+  as `reverse: Boolean`. It has to be relative to the key and not to the derived direction, or turning a
+  field into a list flips what the author wrote. As a Boolean it has three states, since on a list
+  `false` differs from leaving it out; a two-valued enum says the same outright, and the store already
+  names the two `FORWARD` and `BACKWARD`. It means something only on a self-referencing key, while the
+  element is shared by four directive arguments, so a direction the tables already decide needs a
+  refusal where it contradicts them (principles-architect consulted, 2026-12-22).
+* The walk does not follow the store on this step today: rendered start-first it reads the parents,
+  since it joins on the key's constant. R1245 corrects that.
 * Every lift hop joins on the store's column pairs as `graphitron_join_path_step_column` orients them,
-  so a stated direction only has to land in that relation; the lift needs no change. The walk does
-  once R1245 takes `JoinFragments.emitKeyedJoin` off the key's constant.
+  so a stated direction only has to land in that relation; the lift needs no change. The walk orients a
+  step of its own (`BuildContext.synthesizeFkJoin`), and renders it as oriented once R1245 lands.
 * Keep the direction an author states and the one derived from cardinality as separate relations,
   coalesced where read, not one relation with a provenance tag (`development-principles.adoc`, "Decide
   once, at capture").
