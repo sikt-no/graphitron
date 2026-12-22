@@ -128,3 +128,17 @@ Filip, 2026-12-22, each a lasting promise to consumers or a new demand on them:
 * **Call each pool's own eviction** (HikariCP's `evictConnection`, Agroal's `flush`). Needs a compile-time or reflective dependency on each pool from generated code, which sees only a `DataSource`.
 * **Abort the driver's own connection through `unwrap`, then close the wrapper.** Recovers on the same pools, and also cuts a running statement short on IronJacamar, but `unwrap` needs the driver's type: asked for `Connection`, a wrapper may answer with itself.
 * **Make a harmless call between `abort` and `close`**, so that the pool sees an error from the dead connection. Measured, it changed nothing: IronJacamar's sorter does not recognise the error.
+
+## Reviewer findings
+
+### Round 1: Spec → Ready, revisions requested (session_01FY5UvtMQpPKeUWN67ZnVjN, 2026-12-22)
+
+Question 2 passes: one public helper in `ConnectionSources` replaces two private copies of a wrong rule, and it recovers the slot on HikariCP, commons-dbcp2 and IronJacamar. Question 1 fails on two points, both on IronJacamar when a fan-out worker's statement outlasts `use-try-lock`.
+
+1. **Identity does cross to another borrower today, so the goal leaves out the largest change.** § "What happens today" says "In every case the database session was gone, so identity never reached another borrower. The cost is availability." With the generated classes unchanged, `PinnedConnection.abort()` waits out the lock limit, `abort` throws, and `evict` falls back to `close`. The pool then lends the same database session to the next borrower with the caller's `app.user_id` still set. This reproduced on every run, at limits of 2, 3 and 5 seconds. The plan ends it, by not closing after such a throw, but only as the risk "today's fallback" carries.
+
+   To satisfy: the goal and § "What happens today" say that a consumer on IronJacamar can serve one caller's identity to another today, and that this item stops it. § "Tests" names a test that shows it through `PinnedConnection.abort()` on a `mounting` lease whose `abort` throws without an `08` state. The planned fake covers `discard` alone, so nothing tests the second try in `unmountAndReturn`, neither when the unmount succeeds nor when it fails.
+
+2. **The wait is up to three lock limits, not one.** § "Implementation" and the drafted manual text both say a fan-out waits "up to" the limit. When `discard` gives the slot up, the second try waits a second limit in the consumer's unmount, and the `discard` in its `catch` waits a third. Measured: 6.0, 9.0 and 15.0 seconds at limits of 2, 3 and 5; today's code waits one. At the default of 60 seconds that is three minutes before the response, for each timed-out tenant in turn, since `releaseAll` aborts its `stragglers` one after another.
+
+   To satisfy: decide whether the second try is worth that wait, and make the plan and the manual sentence state the bound that follows.
