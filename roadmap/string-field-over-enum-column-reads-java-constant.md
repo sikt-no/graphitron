@@ -1,7 +1,7 @@
 ---
 id: R754
 title: "A String or ID field over a database enum column answers the value the database stores"
-status: Spec
+status: Ready
 bucket: bug
 priority: 6
 theme: codegen-correctness
