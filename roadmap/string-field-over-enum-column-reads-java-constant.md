@@ -215,3 +215,49 @@ Made when this lands:
   come to disagree.
 * **Convert once, in the scalar.** graphql-java refuses a schema that replaces its built-in `String`.
 * **Wait for the store-fed fetchers.** That node is blocked on two others, and the answer is wrong now.
+
+## Reviewer findings
+
+### Round 1: Spec → Ready, revisions requested (session_01FY5UvtSGm9pQgCmRynJK1a, 2026-12-22)
+
+Question 1 fails on one point: the goal is clear, but the plan does not reach every field it promises.
+Question 2 passes: the relation, the helper and the new `PlainValue` arm each extend a shape the tree
+already has.
+
+1. **A field read by a `@pivot` slot's fetcher still answers the constant's name (question 1).** "What
+   is affected" lists a `@pivot` slot as not affected, because the build refuses to type it `String`
+   over an enum column. Two shapes get past that. Both were added to the sakila example schema, built
+   with the Maven plugin and run against PostgreSQL. On film 3, which stores `NC-17`, `ADAPTATION` and
+   `bProbeNest { rating }` both answered `NC_17`.
+
+   ```graphql
+   type Language @table(name: "language") {
+     probeIdPivot: ProbeIdSlots @reference(path: [{key: "film_language_id_fkey"}])
+       @pivot(on: "title", value: "rating", vocabulary: "ProbeFilm")
+   }
+   enum ProbeFilm { ADAPTATION @field(name: "ADAPTATION HOLES") }
+   type ProbeIdSlots { ADAPTATION: ID }
+
+   type Film @table(name: "film") {
+     aProbePivot: ProbeShared @reference(path: [{table: "film_translation"}])
+       @pivot(on: "lang_code", value: "title_txt")
+     bProbeNest: ProbeShared
+   }
+   type ProbeShared { rating: String }
+   ```
+
+   * **An `ID` slot over an enum column is accepted.** `FieldBuilder.valueColumnMapsToScalar` refuses
+     `String`, but for `ID` it asks whether the column's class is a number. It looks the class up on
+     the generator's own class loader, does not find a consumer's enum there, and accepts the slot. By
+     reading, `graphitron`'s own tests have the enum on that loader and would refuse it, so a test in
+     that module would not show the fault.
+   * **A nested `String` field shares the pivot's fetcher.** `pivot.adoc` § Constraints allows one type
+     to be both a pivot's result and an ordinary nested object. Such a type has one fetcher per field,
+     from whichever use is met first (`FetcherRegistrationsEmitter.collectNestedTypes`). Here that was
+     the pivot, whose read in `FetcherEmitter.bindRaw` is by name and has no compaction, so the new arm
+     never applies to `Film.bProbeNest.rating`. The plan's reason that a shared type's parents agree on
+     the arm does not cover a pivot among them; nothing refused this schema.
+
+   What would satisfy it: the plan says, for each of the two shapes, whether the field answers the
+   database value, is refused, or is left out. "What is affected", the sentence on shared nested types,
+   the user documentation and "Tests" then say the same.
