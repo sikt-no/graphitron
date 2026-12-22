@@ -7,7 +7,7 @@ priority: 5
 theme: tooling
 depends-on: [tests-read-shared-fact-stores]
 created: 2026-10-30
-last-updated: 2026-12-08
+last-updated: 2026-12-22
 ---
 
 # A clean build runs in under five minutes
@@ -124,6 +124,54 @@ Inside `graphitron-model`'s tests (counted run, 47 classes opening 335 stores):
   prepare in each fresh store, and re-preparing where a cache evicts.
 - **Eight test threads instead of four saved 45 s of 649,** paid for with three times the garbage
   collection; not taken (B5).
+
+### Re-measured at `3c49c83b`, 2026-12-22
+
+One recorded `mvn clean install -Plocal-db -T 1C` on the 4-core, 15 GB sandbox, JFR in the Maven JVM
+and every fork, the store cost report on, nothing else running: 27:36, green, 5,647 CPU-s, 3.41 of 4
+cores busy. Beside it, two CI logs on 4 vCPUs (17:26 at `25ca48ee`, 21:49 at `75988479`), 24 green
+trunk runs of CI's reactor step (16:37 at best, 21:52 at the median, 29:25 at worst), and one
+`mvnd` build on a contributor's workstation of about 14 cores (inferred from mvnd's concurrency
+figure) at 15:40.
+
+- **The build is one chain on every machine.** sakila-db, graphitron-model, `graphitron`, the plugin
+  and sakila-example sum to the wall clock within seconds in all four builds. Fourteen cores buy 6%
+  over CI's best run on four.
+- **Where the chain's time is,** in seconds:
+
+  | goal | CI, 17:26 | sandbox, 27:36 |
+  |---|---|---|
+  | graphitron-model's tests | 321 | 547 |
+  | `generate-test-schemas` | 212 | 251 |
+  | `graphitron`'s tests | 145 | 220 |
+  | `graphitron`'s test compile | 45 | 75 |
+  | the plugin's tests and invoker | 89 | 154 |
+  | sakila-example's 13 `graphitron:generate` | 66 | 127 |
+  | sakila-example's tests | 45 | 73 |
+
+- **`generate-test-schemas` pays for its neighbours.** Alone on the sandbox it takes 113 s, 425 CPU-s,
+  against 251 s in the reactor, where LSP's, MCP's and roadmap-tool's tests start with it. It
+  generates 252 scenarios, and about 60% of its samples are captures.
+- **The documents grow.** `facts/scenarios` held 212 files on 2026-12-01 and 311 on 2026-12-22, all of
+  `facts` 546 and 773.
+- **Captures in the test JVMs:** graphitron-model 913 (118 boots), `graphitron` 236 (8), LSP 84 (25),
+  MCP 40 (16).
+- **CPU by owner,** as shares of each JVM's samples: H2 parsing, planning, executing and analysing is
+  80% in graphitron-model, 63% in `graphitron`, 82% in LSP and 68% in `generate-test-schemas`; jOOQ is
+  13 to 24%, and our own code under 6%.
+- **What removing an edge is worth,** from a critical-path model over the poms' edges and each log's
+  goal times, which gives both CI walls within seconds. They are ceilings: contention is ignored.
+
+  | | CI, 17:26 | CI, 21:49 | sandbox, 27:36 |
+  |---|---|---|---|
+  | graphitron-model's tests off the chain | 12.1 min | 15.4 | 18.4 |
+  | and `graphitron`'s | 9.6 | 12.3 | 14.8 |
+
+  On four cores the ceiling is out of reach: 15% of the sandbox build's core-seconds were idle, so
+  about four minutes is the most any scheduling change can win there.
+- **Recording note.** `JDK_JAVA_OPTIONS` no longer reaches `generate-test-schemas` (B6): its execution
+  sets the variable from `graphitron.generate.agent` for the coverage agent. Pass the recording flag as
+  `-Dgraphitron.generate.agent=...` to record it.
 
 ## Work queue
 
@@ -1358,6 +1406,26 @@ parallelises a module's tests is priced against that before it is tried.
       its test-jars for the same reason. Open: a test-support module in their place, or a later binding
       if Maven 4 offers one.
     Then measured: Maven 3 `-T 1C` against Maven 4 `-b concurrent -T 1C`, interleaved, several runs each.
+48. **sakila-example's generate executions stop paying for a cold store each.** Open, filed 2026-12-22.
+    Thirteen `graphitron:generate` executions run one after another at the end of the chain, and each
+    opens a private in-memory store (`GraphitronStore.captured`), reads the whole catalog and
+    classpath into it, plans every rule cold and closes it. Twelve of the thirteen schemas are small,
+    and each still takes 6.5 to 10.6 s on the sandbox and 3.6 to 4.6 s on CI, 95 and 47 s together.
+    `generate-test-schemas`, whose runs share stores, spends about 1.8 thread-seconds a scenario on the
+    same sandbox, generation included. The estimate, about three quarters of the 47 to 95 s, is not
+    measured. The open question is the design: a one-shot run's store is private so that nothing can
+    delay it or disagree with it, and a consumer with several executions in one module pays the same
+    price.
+49. **graphitron-model's test fork is near its heap again.** Open, filed 2026-12-22. In the recorded
+    build the live heap after its sixteen full collections rose from 2.5 to 4.5 GB under the 6 GB pin,
+    where step 43 read a peak of about 1.2 GB. A class histogram at 330 s, itself after a full
+    collection, held 3.8 GB, 1.1 GB of it H2's `KeywordToken` and `IdentifierToken`, so cached
+    statements are the largest owner with a name. The test phase alone, one run an arm in the order 10,
+    6, 8 GB, all 1,459 tests green: 482 s at 6 GB with 58 s of pauses, 454 s at 8 GB with 38, 450 s at
+    10 GB with 26. So heap buys about 30 s, and what grew the live set is the question worth more than
+    the pin. Eight threads and six stores a catalog at 10 GB took 419 s on the same four cores;
+    `FactGraphsTest.storesAreKeyedByCatalog` then fails, its eight documents landing in four of the six
+    stores.
 
 Steps 44 to 46 dissolve before they speed up ("The best performance improvement is a dissolution",
 Alf, 2026-12-05): a check another place enforces is deleted, which *Not in scope* does not forbid,
@@ -1469,6 +1537,14 @@ Opening the files instead takes 40 to 65 s off `graphitron`'s chain, less the op
 measured. It removes work rather than moving it: warming the population on threads of its own from
 the JVM's start, measured the same day, cut the time classes spent waiting from 393 to 179 s and left
 the module's wall where it was, the classes' own work slowing by what the waiting fell.
+
+*Found 2026-12-22: as written this does not serve `generate-test-schemas`.* Each scenario there is
+captured under an output package of its own (`GenerateTestSchemas.generate`), which the store keeps
+(`store_graph_output.output_package`) and a rule reads (`graphitron_error_handler_source_rule`). The
+model's population captures the same document with no such package, so it holds a different graph,
+and opening its file does not spare the capture. Population files are also deleted when their store
+closes since step 36. What is left of the step is the documents `graphitron`, LSP and MCP read again.
+Whether it is withdrawn is Alf's and Filip's, and B8 asks the same question.
 
 **A4. Capture code lives in the model, and `graphitron` captures only through its harnesses (Alf,
 2026-11-13).** The test stores are then managed in one place, so A2a's pool and A3's shared files
