@@ -598,7 +598,15 @@ consider an sql query a private thing and each emitter should have its own").
       slot on that binding, as it excludes a node id, and its `'pivot'` arm, which matches nothing,
       goes, as do the absence rule's reads of `graphitron_result_pivot`. A fact document claims each
       new relation. `graphitron_result_pivot` stays for the result-reach rules; L12's mark names the
-      new relation as its replacement for emitter readers only.
+      new relation as its replacement for emitter readers only. A slot leads to its value column's
+      Java class too: a `String` or `ID` slot over a database enum column answers the value the
+      database stores, through `ColumnValues.literal`, which the walk decides today by asking only
+      whether the scalar has any row in `graphitron_scalar_enum_literal`, since a pivot's type can be
+      shared with a nested use and the slot does not carry the class. Once the slot states its class,
+      the fetcher takes the helper when any use of the field reads a class with a row for its scalar,
+      and the rule that asks only about the scalar goes, taking with it the walk's
+      `EnumLiterals.pivotResultTypes`, `EnumLiterals.readsAny` and the `enumLiterals.reads` call in
+      `FieldBuilder.valueColumnMapsToScalar`.
     * **P3. A pivot is rendered from the store** `blocked`, on P2. `ProjectionQuery` reads the pivot
       and its slots instead of `graphitron_result_pivot`, and the unit renders the SelectField, a
       slot's alias being the name the slot's reader reads, `PIVOT` leaves the census, and
@@ -607,7 +615,8 @@ consider an sql query a private thing and each emitter should have its own").
       unit and calls it.
     * **P4. A pivot's author errors are stored defects** `open`. The walk's pivot refusals still
       stop the build; each becomes a defect a stage writes, so the store's verdict alone accepts or
-      refuses a pivot.
+      refuses a pivot. An enum value column is valid for `String` and `ID` (a database enum's class
+      pairs with both in `graphitron_scalar_enum_literal`); the stored rule must keep admitting it.
   * **An input object is read once, by a reader of its own** `open`. One generated typed record per
     input type, built from the argument map with its node ids decoded, enums converted and lists
     walked, so a condition, a lookup's rows and a service's fills read `filter.range().fra()` rather
@@ -1217,7 +1226,13 @@ the store is not, each emitter's query being its own.
   * **A routine write's fetcher is emitted from the store** `blocked`, on "Routine writes read only the
     store". `RoutineWriteQuery` and `RoutineWriteEmitter` exist.
   * **A projected child field's fetcher is emitted from the store** `blocked`, on "The projection units
-    are rendered from the store", whose readers it is.
+    are rendered from the store", whose readers it is. It reads `graphitron_scalar_enum_literal` to wrap
+    a `String` or `ID` read of a database enum column in `ColumnValues.literal`, as the walk's
+    `CallSiteCompaction.EnumLiteral` arm and the construct and voucher emitters do. The walk's other
+    compaction, `EnumKnownOrNull` (a GraphQL enum over a text column), has no stored fact yet and needs
+    one before this node can render it. A column of a record held by a plain Java object has no
+    `graphitron_occurrence_column` row, measured 2026-12-22 with `films: [FilmRow!]!` on a class
+    returning film records, so the store does not yet state which column such a field reads.
   * **A DML write's fetcher is emitted from the store** `open`. The store states the write
     (`graphitron_occurrence_producer_write`) and has no DML emitter; it releases "A write payload's
     union carrier generates" and "A multi-row write returning a list emits a list". Its transaction
@@ -1240,6 +1255,8 @@ the store is not, each emitter's query being its own.
     the channels.
   * **A pivot's fetcher is emitted from the store** `open`. No store piece exists under `emit` yet;
     the pivot is a SelectField, inline in its parent's query, or behind an L3 load under `@splitQuery`.
+    A slot over a database enum column read as `String` or `ID` answers the value the database stores;
+    the emitted fetcher takes `ColumnValues.literal` by the slot's value column class, as P2 notes.
   * **A batched child's fetcher is emitted from the store, on its stated connection** `blocked`,
     on L3 and L4, which render it, both R1274's landing 7; this node retires most of `BatchedRowsFragments` once they land.
     It does not wait for the projection units: its `$project` stays the walk's until that tier flips, as
