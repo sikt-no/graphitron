@@ -131,7 +131,7 @@ type Category @table(name: "category") {
 }
 ----
 +
-A step you write over a self-referencing key takes its direction the same way, wherever it stands in the path: on a single-valued field to the row the key points at, on a list or a connection to the rows pointing back. To read the parents from a list, end the path on a `condition:` element instead of the key.
+A step you write over a self-referencing key takes its direction the same way, wherever it stands in the path: on a single-valued field to the row the key points at, on a list or a connection of a type bound to a table to the rows pointing back. A scalar, an enum or a filter goes to the row the key points at, a list of them too. To read the parents from a list, end the path on a `condition:` element instead of the key.
 . *When inference fails, write the path.* No foreign key is an error, and so is more than one; name the key with `{key:}`. To read the parent's own row, name its primary key (<<Joining a row to itself>>). A same-table field is never read uncorrelated, whatever arguments narrow it.
 . *An empty path.* A field whose type binds no table is a nesting: it reads the parent's own row. So is the data field of a write's payload, and a child resolved by a `@service` of its own.
 . *A table record a service returns carries its primary key only.* The fields under it are resolved by the queries that follow, lifting each record's key and re-selecting, never by a path from the record.

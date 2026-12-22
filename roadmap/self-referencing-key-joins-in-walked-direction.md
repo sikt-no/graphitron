@@ -134,8 +134,10 @@ pass without the change. Beside the four:
 gains:
 
 > A step you write over a self-referencing key takes its direction the same way, wherever it stands in
-> the path: on a single-valued field to the row the key points at, on a list or a connection to the rows
-> pointing back. To read the parents from a list, end the path on a `condition:` element instead of the key.
+> the path: on a single-valued field to the row the key points at, on a list or a connection of a type
+> bound to a table to the rows pointing back. A scalar, an enum or a filter goes to the row the key
+> points at, a list of them too. To read the parents from a list, end the path on a `condition:` element
+> instead of the key.
 
 `join-with-references.adoc` ("Pitfalls") advises replacing a `condition:` hop that is really a key
 equality with `{key:}`, and gains that exception. `emitter-conventions.adoc` gains the rule that no
@@ -159,11 +161,9 @@ The principles-architect, consulted at pickup and before this handover, raised:
 * that a key with no `Keys` constant is still refused (`BuildContext.synthesizeFkJoin`) though nothing
   emits the constant now. Left alone: relaxing it changes what is accepted, which is another item.
 
-Open for Filip: the signed-off sentence in `reference.adoc` says a list goes "to the rows pointing
-back". Read from the code, not run: a list of scalars or enums, and a list-valued filter argument, go to
-the row the key points at (`Steps.keyColumns`, `FieldBuilder`'s single-valued `parsePath`). The
-behaviour is older than this item; the sentence could say "a list or a connection of a type bound to a
-table".
+The sentence in `reference.adoc` was narrowed after the first landing (Filip, 2026-12-22): a list of
+scalars or enums and a list-valued filter argument go to the row the key points at (`Steps.keyColumns`),
+as they did before this item.
 
 ## Retired vocabulary
 
