@@ -980,8 +980,8 @@ consider an sql query a private thing and each emitter should have its own").
     the only one; `LiftQuery.Keying`, the key-constant columns `LiftQuery` read for it and its refusal
     of a key with no published constant are gone, and no store emitter calls `onKey` (architect,
     2026-12-18, over a shape that kept the constant where the table was not rejoined, which also missed
-    a later hop leaving a table the statement holds twice). This is R1245's lift half; its walk half,
-    `JoinFragments.emitKeyedJoin`, remains there. A single-record routine write rides every such step forward
+    a later hop leaving a table the statement holds twice). The walk's renderers
+    join the same way since R1245. A single-record routine write rides every such step forward
     in the store too, so `ROUTINE_WRITE_PATH_FANS_OUT` was never reachable through one; the fault was
     a list write whose path ends on the key, which read the parents where the store states the
     children. Pinned by `LiftReachExecutionTest` over `facts/scenarios/routine-write-reach.graphqls`,

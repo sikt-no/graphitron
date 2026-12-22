@@ -118,8 +118,9 @@ types in it nest no nesting type, or the store would render them (`ProjectionFli
 pass without the change. Beside the four:
 
 * shape 1 in the terminal-first order, a path arriving at a table that recurs later in it;
-* shape 2 once more as a filter argument, whose `EXISTS` is a separate caller of the terminal-first
-  order, and shape 3 off a handed record (`CategoryCarrier` in the Sakila example is the model);
+* shape 2 once more as an object absent with the one value read off it, whose presence probe is a
+  separate caller of the terminal-first order (`PathFragments.reachExists`), and as a filter argument,
+  which is right today: conditions classes are rendered from the store. Shape 3 off a handed record (`CategoryCarrier` in the Sakila example is the model);
 * a hop past the first over a key whose two columns differ in Java type, in each order, which has only
   single-hop fixtures today;
 * the `condition:` path that shape 4 is announced with, answering the parents before the change and after;
