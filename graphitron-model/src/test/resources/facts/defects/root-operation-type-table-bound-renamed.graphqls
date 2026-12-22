@@ -38,3 +38,19 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   code,                            type_name, source_line
   ROOT_OPERATION_TYPE_TABLE_BOUND, Writes,    15
   """)
+
+# So Mutation and Subscription are table-shaped and bind film as Film does, and Writes, the root, is
+# neither.
+extend schema @expectEquals(relation: "graphitron_table_shaped_type", rows: """
+  type_name
+  Film
+  Mutation
+  Subscription
+  """)
+
+extend schema @expectEquals(relation: "graphitron_tabletype", rows: """
+  type_name,    table_name
+  Film,         film
+  Mutation,     film
+  Subscription, film
+  """)

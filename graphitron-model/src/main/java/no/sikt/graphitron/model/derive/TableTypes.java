@@ -11,7 +11,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_INTERFACE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLE_SHAPED_TYPE;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static org.jooq.impl.DSL.coalesce;
@@ -40,16 +40,13 @@ import static org.jooq.impl.DSL.upper;
  * ambiguous binding could carry neither that key nor the cascading foreign key into
  * {@code sql_table}, an unresolved row naming no table to point at.
  *
- * <p>A type with no {@code name:} binds by its own name, and the three root operation types are
- * excluded because a table named after one of them would otherwise bind it. Both are resolution
- * rules and live here; the decode stays what the author wrote.
- *
- * <p>The kind is read rather than assumed, and it is the one rule here that refuses rather than
- * resolves. Boundness is a fact about an object or an interface, so a {@code @table} written on a
- * union, a scalar or an enum resolves to no row, which the relation's own reference would refuse
- * anyway; deciding it here is what turns that refusal from a failed write into the same unresolved
- * application every other authoring mistake becomes. The kind is projected because the dependent
- * carries it, and carrying it is what lets the reference name the type and the kind together.
+ * <p>What it resolves is {@code graphitron_table_shaped_type}, written first from its rule: the
+ * object and interface types carrying a written {@code @table}, less the types the schema binds to a
+ * root operation, read off {@code graphql_root_operation} rather than by name. A binding is that
+ * relation's subtype, so a {@code @table} on a union, a scalar, an enum or a root has no binding to
+ * resolve, and the refusal is the same unresolved application every other authoring mistake
+ * becomes. A type with no {@code name:} binds by its own name; that is the one resolution rule here,
+ * and the decode stays what the author wrote.
  *
  * <p>Then, off the bindings just merged, {@code graphitron_joined_participant}: each participant of a
  * discriminated interface bound to a table of its own and the base table it specialises, which the
@@ -74,17 +71,18 @@ public final class TableTypes {
         GRAPHITRON_TABLETYPE.TYPE_NAME, GRAPHITRON_TABLETYPE.TABLE_SOURCE_NAME,
         GRAPHITRON_TABLETYPE.TABLE_SCHEMA, GRAPHITRON_TABLETYPE.TABLE_NAME);
 
-    /** Stages the graph's settled bindings; see the class javadoc. */
+    /** Stages the graph's table-shaped types, then their settled bindings; see the class javadoc. */
     public static void derive(DSLContext dsl, String graphName) {
-        // The type's first @table application, and the name it wrote where it wrote one; a bare
-        // @table resolves against the type's own name.
+        shapedTypes(dsl, graphName);
+        // The table-shaped type's first @table application, and the name it wrote where it wrote
+        // one; a bare @table resolves against the type's own name.
         var a = GRAPHQL_DIRECTIVE_APPLICATION;
         var t = GRAPHITRON_AST_TABLE_ENTRY;
         var m = STORE_GRAPH_SOURCE;
         var st = SQL_TABLE;
-        var ty = GRAPHQL_TYPE;
+        var ty = GRAPHITRON_TABLE_SHAPED_TYPE;
         var resolved = dsl
-            .select(a.GRAPH_NAME, a.COORDINATE.as(ty.TYPE_NAME), ty.KIND, st.SOURCE_NAME,
+            .select(a.GRAPH_NAME, ty.TYPE_NAME, ty.NAMED_TYPE_KIND, st.SOURCE_NAME,
                 st.TABLE_SCHEMA, st.TABLE_NAME,
                 count().over(partitionBy(a.GRAPH_NAME, a.COORDINATE)).as("candidates"))
             .from(a)
@@ -99,8 +97,6 @@ public final class TableTypes {
             .where(a.GRAPH_NAME.eq(graphName))
             .and(a.DIRECTIVE_NAME.eq("table"))
             .and(a.ORDINAL.eq(0))
-            .and(a.COORDINATE.notIn("Query", "Mutation", "Subscription"))
-            .and(ty.KIND.in("OBJECT", "INTERFACE"))
             .asTable("resolved");
         // Staged, so the call is idempotent and an unchanged binding is not written: capture makes it
         // once per graph, and a caller re-deriving in order to read the result as often as it likes.
@@ -108,7 +104,7 @@ public final class TableTypes {
         var key = b.getPrimaryKey().getFields();
         RuleText.fill(dsl, b, key, COLUMNS, dsl
             .select(resolved.field(a.GRAPH_NAME), resolved.field(ty.TYPE_NAME),
-                resolved.field(ty.KIND),
+                resolved.field(ty.NAMED_TYPE_KIND),
                 resolved.field(st.SOURCE_NAME), resolved.field(st.TABLE_SCHEMA),
                 resolved.field(st.TABLE_NAME))
             .from(resolved)
@@ -116,6 +112,20 @@ public final class TableTypes {
         RuleText.prune(dsl, b, IDENTITY, noCondition(), graphName);
         RuleText.merge(dsl, b, key, IDENTITY, COLUMNS, graphName);
         participants(dsl, graphName);
+    }
+
+    /**
+     * The table-shaped types, staged from their rule; a type that stops carrying {@code @table}, or
+     * becomes a root, is deleted, and its binding with it.
+     */
+    private static void shapedTypes(DSLContext dsl, String graphName) {
+        var s = GRAPHITRON_TABLE_SHAPED_TYPE;
+        List<Field<?>> key = s.getPrimaryKey().getFields().stream().<Field<?>>map(f -> f).toList();
+        List<Field<?>> columns = List.of(s.GRAPH_NAME, s.TYPE_NAME, s.NAMED_TYPE_KIND);
+        RuleText.fill(dsl, s, key, columns, "graphitron", "table-types", "graphitron_table_shaped_type_rule",
+            graphName);
+        RuleText.prune(dsl, s, columns, noCondition(), graphName);
+        RuleText.merge(dsl, s, key, columns, columns, graphName);
     }
 
     /**

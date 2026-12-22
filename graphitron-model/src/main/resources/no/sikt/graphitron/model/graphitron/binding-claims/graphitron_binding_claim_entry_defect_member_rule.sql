@@ -24,7 +24,7 @@ SELECT DISTINCT da.graph_name,
     ON da.graph_name = k.graph_name AND da.coordinate = k.coordinate
    AND da.directive_name = 'nodeId'
  WHERE k.graph_name = ?1 AND da.source_line IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype ct
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ct
                     WHERE ct.graph_name = cl.graph_name AND ct.type_name = cl.named)
    AND NOT EXISTS (SELECT 1 FROM graphitron_node nd
                     WHERE nd.graph_name = pm.graph_name AND nd.type_name = pm.member_type_name)

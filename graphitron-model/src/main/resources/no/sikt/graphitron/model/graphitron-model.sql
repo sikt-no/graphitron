@@ -4431,30 +4431,6 @@ COMMENT ON VIEW graphitron_producer_claim IS 'One producer claim a field has: on
 -- COMMENT ON COLUMN graphitron_producer_claim.source_line IS 'its line';
 -- COMMENT ON COLUMN graphitron_producer_claim.source_column IS 'its column';
 
--- Which types stand for rows of a table: the TABLE_TYPE claims an author wrote on an object or an
--- interface, whether or not the catalog resolves them. The one answer every rule asking whether a
--- type is table-shaped joins, so where a path ends, where a fetch starts and which of a pair of
--- table-bound and unbound rules applies are decided by what was written; which table it is stays
--- graphitron_tabletype's, which has no row for a claim the catalog does not settle. A type whose
--- claims conflict, @table beside @error, still counts: CLAIMS_CONFLICT reports it, and the claim
--- holds as graphitron_tabletype's binding does. A type the schema binds to a root operation is left
--- out: an @table there is refused as ROOT_OPERATION_TYPE_TABLE_BOUND, and a root is where
--- occurrences start, not where they end. The roots are the schema's own, read off
--- graphql_root_operation, so a type merely named Mutation that the schema does not bind is
--- table-shaped like any other.
-CREATE VIEW graphitron_table_shaped_type (graph_name, type_name, named_type_kind) AS
-SELECT c.graph_name, c.coordinate, t.kind
-  FROM graphitron_claim c
-  JOIN graphitron_type t
-    ON t.graph_name = c.graph_name AND t.type_name = c.coordinate AND t.kind IN ('OBJECT', 'INTERFACE')
- WHERE c.kind = 'TABLE_TYPE' AND c.priority = 0
-   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation r
-                    WHERE r.graph_name = c.graph_name AND r.type_name = c.coordinate);
-COMMENT ON VIEW graphitron_table_shaped_type IS 'An object or interface type whose written @table claims it stands for rows of a table: one row per such type. For example type Film @table(name: "film") has a row whether or not the catalog holds film, while an @table on a union, or on the type the schema binds to its query root, has none.';
--- COMMENT ON COLUMN graphitron_table_shaped_type.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_table_shaped_type.type_name IS 'the type the claim is written on';
--- COMMENT ON COLUMN graphitron_table_shaped_type.named_type_kind IS 'OBJECT or INTERFACE, as graphitron_tabletype carries it, for a reader asking about one kind';
-
 -- What a binding claim names, beside the claim itself: the binding family's subtype of
 -- graphitron_claim, a row for every binding claim.
 CREATE TABLE graphitron_binding_claim (
@@ -5129,6 +5105,26 @@ COMMENT ON COLUMN sql_node_legacy_key_unreadable.source_name IS 'the owning part
 COMMENT ON COLUMN sql_node_legacy_key_unreadable.table_schema IS 'SQL schema the table lives in';
 COMMENT ON COLUMN sql_node_legacy_key_unreadable.table_name IS 'SQL table name; with the two columns above, sql_table''s key';
 
+-- Which types stand for rows of a table: an object or an interface the author wrote @table on, whether
+-- or not the catalog resolves it. The one answer every rule asking whether a type is table-shaped
+-- joins, so where a path ends, where a fetch starts and which of a pair of table-bound and unbound
+-- rules applies are decided by what was written; which table it is stays graphitron_tabletype's, its
+-- subtype, which has no row for a spelling the catalog does not settle.
+CREATE TABLE graphitron_table_shaped_type (
+  graph_name      VARCHAR NOT NULL,
+  type_name       VARCHAR NOT NULL,
+  named_type_kind VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  -- Cascading, so a type that stops being one, or changes kind, takes its row with it.
+  FOREIGN KEY (graph_name, type_name, named_type_kind)
+    REFERENCES graphitron_type (graph_name, type_name, kind) ON DELETE CASCADE,
+  CHECK (named_type_kind IN ('OBJECT', 'INTERFACE'))
+);
+COMMENT ON TABLE graphitron_table_shaped_type IS 'An object or interface type carrying a written @table, the schema''s root operation types left out: one row per such type. For example type Film @table(name: "film") has a row whether or not the catalog holds film, while an @table on a union, or on the type the schema binds to its query root, has none.';
+COMMENT ON COLUMN graphitron_table_shaped_type.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
+COMMENT ON COLUMN graphitron_table_shaped_type.type_name IS 'the type the @table is written on; with the graph the whole key, one row however many @table applications the type carries';
+COMMENT ON COLUMN graphitron_table_shaped_type.named_type_kind IS 'OBJECT or INTERFACE, carried so the reference into graphitron_type names the type and its kind together, and for a reader asking about one kind';
+
 CREATE TABLE graphitron_tabletype (
   graph_name        VARCHAR NOT NULL,
   type_name         VARCHAR NOT NULL,
@@ -5147,7 +5143,11 @@ CREATE TABLE graphitron_tabletype (
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
   -- Free, the primary key already implying it, and what lets a relation carrying both a type and
   -- the table it resolved to reference the pair rather than each half separately.
-  UNIQUE (graph_name, type_name, table_source_name, table_schema, table_name)
+  UNIQUE (graph_name, type_name, table_source_name, table_schema, table_name),
+  -- The resolution of a table-shaped type: a binding for a type no @table makes table-shaped cannot
+  -- be written, and one goes with the type's @table.
+  FOREIGN KEY (graph_name, type_name)
+    REFERENCES graphitron_table_shaped_type (graph_name, type_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE graphitron_tabletype IS 'A graph type that resolved to exactly one catalog table: one row per type whose @table spelling the catalog answered unambiguously. For example a Film type over @table(name: "film") draws a row naming the film table in the schema that declares it, while a spelling two schemas both declare draws none and is found by anti-join against the entry the author wrote.';
 COMMENT ON COLUMN graphitron_tabletype.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
@@ -14982,6 +14982,7 @@ INSERT INTO meta_stage_write VALUES
   ('call-context-keys', 'graphitron_entry_defect'),
   ('call-context-keys', 'graphitron_defect'),
   ('call-context-keys', 'graphitron_defect_detail'),
+  ('table-types', 'graphitron_table_shaped_type'),
   ('table-types', 'graphitron_tabletype'),
   ('table-types', 'graphitron_joined_participant'),
   ('table-types', 'graphitron_joined_interface'),
@@ -15492,7 +15493,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('field-value-sources', 'producer-claims'),
   ('field-value-sources', 'table-types'),
   ('field-value-sources', 'type-backing-seeds'),
-  ('field-value-sources', 'type-claims'),
   ('type-backings', 'field-value-sources'),
   ('type-backings', 'type-backing-seeds'),
   ('type-backings', 'argmapping-sites'),
@@ -15584,7 +15584,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('spelled-tables', 'field-targets'),
   ('spelled-tables', 'macro-expansion'),
   ('spelled-tables', 'table-types'),
-  ('spelled-tables', 'type-claims'),
   ('table-types', 'macro-expansion'),
   ('vouchers', 'voucher-fields'),
   ('assert-types', 'federation-vocabulary'),
@@ -15610,7 +15609,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-bindings', 'routine-results'),
   ('occurrence-bindings', 'table-types'),
   ('occurrence-bindings', 'tenant-columns'),
-  ('occurrence-bindings', 'type-claims'),
   ('occurrence-builds', 'anchor'),
   ('occurrence-builds', 'argmapping-landings'),
   ('occurrence-builds', 'argmapping-pairs'),
@@ -15655,7 +15653,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-depth-defects', 'type-backing-seeds'),
   ('occurrence-depth-defects', 'field-value-sources'),
   ('occurrence-depth-defects', 'type-backings'),
-  ('occurrence-depth-defects', 'type-claims'),
   ('occurrence-depths', 'binding-claims'),
   ('occurrence-depths', 'call-parameter-tables'),
   ('occurrence-depths', 'code-references'),
@@ -15726,7 +15723,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-producers', 'table-types'),
   ('occurrence-producers', 'type-backing-seeds'),
   ('occurrence-producers', 'type-backings'),
-  ('occurrence-producers', 'type-claims'),
   ('occurrence-read-admissions', 'directive-applications'),
   ('occurrence-read-admissions', 'macro-expansion'),
   ('occurrence-read-admissions', 'occurrence-bindings'),
@@ -15757,7 +15753,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-routes', 'table-types'),
   ('occurrence-routes', 'tenant-columns'),
   ('occurrence-routes', 'vouchers'),
-  ('occurrence-routes', 'type-claims'),
   ('occurrence-source-claims', 'code-references'),
   ('occurrence-source-claims', 'federation-vocabulary'),
   ('occurrence-source-claims', 'fetchers'),
@@ -15768,7 +15763,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-source-claims', 'path-claims'),
   ('occurrence-source-claims', 'routine-results'),
   ('occurrence-source-claims', 'table-types'),
-  ('occurrence-source-claims', 'type-claims'),
   ('occurrence-tenants', 'argmapping-landings'),
   ('occurrence-tenants', 'argmapping-pairs'),
   ('occurrence-tenants', 'binding-claims'),
@@ -15788,7 +15782,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-tenants', 'routine-results'),
   ('occurrence-tenants', 'table-types'),
   ('occurrence-tenants', 'tenant-columns'),
-  ('occurrence-tenants', 'type-claims'),
   ('occurrence-values', 'binding-claims'),
   ('occurrence-values', 'macro-expansion'),
   ('occurrence-values', 'occurrence-bindings'),
@@ -15798,7 +15791,6 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrences', 'field-targets'),
   ('occurrences', 'macro-expansion'),
   ('occurrences', 'table-types'),
-  ('occurrences', 'type-claims'),
   ('outbox', 'anchor'),
   ('outbox', 'argmapping-landings'),
   ('outbox', 'argmapping-sites'),
@@ -19427,9 +19419,9 @@ INSERT INTO meta_relation VALUES
    'For example a field carrying both @service and @routine has two rows of two kinds, which is the conflict the entry defects report, and a field claiming nothing has none.',
    'The producer family of graphitron_claim, under the name its readers spell. A plain filter, so a reader''s graph reaches the claims'' key; a reader asking whether a field claims one kind or two counts distinct kinds.'),
   ('graphitron_table_shaped_type', 'graph-type', 'graphitron',
-   'An object or interface type whose written @table claims it stands for rows of a table: one row per such type.',
+   'An object or interface type carrying a written @table, the schema''s root operation types left out: one row per such type.',
    'For example type Film @table(name: "film") has a row whether or not the catalog holds film, while an @table on a union, or on the type the schema binds to its query root, has none.',
-   'Whether a type is table-shaped is decided by what the author wrote, and which table it is by the catalog. Every rule deciding a shape off the first joins this, so where an occurrence path ends, where a fetch starts and which of a table-bound and an unbound rule applies do not depend on the catalog resolving; a capture without one writes the occurrences a capture with one writes rather than spelling out every path through types it cannot bind. A plain filter over the type claims, so a view: every TABLE_TYPE claim is written at priority 0 by type-claims, and a conflicting claim still counts, as graphitron_tabletype''s binding does. A type the schema binds to a root operation is left out, read off graphql_root_operation rather than by name: an @table there is refused as ROOT_OPERATION_TYPE_TABLE_BOUND, and a root is where occurrences start, not where they end. An unresolved claim draws TABLE_UNRESOLVED and nothing downstream, the readers asking which table finding no graphitron_tabletype row.'),
+   'Whether a type is table-shaped is decided by what the author wrote, and which table it is by the catalog, so graphitron_tabletype is its subtype, holding the resolution. Every rule deciding a shape joins this, so where an occurrence path ends, where a fetch starts and which of a table-bound and an unbound rule applies do not depend on the catalog resolving; a capture without one writes the occurrences a capture with one writes rather than spelling out every path through types it cannot bind. Stored, and written by the table-types stage, the first holding every input: the type''s first @table application, the expanded kind and the roots. It runs before every assembly stage, so a shape reader running before the type claims joins it too. A type the schema binds to a root operation is left out, read off graphql_root_operation rather than by name: an @table there is refused as ROOT_OPERATION_TYPE_TABLE_BOUND, and a root is where occurrences start, not where they end. An unresolved @table draws TABLE_UNRESOLVED and nothing downstream, the readers asking which table finding no graphitron_tabletype row.'),
   ('graphitron_binding_claim', 'claim', 'graphitron',
    'What one binding claim names: one row per binding claim in graphitron_claim.',
    'For example a field carrying @field(name: "title") has a COLUMN row naming title, and an input field carrying @nodeId(typeName: "Film") @field(name: "film") a NODE_ID row naming Film with film as its target.',

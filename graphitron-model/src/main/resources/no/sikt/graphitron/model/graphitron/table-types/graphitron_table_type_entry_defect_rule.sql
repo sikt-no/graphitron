@@ -88,19 +88,20 @@ SELECT DISTINCT m.graph_name, m.source_name, m.source_line, m.source_column, m.c
   FROM graphitron_entry_defect_member m
  WHERE m.graph_name = ?1 AND m.stage = 'table-types'
 UNION ALL
--- A @discriminate on a container with no table, which has no shared table to branch on, and one
--- whose table has no column of the name written, by its SQL name or its jOOQ name; the detail is
--- the name written.
+-- A @discriminate on a container carrying no @table, which has no shared table to branch on, and
+-- one whose resolved table has no column of the name written, by its SQL name or its jOOQ name; the
+-- detail is the name written. A container whose @table did not resolve is that defect instead.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       CASE WHEN tt.type_name IS NULL THEN 'DISCRIMINATE_WITHOUT_TABLE' ELSE 'DISCRIMINATE_UNKNOWN_COLUMN' END AS code,
-       CASE WHEN tt.type_name IS NULL THEN CAST(NULL AS VARCHAR) ELSE d.on_column END AS detail, 'table-types' AS stage
+       CASE WHEN ts.type_name IS NULL THEN 'DISCRIMINATE_WITHOUT_TABLE' ELSE 'DISCRIMINATE_UNKNOWN_COLUMN' END AS code,
+       CASE WHEN ts.type_name IS NULL THEN CAST(NULL AS VARCHAR) ELSE d.on_column END AS detail, 'table-types' AS stage
   FROM graphitron_ast_discriminate_entry d
   JOIN graphql_directive_application da
     ON da.graph_name = d.graph_name AND da.source_name = d.source_name
    AND da.source_line = d.source_line AND da.source_column = d.source_column
+  LEFT JOIN graphitron_table_shaped_type ts ON ts.graph_name = da.graph_name AND ts.type_name = da.coordinate
   LEFT JOIN graphitron_tabletype tt ON tt.graph_name = da.graph_name AND tt.type_name = da.coordinate
- WHERE d.graph_name = ?1 AND (tt.type_name IS NULL
-    OR NOT EXISTS (SELECT 1 FROM sql_column c
+ WHERE d.graph_name = ?1 AND (ts.type_name IS NULL
+    OR tt.type_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sql_column c
                     WHERE c.source_name = tt.table_source_name AND c.table_schema = tt.table_schema
                       AND c.table_name = tt.table_name
                       AND (c.column_name_upper = UPPER(d.on_column) OR c.jooq_name_upper = UPPER(d.on_column))))
