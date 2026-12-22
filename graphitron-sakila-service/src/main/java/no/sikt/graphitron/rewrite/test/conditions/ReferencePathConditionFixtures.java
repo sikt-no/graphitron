@@ -112,6 +112,24 @@ public final class ReferencePathConditionFixtures {
     }
 
     /**
+     * Hop-filter fixture: the {@code condition:} half of a {@code {key:, condition:}} hop over the key
+     * from {@code category} to itself, keeping every category but the comedies. The key still joins the
+     * hop and says which way it goes; this narrows it, reading the category arrived at only.
+     */
+    public static Condition arrivedCategoryIsNoComedy(Category departed, Category arrived) {
+        return arrived.NAME.ne("Comedy");
+    }
+
+    /**
+     * Hop fixture: a {@code condition:} element written alone from a category to its parent, the join
+     * the key from {@code category} to itself makes toward the row it points at. A list ends its path
+     * on it to read the parents, where the key itself would be walked back to the children.
+     */
+    public static Condition categoryToParent(Category child, Category parent) {
+        return child.PARENT_CATEGORY_ID.eq(parent.CATEGORY_ID);
+    }
+
+    /**
      * Hop-filter fixture: the {@code condition:} half of a {@code {table:, condition:}} hop out of
      * {@code films_for_actor}'s result to {@code film}, keeping only the films described as comedies.
      * The name-matched key still joins the hop; this narrows it.

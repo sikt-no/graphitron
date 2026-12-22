@@ -1,0 +1,108 @@
+package no.sikt.graphitron.rewrite.generated;
+
+import graphql.ExecutionResult;
+import no.sikt.graphitron.rewrite.test.db.TestDatabase;
+import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The fact scenarios {@code repeated-table-path.graphqls} and {@code diverged-key-later-step.graphqls}
+ * generated and run against the shared database: a path read from its last table back joins each step
+ * from the row the path has reached, in the direction it walks the key, through each renderer that
+ * writes the join. The joins are the walk-era renderers', whose pieces are tested where they run, so
+ * these requests carry the edge cases.
+ */
+@ExecutionTier
+@SuppressWarnings("unchecked") // GraphQL responses are Map<String, Object>
+class RepeatedTablePathExecutionTest {
+
+    private static Map<String, Object> execute(String query) {
+        return data(no.sikt.graphitron.generated.facts.repeated_table_path.Graphitron.newGraphQL().build()
+            .execute(no.sikt.graphitron.generated.facts.repeated_table_path.Graphitron
+                .newExecutionInput(TestDatabase.dsl()).query(query).build()));
+    }
+
+    private static Map<String, Object> executeDiverged(String query) {
+        return data(no.sikt.graphitron.generated.facts.diverged_key_later_step.Graphitron.newGraphQL().build()
+            .execute(no.sikt.graphitron.generated.facts.diverged_key_later_step.Graphitron
+                .newExecutionInput(TestDatabase.dsl()).query(query).build()));
+    }
+
+    private static Map<String, Object> data(ExecutionResult result) {
+        assertThat(result.getErrors()).isEmpty();
+        return result.getData();
+    }
+
+    /** The one row of the root list {@code rows} whose {@code idField} is {@code id}. */
+    private static Map<String, Object> row(Map<String, Object> data, String rows, String idField, int id) {
+        return ((List<Map<String, Object>>) data.get(rows)).stream()
+            .filter(r -> r.get(idField).equals(id)).findFirst().orElseThrow();
+    }
+
+    /** The {@code idField} of each of {@code rows}, null for a null row, as a list its keys narrow holds where one reaches nothing. */
+    private static List<Object> ids(Object rows, String idField) {
+        return ((List<Map<String, Object>>) rows).stream().map(r -> r == null ? null : r.get(idField)).toList();
+    }
+
+    @Test
+    void aPathReadFromItsLastTableBack_readsTheRowsReached() {
+        var data = execute("{ actors { actorId coStarFilms(film_id: [1, 2, 3, 4, 5]) { filmId } } }");
+        assertThat(ids(row(data, "actors", "actorId", 2).get("coStarFilms"), "filmId"))
+            .containsExactly(1, 2, 3, 4, null);
+    }
+
+    @Test
+    void aSingleValue_readsTheParent() {
+        var data = execute("{ filmCategories { filmId parentCategoryName } }");
+        // Film 1 is in Comedy, whose parent is Genre; film 2 is in Genre, which has none.
+        assertThat(row(data, "filmCategories", "filmId", 1)).containsEntry("parentCategoryName", "Genre");
+        assertThat(row(data, "filmCategories", "filmId", 2)).containsEntry("parentCategoryName", null);
+    }
+
+    @Test
+    void anObjectAbsentWithItsParent_isPresentWhereThereIsOne() {
+        var data = execute("{ filmCategories { filmId parentage { __typename } } }");
+        assertThat(row(data, "filmCategories", "filmId", 1).get("parentage")).isNotNull();
+        assertThat(row(data, "filmCategories", "filmId", 2).get("parentage")).isNull();
+    }
+
+    @Test
+    void aFilterOnTheParent_keepsTheRowsWithThatParent() {
+        var data = execute("{ filmCategories(parentName: \"Genre\") { filmId } }");
+        assertThat(ids(data.get("filmCategories"), "filmId")).contains(1, 3, 4).doesNotContain(2, 5);
+    }
+
+    @Test
+    void aListEndingOnACondition_readsTheParents() {
+        var data = execute("{ filmCategories { filmId parentCategories { categoryId } } }");
+        assertThat(ids(row(data, "filmCategories", "filmId", 1).get("parentCategories"), "categoryId"))
+            .containsExactly(1);
+        assertThat(ids(row(data, "filmCategories", "filmId", 2).get("parentCategories"), "categoryId")).isEmpty();
+    }
+
+    @Test
+    void oneStepEitherWay_selectedAndHanded_readsParentAndChildren() {
+        var data = execute("""
+            { categories { categoryId parent { categoryId } children { categoryId } }
+              categoryKeys(ids: [2]) { categoryId parent { categoryId } children { categoryId } } }""");
+        for (var root : List.of("categories", "categoryKeys")) {
+            var action = row(data, root, "categoryId", 2);
+            assertThat(action.get("parent")).as(root).isEqualTo(Map.of("categoryId", 1));
+            assertThat(ids(action.get("children"), "categoryId")).as(root).containsExactly(5);
+        }
+    }
+
+    @Test
+    void aLaterStepOverColumnsOfDifferentJavaTypes_joinsInBothOrders() {
+        var data = executeDiverged(
+            "{ campuses { campusId children { childId } childrenById(child_id: [1, 2]) { childId } } }");
+        var trondheim = row(data, "campuses", "campusId", 2);
+        assertThat(ids(trondheim.get("children"), "childId")).containsExactlyInAnyOrder(2, 3);
+        assertThat(ids(trondheim.get("childrenById"), "childId")).containsExactly(null, 2);
+    }
+}

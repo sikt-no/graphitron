@@ -1131,10 +1131,9 @@ public final class MultiTablePolymorphicEmitter {
     /**
      * The JOIN chain a {@link ParticipantCorrelation.JoinedCorrelation} branch inserts after
      * {@code .from(<participant>)}: the bridging joins from the participant back through the
-     * intermediate tables (via {@link JoinPathEmitter#emitBackwardBridging}, which dispatches FK
-     * {@code onKey} / name-matched column equality / condition predicate between two intermediate
-     * aliases), and, for a condition hop-0, the parent-table join on the authored two-arg predicate.
-     * Empty for a {@link ParticipantCorrelation.KeyTupleWhere}.
+     * intermediate tables (via {@link JoinPathEmitter#emitBackwardBridging}, which dispatches
+     * column equality / condition predicate between two intermediate aliases), and, for a condition
+     * hop-0, the parent-table join on the authored two-arg predicate. Empty for a {@link ParticipantCorrelation.KeyTupleWhere}.
      */
     private static CodeBlock branchBridgingJoins(ParticipantRef.TableBound participant,
             ParticipantCorrelation correlation) {

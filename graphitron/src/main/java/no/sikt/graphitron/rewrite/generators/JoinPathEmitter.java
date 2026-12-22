@@ -55,21 +55,6 @@ public final class JoinPathEmitter {
         return PathFragments.emitTableExpression(step, previousNode, argSource, argHelpers);
     }
 
-    /** See {@link no.sikt.graphitron.render.JoinFragments#emitBridgingJoin}. */
-    public static CodeBlock emitBridgingJoin(On.ColumnPairs cp, String prevAlias, String hopAlias) {
-        return no.sikt.graphitron.render.JoinFragments.emitBridgingJoin(cp, prevAlias, hopAlias);
-    }
-
-    /** See {@link no.sikt.graphitron.render.JoinFragments#emitForwardJoin}. */
-    public static CodeBlock emitForwardJoin(On.ColumnPairs cp, String prevAlias, String hopAlias) {
-        return no.sikt.graphitron.render.JoinFragments.emitForwardJoin(cp, prevAlias, hopAlias);
-    }
-
-    /** See {@link PathFragments#emitForwardBridging}. */
-    public static CodeBlock emitForwardBridging(JoinStep.Hop hop, String prevAlias, String hopAlias) {
-        return PathFragments.emitForwardBridging(hop, prevAlias, hopAlias);
-    }
-
     /** See {@link PathFragments#emitBackwardBridging}. */
     public static CodeBlock emitBackwardBridging(JoinStep.Hop hop, String prevAlias,
             String hopAlias, String pathKindLabel) {

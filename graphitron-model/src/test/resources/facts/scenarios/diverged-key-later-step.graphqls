@@ -1,0 +1,22 @@
+# A key whose two columns differ in Java type, diverged_ref_child's bigint and converter_org's
+# converted text, taken as a path's second step, where the join compares the two columns directly:
+# read from the first table on, and, its keys narrowing the list, from the last table back.
+
+type Campus @table(name: "converter_campus") {
+  campusId: Int! @field(name: "campus_id")
+  children: [Child!]!
+    @reference(path: [{key: "converter_campus_org_code_fkey"}, {key: "diverged_ref_child_org_code_fkey"}])
+  childrenById(child_id: [Int!] @lookupKey): [Child]!
+    @reference(path: [{key: "converter_campus_org_code_fkey"}, {key: "diverged_ref_child_org_code_fkey"}])
+}
+
+type Child @table(name: "diverged_ref_child") { childId: Int! @field(name: "child_id") }
+
+type Query { campuses: [Campus!]! }
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_column",
+    where: "coordinate = 'Campus.children'", rows: """
+  coordinate,       target_type, position, ordinal, from_table,       from_column, to_table,           to_column
+  Campus.children,  Child,       0,        0,       converter_campus, org_code,    converter_org,      org_code
+  Campus.children,  Child,       1,        0,       converter_org,    org_code,    diverged_ref_child, org_code
+  """)

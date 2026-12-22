@@ -23,25 +23,31 @@ public final class JoinFragments {
 
     /**
      * A keyed bridging join for chains walked terminal-first: the <em>previous</em> node's alias
-     * is joined in ({@code .join(prev)}), with the ON dispatched on the pair's keying: a catalog
-     * FK renders {@code .onKey(Keys.<CONSTANT>)}, a name-matched key renders explicit column
-     * equalities so the reviewer sees the inferred pairing. Callers supply their own surrounding
-     * whitespace.
+     * is joined in, {@code .join(prev).on(prev.<source>.eq(hop.<target>))} per column pair, ANDed.
+     * Both aliases are named, so the join reads the pairs' direction whatever other alias of
+     * either table the statement holds. Callers supply their own surrounding whitespace.
      *
      * @param cp        the hop's column pairs
      * @param prevAlias the previous node's alias (the hop's origin side, being joined in)
      * @param hopAlias  the hop's own alias (already in scope in the enclosing FROM/JOIN chain)
      */
     public static CodeBlock emitBridgingJoin(On.ColumnPairs cp, String prevAlias, String hopAlias) {
-        return emitKeyedJoin(cp, /*joinedAlias=*/prevAlias, prevAlias, hopAlias);
+        return CodeBlock.of(".join($L).on($L)", prevAlias, slotEquality(cp, prevAlias, hopAlias));
     }
 
     /**
      * Forward-order sibling of {@link #emitBridgingJoin} for chains emitted start-first: each
-     * hop joins its <em>own</em> alias in ({@code .join(hop)}) with the same keying-dispatched ON.
+     * hop joins its <em>own</em> alias in ({@code .join(hop)}), the ON dispatched on the pair's
+     * keying: a catalog FK renders {@code .onKey(Keys.<CONSTANT>)}, any other key the explicit
+     * column equalities.
      */
     public static CodeBlock emitForwardJoin(On.ColumnPairs cp, String prevAlias, String hopAlias) {
-        return emitKeyedJoin(cp, /*joinedAlias=*/hopAlias, prevAlias, hopAlias);
+        return switch (cp.keying()) {
+            case On.Keying.ForeignKey k -> CodeBlock.of(".join($L).onKey($T.$L)",
+                hopAlias, CatalogRefs.className(k.fk().keysClassName()), k.fk().constantName());
+            case On.Keying.NameMatchedKey _, On.Keying.PrimaryKey _ ->
+                emitForwardJoinOnSlots(cp, prevAlias, hopAlias);
+        };
     }
 
     /**
@@ -53,18 +59,6 @@ public final class JoinFragments {
      */
     public static CodeBlock emitForwardJoinOnSlots(On.ColumnPairs cp, String prevAlias, String hopAlias) {
         return CodeBlock.of(".join($L).on($L)", hopAlias, slotEquality(cp, prevAlias, hopAlias));
-    }
-
-    private static CodeBlock emitKeyedJoin(On.ColumnPairs cp, String joinedAlias,
-            String prevAlias, String hopAlias) {
-        return switch (cp.keying()) {
-            case On.Keying.ForeignKey k -> CodeBlock.of(".join($L).onKey($T.$L)",
-                joinedAlias, CatalogRefs.className(k.fk().keysClassName()), k.fk().constantName());
-            // Neither derivation has a foreign-key Keys constant to name, so the ON is the
-            // explicit column-equality conjunction over the slots.
-            case On.Keying.NameMatchedKey _, On.Keying.PrimaryKey _ ->
-                CodeBlock.of(".join($L).on($L)", joinedAlias, slotEquality(cp, prevAlias, hopAlias));
-        };
     }
 
     private static CodeBlock slotEquality(On.ColumnPairs cp, String prevAlias, String hopAlias) {

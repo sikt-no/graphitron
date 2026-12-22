@@ -1,0 +1,110 @@
+# A path that stands on one table twice: each step leaves the row the path has reached, in the
+# direction the path walks the key, whichever other row of that table the statement holds.
+# path-rules and field-key-row state the one-step paths over category's key to itself; these are the
+# longer ones, and the one-step ones a condition narrows. No type here nests a plain type, on purpose:
+# the store renders the projection of a type that does, and the paths are to be read through the
+# renderer that joins them hop by hop.
+
+# Actor to actor through the films both are in, so film_actor and actor are each held twice, and on to
+# the films those actors are in, read from the last table back, since its keys narrow it.
+type Actor @table(name: "actor") {
+  actorId: Int! @field(name: "actor_id")
+  coStars: [Actor!]! @reference(path: [
+    {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"},
+    {key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
+  coStarFilms(film_id: [Int!] @lookupKey): [Film]! @reference(path: [
+    {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"},
+    {key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"},
+    {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"}])
+}
+
+type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
+
+# A step over the key from category to itself, after one from film_category: a single value goes to the
+# parent the key points at, a list to the children pointing back, and a list ending on a condition
+# where the condition says, here the parents.
+type FilmCategory @table(name: "film_category") {
+  filmId: Int! @field(name: "film_id")
+  parentCategoryName: String @field(name: "name")
+    @reference(path: [{key: "film_category_category_id_fkey"}, {key: "category_parent_category_id_fkey"}])
+  childCategories: [Category!]!
+    @reference(path: [{key: "film_category_category_id_fkey"}, {key: "category_parent_category_id_fkey"}])
+  parentCategories: [Category!]!
+    @reference(path: [{key: "film_category_category_id_fkey"}, {condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "categoryToParent"}}])
+  # The same row again, absent where the one value read off it is, which is the existence of a parent.
+  parentage: FilmCategoryParentage @reference(path: [{key: "film_category_pkey"}])
+}
+
+type FilmCategoryParentage @table(name: "film_category") {
+  parentCategoryName: String @field(name: "name")
+    @reference(path: [{key: "film_category_category_id_fkey"}, {key: "category_parent_category_id_fkey"}])
+}
+
+# One step each way, and back to the children with a condition on the step, which walks it from the
+# category's own row.
+type Category @table(name: "category") {
+  categoryId: Int! @field(name: "category_id")
+  parent: Category @splitQuery @reference(path: [{key: "category_parent_category_id_fkey"}])
+  children: [Category!]! @splitQuery @reference(path: [{key: "category_parent_category_id_fkey"}])
+  childrenButComedies: [Category!]! @splitQuery
+    @reference(path: [{key: "category_parent_category_id_fkey", condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "arrivedCategoryIsNoComedy"}}])
+}
+
+# The same steps off a category record a service hands over.
+type CategoryCarrier {
+  categoryId: Int! @field(name: "category_id")
+  parent: Category @reference(path: [{key: "category_parent_category_id_fkey"}])
+  children: [Category!]! @reference(path: [{key: "category_parent_category_id_fkey"}])
+  childrenButComedies: [Category!]!
+    @reference(path: [{key: "category_parent_category_id_fkey", condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "arrivedCategoryIsNoComedy"}}])
+}
+
+type Query {
+  actors: [Actor!]!
+  # A filter down the path a single value takes to the parent's name: the films filed under a child of
+  # the named category.
+  filmCategories(parentName: String @field(name: "name")
+    @reference(path: [{key: "film_category_category_id_fkey"}, {key: "category_parent_category_id_fkey"}])): [FilmCategory!]!
+  categories: [Category!]!
+  categoryKeys(ids: [Int!]!): [CategoryCarrier!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CategoryRecordService", method: "categoryKeysByIds"})
+}
+
+# Each step's columns from the table it leaves to the one it reaches: the key from category to itself
+# leaves its own column toward the parent and category's key toward the children.
+extend schema @expectEquals(relation: "graphitron_join_path_step_column", rows: """
+  coordinate,                               target_type,           position, ordinal, from_table,    from_column,        to_table,      to_column
+  Actor.coStarFilms,                        Film,                  0,        0,       actor,         actor_id,           film_actor,    actor_id
+  Actor.coStarFilms,                        Film,                  1,        0,       film_actor,    film_id,            film,          film_id
+  Actor.coStarFilms,                        Film,                  2,        0,       film,          film_id,            film_actor,    film_id
+  Actor.coStarFilms,                        Film,                  3,        0,       film_actor,    actor_id,           actor,         actor_id
+  Actor.coStarFilms,                        Film,                  4,        0,       actor,         actor_id,           film_actor,    actor_id
+  Actor.coStarFilms,                        Film,                  5,        0,       film_actor,    film_id,            film,          film_id
+  Actor.coStars,                            Actor,                 0,        0,       actor,         actor_id,           film_actor,    actor_id
+  Actor.coStars,                            Actor,                 1,        0,       film_actor,    film_id,            film,          film_id
+  Actor.coStars,                            Actor,                 2,        0,       film,          film_id,            film_actor,    film_id
+  Actor.coStars,                            Actor,                 3,        0,       film_actor,    actor_id,           actor,         actor_id
+  Category.children,                        Category,              0,        0,       category,      category_id,        category,      parent_category_id
+  Category.childrenButComedies,             Category,              0,        0,       category,      category_id,        category,      parent_category_id
+  Category.parent,                          Category,              0,        0,       category,      parent_category_id, category,      category_id
+  FilmCategory.childCategories,             Category,              0,        0,       film_category, category_id,        category,      category_id
+  FilmCategory.childCategories,             Category,              1,        0,       category,      category_id,        category,      parent_category_id
+  FilmCategory.parentCategories,            Category,              0,        0,       film_category, category_id,        category,      category_id
+  FilmCategory.parentCategoryName,          String,                0,        0,       film_category, category_id,        category,      category_id
+  FilmCategory.parentCategoryName,          String,                1,        0,       category,      parent_category_id, category,      category_id
+  FilmCategory.parentage,                   FilmCategoryParentage, 0,        0,       film_category, film_id,            film_category, film_id
+  FilmCategory.parentage,                   FilmCategoryParentage, 0,        1,       film_category, category_id,        film_category, category_id
+  FilmCategoryParentage.parentCategoryName, String,                0,        0,       film_category, category_id,        category,      category_id
+  FilmCategoryParentage.parentCategoryName, String,                1,        0,       category,      parent_category_id, category,      category_id
+  Query.categoryKeys.children,              Category,              0,        0,       category,      category_id,        category,      parent_category_id
+  Query.categoryKeys.childrenButComedies,   Category,              0,        0,       category,      category_id,        category,      parent_category_id
+  Query.categoryKeys.parent,                Category,              0,        0,       category,      parent_category_id, category,      category_id
+  Query.filmCategories(parentName:),        FilmCategory,          0,        0,       film_category, category_id,        category,      category_id
+  Query.filmCategories(parentName:),        FilmCategory,          1,        0,       category,      parent_category_id, category,      category_id
+  """)

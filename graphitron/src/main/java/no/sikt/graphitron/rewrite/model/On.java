@@ -30,7 +30,7 @@ public sealed interface On permits On.ColumnPairs, On.Predicate, On.Lateral {
      * How a {@link ColumnPairs}' pairing was derived. Provenance with one emit consequence: the
      * ON clause shape differs per arm ({@code .onKey(Keys.<FK>)} for legible generated code
      * where a catalog FK exists, the explicit column-equality conjunction over {@code slots}
-     * where none does — see {@code JoinPathEmitter.emitBridgingJoin}). Correlation and
+     * where none does — see {@code JoinFragments.emitForwardJoin}). Correlation and
      * split-rows readers stay on {@code slots} and never dispatch here.
      */
     sealed interface Keying permits Keying.ForeignKey, Keying.NameMatchedKey, Keying.PrimaryKey {
