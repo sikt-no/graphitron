@@ -1,9 +1,9 @@
 # A path that stands on one table twice: each step leaves the row the path has reached, in the
 # direction the path walks the key, whichever other row of that table the statement holds.
-# path-rules and field-key-row state the one-step paths over category's key to itself; these are the
-# longer ones, and the one-step ones a condition narrows. No type here nests a plain type, on purpose:
-# the store renders the projection of a type that does, and the paths are to be read through the
-# renderer that joins them hop by hop.
+# path-rules and field-key-row state paths over category's key to itself alone; these reach it after
+# another step or with a condition on it, beside the plain step each way. No type
+# here nests a plain type, on purpose: the store renders the projection of a type that does, and the
+# paths are to be read through the renderer that joins them hop by hop.
 
 # Actor to actor through the films both are in, so film_actor and actor are each held twice, and on to
 # the films those actors are in, read from the last table back, since its keys narrow it.

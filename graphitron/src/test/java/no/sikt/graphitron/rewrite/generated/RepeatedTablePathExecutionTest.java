@@ -13,9 +13,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The fact scenarios {@code repeated-table-path.graphqls} and {@code diverged-key-later-step.graphqls}
  * generated and run against the shared database: every step of a path joins from the row the path has
- * reached, in the direction it walks the key, through each renderer that writes the join. The joins are
- * the walk-era renderers', whose pieces are tested where they run, so these requests carry the edge
- * cases.
+ * reached, in the direction it walks the key, read from its first table on and from its last table
+ * back. But for the filter's, the joins are the walk-era renderers', whose pieces are tested where
+ * they run, so these requests carry the edge cases.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked") // GraphQL responses are Map<String, Object>
@@ -79,6 +79,7 @@ class RepeatedTablePathExecutionTest {
         assertThat(row(data, "filmCategories", "filmId", 2).get("parentage")).isNull();
     }
 
+    /** The condition is rendered from the store, whose joins were on the column pairs already. */
     @Test
     void aFilterOnTheParent_keepsTheRowsWithThatParent() {
         var data = execute("{ filmCategories(parentName: \"Genre\") { filmId } }");

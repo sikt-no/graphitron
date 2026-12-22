@@ -854,7 +854,7 @@ public class JooqCatalog {
      * Returns the Java constant name (e.g. {@code "FK_FILM__FILM_LANGUAGE_ID_FKEY"}) of a foreign
      * key in the generated {@code Keys} class, given the jOOQ {@link ForeignKey} instance
      * (resolved by class identity via {@link #findForeignKeyRef}, not by re-looking-up the
-     * bare SQL name). Used at build time to emit {@code Keys.FK_...} references in generated code.
+     * bare SQL name). A message offers it to an author who wrote a key in that spelling.
      *
      * <p>Returns empty when the catalog or Keys class is not available (e.g. unit tests that do
      * not depend on jOOQ codegen output) or when the FK is not in the catalog.
