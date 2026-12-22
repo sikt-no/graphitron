@@ -1689,7 +1689,8 @@ and set aside; do not try ordering again.
   developers' machines do not share. The gain left in that window is cutting work, which is A3.
 
 **B8. Tests in modules of their own, so a module's dependents do not wait for its tests.** Tried
-2026-12-02 as a spike, `spike/b8-model-runner`, not landed.
+2026-12-02 as a spike, `spike/b8-model-runner`, and again 2026-12-22 with a runner for each of the two
+modules; neither landed.
 - *Why.* The build is one chain. A recorded `mvn clean install -Plocal-db -T 1C` at `4c292e2b`, on a
   4-core sandbox with 15 GB, took 36:12: graphitron-model 859 s (its tests 804 s), graphitron 905 s
   (`generate-test-schemas` 415 s, tests 409 s), the plugin 166 s and sakila-example 218 s, back to
@@ -1720,6 +1721,40 @@ and set aside; do not try ordering again.
   the plugin and sakila-example take graphitron's test-jar. A runner states the heap and, for the
   model's, the store count that graphitron-model's pom holds today, moving them rather than copying
   them, since the root's argLine refuses a fork whose module states no heap.
+- *Retried 2026-12-22, `graphitron-model-tests` and `graphitron-tests`, on `c4574f1a`.* The runners
+  work and the memory does not fit. 4 cores and 16 GB, 1.4 GB of it held by an idle mvnd daemon, one
+  run an arm, Maven at `-Xmx3g`, the two spike builds at `-T 3`:
+
+  | build | model fork | outcome |
+  |---|---|---|
+  | trunk, `-T 1C` | 6 GB, 3 stores | 20:38, green |
+  | the model's runner alone | 6 GB, 3 stores | 7:18, green |
+  | both runners | 4 GB, 2 stores | model fork out of heap after 21 min; every other module green |
+  | both runners | 5 GB, 2 stores | model fork (6.1 GB resident) killed at the box's memory limit after 11 min |
+
+  So no full build with the runners has been green yet. The tests are the same ones: the model's 1,462
+  (in the run alone) and `graphitron`'s 3,772 (in both builds) match trunk's name for name, and the
+  model runner's fork has the same jars in the same order.
+  - *What the edge was worth here.* `graphitron` started 1:40 into the build instead of 8:05, and
+    sakila-example's dependencies were done at 13:24 and 14:02 instead of 17:43. That is with every core
+    busy: trunk's build left 16% of its core-seconds idle, so about three minutes is the most four cores
+    can give. The gain on more cores is still unmeasured; the ceilings are in the measurement of
+    2026-12-22 above.
+  - *What the memory needs.* The model's fork is resident at 5.0, 6.1 and 7.2 GB for heaps of 4, 5 and
+    6, `graphitron`'s at 4.9, Maven's own JVM at up to 3.0 and the invoker's four builds at 1.7, and
+    these overlap. At 6 GB that leaves a 16 GB runner next to nothing even without the daemon, so on CI
+    B8 waits for step 49: the model's live heap is 4.5 GB at three stores, and 4 GB is too little at two.
+  - *Threads count too.* At `-T 3` the plugin was ready when `graphitron` finished and waited 1:52 and
+    1:54 for a thread, roadmap-tool and `graphitron`'s runner having taken them. Maven 3 does not
+    prefer the chain.
+  - *What a landed version would owe.* `mvn test -pl :graphitron-model` and `-pl :graphitron` pass having
+    run nothing, CI's per-tier coverage reruns included. The coverage report runs in the tested
+    module, before the runner has written its data. And a build that ends red has already installed the
+    model. The first two are silent, so each needs an enforcer or a different shape.
+  - *The architect's read.* B8 has the direction and A3 does not; the runner is right for pricing the
+    edge and wrong to land. A test-support module in the test-jars' place (one of step 47's shapes)
+    forces the model's tests into a module with sources of their own, which removes the same edge
+    without the silent pass.
 - *Alf's and Filip's, before it lands.* A3 publishes the warmed population with the model's test-jar,
   which needs graphitron behind the model's tests, the edge the runner removes, so one of the two is
   withdrawn. Whether `install` may install graphitron-model before its tests have passed. And the
