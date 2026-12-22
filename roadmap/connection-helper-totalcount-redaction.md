@@ -1,7 +1,7 @@
 ---
 id: R476
 title: "A failed totalCount answers a redacted error, never the SQL"
-status: Ready
+status: In Progress
 bucket: generator
 depends-on: []
 created: 2026-07-14
