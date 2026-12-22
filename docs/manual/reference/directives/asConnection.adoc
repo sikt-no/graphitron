@@ -65,6 +65,15 @@ include::examples/asConnection.graphqls[tag=OrderedSplitQueryConnection]
 
 The cursor encodes the active order columns (the `@orderBy` selection if the client supplied one, otherwise `@defaultOrder`), including the primary key graphitron appends when those columns do not identify a row, so that rows tying on the listed columns are neither skipped nor repeated between pages; decoding rejects cursors whose embedded sort doesn't match the request's effective order. See xref:../../how-to/sort-results.adoc#stable-cursors-and-tie-breakers[Stable cursors and tie-breakers].
 
+[#failure-semantics]
+== Failure semantics
+
+`totalCount` is read by a query of its own, so it can fail while the page succeeds. The field is then `null`, the page still returns, and the GraphQL `errors` array has an entry at the field's path. That entry reads as any xref:../../how-to/error-channel.adoc#unmatched-exceptions[unmatched exception] does: a reference to the log, and nothing of the query or the database's message.
+
+On a child connection the parents of a batch share one count query. If it fails, each parent's `totalCount` is `null` with an error of its own, and the errors quote one reference.
+
+A connection type you declare with `totalCount: Int!` gives this up: the `null` propagates to the nearest nullable parent, and the page goes with it.
+
 [#constraints]
 == Constraints
 

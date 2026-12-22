@@ -48,6 +48,8 @@ Checked at `709021a`:
 
 ## Implementation
 
+Shipped at `f441f16`, with the tests below.
+
 The routing is in `ConnectionsEmitter`; the producers, `ConnectionHelper` and the store do not change.
 
 * `register` routes a field when `ConnectionsQuery.Connection.pageFreeFields()` contains it, whatever position it fills. That set is the store's own statement of which fields run something on request: `graphitron_producer`'s `COUNT` and `FACETS` rows. `readsPage` already reads it, and routing becomes its second reader.
@@ -76,25 +78,11 @@ Once a counted connection's registration names the router, each harness that com
 
 ## User documentation (first-client check)
 
-A new section in `docs/manual/reference/directives/asConnection.adoc`, before "Constraints", as `asFacet.adoc` has for facets. This states a rule on a reference page, so it is a candidate until Alf or Filip signs it off (`roadmap/workflow.adoc`, "Capturing a ruling is a decision"). It contradicts no existing passage.
-
-The code has landed. This section and the sentence in `connections.adoc` wait on that sign-off, and the item is not ready for review until they are written or dropped by decision.
-
-```asciidoc
-== Failure semantics
-
-`totalCount` is read by a query of its own, so it can fail while the page succeeds. The field is then `null`, the page still returns, and the GraphQL `errors` array has an entry at the field's path. That entry reads as any xref:../../how-to/error-channel.adoc#unmatched-exceptions[unmatched exception] does: a reference to the log, and nothing of the query or the database's message.
-
-On a child connection the parents of a batch share one count query. If it fails, each parent's `totalCount` is `null` with an error of its own, and the errors quote one reference.
-
-A connection type you declare with `totalCount: Int!` gives this up: the `null` propagates to the nearest nullable parent, and the page goes with it.
-```
-
-`docs/manual/how-to/connections.adoc`, "`totalCount` is lazy and orthogonal", gets one sentence linking to the section.
+Shipped, signed off by Filip on 2026-12-22: the section "Failure semantics" in `docs/manual/reference/directives/asConnection.adoc`, before "Constraints", as `asFacet.adoc` has for facets, and one sentence in `docs/manual/how-to/connections.adoc`, "`totalCount` is lazy and orthogonal", linking to it. The section contradicts no existing passage; the redaction and the shared reference restate `error-channel.adoc`, and what it adds is that the page survives a failed count and that `totalCount: Int!` gives this up.
 
 ## Roadmap entries
 
-* **R1228 (`emitters-read-the-store`), no dependency.** Its open node "A connection's producer returns the connection, and its fields read it" moves these registrations from lambdas to `<TypeName>Fetchers` methods. The leak is live and this change is small, so it does not wait. The routed body is one method and the tests fetch by registry coordinate, so both survive the move. The implementing commit adds a line to that node: the moved fetchers keep the routing.
+* **R1228 (`emitters-read-the-store`), no dependency.** Its open node "A connection's producer returns the connection, and its fields read it" moves these registrations from lambdas to `<TypeName>Fetchers` methods. The leak is live and this change is small, so it does not wait. The routed body is one method and the tests fetch by registry coordinate, so both survive the move. That node now says so: the moved fetchers keep the routing.
 * The 2026-12-22 staleness audit asks this item to point at `ConnectionsEmitter`'s facets arm and to hold for R1228's root flip. The plan above answers the first by replacing that arm with one rule for both fields, and the second with the paragraph above.
 
 ## Not decided here
