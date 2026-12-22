@@ -9,7 +9,6 @@ import graphql.execution.DataFetcherResult;
 import graphql.schema.DataFetcher;
 import graphql.schema.FieldCoordinates;
 import graphql.schema.GraphQLSchema;
-import no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator;
 import no.sikt.graphitron.emit.VoucherRuntime;
 import no.sikt.graphitron.generated.facts.voucher_guard_field.Graphitron;
 import no.sikt.graphitron.generated.facts.voucher_guard_field.schema.ConnectionKey;
@@ -26,7 +25,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 
 import java.security.KeyPair;
@@ -63,7 +61,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * voucher down.
  */
 @UnitTier
-@ResourceLock(EntityFetcherDispatchClassGenerator.VOUCHER_AUDIT_LOGGER)
 class VoucherFieldDispatchTest {
 
     private static final String SCOPE = "saker";
@@ -110,6 +107,8 @@ class VoucherFieldDispatchTest {
         audit = new ListAppender<>();
         audit.start();
         auditLogger().addAppender(audit);
+        // What a class redeeming another scenario's vouchers logs beside this one, so every read here meets it.
+        auditLogger().info("Voucher redeemed: vouch id {}, scope another-scenario", UUID.randomUUID());
     }
 
     @AfterEach

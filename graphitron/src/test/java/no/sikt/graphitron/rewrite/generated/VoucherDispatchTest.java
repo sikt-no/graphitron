@@ -5,7 +5,6 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
-import no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator;
 import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.Graphitron;
 import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.schema.ConnectionKey;
 import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.schema.ConnectionSource;
@@ -20,7 +19,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 
 import java.security.KeyPair;
@@ -52,7 +50,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * asks for nothing: the guarded row is read only with the voucher's access.
  */
 @UnitTier
-@ResourceLock(EntityFetcherDispatchClassGenerator.VOUCHER_AUDIT_LOGGER)
 class VoucherDispatchTest {
 
     private static final String SCOPE = "vgs-resultater";
@@ -93,6 +90,7 @@ class VoucherDispatchTest {
         audit = new ListAppender<>();
         audit.start();
         auditLogger().addAppender(audit);
+        logAsAnotherScenario();
     }
 
     @AfterEach
@@ -109,12 +107,14 @@ class VoucherDispatchTest {
     }
 
     /**
-     * The events logged so far, copied under the appender's own lock: logback appends while holding it,
-     * and a thread logging while this test reads would otherwise break the read.
+     * This scenario's events so far: the logger is shared with the tests running beside this one. They
+     * are copied under the appender's own lock: logback appends while holding it, and a thread logging
+     * while this test reads would otherwise break the read.
      */
     private List<ILoggingEvent> events() {
         synchronized (audit) {
-            return List.copyOf(audit.list);
+            return audit.list.stream()
+                .filter(event -> event.getFormattedMessage().contains("scope " + SCOPE)).toList();
         }
     }
 
@@ -122,6 +122,12 @@ class VoucherDispatchTest {
         synchronized (audit) {
             audit.list.clear();
         }
+        logAsAnotherScenario();
+    }
+
+    /** What a class redeeming another scenario's vouchers logs beside this one, so every read here meets it. */
+    private static void logAsAnotherScenario() {
+        auditLogger().info("Voucher redeemed: vouch id {}, scope another-scenario", UUID.randomUUID());
     }
 
     /** A source that records each key and refuses it, so its batch answers null and runs no SQL. */
