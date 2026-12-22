@@ -1,7 +1,7 @@
 ---
 id: R1159
 title: "Discarding a connection leaks its pool slot, and on IronJacamar the caller's identity"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 2
 theme: runtime-connection
