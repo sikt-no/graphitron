@@ -79,7 +79,7 @@ R1007.
 
 ### What is left, measured
 
-* **The javadoc gate is 131 s of the chain and filed as R1021.** It renders 566 MB of HTML in
+* **The javadoc gate was 131 s of the chain; R1131 has since moved it into javac (`1a4c16923`).** It rendered 566 MB of HTML in
   `graphitron-model` to answer a question javac answers in about 2 s with `-Xdoclint:reference`.
   The fourth pass's 21.6 s for the gate is not wrong: the gate is stale-checked, so it is nearly
   free on a warm `target/` and pays in full on a clean build.

@@ -1024,7 +1024,10 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
   `KeyNodeSynthesiser`, `ConnectionPromoter`'s expansion, what is left of `AttributedRegistry`,
   `FederationLinkComposer`'s rewrite of the written schema and the walk's reflective `JooqCatalog`,
   whose per-lookup scans cost a sis dev round about 8 s. `EmittedRegistryAgreementTest` goes with
-  `ConnectionPromoter`.
+  `ConnectionPromoter`. The schema `ConnectionPromoter.rebuildAssembledForConnections` rebuilds has two
+  readers left inside `GraphitronSchemaBuilder`, `rejectUnregisteredScalarReferences` and
+  `EntityResolutionBuilder.build`, besides being handed on in `BuildResult`; each is served from the
+  store or goes before the rebuild does (taken over from R10).
   * **The authored pagination default change is announced** `open`. When the walk's schema stops
     shipping, an authored `first` no longer gets the page size as its default; the manual or the
     changelog says so.
