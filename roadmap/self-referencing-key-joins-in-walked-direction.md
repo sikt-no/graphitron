@@ -1,7 +1,7 @@
 ---
 id: R1245
 title: "A hop joins from the row its path stands on, in the direction the path walks it"
-status: Spec
+status: Ready
 bucket: bug
 theme: codegen-correctness
 depends-on: []
