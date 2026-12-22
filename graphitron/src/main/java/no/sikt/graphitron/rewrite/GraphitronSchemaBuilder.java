@@ -10,6 +10,7 @@ import graphql.schema.GraphQLEnumType;
 import graphql.schema.GraphQLFieldsContainer;
 import graphql.schema.GraphQLInputObjectType;
 import graphql.schema.GraphQLInterfaceType;
+import graphql.schema.GraphQLNamedType;
 import graphql.schema.GraphQLObjectType;
 import graphql.schema.GraphQLScalarType;
 import graphql.schema.GraphQLSchema;
@@ -826,10 +827,9 @@ public class GraphitronSchemaBuilder {
      * Applied directives are not swept: their type slots go through
      * {@code AppliedDirectiveEmitter.emitInputType}, which embeds the {@code graphql.Scalars}
      * constant inline for a spec built-in and a placeholder for an unrecognised scalar, so they
-     * demand no {@code additionalType} registration at all. The forms come from the same
-     * {@link CarriesObjectForm#formOf} resolution the emitter renders from, over the rebuilt
-     * assembled schema, rather than from {@code Bundle.assembled()} as a whole: that schema is a
-     * strict superset of what is emitted (federation-injected {@code _}-prefixed types, strictly
+     * demand no {@code additionalType} registration at all. The forms are each registered type's
+     * in the rebuilt assembled schema, a minted one's own where that schema has none, rather than
+     * {@code Bundle.assembled()} as a whole: that schema is a strict superset of what is emitted (federation-injected {@code _}-prefixed types, strictly
      * internal directive-support inputs, demoted names), so sweeping it would fail builds whose
      * generated schema assembles fine.
      *
@@ -870,7 +870,9 @@ public class GraphitronSchemaBuilder {
             if (variant instanceof GraphitronType.ScalarType || variant instanceof UnclassifiedType) continue;
             // Objects and interfaces alike carry fields with arguments; input objects carry field
             // types only. Unions and enums reference no scalars, and fall out with no form arm.
-            var form = CarriesObjectForm.formOf(variant, typeName, rebuiltAssembled);
+            // A minted type carries its own form where this schema, the walk's, was built before it.
+            var form = rebuiltAssembled.getType(typeName) instanceof GraphQLNamedType named ? named
+                : variant instanceof CarriesObjectForm carrier ? carrier.schemaType() : null;
             if (form instanceof GraphQLFieldsContainer fields) {
                 for (var field : fields.getFieldDefinitions()) {
                     checkScalarReference(ctx, rebuiltAssembled, registered, reported,

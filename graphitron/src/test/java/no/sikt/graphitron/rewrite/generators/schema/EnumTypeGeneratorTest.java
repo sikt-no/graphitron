@@ -113,7 +113,8 @@ class EnumTypeGeneratorTest {
 
     private static List<TypeSpec> generateFor(String sdl) {
         var bundle = TestSchemaHelper.buildBundle(sdl);
-        return SchemaShapeRenderTestSupport.enumTypes(bundle.model(), bundle.assembled());
+        return SchemaShapeRenderTestSupport.enumTypes(bundle.model(), bundle.assembled(),
+            TestSchemaHelper.enumRuntimeNames(sdl));
     }
 
     private static TypeSpec findByName(List<TypeSpec> specs, String name) {

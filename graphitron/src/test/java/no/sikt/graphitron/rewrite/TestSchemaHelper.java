@@ -129,7 +129,7 @@ public final class TestSchemaHelper {
      */
     public static GraphitronSchemaBuilder.Bundle buildBundle(String schemaText, RunContext ctx) {
         var bundle = GraphitronSchemaBuilder.buildBundle(composedRegistry(schemaText), ctx);
-        return new GraphitronSchemaBuilder.Bundle(bundle.model(), emittedSchema(schemaText, ctx),
+        return new GraphitronSchemaBuilder.Bundle(bundle.model(), emitted(schemaText).schema(),
             bundle.federationLink(), bundle.usesOneOf(), bundle.decodeLedger(), bundle.columnBindings());
     }
 
@@ -159,8 +159,12 @@ public final class TestSchemaHelper {
         return registry;
     }
 
+    /** What one capture yields the schema-shape renderers: the emitted schema and its enums' runtime names. */
+    private record Emitted(graphql.schema.GraphQLSchema schema,
+                           java.util.Map<String, no.sikt.graphitron.emit.EnumRuntimeNameQuery.Names> enumRuntimeNames) {}
+
     /**
-     * The emitted schemas already derived in this JVM, keyed by the exact text captured.
+     * What was already emitted in this JVM, keyed by the exact text captured.
      *
      * <p>The derivation is a function of that text and nothing else: the capture is handed the
      * document and no context, so two fixtures naming one schema get one answer. Without this a
@@ -168,31 +172,44 @@ public final class TestSchemaHelper {
      * store's budget refuses and is right to: the boots it counts are the ones nobody meant to pay
      * for twice.
      */
-    private static final java.util.Map<String, graphql.schema.GraphQLSchema> EMITTED =
+    private static final java.util.Map<String, Emitted> EMITTED =
         new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** The emitted schema for {@code schemaText}, derived from a store captured over it. */
-    private static graphql.schema.GraphQLSchema emittedSchema(String schemaText, RunContext ctx) {
-        String captured = (schemaText.contains("interface Node") ? "" : NODE_INTERFACE) + schemaText;
-        return EMITTED.computeIfAbsent(captured, TestSchemaHelper::deriveEmittedSchema);
+    /**
+     * Each enum's values' runtime names for {@code schemaText}, from the capture
+     * {@link #buildBundle(String)} takes its emitted schema off.
+     */
+    public static java.util.Map<String, no.sikt.graphitron.emit.EnumRuntimeNameQuery.Names> enumRuntimeNames(String schemaText) {
+        return emitted(schemaText).enumRuntimeNames();
     }
 
-    private static graphql.schema.GraphQLSchema deriveEmittedSchema(String captured) {
+    /** The emitted schema for {@code schemaText}, derived from a store captured over it. */
+    private static Emitted emitted(String schemaText) {
+        return EMITTED.computeIfAbsent(withNode(schemaText), TestSchemaHelper::deriveEmitted);
+    }
+
+    /** {@code schemaText} with the Relay {@code Node} interface the walk's prelude also gives it. */
+    private static String withNode(String schemaText) {
+        return (schemaText.contains("interface Node") ? "" : NODE_INTERFACE) + schemaText;
+    }
+
+    private static Emitted deriveEmitted(String captured) {
         // Into the population's pooled inline stores, never the thread's: a fixture that holds a
         // CapturedStore across its cases would have the rows it captured cleared out from under it.
         // The schema the capture synthesised over its composition, which is what a run emits; the
         // composition is what carries the definitions a federation link brings in.
-        var assembly = FactGraphs.inline().read(STEM, captured, null,
-            java.util.List.of(), graph -> graph.schema().synthesised().orElseThrow(() -> {
+        return FactGraphs.inline().read(STEM, captured, null, java.util.List.of(), graph -> {
+            var assembly = graph.schema().synthesised().orElseThrow(() -> {
                 var composition = graph.schema().written().composition();
                 return composition instanceof no.sikt.graphitron.model.schema.input.LoadingRewrites.Outcome.Refused refused
                     ? refused.refusal().exception()
                     : new IllegalStateException("the capture synthesised no schema");
-            }));
-        if (assembly instanceof no.sikt.graphitron.model.schema.SchemaAssembly.Assembled a) {
-            return a.schema();
-        }
-        throw new IllegalStateException("the emitted registry did not assemble: " + assembly);
+            });
+            if (assembly instanceof no.sikt.graphitron.model.schema.SchemaAssembly.Assembled a) {
+                return new Emitted(a.schema(), no.sikt.graphitron.emit.EnumRuntimeNameQuery.read(graph.handle()));
+            }
+            throw new IllegalStateException("the emitted registry did not assemble: " + assembly);
+        });
     }
 
     /**
@@ -203,8 +220,7 @@ public final class TestSchemaHelper {
      */
     public static <T> T withStoreOver(String schemaText,
             java.util.function.Function<no.sikt.graphitron.model.read.StoreHandle, T> body) {
-        String captured = (schemaText.contains("interface Node") ? "" : NODE_INTERFACE) + schemaText;
-        return FactGraphs.inline().read(STEM, captured, null, java.util.List.of(),
+        return FactGraphs.inline().read(STEM, withNode(schemaText), null, java.util.List.of(),
             graph -> body.apply(graph.handle()));
     }
 
@@ -275,7 +291,7 @@ public final class TestSchemaHelper {
                 ctx.sessionStateConfig(), java.util.OptionalInt.empty(),
                 ctx.outboxConfig())
             : no.sikt.graphitron.model.run.SubjectConfig.none();
-        return FactGraphs.inline().read(STEM, schemaText,
+        return FactGraphs.inline().read(STEM, withNode(schemaText),
             no.sikt.graphitron.model.test.CatalogInput.of(ctx), testClasspath(), configuration,
             graph -> {
                 var services = no.sikt.graphitron.emit.ServiceEmission.read(graph.handle());

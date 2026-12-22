@@ -1,6 +1,7 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.command.TypeUnitCommand;
+import no.sikt.graphitron.emit.EnumRuntimeNameQuery;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.plan.SchemaShapePlanner;
 import graphql.schema.GraphQLSchema;
@@ -10,7 +11,6 @@ import no.sikt.graphitron.rewrite.generators.schema.FetcherRegistrationsEmitter;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronSchemaClassGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.ObjectTypeGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.InputTypeGenerator;
-import no.sikt.graphitron.rewrite.model.GraphitronType;
 
 import java.util.List;
 import java.util.Map;
@@ -30,12 +30,13 @@ public final class SchemaShapeRenderTestSupport {
 
     private SchemaShapeRenderTestSupport() {}
 
-    /** The enum-form classes, planned then rendered. */
-    public static List<TypeSpec> enumTypes(GraphitronSchema schema, GraphQLSchema assembled) {
+    /** The enum-form classes, planned then rendered, each value bound by its name in {@code runtimeNames}. */
+    public static List<TypeSpec> enumTypes(GraphitronSchema schema, GraphQLSchema assembled,
+                                           Map<String, EnumRuntimeNameQuery.Names> runtimeNames) {
         return SchemaShapePlanner.produce(schema, "").stream()
             .filter(r -> r.form() == TypeUnitCommand.SchemaShapeForm.ENUM)
-            .map(r -> EnumTypeGenerator.generateFor((GraphitronType.EnumType) schema.type(r.typeName()),
-                assembled, ""))
+            .map(r -> EnumTypeGenerator.generateFor(r.typeName(), assembled,
+                runtimeNames.get(r.typeName()), ""))
             .toList();
     }
 
@@ -43,8 +44,7 @@ public final class SchemaShapeRenderTestSupport {
     public static List<TypeSpec> inputTypes(GraphitronSchema schema, GraphQLSchema assembled) {
         return SchemaShapePlanner.produce(schema, "").stream()
             .filter(r -> r.form() == TypeUnitCommand.SchemaShapeForm.INPUT)
-            .map(r -> InputTypeGenerator.generateFor((GraphitronType.InputType) schema.type(r.typeName()),
-                assembled))
+            .map(r -> InputTypeGenerator.generateFor(r.typeName(), assembled))
             .toList();
     }
 

@@ -182,9 +182,10 @@ consider an sql query a private thing and each emitter should have its own").
   `RootQuery.read`; with each root emitter reading its own, it is a fact several readers need, so it
   moves into the model as a relation they each read.
 * **An enum's runtime value is stated by coordinate** `open`. It is stated already:
-  `graphitron_enum_value.runtime_name` is the value's `@field(name:)`, else its name, the value
-  `EnumTypeGenerator` writes off the walk's `EnumValueSpec.runtimeValue`. `EnumTypeGenerator` reads
-  the relation, and `runtimeValue` and its derivation in `TypeBuilder` go. An `@enum` reference
+  `graphitron_enum_value.runtime_name` is the value's `@field(name:)`, else its name, and
+  `EnumTypeGenerator` reads it (`EnumRuntimeNameQuery`). What is left is
+  `EnumMappingResolver.checkEnumConstants`, the one reader of the walk's `EnumValueSpec.runtimeValue`:
+  it reads the relation, and `runtimeValue` and its derivation in `TypeBuilder` go. An `@enum` reference
   (`graphitron_ast_code_reference_entry` under `enumReference`) answers another question, the Java enum a call's argument converts
   to, and goes with the call node that reads it.
 * **A scalar's resolution is stated** `open`. A relation of its own beside `graphitron_scalar_class`,
@@ -1150,38 +1151,54 @@ the store is not, each emitter's query being its own.
   taking the walk's types, and the variants stop carrying forms nothing renders. The input records
   graphitron generates are internal, read by no consumer (Alf, 2026-12-03), so their package is
   the emitter's to choose and `InputRecordPlanner` goes.
-  * **An absent emitted form is an invariant failure** `open`. `CarriesObjectForm.formOf`, the enum
-    value source and the schema class's scalar form fail rather than fall back, ahead of the variants
-    losing their forms.
-  * **A type's schema-shape class is planned from the store** `open`, its membership read off
-    "Which types the emitted schema publishes is stated". `SchemaShapePlanner` decides
-    which types get a `<Name>Type` class, in which form and whether it carries a `registerFetchers`
-    body by a switch over the walk's classified types; the class body already renders from the
-    emitted schema. A type only the store mints, a facets type behind an authored connection among
-    them, gets no class. Membership is `graphitron_type_published` less what `graphitron_type.origin`
-    says gets no class, a `FEDERATION` type, and the form is the type's `kind`, a `SCALAR` getting
-    none. Its `depth` is no reach: every type the bundled vocabulary does not declare sits at depth 0,
-    reached or not, so a ruling that an unreachable input gets no class needs a reach fact of its own
-    for inputs and enums, `graphitron_type_schema_reach` holding only objects, interfaces and unions: `graphitron_type` alone is every
-    type the generator works with, graphitron's support types included, not the published set (an
-    agreement probe over the module's tests and the sakila example, 2026-12-21, found the two apart in
-    every graph). If an internal the planner skips by its `_` prefix reaches `graphitron_type`, a
-    stated fact tells it apart, not its name: `origin` is that fact. The enum and input renderers still cast the walk's
-    type, so "An absent emitted form is an invariant failure" and their move onto the emitted schema
-    come before this or with it; a type only the store holds would otherwise throw. Open for Alf and
-    Filip: whether an unreachable published type (an `OrphanInput` no field takes) gets a class. The
-    printed schema keeps it and no class is written today; the ruling is stated in
-    `code-generation-triggers.adoc`. The probe also found `Node` in the walk and not in
-    `graphitron_type` in some inline test graphs, which is to be traced to the harness or to a gap
-    upstream before membership flips. The flag is read in the same query: from the store for a type the walk does not
-    classify, as the payload and constructed-type rows already are, and from the walk's rule
-    otherwise. It collapses each field's registration, so it is not stored, and its walk half goes
-    with "Each field's wiring is stated". `SchemaShapePlanner`, `TypeUnitCommand.SchemaShapeForm`,
-    the plan's schema-shape rows and the membership use of `FetcherOwnership.payloadFields` and
+  * **An absent emitted form is an invariant failure** `done`. Every schema-shape class and scalar
+    registration renders from the emitted schema alone (`EmittedForms.of`), and a type or enum value
+    it lacks fails the run. An enum's runtime names, which that schema does not publish, come from
+    the store. One emitter still reads a variant's form, `FetcherRegistrationsEmitter` for a facets
+    type's fields, which goes with "Each field's wiring is stated".
+  * **A federation enum's values are stated** `open`. `link__Purpose` is in `graphitron_type`, its
+    class is generated since the emitted `@link` definition's `for` argument refers to it, and no
+    relation holds its values: the capture reads the `EnumTypeDefinition` and drops them. They are
+    captured beside `federation_version_directive_argument`, and the `federation-vocabulary` stage
+    writes them to `graphitron_enum_value`, each bound by its own name; `MacroExpansion`'s prune of
+    that relation, unscoped today, is scoped to the values it writes.
+    `EnumRuntimeNameQuery.Names.federation`, the arm that fills the hole in the reader, goes, the
+    query reading the one relation (principles-architect, 2026-12-22).
+  * **A type's schema-shape class is planned from the store** `open`, its membership read off "Which
+    types the emitted schema publishes is stated". `SchemaShapePlanner` decides which types get a
+    `<Name>Type` class, in which form and whether it carries a `registerFetchers` body by a switch
+    over the walk's classified types; the class body already renders from the emitted schema. A type
+    only the store mints, a facets type behind an authored connection among them, gets no class.
+    Membership is `graphitron_type_published`, and the form is the type's `kind`, a `SCALAR` getting
+    none. A federation type is no exception: the ones the store holds are scalars and
+    `link__Purpose`, an enum the emitted `@link` definition's `for` argument refers to. Its `depth`
+    is no reach: every type the bundled vocabulary does not declare sits at depth 0, reached or not,
+    so a ruling that an unreachable input gets no class needs a reach fact of its own for inputs and
+    enums, `graphitron_type_schema_reach` holding only objects, interfaces and unions:
+    `graphitron_type` alone is every type the generator works with, graphitron's support types
+    included, not the published set (an agreement probe over the module's tests and the sakila
+    example, 2026-12-21, found the two apart in every graph). The planner's skip of `_`-prefixed
+    names goes without a replacement, none reaching `graphitron_type`, which the pipeline test
+    confirms. Open for Alf and Filip: whether an unreachable published type (an `OrphanInput` no
+    field takes) gets a class. The printed schema keeps it and no class is written today, so what a
+    server serves lacks a type its printed schema has: `FilmOrActor` and `PivotLang` in the sakila
+    example. The ruling is stated in `code-generation-triggers.adoc`. If it gets one, two things
+    move in the same change: the scalars the schema class registers follow the published set too, or
+    an unreached type's class names a scalar nothing registers; and an unreached interface or union
+    gets a type resolver, without which graphql-java refuses the schema. What a consumer would
+    notice: introspection and `_service.sdl` gain the types; a schema customizer adding such a type
+    itself fails on the duplicate name; and an unreached scalar with no `@scalarType` is refused
+    where it passes today. Whether an unreached object's fields are wired is part of the ruling,
+    `emitter-conventions.adoc` saying every field is and `code-generation-triggers.adoc` that an
+    unreached one has no fetcher. The query answers name and `kind` alone. Whether a type registers
+    fetchers is whether `FetcherRegistrationsEmitter` rendered it a body, so the class's method and
+    the schema class's call cannot disagree; the walk's rule moves into that emitter and goes with
+    "Each field's wiring is stated". `SchemaShapePlanner`, `TypeUnitCommand.SchemaShapeForm`, the
+    plan's schema-shape rows and the membership use of `FetcherOwnership.payloadFields` and
     `constructedTypeFields` go; `GeneratedUnits.schemaShape` goes with "A seam is named once, from
     its subject, the same way at both ends". A pipeline test names its rows, among them
     `scenarios/root-routine-payload`'s payload, a type only the store classifies, getting its class
-    (principles-architect, 2026-12-21).
+    (principles-architect, 2026-12-21 and 2026-12-22).
 * **`TypeFetcherGenerator` reads the store, one family of field at a time** `open`. Root queries
   (taken by "The root query fetchers are emitted from the store"), services, DML writes, routine writes, projected child fields, batched fetches, polymorphic
   fields, pivots and the errors field each render from a query at the grain they emit, the

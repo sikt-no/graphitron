@@ -1,0 +1,24 @@
+# The string an enum value is bound by at run time: the name its @field(name:) writes, else its own.
+# Two values may write one name, as a deprecated spelling beside its replacement does, so a runtime
+# name identifies no value.
+
+enum TextRating {
+    G
+    PG_13        @field(name: "PG-13")
+    PG_THIRTEEN  @field(name: "PG-13") @deprecated(reason: "PG_13 replaces it")
+}
+
+type Film @table(name: "film") {
+    textRating: TextRating @field(name: "text_rating")
+}
+
+type Query {
+    films: [Film!]! @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_enum_value", where: "type_name = 'TextRating'", rows: """
+  value_name,  runtime_name
+  G,           G
+  PG_13,       PG-13
+  PG_THIRTEEN, PG-13
+  """)

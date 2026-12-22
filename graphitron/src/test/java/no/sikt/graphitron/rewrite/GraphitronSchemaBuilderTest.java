@@ -6872,22 +6872,6 @@ class GraphitronSchemaBuilderTest {
                 // No @field(name:) → runtimeValue falls back to sdlName
                 assertThat(t.values()).allSatisfy(v ->
                     assertThat(v.runtimeValue()).isEqualTo(v.sdlName()));
-                assertThat(t.values()).allSatisfy(v -> assertThat(v.source()).isNotNull());
-            }),
-
-        ENUM_WITH_DEPRECATED_VALUE(
-            "deprecation on an enum value lands on the EnumValueSpec's deprecationReason",
-            """
-            enum Status { ACTIVE OLD @deprecated(reason: "unused") }
-            type Query { s: Status }
-            """,
-            schema -> {
-                var t = (no.sikt.graphitron.rewrite.model.GraphitronType.EnumType)
-                    schema.type("Status");
-                var old = t.values().stream().filter(v -> v.sdlName().equals("OLD")).findFirst().orElseThrow();
-                assertThat(old.deprecationReason()).isEqualTo("unused");
-                var active = t.values().stream().filter(v -> v.sdlName().equals("ACTIVE")).findFirst().orElseThrow();
-                assertThat(active.deprecationReason()).isNull();
             }),
 
         ENUM_WITH_FIELD_NAME_DIRECTIVE(

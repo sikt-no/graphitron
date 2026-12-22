@@ -35,3 +35,19 @@ extend schema @expectEquals(relation: "graphitron_type_published",
   Query,                 0
   SortDirection,         1
   """)
+
+# SortDirection is published with the descriptions the bundled vocabulary gives it, on the type and on each
+# value, which Apollo's description lint asks a published schema for.
+extend schema @expectEquals(relation: "graphitron_type", where: """
+  type_name = 'SortDirection' AND description IS NOT NULL
+  """, rows: """
+  type_name
+  SortDirection
+  """)
+extend schema @expectEquals(relation: "graphitron_enum_value", where: """
+  type_name = 'SortDirection' AND description IS NOT NULL
+  """, rows: """
+  value_name
+  ASC
+  DESC
+  """)

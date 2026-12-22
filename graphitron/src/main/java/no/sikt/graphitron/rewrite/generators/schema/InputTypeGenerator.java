@@ -11,8 +11,6 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
-import no.sikt.graphitron.rewrite.model.CarriesObjectForm;
-import no.sikt.graphitron.rewrite.model.GraphitronType;
 
 import javax.lang.model.element.Modifier;
 import java.util.List;
@@ -53,16 +51,11 @@ public final class InputTypeGenerator {
      * relation. Membership (which input types get a class) lives on the relation's schema-shape
      * rows; this method only renders content.
      *
-     * <p>Rendered from {@code assembled}'s form of the type, so a field carries what the
+     * <p>Rendered from {@code emitted}'s form of the type, so a field carries what the
      * post-synthesis schema gives it, a configured {@code @tag} or note among them.
      */
-    public static TypeSpec generateFor(GraphitronType.InputType it, GraphQLSchema assembled) {
-        return buildInputTypeSpec(
-            CarriesObjectForm.formOf(it, it.name(), assembled) instanceof GraphQLInputObjectType form
-                ? form : it.schemaType());
-    }
-
-    private static TypeSpec buildInputTypeSpec(GraphQLInputObjectType inputType) {
+    public static TypeSpec generateFor(String name, GraphQLSchema emitted) {
+        var inputType = EmittedForms.of(emitted, name, GraphQLInputObjectType.class);
         var sink = new HelperMethodSink();
         var body = CodeBlock.builder();
         body.addStatement("$T.Builder b = $T.newInputObject()", INPUT_TYPE, INPUT_TYPE);

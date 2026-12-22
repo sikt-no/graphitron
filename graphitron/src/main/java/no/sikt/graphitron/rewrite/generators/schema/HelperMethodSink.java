@@ -2,6 +2,7 @@ package no.sikt.graphitron.rewrite.generators.schema;
 
 import graphql.schema.GraphQLAppliedDirective;
 import graphql.schema.GraphQLDirective;
+import graphql.schema.GraphQLEnumValueDefinition;
 import graphql.schema.GraphQLFieldDefinition;
 import graphql.schema.GraphQLInputObjectField;
 import graphql.schema.GraphQLScalarType;
@@ -10,7 +11,6 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
-import no.sikt.graphitron.rewrite.model.EnumValueSpec;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.ScalarResolution;
 
@@ -84,9 +84,9 @@ final class HelperMethodSink {
         return name;
     }
 
-    String addEnumValueDef(EnumValueSpec value) {
-        String name = "enumValueDef_" + sanitise(value.sdlName());
-        methods.add(EnumTypeGenerator.buildValueDefinitionMethod(name, value, this));
+    String addEnumValueDef(GraphQLEnumValueDefinition value, String runtimeName) {
+        String name = "enumValueDef_" + sanitise(value.getName());
+        methods.add(EnumTypeGenerator.buildValueDefinitionMethod(name, value, runtimeName, this));
         return name;
     }
 

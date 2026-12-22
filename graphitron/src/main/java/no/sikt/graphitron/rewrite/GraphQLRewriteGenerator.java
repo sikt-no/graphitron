@@ -756,16 +756,14 @@ public class GraphQLRewriteGenerator {
         // and form decided by the producer's total switch over the classification permits; the
         // shell dispatches each row to its form's renderer and lands the class at the committed
         // ref. The registerFetchers body rides the row's flag (null for unflagged rows).
+        var enumRuntimeNames = no.sikt.graphitron.emit.EnumRuntimeNameQuery.read(store);
         writeUnits("schema shapes",
             plan.typeUnits().schemaShapeUnits(),
             plan.typeUnits().schemaShapes().stream()
                 .map(row -> switch (row.form()) {
-                    case ENUM -> EnumTypeGenerator.generateFor(
-                        (no.sikt.graphitron.rewrite.model.GraphitronType.EnumType) schema.type(row.typeName()),
-                        assembled, outputPackage);
-                    case INPUT -> InputTypeGenerator.generateFor(
-                        (no.sikt.graphitron.rewrite.model.GraphitronType.InputType) schema.type(row.typeName()),
-                        assembled);
+                    case ENUM -> EnumTypeGenerator.generateFor(row.typeName(), assembled,
+                        enumRuntimeNames.get(row.typeName()), outputPackage);
+                    case INPUT -> InputTypeGenerator.generateFor(row.typeName(), assembled);
                     case OBJECT, INTERFACE, UNION -> ObjectTypeGenerator.generateFor(
                         schema, assembled, row, fetcherBodies.get(row.typeName()));
                 })

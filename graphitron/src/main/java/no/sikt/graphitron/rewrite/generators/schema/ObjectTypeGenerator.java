@@ -16,7 +16,6 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
 
 import no.sikt.graphitron.rewrite.GraphitronSchema;
-import no.sikt.graphitron.rewrite.model.CarriesObjectForm;
 
 import javax.lang.model.element.Modifier;
 import java.util.List;
@@ -72,47 +71,25 @@ public final class ObjectTypeGenerator {
     /**
      * Renders the {@code <Name>Type} class for one object-family row (OBJECT, INTERFACE or
      * UNION form) of the type-keyed command relation. Membership lives on the row; this method
-     * resolves the concrete graphql-java type render-side and dispatches on the row's committed
-     * form, throwing loudly when the resolved type disagrees with it (a producer/classifier
-     * drift, never a silent skip). {@code fetcherBody} is the row's {@code registerFetchers}
-     * body when the row is flagged, {@code null} otherwise; {@link FetcherRegistrationsEmitter}
-     * renders the bodies from the same flagged rows so the two cannot drift.
+     * renders {@code assembled}'s type of the row's name, which has the row's committed form or
+     * fails the run (a producer drift, never a silent skip). {@code fetcherBody} is the row's
+     * {@code registerFetchers} body when the row is flagged, {@code null} otherwise;
+     * {@link FetcherRegistrationsEmitter} renders the bodies from the same flagged rows so the two
+     * cannot drift.
      */
     public static TypeSpec generateFor(GraphitronSchema schema, GraphQLSchema assembled,
                                        TypeUnitCommand.SchemaShapeUnit row, CodeBlock fetcherBody) {
         String name = row.typeName();
-        var graphqlType = CarriesObjectForm.formOf(schema.type(name), name, assembled);
         return switch (row.form()) {
-            case OBJECT -> {
-                if (!(graphqlType instanceof GraphQLObjectType obj)) {
-                    throw formMismatch(name, row, graphqlType);
-                }
-                yield buildObjectTypeSpec(obj, fetcherBody, schema);
-            }
-            case INTERFACE -> {
-                if (!(graphqlType instanceof GraphQLInterfaceType it)) {
-                    throw formMismatch(name, row, graphqlType);
-                }
-                yield buildInterfaceTypeSpec(it, schema);
-            }
-            case UNION -> {
-                if (!(graphqlType instanceof GraphQLUnionType un)) {
-                    throw formMismatch(name, row, graphqlType);
-                }
-                yield buildUnionTypeSpec(un);
-            }
+            case OBJECT -> buildObjectTypeSpec(
+                EmittedForms.of(assembled, name, GraphQLObjectType.class), fetcherBody, schema);
+            case INTERFACE -> buildInterfaceTypeSpec(
+                EmittedForms.of(assembled, name, GraphQLInterfaceType.class), schema);
+            case UNION -> buildUnionTypeSpec(EmittedForms.of(assembled, name, GraphQLUnionType.class));
             case INPUT, ENUM -> throw new IllegalStateException(
                 "schema-shape row for '" + name + "' has form " + row.form()
                 + ", which belongs to another renderer family");
         };
-    }
-
-    private static IllegalStateException formMismatch(String name, TypeUnitCommand.SchemaShapeUnit row,
-                                                      Object resolved) {
-        return new IllegalStateException(
-            "schema-shape row for '" + name + "' committed form " + row.form()
-            + " but the type resolved to " + (resolved == null ? "null" : resolved.getClass().getSimpleName())
-            + "; the producer's form switch and the render-side resolution disagree");
     }
 
     // ===== Object =====

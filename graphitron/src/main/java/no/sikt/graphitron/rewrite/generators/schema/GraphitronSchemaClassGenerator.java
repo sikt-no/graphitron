@@ -13,7 +13,6 @@ import no.sikt.graphitron.model.schema.OneOfDirectiveSdl;
 import no.sikt.graphitron.rewrite.generators.MultiTablePolymorphicEmitter;
 import no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
-import no.sikt.graphitron.rewrite.model.CarriesObjectForm;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.InterfaceType;
@@ -312,8 +311,7 @@ public final class GraphitronSchemaClassGenerator {
                 body.addStatement("schemaBuilder.additionalType($T.$L)", r.scalarConstantOwner(), r.scalarConstantField());
                 continue;
             }
-            var form = CarriesObjectForm.formOf(scalar, scalar.name(), assembled) instanceof GraphQLScalarType f
-                ? f : scalar.schemaType();
+            var form = EmittedForms.of(assembled, scalar.name(), GraphQLScalarType.class);
             String helper = sink.addScalar(scalar, form);
             body.addStatement("schemaBuilder.additionalType($L())", helper);
         }

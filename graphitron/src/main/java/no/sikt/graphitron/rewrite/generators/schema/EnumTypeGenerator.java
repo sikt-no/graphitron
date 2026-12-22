@@ -1,6 +1,7 @@
 package no.sikt.graphitron.rewrite.generators.schema;
 
 import graphql.schema.GraphQLEnumType;
+import graphql.schema.GraphQLEnumValueDefinition;
 import graphql.schema.GraphQLSchema;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -9,11 +10,8 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeSpec;
 import com.palantir.javapoet.TypeVariableName;
+import no.sikt.graphitron.emit.EnumRuntimeNameQuery;
 import no.sikt.graphitron.plan.GeneratedUnits;
-import no.sikt.graphitron.rewrite.GraphitronSchema;
-import no.sikt.graphitron.rewrite.model.CarriesObjectForm;
-import no.sikt.graphitron.rewrite.model.EnumValueSpec;
-import no.sikt.graphitron.rewrite.model.GraphitronType;
 
 import javax.lang.model.element.Modifier;
 import java.util.LinkedHashSet;
@@ -22,9 +20,8 @@ import java.util.LinkedHashSet;
  * Emits one {@code <TypeName>Type} class per GraphQL enum type into
  * {@code <outputPackage>.rewrite.schema}. Each class exposes a single
  * {@code public static GraphQLEnumType type()} method that rebuilds the enum as a
- * programmatic graphql-java type at runtime. Reads from
- * {@link GraphitronSchema#types()} only — introspection and federation-injected enums don't
- * appear there because the classifier skips them.
+ * programmatic graphql-java type at runtime, read off the emitted schema, with each value's
+ * runtime name from the store ({@link EnumRuntimeNameQuery}).
  *
  * <p>The {@code type()} method body is statement-shaped; each enum value reaches the local
  * builder via a {@code private static} {@code enumValueDef_<sdlName>()} factory method
@@ -69,39 +66,31 @@ public final class EnumTypeGenerator {
      * Membership (which enums get a class) lives on the relation's schema-shape rows; this
      * method only renders content.
      *
-     * <p>The descriptions and directives come from {@code assembled}'s form of the enum, so a value
-     * carries what the post-synthesis schema gives it, a configured {@code @tag} or note among them,
-     * rather than what the walk read off the schema as written.
+     * <p>Everything a value carries is {@code emitted}'s form of it, a configured {@code @tag} or note
+     * among it, save the string it is bound by, which that schema does not publish: that is
+     * {@code runtimeNames}, and a value without one fails the run.
      */
-    public static TypeSpec generateFor(GraphitronType.EnumType et, GraphQLSchema assembled, String outputPackage) {
-        var schemaType = CarriesObjectForm.formOf(et, et.name(), assembled) instanceof GraphQLEnumType form
-            ? form : et.schemaType();
-        return buildEnumTypeSpec(et, schemaType, outputPackage);
-    }
-
-    private static TypeSpec buildEnumTypeSpec(GraphitronType.EnumType et, GraphQLEnumType schemaType,
-                                              String outputPackage) {
-        var unit = new GeneratedUnits(outputPackage).schemaShape(et.name());
+    public static TypeSpec generateFor(String name, GraphQLSchema emitted, EnumRuntimeNameQuery.Names runtimeNames,
+                                       String outputPackage) {
+        var schemaType = EmittedForms.of(emitted, name, GraphQLEnumType.class);
+        var unit = new GeneratedUnits(outputPackage).schemaShape(name);
         // Two values may map to one runtime string (an alias, or a deprecated spelling beside its
         // replacement); graphql-java serializes the first match, and Set.of throws on a repeat.
         var runtimeValues = new LinkedHashSet<String>();
         var sink = new HelperMethodSink();
         var body = CodeBlock.builder();
         body.addStatement("$T.Builder b = $T.newEnum()", ENUM_TYPE, ENUM_TYPE);
-        body.addStatement("b.name($S)", et.name());
+        body.addStatement("b.name($S)", name);
         var enumDescription = schemaType.getDescription();
         if (enumDescription != null && !enumDescription.isEmpty()) {
             body.addStatement("b.description($S)", enumDescription);
         }
-        for (var value : et.values()) {
-            var source = schemaType.getValue(value.sdlName());
-            String helper = sink.addEnumValueDef(source == null ? value
-                : new EnumValueSpec(value.sdlName(), value.runtimeValue(),
-                    source.getDescription() == null || source.getDescription().isEmpty()
-                        ? null : source.getDescription(),
-                    value.deprecationReason(), source));
-            body.addStatement("b.value($L())", helper);
-            runtimeValues.add(value.runtimeValue());
+        for (var value : schemaType.getValues()) {
+            String runtimeName = runtimeNames.of(value.getName()).orElseThrow(() -> new IllegalStateException(
+                "Graphitron generator bug: the emitted schema has the enum value " + name + "." + value.getName()
+                    + ", and the store states no runtime name for it"));
+            body.addStatement("b.value($L())", sink.addEnumValueDef(value, runtimeName));
+            runtimeValues.add(runtimeName);
         }
         AppliedDirectiveEmitter.emitApplications(body, "b", schemaType, sink);
         body.addStatement("return b.build()");
@@ -119,7 +108,7 @@ public final class EnumTypeGenerator {
                 .initializer("$T.getLogger($S)", LOGGER_FACTORY, unit.packageName() + "." + UNMAPPED_LOG_CATEGORY)
                 .build())
             .addMethod(typeMethod)
-            .addMethod(knownOrNullMethod(et.name()));
+            .addMethod(knownOrNullMethod(name));
         sink.contributeTo(classBuilder);
         return classBuilder.build();
     }
@@ -164,24 +153,23 @@ public final class EnumTypeGenerator {
      * Builds a {@code private static GraphQLEnumValueDefinition <methodName>()} factory method
      * whose body is statement-flattened.
      */
-    static MethodSpec buildValueDefinitionMethod(String methodName, EnumValueSpec value,
-                                                  HelperMethodSink sink) {
+    static MethodSpec buildValueDefinitionMethod(String methodName, GraphQLEnumValueDefinition value,
+                                                  String runtimeName, HelperMethodSink sink) {
         // Set the runtime value alongside the name. SchemaGenerator's SDL path defaults runtime
         // value to the name string; `newEnumValueDefinition().name(x).build()` alone leaves it
         // null, which makes every serialization of a "string-matching-enum-name" blow up with
-        // "Unknown value 'X'" at the Coercing layer. The runtime string comes pre-resolved off
-        // EnumValueSpec — @field(name:) when present, sdlName otherwise.
+        // "Unknown value 'X'" at the Coercing layer.
         var body = CodeBlock.builder();
         body.addStatement("$T.Builder b = $T.newEnumValueDefinition()", ENUM_VALUE, ENUM_VALUE);
-        body.addStatement("b.name($S)", value.sdlName());
-        body.addStatement("b.value($S)", value.runtimeValue());
-        if (value.description() != null) {
-            body.addStatement("b.description($S)", value.description());
+        body.addStatement("b.name($S)", value.getName());
+        body.addStatement("b.value($S)", runtimeName);
+        if (value.getDescription() != null && !value.getDescription().isEmpty()) {
+            body.addStatement("b.description($S)", value.getDescription());
         }
-        if (value.deprecationReason() != null) {
-            body.addStatement("b.deprecationReason($S)", value.deprecationReason());
+        if (value.isDeprecated()) {
+            body.addStatement("b.deprecationReason($S)", value.getDeprecationReason());
         }
-        AppliedDirectiveEmitter.emitApplications(body, "b", value.source(), sink);
+        AppliedDirectiveEmitter.emitApplications(body, "b", value, sink);
         body.addStatement("return b.build()");
         return MethodSpec.methodBuilder(methodName)
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)

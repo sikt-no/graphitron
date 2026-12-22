@@ -597,10 +597,9 @@ public sealed interface GraphitronType
     /**
      * A GraphQL enum type, recorded so {@code schema.types()} is complete for emission.
      * {@link #values} is the pre-resolved per-value spec list: the classifier lifts
-     * {@code @field(name:)} into {@link EnumValueSpec#runtimeValue} so the schema emitter and
-     * the filter-axis resolver read the runtime string off the same record component.
-     * {@code schemaType} serves type-level applied-directive emission; per-value
-     * applied directives walk {@link EnumValueSpec#source} instead.
+     * {@code @field(name:)} into {@link EnumValueSpec#runtimeValue}, which the filter-axis resolver
+     * reads. No emitter reads this record's values or {@code schemaType}; the enum's schema class
+     * renders from the emitted schema.
      */
     record EnumType(
         String name,
@@ -636,7 +635,7 @@ public sealed interface GraphitronType
      * consumers who have not reached for the directive.
      *
      * <p>{@code schemaType} is the graphql-java object referenced from the assembled schema at
-     * classification time; emitters read directive applications through it.
+     * classification time; an emitter reads the scalar's form off the emitted schema instead.
      */
     record ScalarType(
         String name,

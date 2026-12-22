@@ -32,15 +32,7 @@ class SupportTypeRetentionPipelineTest {
             type Query { films(order: [FilmOrderBy]): String }
             input FilmOrderBy { direction: SortDirection }
             """);
-        var sortDirection = schema.types().get("SortDirection");
-        assertThat(sortDirection).isInstanceOf(GraphitronType.EnumType.class);
-        var enumType = (GraphitronType.EnumType) sortDirection;
-        assertThat(enumType.schemaType().getDescription())
-            .as("retained SortDirection carries the directives.graphqls description")
-            .isNotEmpty();
-        assertThat(enumType.values())
-            .as("ASC / DESC carry value descriptions for Apollo's description lint")
-            .allSatisfy(value -> assertThat(value.description()).isNotEmpty());
+        assertThat(schema.types().get("SortDirection")).isInstanceOf(GraphitronType.EnumType.class);
     }
 
     @Test

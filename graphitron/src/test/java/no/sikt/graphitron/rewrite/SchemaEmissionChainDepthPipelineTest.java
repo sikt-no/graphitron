@@ -168,7 +168,8 @@ class SchemaEmissionChainDepthPipelineTest {
         var perType = new ArrayList<TypeSpec>();
         perType.addAll(SchemaShapeRenderTestSupport.objectTypes(bundle.model(), bundle.assembled()));
         perType.addAll(SchemaShapeRenderTestSupport.inputTypes(bundle.model(), bundle.assembled()));
-        perType.addAll(SchemaShapeRenderTestSupport.enumTypes(bundle.model(), bundle.assembled()));
+        perType.addAll(SchemaShapeRenderTestSupport.enumTypes(bundle.model(), bundle.assembled(),
+            TestSchemaHelper.enumRuntimeNames(sdl)));
 
         assertThat(perType).isNotEmpty();
         for (var spec : perType) {

@@ -3259,7 +3259,7 @@ CREATE TABLE graphitron_enum_value (
   FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_type (graph_name, type_name),
   FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_element (graph_name, coordinate)
 );
-COMMENT ON TABLE graphitron_enum_value IS 'Every enum value the generator emits: one row per enum value coordinate. For example enum Rating { G PG } is the rows Rating.G and Rating.PG. Authored only, the macros minting no enum.';
+COMMENT ON TABLE graphitron_enum_value IS 'Every enum value a document declares: one row per enum value coordinate. For example enum Rating { G PG } is the rows Rating.G and Rating.PG. The macros mint no enum. An enum a federation link brings in, link__Purpose, is in graphitron_type and emitted, and its values are not here.';
 COMMENT ON COLUMN graphitron_enum_value.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_enum_value.type_name IS 'the enum the value belongs to, anchored by graphitron_type';
 COMMENT ON COLUMN graphitron_enum_value.value_name IS 'the value''s name within its enum; with the two columns above, the grain';
@@ -19096,8 +19096,8 @@ INSERT INTO meta_relation VALUES
    'For example a field declared in a file whose entry carries tag stable, and which carries no @tag of its own, is one row naming stable.',
    'The one statement of the rule: the emitted schema applies these rows, and inheritance reads them, so a carrier''s tags and the ones its minted types inherit cannot disagree. Fields, input fields, arguments and enum values take their file''s tag; a union takes one per declaration site, each site judged on its own applications.'),
   ('graphitron_enum_value', 'expanded-enum-value', 'graphitron',
-   'Every enum value the generator emits: one row per enum value coordinate.',
-   'For example enum Rating { G PG } is the rows Rating.G and Rating.PG. Authored only, the macros minting no enum.',
+   'Every enum value a document declares: one row per enum value coordinate.',
+   'For example enum Rating { G PG } is the rows Rating.G and Rating.PG. The macros mint no enum. An enum a federation link brings in, link__Purpose, is in graphitron_type and emitted, and its values are not here.',
    'The fourth part relation under graphitron_element, so a reader holding an enum value''s coordinate reaches its type and name by a join rather than by splitting the spelling, and the description the generator emits for it is stated beside the other three kinds''.'),
   ('graphitron_enum_value_authored', 'expanded-enum-value', 'graphitron',
    'The one set graphitron_enum_value is filled from: an enum value an author declared, with the note its file configures.',

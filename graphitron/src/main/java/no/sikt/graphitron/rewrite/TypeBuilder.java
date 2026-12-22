@@ -1068,11 +1068,7 @@ class TypeBuilder {
             var specs = new ArrayList<no.sikt.graphitron.rewrite.model.EnumValueSpec>();
             for (var value : enumType.getValues()) {
                 String runtimeValue = argString(value, DIR_FIELD, ARG_NAME).orElse(value.getName());
-                String desc = (value.getDescription() != null && !value.getDescription().isEmpty())
-                    ? value.getDescription() : null;
-                String depReason = value.isDeprecated() ? value.getDeprecationReason() : null;
-                specs.add(new no.sikt.graphitron.rewrite.model.EnumValueSpec(
-                    value.getName(), runtimeValue, desc, depReason, value));
+                specs.add(new no.sikt.graphitron.rewrite.model.EnumValueSpec(value.getName(), runtimeValue));
             }
             return new no.sikt.graphitron.rewrite.model.GraphitronType.EnumType(
                 enumType.getName(), locationOf(enumType), List.copyOf(specs), enumType);
