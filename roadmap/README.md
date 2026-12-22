@@ -70,7 +70,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R180` | Resolved accessors for record-parent column reads (recordColumnReadArgs) | Spec | 2026-07-15 <sub>created 2026-05-19</sub> | [plan](record-parent-column-read-helper.md) |
 | `R684` | fact-model doctrine: consumers share relations, not queries | Ready | 2026-08-17 <sub>created 2026-08-16</sub> | [plan](consumers-share-relations-not-queries.md) |
 | `R476` | A failed totalCount answers a redacted error, never the SQL | In Progress | 2026-12-22 <sub>created 2026-07-14</sub> | [plan](connection-helper-totalcount-redaction.md) |
-| `R1245` | A hop joins from the row its path stands on, in the direction the path walks it | In Progress | 2026-12-22 <sub>created 2026-12-08</sub> | [plan](self-referencing-key-joins-in-walked-direction.md) |
+| `R1245` | A hop joins from the row its path stands on, in the direction the path walks it | In Review | 2026-12-22 <sub>created 2026-12-08</sub> | [plan](self-referencing-key-joins-in-walked-direction.md) |
 
 ---
 
@@ -692,7 +692,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R752` [**JoinedTableReprojection dedupes same-named participant terms first-wins, silently dropping a divergent projection**](joined-table-reprojection-first-wins-drop.md) — Backlog, bug
 - `R1022` [**A bean-typed @condition parameter on an interface or union field is built, not refused**](multitable-condition-bean-parameter.md) — Backlog, feature
 - `R412` [**Nested backing class emits $-qualified names at the no-Class-in-hand emit sites (backingClassOf, recordColumnReadArgs, FetcherEmitter, ChildField)**](nested-backing-class-emitter-lift.md) — Backlog, bug
-- `R1245` [**A hop joins from the row its path stands on, in the direction the path walks it**](self-referencing-key-joins-in-walked-direction.md) — In Progress, bug
+- `R1245` [**A hop joins from the row its path stands on, in the direction the path walks it**](self-referencing-key-joins-in-walked-direction.md) — In Review, bug
 - `R1240` [**A minted PageInfo is shareable in a federated graph**](minted-page-info-shareable-in-federation.md) — Backlog, bug
 - `R1011` [**An input class is emitted for every reachable input type, though only a validated field reads one**](input-classes-emitted-without-a-reader.md) — Backlog, cleanup
 - `R85` [**Emit graphitronContext helper into Conditions and Type classes**](helper-emission-non-fetcher-hosts.md) — Backlog, cleanup

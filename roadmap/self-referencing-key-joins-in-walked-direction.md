@@ -1,7 +1,7 @@
 ---
 id: R1245
 title: "A hop joins from the row its path stands on, in the direction the path walks it"
-status: In Progress
+status: In Review
 bucket: bug
 theme: codegen-correctness
 depends-on: []
@@ -141,6 +141,29 @@ gains:
 equality with `{key:}`, and gains that exception. `emitter-conventions.adoc` gains the rule that no
 emitter joins on a key's constant, in place of its paragraph on `.onKey`. Both rules are signed off
 (Filip, 2026-12-22) and reach their pages with the commit that makes them true.
+
+## Handover
+
+Landed as the two `fix` commits the plan asks for, pinned by `RepeatedTablePathExecutionTest` over
+`facts/scenarios/repeated-table-path.graphqls` and `diverged-key-later-step.graphqls`. Seven of its
+eleven cases failed on the old rendering, with the rows the table above gives; the filter argument, the
+`condition:` path, the plain steps and the diverged key were right before and stay so.
+
+The principles-architect, consulted at pickup and before this handover, raised:
+
+* that the filter case could not fail first, since conditions classes are rendered from the store; the
+  presence probe takes its place, and the filter stays as a case that is right before and after;
+* that the lint scans the Sakila example's sources only, so it holds for the shapes that schema has;
+* stale prose on `JooqCatalog.fkJavaConstantName` and `JoinFragments`, and a partial claim in the
+  second scenario, all corrected;
+* that a key with no `Keys` constant is still refused (`BuildContext.synthesizeFkJoin`) though nothing
+  emits the constant now. Left alone: relaxing it changes what is accepted, which is another item.
+
+Open for Filip: the signed-off sentence in `reference.adoc` says a list goes "to the rows pointing
+back". Read from the code, not run: a list of scalars or enums, and a list-valued filter argument, go to
+the row the key points at (`Steps.keyColumns`, `FieldBuilder`'s single-valued `parsePath`). The
+behaviour is older than this item; the sentence could say "a list or a connection of a type bound to a
+table".
 
 ## Retired vocabulary
 
