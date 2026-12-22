@@ -12,10 +12,12 @@ import no.sikt.graphitron.rewrite.model.On;
  * per-hop dispatch on the {@code On} seal that decides which arm applies lives one level up, in
  * {@link PathFragments}.
  *
- * <p>Every explicit column-to-column equality below is minted by
- * {@link ColumnComparison#equality}, which reconciles the two columns' Java types when a
- * consumer's converter has diverged them. The {@code .onKey(Keys.<CONSTANT>)} arms need nothing:
- * they name a catalog constant and are type-blind by construction.
+ * <p>A keyed hop joins on its column pairs whatever derived them, naming the alias on each side.
+ * A foreign key's {@code Keys} constant would name neither: jOOQ would pick a side from what the
+ * statement already holds, the first alias of a table that stands there twice.
+ *
+ * <p>Every column-to-column equality below is minted by {@link ColumnComparison#equality}, which
+ * reconciles the two columns' Java types when a consumer's converter has diverged them.
  */
 public final class JoinFragments {
 
@@ -37,27 +39,9 @@ public final class JoinFragments {
 
     /**
      * Forward-order sibling of {@link #emitBridgingJoin} for chains emitted start-first: each
-     * hop joins its <em>own</em> alias in ({@code .join(hop)}), the ON dispatched on the pair's
-     * keying: a catalog FK renders {@code .onKey(Keys.<CONSTANT>)}, any other key the explicit
-     * column equalities.
+     * hop joins its <em>own</em> alias in ({@code .join(hop)}) on the same column equalities.
      */
     public static CodeBlock emitForwardJoin(On.ColumnPairs cp, String prevAlias, String hopAlias) {
-        return switch (cp.keying()) {
-            case On.Keying.ForeignKey k -> CodeBlock.of(".join($L).onKey($T.$L)",
-                hopAlias, CatalogRefs.className(k.fk().keysClassName()), k.fk().constantName());
-            case On.Keying.NameMatchedKey _, On.Keying.PrimaryKey _ ->
-                emitForwardJoinOnSlots(cp, prevAlias, hopAlias);
-        };
-    }
-
-    /**
-     * Forward-order sibling of {@link #emitForwardJoin} whose ON is always the explicit
-     * column-equality conjunction over the slots, a catalog FK's included. Where the chain already
-     * holds another alias of the hop's origin table, {@code .onKey(Keys.<CONSTANT>)} cannot tell
-     * which alias the key leaves from and resolves it against the first; naming {@code prevAlias}
-     * in the ON leaves nothing to resolve.
-     */
-    public static CodeBlock emitForwardJoinOnSlots(On.ColumnPairs cp, String prevAlias, String hopAlias) {
         return CodeBlock.of(".join($L).on($L)", hopAlias, slotEquality(cp, prevAlias, hopAlias));
     }
 

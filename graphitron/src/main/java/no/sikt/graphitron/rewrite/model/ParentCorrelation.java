@@ -215,8 +215,7 @@ public sealed interface ParentCorrelation
      * per {@link JoinStep}'s own two-axis model:
      *
      * <ul>
-     *   <li>{@link On.ColumnPairs}: the ordinary forward join ({@code .onKey(FK)} / the
-     *       name-matched conjunction), with any hop-0 {@code filter()} binding {@code parentAlias}
+     *   <li>{@link On.ColumnPairs}: the ordinary forward join on the column pairs, with any hop-0 {@code filter()} binding {@code parentAlias}
      *       as its source.</li>
      *   <li>{@link On.Predicate}: the two-arg condition method call
      *       ({@code method(parentAlias, firstAlias)}).</li>

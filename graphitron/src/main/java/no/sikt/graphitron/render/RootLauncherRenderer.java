@@ -523,11 +523,9 @@ public final class RootLauncherRenderer {
      * do not collide), then {@code joinStart} inner-joined forward along the hops, the first hop
      * leaving {@code <tableLocal>}, with a hop's own {@code filter()} ANDed onto that hop's
      * {@code ON}: for an inner join that is the predicate the filter's {@code EXISTS} puts in its
-     * {@code WHERE}. A keyed hop's {@code ON} names its previous alias
-     * ({@link JoinFragments#emitForwardJoinOnSlots}) rather than its key: {@code joinStart} can
-     * already hold the hop's origin table, a batched child's path to its parent among them, and a
-     * key would resolve against that alias rather than the hop's own previous one. Any other hop
-     * joins through {@link PathFragments#emitForwardBridging}.
+     * {@code WHERE}. {@code joinStart} can already hold a hop's origin table, a batched child's path
+     * to its parent among them; the hop's {@code ON} names its own previous alias, so it leaves from
+     * that one ({@link PathFragments#emitForwardBridging}).
      */
     private static CodeBlock reachedSource(no.sikt.graphitron.command.ReachPath reach, String hopPrefix,
             String tableLocal, CodeBlock joinStart, String sourceLocal) {
@@ -543,9 +541,7 @@ public final class RootLauncherRenderer {
             var hop = reach.hop(h);
             String prev = h == 0 ? tableLocal : hopPrefix + (h - 1);
             String alias = hopPrefix + h;
-            joined.add("\n$L", hop.on() instanceof no.sikt.graphitron.rewrite.model.On.ColumnPairs cp
-                ? JoinFragments.emitForwardJoinOnSlots(cp, prev, alias)
-                : PathFragments.emitForwardBridging(hop, prev, alias));
+            joined.add("\n$L", PathFragments.emitForwardBridging(hop, prev, alias));
             if (hop.filter() != null) {
                 joined.add(".and($L)", PathFragments.emitTwoArgMethodCall(hop.filter(), prev, alias));
             }

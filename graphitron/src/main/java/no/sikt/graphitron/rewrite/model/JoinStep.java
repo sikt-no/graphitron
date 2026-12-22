@@ -13,8 +13,8 @@ import no.sikt.graphitron.model.jooq.TableRef;
  * {@link Hop} is the sole permit and {@code @reference} parsing the sole producer; how a hop
  * joins is a sealed dispatch on {@link Hop#on()}:
  * <pre>
- *   Hop, On.ColumnPairs:            .join(target).onKey(FK)
- *   Hop, On.ColumnPairs + filter:   .join(target).onKey(FK) ... .where(filter(src, target))
+ *   Hop, On.ColumnPairs:            .join(target).on(src.a.eq(target.b))
+ *   Hop, On.ColumnPairs + filter:   .join(target).on(src.a.eq(target.b)) ... .where(filter(src, target))
  *   Hop, On.Predicate:              .join(target).on(condition(src, target))
  * </pre>
  * {@link Hop#filter()} is a WHERE clause on the enclosing SELECT and does not affect the JOIN's

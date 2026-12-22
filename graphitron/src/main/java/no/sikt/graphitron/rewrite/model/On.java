@@ -27,11 +27,9 @@ import no.sikt.graphitron.model.jooq.ForeignKeyRef;
 public sealed interface On permits On.ColumnPairs, On.Predicate, On.Lateral {
 
     /**
-     * How a {@link ColumnPairs}' pairing was derived. Provenance with one emit consequence: the
-     * ON clause shape differs per arm ({@code .onKey(Keys.<FK>)} for legible generated code
-     * where a catalog FK exists, the explicit column-equality conjunction over {@code slots}
-     * where none does — see {@code JoinFragments.emitForwardJoin}). Correlation and
-     * split-rows readers stay on {@code slots} and never dispatch here.
+     * How a {@link ColumnPairs}' pairing was derived: provenance only, which a diagnostic names
+     * ({@link #describe()}). Nothing emitted depends on it; every join and correlation reads
+     * {@code slots}, whichever arm derived them.
      */
     sealed interface Keying permits Keying.ForeignKey, Keying.NameMatchedKey, Keying.PrimaryKey {
 
@@ -39,9 +37,8 @@ public sealed interface On permits On.ColumnPairs, On.Predicate, On.Lateral {
         String describe();
 
         /**
-         * The pairs were derived from a resolved catalog foreign key. {@code fk} carries what
-         * the {@code .onKey(Keys.<FK>)} emit needs ({@code keysClassName()} / {@code constantName()});
-         * classification and diagnostics additionally read {@code fk.sqlName()}. Non-null by
+         * The pairs were derived from a resolved catalog foreign key, which diagnostics name by
+         * {@code fk.sqlName()}. Non-null by
          * the type system: catalog misses route through {@code BuildContext.synthesizeFkJoin}'s
          * {@code FkJoinResolution} sub-taxonomy rather than producing a pair list with no
          * provenance.
@@ -62,9 +59,7 @@ public sealed interface On permits On.ColumnPairs, On.Predicate, On.Lateral {
          * against the previous node's columns — the keying rule for FK-less nodes, used for
          * hops adjacent to a routine node. The build check (the previous node exposes
          * every key column by SQL name) ran at derivation time; {@code targetKeyName} is the
-         * matched constraint's SQL name, retained for diagnostics only. The emitted ON is the
-         * explicit column-equality conjunction over {@code slots} — there is no {@code Keys}
-         * constant to reference.
+         * matched constraint's SQL name, retained for diagnostics only.
          */
         record NameMatchedKey(String targetKeyName) implements Keying {
             public NameMatchedKey {
@@ -81,9 +76,7 @@ public sealed interface On permits On.ColumnPairs, On.Predicate, On.Lateral {
          * self-join, written as a {@code @reference} path whose only element names the primary
          * key of the table the path starts on. The parent's row joins to exactly itself, so a
          * field returning a {@code @table} type on its parent's own table reads the parent's own
-         * row. {@code keyName} is the primary key's SQL name, retained for diagnostics only; the
-         * emitted ON is the explicit column-equality conjunction over {@code slots}, there being
-         * no foreign-key {@code Keys} constant to reference.
+         * row. {@code keyName} is the primary key's SQL name, retained for diagnostics only.
          */
         record PrimaryKey(String keyName) implements Keying {
             public PrimaryKey {
@@ -99,8 +92,7 @@ public sealed interface On permits On.ColumnPairs, On.Predicate, On.Lateral {
      * The step joins on paired source / target columns.
      *
      * <p>{@code keying} is the pairing's derivation ({@link Keying}): a resolved catalog FK, the
-     * name-matched key, or the table's own primary key. Emitters dispatch on it for the ON clause shape; slot readers
-     * do not.
+     * name-matched key, or the table's own primary key. No emitter dispatches on it.
      *
      * <p>{@code slots} carries the pairing as {@link JoinSlot.FkSlot}s oriented at synthesis
      * time: each slot's {@link JoinSlot#sourceSide()} is the column on the hop's origin table,

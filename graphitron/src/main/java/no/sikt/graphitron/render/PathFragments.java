@@ -19,7 +19,7 @@ import no.sikt.graphitron.model.jooq.TableRef;
  * The join-path emission fragments that dispatch on a hop's occupants ({@link On},
  * {@link TableExpr}): alias derivation, table-expression materialization, the whole
  * bridging-hop fragments for both walk orders, and the two-argument condition-method call. The
- * proven-FK keyed fragments stay in {@link JoinFragments} (its entry points take a proven
+ * keyed fragments stay in {@link JoinFragments} (its entry points take a proven
  * {@link On.ColumnPairs}, never a raw {@link On}); these are the arms above that narrowing.
  * Moved here from the legacy join emitter when the projection renderer became their second
  * consumer; {@code JoinPathEmitter} delegates, so migrated and unmigrated hosts keep one

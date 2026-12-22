@@ -166,10 +166,14 @@ neither "raw" nor "referenced" is recoverable from a `TypeName`, and since neith
 bind value the direction is invisible in the emitted SQL, so the rule is chosen for mechanical
 reviewability rather than for semantics.
 
-A `.onKey(Keys.<CONSTANT>)` join needs none of this: it names a catalog constant and is type-blind
-by construction. So is any comparison whose two operands take their type from the *same*
-`ColumnRef`, which is most of the generator's `eq` sites and the reason the mint has as few callers
-as it does.
+No emitter joins on a key's constant, `.onKey(Keys.<CONSTANT>)`. The constant says which columns
+pair but not which alias each is read off, so jOOQ picks a side from what the statement already
+holds, and where a table stands there twice it takes the first. A keyed join renders the hop's
+column pairs through `equality`, naming the alias on each side, and so goes in the direction the
+path walks the key. `GeneratedSourcesLintTest` refuses `.onKey(` in emitted sources.
+
+A comparison whose two operands take their type from the *same* `ColumnRef` needs no reconciling,
+which is most of the generator's `eq` sites and the reason the mint has as few callers as it does.
 
 [#dto-parent-batching]
 == DTO-parent batching

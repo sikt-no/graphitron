@@ -16,7 +16,7 @@ package no.sikt.graphitron.rewrite.model;
  *   <li>{@link On.Predicate#condition()} — the JOIN's ON clause:
  *       {@code .join(target).on(method(src, tgt))}.</li>
  *   <li>{@link JoinStep.Hop#filter()} — a filter appended to the enclosing SELECT's
- *       WHERE, alongside an FK-keyed join: {@code .onKey(FK) ... .where(method(src, tgt))}.</li>
+ *       WHERE, alongside a keyed join: {@code .on(src.a.eq(tgt.b)) ... .where(method(src, tgt))}.</li>
  * </ul>
  * Same calling convention, different clause; the carrying component names the clause.
  *

@@ -12,10 +12,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The fact scenarios {@code repeated-table-path.graphqls} and {@code diverged-key-later-step.graphqls}
- * generated and run against the shared database: a path read from its last table back joins each step
- * from the row the path has reached, in the direction it walks the key, through each renderer that
- * writes the join. The joins are the walk-era renderers', whose pieces are tested where they run, so
- * these requests carry the edge cases.
+ * generated and run against the shared database: every step of a path joins from the row the path has
+ * reached, in the direction it walks the key, through each renderer that writes the join. The joins are
+ * the walk-era renderers', whose pieces are tested where they run, so these requests carry the edge
+ * cases.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked") // GraphQL responses are Map<String, Object>
@@ -50,6 +50,14 @@ class RepeatedTablePathExecutionTest {
     }
 
     @Test
+    void aPathBackToItsOwnTable_readsTheRowsReached() {
+        var data = execute("{ actors { actorId coStars { actorId } } }");
+        // Once per film shared: three films of actor 1's own, one with actor 2, one with actor 3.
+        assertThat(ids(row(data, "actors", "actorId", 1).get("coStars"), "actorId"))
+            .containsExactlyInAnyOrder(1, 1, 1, 2, 3);
+    }
+
+    @Test
     void aPathReadFromItsLastTableBack_readsTheRowsReached() {
         var data = execute("{ actors { actorId coStarFilms(film_id: [1, 2, 3, 4, 5]) { filmId } } }");
         assertThat(ids(row(data, "actors", "actorId", 2).get("coStarFilms"), "filmId"))
@@ -78,11 +86,37 @@ class RepeatedTablePathExecutionTest {
     }
 
     @Test
+    void aListAfterAnotherStep_readsTheChildren() {
+        var data = execute("{ filmCategories { filmId childCategories { categoryId } } }");
+        assertThat(ids(row(data, "filmCategories", "filmId", 2).get("childCategories"), "categoryId"))
+            .containsExactlyInAnyOrder(2, 3, 4);
+        assertThat(ids(row(data, "filmCategories", "filmId", 1).get("childCategories"), "categoryId")).isEmpty();
+    }
+
+    @Test
     void aListEndingOnACondition_readsTheParents() {
         var data = execute("{ filmCategories { filmId parentCategories { categoryId } } }");
         assertThat(ids(row(data, "filmCategories", "filmId", 1).get("parentCategories"), "categoryId"))
             .containsExactly(1);
         assertThat(ids(row(data, "filmCategories", "filmId", 2).get("parentCategories"), "categoryId")).isEmpty();
+    }
+
+    @Test
+    void aConditionOnTheFirstStep_readsTheChildrenItKeeps() {
+        var data = execute("{ categories { categoryId childrenButComedies { categoryId } } }");
+        assertThat(ids(row(data, "categories", "categoryId", 1).get("childrenButComedies"), "categoryId"))
+            .containsExactlyInAnyOrder(2, 3);
+        assertThat(ids(row(data, "categories", "categoryId", 2).get("childrenButComedies"), "categoryId"))
+            .containsExactly(5);
+    }
+
+    @Test
+    void aConditionOnTheFirstStepOffAHandedRecord_readsTheChildrenItKeeps() {
+        var data = execute("{ categoryKeys(ids: [1, 2]) { categoryId childrenButComedies { categoryId } } }");
+        assertThat(ids(row(data, "categoryKeys", "categoryId", 1).get("childrenButComedies"), "categoryId"))
+            .containsExactlyInAnyOrder(2, 3);
+        assertThat(ids(row(data, "categoryKeys", "categoryId", 2).get("childrenButComedies"), "categoryId"))
+            .containsExactly(5);
     }
 
     @Test

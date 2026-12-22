@@ -312,6 +312,38 @@ class GeneratedSourcesLintTest {
             .isEmpty();
     }
 
+    /**
+     * No emitted join names a foreign key's constant. The constant says which columns pair and not
+     * which alias each is read off, so jOOQ picks a side itself, the first alias of a table the
+     * statement holds twice; a join on the column pairs names both. Comments and literals are masked
+     * before the scan, and the file floor keeps a near-empty tree from passing.
+     */
+    @Test
+    void emittedJoinsNameNoKeyConstant() throws IOException {
+        assertThat(GENERATED_REWRITE_ROOT).exists();
+        var offenders = new ArrayList<String>();
+        List<Path> files;
+        try (Stream<Path> paths = Files.walk(GENERATED_REWRITE_ROOT)) {
+            files = paths.filter(p -> p.toString().endsWith(".java")).toList();
+        }
+        for (Path p : files) {
+            String[] lines = maskCommentsAndLiterals(Files.readString(p)).split("\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                if (lines[i].contains(".onKey(")) {
+                    offenders.add(p.getFileName() + ":" + (i + 1) + "  " + lines[i].trim());
+                }
+            }
+        }
+        assertThat(files.size())
+            .as("generated files scanned (the walk must not be vacuous)")
+            .isGreaterThanOrEqualTo(DUNDER_SCAN_FILE_FLOOR);
+        assertThat(offenders)
+            .as("Generated sources must join on column pairs, never .onKey(...): the constant names no\n"
+                + "alias, so where a table stands in the statement twice jOOQ joins from the wrong one.\n"
+                + "Join through JoinFragments, which names the alias on each side.")
+            .isEmpty();
+    }
+
     private static final Pattern LOADER_CONSTRUCTION = Pattern.compile("\\bnew(?:Mapped)?DataLoader\\(");
 
     private static final Pattern LOADER_OPTIONS_LAST = Pattern.compile("\\bErrorRouter\\.loaderOptions\\(\\w+\\)\\s*$");
