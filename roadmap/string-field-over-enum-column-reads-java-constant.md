@@ -54,17 +54,19 @@ column's value reaches a `String` or `ID` without passing through SQL:
 * a column of the type's own table, also through a nested type;
 * a column reached through `@reference`, also on one participant of a `@discriminate` interface, which
   has a fetcher of its own;
+* a slot of the type a `@pivot` returns (a pivot turns rows into fields, one slot per row value), and
+  any other field of that type;
 * a column of a jOOQ record a `@service` returns, directly or as a member of a plain Java object;
 * a field of a type built by `@construct`, where the column fills a slot of the generated record;
 * a field a voucher vouches for. A voucher is the signed token `@issue` puts on a type, carrying some
   of its field values. The `@issue` page promises the value the field itself answers, so the two change
   together. Where the accepting side's column is the same enum, a vouched `PG_13` names no value of it.
 
-The first was run; the others are read from the emitters, and "Tests" runs each.
+The first and the pivot's were run; the others are read from the emitters, and "Tests" runs each.
 
-Not affected: an `@outbox` message, which renders a written row's columns to JSON in SQL; a `@pivot`
-slot, which the build refuses to type `String` over an enum column; a connection cursor, which already
-carries the database value; and a node id, whose text must not change, since clients store it.
+Not affected: an `@outbox` message, which renders a written row's columns to JSON in SQL; a connection
+cursor, which already carries the database value; and a node id, whose text must not change, since
+clients store it.
 
 ## Implementation
 
@@ -103,26 +105,55 @@ what happens between read and answer as a `CallSiteCompaction`.
   column's class (`ColumnRef.columnClass`). The rows reach it as a set on `BuildContext`, handed over in
   `GraphitronSchemaBuilder.buildBundle` as `generatedScalars` and `storeConnections` are.
 * A read by name has no known column class (`ValueLocator.ByName`). There the walk asks only whether the
-  scalar has any row, and the helper tests the value. This is the one site that calls the helper
-  without a matching class.
+  scalar has any row, and the helper tests the value. Only here, and on a type a `@pivot` returns
+  (below), is the helper called without a matching class.
 * `ChildField.ParticipantColumnReferenceField` has no compaction today and gains one, so its read in
   `FetcherEmitter` goes through `plainValueRead` like the others.
+* `ChildField.PivotSlotField` has none either and gains one. Its two reads, in `FetcherEmitter.bindRaw`
+  and `dualShapeRecordArmRead`, go through `plainValueRead`.
+* Two constructors refuse `EnumKnownOrNull` on a value that is no column's: `ChildField.RecordReadField`
+  and `ErrorFieldRead`. They test with `instanceof`, which the compiler does not list, so extend both to
+  `EnumLiteral` by hand.
 
-A type nested under several parents has one fetcher for all of them. The validator already requires
-those parents to agree on the column's Java class, so they agree on the arm.
+**A type with several uses has one fetcher per field**, taken from the use the walk meets first
+(`NestingReach.compute`). Where every use is a nested object, the build already requires them to agree
+on the column's Java class, so they agree on the arm: `NESTING_SLOT_TYPES_DIFFER` for a column of the
+parent's row, `GraphitronSchemaValidator.compareNestedFieldsShape` for one reached through `@reference`.
+A `@pivot` may return the same type, and nothing compares its value column with a nested field's column:
+one can be text and the other an enum. Either can come first, and both orders answered `NC_17` when run.
+
+So on a type some `@pivot` returns, the slots and the nested column fields all ask only whether the
+scalar has any row, as a read by name does. Every use then picks the same arm, whichever comes first,
+and the helper returns text unchanged. The names of those types reach the walk as a second set beside
+the first, read from `graphitron_directive_application` (`pivot`) joined to `graphitron_field_target`.
+`graphitron_result_pivot` holds them too, but R1228 is moving the emitters off it. The comment in
+`FetcherRegistrationsEmitter.collectNestedTypes` says either use gives the same fetcher because the read
+name is the same. Correct it: for a plain column the uses agree because of this rule too, and it claims
+nothing about `@reference` or `@nodeId`, which a nested use honours and a slot ignores.
+
+**A pivot over an enum column takes `String` as well as `ID`.** Today the build refuses `String` slots
+there and accepts `ID` only because `FieldBuilder.valueColumnMapsToScalar` cannot load the consumer's
+enum class. For these two scalars it also accepts a class the relation holds for the scalar. That only
+relaxes a refusal, and the two scalars then follow one rule.
 
 **The emitters that read the store** ask the same relation in their own query and emit the same helper:
 
 * `VoucherIssueQuery` holds the column's class already; its `Component` says whether the value is
-  read as its literal, and `VoucherIssueEmitter` wraps the value before the scalar serializes it.
+  read as its literal, and `VoucherIssueEmitter` wraps the value before the scalar serializes it. The
+  generated `Vouchers` class then depends on `ColumnValues`, so the `VOUCHER_FETCHERS` arm of
+  `PlanCompileGraph.addFixedKindEdges` declares that edge. The blanket edges reach fetcher classes only.
 * `ConstructEmission` holds each slot's Java class; `ComponentRead` says the same, and
   `ProjectionEmitter.componentFetcher` wraps the component it returns.
 
 **What this adds to code on its way out.** The walk is being replaced by emitters that read the store
-(R1228). The arm, the set on `BuildContext` and the slot on `ParticipantColumnReferenceField` go with
-it, at that item's node "A projected child field's fetcher is emitted from the store". The relation, the
-helper and the two store-fed emitters stay. `EnumKnownOrNull`, the arm for a GraphQL enum over a text
-column, is a different fact and stays where it is.
+(R1228), and the rule is to replace such an emitter rather than extend it, unless the replacement proves
+hard (`pipeline-overview.adoc`, "The strangler frame"). It does here: a column field's replacement waits
+for the projection units, a pivot's has no store piece yet, and the answer is wrong now. The arm, the
+two sets on `BuildContext` and the compactions on `ParticipantColumnReferenceField` and `PivotSlotField`
+go with the walk, at that item's nodes "A projected child field's fetcher is emitted from the store" and
+"A pivot's fetcher is emitted from the store". The relation, the helper and the two store-fed emitters
+stay. `EnumKnownOrNull`, the arm for a GraphQL enum over a text column, is a different fact and stays
+where it is.
 
 ## Left out
 
@@ -134,7 +165,7 @@ column, is a different fact and stays where it is.
 * **A custom scalar** (`@scalarType`, `@generatedScalar`). Its own coercion decides what it answers.
 * **A Java value that is no column's**: a member of a class a `@service` returns, or an `@externalField`
   method's result. The author's method chose the type; the `@externalField` page requires it to match
-  the scalar.
+  the scalar. This holds also where the class's type is one a `@pivot` returns.
 * **A GraphQL enum over a database enum column** whose names do not match is R1078.
 * **A `String` facet over an enum column.** The filter it belongs to is refused unless an overriding
   `@condition` replaces it. Whether a facet can still be reached that way was not run.
@@ -147,6 +178,8 @@ for it: today's value is one the database does not hold, and the column does not
 
 Only version 10 clients can hold the old value. By reading the 9.3.0 generator, version 9 passed the
 column's Java enum into a generated class whose component is a `String`, which does not compile.
+
+A `@pivot` with `String` slots over an enum column, refused today, builds.
 
 The commit is `fix(R754)!: ...` with a `BREAKING-CHANGE:` footer: a client comparing such a field with
 the constant's name compares it with the database value instead. Fetchers and vouchers change in the
@@ -165,7 +198,15 @@ jOOQ-typed enum case:
 > answer the Java constants' names.
 
 `docs/manual/reference/directives/field.adoc` states the rule in one sentence where it describes a
-column on a field, linking to that section. The relation's own comment documents it for contributors.
+column on a field, linking to that section.
+
+`docs/manual/reference/directives/pivot.adoc`, § Constraints, where the value column's type must map to
+the slots' scalar, adds:
+
+> A database enum column maps to `String` and to `ID`, and the slot answers the value the database
+> stores.
+
+The relation's own comment documents it for contributors.
 
 ## Tests
 
@@ -181,8 +222,18 @@ column on a field, linking to that section. The relation's own comment documents
   `NC-17`), as does the same column as `ID`; through `@reference`; on a `@discriminate` participant's
   `@reference`; on a record a `@service` returns directly and inside a plain object; on a `@construct`
   type. `Film.rating: MpaaRating` still answers `NC_17` for film 3.
+* **Pivots, also against PostgreSQL**: a `@pivot` whose value column is `film.rating` answers `NC-17`
+  through an `ID` slot and through a `String` slot. Then a type shared by a pivot and a nested field,
+  in both orders: the pivot over a text column met first and the nested field over `rating`, and the
+  nested field over a text column met first and the pivot over `rating`. The schema in "Reviewer
+  findings" gives the first order. For the second, let `Film` nest a type with `text_rating: ID` and
+  `Language` pivot `rating` into it. These run in the sakila example, since `graphitron`'s
+  `TestSchemaHelper.buildSchema` builds the walk's schema without the store's rows.
+* **Pivot refusal**: `PivotValidationTest.valueTypeMismatch_rejected` still refuses `String` over a
+  numeric column.
 * **Voucher**: extend `VoucherIssueExecutionTest` with a vouched-for `String` over an enum column whose
-  spellings differ; the voucher carries the value the field answers.
+  spellings differ; the voucher carries the value the field answers. A test of `PlanCompileGraph` over
+  a schema with `@issue` holds the new edge, since `IncrementalCompileHarnessTest`'s schema has none.
 * **Unchanged neighbours**: a cursor over an enum column and a node id with an enum key column keep
   their text. Name the existing tests that hold this, or add them.
 
@@ -197,6 +248,11 @@ Made when this lands:
   `graphitron_scalar_enum_literal`; that `EnumKnownOrNull` still needs a stored fact; and that a column
   of a record held by a plain Java object has no `graphitron_occurrence_column` row, measured
   2026-12-22 with `films: [FilmRow!]!` on a class returning film records.
+* On R1228's nodes "A pivot and its slots are stated at the occurrence" (P2) and "A pivot's fetcher is
+  emitted from the store", note that a slot must lead to its value column's Java class. The fetcher then
+  takes the helper when any use of the field reads a class with a row for its scalar, and the rule that
+  asks only about the scalar goes. On "A pivot's author errors are stored defects" (P4), note that an
+  enum value column is valid for `String` and `ID`.
 
 ## Other solutions we've considered
 
@@ -214,7 +270,16 @@ Made when this lands:
   is new. But three readers would each repeat which scalars and which enum classes count, and could
   come to disagree.
 * **Convert once, in the scalar.** graphql-java refuses a schema that replaces its built-in `String`.
-* **Wait for the store-fed fetchers.** That node is blocked on two others, and the answer is wrong now.
+* **Refuse a pivot and a nested field that share a type but disagree on the column's class.** One rule
+  would then cover every use. But the `@pivot` page allows the sharing, and it would stop schemas that
+  build today.
+* **Convert only the pivot's own slots.** Where the nested field is met first, its fetcher also reads
+  the pivot's row, so the pivot would still answer `NC_17`.
+* **Ask only about the scalar on every nested type.** It needs no set of pivot types, but it puts the
+  helper around text reads in every schema with an enum in its catalog, where the store already settles
+  the class.
+* **Wait for the store-fed fetchers.** That node is blocked on the projection units, and the answer is
+  wrong now.
 
 ## Reviewer findings
 
@@ -261,3 +326,11 @@ already has.
    What would satisfy it: the plan says, for each of the two shapes, whether the field answers the
    database value, is refused, or is left out. "What is affected", the sentence on shared nested types,
    the user documentation and "Tests" then say the same.
+
+   *Response (author, 2026-12-22):* both shapes answer the database value. On a type some `@pivot`
+   returns, every slot and nested column field asks only about the scalar, so all uses pick the same arm
+   in either order. The order you did not run, nested field first, was run and is wrong today too, which
+   is why converting the slot alone is not enough. The build also accepts `String` slots over an enum
+   column, so `String` and `ID` follow one rule. Changed: "What is affected", "The fetchers", "Left
+   out", "Compatibility", "User documentation", "Tests", "Roadmap entries" and "Other solutions we've
+   considered".
