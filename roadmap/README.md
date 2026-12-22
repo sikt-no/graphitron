@@ -60,7 +60,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
-| `R754` | A String or ID field over a database enum column answers the value the database stores | In Progress | 2026-12-22 <sub>created 2026-08-20</sub> | [plan](string-field-over-enum-column-reads-java-constant.md) |
+| `R754` | A String or ID field over a database enum column answers the value the database stores | In Review | 2026-12-22 <sub>created 2026-08-20</sub> | [plan](string-field-over-enum-column-reads-java-constant.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
 | `R427` | Type-ahead search backed by native database indexes | Ready | 2026-08-06 <sub>created 2026-07-02</sub> | [plan](relevance-ranked-search.md) |
 | `R242` | DML payload positional input/output alignment | Spec | 2026-07-15 <sub>created 2026-05-26</sub> | [plan](dml-payload-positional-alignment.md) |
@@ -685,7 +685,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R534` [**An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record**](record-key-decode-null-write-erasure.md) — In Review, architecture
 - `R1164` [**No comment claims federation raises its own error for an unresolved _entities slot**](federation-resolution-failure-claim-leaves-the-comments.md) — Backlog, cleanup
 - `R1145` [**A Coercing that binds its type parameters through a generic base class is rejected as erased**](coercing-through-generic-base-class.md) — Backlog, bug
-- `R754` [**A String or ID field over a database enum column answers the value the database stores**](string-field-over-enum-column-reads-java-constant.md) — In Progress, bug
+- `R754` [**A String or ID field over a database enum column answers the value the database stores**](string-field-over-enum-column-reads-java-constant.md) — In Review, bug
 - `R1127` [**Generated projection output is deterministic: the order of correlation-key columns is stable from run to run**](projection-correlation-key-order-is-not-deterministic.md) — Backlog, bug
 - `R752` [**JoinedTableReprojection dedupes same-named participant terms first-wins, silently dropping a divergent projection**](joined-table-reprojection-first-wins-drop.md) — Backlog, bug
 - `R1022` [**A bean-typed @condition parameter on an interface or union field is built, not refused**](multitable-condition-bean-parameter.md) — Backlog, feature

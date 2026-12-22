@@ -1,7 +1,7 @@
 ---
 id: R754
 title: "A String or ID field over a database enum column answers the value the database stores"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 6
 theme: codegen-correctness
@@ -334,3 +334,44 @@ already has.
    column, so `String` and `ID` follow one rule. Changed: "What is affected", "The fetchers", "Left
    out", "Compatibility", "User documentation", "Tests", "Roadmap entries" and "Other solutions we've
    considered".
+
+## Handover (implementation, In Review)
+
+Landed as one `fix(R754)!` commit. The plan above is unchanged; deviations and gaps:
+
+* **Fixtures moved.** A scalar `@reference` through `film_pkey` is refused (a primary key is admitted
+  only as the whole path of a table-bound field), so the referenced case is `Inventory.filmRating`
+  through `inventory_film_id_fkey`. The `@service` holder is a top-level record, `FilmRatingShelf`:
+  a nested record renders its binary name in the generated import, a known separate defect.
+* **Where each case is shown.** `EnumLiteralExecutionTest` (nested `String` and `ID`, referenced,
+  discriminated participant, `@service` direct and held, `@construct`, pivots as `String` and `ID`,
+  and the shared-type orders A and B); `VoucherIssueExecutionTest` (a vouched-for rating carries
+  `NC-17`); `ColumnValuesLiteralTest` (the helper); `EnumLiteralReadTest` (the relation, the construct
+  and voucher flags, the walk's sets); `PlanCompileGraphTest` (the voucher unit's precise edge to
+  `ColumnValues`); fact document `scenarios/scalar-enum-literal`. The cursor case is held by the
+  existing `CursorFormatExecutionTest.enumColumn_cursorCarriesTheLiteral_andPagesBackwardFromIt`.
+* **Gaps.** No catalog column is bound to a hand-written Java enum by a converter, so that near miss
+  has no fact document. The custom-scalar near miss uses a `@generatedScalar` (`Path`) in place of a
+  `@scalarType`. The construct and voucher emitters are shown by their flags and at execution, not by
+  a unit compile-and-call. A node id over an enum key column has no new test; its encoder never
+  reaches the new compaction.
+* **`readsAny` is a stand-in.** A slot on a type some `@pivot` returns wraps whenever its scalar has
+  any row in the relation, because one fetcher serves every use of the type. That is a type-grain
+  stand-in for a fact that belongs per occurrence (the slot's value column class). It goes with the
+  walk; noted on R1228's P2 and pivot-fetcher nodes. Do not copy `pivotResultTypes` into a relation.
+
+Architect, at take-up: (1) a generated column on `graphitron_scalar_class` instead of a pair
+relation: not taken, the reviewed spec's relation was kept; the walk and emitter work is the same
+either way, so the fork is the reviewer's to reopen. (2) Keep the walk's input minimal: the sets are
+computed once in `buildBundle` behind one predicate, `FieldBuilder.enumLiteralCompaction`. (3) Answer
+the pivot relaxation from the store: `valueColumnMapsToScalar` reads `ctx.enumLiterals`. (4, 5) Taken.
+
+Architect, before handover: (1) `ConstructEmission` matches the relation in Java on `scalar class`
+and leaves out `source_name`, where `VoucherIssueQuery` left-joins on all four columns. Kept: a class
+name names one class on the classpath, so the two readers cannot disagree; the source is in the key
+for the foreign key and cascade. The string key is the weaker shape, and the reviewer may ask for the
+join. (2) `EnumLiteralQuery` joins a directive application's coordinate to a built `type.field`
+string; acceptable for code retiring with the walk. Harvest note added to R1228: P2 and the pivot
+fetcher retire `pivotResultTypes`, `readsAny` and the `enumLiterals.reads` call in
+`valueColumnMapsToScalar`. (3) `readsAny` stated as a stand-in above. (4) `EnumLiteralQuery` sits in
+`emit` but feeds only the walk; `EmissionCensusTest` does not count it. (5) No action.
