@@ -39,7 +39,9 @@ import java.util.Optional;
  * {@code Graphitron.newOwnedExecutionInput(source, ...)}; Graphitron owns the lifecycle. The carrier
  * calls {@code acquire(key)} when a field needs a {@link ConnectionKeyShape connection key}'s
  * connection and the request holds none for it, so it holds at most one lease per key at a time, and
- * releases every lease it got exactly once on every completion path (success, error, cancellation).
+ * releases every lease it got exactly once on every completion path (success, error, cancellation),
+ * except that a lease whose connection another thread is still running on is released when that
+ * thread is done.
  * A lease goes back when the operation ends, or, for a tenant a fan-out reads, as soon as that
  * tenant's statement returns where nothing selected below the fanned field reads on it afterwards; a
  * key needed again after its lease went back is asked for again. {@code KeyNotPermitted} refuses a key:
@@ -59,8 +61,11 @@ import java.util.Optional;
  * transaction the operation left open is rolled back before the lease's release, since JDBC commits
  * an open transaction when autocommit is turned on. A connection Graphitron must stop (a fan-out
  * worker past its deadline, a pin that completed after the operation released, a connection that
- * cannot be settled) is aborted through {@link java.sql.Connection#abort(java.util.concurrent.Executor)}
- * before its lease is released, so a release finding it closed has nothing to clean up.
+ * cannot be settled) is discarded by {@code ConnectionSources.discard} before its lease is released:
+ * {@link java.sql.Connection#abort(java.util.concurrent.Executor)} ends its session, and the close
+ * that follows tells the pool, so a release finding it closed has nothing to clean up. Where the abort
+ * is refused, the connection is left open rather than closed, since a close could lend its live
+ * session, identity and all, to the next borrower.
  *
  * <h2>Load-bearing invariant: one connection per key, one thread per connection</h2>
  * Pinning exactly one connection per distinct key within an operation is safe because generated
@@ -207,7 +212,6 @@ public final class ConnectionRuntimeClassGenerator {
     private static final ClassName TIME_UNIT = ClassName.get("java.util.concurrent", "TimeUnit");
     private static final ClassName ATOMIC_INTEGER = ClassName.get("java.util.concurrent.atomic", "AtomicInteger");
     private static final ClassName ATOMIC_REFERENCE = ClassName.get("java.util.concurrent.atomic", "AtomicReference");
-    private static final ClassName ATOMIC_BOOLEAN = ClassName.get("java.util.concurrent.atomic", "AtomicBoolean");
     private static final ClassName THREAD_LOCAL = ClassName.get("java.lang", "ThreadLocal");
     private static final TypeName OBJECT_KEY = ClassName.get(Object.class);
     private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
@@ -363,7 +367,7 @@ public final class ConnectionRuntimeClassGenerator {
         units.add(connectionSources(connectionSources, connectionSource, lease, connectionKey, handleType,
             multiTenant ? tenantKey : null));
         units.add(pinnedConnection(pinnedConnection, connectionSource, lease, connectionKey, keyNotPermitted,
-            acquisitionFailed, handleType));
+            acquisitionFailed, connectionSources, handleType));
         // The cap on each vouched-for set is a hook of an accepting build alone, written by
         // the fixed runtime (renderVouchedValueLimit) and named here.
         boolean accepts = shape.accepts();
@@ -419,24 +423,24 @@ public final class ConnectionRuntimeClassGenerator {
     /**
      * The acquisition-scoped pinned connection: Graphitron's wrapper of one {@code Lease}. Acquire
      * calls the request's source and asserts autocommit on what it leased; release settles any
-     * transaction the operation left open and then releases the lease; {@code abort()} aborts the
-     * connection through JDBC, for a connection another thread may still be executing on, and then
-     * releases the lease. {@code release()} and {@code abort()} share one compare-and-set flag, so
-     * whichever runs first is the only one that acts and the lease is released exactly once.
+     * transaction the operation left open and then releases the lease; {@code abort()} discards the
+     * connection ({@code ConnectionSources.discard}), for a connection another thread may still be
+     * executing on, and releases the lease only once the discard went through. {@code release()} and
+     * {@code abort()} share one monitor, held across the attempt, so the lease is released at most
+     * once, and an {@code abort()} that arrives during a refused attempt tries again.
      */
     private static TypeSpec pinnedConnection(ClassName pinnedConnection, ClassName source, ClassName lease,
-            ClassName connectionKey, ClassName keyNotPermitted, ClassName acquisitionFailed, TypeName handleType) {
+            ClassName connectionKey, ClassName keyNotPermitted, ClassName acquisitionFailed,
+            ClassName connectionSources, TypeName handleType) {
         var constructorBuilder = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PRIVATE)
             .addParameter(lease, "lease")
             .addParameter(SQL_DIALECT, "dialect")
             .addParameter(SETTINGS, "settings")
-            .addParameter(EXECUTOR, "abortExecutor")
             .addStatement("this.lease = lease")
             .addStatement("this.connection = lease.connection()")
             .addStatement("this.dialect = dialect")
-            .addStatement("this.settings = settings")
-            .addStatement("this.abortExecutor = abortExecutor");
+            .addStatement("this.settings = settings");
 
         var acquire = MethodSpec.methodBuilder("acquire")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -445,7 +449,6 @@ public final class ConnectionRuntimeClassGenerator {
             .addParameter(connectionKey, "key")
             .addParameter(SQL_DIALECT, "dialect")
             .addParameter(SETTINGS, "settings")
-            .addParameter(EXECUTOR, "abortExecutor")
             .addStatement("$T lease", lease)
             .beginControlFlow("try")
             .addStatement("lease = source.acquire(key)")
@@ -477,10 +480,10 @@ public final class ConnectionRuntimeClassGenerator {
             .addStatement("throw failure")
             .endControlFlow()
             .beginControlFlow("if (lease.dialect() == null)")
-            .addStatement("return new $T(lease, dialect, settings, abortExecutor)", pinnedConnection)
+            .addStatement("return new $T(lease, dialect, settings)", pinnedConnection)
             .endControlFlow()
             .addStatement("return new $T(lease, lease.dialect(),\n"
-                + "$>lease.settings() != null ? lease.settings() : new $T(), abortExecutor)$<", pinnedConnection, SETTINGS)
+                + "$>lease.settings() != null ? lease.settings() : new $T())$<", pinnedConnection, SETTINGS)
             .addJavadoc("Leases the connection for {@code key} from {@code source} and asserts autocommit on it.\n"
                 + "A {@code KeyNotPermitted} passes through unchanged; any other throw, a missing lease, or a\n"
                 + "lease with autocommit off becomes an {@code AcquisitionFailedException}, the request-level\n"
@@ -491,9 +494,11 @@ public final class ConnectionRuntimeClassGenerator {
         var release = MethodSpec.methodBuilder("release")
             .addModifiers(Modifier.PUBLIC)
             .returns(void.class)
-            .beginControlFlow("if (!released.compareAndSet(false, true))")
+            .beginControlFlow("synchronized (monitor)")
+            .beginControlFlow("if (released)")
             .addStatement("return")
             .endControlFlow()
+            .addStatement("released = true")
             .addStatement("$T failure = null", RuntimeException.class)
             .beginControlFlow("try")
             .addComment("If the operation left a transaction open (it died mid-mutation before the provider")
@@ -511,9 +516,12 @@ public final class ConnectionRuntimeClassGenerator {
             .addComment("The connection is gone (the server ended its session, or the network dropped it), and")
             .addComment("with it every transaction it held; the operation's response stands.")
             .addStatement("LOGGER.warn($S, settleFailure)",
-                "A pinned connection was no longer valid when released; it was aborted before its release.")
+                "A pinned connection was no longer valid when released; it was discarded before its release.")
             .endControlFlow()
-            .addStatement("evict(connection, abortExecutor)")
+            .addComment("Discard, then release the lease all the same: no later call would make up for a refused")
+            .addComment("abort here. A discarded connection reads as closed, so the release returns nothing; one")
+            .addComment("refused is left open, and the release finds its transaction still open.")
+            .addStatement("$T.discard(connection)", connectionSources)
             .endControlFlow()
             .beginControlFlow("try")
             .addStatement("lease.release()")
@@ -527,32 +535,42 @@ public final class ConnectionRuntimeClassGenerator {
             .beginControlFlow("if (failure != null)")
             .addStatement("throw failure")
             .endControlFlow()
+            .endControlFlow()
             .addJavadoc("Settles any transaction the operation left open, then releases the lease. Idempotent,\n"
-                + "and a no-op after {@link #abort()}. A failed settle aborts the connection through JDBC\n"
-                + "before the lease is released, and is rethrown unless the connection is no longer valid\n"
-                + "({@code isValid}), which is logged as a warning only; a throwing release is rethrown, after\n"
-                + "the settle's failure where both fail.\n")
+                + "and a no-op after an {@link #abort()} that went through. A failed settle discards the\n"
+                + "connection ({@code ConnectionSources.discard}) before the lease is released, and is\n"
+                + "rethrown unless the connection is no longer valid ({@code isValid}), which is logged as a\n"
+                + "warning only; a throwing release is rethrown, after the settle's failure where both fail.\n")
             .build();
 
         var abort = MethodSpec.methodBuilder("abort")
             .addModifiers(Modifier.PUBLIC)
             .returns(void.class)
-            .beginControlFlow("if (!released.compareAndSet(false, true))")
+            .beginControlFlow("synchronized (monitor)")
+            .beginControlFlow("if (released)")
             .addStatement("return")
             .endControlFlow()
-            .addStatement("evict(connection, abortExecutor)")
+            .beginControlFlow("if (!$T.discard(connection))", connectionSources)
+            .addComment("Refused: another thread is still running on the connection. Its own abort() finishes")
+            .addComment("the job when it returns; releasing the lease now would run the unmount under it.")
+            .addStatement("return")
+            .endControlFlow()
+            .addStatement("released = true")
             .beginControlFlow("try")
             .addStatement("lease.release()")
             .nextControlFlow("catch ($T releaseFailure)", Exception.class)
             .addStatement("LOGGER.warn($S, releaseFailure)", "Releasing an aborted lease failed.")
             .endControlFlow()
-            .addJavadoc("Aborts the connection through JDBC and then releases the lease, for a connection another\n"
-                + "thread may still be executing on: a fan-out worker past the join deadline, or a pin that\n"
-                + "completed after the operation released its connections. The connection cannot be proven\n"
-                + "idle, so it is aborted rather than settled; the other thread's eventual completion lands\n"
-                + "harmlessly on the dead connection, and the lease's release finds it closed. A failing\n"
-                + "release is logged, not thrown. Idempotent, and a no-op after {@link #release()}, as\n"
-                + "{@code release()} is after it: the two share one flag.\n")
+            .endControlFlow()
+            .addJavadoc("Discards the connection ({@code ConnectionSources.discard}) and then releases the lease,\n"
+                + "for a connection another thread may still be executing on: a fan-out worker past the join\n"
+                + "deadline, or a pin that completed after the operation released its connections. The\n"
+                + "connection cannot be proven idle, so it is discarded rather than settled; the other\n"
+                + "thread's eventual completion lands harmlessly on the dead connection, and the lease's\n"
+                + "release finds it closed. Where the discard is refused, the connection is left to the\n"
+                + "thread running on it and the lease is not released: that thread's own {@code abort()}\n"
+                + "tries again when it returns. A failing release is logged, not thrown. Idempotent once it\n"
+                + "went through, and a no-op after {@link #release()}: the two share one monitor.\n")
             .build();
 
         var isValid = MethodSpec.methodBuilder("isValid")
@@ -569,25 +587,6 @@ public final class ConnectionRuntimeClassGenerator {
                 + "the driver ({@code Connection.isValid}), bounded to $L second(s): the driver's own answer,\n"
                 + "because what a dead session surfaces differs by driver and by timing.\n",
                 RELEASE_VALIDITY_SECONDS)
-            .build();
-
-        var evict = MethodSpec.methodBuilder("evict")
-            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
-            .returns(void.class)
-            .addParameter(CONNECTION, "connection")
-            .addParameter(EXECUTOR, "abortExecutor")
-            .beginControlFlow("try")
-            .addComment("abort() is the JDBC evict primitive: pool wrappers discard the physical connection")
-            .addComment("rather than reclaiming it, and it also covers a connection too dead to close cleanly.")
-            .addStatement("connection.abort(abortExecutor)")
-            .nextControlFlow("catch ($T abortFailure)", Throwable.class)
-            .addComment("abort unsupported or itself failing: fall back to close so the connection never leaks.")
-            .beginControlFlow("try")
-            .addStatement("connection.close()")
-            .nextControlFlow("catch ($T ignored)", Throwable.class)
-            .addComment("nothing left to do; the connection is already unusable.")
-            .endControlFlow()
-            .endControlFlow()
             .build();
 
         var rethrow = MethodSpec.methodBuilder("rethrow")
@@ -610,8 +609,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addModifiers(Modifier.FINAL)
             .addSuperinterface(AutoCloseable.class)
             .addJavadoc("Graphitron's hold on one leased connection for its acquisition-scoped lifetime: the lease,\n"
-                + "the dialect and settings its contexts render with, and the flag that releases it exactly\n"
-                + "once. Carries no transaction machinery (the {@code TransactionProvider} and execution\n"
+                + "the dialect and settings its contexts render with, and the monitor that releases it at\n"
+                + "most once. Carries no transaction machinery (the {@code TransactionProvider} and execution\n"
                 + "instrumentation compose over this seam). See {@code ConnectionRuntimeClassGenerator} for\n"
                 + "the full lifecycle contract.\n")
             .addField(FieldSpec.builder(SLF4J_LOGGER, "LOGGER", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
@@ -621,11 +620,14 @@ public final class ConnectionRuntimeClassGenerator {
             .addField(FieldSpec.builder(CONNECTION, "connection", Modifier.PRIVATE, Modifier.FINAL).build())
             .addField(FieldSpec.builder(SQL_DIALECT, "dialect", Modifier.PRIVATE, Modifier.FINAL).build())
             .addField(FieldSpec.builder(SETTINGS, "settings", Modifier.PRIVATE, Modifier.FINAL).build())
-            .addField(FieldSpec.builder(EXECUTOR, "abortExecutor", Modifier.PRIVATE, Modifier.FINAL).build())
-            .addField(FieldSpec.builder(ATOMIC_BOOLEAN, "released", Modifier.PRIVATE, Modifier.FINAL)
-                .initializer("new $T()", ATOMIC_BOOLEAN)
-                .addJavadoc("Set by whichever of {@code release()} and {@code abort()} runs first; the other, and any\n"
-                    + "repeat of either, then does nothing.\n")
+            .addField(FieldSpec.builder(Object.class, "monitor", Modifier.PRIVATE, Modifier.FINAL)
+                .initializer("new $T()", Object.class)
+                .addJavadoc("Held across each attempt of {@code release()} and {@code abort()}, so one that arrives\n"
+                    + "during a refused abort waits for it and then tries again.\n")
+                .build())
+            .addField(FieldSpec.builder(boolean.class, "released", Modifier.PRIVATE)
+                .addJavadoc("Set, under {@link #monitor}, once the lease is released or about to be; every later\n"
+                    + "{@code release()} and {@code abort()} then does nothing.\n")
                 .build())
             .addMethod(constructorBuilder.build())
             .addMethod(acquire)
@@ -665,7 +667,6 @@ public final class ConnectionRuntimeClassGenerator {
                 .addJavadoc("{@link AutoCloseable} alias for {@link #release()}.\n")
                 .build())
             .addMethod(isValid)
-            .addMethod(evict)
             .addMethod(rethrow)
             .build();
     }
@@ -812,11 +813,6 @@ public final class ConnectionRuntimeClassGenerator {
         var settingsField = FieldSpec.builder(SETTINGS, "settings", Modifier.PRIVATE, Modifier.FINAL)
             .addJavadoc("The jOOQ {@code Settings} beside {@link #dialect}; never {@code null}.\n")
             .build();
-        // Same-thread executor for Connection.abort(); the abort work is trivial and must complete before
-        // the borrow returns, so there is no reason to hand it to another thread.
-        var abortExecutorField = FieldSpec.builder(EXECUTOR, "abortExecutor", Modifier.PRIVATE, Modifier.FINAL)
-            .initializer("$T::run", Runnable.class)
-            .build();
         // Fan-out execution configuration (multi-tenant builds only): the bounded scatter executor
         // and the scatter deadline.
         var defaultFanOutConcurrencyField = FieldSpec.builder(int.class, "DEFAULT_FAN_OUT_CONCURRENCY",
@@ -831,8 +827,7 @@ public final class ConnectionRuntimeClassGenerator {
             .addJavadoc("Default scatter deadline per fanned field.\n")
             .build();
         var fanOutExecutorField = FieldSpec.builder(EXECUTOR, "fanOutExecutor", Modifier.PRIVATE, Modifier.FINAL)
-            .addJavadoc("The bounded executor scatter workers run on. Independent of {@link #abortExecutor}\n"
-                + "(same-thread, for {@code Connection.abort} only); the two are never conflated.\n")
+            .addJavadoc("The bounded executor scatter workers run on.\n")
             .build();
         var fanOutTimeoutField = FieldSpec.builder(DURATION, "fanOutTimeout", Modifier.PRIVATE, Modifier.FINAL)
             .addJavadoc("The per-scatter deadline, enforced by the scatter join whichever executor runs the\n"
@@ -1168,10 +1163,10 @@ public final class ConnectionRuntimeClassGenerator {
             .returns(pinnedConnection)
             .addParameter(connectionKey, "key")
             .addParameter(connectionSource, "source")
-            .addStatement("return $T.acquire(source, key, dialect, settings, abortExecutor)", pinnedConnection)
+            .addStatement("return $T.acquire(source, key, dialect, settings)", pinnedConnection)
             .addJavadoc("Leases the connection for {@code key} from {@code source} and pins it under this\n"
                 + "runtime's dialect and settings. The caller releases the returned {@code PinnedConnection}\n"
-                + "exactly once; the per-operation carrier wired by the execution instrumentation does this,\n"
+                + "at most once; the per-operation carrier wired by the execution instrumentation does this,\n"
                 + "so consumers register nothing.\n")
             .build();
 
@@ -1241,7 +1236,7 @@ public final class ConnectionRuntimeClassGenerator {
                 + "time via {@code Graphitron.runtime(dialect)}, it leases each request's connections from the\n"
                 + "request's {@code ConnectionSource} on first demand, demarcates one transaction per\n"
                 + "top-level mutation field (via the instrumentation {@link #newGraphQL} attaches), and\n"
-                + "releases every lease exactly once. Holds no per-request state and no connection. The\n"
+                + "releases every lease at most once. Holds no per-request state and no connection. The\n"
                 + "callbacks it holds are the consumer's application-scoped {@code FetcherErrorLog}\n"
                 + "({@link #withFetcherErrorLog}), {@code FetcherErrorResponse}\n"
                 + "({@link #withFetcherErrorResponse}) and {@code BatchSizeLimit}\n"
@@ -1252,8 +1247,7 @@ public final class ConnectionRuntimeClassGenerator {
                 .addField(defaultFanOutTimeoutField);
         }
         builder.addField(dialectField)
-            .addField(settingsField)
-            .addField(abortExecutorField);
+            .addField(settingsField);
         if (multiTenant) {
             builder.addField(fanOutExecutorField)
                 .addField(fanOutTimeoutField);
@@ -1437,7 +1431,7 @@ public final class ConnectionRuntimeClassGenerator {
      * <p>Acquisition is lazy on every path: {@code dslFor(key)} / {@code dslDefault()} pin and
      * mount on first demand and reuse thereafter, so an operation that touches no database never
      * pins and never mounts. {@code releaseAll()} releases every entry on every completion path,
-     * per-connection eviction on unmount failure, idempotent. Release closes the carrier: any
+     * per-connection discard on unmount failure, idempotent. Release closes the carrier: any
      * acquisition after that point is refused, in both topologies, and a pin that was in flight
      * when the carrier closed is aborted rather than handed out or leaked.
      *
@@ -1490,8 +1484,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addJavadoc("The entries whose scatter worker missed the join deadline, out of {@link #entries} and\n"
                 + "still owing an abort. A {@code TimedOut} outcome means the join stopped waiting, not that\n"
                 + "the worker stopped working, so such a connection may still be executing: its worker\n"
-                + "aborts it when it returns, and {@link #releaseAll} aborts any still here, never closing\n"
-                + "or returning one to the pool. What marks an entry timed out is its own flag, not this set.\n")
+                + "aborts it when it returns, and {@link #releaseAll} aborts any still here, its connection\n"
+                + "aborted before the pool is told. What marks an entry timed out is its own flag, not this set.\n")
             .build();
         var releaseFailuresField = FieldSpec.builder(
                 ParameterizedTypeName.get(ClassName.get("java.util", "Queue"), ClassName.get(RuntimeException.class)),
@@ -1670,7 +1664,7 @@ public final class ConnectionRuntimeClassGenerator {
             .addComment("request's source and mint its DSLContext with one transaction provider (one per")
             .addComment("pinned connection, so its scope stack is the only record of open transactions on")
             .addComment("that connection). jOOQ's single-connection provider treats release as a no-op, so")
-            .addComment("the runtime keeps sole ownership of close/evict.")
+            .addComment("the runtime keeps sole ownership of close/discard.")
             .addCode("entry = entries.computeIfAbsent(key, k -> {\n")
             .addCode("    $T pinned = $L;\n", pinnedConnection, acquisition)
             .addCode("    $T provider = new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite,\n"
@@ -1833,7 +1827,7 @@ public final class ConnectionRuntimeClassGenerator {
             .beginControlFlow("try")
             .addStatement("entry.pinned.release()")
             .nextControlFlow("catch ($T e)", RuntimeException.class)
-            .addComment("release() already evicted this connection on unmount failure; keep releasing the")
+            .addComment("release() already discarded this connection on unmount failure; keep releasing the")
             .addComment("rest so one entry's failed unmount never orphans another's connection.")
             .beginControlFlow("if (failure == null)")
             .addStatement("failure = e")
@@ -1845,8 +1839,8 @@ public final class ConnectionRuntimeClassGenerator {
                 .beginControlFlow("for ($T straggler : stragglers)", entryType)
                 .addComment("A TimedOut outcome means the join stopped waiting, not that the worker stopped")
                 .addComment("working: the connection may still be mid-statement. A JDBC call cannot be safely")
-                .addComment("killed, so the straggler goes through the abort seam; a connection whose worker")
-                .addComment("may still be executing on it is never closed or returned.")
+                .addComment("killed, so the straggler goes through the abort seam: its connection is aborted")
+                .addComment("before the pool is told, and one whose abort is refused is left to its worker.")
                 .beginControlFlow("if (stragglers.remove(straggler))")
                 .addStatement("straggler.pinned.abort()")
                 .endControlFlow()
@@ -1858,16 +1852,17 @@ public final class ConnectionRuntimeClassGenerator {
             .endControlFlow()
             .addJavadoc(multiTenant
                 ? "Releases every pinned connection on every completion path (success, error,\n"
-                    + "cancellation): each {@code release()} unmounts identity and returns or evicts its own\n"
+                    + "cancellation): each {@code release()} unmounts identity and returns or discards its own\n"
                     + "connection, and one entry's unmount failure does not orphan the others. Idempotent:\n"
                     + "the drain removes each entry exactly once, so a redundant call is a no-op. Rethrows the\n"
                     + "first release failure after attempting them all, a scatter worker's release of its own\n"
                     + "connection among them. Closes the carrier first: any later acquisition is refused. A\n"
                     + "connection whose scatter worker missed the join deadline is routed through\n"
                     + "{@code PinnedConnection.abort()}: its worker may still be executing, so the connection is\n"
-                    + "evicted, never closed under a live statement nor returned to the pool.\n"
+                    + "aborted before the pool is told, and where the abort is refused its worker's own\n"
+                    + "{@code abort()} finishes the job when it returns.\n"
                 : "Releases every pinned connection on every completion path (success, error,\n"
-                    + "cancellation): each {@code release()} unmounts identity and returns or evicts its own\n"
+                    + "cancellation): each {@code release()} unmounts identity and returns or discards its own\n"
                     + "connection, and one entry's unmount failure does not orphan the others. Idempotent:\n"
                     + "the drain removes each entry exactly once, so a redundant call is a no-op. Rethrows the\n"
                     + "first release failure after attempting them all. Closes the carrier first: any later\n"
@@ -3593,7 +3588,7 @@ public final class ConnectionRuntimeClassGenerator {
             .beginControlFlow("try")
             .addStatement("entry.pinned.release()")
             .nextControlFlow("catch ($T e)", RuntimeException.class)
-            .addComment("release() already evicted the connection; releaseAll surfaces the failure.")
+            .addComment("release() already discarded the connection; releaseAll surfaces the failure.")
             .addStatement("releaseFailures.add(e)")
             .endControlFlow()
             .endControlFlow()
@@ -4601,7 +4596,7 @@ public final class ConnectionRuntimeClassGenerator {
      * {@code ConnectionSource}: the consumer's side of the connection contract, given with each request
      * to {@code Graphitron.newOwnedExecutionInput}. Graphitron calls {@code acquire} when a field needs
      * the connection for a key and holds no lease for it, so at most one lease per key at a time, and
-     * releases the lease it returns exactly once. A source is built when the request is, so it captures what the
+     * releases the lease it returns at most once. A source is built when the request is, so it captures what the
      * consumer needs of the request, and acquires nothing until called.
      *
      * <p>In a build with a tenant column ({@code tenantKey} present) the source also names its
@@ -4617,7 +4612,8 @@ public final class ConnectionRuntimeClassGenerator {
             + "refusal is remembered for the request, so the source is not asked for that key again. Any\n"
             + "other throw rejects the request as a whole, before or instead of its result.\n"
             + "@param key what the connection is for\n"
-            + "@return the lease, released by Graphitron exactly once\n", keyNotPermitted);
+            + "@return the lease, released by Graphitron once, when the request and any thread still running\n"
+            + "on its connection are done with it\n", keyNotPermitted);
         var acquire = MethodSpec.methodBuilder("acquire")
             .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
             .returns(lease)
@@ -4632,7 +4628,8 @@ public final class ConnectionRuntimeClassGenerator {
                 + "captures what it needs of the request (a token, a principal) when it is built and acquires\n"
                 + "nothing until Graphitron calls it. Graphitron calls {@link #acquire} when a field needs a\n"
                 + "key's connection and it holds no lease for the key, so at most one lease per key at a time,\n"
-                + "and releases every lease exactly once on every path. A key needed again after its lease\n"
+                + "and releases every lease exactly once on every path, a lease whose connection another\n"
+                + "thread is still running on when that thread is done. A key needed again after its lease\n"
                 + "went back, as a tenant a fan-out released when its statement returned, is asked for again. It may call it for distinct keys from several threads at once,\n"
                 + "so a source must be safe to call concurrently. {@code $T.of} and\n"
                 + "{@code $T.mounting} build one over a pool.\n",
@@ -4734,10 +4731,12 @@ public final class ConnectionRuntimeClassGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addJavadoc("One leased connection: what a {@code ConnectionSource} returns for a key. Graphitron runs\n"
                 + "the key's fields on {@link #connection()}, demarcates each mutation field's transaction on it,\n"
-                + "and calls {@link #release()} exactly once when the request is done with it, after rolling\n"
-                + "back anything left open. A connection Graphitron had to stop (a fan-out worker past its\n"
-                + "deadline, a connection it could not settle) is aborted through JDBC before the release, so\n"
-                + "a release finding it closed has nothing to clean up.\n")
+                + "and calls {@link #release()} once when the request is done with it, after rolling back\n"
+                + "anything left open. A connection Graphitron had to stop (a fan-out worker past its\n"
+                + "deadline, a connection it could not settle) is discarded\n"
+                + "({@code ConnectionSources.discard}) before the release, so a release finding it closed has\n"
+                + "nothing to clean up. A connection another thread is still running on, whose abort the pool\n"
+                + "refuses, keeps its lease until that thread is done.\n")
             .addField(FieldSpec.builder(CONNECTION, "connection", Modifier.PRIVATE, Modifier.FINAL).build());
         if (handleType != null) {
             builder.addField(FieldSpec.builder(handleType, "handle", Modifier.PRIVATE, Modifier.FINAL).build());
@@ -4824,7 +4823,7 @@ public final class ConnectionRuntimeClassGenerator {
                 .addModifiers(Modifier.PUBLIC)
                 .addException(Exception.class)
                 .addStatement("release.release()")
-                .addJavadoc("Runs the release action. Graphitron calls it exactly once.\n")
+                .addJavadoc("Runs the release action. Graphitron calls it at most once.\n")
                 .build())
             .addType(TypeSpec.interfaceBuilder("Release")
                 .addModifiers(Modifier.PUBLIC)
@@ -4946,7 +4945,8 @@ public final class ConnectionRuntimeClassGenerator {
      * {@code mounting} over a pool per key with a mount and an unmount. {@code mounting} carries what
      * {@code PinnedConnection} used to: autocommit forced before the mount, on PostgreSQL a capture of
      * the session-set built-in settings and a {@code RESET ALL} and restore after the unmount, and a
-     * connection evicted rather than pooled when either callback or the reset fails.
+     * connection discarded rather than pooled when either callback or the reset fails. {@code discard}
+     * is public, for a source with a mount of its own and for the escape hatch.
      */
     private static TypeSpec connectionSources(ClassName self, ClassName source, ClassName lease,
                                               ClassName connectionKey, TypeName handleType, TypeName tenantKey) {
@@ -5010,8 +5010,9 @@ public final class ConnectionRuntimeClassGenerator {
                 + "built-in settings the connection carries session-set are captured before the mount, and\n"
                 + "the unmount is followed by {@code RESET ALL} and their restore, so a defective unmount\n"
                 + "leaves the next borrower with no identity rather than this one's; the role is left alone,\n"
-                + "so a role switch is the unmount's to undo. A throwing mount, unmount or reset evicts the\n"
-                + "physical connection rather than returning it to the pool.\n"
+                + "so a role switch is the unmount's to undo. A throwing mount, unmount or reset, or a\n"
+                + "connection released with autocommit off, is discarded ({@link #discard}) rather than\n"
+                + "returned to the pool.\n"
                 + "@param pool the pool for a key; called once per distinct key per request\n"
                 + tenantsDoc
                 + "@param mount sets the request's session state on a freshly taken connection\n"
@@ -5044,7 +5045,7 @@ public final class ConnectionRuntimeClassGenerator {
             .addStatement(handleType == null ? "mount.mount(connection, key)" : "handle = mount.mount(connection, key)")
             .nextControlFlow("catch ($T failure)", Throwable.class)
             .addComment("Fail closed: the mount may have set part of its state before throwing.")
-            .addStatement("evict(connection)")
+            .addStatement("discard(connection)")
             .addStatement("throw failure")
             .endControlFlow()
             .addStatement("return $T.of(connection, $L() -> unmountAndReturn(connection, key, $Lrestore, unmount))",
@@ -5061,14 +5062,20 @@ public final class ConnectionRuntimeClassGenerator {
             .addParameter(unmount, "unmount")
             .addException(Exception.class)
             .beginControlFlow("if (connection.isClosed())")
-            .addComment("Graphitron aborted it: the session that held the state is gone and nothing returns.")
+            .addComment("Graphitron discarded it: the session that held the state is gone and nothing returns.")
             .addStatement("return")
             .endControlFlow()
             .beginControlFlow("try")
+            .addComment("A connection still in a transaction is one the release could not settle, and a clear")
+            .addComment("inside that transaction could be rolled back on return: discard it instead.")
+            .beginControlFlow("if (!connection.getAutoCommit())")
+            .addStatement("throw new $T($S)", IllegalStateException.class,
+                "the connection is in a transaction at release; identity cannot be proven cleared")
+            .endControlFlow()
             .addStatement(handleType == null ? "unmount.unmount(connection, key)" : "unmount.unmount(connection, key, handle)")
             .beginControlFlow("if (restore != null)")
             .addComment("RESET ALL is transactional: an unmount that switched autocommit off would leave it in a")
-            .addComment("transaction the pool's return-rollback reverts. Evict instead of settling.")
+            .addComment("transaction the pool's return-rollback reverts. Discard instead of settling.")
             .beginControlFlow("if (!connection.getAutoCommit())")
             .addStatement("throw new $T($S)", IllegalStateException.class,
                 "the unmount left autocommit off; identity cannot be proven reset")
@@ -5081,8 +5088,8 @@ public final class ConnectionRuntimeClassGenerator {
             .endControlFlow()
             .endControlFlow()
             .nextControlFlow("catch ($T failure)", Throwable.class)
-            .addComment("Identity cannot be proven cleared: evict the physical connection, never return it.")
-            .addStatement("evict(connection)")
+            .addComment("Identity cannot be proven cleared: end the session, never return it.")
+            .addStatement("discard(connection)")
             .addStatement("throw failure")
             .endControlFlow()
             .addStatement("connection.close()");
@@ -5095,19 +5102,63 @@ public final class ConnectionRuntimeClassGenerator {
             .addStatement("return $S.equals(connection.getMetaData().getDatabaseProductName())", "PostgreSQL")
             .build();
 
-        var evict = MethodSpec.methodBuilder("evict")
-            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+        var discard = MethodSpec.methodBuilder("discard")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(boolean.class)
             .addParameter(CONNECTION, "connection")
             .beginControlFlow("try")
-            .addComment("abort() is the JDBC evict primitive: pool wrappers discard the physical connection.")
+            .addComment("Ends the session on the calling thread: the database drops its state and rolls back")
+            .addComment("its transaction. Pools differ on what they do with the wrapper, so the close follows.")
             .addStatement("connection.abort(Runnable::run)")
-            .nextControlFlow("catch ($T abortFailure)", Throwable.class)
+            .nextControlFlow("catch ($T abortFailure)", Exception.class)
+            .beginControlFlow("if (!connectionLost(abortFailure))")
+            .addComment("The session may be alive, with the caller's identity on it: a close could lend it to")
+            .addComment("the next borrower. Leave it open, and its slot in use.")
+            .addStatement("LOGGER.warn($S, abortFailure)",
+                "A connection could not be aborted and was left open, its pool slot in use: closing it could"
+                    + " hand its session state to the next borrower.")
+            .addStatement("return false")
+            .endControlFlow()
+            .endControlFlow()
             .beginControlFlow("try")
             .addStatement("connection.close()")
-            .nextControlFlow("catch ($T ignored)", Throwable.class)
-            .addComment("nothing left to do; the connection is already unusable.")
+            .nextControlFlow("catch ($T ignored)", Exception.class)
+            .addComment("Some pools report the dead connection here; the pool has been told all the same.")
+            .endControlFlow()
+            .addStatement("return true")
+            .addJavadoc("Ends {@code connection}'s database session and gives its slot back to the pool: use it in\n"
+                + "place of {@code close()} for a connection whose session state cannot be proven cleared, a\n"
+                + "mount or a clear that failed. Aborts the connection on the calling thread, so the database\n"
+                + "ends the session and nobody inherits what it held, and then closes it, which is what tells\n"
+                + "the pool; {@code abort()} alone leaves the slot in use on some pools. What {@code close()}\n"
+                + "throws is ignored.\n"
+                + "\n"
+                + "<p>Where {@code abort()} throws, which a pool may do while another thread is running a\n"
+                + "statement on the connection, the connection is closed only if the failure says it is\n"
+                + "already dead (an SQL state of class {@code 08} in its cause chain). Otherwise it is left\n"
+                + "open and its slot in use, and a warning is logged.\n"
+                + "@param connection the connection to discard\n"
+                + "@return {@code true} when the connection was ended and closed, {@code false} when it was\n"
+                + "left open\n")
+            .build();
+
+        var connectionLost = MethodSpec.methodBuilder("connectionLost")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(boolean.class)
+            .addParameter(Throwable.class, "failure")
+            .addStatement("int depth = 0")
+            .beginControlFlow("for ($T cause = failure; cause != null && depth < 32; cause = cause.getCause(), depth++)",
+                Throwable.class)
+            .beginControlFlow("if (cause instanceof $T)", SQL_EXCEPTION)
+            .addStatement("$T state = (($T) cause).getSQLState()", String.class, SQL_EXCEPTION)
+            .beginControlFlow("if (state != null && state.startsWith($S))", "08")
+            .addStatement("return true")
             .endControlFlow()
             .endControlFlow()
+            .endControlFlow()
+            .addStatement("return false")
+            .addJavadoc("Whether {@code failure}'s cause chain carries an SQL state of class {@code 08}, a\n"
+                + "connection exception: the connection is dead, and closing it lends nothing out.\n")
             .build();
 
         var mountMethod = MethodSpec.methodBuilder("mount")
@@ -5126,7 +5177,10 @@ public final class ConnectionRuntimeClassGenerator {
         }
         return TypeSpec.classBuilder(self)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addJavadoc("Ready-made {@code ConnectionSource}s over a pool per key.\n")
+            .addJavadoc("Ready-made {@code ConnectionSource}s over a pool per key, and {@link #discard}.\n")
+            .addField(FieldSpec.builder(SLF4J_LOGGER, "LOGGER", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                .initializer("$T.getLogger($T.class)", SLF4J_LOGGER_FACTORY, self)
+                .build())
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build())
             .addMethod(of)
             .addMethod(mounting)
@@ -5134,7 +5188,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addMethod(unmountAndReturn.build())
             .addMethod(isPostgres)
             .addMethod(captureSessionSettings())
-            .addMethod(evict)
+            .addMethod(discard)
+            .addMethod(connectionLost)
             .addType(TypeSpec.interfaceBuilder("Mount")
                 .addModifiers(Modifier.PUBLIC)
                 .addAnnotation(FunctionalInterface.class)

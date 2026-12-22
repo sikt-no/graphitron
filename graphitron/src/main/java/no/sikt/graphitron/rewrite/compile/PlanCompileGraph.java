@@ -426,9 +426,11 @@ public final class PlanCompileGraph {
                     // Written by the fixed runtime in a graph that accepts vouchers only.
                     var vouchedValueLimit = refOf(GlobalUnitKind.VOUCHED_VALUE_LIMIT);
                     // The pinned connection wraps a lease from the request's source, keyed by the
-                    // connection key, and turns a failure into the request-level rejection.
+                    // connection key, turns a failure into the request-level rejection, and ends a
+                    // connection it gives up on through the ready-made sources' discard.
                     pinned.ifPresent(p -> {
                         source.ifPresent(x -> declared(p, x));
+                        sources.ifPresent(x -> declared(p, x));
                         lease.ifPresent(x -> declared(p, x));
                         keyNotPermitted.ifPresent(x -> declared(p, x));
                         acquisitionFailed.ifPresent(x -> declared(p, x));

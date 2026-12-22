@@ -37,7 +37,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -82,7 +81,7 @@ class ConnectionRuntimeClassGeneratorTest {
         runtimeClass = harness.load(SCHEMA_PACKAGE + ".GraphitronRuntime");
     }
 
-    private static EmittedCodeHarness compile(SessionIdentityRows hooks) {
+    static EmittedCodeHarness compile(SessionIdentityRows hooks) {
         Map<String, TypeSpec> units = new LinkedHashMap<>();
         for (TypeSpec spec : ConnectionRuntimeClassGenerator.generate(PACKAGE, hooks)) {
             units.put(SCHEMA_PACKAGE + "." + spec.name(), spec);
@@ -117,6 +116,7 @@ class ConnectionRuntimeClassGeneratorTest {
         arrivesInAutocommit = false;
         rollbackThrows = null;
         valid = true;
+        abortThrows = null;
         product = "PostgreSQL";
         LifecycleHookFixture.reset(events);
     }
@@ -131,7 +131,7 @@ class ConnectionRuntimeClassGeneratorTest {
     }
 
     @Test
-    void mountFailure_evictsAndFailsClosedBeforeAnySql() {
+    void mountFailure_discardsAndFailsClosedBeforeAnySql() {
         LifecycleHookFixture.mountThrows = new RuntimeException("unentitled role");
 
         assertThatThrownBy(() -> acquire(fakeDataSource()))
@@ -139,13 +139,13 @@ class ConnectionRuntimeClassGeneratorTest {
             .satisfies(t -> assertThat(t.getClass().getSimpleName()).isEqualTo("AcquisitionFailedException"))
             .hasCause(LifecycleHookFixture.mountThrows);
 
-        // Connection acquired, mount attempted and failed, connection evicted (aborted) rather
+        // Connection acquired, mount attempted and failed, connection discarded (aborted, then closed) rather
         // than returned; unmount never runs and no connection is handed back for SQL.
-        assertThat(events).containsExactly("getConnection", "rollback", "setAutoCommit:true", "capture", "connect->H1", "abort");
+        assertThat(events).containsExactly("getConnection", "rollback", "setAutoCommit:true", "capture", "connect->H1", "abort", "close");
     }
 
     @Test
-    void unmountFailure_evictsInsteadOfReturningToPool() throws Throwable {
+    void unmountFailure_discardsInsteadOfReturningToPool() throws Throwable {
         LifecycleHookFixture.unmountThrows = new RuntimeException("unmount failed");
 
         Object pinned = acquire(fakeDataSource());
@@ -157,7 +157,7 @@ class ConnectionRuntimeClassGeneratorTest {
         // back into the pool, and the reset never runs on it. Whether the connection is still valid
         // is never asked: an unmount failure is rethrown whatever the connection's state.
         assertThat(events).containsExactly(
-            "getConnection", "rollback", "setAutoCommit:true", "capture", "connect->H1", "disconnect:H1", "abort");
+            "getConnection", "rollback", "setAutoCommit:true", "capture", "connect->H1", "disconnect:H1", "abort", "close");
     }
 
     @Test
@@ -254,8 +254,8 @@ class ConnectionRuntimeClassGeneratorTest {
     }
 
     @Test
-    void acquire_rollbackFailure_evictsBeforeTheMount() {
-        // A refused rollback of what the pool left open evicts the connection before any mount, and
+    void acquire_rollbackFailure_discardsBeforeTheMount() {
+        // A refused rollback of what the pool left open discards the connection before any mount, and
         // fails the acquisition with the rollback's own exception as the cause.
         rollbackThrows = new java.sql.SQLException("connection is broken", "08006");
 
@@ -263,7 +263,7 @@ class ConnectionRuntimeClassGeneratorTest {
             .as("a refused rollback at acquire fails the acquisition, its SQLState kept on the cause")
             .satisfies(t -> assertThat(t.getClass().getSimpleName()).isEqualTo("AcquisitionFailedException"))
             .hasCause(rollbackThrows);
-        assertThat(events).containsExactly("getConnection", "abort");
+        assertThat(events).containsExactly("getConnection", "abort", "close");
     }
 
     @Test
@@ -285,7 +285,7 @@ class ConnectionRuntimeClassGeneratorTest {
     }
 
     @Test
-    void release_rollbackFailingOnAConnectionNoLongerValid_evictsWithoutThrowing() throws Throwable {
+    void release_rollbackFailingOnAConnectionNoLongerValid_discardsWithoutThrowing() throws Throwable {
         Object pinned = acquire(fakeDataSource());
         // The server ended the session over the operation's open transaction: the rollback before
         // the unmount fails, and the driver no longer reports the connection valid.
@@ -305,8 +305,8 @@ class ConnectionRuntimeClassGeneratorTest {
         }
 
         assertThat(events)
-            .as("asked whether the connection is still valid, then evicted; no unmount, no reset, never returned")
-            .containsExactly("isValid", "abort");
+            .as("asked whether the connection is still valid, then discarded; no unmount, no reset, never returned")
+            .containsExactly("isValid", "abort", "close");
         assertThat(warnings.list)
             .as("the failed rollback is logged as a warning, with the failure it was")
             .anySatisfy(event -> {
@@ -317,7 +317,7 @@ class ConnectionRuntimeClassGeneratorTest {
     }
 
     @Test
-    void release_rollbackFailingOnAConnectionStillValid_evictsAndRethrows() throws Throwable {
+    void release_rollbackFailingOnAConnectionStillValid_discardsAndRethrows() throws Throwable {
         Object pinned = acquire(fakeDataSource());
         Connection connection = (Connection) Accessible.method(pinnedConnectionClass, "connection").invoke(pinned);
         connection.setAutoCommit(false);
@@ -327,7 +327,117 @@ class ConnectionRuntimeClassGeneratorTest {
         assertThatThrownBy(() -> release(pinned))
             .as("a live connection that cannot be settled leaves identity unprovable: the failure surfaces")
             .hasCause(rollbackThrows);
-        assertThat(events).containsExactly("isValid", "abort");
+        assertThat(events).containsExactly("isValid", "abort", "close");
+    }
+
+    @Test
+    void pinnedAbort_refusedWithoutAConnectionState_leavesTheSessionOpenAndTheLeaseHeld() throws Throwable {
+        // IronJacamar refuses abort() while another thread's statement holds its lock. Closing then
+        // would lend the live session, identity still set, to the next borrower; so nothing closes,
+        // the unmount does not run under the other thread, and the lease stays held.
+        Object pinned = acquire(countingReleases(RecordingSource.createLifecycle(harness, SCHEMA_PACKAGE,
+            fakeDataSource())), SQLDialect.POSTGRES);
+        events.clear();
+        abortThrows = new java.sql.SQLException("lock wait timed out", "HY000");
+
+        abort(pinned);
+        assertThat(events).as("refused: not closed, not unmounted, not released").containsExactly("abort-refused");
+
+        // The thread running on it returns and calls abort() again, which goes through.
+        abortThrows = null;
+        abort(pinned);
+        assertThat(events).as("the second abort ends the session, tells the pool, releases the lease once,"
+                + " and still never unmounts")
+            .containsExactly("abort-refused", "abort", "close", "lease-release");
+
+        release(pinned);
+        abort(pinned);
+        assertThat(events).as("done: later calls do nothing").hasSize(4);
+    }
+
+    @Test
+    void release_abortRefused_neitherUnmountsNorCloses_onPostgres() throws Throwable {
+        assertRefusedAbortAtRelease();
+    }
+
+    @Test
+    void release_abortRefused_neitherUnmountsNorCloses_onADatabaseWithoutAReset() throws Throwable {
+        product = "H2";
+        assertRefusedAbortAtRelease();
+    }
+
+    /**
+     * A release whose settle fails on a live connection discards it; when the pool refuses the abort,
+     * the lease is released all the same, and the release finds the transaction still open, so it
+     * discards again rather than run the unmount where the pool's return-rollback could revert it.
+     */
+    private void assertRefusedAbortAtRelease() throws Throwable {
+        Object pinned = acquire(countingReleases(RecordingSource.createLifecycle(harness, SCHEMA_PACKAGE,
+            fakeDataSource())), SQLDialect.POSTGRES);
+        Connection connection = (Connection) Accessible.method(pinnedConnectionClass, "connection").invoke(pinned);
+        connection.setAutoCommit(false);
+        events.clear();
+        rollbackThrows = new java.sql.SQLException("could not roll back", "XX000");
+        abortThrows = new java.sql.SQLException("lock wait timed out", "HY000");
+
+        assertThatThrownBy(() -> release(pinned)).hasCause(rollbackThrows);
+        assertThat(events)
+            .as("discarded, refused, released, refused again: no unmount, no reset, never closed")
+            .containsExactly("isValid", "abort-refused", "lease-release", "abort-refused");
+    }
+
+    @Test
+    void discard_abortThrowingAConnectionState_closesTheDeadConnection() throws Throwable {
+        abortThrows = new java.sql.SQLException("This connection has been closed.", "08003");
+        assertThat(discard(fakeConnection(events))).isTrue();
+        assertThat(events).containsExactly("abort-refused", "close");
+    }
+
+    @Test
+    void discard_abortThrowingAConnectionStateAsItsCause_closesTheDeadConnection() throws Throwable {
+        abortThrows = new java.sql.SQLException("abort failed", "HY000",
+            new java.sql.SQLException("I/O error", "08006"));
+        assertThat(discard(fakeConnection(events))).isTrue();
+        assertThat(events).containsExactly("abort-refused", "close");
+    }
+
+    @Test
+    void discard_abortThrowingAnythingElse_leavesTheConnectionOpen_andWarns() throws Throwable {
+        abortThrows = new java.sql.SQLException("lock wait timed out", "HY000");
+        var warnings = new ListAppender<ILoggingEvent>();
+        warnings.start();
+        var logger = (Logger) LoggerFactory.getLogger(SCHEMA_PACKAGE + ".ConnectionSources");
+        logger.addAppender(warnings);
+        try {
+            assertThat(discard(fakeConnection(events))).isFalse();
+        } finally {
+            logger.detachAppender(warnings);
+        }
+        assertThat(events).as("never closed: its session may still carry the caller's identity")
+            .containsExactly("abort-refused");
+        assertThat(warnings.list).anySatisfy(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getThrowableProxy().getMessage()).isEqualTo(abortThrows.getMessage());
+        });
+    }
+
+    @Test
+    void discard_closeThrowing_isIgnored() throws Throwable {
+        Connection connection = fakeConnection(events);
+        Connection throwingClose = (Connection) Proxy.newProxyInstance(harness.classLoader(),
+            new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+                if (method.getName().equals("close")) {
+                    events.add("close-threw");
+                    throw new java.sql.SQLException("connection is dead", "08003");
+                }
+                try {
+                    return method.invoke(connection, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            });
+        assertThat(discard(throwingClose)).isTrue();
+        assertThat(events).containsExactly("abort", "close-threw");
     }
 
     @Test
@@ -391,18 +501,18 @@ class ConnectionRuntimeClassGeneratorTest {
     }
 
     @Test
-    void captureFailure_evictsBeforeTheMount_andFailsTheAcquisitionWithItAsTheCause() {
+    void captureFailure_discardsBeforeTheMount_andFailsTheAcquisitionWithItAsTheCause() {
         captureThrows = new IllegalStateException("pg_settings unreadable");
 
         assertThatThrownBy(() -> acquire(fakeDataSource()))
             .as("a failed capture fails the acquisition, the capture's own throw as its cause")
             .satisfies(t -> assertThat(t.getClass().getSimpleName()).isEqualTo("AcquisitionFailedException"))
             .hasCause(captureThrows);
-        assertThat(events).containsExactly("getConnection", "rollback", "setAutoCommit:true", "capture", "abort");
+        assertThat(events).containsExactly("getConnection", "rollback", "setAutoCommit:true", "capture", "abort", "close");
     }
 
     @Test
-    void resetFailure_evictsInsteadOfReturningToPool() throws Throwable {
+    void resetFailure_discardsInsteadOfReturningToPool() throws Throwable {
         resetThrows = new java.sql.SQLException("permission denied to set parameter", "42501");
 
         Object pinned = acquire(fakeDataSource());
@@ -410,13 +520,13 @@ class ConnectionRuntimeClassGeneratorTest {
             .as("a failed reset surfaces, wrapped as the release's unchecked rethrow")
             .hasCause(resetThrows);
         assertThat(events).containsExactly(
-            "getConnection", "rollback", "setAutoCommit:true", "capture", "connect->H1", "disconnect:H1", "reset", "abort");
+            "getConnection", "rollback", "setAutoCommit:true", "capture", "connect->H1", "disconnect:H1", "reset", "abort", "close");
     }
 
     @Test
-    void unmountLeavingAutocommitOff_isEvictedWithoutAReset() throws Throwable {
+    void unmountLeavingAutocommitOff_isDiscardedWithoutAReset() throws Throwable {
         // RESET ALL is transactional: run inside the transaction the unmount left open, the pool's
-        // return-rollback would revert it. The runtime evicts rather than settling for the callback.
+        // return-rollback would revert it. The runtime discards rather than settling for the callback.
         LifecycleHookFixture.unmountLeavesAutoCommitOff = true;
 
         Object pinned = acquire(fakeDataSource());
@@ -425,7 +535,7 @@ class ConnectionRuntimeClassGeneratorTest {
             .hasMessageContaining("autocommit off");
         assertThat(events).containsExactly(
             "getConnection", "rollback", "setAutoCommit:true", "capture", "connect->H1",
-            "disconnect:H1", "setAutoCommit:false", "abort");
+            "disconnect:H1", "setAutoCommit:false", "abort", "close");
     }
 
     @Test
@@ -990,17 +1100,71 @@ class ConnectionRuntimeClassGeneratorTest {
 
     /** {@code PinnedConnection.acquire} of the default key from {@code source}. */
     private Object acquire(Object source, SQLDialect dialect) throws Throwable {
-        Executor sameThread = Runnable::run;
         Class<?> keyClass = harness.load(SCHEMA_PACKAGE + ".ConnectionKey");
         Method acquire = Accessible.method(pinnedConnectionClass,
             "acquire", harness.load(SCHEMA_PACKAGE + ".ConnectionSource"), keyClass, SQLDialect.class,
-            Settings.class, Executor.class);
+            Settings.class);
         try {
             return acquire.invoke(null, source, keyClass.getMethod("defaultSource").invoke(null), dialect,
-                new Settings(), sameThread);
+                new Settings());
         } catch (InvocationTargetException e) {
             throw e.getCause();
         }
+    }
+
+    private void abort(Object pinned) throws Throwable {
+        try {
+            Accessible.method(pinned.getClass(), "abort").invoke(pinned);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
+    private boolean discard(Connection connection) throws Throwable {
+        try {
+            return (Boolean) harness.load(SCHEMA_PACKAGE + ".ConnectionSources").getMethod("discard", Connection.class)
+                .invoke(null, connection);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
+    /**
+     * {@code inner}, a generated {@code ConnectionSource}, with each lease's release logged as
+     * {@code lease-release} before it runs: how many times Graphitron released the lease, which a
+     * release over a closed connection does not otherwise show.
+     */
+    private Object countingReleases(Object inner) throws Exception {
+        Class<?> sourceInterface = harness.load(SCHEMA_PACKAGE + ".ConnectionSource");
+        Class<?> leaseClass = harness.load(SCHEMA_PACKAGE + ".Lease");
+        Class<?> releaseInterface = harness.load(SCHEMA_PACKAGE + ".Lease$Release");
+        Method acquire = sourceInterface.getMethod("acquire", harness.load(SCHEMA_PACKAGE + ".ConnectionKey"));
+        Method of = leaseClass.getMethod("of", Connection.class, String.class, releaseInterface);
+        return Proxy.newProxyInstance(harness.classLoader(), new Class<?>[]{sourceInterface}, (proxy, method, args) -> {
+            if (!method.getName().equals("acquire")) {
+                return objectMethodOrDefault(proxy, method, args, "countingSource");
+            }
+            Object lease;
+            try {
+                lease = acquire.invoke(inner, args[0]);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+            Object release = Proxy.newProxyInstance(harness.classLoader(), new Class<?>[]{releaseInterface},
+                (p, m, a) -> {
+                    if (!m.getName().equals("release")) {
+                        return objectMethodOrDefault(p, m, a, "countingRelease");
+                    }
+                    events.add("lease-release");
+                    try {
+                        return leaseClass.getMethod("release").invoke(lease);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+            return of.invoke(null, leaseClass.getMethod("connection").invoke(lease),
+                leaseClass.getMethod("handle").invoke(lease), release);
+        });
     }
 
     private void release(Object pinned) throws Throwable {
@@ -1035,7 +1199,16 @@ class ConnectionRuntimeClassGeneratorTest {
         return (Connection) Proxy.newProxyInstance(
             harness.classLoader(), new Class<?>[]{Connection.class}, (proxy, method, args) -> switch (method.getName()) {
                 case "close" -> { closed[0] = true; log.add("close"); yield null; }
-                case "abort" -> { closed[0] = true; log.add("abort"); yield null; }
+                // HikariCP's answer: abort alone does not tell the pool, so the wrapper reads closed only
+                // after close. A pool that answers closed after abort hides a slot that is never returned.
+                case "abort" -> {
+                    if (abortThrows != null) {
+                        log.add("abort-refused");
+                        throw abortThrows;
+                    }
+                    log.add("abort");
+                    yield null;
+                }
                 case "isClosed" -> closed[0];
                 case "getMetaData" -> FakeSessionSettings.metaData(harness.classLoader(), database);
                 case "setAutoCommit" -> { autoCommit[0] = (Boolean) args[0]; log.add("setAutoCommit:" + args[0]); yield null; }
@@ -1076,6 +1249,8 @@ class ConnectionRuntimeClassGeneratorTest {
     private boolean arrivesInAutocommit;
     /** When set, the fake connection's {@code rollback} throws it instead of logging. */
     private java.sql.SQLException rollbackThrows;
+    /** When set, the fake connection's {@code abort} throws it instead of logging, as IronJacamar's does under a running statement. */
+    private java.sql.SQLException abortThrows;
     /** What the fake connection's {@code isValid} answers; a live connection by default. */
     private boolean valid;
     /** Settings the fake capture answers with, as {@code {name, value}} rows; none by default. */

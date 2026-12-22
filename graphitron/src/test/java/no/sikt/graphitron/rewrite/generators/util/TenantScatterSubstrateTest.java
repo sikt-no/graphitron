@@ -81,6 +81,11 @@ class TenantScatterSubstrateTest {
     private final java.util.Set<String> uncheckedCommitFor = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Labels whose {@code setAutoCommit(false)} fails, after recording it. */
     private final java.util.Set<String> failOpenFor = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /**
+     * Labels whose {@code abort} is refused, after recording it, as IronJacamar refuses one while another
+     * thread's statement holds its lock.
+     */
+    private final java.util.Set<String> refuseAbortFor = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Labels whose {@code setAutoCommit(false)} blocks until the latch is released, after recording it. */
     private final Map<String, CountDownLatch> stallOpenFor = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -144,6 +149,7 @@ class TenantScatterSubstrateTest {
         failProbeFor.clear();
         uncheckedCommitFor.clear();
         failOpenFor.clear();
+        refuseAbortFor.clear();
         stallOpenFor.clear();
     }
 
@@ -345,9 +351,9 @@ class TenantScatterSubstrateTest {
             .hasCauseInstanceOf(IllegalStateException.class);
         assertThat(events)
             .filteredOn(e -> !e.startsWith("setAutoCommit:"))
-            .as("the late pin aborts its own connection: never unmounted, never returned to the pool "
+            .as("the late pin aborts its own connection before the pool is told, never unmounted "
                 + "(the fake arrives with autocommit off, so acquire rolls back before forcing it on)")
-            .containsExactly("getConnection:A", "rollback:A", "connect:A", "abort:A");
+            .containsExactly("getConnection:A", "rollback:A", "connect:A", "abort:A", "close:A");
     }
 
     @Test
@@ -372,16 +378,46 @@ class TenantScatterSubstrateTest {
         events.clear();
         releaseAll(tc);
         assertThat(events)
-            .as("the settled tenant releases normally; the straggler's connection is aborted, not closed"
-                + " under a possibly-live statement, and its identity is never 'unmounted' concurrently")
-            .contains("disconnect:B", "close:B", "abort:A")
-            .doesNotContain("disconnect:A", "close:A");
+            .as("the settled tenant releases normally; the straggler's connection is aborted before the"
+                + " pool is told, and its identity is never 'unmounted' concurrently")
+            .contains("disconnect:B", "close:B")
+            .containsSubsequence("abort:A", "close:A")
+            .doesNotContain("disconnect:A");
 
         // The straggler's eventual completion neither throws into the void nor pins anything new.
         events.clear();
         hold.countDown();
         assertThat(workerDone.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(events).as("no new pin, no release-path activity from the late completion").isEmpty();
+    }
+
+    @Test
+    void straggler_whoseAbortIsRefused_isLeftToItsWorker_whichFinishesTheJobWithoutAnUnmount() throws Throwable {
+        // The pool refuses the abort while the worker's statement runs. Closing then could lend the
+        // live session to the next borrower, and releasing the lease would run the unmount under the
+        // worker; so releaseAll leaves the connection to the worker, whose own abort ends it.
+        Object runtime = newRuntime(sources("A", "B"), 4, STRAGGLER_DEADLINE);
+        Object tc = newOwnedConnections(runtime);
+        var hold = new CountDownLatch(1);
+        refuseAbortFor.add("A");
+
+        List<?> outcomes = scatter(tc, List.of("A", "B"),
+            dsl -> "A-conn".equals(connectionLabel(dsl)) ? awaitThen(hold, "late") : "ok");
+        assertThat(outcomes.get(0)).isInstanceOf(timedOutClass);
+
+        events.clear();
+        releaseAll(tc);
+        assertThat(events)
+            .as("releaseAll returns: the refused connection is neither closed nor unmounted, the other released")
+            .contains("abort-refused:A", "disconnect:B", "close:B")
+            .doesNotContain("abort:A", "close:A", "disconnect:A");
+
+        refuseAbortFor.remove("A");
+        hold.countDown();
+        awaitEvent("close:A");
+        assertThat(events).as("the worker's own abort ends the session, still without the unmount")
+            .doesNotContain("disconnect:A");
+        assertAbortedBeforeThePoolIsTold("A");
     }
 
     @Test
@@ -424,8 +460,11 @@ class TenantScatterSubstrateTest {
         events.clear();
         releaseAll(tc);
         assertThat(events)
-            .contains("abort:A", "abort:B")
-            .doesNotContain("disconnect:A", "close:A", "disconnect:B", "close:B");
+            .containsSubsequence("abort:A", "close:A")
+            .containsSubsequence("abort:B", "close:B")
+            .doesNotContain("disconnect:A", "disconnect:B");
+        assertAbortedBeforeThePoolIsTold("A");
+        assertAbortedBeforeThePoolIsTold("B");
         hold.countDown();
     }
 
@@ -479,8 +518,9 @@ class TenantScatterSubstrateTest {
         releaseAll(tc);
         assertThat(events)
             .as("the submitted key aborts (worker possibly live); the pinned-but-unsubmitted key releases")
-            .contains("abort:A", "disconnect:B", "close:B")
-            .doesNotContain("disconnect:A", "close:A");
+            .contains("disconnect:B", "close:B")
+            .doesNotContain("disconnect:A");
+        assertAbortedBeforeThePoolIsTold("A");
         hold.countDown();
     }
 
@@ -574,9 +614,10 @@ class TenantScatterSubstrateTest {
 
         events.clear();
         hold.countDown();
-        awaitEvent("abort:A");
-        assertThat(events).as("the straggler is aborted, neither released nor closed")
-            .doesNotContain("disconnect:A", "close:A");
+        awaitEvent("close:A");
+        assertThat(events).as("the straggler is aborted before the pool is told, never unmounted")
+            .doesNotContain("disconnect:A");
+        assertAbortedBeforeThePoolIsTold("A");
         assertThat(dslFor(tc, "A")).as("the fresh connection stays the key's").isSameAs(fresh);
 
         events.clear();
@@ -624,9 +665,10 @@ class TenantScatterSubstrateTest {
         assertThat(outcomes.get(0)).isInstanceOf(timedOutClass);
 
         gate.countDown();
-        awaitEvent("abort:A");
-        assertThat(events).as("the pin the join no longer waited for is aborted, never released")
-            .doesNotContain("disconnect:A", "close:A");
+        awaitEvent("close:A");
+        assertThat(events).as("the pin the join no longer waited for is aborted, never unmounted")
+            .doesNotContain("disconnect:A");
+        assertAbortedBeforeThePoolIsTold("A");
 
         events.clear();
         dslFor(tc, "A");
@@ -636,6 +678,20 @@ class TenantScatterSubstrateTest {
     }
 
     // --- driving helpers -------------------------------------------------------------------------
+
+    /**
+     * {@code label}'s connection was aborted, ending its session, before the close that tells the pool,
+     * and closed once: a close first would return a session another thread may still be running on.
+     */
+    private void assertAbortedBeforeThePoolIsTold(String label) {
+        List<String> seen;
+        synchronized (events) {
+            seen = List.copyOf(events);
+        }
+        assertThat(seen).as("aborted, then closed once").containsOnlyOnce("close:" + label);
+        assertThat(seen.indexOf("abort:" + label)).as("the abort comes first")
+            .isNotNegative().isLessThan(seen.indexOf("close:" + label));
+    }
 
     /** Waits for {@code event}: a worker's own settle runs as it returns, off the test's thread. */
     private void awaitEvent(String event) throws InterruptedException {
@@ -676,9 +732,8 @@ class TenantScatterSubstrateTest {
             .doesNotContain("commit:B", "probe:A", "rollback:A", "commit:A", "setAutoCommit:A:true");
 
         hold.countDown();
-        awaitEvent("abort:A");
-        assertThat(events).as("the abort discards A's transaction with its connection, as its worker returns")
-            .doesNotContain("close:A");
+        awaitEvent("close:A");
+        assertAbortedBeforeThePoolIsTold("A");
         releaseAll(tc);
     }
 
@@ -1175,7 +1230,14 @@ class TenantScatterSubstrateTest {
                 case "getMetaData" -> FakeSessionSettings.postgres(harness.classLoader());
                 case "isClosed" -> closed[0];
                 case "close" -> { closed[0] = true; events.add("close:" + label); yield null; }
-                case "abort" -> { closed[0] = true; events.add("abort:" + label); yield null; }
+                case "abort" -> {
+                    if (refuseAbortFor.contains(label)) {
+                        events.add("abort-refused:" + label);
+                        throw new SQLException("lock wait timed out", "HY000");
+                    }
+                    events.add("abort:" + label);
+                    yield null;
+                }
                 case "toString" -> label + "-conn";
                 default -> objectMethodOrDefault(proxy, method, args, label);
             });

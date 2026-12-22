@@ -148,8 +148,8 @@ class OwnedConnectionsGeneratorTest {
     }
 
     @Test
-    void releaseAll_evictsAFailedConnectionAndStillReleasesTheRest() throws Throwable {
-        // B's disconnect fails; A's succeeds. releaseAll must release both (A returned, B evicted) and
+    void releaseAll_discardsAFailedConnectionAndStillReleasesTheRest() throws Throwable {
+        // B's disconnect fails; A's succeeds. releaseAll must release both (A returned, B discarded) and
         // rethrow, rather than let B's failed unmount orphan A or vice versa.
         Object tc = newOwnedConnections(Map.of("A", fakeDataSource("A", false), "B", fakeDataSource("B", true)));
 
@@ -162,10 +162,12 @@ class OwnedConnectionsGeneratorTest {
             .isInstanceOf(RuntimeException.class);
 
         assertThat(events)
-            .as("A returns to its pool, B is evicted (aborted); neither is orphaned by the other's outcome")
-            .containsExactlyInAnyOrder("disconnect:A", "reset:A", "close:A", "disconnect:B", "abort:B");
+            .as("A returns to its pool, B is discarded (aborted, then closed); neither is orphaned by the"
+                + " other's outcome")
+            .containsExactlyInAnyOrder("disconnect:A", "reset:A", "close:A", "disconnect:B", "abort:B", "close:B");
         assertThat(events.indexOf("disconnect:A")).isLessThan(events.indexOf("close:A"));
         assertThat(events.indexOf("disconnect:B")).isLessThan(events.indexOf("abort:B"));
+        assertThat(events.indexOf("abort:B")).isLessThan(events.indexOf("close:B"));
     }
 
     @Test
@@ -234,9 +236,9 @@ class OwnedConnectionsGeneratorTest {
             .as("the pin that completed after release is never handed out")
             .hasCauseInstanceOf(IllegalStateException.class);
         assertThat(events)
-            .as("the late pin aborts its own connection: evicted, never unmounted under a possibly-live"
-                + " statement and never returned to the pool")
-            .containsExactly("getConnection:default", "connect:default", "abort:default");
+            .as("the late pin aborts its own connection before the pool is told, and is never unmounted"
+                + " under a possibly-live statement")
+            .containsExactly("getConnection:default", "connect:default", "abort:default", "close:default");
     }
 
     @Test
@@ -248,12 +250,12 @@ class OwnedConnectionsGeneratorTest {
         invoke(() -> Accessible.method(pinned.getClass(), "abort").invoke(pinned));
 
         assertThat(events)
-            .as("release and abort share one flag: the abort after a release does nothing")
+            .as("release and abort share one monitor: the abort after a release does nothing")
             .containsExactly("disconnect:A", "reset:A", "close:A");
     }
 
     @Test
-    void pinnedConnection_abortThenRelease_evictsOnceAndNeverUnmounts() throws Throwable {
+    void pinnedConnection_abortThenRelease_discardsOnceAndNeverUnmounts() throws Throwable {
         Object pinned = acquire(newRuntime(), "A", source(Map.of("A", fakeDataSource("A", false))));
         events.clear();
 
@@ -261,8 +263,8 @@ class OwnedConnectionsGeneratorTest {
         invoke(() -> Accessible.method(pinned.getClass(), "release").invoke(pinned));
 
         assertThat(events)
-            .as("release and abort share one flag: the release after an abort does nothing")
-            .containsExactly("abort:A");
+            .as("release and abort share one monitor: the release after an abort does nothing")
+            .containsExactly("abort:A", "close:A");
     }
 
     @Test
@@ -608,7 +610,7 @@ class OwnedConnectionsGeneratorTest {
                 case "getMetaData" -> FakeSessionSettings.postgres(harness.classLoader());
                 case "isClosed" -> closed[0];
                 case "close" -> { closed[0] = true; events.add("close:" + label); yield null; }
-                case "abort" -> { closed[0] = true; events.add("abort:" + label); yield null; }
+                case "abort" -> { events.add("abort:" + label); yield null; }
                 default -> objectMethodOrDefault(proxy, method, args, label);
             });
     }

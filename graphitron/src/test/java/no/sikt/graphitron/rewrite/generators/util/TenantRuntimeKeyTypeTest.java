@@ -90,8 +90,7 @@ class TenantRuntimeKeyTypeTest {
                 "fake.code.generated.schema.ConnectionSource source",
                 "fake.code.generated.schema.ConnectionKey key",
                 "org.jooq.SQLDialect dialect",
-                "org.jooq.conf.Settings settings",
-                "java.util.concurrent.Executor abortExecutor");
+                "org.jooq.conf.Settings settings");
     }
 
     @Test
@@ -104,8 +103,7 @@ class TenantRuntimeKeyTypeTest {
                 "fake.code.generated.schema.ConnectionSource source",
                 "fake.code.generated.schema.ConnectionKey key",
                 "org.jooq.SQLDialect dialect",
-                "org.jooq.conf.Settings settings",
-                "java.util.concurrent.Executor abortExecutor");
+                "org.jooq.conf.Settings settings");
     }
 
     @Test
@@ -307,7 +305,7 @@ class TenantRuntimeKeyTypeTest {
 
         var pinned = render(units, ConnectionRuntimeClassGenerator.PINNED_CONNECTION_CLASS_NAME);
         assertThat(pinned)
-            .as("the straggler abort seam: evict without the unmount method")
+            .as("the straggler abort seam: discard without the unmount method")
             .contains("public void abort()");
     }
 

@@ -329,7 +329,7 @@ class ConnectionContractTest {
     // --- abort -----------------------------------------------------------------------------------
 
     @Test
-    void anAbortedLeaseIsAbortedThroughJdbcBeforeItsRelease_andReleasedOnce() throws Throwable {
+    void anAbortedLeaseIsDiscardedBeforeItsRelease_andReleasedOnce() throws Throwable {
         Object runtime = untenanted.load(SCHEMA_PACKAGE + ".GraphitronRuntime").getConstructor(SQLDialect.class)
             .newInstance(SQLDialect.POSTGRES);
         Class<?> keyClass = untenanted.load(SCHEMA_PACKAGE + ".ConnectionKey");
@@ -341,7 +341,9 @@ class ConnectionContractTest {
         Accessible.method(pinned.getClass(), "abort").invoke(pinned);
         Accessible.method(pinned.getClass(), "release").invoke(pinned);
 
-        assertThat(events).containsExactly("acquire:" + emptyKey(untenanted), "abort:default", "release:default");
+        assertThat(events)
+            .as("aborted, then closed so the pool is told, then the lease released once")
+            .containsExactly("acquire:" + emptyKey(untenanted), "abort:default", "close:default", "release:default");
     }
 
     @Test
@@ -466,13 +468,16 @@ class ConnectionContractTest {
 
     private Connection connection(String label, boolean autoCommit) {
         boolean[] mode = {autoCommit};
+        // Closed only after close, as a HikariCP wrapper answers: abort alone does not tell the pool.
+        boolean[] closed = {false};
         return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class},
             (proxy, method, args) -> switch (method.getName()) {
                 case "getAutoCommit" -> mode[0];
                 case "setAutoCommit" -> { mode[0] = (Boolean) args[0]; yield null; }
                 case "abort" -> { events.add("abort:" + label); yield null; }
+                case "close" -> { closed[0] = true; events.add("close:" + label); yield null; }
                 case "isValid" -> true;
-                case "isClosed" -> false;
+                case "isClosed" -> closed[0];
                 case "hashCode" -> System.identityHashCode(proxy);
                 case "equals" -> proxy == args[0];
                 case "toString" -> label;

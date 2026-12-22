@@ -70,7 +70,9 @@ top-level mutation field, payload included, in its own transaction that commits
 or rolls back independently, see <<owned-path-transactions>>; queries in
 autocommit), and releases every lease it took, exactly once, on every completion
 path, including a query cancelled through `ExecutionInput.cancel()` or abandoned
-by an exception during dispatch. Once the operation has released, it takes no
+by an exception during dispatch. The one exception is a lease whose connection
+another thread is still running on: it is released when that thread is done,
+which can be after the response, and never if its statement never ends. Once the operation has released, it takes no
 new connection: a request for one after that point, for example from one of
 your fetchers still running asynchronously after the operation was cancelled,
 is refused with an `IllegalStateException` rather than given a connection
@@ -86,14 +88,19 @@ field that asked answers with an error carrying its message, and `node`,
 as a failed acquisition and released. Graphitron rolls back anything the
 operation left open before it releases a lease, and a connection it had to stop
 (a fan-out worker past its deadline, a connection it could not settle) is
-aborted through JDBC before its release runs. The generated
+discarded before its release runs: `ConnectionSources.discard` aborts it, so the
+database ends its session, and then closes it, so the pool is told. Where the
+pool refuses the abort, as IronJacamar does while another thread's statement
+holds its lock, the connection is left open rather than closed, since a close
+could lend the live session to the next borrower; the thread running on it
+finishes the job when it returns. The generated
 `ConnectionSources.mounting(pool, mount, unmount)` is the ready-made source: it
 takes a connection from the pool the key names, mounts identity on it, and at
-release unmounts, resets (on PostgreSQL) and returns it, evicting it when any of
-that fails. A failed unmount or reset fails the operation, since the identity on
+release unmounts, resets (on PostgreSQL) and returns it, discarding it when any of
+that fails or when the connection is still in a transaction. A failed unmount or reset fails the operation, since the identity on
 the connection cannot be proven cleared. A failed rollback before the unmount on a
 connection the driver no longer reports valid does not: the server has ended the
-session, and the identity and transaction with it, so the connection is evicted,
+session, and the identity and transaction with it, so the connection is discarded,
 the failure logged as a warning, and the response the operation computed stands.
 
 === Session identity through `<sessionState>`
@@ -145,7 +152,7 @@ contract is stated here and holds for every source:
   unmount leaves the next borrower with no identity rather than the previous
   caller's. It neither relaxes this contract nor reverts the role: reverting an
   init-SQL `SET ROLE` would hand the next borrower the table owner, whom RLS
-  does not apply to. An unmount that leaves autocommit off is evicted rather
+  does not apply to. An unmount that leaves autocommit off is discarded rather
   than reset, since `RESET ALL` inside its transaction would be rolled back. A
   source of your own carries this duty itself.
 
@@ -420,7 +427,8 @@ and the carrier walks the fanned field's selection against the two; a producer
 that takes a key of its own ends the walk below it. A key needed again after its
 lease went back is asked of the source again. A worker that outlives the join's
 deadline leaves its key free for a later field to lease afresh, and its own
-connection is aborted when it returns. The schema-side
+connection is aborted when the operation releases, or when the worker returns
+where the pool refused that abort. The schema-side
 inference that divines the tenant key is the tenant-column work; the runtime seam
 it rides is part of this path. The consumer-facing recipe is
 xref:../../manual/how-to/tenant-scoping.adoc[How-to: Tenant scoping].
@@ -505,7 +513,8 @@ tenant set are gone; the source names the fan-out domain:
   knows no mount and no unmount.
 * Graphitron owns the lifecycle. It calls `acquire` when a field first needs a key's connection, once per
   distinct key per request, possibly for distinct keys from several threads at once, keeps the lease, uses it wherever that key applies, and releases every lease
-  exactly once on every path. A race of its own, such as a fan-out worker past its deadline, it settles
+  exactly once on every path, a lease whose connection another thread is still running on when that
+  thread is done. A race of its own, such as a fan-out worker past its deadline, it settles
   itself before releasing; the source never sees it.
 * A throwing `acquire` rejects the request as a whole and nothing more is acquired. A throwing `release`
   is logged, the remaining leases are still released, and the first failure surfaces.
@@ -848,7 +857,7 @@ try {
         DSL.using(conn, SQLDialect.POSTGRES).execute("select set_config('app.user_id', '', false)");
         conn.close();
     } catch (Exception clearFailed) {
-        conn.abort(Runnable::run); // identity not proven cleared: evict, never hand it on
+        ConnectionSources.discard(conn); // identity not proven cleared: end the session, free the slot
         throw clearFailed;
     }
 }
@@ -884,9 +893,13 @@ Why each piece is there:
   transaction back on return.
 * *Clear to the empty string.* A custom setting PostgreSQL has seen cannot
   return to unset; the policy's `NULLIF` treats `''` as no identity.
-* *Evict when the clear fails.* `close()` hands a connection back to the pool,
-  still carrying identity if the clear did not run; `abort` makes the pool
-  discard it.
+* *Discard when the clear fails.* `close()` hands a connection back to the pool,
+  still carrying identity if the clear did not run. `ConnectionSources.discard`
+  aborts the connection, so the database ends the session and nobody inherits
+  the identity, and then closes it, so the pool gets the slot back. `abort()`
+  alone is not enough: HikariCP, commons-dbcp2 and IronJacamar keep the slot in
+  use for good. Your pool must also notice the dead connection, see
+  xref:../../manual/reference/mojo-configuration.adoc#what-a-lease-must-be[What a lease must be].
 
 Graphitron's own reset at release covers only connections it borrowed itself,
 so the clear on this path is yours. `EscapeHatchSessionIdentityExecutionTest`

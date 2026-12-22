@@ -1142,7 +1142,7 @@ final class MutationFieldScopeEmitter {
             .beginControlFlow("for ($T heldThrowable : held)", Throwable.class)
             .beginControlFlow("if (endedOverTransaction(heldThrowable, dialect))")
             .addComment("The transaction cost the connection: the database ended the session over it. The old")
-            .addComment("connection is dead and is evicted at release.")
+            .addComment("connection is dead and is discarded at release.")
             .addStatement("writeOnFreshConnection(field, write, events, own, claimed, heldThrowable)")
             .addStatement("return")
             .endControlFlow()
@@ -1213,7 +1213,7 @@ final class MutationFieldScopeEmitter {
             .beginControlFlow("try")
             .addStatement("$T pinned = $L", pinnedConnection, acquireExpression)
             .beginControlFlow("if (!pin.complete(pinned))")
-            .addComment("The wait was abandoned: a connection that arrives late is evicted, never used.")
+            .addComment("The wait was abandoned: a connection that arrives late is discarded, never used.")
             .addStatement("pinned.abort()")
             .endControlFlow()
             .nextControlFlow("catch ($T t)", Throwable.class)
@@ -1233,7 +1233,7 @@ final class MutationFieldScopeEmitter {
             .addStatement("long queuedMillis = (started == 0 ? now - queuedAt : started - queuedAt) / 1_000_000")
             .addStatement("long acquiringMillis = started == 0 ? 0 : (now - started) / 1_000_000")
             .beginControlFlow("if (!pin.completeExceptionally(e))")
-            .addComment("It arrived as the wait gave up: evict it all the same.")
+            .addComment("It arrived as the wait gave up: discard it all the same.")
             .addStatement("pin.join().abort()")
             .endControlFlow()
             .addStatement("dropped(field, events, $S + bound.toMillis() + $S + queuedMillis + $S + acquiringMillis"
@@ -1268,7 +1268,7 @@ final class MutationFieldScopeEmitter {
                 + "refusal of a timed-out tenant there stays as it is, and the connection is released as\n"
                 + "soon as the messages are written. One attempt, on the runtime's outbox executor, waited\n"
                 + "on for at most {@code outboxAcquisitionTimeout}, so settle never stalls the next field\n"
-                + "longer than that; past it the attempt is abandoned, a late connection evicted, and the\n"
+                + "longer than that; past it the attempt is abandoned, a late connection discarded, and the\n"
                 + "loss logged with the time spent queued and the time spent acquiring. A failed mount\n"
                 + "writes nothing.\n"
                 + "@param ended the exception that named the transaction as why the old session ended, or\n"

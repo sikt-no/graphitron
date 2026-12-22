@@ -168,6 +168,14 @@
             <artifactId>postgresql</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- A real pool for the generated ConnectionSources.discard to give a slot back to:
+             HikariCP keeps a slot in use after abort() alone, so it is the pool that shows the leak. -->
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+            <version>${version.com.zaxxer.hikaricp}</version>
+            <scope>test</scope>
+        </dependency>
         <!-- Testcontainers' shaded Guava keeps the annotations' original names, so javac reading
              its classes looks for com.google.common.annotations and error-prone's annotation types
              and, finding neither, warns, which -Werror rejects. Guava brings both. Test scope only;

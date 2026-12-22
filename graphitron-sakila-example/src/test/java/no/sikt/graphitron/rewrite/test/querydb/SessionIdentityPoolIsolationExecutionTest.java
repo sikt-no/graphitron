@@ -14,6 +14,7 @@ import graphql.execution.instrumentation.parameters.InstrumentationFieldParamete
 import graphql.schema.DataFetcher;
 import io.agroal.api.AgroalDataSource;
 import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
+import io.agroal.api.exceptionsorter.PostgreSQLExceptionSorter;
 import io.agroal.api.security.NamePrincipal;
 import io.agroal.api.security.SimplePassword;
 import no.sikt.graphitron.generated.Graphitron;
@@ -66,8 +67,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * ({@code SakilaSessions}). After each request, {@link #identityOnNextBorrow} takes the pool's
  * one connection outside the engine and reads {@code app.user_id}, which must be empty; the
  * pool's acquire and destroy counters say whether the request borrowed at all and whether the
- * connection was returned or evicted, since an evicted connection, or one never borrowed, would
- * read empty trivially.
+ * connection was returned or discarded, since a discarded connection, or one never borrowed, would
+ * read empty trivially. The pools carry the {@code PostgreSQLExceptionSorter} Quarkus installs for a
+ * PostgreSQL datasource: without one, Agroal lends a dead connection out again, whoever ended its
+ * session.
  *
  * <p>The suite covers the happy path (one user, then another user, an anonymous request, or a
  * borrower outside Graphitron on the same connection), mutation fields that fail in the service,
@@ -79,13 +82,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * nothing, which the PostgreSQL reset at release backs up. Each failure path also
  * checks that the failure the log recorded is the one the case names, not an earlier permission
  * error.
- *
- * <p>Not yet covered, because it is a known defect today and a case here would either fail or
- * assert the defect: what the pool does after a rejected mount. Graphitron evicts with
- * {@code abort()}, which closes the physical connection, but Agroal takes the aborted wrapper back
- * like any return and hands the dead connection to the next borrower, whose request then fails.
- * Identity cannot cross there, so the rejected-mount case pins that the database session is gone
- * and runs on a pool of its own.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
@@ -310,27 +306,26 @@ class SessionIdentityPoolIsolationExecutionTest {
     }
 
     @Test
-    void rejectedMount_closesThePhysicalConnectionItBorrowed() throws SQLException {
-        // A pool of its own: what the pool does with the aborted connection afterwards is not
-        // what this case pins (see the class javadoc), and it must not reach the other cases.
-        try (AgroalDataSource own = poolOfOne(SakilaDatabase.url(), ROLE, ROLE_PASSWORD)) {
-            var ownEngine = Graphitron.runtime(SQLDialect.POSTGRES)
-                .newGraphQL(Graphitron.buildSchema(b -> {})).build();
-            int backend = backendOnNextBorrow(own);
-            var before = Counts.of(own);
+    void rejectedMount_endsTheSessionItBorrowed_andThePoolLendsTheNextRequestAFreshOne() throws SQLException {
+        int backend = backendOnNextBorrow(pool);
+        var before = Counts.of(pool);
 
-            assertThatThrownBy(() -> ownEngine.execute(ownedInput("reject-me", "{ secureNotes { note } }", own)))
-                .isInstanceOf(AcquisitionFailedException.class)
-                .hasStackTraceContaining("unentitled principal")
-                .satisfies(thrown -> assertThat(chainHasSqlState(thrown, "42501"))
-                    .as("the mount was refused by the routine, not by a missing grant").isFalse());
+        assertThatThrownBy(() -> executeAs("reject-me", "{ secureNotes { note } }"))
+            .isInstanceOf(AcquisitionFailedException.class)
+            .hasStackTraceContaining("unentitled principal")
+            .satisfies(thrown -> assertThat(chainHasSqlState(thrown, "42501"))
+                .as("the mount was refused by the routine, not by a missing grant").isFalse());
 
-            assertThat(Counts.of(own).since(before).acquired()).as("the request borrowed once").isEqualTo(1);
-            assertThat(backendGone(backend))
-                .as("the database session the rejected mount ran on is gone, so nothing it held can reach"
-                    + " another borrower")
-                .isTrue();
-        }
+        assertThat(backendGone(backend))
+            .as("the database session the rejected mount ran on is gone, so nothing it held can reach"
+                + " another borrower")
+            .isTrue();
+        assertThat(secureNotesAs(ALICE)).as("the next request succeeds, with only its own rows")
+            .containsExactlyElementsOf(ALICE_NOTES);
+        assertThat(Counts.of(pool).since(before))
+            .as("two borrows, and the pool destroyed the connection the rejected mount ran on")
+            .isEqualTo(new Counts(2, 1));
+        assertThat(identityOnNextBorrow(pool)).as("app.user_id on the next borrow").isNullOrEmpty();
     }
 
     @Test
@@ -496,7 +491,7 @@ class SessionIdentityPoolIsolationExecutionTest {
     }
 
     /**
-     * The three checks every failure path ends on: the request borrowed and returned (or evicted)
+     * The three checks every failure path ends on: the request borrowed and returned (or discarded)
      * as {@code expected} says, the next borrow reads no identity, and an anonymous request after
      * it reads no rows.
      */
@@ -618,6 +613,9 @@ class SessionIdentityPoolIsolationExecutionTest {
             .metricsEnabled(true)
             .connectionPoolConfiguration(cp -> cp
                 .maxSize(1)
+                // What Quarkus installs for a PostgreSQL datasource: without a sorter, Agroal keeps a
+                // dead connection and lends it out again.
+                .exceptionSorter(new PostgreSQLExceptionSorter())
                 // A connection that is never returned fails the next borrow instead of hanging the build.
                 .acquisitionTimeout(Duration.ofSeconds(10))
                 .connectionFactoryConfiguration(cf -> cf

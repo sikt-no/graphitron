@@ -396,7 +396,7 @@ class OutboxFailureSettleTest {
 
             assertThat(connectionsTaken.get("A")).as("a fresh connection was asked for").isEqualTo(2);
             assertThat(written).as("nothing is written without a mount").isEmpty();
-            assertThat(events).as("the half-mounted connection is evicted").containsSubsequence("getConnection:A", "abort:A");
+            assertThat(events).as("the half-mounted connection is discarded").containsSubsequence("getConnection:A", "abort:A");
             releaseDeadConnection(tc);
         } finally {
             failRollbackFor.clear();
@@ -405,7 +405,7 @@ class OutboxFailureSettleTest {
     }
 
     @Test
-    void aFreshConnectionThatDoesNotArriveWithinTheBound_isAbandoned_andALateOneIsEvicted() throws Throwable {
+    void aFreshConnectionThatDoesNotArriveWithinTheBound_isAbandoned_andALateOneIsDiscarded() throws Throwable {
         failRollbackFor.put("A", new SQLException("terminating connection due to idle-in-transaction timeout", "25P03"));
         var pool = new CountDownLatch(1);
         exhaustedAfterFirst.put("A", pool);
@@ -427,7 +427,7 @@ class OutboxFailureSettleTest {
             events.clear();
             pool.countDown();
             awaitEvent("abort:A");
-            assertThat(written).as("the connection that arrived late is evicted, never written on").isEmpty();
+            assertThat(written).as("the connection that arrived late is discarded, never written on").isEmpty();
             releaseDeadConnection(tc);
         } finally {
             failRollbackFor.clear();
@@ -702,14 +702,14 @@ class OutboxFailureSettleTest {
 
     /**
      * Releases a carrier whose field's connection died: its rollback fails at release too, on a
-     * connection no longer valid, so release evicts it and carries on without throwing.
+     * connection no longer valid, so release discards it and carries on without throwing.
      */
     private void releaseDeadConnection(Object tc) throws Throwable {
         events.clear();
         releaseAll(tc);
-        assertThat(events).as("the dead connection is evicted at release, never returned")
-            .contains("rollback:A", "abort:A")
-            .doesNotContain("close:A");
+        assertThat(events).as("the dead connection is aborted at release, and only then is the pool told")
+            .containsSubsequence("rollback:A", "abort:A", "close:A")
+            .containsOnlyOnce("close:A");
     }
 
     private void releaseAll(Object tc) throws Throwable {
@@ -810,7 +810,6 @@ class OutboxFailureSettleTest {
                     yield null;
                 }
                 case "abort" -> {
-                    closed[0] = true;
                     events.add("abort:" + label);
                     yield null;
                 }

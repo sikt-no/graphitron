@@ -11,7 +11,7 @@ import java.util.List;
  * {@code Statement.executeQuery} over {@code pg_settings} at acquire, the reset a
  * {@code prepareStatement} whose SQL starts with {@code RESET ALL} at release. A fake connection
  * answers the capture with {@link #captureStatement} and recognises the reset with
- * {@link #isReset}; without them the capture reads a {@code null} result set and acquire evicts.
+ * {@link #isReset}; without them the capture reads a {@code null} result set and acquire discards.
  */
 final class FakeSessionSettings {
 

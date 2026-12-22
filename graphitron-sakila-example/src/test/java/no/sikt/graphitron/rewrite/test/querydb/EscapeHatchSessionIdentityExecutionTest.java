@@ -3,6 +3,7 @@ package no.sikt.graphitron.rewrite.test.querydb;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
+import no.sikt.graphitron.generated.schema.ConnectionSources;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Execution-tier proof of the session-identity example for the escape-hatch path, the section
@@ -112,11 +114,25 @@ class EscapeHatchSessionIdentityExecutionTest {
             assertThat(reReadNote(result))
                 .as("the post-commit re-read still runs as the caller: identity survived the mutation's commit")
                 .isEqualTo(DOCUMENTED);
-            assertThat(pool.returned).as("handed back with close(), not evicted").isEqualTo(1);
-            assertThat(pool.aborted).isFalse();
+            assertThat(pool.calls).as("handed back with close(), not discarded").containsExactly("close");
             assertThat(userIdSetting(raw))
                 .as("the pool's next borrower on this physical connection finds no identity")
                 .isEmpty();
+        }
+    }
+
+    @Test
+    void documentedForm_aFailingClear_failsTheCall_andDiscardsTheConnection() throws Exception {
+        try (Connection raw = probeConnection()) {
+            var pool = new PoolOfOne(raw);
+            pool.failClear = true;
+
+            assertThatThrownBy(() -> executeAs(pool, CALLER, createSecureNote(DOCUMENTED)))
+                .as("the clear's failure is what the call ends with")
+                .hasStackTraceContaining("the clear was refused");
+            assertThat(pool.calls)
+                .as("identity not proven cleared: the session is ended, then the pool is told")
+                .containsExactly("abort", "close");
         }
     }
 
@@ -163,7 +179,7 @@ class EscapeHatchSessionIdentityExecutionTest {
     /**
      * The documented example, as code: session-scoped identity on the escape-hatch
      * {@code DSLContext}, set in autocommit before the request runs and cleared in autocommit
-     * after it, evicting the connection when the clear cannot be shown to have happened.
+     * after it, discarding the connection when the clear cannot be shown to have happened.
      */
     private static ExecutionResult executeAs(javax.sql.DataSource dataSource, String userId, String query)
             throws Exception {
@@ -181,7 +197,7 @@ class EscapeHatchSessionIdentityExecutionTest {
                 DSL.using(conn, SQLDialect.POSTGRES).execute("select set_config('app.user_id', '', false)");
                 conn.close();
             } catch (Exception clearFailed) {
-                conn.abort(Runnable::run); // identity not proven cleared: evict, never hand it on
+                ConnectionSources.discard(conn); // identity not proven cleared: end the session, free the slot
                 throw clearFailed;
             }
         }
@@ -234,12 +250,14 @@ class EscapeHatchSessionIdentityExecutionTest {
     /**
      * A pool of one: hands out a wrapper over {@code raw} whose {@code close()} returns it to the
      * pool without closing the physical connection, so the test reads what the next borrower
-     * would see on the same session; {@code abort} is recorded instead of performed.
+     * would see on the same session; {@code abort} is recorded instead of performed. Where
+     * {@link #failClear} is set, the statement that clears the identity is refused.
      */
     private static final class PoolOfOne implements javax.sql.DataSource {
         private final Connection raw;
-        int returned;
-        boolean aborted;
+        /** The {@code abort} and {@code close} calls on the lent wrapper, in order. */
+        final List<String> calls = new java.util.ArrayList<>();
+        boolean failClear;
 
         PoolOfOne(Connection raw) {
             this.raw = raw;
@@ -248,9 +266,14 @@ class EscapeHatchSessionIdentityExecutionTest {
         @Override public Connection getConnection() {
             return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
                 new Class<?>[]{Connection.class}, (proxy, method, args) -> switch (method.getName()) {
-                    case "close" -> { returned++; yield null; }
-                    case "abort" -> { aborted = true; yield null; }
+                    case "close" -> { calls.add("close"); yield null; }
+                    case "abort" -> { calls.add("abort"); yield null; }
+                    case "isClosed" -> calls.contains("close");
                     default -> {
+                        if (failClear && args != null && args.length > 0 && args[0] instanceof String sql
+                                && sql.contains("set_config('app.user_id', '', false)")) {
+                            throw new SQLException("the clear was refused", "XX000");
+                        }
                         try {
                             yield method.invoke(raw, args);
                         } catch (java.lang.reflect.InvocationTargetException e) {

@@ -47,7 +47,7 @@ import java.util.List;
  * </ol>
  *
  * <h2>Release on every completion path ({@code beginExecution})</h2>
- * Every pinned connection is released ({@code releaseAll()}: unmount, then return-or-evict) in the
+ * Every pinned connection is released ({@code releaseAll()}: unmount, then return-or-discard) in the
  * callback of the context {@code beginExecution} returns, the one release site. graphql-java
  * completes that context however the request ends, while it leaves the operation context
  * uncompleted when a query is cancelled through {@code ExecutionInput.cancel()} or an exception
@@ -323,7 +323,7 @@ public final class GraphitronConnectionInstrumentationGenerator {
             .addCode("    }\n")
             .addCode("});\n")
             .addJavadoc("Releases every pinned connection ({@code releaseAll()}: unmount, then\n"
-                + "return-or-evict) when the request completes, however it completes. Runs after the\n"
+                + "return-or-discard) when the request completes, however it completes. Runs after the\n"
                 + "operation context settled the last mutation field: graphql-java attaches this context to a\n"
                 + "future derived from the operation's.\n")
             .build();
