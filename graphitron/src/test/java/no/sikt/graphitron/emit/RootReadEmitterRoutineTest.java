@@ -9,6 +9,7 @@ import com.palantir.javapoet.WildcardTypeName;
 import graphql.GraphQLContext;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
+import no.sikt.graphitron.emit.stub.ErrorRouter;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator;
@@ -236,7 +237,7 @@ class RootReadEmitterRoutineTest {
         int arity = read.orders().stream().mapToInt(OrderMethodEmitter::arity).max().orElseThrow();
         units.add(JavaFile.builder(util, OrderedEmitter.render(arity, PAGE_NAMES.connectionHelper())).build());
         var runtime = new ConnectionsEmitter.Runtime(ClassName.get(util, PageInfoClassGenerator.CLASS_NAME),
-            ClassName.get(util, "Facets"), ClassName.get(PAGE_PACKAGE + ".schema", "ErrorRouter"));
+            ClassName.get(util, "Facets"), ClassName.get(ErrorRouter.class));
         for (var spec : ConnectionsEmitter.emit(read.shapes(), PAGE_PACKAGE, runtime)) {
             units.add(JavaFile.builder(util, spec).build());
         }

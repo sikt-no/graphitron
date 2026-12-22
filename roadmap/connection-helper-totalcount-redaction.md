@@ -48,10 +48,11 @@ Checked at `709021a`:
 
 ## Implementation
 
-All of it is in `ConnectionsEmitter`; the producers, `ConnectionHelper` and the store do not change.
+The routing is in `ConnectionsEmitter`; the producers, `ConnectionHelper` and the store do not change.
 
 * `register` routes a field when `ConnectionsQuery.Connection.pageFreeFields()` contains it, whatever position it fills. That set is the store's own statement of which fields run something on request: `graphitron_producer`'s `COUNT` and `FACETS` rows. `readsPage` already reads it, and routing becomes its second reader.
-* The position switch then yields only the member call. The try/catch now written inside the `FACETS` arm moves to one method that wraps a call in the routed body: catch `Exception`, return `ErrorDispatchFragments.redact(...)`. The `FACETS`-only catch goes.
+* The position switch then yields only the member call. The try/catch now written inside the `FACETS` arm moves to one method that wraps a call in the routed body: catch `Exception`, return through `ErrorDispatchFragments.redactArm(...)`. The `FACETS`-only catch goes.
+* `PlanCompileGraph`, the graph the dev loop recompiles by, declares that `Connections` reads `ErrorRouter` in every build with a connection, where it did so only beside a facets unit. `IncrementalCompileHarnessTest` compares the graph with what javac resolves and holds this.
 * The javadoc of the class, of `register` and of `Runtime` states the rule for facets alone. It states the new one: a field that runs a statement on request has its failure routed.
 
 The set cannot miss a field that runs a count. A fetcher passes the count function to the connection's constructor only where `graphitron_occurrence_producer_connection.counts` is true, and that column is derived from the same `COUNT` rows. A connection type no field returns has no such row, so its `totalCount` stays a bare call that no query can reach. For that reason `register` does not throw when the position and the set disagree.
@@ -64,18 +65,20 @@ What follows from routing, with nothing further to build:
 
 ## Tests
 
-* **The routing, pipeline tier, in `ConnectionsEmitterTest`.** Over the shapes read from `scenarios/connection-positions`, a `FilmsConnection` whose count function throws is fetched through the registry at `FilmsConnection.totalCount` and is answered by the router, while `edges` on the same object still answers. The shapes come from the fact document, so the test also shows that the store's rows select the field. `registerHandsNodesAndFacetsTheirMembers_andRoutesAFailedFacets` stays and holds the facets half.
+* **The routing, pipeline tier, in `ConnectionsEmitterTest`.** Over the shapes read from `scenarios/connection-positions`, a `FilmsConnection` whose count function throws is fetched through the registry at `FilmsConnection.totalCount` and is answered by the router, while `edges` on the same object still answers. The shapes come from the fact document, so the test also shows that the store's rows select the field. `registerHandsNodesAndFacetsTheirMembers_andRoutesAFailedFacets` holds the facets half, and reads its shape from `scenarios/connection-classes` instead of a literal: the page-free fields now decide the routing, and a literal would keep the test green if the store stopped stating `FACETS`.
 * **What the client reads, execution tier, in `ConnectionProducersExecutionTest`.** One request through the `connection-producers` scenario's facade, `{ films(filmIds: [1, 2, 3], first: 3) { nodes { actors(first: 1) { totalCount edges { node { actorId } } } } } }`, whose count fails. It asserts three errors at the three `totalCount` paths, each message the whole redacted text, one reference among them, `totalCount` null and `edges` present for every film, and one call to a `FetcherErrorLog` set on the request.
 
-The execution test needs a reason, since `docs/architecture/how-to/testing.adoc` ("Where the logic runs") keeps failure cases in tests of single pieces. The pieces are pinned: the batch keeps one failure for all its parents (`BatchCountsExecutionTest`), and one exception is one reference (`UnmatchedFailureLogExecutionTest`). That a client reads three redacted errors with one reference and keeps its pages is their sum, and no test shows it.
+The execution test sends a request because error routing is what a request test covers (`docs/architecture/how-to/testing.adoc`, "Every emitted unit runs at the unit tier"), though the same page ("Where the logic runs") keeps failure cases in tests of single pieces. The pieces are pinned: the batch keeps one failure for all its parents (`BatchCountsExecutionTest`), and one exception is one reference (`UnmatchedFailureLogExecutionTest`). That a client reads three redacted errors with one reference and keeps its pages is their sum, and no test shows it.
 
 It must not recognise the count by its SQL: assertions on statement text are banned, and `369ba87e9` removed the earlier facets test for matching it. Instead a graphql-java instrumentation sets a flag while the data fetcher of `totalCount` runs, and a jOOQ `ExecuteListener`, on a configuration derived for this test, throws while the flag is set. This was tried against the scenario: it fails the count alone, the pages return, and today the three errors carry the raw message.
 
-Once a counted connection's registration names the router, each harness that compiles one must supply it. `ConnectionsEmitterTest.compile`, `ChildLoadEmitterExecutionTest`, `RootReadEmitterConnectionTest` and `RootReadEmitterRoutineTest` name an `ErrorRouter` they do not supply today. Prefer the shared stub `no.sikt.graphitron.emit.stub.ErrorRouter` to another hand-written one.
+Once a counted connection's registration names the router, each harness that compiles one must supply it. `ConnectionsEmitterTest.compile`, `RootReadEmitterConnectionTest` and `RootReadEmitterRoutineTest` named an `ErrorRouter` they did not supply; they name the shared stub `no.sikt.graphitron.emit.stub.ErrorRouter`.
 
 ## User documentation (first-client check)
 
 A new section in `docs/manual/reference/directives/asConnection.adoc`, before "Constraints", as `asFacet.adoc` has for facets. This states a rule on a reference page, so it is a candidate until Alf or Filip signs it off (`roadmap/workflow.adoc`, "Capturing a ruling is a decision"). It contradicts no existing passage.
+
+The code has landed. This section and the sentence in `connections.adoc` wait on that sign-off, and the item is not ready for review until they are written or dropped by decision.
 
 ```asciidoc
 == Failure semantics
@@ -97,6 +100,8 @@ A connection type you declare with `totalCount: Int!` gives this up: the `null` 
 ## Not decided here
 
 Whether the connection fields that only read the fetched page (`edges`, `nodes`, `pageInfo`, and an edge's `node` and `cursor`) should route their failures too. They run no SQL, but building a cursor can throw an `IllegalStateException` naming a column, and `error-channel.adoc` states its contract without an exception for them. That is a question for Alf or Filip, and a separate item if the answer is yes.
+
+Whether the generator's side of the rule belongs on an architecture page: a connection field that runs a statement on request has its failure routed. Today it stands in `ConnectionsEmitter`'s javadoc and in R1228's node. If it should bind emitters in general, its page is `docs/architecture/reference/emitter-conventions.adoc`, "Return types". It is a candidate until Alf or Filip signs it off.
 
 ## Other solutions we've considered
 

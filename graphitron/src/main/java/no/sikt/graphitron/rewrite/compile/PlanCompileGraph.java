@@ -383,16 +383,14 @@ public final class PlanCompileGraph {
                 // Always a Facets row, never a fixed one; its edges are the row's arm above.
                 case FACETS -> { }
                 // The connection classes build the shared page info, build the facets records a
-                // faceted connection hands out, and route a failed facets field through the
-                // router. Declared: which of them a run's classes name follows the positions the
-                // store's connection types fill, and the page info and the router are frozen.
+                // faceted connection hands out, and route a failed count or facets field through
+                // the router. Declared: which of them a run's classes name follows the positions
+                // the store's connection types fill, and the page info and the router are frozen.
                 case CONNECTIONS -> {
                     var connections = units.get(0);
                     refOf(GlobalUnitKind.PAGE_INFO).ifPresent(p -> declared(connections, p));
-                    refOf(GlobalUnitKind.FACETS).ifPresent(f -> {
-                        declared(connections, f);
-                        refOf(GlobalUnitKind.ERROR_ROUTER).ifPresent(er -> declared(connections, er));
-                    });
+                    refOf(GlobalUnitKind.FACETS).ifPresent(f -> declared(connections, f));
+                    refOf(GlobalUnitKind.ERROR_ROUTER).ifPresent(er -> declared(connections, er));
                 }
                 // The context interface always names the per-operation carrier.
                 case GRAPHITRON_CONTEXT -> {

@@ -2,6 +2,7 @@ package no.sikt.graphitron.emit;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.TypeSpec;
+import no.sikt.graphitron.emit.stub.ErrorRouter;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
@@ -13,10 +14,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import javax.lang.model.element.Modifier;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -27,8 +30,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * cursor is the cursor function's answer for its element, a page's info is bounded by its first and
  * last element, the count runs only when it is read, a class has a member for exactly the
  * positions its type fills, and {@code register} wires exactly the position-filling fields, each
- * to its member under its own name. Read over the {@code scenarios/connection-positions} fact
- * document.
+ * to its member under its own name, routing the failure of the count and the facets. Read over the
+ * {@code scenarios/connection-positions} fact document, and the facets over
+ * {@code scenarios/connection-classes}.
  */
 @PipelineTier
 class ConnectionsEmitterTest {
@@ -45,18 +49,28 @@ class ConnectionsEmitterTest {
         shapes = FACTS.read("scenarios/connection-positions", graph -> ConnectionsQuery.read(graph.handle()));
     }
 
-    private static EmittedCodeHarness compile() {
+    /**
+     * The connection classes of {@code shapes}, compiled. The facets records are stand-ins, empty,
+     * since the facets generator writes them and a connection only names them; the router is the
+     * {@link ErrorRouter} stub.
+     */
+    private static EmittedCodeHarness compile(ConnectionsQuery.Shapes shapes) {
         var units = new HashMap<String, TypeSpec>();
         var runtime = new ConnectionsEmitter.Runtime(
             ClassName.get(PKG + ".util", PageInfoClassGenerator.CLASS_NAME),
             ClassName.get(PKG + ".util", "Facets"),
-            ClassName.get(PKG + ".schema", "ErrorRouter"));
+            ClassName.get(ErrorRouter.class));
         for (TypeSpec spec : ConnectionsEmitter.emit(shapes, PKG, runtime)) {
             units.put(PKG + ".util." + spec.name(), spec);
         }
         for (TypeSpec spec : PageInfoClassGenerator.generate()) {
             units.put(PKG + ".util." + spec.name(), spec);
         }
+        var facets = TypeSpec.classBuilder("Facets").addModifiers(Modifier.PUBLIC);
+        shapes.connections().stream().map(ConnectionsQuery.Connection::facetsTypeName).filter(Objects::nonNull)
+            .forEach(name -> facets.addType(
+                TypeSpec.classBuilder(name).addModifiers(Modifier.PUBLIC, Modifier.STATIC).build()));
+        units.put(PKG + ".util.Facets", facets.build());
         return EmittedCodeHarness.compileStrictly(units);
     }
 
@@ -105,7 +119,7 @@ class ConnectionsEmitterTest {
 
     @Test
     void aClassHasAMemberForEachPositionItsTypeFillsAndNoOther() throws Exception {
-        try (var harness = compile()) {
+        try (var harness = compile(shapes)) {
             var outer = harness.load(PKG + ".util." + ConnectionsEmitter.CLASS_NAME);
             var films = Arrays.stream(outer.getClasses()).filter(c -> c.getSimpleName().equals("FilmsConnection"))
                 .findFirst().orElseThrow();
@@ -121,7 +135,7 @@ class ConnectionsEmitterTest {
 
     @Test
     void aPagesEdgesPageInfoAndCountReadTheClosure() throws Exception {
-        try (var harness = compile()) {
+        try (var harness = compile(shapes)) {
             var outer = harness.load(PKG + ".util." + ConnectionsEmitter.CLASS_NAME);
             var films = Arrays.stream(outer.getClasses()).filter(c -> c.getSimpleName().equals("FilmsConnection"))
                 .findFirst().orElseThrow();
@@ -152,7 +166,7 @@ class ConnectionsEmitterTest {
 
     @Test
     void anEmptyPageHasNoCursors() throws Exception {
-        try (var harness = compile()) {
+        try (var harness = compile(shapes)) {
             var outer = harness.load(PKG + ".util." + ConnectionsEmitter.CLASS_NAME);
             var actors = Arrays.stream(outer.getClasses()).filter(c -> c.getSimpleName().equals("ActorsConnection"))
                 .findFirst().orElseThrow();
@@ -167,7 +181,7 @@ class ConnectionsEmitterTest {
 
     @Test
     void registerWiresExactlyThePositionFillingFieldsToTheirMembers() throws Exception {
-        try (var harness = compile()) {
+        try (var harness = compile(shapes)) {
             var outer = harness.load(PKG + ".util." + ConnectionsEmitter.CLASS_NAME);
             var registry = graphql.schema.GraphQLCodeRegistry.newCodeRegistry();
             outer.getMethod("register", graphql.schema.GraphQLCodeRegistry.Builder.class).invoke(null, registry);
@@ -202,53 +216,42 @@ class ConnectionsEmitterTest {
     }
 
     /**
-     * The members no authored connection of the fact document fills, nodes and facets, over a
-     * connection that fills every position: what register hands each field. A facets field's
-     * failure is routed, here through a router stand-in that answers a marker.
+     * A count is a statement of its own, so it can fail while the page stands: the count's failure is
+     * the error router's to answer, and the edges of the same connection still answer.
+     */
+    @Test
+    void registerRoutesAFailedCount_andTheEdgesStillAnswer() throws Exception {
+        try (var harness = compile(shapes)) {
+            var outer = harness.load(PKG + ".util." + ConnectionsEmitter.CLASS_NAME);
+            var built = registered(outer);
+            Function<Record, String> cursorOf = r -> "c" + r.get(0);
+            Function<Object, Integer> failing = env -> {
+                throw new IllegalStateException("no count");
+            };
+            var broken = connection(outer, "FilmsConnection")
+                .newInstance(elements(4, 5), false, false, cursorOf, failing);
+
+            assertThat(routedMessage(fetch(built, "FilmsConnection.totalCount", broken)))
+                .isEqualTo("redacted: no count");
+            assertThat((List<?>) fetch(built, "FilmsConnection.edges", broken)).hasSize(2);
+        }
+    }
+
+    /**
+     * The members no connection of {@code scenarios/connection-positions} fills, nodes and facets,
+     * over the faceted connection of {@code scenarios/connection-classes}, which fills every
+     * position: what register hands each field. Its facets field's failure is routed as its count's is.
      */
     @Test
     void registerHandsNodesAndFacetsTheirMembers_andRoutesAFailedFacets() throws Exception {
-        var shapes = new ConnectionsQuery.Shapes(
-            List.of(new ConnectionsQuery.Connection("BooksConnection", "BooksEdge", java.util.Map.of(
-                "edges", "EDGES", "nodes", "NODES", "pageInfo", "PAGE_INFO", "totalCount", "TOTAL_COUNT",
-                "facets", "FACETS"), "BooksConnectionFacets",
-                new java.util.TreeSet<>(List.of("totalCount", "facets")))),
-            List.of(new ConnectionsQuery.Edge("BooksEdge", java.util.Map.of("node", "NODE", "cursor", "CURSOR"))));
-        var units = new HashMap<String, TypeSpec>();
-        var runtime = new ConnectionsEmitter.Runtime(
-            ClassName.get(PKG + ".util", PageInfoClassGenerator.CLASS_NAME),
-            ClassName.get(PKG + ".util", "Facets"),
-            ClassName.get(PKG + ".schema", "ErrorRouter"));
-        for (TypeSpec spec : ConnectionsEmitter.emit(shapes, PKG, runtime)) {
-            units.put(PKG + ".util." + spec.name(), spec);
-        }
-        for (TypeSpec spec : PageInfoClassGenerator.generate()) {
-            units.put(PKG + ".util." + spec.name(), spec);
-        }
-        var mod = new javax.lang.model.element.Modifier[] {
-            javax.lang.model.element.Modifier.PUBLIC, javax.lang.model.element.Modifier.STATIC};
-        units.put(PKG + ".util.Facets", TypeSpec.classBuilder("Facets")
-            .addModifiers(javax.lang.model.element.Modifier.PUBLIC)
-            .addType(TypeSpec.classBuilder("BooksConnectionFacets").addModifiers(mod).build())
-            .build());
-        units.put(PKG + ".schema.ErrorRouter", TypeSpec.classBuilder("ErrorRouter")
-            .addModifiers(javax.lang.model.element.Modifier.PUBLIC)
-            .addMethod(com.palantir.javapoet.MethodSpec.methodBuilder("surfaceClientErrorOrRedact")
-                .addModifiers(mod)
-                .returns(Object.class)
-                .addParameter(Throwable.class, "thrown")
-                .addParameter(ClassName.get("graphql.schema", "DataFetchingEnvironment"), "env")
-                .addStatement("return $S + thrown.getMessage()", "routed: ")
-                .build())
-            .build());
-        try (var harness = EmittedCodeHarness.compileStrictly(units)) {
+        var classes = FACTS.read("scenarios/connection-classes", graph -> ConnectionsQuery.read(graph.handle()));
+        var faceted = classes.connections().stream()
+            .filter(c -> c.typeName().equals("QueryFilmsByTitleConnection")).findFirst().orElseThrow();
+        assertThat(faceted.positions()).contains("EDGES", "NODES", "PAGE_INFO", "TOTAL_COUNT", "FACETS");
+        try (var harness = compile(classes)) {
             var outer = harness.load(PKG + ".util." + ConnectionsEmitter.CLASS_NAME);
-            var registry = graphql.schema.GraphQLCodeRegistry.newCodeRegistry();
-            outer.getMethod("register", graphql.schema.GraphQLCodeRegistry.Builder.class).invoke(null, registry);
-            var built = registry.build();
-            var books = Arrays.stream(outer.getClasses()).filter(c -> c.getSimpleName().equals("BooksConnection"))
-                .findFirst().orElseThrow();
-            var facetsRecord = harness.load(PKG + ".util.Facets$BooksConnectionFacets")
+            var built = registered(outer);
+            var facetsRecord = harness.load(PKG + ".util.Facets$" + faceted.facetsTypeName())
                 .getDeclaredConstructor().newInstance();
             Function<Record, String> cursorOf = r -> "c" + r.get(0);
             Function<Object, Integer> countOf = env -> 3;
@@ -256,19 +259,43 @@ class ConnectionsEmitterTest {
             Function<Object, Object> failing = env -> {
                 throw new IllegalStateException("no facets");
             };
-            var page = books.getConstructors()[0].newInstance(elements(8, 9), false, false, cursorOf, countOf, facetsOf);
-            var broken = books.getConstructors()[0].newInstance(elements(8), false, false, cursorOf, countOf, failing);
+            var constructor = connection(outer, faceted.typeName());
+            var page = constructor.newInstance(elements(8, 9), false, false, cursorOf, countOf, facetsOf);
+            var broken = constructor.newInstance(elements(8), false, false, cursorOf, countOf, failing);
 
-            assertThat(((List<?>) fetch(built, "BooksConnection.nodes", page)))
+            assertThat(((List<?>) fetch(built, "QueryFilmsByTitleConnection.nodes", page)))
                 .extracting(r -> ((Record) r).get(0)).containsExactly(8, 9);
-            assertThat(fetch(built, "BooksConnection.facets", page)).isSameAs(facetsRecord);
-            assertThat(fetch(built, "BooksConnection.facets", broken)).isEqualTo("routed: no facets");
-            assertThat(fetch(built, "BooksConnection.totalCount", page)).isEqualTo(3);
-            var edges = (List<?>) fetch(built, "BooksConnection.edges", page);
-            assertThat(fetch(built, "BooksEdge.cursor", edges.get(1))).isEqualTo("c9");
-            assertThat(((Record) fetch(built, "BooksEdge.node", edges.get(0))).get(0)).isEqualTo(8);
-            assertThat(invoke(fetch(built, "BooksConnection.pageInfo", page), "endCursor")).isEqualTo("c9");
+            assertThat(fetch(built, "QueryFilmsByTitleConnection.facets", page)).isSameAs(facetsRecord);
+            assertThat(routedMessage(fetch(built, "QueryFilmsByTitleConnection.facets", broken)))
+                .isEqualTo("redacted: no facets");
+            assertThat(fetch(built, "QueryFilmsByTitleConnection.totalCount", page)).isEqualTo(3);
+            var edges = (List<?>) fetch(built, "QueryFilmsByTitleConnection.edges", page);
+            assertThat(fetch(built, faceted.edgeTypeName() + ".cursor", edges.get(1))).isEqualTo("c9");
+            assertThat(((Record) fetch(built, faceted.edgeTypeName() + ".node", edges.get(0))).get(0)).isEqualTo(8);
+            assertThat(invoke(fetch(built, "QueryFilmsByTitleConnection.pageInfo", page), "endCursor"))
+                .isEqualTo("c9");
         }
+    }
+
+    /** The registry {@code register} fills. */
+    private static graphql.schema.GraphQLCodeRegistry registered(Class<?> outer) throws Exception {
+        var registry = graphql.schema.GraphQLCodeRegistry.newCodeRegistry();
+        outer.getMethod("register", graphql.schema.GraphQLCodeRegistry.Builder.class).invoke(null, registry);
+        return registry.build();
+    }
+
+    private static java.lang.reflect.Constructor<?> connection(Class<?> outer, String typeName) {
+        return Arrays.stream(outer.getClasses()).filter(c -> c.getSimpleName().equals(typeName))
+            .findFirst().orElseThrow().getConstructors()[0];
+    }
+
+    /** The message of the one error the {@link ErrorRouter} stub answered with, and no data beside it. */
+    private static String routedMessage(Object fetched) {
+        assertThat(fetched).isInstanceOf(graphql.execution.DataFetcherResult.class);
+        var result = (graphql.execution.DataFetcherResult<?>) fetched;
+        assertThat(result.getData()).isNull();
+        assertThat(result.getErrors()).hasSize(1);
+        return result.getErrors().get(0).getMessage();
     }
 
     private static graphql.schema.FieldCoordinates coordinates(String coordinate) {

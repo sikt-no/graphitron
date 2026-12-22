@@ -9,6 +9,7 @@ import com.palantir.javapoet.WildcardTypeName;
 import graphql.GraphQLContext;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
+import no.sikt.graphitron.emit.stub.ErrorRouter;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator;
@@ -142,7 +143,7 @@ class RootReadEmitterConnectionTest {
         var runtime = new ConnectionsEmitter.Runtime(
             ClassName.get(PACKAGE + ".util", PageInfoClassGenerator.CLASS_NAME),
             ClassName.get(PACKAGE + ".util", "Facets"),
-            ClassName.get(PACKAGE + ".schema", "ErrorRouter"));
+            ClassName.get(ErrorRouter.class));
         for (var spec : ConnectionsEmitter.emit(read.shapes(), PACKAGE, runtime)) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }

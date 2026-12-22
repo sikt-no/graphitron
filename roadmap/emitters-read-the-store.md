@@ -727,6 +727,9 @@ consider an sql query a private thing and each emitter should have its own").
     fields returning one connection type can take different arguments (Alf, 2026-11-18).
   * A field an author adds to `PageInfo` beyond the specification is refused (Alf, 2026-11-11); the
     refusal is owed, with an existing code if one fits and the reference page that states it.
+  * The moved fetchers keep the routing `ConnectionsEmitter.register` does today: a field that runs a
+    statement on request, one `graphitron_producer` states as `COUNT` or `FACETS`
+    (`ConnectionsQuery.Connection.pageFreeFields()`), answers its failure through the error router.
   * **A facets type's fields are registered from the store** `open`. `FetcherRegistrationsEmitter`
     picks a facets or facet value type's registrations by the walk's `GraphitronType.FacetsType` and
     `FacetValueType` and reads their components off the walk's form, so a facets type only the store

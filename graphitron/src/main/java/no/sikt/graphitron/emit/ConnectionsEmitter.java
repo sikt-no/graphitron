@@ -7,6 +7,7 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
+import no.sikt.graphitron.render.ErrorDispatchFragments;
 
 import javax.lang.model.element.Modifier;
 import java.util.List;
@@ -28,8 +29,9 @@ import java.util.List;
  *
  * <p>The class also registers every connection and edge field to its member, keyed by the field's
  * own name and served by the member of the position it fills, through one {@code register} method
- * the schema class calls. A facets field's failure is routed as every fetcher routes one: its
- * aggregate is per-request SQL, so a raw message would otherwise reach the client.
+ * the schema class calls. A field that runs a statement on request, the count or the facets, has its
+ * failure routed as every fetcher routes one, since the exception's message holds the statement and
+ * graphql-java would hand it to the client as it is.
  *
  * <p>The page info class, the facets records and the error router are other units' classes, named
  * by the caller.
@@ -52,7 +54,7 @@ public final class ConnectionsEmitter {
 
     /**
      * The classes the connections read that other units write: the page info, the facets records
-     * and the error router a failed facets field is routed through.
+     * and the error router a failed count or facets field is routed through.
      */
     public record Runtime(ClassName pageInfo, ClassName facets, ClassName errorRouter) {}
 
@@ -81,8 +83,10 @@ public final class ConnectionsEmitter {
 
     /**
      * Registers every connection and edge field to the member its position names on the field's
-     * type's class. The facets member runs the facets aggregate, so its failure is caught and
-     * routed; every other member reads the page or runs the count.
+     * type's class. A field that runs a statement on request, one of its type's page-free fields
+     * ({@link ConnectionsQuery.Connection#pageFreeFields}), has its failure routed; every other
+     * member reads the page already fetched. Which fields those are is the store's to say, not the
+     * position's.
      */
     private static MethodSpec register(ConnectionsQuery.Shapes shapes, String util, Runtime runtime) {
         var method = MethodSpec.methodBuilder("register")
@@ -92,25 +96,19 @@ public final class ConnectionsEmitter {
             var type = className(util, connection.typeName());
             connection.fieldPositions().forEach((field, position) -> {
                 var read = CodeBlock.of("(($T) env.getSource())", type);
-                CodeBlock fetcher = switch (position) {
+                var member = switch (position) {
                     case "EDGES" -> CodeBlock.of("$L.edges()", read);
                     case "NODES" -> CodeBlock.of("$L.nodes()", read);
                     case "PAGE_INFO" -> CodeBlock.of("$L.pageInfo()", read);
                     case "TOTAL_COUNT" -> CodeBlock.of("$L.totalCount(env)", read);
-                    case "FACETS" -> CodeBlock.builder()
-                        .add("{\n").indent()
-                        .add("try {\n").indent()
-                        .add("return $L.facets(env);\n", read)
-                        .unindent().add("} catch ($T e) {\n", Exception.class).indent()
-                        .add("return $L;\n", no.sikt.graphitron.render.ErrorDispatchFragments
-                            .redact(runtime.errorRouter(), "e"))
-                        .unindent().add("}\n")
-                        .unindent().add("}")
-                        .build();
+                    case "FACETS" -> CodeBlock.of("$L.facets(env)", read);
                     default -> throw new IllegalStateException("Graphitron generator bug: connection '"
                         + connection.typeName() + "' field '" + field + "' fills " + position
                         + ", which is no connection position");
                 };
+                var fetcher = connection.pageFreeFields().contains(field)
+                    ? CodeBlock.builder().add("{\n").indent().add(routed(member, runtime)).unindent().add("}").build()
+                    : member;
                 method.addStatement("codeRegistry.dataFetcher($T.coordinates($S, $S), ($T env) -> $L)",
                     FIELD_COORDINATES, connection.typeName(), field, ENV, fetcher);
             });
@@ -130,6 +128,20 @@ public final class ConnectionsEmitter {
             });
         }
         return method.build();
+    }
+
+    /**
+     * The statements of a fetcher body that answers {@code call} and hands what it throws to the
+     * error router. The body reads the {@code DataFetchingEnvironment} as {@code env}.
+     */
+    private static CodeBlock routed(CodeBlock call, Runtime runtime) {
+        return CodeBlock.builder()
+            .add("try {\n").indent()
+            .add("return $L;\n", call)
+            .unindent().add("} catch ($T e) {\n", Exception.class).indent()
+            .add(ErrorDispatchFragments.redactArm(runtime.errorRouter(), "e"))
+            .unindent().add("}\n")
+            .build();
     }
 
     private static TypeSpec edge(ConnectionsQuery.Edge edge) {
