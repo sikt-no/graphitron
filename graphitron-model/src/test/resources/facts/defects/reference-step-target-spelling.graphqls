@@ -1,12 +1,15 @@
 # How a written table name resolves against the catalog, event being declared in both multischema
 # schemas. A qualified spelling binds its schema and an unqualified one reaches every schema
 # declaring the name. A period with one side empty, or a second period, names no table: the empty
-# half is not read as unqualified and a third segment is not guessed at. A bare @table spells the
-# type's own name, which meets the catalog without regard to case. A path written as one object
-# rather than a list spells its table as a list's element does, multischema_b.event being written
-# only so.
+# half is not read as unqualified and a third segment is not guessed at. Event, which every path
+# lands on, qualifies its own @table, as an author must where a name is in two schemas. A bare
+# @table spells the type's own name, which meets the catalog without regard to case: Language
+# spells language, a table only public declares. A path written as one object rather than a list
+# spells its table as a list's element does, multischema_b.event being written only so.
 
-type Event @table { eventId: Int @field(name: "event_id") }
+type Event @table(name: "multischema_a.event") { eventId: Int @field(name: "event_id") }
+
+type Language @table { name: String }
 
 type Film @table(name: "film") {
   title: String
@@ -26,8 +29,7 @@ extend schema @expectEquals(relation: "graphitron_spelled_table", where: "spelli
   multischema_b.event, multischema_b, event,      1
   event,               multischema_a, event,      2
   event,               multischema_b, event,      2
-  Event,               multischema_a, event,      2
-  Event,               multischema_b, event,      2
+  Language,            public,        language,   1
   """)
 
 # A spelling naming no table is refused as naming nothing.

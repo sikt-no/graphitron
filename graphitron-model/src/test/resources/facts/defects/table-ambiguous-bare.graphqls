@@ -1,0 +1,19 @@
+# A bare @table spells the type's own name, and where that name is a table in more than one schema
+# the spelling is ambiguous: Event meets event in both multischema schemas, so it is one
+# TABLE_AMBIGUOUS defect at the @table, a row under it for each table it could mean. The author
+# qualifies the name with its schema to bind one.
+
+type Event @table { eventId: Int @field(name: "event_id") }
+
+type Query { events: [Event!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'TABLE_%'", rows: """
+  code,            type_name, source_line
+  TABLE_AMBIGUOUS, Event,     6
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_table", rows: """
+  code,            source_line, table_schema,  table_name
+  TABLE_AMBIGUOUS, 6,           multischema_a, event
+  TABLE_AMBIGUOUS, 6,           multischema_b, event
+  """)

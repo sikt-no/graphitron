@@ -4437,16 +4437,20 @@ COMMENT ON VIEW graphitron_producer_claim IS 'One producer claim a field has: on
 -- table-bound and unbound rules applies are decided by what was written; which table it is stays
 -- graphitron_tabletype's, which has no row for a claim the catalog does not settle. A type whose
 -- claims conflict, @table beside @error, still counts: CLAIMS_CONFLICT reports it, and the claim
--- holds as graphitron_tabletype's binding does. The three root operation names are left out on the
--- terms TableTypes leaves them out, so the two answers agree wherever the catalog resolves.
+-- holds as graphitron_tabletype's binding does. A type the schema binds to a root operation is left
+-- out: an @table there is refused as ROOT_OPERATION_TYPE_TABLE_BOUND, and a root is where
+-- occurrences start, not where they end. The roots are the schema's own, read off
+-- graphql_root_operation, so a type merely named Mutation that the schema does not bind is
+-- table-shaped like any other.
 CREATE VIEW graphitron_table_shaped_type (graph_name, type_name, named_type_kind) AS
 SELECT c.graph_name, c.coordinate, t.kind
   FROM graphitron_claim c
   JOIN graphitron_type t
     ON t.graph_name = c.graph_name AND t.type_name = c.coordinate AND t.kind IN ('OBJECT', 'INTERFACE')
  WHERE c.kind = 'TABLE_TYPE' AND c.priority = 0
-   AND c.coordinate NOT IN ('Query', 'Mutation', 'Subscription');
-COMMENT ON VIEW graphitron_table_shaped_type IS 'An object or interface type whose written @table claims it stands for rows of a table: one row per such type. For example type Film @table(name: "film") has a row whether or not the catalog holds film, while an @table on a union, or on a type named Query, has none.';
+   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation r
+                    WHERE r.graph_name = c.graph_name AND r.type_name = c.coordinate);
+COMMENT ON VIEW graphitron_table_shaped_type IS 'An object or interface type whose written @table claims it stands for rows of a table: one row per such type. For example type Film @table(name: "film") has a row whether or not the catalog holds film, while an @table on a union, or on the type the schema binds to its query root, has none.';
 -- COMMENT ON COLUMN graphitron_table_shaped_type.graph_name IS 'the owning graph''s partition';
 -- COMMENT ON COLUMN graphitron_table_shaped_type.type_name IS 'the type the claim is written on';
 -- COMMENT ON COLUMN graphitron_table_shaped_type.named_type_kind IS 'OBJECT or INTERFACE, as graphitron_tabletype carries it, for a reader asking about one kind';
@@ -19424,8 +19428,8 @@ INSERT INTO meta_relation VALUES
    'The producer family of graphitron_claim, under the name its readers spell. A plain filter, so a reader''s graph reaches the claims'' key; a reader asking whether a field claims one kind or two counts distinct kinds.'),
   ('graphitron_table_shaped_type', 'graph-type', 'graphitron',
    'An object or interface type whose written @table claims it stands for rows of a table: one row per such type.',
-   'For example type Film @table(name: "film") has a row whether or not the catalog holds film, while an @table on a union, or on a type named Query, has none.',
-   'Whether a type is table-shaped is decided by what the author wrote, and which table it is by the catalog. Every rule deciding a shape off the first joins this, so where an occurrence path ends, where a fetch starts and which of a table-bound and an unbound rule applies do not depend on the catalog resolving; a capture without one writes the occurrences a capture with one writes rather than spelling out every path through types it cannot bind. A plain filter over the type claims, so a view: every TABLE_TYPE claim is written at priority 0 by type-claims, and a conflicting claim still counts, as graphitron_tabletype''s binding does. An unresolved claim draws TABLE_UNRESOLVED and nothing downstream, the readers asking which table finding no graphitron_tabletype row.'),
+   'For example type Film @table(name: "film") has a row whether or not the catalog holds film, while an @table on a union, or on the type the schema binds to its query root, has none.',
+   'Whether a type is table-shaped is decided by what the author wrote, and which table it is by the catalog. Every rule deciding a shape off the first joins this, so where an occurrence path ends, where a fetch starts and which of a table-bound and an unbound rule applies do not depend on the catalog resolving; a capture without one writes the occurrences a capture with one writes rather than spelling out every path through types it cannot bind. A plain filter over the type claims, so a view: every TABLE_TYPE claim is written at priority 0 by type-claims, and a conflicting claim still counts, as graphitron_tabletype''s binding does. A type the schema binds to a root operation is left out, read off graphql_root_operation rather than by name: an @table there is refused as ROOT_OPERATION_TYPE_TABLE_BOUND, and a root is where occurrences start, not where they end. An unresolved claim draws TABLE_UNRESOLVED and nothing downstream, the readers asking which table finding no graphitron_tabletype row.'),
   ('graphitron_binding_claim', 'claim', 'graphitron',
    'What one binding claim names: one row per binding claim in graphitron_claim.',
    'For example a field carrying @field(name: "title") has a COLUMN row naming title, and an input field carrying @nodeId(typeName: "Film") @field(name: "film") a NODE_ID row naming Film with film as its target.',

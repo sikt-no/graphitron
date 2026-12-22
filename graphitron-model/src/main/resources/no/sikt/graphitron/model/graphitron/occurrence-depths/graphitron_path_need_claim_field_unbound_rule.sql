@@ -1,6 +1,6 @@
 -- The fieldUnbound rule's claims on the occurrences at the depth ?3, carrying its priority ?2: a field
--- whose target has no table and no member with one needs its target, starting and landing on its
--- source table, or landing on no table where its declaration writes a path.
+-- whose target carries no @table and has no member carrying one needs its target, starting and
+-- landing on its source table, or landing on no table where its declaration writes a path.
 SELECT DISTINCT o.graph_name, o.coordinate, ft.target_type_name AS target_type, 'fieldUnbound' AS rule,
        st.table_source_name AS start_source_name, st.table_schema AS start_schema,
        st.table_name AS start_table,
@@ -19,9 +19,9 @@ SELECT DISTINCT o.graph_name, o.coordinate, ft.target_type_name AS target_type, 
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_field_target ft ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
  WHERE o.graph_name = ?1 AND o.depth = ?3 AND o.kind = 'FIELD'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                      WHERE tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_member pm
-                     JOIN graphitron_tabletype mt
+                     JOIN graphitron_table_shaped_type mt
                        ON mt.graph_name = pm.graph_name AND mt.type_name = pm.member_type_name
                     WHERE pm.graph_name = ft.graph_name AND pm.container_name = ft.target_type_name)
