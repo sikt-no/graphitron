@@ -1,7 +1,7 @@
 ---
 id: R1159
 title: "Discarding a connection leaks its pool slot, and on IronJacamar the caller's identity"
-status: Spec
+status: Ready
 bucket: bug
 priority: 2
 theme: runtime-connection
@@ -133,7 +133,7 @@ Filip, 2026-12-22, each a lasting promise to consumers or a new demand on them:
 2. **When `abort` throws, the slot is given up rather than the guarantee.** The `08` arm was found afterwards, on IronJacamar, and keeps to this: it closes only what is known to be dead. A fan-out worker's own `abort` now gets the slot back when its statement ends, which narrows what is given up.
 3. **The manual requires a pool that notices dead connections**, rather than a check on every borrow that every request pays for.
 
-Proposed 2026-12-22, for Filip to confirm:
+Filip, 2026-12-22, confirmed after spec review round 2:
 
 4. **A lease whose connection another thread is still running on is released when that thread is done**, which can be after the response, and never if its statement never ends. Today's promise is once on every path. The alternatives are in the last section.
 
@@ -177,3 +177,5 @@ Question 1 passes. The goal says what a consumer gets: an abandoned connection n
 1. **Decision 4 is still unconfirmed, and the plan depends on it.** `PinnedConnection.abort` not releasing a refused lease, the worker finishing the job, the monitor, the `TenantScatterSubstrateTest` case and both manual edits under § Supplying it per request all assume a lease may be released after the response, or never. That changes a promise `mojo-configuration.adoc` makes today, "exactly once, on success, error and cancellation alike". Per `roadmap/workflow.adoc` ("Capturing a ruling is a decision"), only Alf or Filip can approve that. If the answer is no, the implementer builds one of the alternatives in § Other solutions instead, so the plan cannot go to an implementer as written. This fails question 2.
 
    To satisfy: record Filip's (or Alf's) answer on decision 4 under § Decisions. If they confirm it, nothing else needs to change and this is Ready. If they reject it, revise § Implementation, the manual text and § Tests to match the alternative they choose.
+
+   Resolved (session_01FY5UvsknTjkwW4YXghn4uJ, 2026-12-22): Filip confirmed decision 4 as written. § Decisions now records it, and nothing else in the plan changed.

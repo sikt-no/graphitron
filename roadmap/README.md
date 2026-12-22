@@ -22,10 +22,10 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R776` | An agent cannot run SQL against the fact store, only the queries we anticipated | Spec | 2026-08-21 | [plan](store-query-mcp-tool.md) |
 | `R1283` | An agent's own MCP server holds the whole supergraph its reactor builds | Spec | 2026-12-19 | [plan](agent-owns-its-mcp-server.md) |
 | `R1284` | Capture a set of Maven modules with the running graphitron, whatever version they configure <sub>blocked by: [graph-name-shared-by-two-executions](graph-name-shared-by-two-executions.md)</sub> | Spec | 2026-12-20 <sub>created 2026-12-19</sub> | [plan](capture-modules-with-the-running-version.md) |
-| `R1159` | Discarding a connection leaks its pool slot, and on IronJacamar the caller's identity | Spec | 2026-12-22 <sub>created 2026-11-05</sub> | [plan](evicted-connection-returns-to-pool-dead.md) |
 | `R1259` | Simplifying the capture model: graphitron reads graphql anchors, not graphql entries | Spec | 2026-12-11 | [plan](simplifying-the-capture-model.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
+| `R1159` | Discarding a connection leaks its pool slot, and on IronJacamar the caller's identity | Ready | 2026-12-22 <sub>created 2026-11-05</sub> | [plan](evicted-connection-returns-to-pool-dead.md) |
 | `R1285` | A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially | In Progress | 2026-12-21 <sub>created 2026-12-20</sub> | [plan](occurrence-expansion-bounded-without-catalog.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-12-01 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
 | `R1099` | Inputs navigate through output fields, and argMapping names its source <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-11-03 <sub>created 2026-10-24</sub> | [plan](input-navigation-through-output-fields.md) |
@@ -604,7 +604,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### runtime-connection
 
-- `R1159` [**Discarding a connection leaks its pool slot, and on IronJacamar the caller's identity**](evicted-connection-returns-to-pool-dead.md) — Spec, bug
+- `R1159` [**Discarding a connection leaks its pool slot, and on IronJacamar the caller's identity**](evicted-connection-returns-to-pool-dead.md) — Ready, bug
 - `R664` [**A growth-proof staged builder over the generated ExecutionInput factory**](execution-input-staged-builder.md) — Backlog, dx
 - `R469` [**Enable @defer/incremental delivery on the owned-connection path**](defer-under-owned-connections.md) — Backlog, architecture
 - `R468` [**Oracle/RAS execution-tier coverage for session identity hooks**](oracle-ras-session-hook-execution-coverage.md) — Backlog, architecture
