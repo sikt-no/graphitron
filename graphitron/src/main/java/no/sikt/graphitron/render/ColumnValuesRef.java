@@ -5,8 +5,9 @@ import com.palantir.javapoet.CodeBlock;
 
 /**
  * Where the generated column-value helper lives, {@code <outputPackage>.util.ColumnValues}, and the
- * one call on it a filter emits: {@code fromWire}, the column's own coercion of a client's wire
- * value behind the size bound every {@code ColumnValues} entry point applies. Generator configuration
+ * calls on it the store-fed emitters make: {@code fromWire}, the column's own coercion of a client's
+ * wire value behind the size bound every {@code ColumnValues} entry point applies, and
+ * {@code literal}, a read's database literal. Generator configuration
  * plus a fixed convention, as {@link NodeIdEncoderRef} is.
  */
 public final class ColumnValuesRef {
@@ -33,5 +34,13 @@ public final class ColumnValuesRef {
      */
     public static CodeBlock fromWire(String outputPackage, CodeBlock dataType, CodeBlock value) {
         return CodeBlock.of("$T.fromWire($L, $L)", of(outputPackage), dataType, value);
+    }
+
+    /**
+     * {@code ColumnValues.literal(<value>)}: a generated enum constant's database literal, any other
+     * value unchanged; what a {@code String} or {@code ID} over a database enum column answers.
+     */
+    public static CodeBlock literal(String outputPackage, CodeBlock value) {
+        return CodeBlock.of("$T.literal($L)", of(outputPackage), value);
     }
 }

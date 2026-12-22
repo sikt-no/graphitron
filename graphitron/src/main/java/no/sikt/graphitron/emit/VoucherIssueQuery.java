@@ -16,6 +16,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_A
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_SCALAR_TYPE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_VOUCHER_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_CLASS;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_ENUM_LITERAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
@@ -71,8 +72,12 @@ public final class VoucherIssueQuery {
         }
     }
 
-    /** One value a voucher vouches for: the vouched-for field's name, its column and its scalar. */
-    public record Component(String fieldName, ColumnRef column, ScalarConstant scalar) {
+    /**
+     * One value a voucher vouches for: the vouched-for field's name, its column and its scalar, and
+     * whether the value is read as its database literal ({@code graphitron_scalar_enum_literal} holds
+     * the scalar and the column's enum class), as the field itself answers it.
+     */
+    public record Component(String fieldName, ColumnRef column, ScalarConstant scalar, boolean literal) {
         public Component {
             Objects.requireNonNull(fieldName, "fieldName");
             Objects.requireNonNull(column, "column");
@@ -143,9 +148,10 @@ public final class VoucherIssueQuery {
         var sd = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED.as("sd");
         var se = GRAPHITRON_AST_SCALAR_TYPE_ENTRY;
         var gs = GRAPHITRON_SCALAR_CLASS.as("gs");
+        var el = GRAPHITRON_SCALAR_ENUM_LITERAL;
         var components = dsl.select(c.TYPE_NAME, v.COORDINATE, c.FIELD_NAME, col.COLUMN_NAME, col.JOOQ_NAME,
                 col.BINDING_TYPE, col.DATABASE_TYPE, t.JOOQ_NAME, s.TABLES_CLASS_FQN, f.NAMED_TYPE,
-                se.SCALAR_REF_CLASS_PART, se.SCALAR_REF_FIELD_PART, gs.TYPE_NAME)
+                se.SCALAR_REF_CLASS_PART, se.SCALAR_REF_FIELD_PART, gs.TYPE_NAME, el.TYPE_NAME)
             .from(c)
             // An @issue's vouched-for fields alone: the relation holds an @accept's too.
             .join(e).on(e.GRAPH_NAME.eq(c.GRAPH_NAME), e.SOURCE_NAME.eq(c.SOURCE_NAME),
@@ -166,6 +172,9 @@ public final class VoucherIssueQuery {
                 se.SOURCE_LINE.eq(sd.SOURCE_LINE), se.SOURCE_COLUMN.eq(sd.SOURCE_COLUMN))
             .leftJoin(gs).on(gs.GRAPH_NAME.eq(f.GRAPH_NAME), gs.TYPE_NAME.eq(f.NAMED_TYPE),
                 gs.SOURCE.eq("GENERATED"))
+            // The field answers the column's generated enum as its database literal, so the voucher does.
+            .leftJoin(el).on(el.GRAPH_NAME.eq(f.GRAPH_NAME), el.TYPE_NAME.eq(f.NAMED_TYPE),
+                el.SOURCE_NAME.eq(col.SOURCE_NAME), el.CLASS_FQN.eq(col.BINDING_TYPE))
             .where(c.GRAPH_NAME.eq(store.graphName()))
             .orderBy(c.TYPE_NAME, c.SOURCE_NAME, c.SOURCE_LINE, c.SOURCE_COLUMN, c.POSITION)
             .fetch();
@@ -190,7 +199,7 @@ public final class VoucherIssueQuery {
                 r.get(c.FIELD_NAME),
                 new ColumnRef(r.get(col.COLUMN_NAME), r.get(col.JOOQ_NAME), r.get(col.BINDING_TYPE),
                     r.get(col.DATABASE_TYPE)),
-                scalar));
+                scalar, r.get(el.TYPE_NAME) != null));
             tableByIssue.putIfAbsent(coordinate, new Table(r.get(s.TABLES_CLASS_FQN), r.get(t.JOOQ_NAME)));
         }
 

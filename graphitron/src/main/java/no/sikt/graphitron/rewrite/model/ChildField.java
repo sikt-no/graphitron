@@ -283,9 +283,11 @@ public sealed interface ChildField extends OutputField
         SourceLocation location,
         ColumnRef column,
         JoinStep.Hop hop,
-        String aliasName
+        String aliasName,
+        CallSiteCompaction.PlainValue compaction
     ) implements ChildField {
         public ParticipantColumnReferenceField {
+            java.util.Objects.requireNonNull(compaction, "compaction");
             if (!(hop.on() instanceof On.ColumnPairs)) {
                 throw new IllegalArgumentException(
                     "ParticipantColumnReferenceField.hop must be FK-derived (On.ColumnPairs); got "
@@ -1085,10 +1087,12 @@ public sealed interface ChildField extends OutputField
         String parentTypeName,
         String name,
         SourceLocation location,
-        String readName
+        String readName,
+        CallSiteCompaction.PlainValue compaction
     ) implements ChildField {
         public PivotSlotField {
             java.util.Objects.requireNonNull(readName, "readName");
+            java.util.Objects.requireNonNull(compaction, "compaction");
         }
         /**
          * A slot value is whatever the projected aggregate yields for its column, read by name
@@ -1146,14 +1150,15 @@ public sealed interface ChildField extends OutputField
                     + " the node key must be a single column; got arity "
                     + enc.encodeMethod().paramSignature().size());
             }
-            // The enum wrap is for database reads only: a typed column or a by-name read off a
+            // The enum wraps are for database reads only: a typed column or a by-name read off a
             // jOOQ record. An accessor or a default read yields developer code's value, which
             // the classifier never wraps; emission relies on that and has no arm for it.
-            if (compaction instanceof CallSiteCompaction.EnumKnownOrNull
+            if ((compaction instanceof CallSiteCompaction.EnumKnownOrNull
+                        || compaction instanceof CallSiteCompaction.EnumLiteral)
                     && !(locator instanceof ValueLocator.TypedColumn || locator instanceof ValueLocator.ByName)) {
                 throw new IllegalArgumentException(
-                    "RecordReadField '" + name + "' carries EnumKnownOrNull, which only a TypedColumn"
-                    + " or ByName read takes; got " + locator.getClass().getSimpleName());
+                    "RecordReadField '" + name + "' carries " + compaction.getClass().getSimpleName()
+                    + ", which only a TypedColumn or ByName read takes; got " + locator.getClass().getSimpleName());
             }
         }
         /**

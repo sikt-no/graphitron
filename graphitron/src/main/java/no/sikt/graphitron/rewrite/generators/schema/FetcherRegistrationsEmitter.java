@@ -331,9 +331,12 @@ public final class FetcherRegistrationsEmitter {
 
     private static void collectNestedTypes(GraphitronField field, Map<String, NestedTypeWiring> out) {
         // The pivot edge contributes its slots to the same first-occurrence-wins collection a
-        // nesting edge does: either representative produces the same fetcher per slot coordinate,
-        // because the read name derives from the slot's SDL name on both edges (the pivot's
-        // projected alias and the nesting column resolution consume the same derivation).
+        // nesting edge does. For a plain column, either representative produces the same fetcher
+        // per slot coordinate: the read name derives from the slot's SDL name on both edges (the
+        // pivot's projected alias and the nesting column resolution consume the same derivation),
+        // and on a type a pivot returns both pick the same compaction, asking only about the
+        // scalar (FieldBuilder.enumLiteralCompaction). A nested use's @reference or @nodeId,
+        // which a slot ignores, is not covered by this.
         if (field instanceof PivotSpecField p) {
             out.putIfAbsent(p.spec().projectionTypeName(),
                 new NestedTypeWiring(p.spec().projectionTypeName(),

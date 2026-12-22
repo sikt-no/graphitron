@@ -400,6 +400,15 @@ class BuildContext {
     java.util.Set<String> generatedScalars = java.util.Set.of();
 
     /**
+     * Which scalars answer a generated enum's value as the value the database stores, and the types a
+     * {@code @pivot} returns, as the store states them. The fetchers' plain column reads take
+     * {@link no.sikt.graphitron.rewrite.model.CallSiteCompaction.EnumLiteral} off it. None where the
+     * build was handed none.
+     */
+    no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals enumLiterals =
+        no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals.none();
+
+    /**
      * The fields of the types a {@code @construct} builds, by coordinate, as the store states them
      * ({@link no.sikt.graphitron.emit.ConstructEmission#owns}): the store emits their fetchers under every
      * parent reaching the type, so a nesting field leaves them beside its projected children.

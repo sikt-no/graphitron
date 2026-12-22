@@ -371,8 +371,11 @@ public final class PlanCompileGraph {
                     runtimeUnit(no.sikt.graphitron.emit.VoucherRuntime.REQUEST_REJECTED)
                         .ifPresent(r -> declared(units.get(0), r));
                 // The codec signs with the keys and throws the rejection.
-                // The voucher fetchers sign through the codec's issuers.
-                case VOUCHER_FETCHERS -> precise(units.get(0), require(GlobalUnitKind.VOUCHER_CODEC));
+                // The voucher fetchers sign through the codec's issuers, and read a vouched-for enum value as its database literal through ColumnValues.
+                case VOUCHER_FETCHERS -> {
+                    precise(units.get(0), require(GlobalUnitKind.VOUCHER_CODEC));
+                    precise(units.get(0), require(GlobalUnitKind.COLUMN_VALUES));
+                }
                 // The cap's javadoc names the runtime's default.
                 case VOUCHED_VALUE_LIMIT -> runtimeUnit("GraphitronRuntime")
                     .ifPresent(r -> declared(units.get(0), r));

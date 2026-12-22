@@ -109,7 +109,6 @@ public class ConnectionHelperClassGenerator {
     private static final ClassName MAP              = ClassName.get("java.util", "Map");
     private static final ClassName ARRAY_LIST       = ClassName.get("java.util", "ArrayList");
     private static final ClassName BASE64           = ClassName.get("java.util", "Base64");
-    private static final ClassName ENUM_TYPE        = ClassName.get("org.jooq", "EnumType");
     private static final ClassName DATA_TYPE_EXCEPTION = ClassName.get("org.jooq.exception", "DataTypeException");
     private static final ClassName SQL_DATA_TYPE    = ClassName.get("org.jooq.impl", "SQLDataType");
 
@@ -373,8 +372,7 @@ public class ConnectionHelperClassGenerator {
             .addStatement("$T value = record.get(column)", t)
             .addStatement("if (value == null) return null")
             .addStatement("Object database = column.getDataType().getConverter().to(value)")
-            .addStatement("return database instanceof $T ? (($T) database).getLiteral() : database",
-                ENUM_TYPE, ENUM_TYPE)
+            .addStatement("return $T.literal(database)", columnValuesClass)
             .build();
 
         // --- writeJsonString(StringBuilder, String) ---

@@ -15,6 +15,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_COMPONENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_ENUM_LITERAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 
 /**
@@ -46,8 +47,12 @@ public final class ConstructEmission {
         String field();
     }
 
-    /** A column field, which returns the component its slot names. */
-    public record ComponentRead(String field, String slot) implements FieldRead {
+    /**
+     * A column field, which returns the component its slot names: as the value the database stores
+     * where {@code literal}, the field's scalar reading the component's generated enum class that way
+     * ({@code graphitron_scalar_enum_literal}).
+     */
+    public record ComponentRead(String field, String slot, boolean literal) implements FieldRead {
         public ComponentRead {
             Objects.requireNonNull(field, "field");
             Objects.requireNonNull(slot, "slot");
@@ -195,10 +200,10 @@ public final class ConstructEmission {
         // typeId where it is a foreign node id.
         var s = GRAPHITRON_ELEMENT_SLOT;
         var fn = GRAPHITRON_BINDING_CLAIM.as("foreign");
-        record Slotted(String type, String field, int ordinal, String typeId, List<String> slots) {}
+        record Slotted(String type, String field, int ordinal, String typeId, String scalar, List<String> slots) {}
         var slotted = new LinkedHashMap<String, Slotted>();
         store.dsl()
-            .select(f.TYPE_NAME, f.FIELD_NAME, f.ORDINAL, fn.NAMED, s.SPELLING)
+            .select(f.TYPE_NAME, f.FIELD_NAME, f.ORDINAL, fn.NAMED, s.SPELLING, f.NAMED_TYPE)
             .from(f)
             .join(s).on(s.GRAPH_NAME.eq(f.GRAPH_NAME), s.COORDINATE.eq(f.COORDINATE))
             .leftJoin(fn).on(fn.GRAPH_NAME.eq(f.GRAPH_NAME), fn.COORDINATE.eq(f.COORDINATE),
@@ -206,8 +211,16 @@ public final class ConstructEmission {
             .where(f.GRAPH_NAME.eq(store.graphName()), f.TYPE_NAME.in(built))
             .orderBy(f.TYPE_NAME, f.ORDINAL, s.POSITION)
             .forEach(r -> slotted.computeIfAbsent(r.value1() + "." + r.value2(),
-                    k -> new Slotted(r.value1(), r.value2(), r.value3(), r.value4(), new ArrayList<>()))
+                    k -> new Slotted(r.value1(), r.value2(), r.value3(), r.value4(), r.value6(), new ArrayList<>()))
                 .slots().add(r.value5()));
+
+        // The scalars that read a generated enum class as its database literal, with the class.
+        var el = GRAPHITRON_SCALAR_ENUM_LITERAL;
+        var literals = store.dsl()
+            .selectDistinct(el.TYPE_NAME, el.CLASS_FQN)
+            .from(el)
+            .where(el.GRAPH_NAME.eq(store.graphName()))
+            .fetchSet(r -> r.value1() + " " + r.value2());
 
         var types = new LinkedHashMap<String, Type>();
         for (String type : built) {
@@ -217,7 +230,9 @@ public final class ConstructEmission {
                 .sorted(java.util.Comparator.comparingInt(Slotted::ordinal))
                 .forEach(sl -> reads.add(sl.typeId() != null
                     ? new ForeignNodeIdRead(sl.field(), sl.typeId(), sl.slots())
-                    : new ComponentRead(sl.field(), sl.slots().getFirst())));
+                    : new ComponentRead(sl.field(), sl.slots().getFirst(), components.getOrDefault(type, List.of())
+                        .stream().filter(c -> c.slot().equals(sl.slots().getFirst()))
+                        .anyMatch(c -> literals.contains(sl.scalar() + " " + c.javaType())))));
             types.put(type, new Type(type, components.getOrDefault(type, List.of()), reads));
         }
         return new ConstructEmission(constructs, declaringTypes, fieldNames, types, constants(store, constructs, types));

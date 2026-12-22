@@ -12,6 +12,7 @@ type Query {
   applications: [Application!]!
   vouchedReports: [VgsRapport!]!
   applicants: [Soker!]!
+  ratedFilms: [FilmRatingVoucher!]!
 }
 
 type Language @table(name: "language") {
@@ -30,6 +31,13 @@ type Inventory @table(name: "inventory") {
 type FilmVoucher @table(name: "film") @issue(scope: "films", ttl: "PT5M", vouchesFor: "title") {
   filmId: ID! @field(name: "film_id")
   title: String!
+}
+
+# A film vouching for its rating, a String over the mpaa_rating enum column: the voucher carries the value
+# the field answers, the one the database stores (NC-17 for film 3), not the generated constant's name.
+type FilmRatingVoucher @table(name: "film") @issue(scope: "film-ratings", ttl: "PT5M", vouchesFor: "rating") {
+  filmId: ID! @field(name: "film_id")
+  rating: String
 }
 
 # The voucher handover (VoucherAcceptExecutionTest): an application's results, written the way the

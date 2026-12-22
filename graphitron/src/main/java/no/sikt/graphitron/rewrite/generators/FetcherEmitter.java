@@ -256,7 +256,8 @@ public final class FetcherEmitter {
         // by-name form works identically against a compatible nesting parent's row, so a
         // pivot-first representative serves both generic-Record sources.
         if (recordArm instanceof ChildField.PivotSlotField slot) {
-            return CodeBlock.of("rec.get($T.field($T.name($S)))", DSL, DSL, slot.readName());
+            return plainValueRead(CodeBlock.of("rec.get($T.field($T.name($S)))", DSL, DSL, slot.readName()),
+                slot.compaction(), slot);
         }
         var cf = (ChildField.ColumnBackedField) recordArm;
         return switch (cf.compaction()) {
@@ -282,7 +283,8 @@ public final class FetcherEmitter {
      * The value a plain-value read hands graphql-java: {@code read} itself under
      * {@link CallSiteCompaction.Direct}, and {@code read} passed through the enum's generated
      * {@code knownOrNull} helper under {@link CallSiteCompaction.EnumKnownOrNull}, with the field's
-     * coordinate for the helper's log line. An expression, so the statement-shaped and the
+     * coordinate for the helper's log line, and through {@code ColumnValues.literal} under
+     * {@link CallSiteCompaction.EnumLiteral}. An expression, so the statement-shaped and the
      * expression-shaped read sites share it; exhaustive over {@link CallSiteCompaction.PlainValue}
      * with no default, so a new plain arm is a compile error here.
      */
@@ -291,6 +293,8 @@ public final class FetcherEmitter {
             case CallSiteCompaction.Direct ignored -> read;
             case CallSiteCompaction.EnumKnownOrNull e -> CodeBlock.of("$T.$L($L, $S)",
                 ClassName.bestGuess(e.helper().hostClassFqcn()), e.helper().methodName(), read, field.qualifiedName());
+            case CallSiteCompaction.EnumLiteral e -> CodeBlock.of("$T.$L($L)",
+                ClassName.bestGuess(e.helperClassFqcn()), CallSiteCompaction.EnumLiteral.METHOD, read);
         };
     }
 
@@ -643,8 +647,9 @@ public final class FetcherEmitter {
             // registered fetcher per slot coordinate serve both the pivot subselect's Record and
             // a compatible nesting parent's record.
             return sourceOnly(field.name(), fetchersClass, outputPackage,
-                CodeBlock.of("return (($T) source).get($T.field($T.name($S)));\n",
-                    RECORD, DSL, DSL, slot.readName()));
+                CodeBlock.of("return $L;\n", plainValueRead(
+                    CodeBlock.of("(($T) source).get($T.field($T.name($S)))", RECORD, DSL, DSL, slot.readName()),
+                    slot.compaction(), slot)));
         }
         if (field instanceof ChildField.ComputedField cmp) {
             // Wired by result-key alias: the type's $project unit inlines the developer's method
@@ -659,9 +664,10 @@ public final class FetcherEmitter {
             // carries the column's concrete type so jOOQ's converter returns the right Java value
             // (e.g. enum) when the column is a typed projection rather than a raw SQL identifier.
             return sourceOnly(field.name(), fetchersClass, outputPackage,
-                CodeBlock.of("return (($T) source).get($T.field($T.name($S), $T.class));\n",
-                    RECORD, DSL, DSL, pcrf.aliasName(),
-                    CatalogRefs.columnType(pcrf.column())));
+                CodeBlock.of("return $L;\n", plainValueRead(
+                    CodeBlock.of("(($T) source).get($T.field($T.name($S), $T.class))",
+                        RECORD, DSL, DSL, pcrf.aliasName(), CatalogRefs.columnType(pcrf.column())),
+                    pcrf.compaction(), pcrf)));
         }
         if (field instanceof ChildField.ColumnBackedReferenceField crf) {
             switch (crf.compaction()) {
@@ -886,10 +892,12 @@ public final class FetcherEmitter {
                 yield switch (compaction) {
                     case CallSiteCompaction.Direct ignored -> new FetcherBinding.Inline(
                         CodeBlock.of("$T.fetching($S)", propertyDataFetcher, dr.name()));
-                    // Unreachable: RecordReadField's constructor admits the enum wrap only on a
+                    // Unreachable: RecordReadField's constructor admits the enum wraps only on a
                     // typed-column or by-name read.
                     case CallSiteCompaction.EnumKnownOrNull ignored -> throw new IllegalStateException(
                         "record read " + field.qualifiedName() + ": EnumKnownOrNull on a DefaultRead locator");
+                    case CallSiteCompaction.EnumLiteral ignored -> throw new IllegalStateException(
+                        "record read " + field.qualifiedName() + ": EnumLiteral on a DefaultRead locator");
                     case CallSiteCompaction.NodeIdEncodeKeys encode -> throwingEnvDependent(field.name(), fetchersClass,
                         encodedReadReturn(
                             CodeBlock.of("($T) $T.fetching($S).get(env)",

@@ -397,6 +397,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_source_claim_object", Arm.DERIVED);
         registrations.put("graphitron_type_member", Arm.DERIVED);
         registrations.put("graphitron_scalar_class", Arm.DERIVED);
+        registrations.put("graphitron_scalar_enum_literal", Arm.DERIVED);
         registrations.put("graphitron_error_handler_source", Arm.DERIVED);
         registrations.put("graphitron_type_arrival", Arm.DERIVED);
         registrations.put("graphitron_occurrence_input_type", Arm.DERIVED);

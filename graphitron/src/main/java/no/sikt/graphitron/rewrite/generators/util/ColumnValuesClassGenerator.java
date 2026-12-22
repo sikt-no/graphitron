@@ -101,6 +101,14 @@ import java.util.Objects;
  * JSON cannot hold), is its {@code toString()} as a JSON string: the text of a character, uuid or
  * enum column, which is the database's own.
  *
+ * <p>{@code literal(value)} is the value a column read answers as text: an
+ * {@code org.jooq.EnumType}'s {@code getLiteral()}, the value the database stores, and any other
+ * value unchanged, {@code null} included. A jOOQ-generated enum does not override
+ * {@code toString()}, so without it a {@code String} or {@code ID} over a database enum column
+ * would answer the constant's name ({@code PG_13}) where the column holds {@code PG-13}. It tests
+ * the value rather than the column, so a read whose column is not known at generation calls it
+ * too; asking jOOQ to convert instead would change the text of a {@code jsonb} or binary value.
+ *
  * <p>{@code writtenByDatabase(type)} decides which party writes and reads a column's cursor
  * element, and it is the one place that is decided. Java does, through {@code toText} and
  * {@code fromDatabase}, for a column whose Java reading is exact: the forms Graphitron 9 issued
@@ -118,6 +126,7 @@ public class ColumnValuesClassGenerator {
     public static final String CLASS_NAME = "ColumnValues";
 
     private static final ClassName DATA_TYPE           = ClassName.get("org.jooq", "DataType");
+    private static final ClassName ENUM_TYPE           = ClassName.get("org.jooq", "EnumType");
     private static final ClassName CONVERTER           = ClassName.get("org.jooq", "Converter");
     private static final ClassName DATA_TYPE_EXCEPTION = ClassName.get("org.jooq.exception", "DataTypeException");
     private static final ClassName DSL                 = ClassName.get("org.jooq.impl", "DSL");
@@ -276,6 +285,14 @@ public class ColumnValuesClassGenerator {
         // zone is tested before timestamp; an INSTANT column is placed at UTC itself, since jOOQ's
         // Instant-to-OffsetDateTime coercion uses the JVM's zone. Asked only of a column
         // writtenByDatabase answers false for, which has a SQL type.
+        var literal = MethodSpec.methodBuilder("literal")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addJavadoc("The value the database stores for a generated enum constant, and any other value unchanged.\n")
+            .returns(Object.class)
+            .addParameter(Object.class, "value")
+            .addStatement("return value instanceof $T e ? e.getLiteral() : value", ENUM_TYPE)
+            .build();
+
         var toText = MethodSpec.methodBuilder("toText")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(TEXT)
@@ -596,6 +613,7 @@ public class ColumnValuesClassGenerator {
             .addMethod(databaseValue)
             .addMethod(fromDatabaseValue)
             .addMethod(toText)
+            .addMethod(literal)
             .addMethod(coerced)
             .addMethod(fraction)
             .addMethod(parseClass)

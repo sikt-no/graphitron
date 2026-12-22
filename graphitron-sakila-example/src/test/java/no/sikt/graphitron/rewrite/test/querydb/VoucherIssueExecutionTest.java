@@ -146,6 +146,25 @@ class VoucherIssueExecutionTest {
         }
     }
 
+    /**
+     * A vouched-for {@code String} over the {@code mpaa_rating} enum column carries the value the field
+     * answers, the one the database stores: film 3's {@code NC-17}, not the generated constant's name
+     * {@code NC_17}, which names no value of the column an accepting side could compare it with.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aVouchedForTextOverADatabaseEnumCarriesTheStoredValueTheFieldAnswers() {
+        var result = graphql.execute(Graphitron.newOwnedExecutionInput(session())
+            .query("{ ratedFilms { filmId rating internalGraphitronVoucher } }").build());
+        assertThat(result.getErrors()).isEmpty();
+        var films = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("ratedFilms");
+        var film = films.stream().filter(f -> "3".equals(f.get("filmId"))).findFirst().orElseThrow();
+        assertThat(film).containsEntry("rating", "NC-17");
+        var token = VoucherCodec.verifier(keys, Instant.now())
+            .verify("FilmRatingVoucher", (String) film.get("internalGraphitronVoucher"), "film-ratings", Set.of("rating"));
+        assertThat(token.vouchedFor()).containsExactly(Map.entry("rating", "NC-17"));
+    }
+
     @Test
     void anOperationsVouchersShareOneVouchIdAndAnotherOperationMintsAnother() {
         var verifier = VoucherCodec.verifier(keys, Instant.now());

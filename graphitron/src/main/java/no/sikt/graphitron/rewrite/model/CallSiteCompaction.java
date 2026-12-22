@@ -21,13 +21,16 @@ package no.sikt.graphitron.rewrite.model;
  *   <li>{@link EnumKnownOrNull} — the read is one text value of a GraphQL enum, passed through
  *       the enum's generated {@code knownOrNull} helper so a database value the enum does not
  *       name resolves to {@code null} instead of a serialization error.</li>
+ *   <li>{@link EnumLiteral} — the read is a generated enum's value under a {@code String} or
+ *       {@code ID} field, passed through the generated {@code ColumnValues.literal} helper so the
+ *       field answers the value the database stores rather than the constant's name.</li>
  *   <li>{@link NodeIdEncodeKeys} — wrap the column(s) in the per-Node {@code encode<TypeName>}
  *       helper to produce a base64-encoded NodeId. The {@link HelperRef.Encode} reference
  *       carries both the helper class and the column shape so the emitter does not reconstruct
  *       names from the typeId at emission time.</li>
  * </ul>
  *
- * <p>The first two are {@link PlainValue}s: the projection is the plain column and the read
+ * <p>The first three are {@link PlainValue}s: the projection is the plain column and the read
  * yields one value. Read sites switch over {@link PlainValue} and {@link NodeIdEncodeKeys} with
  * no default, so a new arm is a compile error at each of them rather than a silent fall-through
  * to today's emission.
@@ -38,7 +41,7 @@ public sealed interface CallSiteCompaction permits CallSiteCompaction.PlainValue
      * The arms whose projection is the plain column and whose read yields one value, which the
      * read may pass through a single-argument wrapper before it reaches the wire.
      */
-    sealed interface PlainValue extends CallSiteCompaction permits Direct, EnumKnownOrNull {}
+    sealed interface PlainValue extends CallSiteCompaction permits Direct, EnumKnownOrNull, EnumLiteral {}
 
     /** Plain SELECT-term projection — the column's value is the field's value. */
     record Direct() implements PlainValue {}
@@ -70,6 +73,22 @@ public sealed interface CallSiteCompaction permits CallSiteCompaction.PlainValue
         /** The host class's simple name, the part after the last package separator. */
         public String hostSimpleName() {
             return hostClassFqcn.substring(hostClassFqcn.lastIndexOf('.') + 1);
+        }
+    }
+
+    /**
+     * Pass the read through the generated {@code ColumnValues.literal} helper, which answers a
+     * jOOQ-generated enum constant's database literal and any other value unchanged. Chosen at
+     * classification for a {@code String} or {@code ID} field whose column binds a class the store
+     * reads that way for the scalar, and for a read whose class is not known where the scalar reads
+     * any class that way. {@code helperClassFqcn} names the {@code ColumnValues} class the run emits.
+     */
+    record EnumLiteral(String helperClassFqcn) implements PlainValue {
+        /** The generated helper's method name. */
+        public static final String METHOD = "literal";
+
+        public EnumLiteral {
+            java.util.Objects.requireNonNull(helperClassFqcn, "helperClassFqcn");
         }
     }
 

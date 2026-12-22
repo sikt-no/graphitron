@@ -273,6 +273,31 @@ public final class TestSchemaHelper {
             bundle.model(), graph.handle()));
     }
 
+    /**
+     * {@link #documentCompileGraph}, with the voucher runtime and the store-rendered voucher fetchers
+     * among the fixed runtime units, as a generating run of a graph that issues renders them.
+     */
+    public static no.sikt.graphitron.rewrite.compile.PlanCompileGraph.Projection issuingDocumentCompileGraph(
+            FactGraphs.Reader facts, String path) {
+        var ctx = TestConfiguration.testContext();
+        var bundle = walkBundle(no.sikt.graphitron.model.test.Scenario.load(path).composed(), ctx);
+        return facts.read(path, graph -> {
+            var fixed = new java.util.ArrayList<>(
+                no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(ctx.outputPackage()));
+            fixed.addAll(no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter
+                .renderVoucherRuntime(ctx.outputPackage()));
+            fixed.add(new no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit(
+                no.sikt.graphitron.command.GlobalUnitKind.VOUCHER_FETCHERS,
+                new no.sikt.graphitron.plan.GeneratedUnits(ctx.outputPackage()).vouchers(),
+                no.sikt.graphitron.emit.VoucherIssueEmitter.render(
+                    no.sikt.graphitron.emit.VoucherIssueQuery.read(graph.handle()), ctx.outputPackage())));
+            return no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(
+                no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
+                    bundle.usesOneOf(), ctx.outputPackage(), graph.handle()),
+                fixed, bundle.model(), graph.handle());
+        });
+    }
+
     /** A store-backed plan and the store's record accessors, read in the one capture window. */
     private record StoreBacked(no.sikt.graphitron.plan.EmitPlan plan,
                                no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,

@@ -21,7 +21,9 @@ import java.util.Map;
  * operation's issuer for the field's scope and lifetime. The components' columns are on the row
  * because the type's projection selects them whenever the field is selected, so the fetcher reads the
  * row it is handed and runs no statement. Each value is serialized by its own scalar before it is
- * signed, so the voucher carries what a plain representation of the field would have.
+ * signed, so the voucher carries what a plain representation of the field would have: a {@code String}
+ * or {@code ID} over a database enum column passes through {@code ColumnValues.literal} first, as the
+ * field's own fetcher does, so the voucher carries the value the database stores.
  */
 public final class VoucherIssueEmitter {
 
@@ -73,10 +75,14 @@ public final class VoucherIssueEmitter {
             .addStatement("$T context = env.getGraphQlContext()", GRAPHQL_CONTEXT)
             .addStatement("$T vouchedFor = new $T<>()", map, LinkedHashMap.class);
         for (var component : issue.components()) {
-            body.addStatement("vouchedFor.put($S, $T.$L.getCoercing().serialize(row.get($T.$L.$L), context, env.getLocale()))",
+            var read = CodeBlock.of("row.get($T.$L.$L)", table, issue.table().javaFieldName(), component.column().javaName());
+            if (component.literal()) {
+                read = no.sikt.graphitron.render.ColumnValuesRef.literal(outputPackage, read);
+            }
+            body.addStatement("vouchedFor.put($S, $T.$L.getCoercing().serialize($L, context, env.getLocale()))",
                 component.fieldName(),
                 CatalogRefs.className(component.scalar().ownerClassName()), component.scalar().fieldName(),
-                table, issue.table().javaFieldName(), component.column().javaName());
+                read);
         }
         body.addStatement("return context.<$T>get($T.class).issuer($S, $T.parse($S)).sign($S, vouchedFor)",
             issuers, issuers, issue.scope(), Duration.class, issue.ttl().toString(), issue.typeName());

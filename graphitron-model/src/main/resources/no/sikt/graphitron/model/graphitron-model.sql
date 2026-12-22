@@ -7421,6 +7421,28 @@ COMMENT ON COLUMN graphitron_scalar_class.source IS 'which source answered: BUIL
 -- A reader holding a parameter's type asks whether any scalar arrives as it.
 CREATE INDEX graphitron_scalar_class_java_ix ON graphitron_scalar_class (graph_name, java_class);
 
+-- A missing row is no claim that a value passes through unchanged: a GraphQL enum over a text column
+-- has none and is still mapped by its enum, and an enum array column has none because the catalog
+-- captures no element class for it.
+CREATE TABLE graphitron_scalar_enum_literal (
+  graph_name  VARCHAR NOT NULL,
+  type_name   VARCHAR NOT NULL,
+  source_name VARCHAR NOT NULL,
+  class_fqn   VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name, source_name, class_fqn),
+  -- The scalar, by its class's own key; a scalar that stops arriving as text takes its rows.
+  FOREIGN KEY (graph_name, type_name)
+    REFERENCES graphitron_scalar_class (graph_name, type_name) ON DELETE CASCADE,
+  -- The enum class, by the catalog's own key; a class the catalog no longer binds takes its rows.
+  FOREIGN KEY (source_name, class_fqn)
+    REFERENCES sql_enum_binding (source_name, class_fqn) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_scalar_enum_literal IS 'A scalar that answers a generated enum class''s value as the value the database stores: one row per text scalar and enum class jOOQ generated for a database enum type. For example String and the class generated for mpaa_rating, so a String field over film.rating answers PG-13 rather than the constant''s name PG_13.';
+COMMENT ON COLUMN graphitron_scalar_enum_literal.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_scalar_enum_literal.type_name IS 'the scalar: a built-in whose graphitron_scalar_class row is java.lang.String, which is String and ID. A @scalarType or @generatedScalar scalar has no row, its own coercion deciding what it answers';
+COMMENT ON COLUMN graphitron_scalar_enum_literal.source_name IS 'the catalog source binding the class, one of the graph''s own';
+COMMENT ON COLUMN graphitron_scalar_enum_literal.class_fqn IS 'the enum class, as sql_enum_binding names it, one whose type_name is set: a class jOOQ generated for a database enum type. A converter-bound Java enum has no database literal and no row. A missing row is no claim that a value passes through unchanged: a GraphQL enum over a text column has none and is still mapped by its enum, and an array column has none because its element class is not captured';
+
 CREATE TABLE graphitron_type_arrival (
   graph_name    VARCHAR   NOT NULL,
   type_name     VARCHAR   NOT NULL,
@@ -14997,6 +15019,7 @@ INSERT INTO meta_stage_write VALUES
   ('macro-expansion', 'graphitron_type'),
   ('macro-expansion', 'graphitron_type_member'),
   ('macro-expansion', 'graphitron_scalar_class'),
+  ('macro-expansion', 'graphitron_scalar_enum_literal'),
   ('macro-expansion', 'graphitron_type_arrival'),
   ('macro-expansion', 'graphitron_edge'),
   ('macro-expansion', 'graphitron_connection'),
@@ -16771,6 +16794,9 @@ INSERT INTO meta_grain VALUES
   ('expanded-type',
    'one type the generator works with in one graph, whether an author declared it or macro expansion minted it',
    'graph_name, type_name', 'sdl'),
+  ('scalar-enum-literal',
+   'one text scalar and one enum class jOOQ generated for a database enum type, where the scalar answers the class''s values as their database literals, in one graph',
+   'graph_name, type_name, source_name, class_fqn', 'catalog'),
   ('type-arrival',
    'one way one input type''s value may be handed to a declared Java type in one graph: as one named class, or as any class outside the JDK',
    'graph_name, type_name, arrival_kind, arrival_key', 'sdl'),
@@ -19135,6 +19161,10 @@ INSERT INTO meta_relation VALUES
    'The Java class a scalar''s values arrive as: one row per scalar whose class is known.',
    'For example Int arrives as java.lang.Integer, scalar Money @scalarType(scalar: "com.example.Scalars.MONEY") as the input type of the constant''s Coercing, and scalar Path @generatedScalar(kind: SCHEMA_PATH) as java.lang.String.',
    'A subtype of graphitron_type pinned to SCALAR. The built-in classes and the @scalarType resolution were spelled out in three rules, each re-deriving them on every evaluation and none scoping the constant to the graph''s classpath entries; stored here, by the gatherer that holds the document, the catalog of constants and the graph''s sources, the rules join one keyed table. The class graphql-java delivers is the fact: what a parameter of a primitive or another type accepts stays each reader''s rule, so no reader''s leniency becomes the fact. A scalar whose class is unknown, or whose constant two entries coerce differently, has no row. A @generatedScalar is a third source, read as java.lang.String, and the source column says which answered so a reader finding the generated scalars needs no relation of its own.'),
+  ('graphitron_scalar_enum_literal', 'scalar-enum-literal', 'graphitron',
+   'A scalar that answers a generated enum class''s value as the value the database stores: one row per text scalar and enum class jOOQ generated for a database enum type.',
+   'For example String and the class generated for mpaa_rating, so a String field over film.rating answers PG-13 rather than the constant''s name PG_13.',
+   'A read off a jOOQ record over an enum column yields the generated constant, and graphql-java''s String and ID turn it into text with String.valueOf, the constant''s name, a value the column does not hold. Which reads take the literal instead depends on the scalar and the enum class and nothing else about the field, so it is stated at that grain rather than per occurrence, and the fetchers, the vouchers and the constructed records read one row set rather than each spelling which scalars and which classes count. A product of graphitron_scalar_class and sql_enum_binding, written by macro expansion, the earliest stage holding both. A missing row is no claim that a value passes through unchanged: a GraphQL enum over a text column is mapped by its enum, and an array column has no element class captured.'),
   ('graphitron_type_arrival', 'type-arrival', 'graphitron',
    'One way an input type''s value may be handed to a parameter or a member: one row per type, arrival kind and class, the class absent where the type may arrive as any class outside the JDK.',
    'For example Int arrives as java.lang.Integer, as int and untyped as Object, an enum as java.lang.String and as any non-JDK class, an input object as any non-JDK class or the Map.',

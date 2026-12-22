@@ -370,9 +370,14 @@ public final class ProjectionEmitter {
             .endControlFlow()
             .addStatement("$T value = ($T) source", record, record);
         return switch (read) {
-            case ConstructEmission.ComponentRead component -> method
-                .addStatement("return value.$L()", componentName(type.component(component.slot())))
-                .build();
+            case ConstructEmission.ComponentRead component -> {
+                var value = CodeBlock.of("value.$L()", componentName(type.component(component.slot())));
+                yield method
+                    .addStatement("return $L", component.literal()
+                        ? no.sikt.graphitron.render.ColumnValuesRef.literal(outputPackage, value)
+                        : value)
+                    .build();
+            }
             case ConstructEmission.ForeignNodeIdRead id -> method
                 .addStatement("return $T.$L($L)", ClassName.get(outputPackage + ".util", "NodeIdEncoder"),
                     NodeIdHelperNames.encodeForeign(id.typeId()),

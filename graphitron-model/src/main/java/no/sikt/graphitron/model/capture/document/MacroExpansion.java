@@ -21,6 +21,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION_FACET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FACET_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_INHERITED_DIRECTIVE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_CLASS;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_ENUM_LITERAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_ARRIVAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE;
@@ -171,6 +172,11 @@ public final class MacroExpansion {
         store(dsl, graphName, GRAPHITRON_SCALAR_CLASS, "graphitron_scalar_class_rule",
             GRAPHITRON_SCALAR_CLASS.GRAPH_NAME, GRAPHITRON_SCALAR_CLASS.TYPE_NAME,
             GRAPHITRON_SCALAR_CLASS.KIND, GRAPHITRON_SCALAR_CLASS.JAVA_CLASS, GRAPHITRON_SCALAR_CLASS.SOURCE);
+        // Which text scalars answer a generated enum's value as its database literal, which reads
+        // the classes just stored.
+        store(dsl, graphName, GRAPHITRON_SCALAR_ENUM_LITERAL, "graphitron_scalar_enum_literal_rule",
+            GRAPHITRON_SCALAR_ENUM_LITERAL.GRAPH_NAME, GRAPHITRON_SCALAR_ENUM_LITERAL.TYPE_NAME,
+            GRAPHITRON_SCALAR_ENUM_LITERAL.SOURCE_NAME, GRAPHITRON_SCALAR_ENUM_LITERAL.CLASS_FQN);
         store(dsl, graphName, GRAPHITRON_TYPE_ARRIVAL, "graphitron_type_arrival_rule",
             GRAPHITRON_TYPE_ARRIVAL.GRAPH_NAME, GRAPHITRON_TYPE_ARRIVAL.TYPE_NAME,
             GRAPHITRON_TYPE_ARRIVAL.TYPE_KIND, GRAPHITRON_TYPE_ARRIVAL.ARRIVAL_KIND,

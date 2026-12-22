@@ -378,8 +378,10 @@ class EmissionCensusTest {
                 "Language.filmsByMixedFilter", "SessionStore.customersOfPrincipal",
                 "Store.customersByAddressDistrict", "Store.customersByFirstName", "Store.customersByNodeId",
                 "Store.customersFirstN"))
-            .containsEntry("PIVOT", List.of("Film.prices", "Film.pricesSplit", "Film.taglineTranslations",
-                "Film.titleTranslations", "Film.titleTranslationsSplit", "FilmActor.noteTranslations"))
+            .containsEntry("PIVOT", List.of("Film.enumLiteralPivotFirst", "Film.prices", "Film.pricesSplit",
+                "Film.taglineTranslations", "Film.titleTranslations", "Film.titleTranslationsSplit",
+                "FilmActor.noteTranslations", "Language.enumLiteralPivotSecond", "Language.ratingIdsByTitle",
+                "Language.ratingTextsByTitle"))
             .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId", "Customer.districtByCondition",
                 "Film.soleActorFirstName"))
             .containsOnlyKeys("INLINE_CHILD", "NARROWED_LIST", "PIVOT", "SCALAR_PATH");
@@ -403,8 +405,9 @@ class EmissionCensusTest {
             .containsEntry("ANY", List.of("Film.filmDetails", "Film.info", "Film.inlineBundle",
                 "PresenceHost.holdings", "PresenceHost.holdingsSplit"))
             // Only nullable ones, each provable: columns, keyed references and scalars down a keyed path.
-            .containsEntry("ALL", List.of("ConstructFilm.originalLanguage", "ConstructLanguage.stub", "FanAlpha.alphaPlacement",
-                "FanBeta.betaPlacement", "Film.blurb", "Film.detailsForMethod", "Film.info.meta",
+            .containsEntry("ALL", List.of("ConstructFilm.originalLanguage", "ConstructFilm.rated", "ConstructLanguage.stub",
+                "FanAlpha.alphaPlacement", "FanBeta.betaPlacement", "Film.blurb", "Film.detailsForMethod",
+                "Film.enumLiteralNestFirst", "Film.enumLiteralNestSecond", "Film.info.meta",
                 "Film.original", "Film.sameRowNested",
                 "Film.spoken", "Film.summary", "PivotNestingHost.labels",
                 "PivotNestingHost.labelsRequired", "PivotNestingHost.origin", "PivotNestingHost.texts",
@@ -427,7 +430,8 @@ class EmissionCensusTest {
     void theCensusOfTheExampleSchemasNestingTypes() {
         var flip = ProjectionFlip.of(projections, ProjectionEmitter.emitAll(projections, "census"), roots,
             sessionTypes, reaches, ConstructEmission.none());
-        assertThat(flip.nestingTypes()).as("the nesting types the store emits").containsExactly("CityNames", "LanguageStub");
+        assertThat(flip.nestingTypes()).as("the nesting types the store emits")
+            .containsExactly("CityNames", "FilmRatingStub", "LanguageStub");
         assertThat(flip.units().keySet()).as("the units the store emits in place of the walk's")
             .containsExactly("ConstructFilm", "ConstructLanguage", "NamedCity");
         var held = new TreeMap<String, List<String>>();
@@ -437,7 +441,8 @@ class EmissionCensusTest {
         assertThat(held)
             // Reached by a unit the store refuses: Actor's, Customer's, FanAlpha's, FanBeta's, Film's,
             // PivotNestingHost's and Store's.
-            .containsEntry("UNIT_NOT_EMITTED", List.of("ActorCategoryCounts", "FanAlphaPlacement",
+            .containsEntry("UNIT_NOT_EMITTED", List.of("ActorCategoryCounts", "EnumLiteralShared",
+                "EnumLiteralSharedText", "FanAlphaPlacement",
                 "FanBetaPlacement", "FilmBlurb", "FilmDetails", "FilmDetailsForMethod", "FilmInfo",
                 "FilmInlineBundle", "FilmOriginalLanguage", "FilmProjectedLeaves", "FilmSameRowNest",
                 "FilmSpokenLanguage", "FilmSummary", "HostLabels", "HostLabelsComputed", "HostLabelsMixed",

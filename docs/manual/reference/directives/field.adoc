@@ -35,6 +35,8 @@ type Customer @table(name: "customer") {
 
 A query selecting `firstName lastName` produces `SELECT customer.first_name AS "firstName", customer.last_name AS "lastName"`. The selection set drives the projection: ask only for `firstName` and the SELECT shrinks to one column.
 
+A `String` or `ID` field over a database enum column answers the value the database stores, not the name of the Java constant jOOQ generated for it (see xref:../../how-to/map-types-to-tables.adoc#text-over-database-enum[Text over a database enum]).
+
 On an *argument*, `@field` steers the column the filter binds to when the GraphQL argument name doesn't match the column name. From `Query.customers`:
 
 [source,graphql]

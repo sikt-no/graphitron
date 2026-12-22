@@ -1611,6 +1611,15 @@ type Query {
     # One type a @construct builds under two @table parents whose columns filling it are named
     # differently, each parent's unit emitted from the store.
     constructFilms: [ConstructFilm!]!
+    # Film records a @service returns, directly and held by a plain Java record.
+    enumLiteralFilms(ids: [Int!]!): [FilmRatingRow!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.EnumLiteralService",
+        method: "films"
+    })
+    enumLiteralShelves(ids: [Int!]!): [FilmRatingShelf!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.EnumLiteralService",
+        method: "shelves"
+    })
     constructLanguages: [ConstructLanguage!]!
 
     # Condition-join hops in filter paths. The reach EXISTS dispatches per hop on the join's
@@ -1724,6 +1733,7 @@ type NamedCity @table(name: "city") {
 type ConstructFilm @table(name: "film") {
     title: String
     originalLanguage: LanguageStub @construct(argMapping: "language_id: original_language_id")
+    rated: FilmRatingStub @construct(argMapping: "rating: rating")
 }
 
 # A language built into the same stub from its own key, language_id.
@@ -2904,6 +2914,9 @@ type Inventory @table(name: "inventory") {
     # The text-column enum read through a scalar @reference: the aliased subquery's value passes
     # through TextRating's known-or-null helper like a plain column read does.
     filmTextRating: TextRating @field(name: "TEXT_RATING") @reference(path: [{key: "inventory_film_id_fkey"}])
+    # Text over the database enum film.rating through the same scalar @reference: the value the
+    # database stores, not the jOOQ constant's name.
+    filmRating: String @field(name: "RATING") @reference(path: [{key: "inventory_film_id_fkey"}])
     # Field<FilmRecord> via DSL.row(...).convertFrom(...). Children of FilmCard read
     # from the lifted FilmRecord (PK only); the GraphQL field shape exposes filmId
     # which the ColumnFetcher resolves from the FilmRecord's setFilmId-populated value.
@@ -3151,6 +3164,14 @@ type Film implements Node & Searchable @table(name: "film") @node {
     sameRow: FilmSameRow @reference(path: [{key: "film_pkey"}])
     sameRowSplit: FilmSameRow @splitQuery @reference(path: [{key: "film_pkey"}])
     sameRowNested: FilmSameRowNest
+    # One type, two uses: a @pivot over a text column met first, then a nested field over film.rating.
+    enumLiteralPivotFirst: EnumLiteralShared
+        @reference(path: [{table: "film_translation"}])
+        @pivot(on: "lang_code", value: "title_txt", vocabulary: "EnumLiteralSharedLang")
+    enumLiteralNestSecond: EnumLiteralShared
+    # The other way round: a nested field over the text column text_rating here, and a @pivot over
+    # film.rating on Language.enumLiteralPivotSecond.
+    enumLiteralNestFirst: EnumLiteralSharedText
     # @pivot fixtures: discriminator-keyed aggregate projections over the film_translation /
     # film_price attribute tables. titleTranslations / taglineTranslations reuse one projection
     # type with different value columns through the PivotLang vocabulary enum; prices uses the
@@ -4092,6 +4113,14 @@ input FilmMixedNodeIdConditionFilter {
 type Language @table(name: "language") {
     languageId: Int!    @field(name: "LANGUAGE_ID")
     name:       String! @field(name: "NAME")
+    # @pivot over the enum column film.rating, into ID slots and into String slots: each answers the
+    # value the database stores.
+    ratingIdsByTitle: FilmRatingIdSlots @reference(path: [{key: "film_language_id_fkey"}])
+        @pivot(on: "title", value: "rating", vocabulary: "EnumLiteralTitle")
+    ratingTextsByTitle: FilmRatingTextSlots @reference(path: [{key: "film_language_id_fkey"}])
+        @pivot(on: "title", value: "rating", vocabulary: "EnumLiteralTitle")
+    enumLiteralPivotSecond: EnumLiteralSharedText @reference(path: [{key: "film_language_id_fkey"}])
+        @pivot(on: "title", value: "rating", vocabulary: "EnumLiteralSharedTitle")
     films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
     # The @splitQuery form of Query.filmsByRentalRate: language 1's partition holds the 2.99 tie,
     # so the appended film_id has to reach the batched ROW_NUMBER() and seek as well.
@@ -4185,8 +4214,70 @@ type FilmSameRow @table(name: "film") {
 # A plain nested object over Film's row holding a same-table child over the primary key: the child
 # reads the film's own row at nested depth, as it does directly under Film.
 type FilmSameRowNest {
+    # Text over the mpaa_rating enum column: the value the database stores, NC-17 for film 3, not the
+    # Java constant's name NC_17. As ID it answers the same.
     rating: String @field(name: "RATING")
+    ratingId: ID @field(name: "RATING")
     row: FilmSameRow @reference(path: [{key: "film_pkey"}])
+}
+
+# ===== Text over a database enum column (EnumLiteralExecutionTest) =====
+# Each reads film.rating, whose NC-17 (film 3) the generated constant spells NC_17, through one more
+# way a column's value reaches a String or an ID without passing through SQL.
+
+# The pivot's vocabulary: two slots, keyed by the film titles they read.
+enum EnumLiteralTitle {
+    ADAPTATION @field(name: "ADAPTATION HOLES")
+    ACADEMY @field(name: "ACADEMY DINOSAUR")
+}
+
+# The slots of a @pivot whose value column is film.rating, as ID and as String.
+type FilmRatingIdSlots {
+    ADAPTATION: ID
+    ACADEMY: ID
+}
+
+type FilmRatingTextSlots {
+    ADAPTATION: String
+    ACADEMY: String
+}
+
+# Returned by Film.enumLiteralPivotFirst, a @pivot over a text column, and nested by
+# Film.enumLiteralNestSecond over film.rating: one fetcher serves both uses.
+type EnumLiteralShared {
+    rating: String
+}
+
+# Film.enumLiteralPivotFirst's slot rating reads the Norwegian (Bokmål) title.
+enum EnumLiteralSharedLang {
+    rating @field(name: "nob")
+}
+
+# Nested by Film.enumLiteralNestFirst over the text column film.text_rating, and returned by
+# Language.enumLiteralPivotSecond, a @pivot over film.rating: one fetcher serves both uses.
+enum EnumLiteralSharedTitle {
+    text_rating @field(name: "ADAPTATION HOLES")
+}
+
+type EnumLiteralSharedText {
+    text_rating: ID
+}
+
+# A film record a @service returns, read with no @table: its rating answers the stored value.
+type FilmRatingRow {
+    filmId: Int @field(name: "film_id")
+    rating: String @field(name: "rating")
+    ratingId: ID @field(name: "rating")
+}
+
+# A plain Java record a @service returns, holding a film record its film() accessor hands back.
+type FilmRatingShelf {
+    film: FilmRatingRow
+}
+
+# Built by ConstructFilm.rated from its own row's rating.
+type FilmRatingStub {
+    rating: String @field(name: "rating")
 }
 
 type StockFilm @table(name: "film") {
@@ -5268,6 +5359,8 @@ type FilmContent implements Content @table(name: "content") @discriminator(value
     title:     String!    @field(name: "TITLE")
     length:    Int        @field(name: "LENGTH")
     rating:    MpaaRating @reference(path: [{key: "content_film_id_fkey"}]) @field(name: "RATING")
+    # The same column as text: the value the database stores.
+    ratingText: String    @reference(path: [{key: "content_film_id_fkey"}]) @field(name: "RATING")
     # The title column again under a nullable String type, the shape of ShortContent.description:
     # GraphQL field merging lets one response key name both only when their types agree, and the
     # execution tier reuses a key across the two participants' fragments for these two columns.

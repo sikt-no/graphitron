@@ -293,6 +293,26 @@ public class GraphitronSchemaBuilder {
                                      java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds,
                                      java.util.Set<String> vouchedRoutes,
                                      no.sikt.graphitron.emit.ConstructEmission constructs) {
+        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
+            contextKeys, generatedScalars, foreignNodeIds, vouchedRoutes, constructs,
+            no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals.none());
+    }
+
+    /**
+     * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext, java.util.Set, java.util.Map, java.util.Map, java.util.List, java.util.Set, java.util.List, java.util.Set, no.sikt.graphitron.emit.ConstructEmission)},
+     * reading a column's generated enum value as the value the database stores where {@code enumLiterals}
+     * says its field's scalar does.
+     */
+    public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
+                                     java.util.Set<String> authoredTenants,
+                                     java.util.Map<String, String> rowTenants,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections,
+                                     java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
+                                     java.util.Set<String> generatedScalars,
+                                     java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds,
+                                     java.util.Set<String> vouchedRoutes,
+                                     no.sikt.graphitron.emit.ConstructEmission constructs,
+                                     no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals enumLiterals) {
         var registry = attributed.registry();
         boolean federationLink = attributed.federationLink();
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
@@ -301,6 +321,7 @@ public class GraphitronSchemaBuilder {
         bctx.storeConnections = java.util.Map.copyOf(storeConnections);
         bctx.contextKeys = java.util.List.copyOf(contextKeys);
         bctx.generatedScalars = java.util.Set.copyOf(generatedScalars);
+        bctx.enumLiterals = enumLiterals;
         bctx.constructOwned = constructs.types().values().stream()
             .flatMap(t -> t.fields().stream().map(f -> t.name() + "." + f.field()))
             .collect(java.util.stream.Collectors.toUnmodifiableSet());

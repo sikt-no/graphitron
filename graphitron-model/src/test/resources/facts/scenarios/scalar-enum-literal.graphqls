@@ -1,0 +1,46 @@
+# Which scalars answer a generated enum's value as the value the database stores: the text built-ins,
+# String and ID, against each enum class jOOQ generated for a database enum type in the catalog. Int
+# arrives as a number and has no row; Path, a @generatedScalar, arrives as a java.lang.String too but
+# its own coercion decides what it answers, so it has none either. Film.rating reads mpaa_rating,
+# whose PG-13 the constant spells PG_13. Film.rated builds a RatingStub whose rating slot is filled
+# from the rating column and whose label slot from title, so the first reads a generated enum and the
+# second text.
+
+scalar Path @generatedScalar(kind: SCHEMA_PATH)
+
+"A film, read from the film table."
+type Film @table(name: "film") {
+  "The film's key."
+  id: Int! @field(name: "film_id")
+  "The film's rating, as the database stores it."
+  rating: String
+  "The film's rating again, as an identifier."
+  ratingId: ID @field(name: "rating")
+  "The film's title, as a path."
+  title: Path
+  "The film's rating and title, built into a record."
+  rated: RatingStub @construct(argMapping: "rating: rating, label: title")
+}
+
+"A type bound to no table, built from a film's row."
+type RatingStub {
+  "The rating slot, filled from an enum column."
+  rating: String
+  "The label slot, filled from a text column."
+  label: String
+}
+
+type Query {
+  "Every film."
+  films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_scalar_enum_literal", rows: """
+  type_name, class_fqn
+  ID,        no.sikt.graphitron.rewrite.test.jooq.public_.enums.ContentKind
+  ID,        no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating
+  ID,        no.sikt.graphitron.rewrite.test.jooq.public_.enums.SubjectKind
+  String,    no.sikt.graphitron.rewrite.test.jooq.public_.enums.ContentKind
+  String,    no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating
+  String,    no.sikt.graphitron.rewrite.test.jooq.public_.enums.SubjectKind
+  """)

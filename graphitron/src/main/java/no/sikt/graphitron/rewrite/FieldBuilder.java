@@ -1834,7 +1834,8 @@ class FieldBuilder {
             // by-name read, single-sourced here so the two cannot drift.
             String readName = argString(slotDef, DIR_FIELD, ARG_NAME).orElse(slotDef.getName());
             slots.add(new ChildField.PivotSlotField(
-                returnTypeName, slotDef.getName(), locationOf(slotDef), readName));
+                returnTypeName, slotDef.getName(), locationOf(slotDef), readName,
+                enumLiteralCompaction(returnTypeName, scalar.getName(), value.get().columnClass())));
         }
         if (declaredScalar != null && !valueColumnMapsToScalar(value.get(), declaredScalar)) {
             return new UnclassifiedField(parentTypeName, name, location,
@@ -1888,14 +1889,18 @@ class FieldBuilder {
      * declared scalar. Enforced for the GraphQL spec built-ins (whose serializers reject
      * mismatched Java types at request time — the failure this check moves to build time);
      * custom scalars and unloadable column classes are admitted, since their coercion surface
-     * is not knowable here.
+     * is not knowable here. A generated enum class the store reads as its database literal for
+     * the scalar ({@link BuildContext#enumLiterals}) maps to {@code String} and {@code ID}, whose
+     * slots then answer the value the database stores.
      */
-    private static boolean valueColumnMapsToScalar(ColumnRef value, String declaredScalar) {
+    private boolean valueColumnMapsToScalar(ColumnRef value, String declaredScalar) {
         return switch (declaredScalar) {
-            case "String" -> "java.lang.String".equals(value.columnClass());
+            case "String" -> "java.lang.String".equals(value.columnClass())
+                || ctx.enumLiterals.reads(declaredScalar, value.columnClass());
             case "Boolean" -> "java.lang.Boolean".equals(value.columnClass());
             case "Int", "Float" -> isNumberColumnClass(value.columnClass());
             case "ID" -> "java.lang.String".equals(value.columnClass())
+                || ctx.enumLiterals.reads(declaredScalar, value.columnClass())
                 || isNumberColumnClass(value.columnClass());
             default -> true;
         };
@@ -5588,8 +5593,8 @@ class FieldBuilder {
             // Only a read off a jOOQ record reads a database value; an accessor or a default read
             // yields developer code's value, which stays as it is.
             compaction = switch (locator) {
-                case ValueLocator.TypedColumn tc -> databaseReadCompaction(fieldDef, tc.column());
-                case ValueLocator.ByName ignored -> databaseReadCompaction(fieldDef, null);
+                case ValueLocator.TypedColumn tc -> databaseReadCompaction(parentTypeName, fieldDef, tc.column());
+                case ValueLocator.ByName ignored -> databaseReadCompaction(parentTypeName, fieldDef, null);
                 case ValueLocator.JavaAccessor ignored -> new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct();
                 case ValueLocator.DefaultRead ignored -> new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct();
             };
@@ -5602,8 +5607,9 @@ class FieldBuilder {
     /**
      * The wire direction of a plain database read: {@code EnumKnownOrNull} for a single-valued
      * enum field read from a text column, so a column value the enum does not name resolves to
-     * {@code null} rather than to a serialization error carrying the value, and {@code Direct}
-     * otherwise. {@code column} is the typed column read, or {@code null} for a by-name read,
+     * {@code null} rather than to a serialization error carrying the value, {@code EnumLiteral}
+     * where {@link #enumLiteralCompaction} says a scalar field answers a generated enum's database
+     * literal, and {@code Direct} otherwise. {@code column} is the typed column read, or {@code null} for a by-name read,
      * which has no static type and takes the wrap on the strength of the helper's tolerance of
      * any non-{@code String} value.
      *
@@ -5613,15 +5619,15 @@ class FieldBuilder {
      * {@code Direct}; so does any other non-{@code String} column, where the wrap would do
      * nothing.
      */
-    private no.sikt.graphitron.rewrite.model.CallSiteCompaction.PlainValue databaseReadCompaction(
-            GraphQLFieldDefinition fieldDef, ColumnRef column) {
+    no.sikt.graphitron.rewrite.model.CallSiteCompaction.PlainValue databaseReadCompaction(
+            String parentTypeName, GraphQLFieldDefinition fieldDef, ColumnRef column) {
         var direct = new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct();
         if (GraphQLTypeUtil.unwrapNonNull(fieldDef.getType()) instanceof GraphQLList) {
             return direct;
         }
         String typeName = baseTypeName(fieldDef);
         if (!(typeBuilder.lookAheadVerdict(typeName) instanceof GraphitronType.EnumType)) {
-            return direct;
+            return enumLiteralCompaction(parentTypeName, typeName, column == null ? null : column.columnClass());
         }
         if (column != null) {
             boolean text = switch (enumMappingResolver.validateEnumFilter(typeName, column)) {
@@ -5638,6 +5644,33 @@ class FieldBuilder {
             new no.sikt.graphitron.rewrite.model.CallSiteCompaction.KnownOrNullRef(
                 host.fqcn(),
                 no.sikt.graphitron.rewrite.generators.schema.EnumTypeGenerator.KNOWN_OR_NULL_METHOD));
+    }
+
+    /**
+     * {@code EnumLiteral} where a single-valued scalar field's read answers a generated enum's value
+     * as the value the database stores, else {@code Direct}. The store states which scalars read which
+     * enum classes that way ({@link BuildContext#enumLiterals}); a read of {@code columnClass} takes
+     * the wrap when the scalar reads that class so.
+     *
+     * <p>Two reads ask only whether the scalar reads any class that way, and the helper then tests
+     * the value: a read whose class is not known ({@code columnClass} {@code null}, a read by name),
+     * and every read on a type some {@code @pivot} returns. A type with several uses gets one fetcher
+     * per field from the use met first, and nothing holds a pivot's value column to a nested field's
+     * column, so on such a type every use must pick the same arm whichever comes first. The helper
+     * hands any other value back unchanged, so the wrap costs a text read nothing.
+     */
+    no.sikt.graphitron.rewrite.model.CallSiteCompaction.PlainValue enumLiteralCompaction(
+            String parentTypeName, String scalarName, String columnClass) {
+        var literals = ctx.enumLiterals;
+        boolean wrap = columnClass == null || literals.pivotResultTypes().contains(parentTypeName)
+            ? literals.readsAny(scalarName)
+            : literals.reads(scalarName, columnClass);
+        if (!wrap) {
+            return new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct();
+        }
+        return new no.sikt.graphitron.rewrite.model.CallSiteCompaction.EnumLiteral(
+            ctx.ctx().outputPackage() + ".util."
+                + no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator.CLASS_NAME);
     }
 
     private ClassAccessorResolver.ParamShape mapArgsToParamShape(GraphQLFieldDefinition fieldDef) {
@@ -6511,7 +6544,8 @@ class FieldBuilder {
             if (crossTable != null) {
                 return new ParticipantColumnReferenceField(
                     parentTypeName, name, location,
-                    crossTable.column(), crossTable.hop(), crossTable.aliasName());
+                    crossTable.column(), crossTable.hop(), crossTable.aliasName(),
+                    databaseReadCompaction(parentTypeName, fieldDef, crossTable.column()));
             }
             var refPath = ctx.parsePath(fieldDef, name, tableType.table().tableName(), null);
             if (refPath.hasError()) {
@@ -6523,7 +6557,7 @@ class FieldBuilder {
             }
             var crfParentCorrelation = ctx.tableParentCorrelation(refPath.elements(), tableType.table());
             return new ColumnBackedReferenceField(parentTypeName, name, location, List.of(column.get()), refPath.elements(),
-                databaseReadCompaction(fieldDef, column.get()),
+                databaseReadCompaction(parentTypeName, fieldDef, column.get()),
                 crfParentCorrelation, aliasOwnerOf(parentTypeName, name),
                 aliasScopeOf(parentTypeName));
         }
@@ -6574,7 +6608,7 @@ class FieldBuilder {
                 columnName, ctx.catalog.columnJavaNamesOf(tableSqlName)));
         }
         return new ColumnBackedField(parentTypeName, name, location, List.of(column.get()),
-            databaseReadCompaction(fieldDef, column.get()));
+            databaseReadCompaction(parentTypeName, fieldDef, column.get()));
     }
 
     /**

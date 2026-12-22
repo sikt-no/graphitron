@@ -136,6 +136,19 @@ class PlanCompileGraphTest {
     }
 
     @Test
+    void voucherFetchersReachTheCodecAndColumnValuesPrecisely() {
+        // The voucher fetchers sign through the codec and read a vouched-for database enum value as its
+        // literal through ColumnValues; the blanket reaches fetcher classes only, so both edges are their own.
+        var issuing = TestSchemaHelper.issuingDocumentCompileGraph(FACTS, "scenarios/voucher-issue");
+        var vouchers = issuing.graph().nodes().stream()
+            .filter(unit -> unit.fqcn().endsWith(".fetchers.Vouchers")).findFirst().orElseThrow();
+        assertThat(issuing.graph().directReferences(vouchers).stream().map(UnitRef::fqcn).toList())
+            .contains(PKG + ".schema.VoucherCodec", PKG + ".util.ColumnValues");
+        assertThat(issuing.declaredSuperset().directReferences(vouchers).stream().map(UnitRef::fqcn).toList())
+            .doesNotContain(PKG + ".util.ColumnValues");
+    }
+
+    @Test
     void contextInterfaceReachesItsCarrierPrecisely() {
         // GraphitronContext always names OwnedConnections, so the edge is precise: in the graph,
         // and not covered by the declared superset, where the oracle would stop checking it.

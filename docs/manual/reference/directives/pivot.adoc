@@ -95,7 +95,7 @@ The projection is selection-gated: only the requested slots project a filtered a
 
 * The return type must be a plain output type: no `@table`. Its fields are the slots; they carry no pivot directives. The type is not reserved for pivots, so it may also be reached elsewhere in the same schema as an ordinary nested object or as a field of a `@service`-returned record.
 * Every slot must be *nullable*. A non-null slot fails the build: pivot slots are filtered aggregates that are null when no row carries the token.
-* All slots must be single-valued scalars sharing one type (they read the same value column), and the value column's type must map to that scalar.
+* All slots must be single-valued scalars sharing one type (they read the same value column), and the value column's type must map to that scalar. A database enum column maps to `String` and to `ID`, and the slot answers the value the database stores.
 * When `vocabulary:` is given, every slot's SDL name must resolve to a value of the named enum; a slot with no matching enum value fails the build, naming the slot. When omitted, each slot's name is used as the token directly (identity). Two slots resolving to the same token fail the build.
 * The `@reference` path must be a single foreign-key hop to the attribute table (composite keys are fine; multi-hop chains and condition-join hops are not supported under `@pivot`).
 * `on` and `value` must both resolve to columns on the `@reference` terminus (attribute) table. The build fails, naming the unresolved column, if either does not.

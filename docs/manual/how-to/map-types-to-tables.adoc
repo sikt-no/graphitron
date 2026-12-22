@@ -140,6 +140,9 @@ enum MpaaRating {
 
 The generator validates every GraphQL value against the jOOQ-generated Java enum's `Enum.values()` and rejects mismatches at build time with a candidate-hint diagnostic. There is no `@field` per value on the jOOQ-enum case because the Java enum names are the contract; renaming a GraphQL value to a non-matching name fails the build.
 
+[[text-over-database-enum]]
+*Text over a database enum.* A field typed `String` or `ID` over a database enum column answers the value the database stores: `rating: String` over `mpaa_rating` answers `"PG-13"`, where `rating: MpaaRating` answers `PG_13`. Prefer the GraphQL enum, which tells clients which values there are. Text is for a set of values you do not want in the schema. A filter on the column still takes the GraphQL enum, as below. A list over an enum _array_ column is not covered: its elements answer the Java constants' names.
+
 The two cases coexist on the same database. The Sakila example schema's `Film.rating` is the jOOQ-enum form (`mpaa_rating` is a Postgres ENUM); `Film.textRating` is the text-column form on a sibling `TEXT_RATING` column that stores the same values as plain strings.
 
 When the column is a jOOQ enum but the GraphQL side carries `@field` on values, the build fails. A filter argument or input field, or a lookup key, that compares a jOOQ-enum column takes such a GraphQL enum too: a `String` or any other scalar there would let a client send values the column cannot hold, so the build refuses it (`FILTER_ENUM_COLUMN_NOT_ENUM`). Where the comparison should work differently, write a xref:../reference/directives/condition.adoc[`@condition`] on the argument with `override: true`. When the column is text but the GraphQL enum has no `@field` overrides, the values default to their own names; that's only correct if the DB happens to store the GraphQL identifiers verbatim.

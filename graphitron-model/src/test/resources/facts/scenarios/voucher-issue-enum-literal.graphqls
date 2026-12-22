@@ -1,0 +1,17 @@
+extend schema @withConfiguration(sessionState: true)
+
+# A type vouching for a String over a database enum column and for one over a text column: the
+# first's value is read as the value the database stores, as the field itself answers it, the
+# second's as it is.
+
+type FilmRating @table(name: "film") @issue(scope: "film-ratings", ttl: "PT5M", vouchesFor: "rating title") {
+  filmId: ID! @field(name: "film_id")
+  rating: String
+  title: String
+}
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+type Query {
+  ratedFilms: [FilmRating!]!
+}
