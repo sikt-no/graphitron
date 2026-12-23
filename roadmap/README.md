@@ -35,8 +35,8 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1110` | A single-valued field over a to-many path returns an arbitrary row, and @defaultOrder on it is silently ignored | In Progress | 2026-12-23 <sub>created 2026-10-27</sub> | [plan](single-field-over-to-many-path-returns-arbitrary-row.md) |
-| `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | In Progress | 2026-12-23 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
+| `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | In Review | 2026-12-23 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
@@ -584,7 +584,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 - `R1171` [**A default @error member receives the throws Graphitron 9 handed to consumer code**](error-channel-default-member.md) — Backlog, dx, blocked by [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)
 - `R1168` [**An error handler that an earlier handler shadows is reported, as a warning or an error**](shadowed-error-handler-is-reported.md) — Ready, dx, blocked by [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)
-- `R1167` [**Error-channel dispatch routes every throw where Graphitron 9 routed it**](error-dispatch-matches-graphitron-9.md) — In Progress, dx
+- `R1167` [**Error-channel dispatch routes every throw where Graphitron 9 routed it**](error-dispatch-matches-graphitron-9.md) — In Review, dx
 - `R423` [**redaction reference id derives from OTel trace_id (via MDC) when present**](redaction-reference-id-from-otel-traceid.md) — Backlog, enhancement
 - `R397` [**Let bare-entity query fields host @error so decode and other client errors route through handlers**](error-directive-on-query-fields.md) — Backlog, architecture
 - `R778` [**Collapse the four verbatim copies of the CamelCase to SCREAMING_SNAKE transform**](screaming-snake-transform-single-spelling.md) — Backlog, cleanup
