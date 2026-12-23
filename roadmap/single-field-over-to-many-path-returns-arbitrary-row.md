@@ -5,7 +5,7 @@ status: Spec
 bucket: bug
 priority: 3
 theme: codegen-correctness
-depends-on: []
+depends-on: [joined-table-interfaces-from-the-store]
 created: 2026-10-27
 last-updated: 2026-12-23
 ---
@@ -64,11 +64,11 @@ The shape has one cause and several answers, depending on which reader the field
 |---|---|---|
 | Object or scalar, read inline | `ProjectionUnitRenderer`, `PathFragments.scalarInnerSelect`; in the store's emitters `ProjectionEmitter.subselect` and `singleRow` | any one of them, silently |
 | Interface or union over several tables | `MultiTablePolymorphicEmitter.buildScalarPerParentFetcher` | the lowest primary key across all the tables, silently |
-| Single record behind the store's per-parent read | `LiftEmitter.scatter` | the last one fetched, silently |
+| Single record behind the store's per-parent read | `LiftEmitter.scatter` | the last one fetched, silently; the batch fails once L19 lands (see Implementation) |
 | Interface on one table (`@discriminate`) | `TypeFetcherGenerator.buildTableInterfaceFieldFetcher`, `fetchOne()` | the field fails |
 | `@splitQuery` | `SplitRowsMethodEmitter.buildScatterSingleByIdxHelper` | the batch fails |
 
-The refusal removes the question for all of them, so none of these readers is changed for it, and the
+The refusal removes the question for all of them, so this item changes none of these readers, and the
 generator being retired (`rewrite/`, `render/`) gets no fix.
 
 ## The rule
@@ -84,8 +84,8 @@ A field is refused when all of this holds:
 
 What picks among them:
 
-* a `condition:` on that step: the author's word that at most one row is left, which the catalog cannot
-  check (see Rulings). Every step reaching several rows needs its own;
+* a `condition:` on that step whose method settles: the author's word that at most one row is left,
+  which the catalog cannot check (see Rulings). Every step reaching several rows needs its own;
 * `@condition` on the field itself, where the field returns an object: the same word, given once for
   the whole path. On a scalar it does not count, since neither `ProjectionEmitter.terminal` nor
   `SelectTerm.ScalarSubselect` applies one to the subquery (read in the code, not run);
@@ -114,30 +114,38 @@ Two landings.
 **1. A path's reach is stored once.** This is node L19 of R1228 ("A path's reach is stored once, at
 the path's grain"), the first commit of R1274's landing 7i. R1274's session writes it and lands it on
 trunk on its own, ahead of the rest of 7i (agreed between the two sessions, 2026-12-23), so this item
-waits for it and writes no copy. What this item needs from it, and what that session has planned:
+writes no copy. Landing 2 waits for that commit and for nothing else in R1274; `depends-on` records the
+wait, and the edge goes once L19 is on trunk. The node specifies the relations and lands with them.
 
-* one row per path that names the first step riding a key that reaches several rows *and carries no
-  condition of its own* (planned as `graphitron_join_path_fan_out`, keyed as the path and referencing
-  that step). Naming the first such step and whether it is conditioned is not enough: a path with two,
-  only the first conditioned, would pass;
-* a stated reason for every step, one through a table-valued routine's result included, so the fact is
-  total. Ruling (R) names three reasons; `ROUTINE` is the fourth (see Rulings);
-* the two places that work reach out for themselves today, the routine write's rule and
-  `LiftQuery.Row.slotted`, read it from there on, as L19 says. For the routine write that applies
-  ruling 2 already: a single-record routine write over a key step *with* a condition is refused today
-  and accepted from L19 on.
+Landing 2 reads one of them, `graphitron_join_path_fan_out`: keyed as the path, a row where a step rides
+a key that reaches several rows *and carries no condition of its own*, its `position` naming the first
+such step. Naming the first step that reaches several, and whether it is conditioned, would not be
+enough: a path with two, only the first conditioned, would pass. A path with no row there reaches one
+row, or reaches what no key states, by a condition alone or into a routine's result
+(`graphitron_join_path_reach`: `ONE` or `UNJUDGED`), or every step reaching several carries a condition.
+All of these are accepted here.
+
+The routine write's rule reads the same relation from L19 on, so ruling 2 reaches that write there: a
+single-record routine write over a key step *with* a condition is refused today and accepted from L19 on.
 
 **2. The refusal.** One rule file in `occurrence-depth-defects`,
 `graphitron_occurrence_single_value_path_entry_defect_rule.sql`, raising `SINGLE_VALUE_PATH_TO_MANY`
 at severity `error`, category `GRAPHITRON`:
 
-* It reads the path's fan-out off landing 1 and recombines no step facts of its own.
+* It reads `graphitron_join_path_fan_out` for the path and recombines no step facts of its own.
 * It reads field occurrences only (`graphitron_occurrence.kind = 'FIELD'`), since a path under an
   argument or input field lowers to an `EXISTS` and holds nothing.
 * `graphitron_occurrence_condition` and `graphitron_occurrence_lookup_key` are filled in earlier
   stages than this one (43 and 44 against 50), so the rule can read both. A field's condition has one
   row per table it is applied to, so match its `bound` table to the one each participant's path
-  reaches.
+  reaches, through `graphitron_occurrence_binding_table`.
+* A condition counts only where its method settled, on the step and on the field alike: L19 leaves the
+  fan-out row on a key step whose condition settles on no method, and `graphitron_occurrence_condition`
+  has a row only where the call pinned one. The field then draws this code beside the one naming the
+  method. Keeping it out would take the rule from the path back to the element as written, which no
+  relation states at the step. One case draws this code alone today: a field's `@condition` whose method
+  exists but does not take the field's table, which the store reports nowhere yet (R647). The guidance
+  names it.
 * It draws one defect at the field however many occurrences or participants meet it (the defect's key
   is the written position, the code and the stage), with the table the first such step arrives at as
   the detail, one detail per distinct table.
@@ -169,7 +177,8 @@ The guidance page leads with the case where the schema is right and the catalog 
 > the database, or a synthetic unique key in the jOOQ configuration where the table is a view or
 > carries only a unique index. If several can, return a list. If one of the several is meant, say
 > which: a view holding only that row, with a unique key and a synthetic foreign key to it, or a
-> `condition` method on the path that leaves at most one.
+> `condition` method on the path that leaves at most one. A condition counts only where its method takes
+> the tables it is applied to.
 
 `DEFAULT_ORDER_ON_SINGLE_VALUE` says that `@defaultOrder` sorts a list and does not choose a row, and
 gives the same three remedies.
@@ -178,7 +187,8 @@ gives the same three remedies.
 
 * `reference.adoc`: a new section, "A field that holds one row", stating the rule with the
   `Store.customer` example, what counts as saying which row, and that a condition is taken at the
-  author's word, as a routine's result is: one giving two rows may answer either. The boundary "A scalar field over the same
+  author's word, as a routine's result is: one giving two rows may answer either or fail, depending on
+  how the field is read. The boundary "A scalar field over the same
   path is a different defect", which recommends "an ordering or a narrower path", is replaced by a
   link to it.
 * `docs/architecture/reference/code-generation-triggers.adoc` says "A single-record routine write whose
@@ -200,12 +210,14 @@ gives the same three remedies.
 * `facts/defects/single-value-path-to-many.graphqls`, holding refused and accepted twins: inferred and
   written; object, scalar and `@nodeId`; the many step first and last on the path; an interface's
   inherited path; one participant of a union among to-one others; `@splitQuery`; and, accepted, the
-  forward key, a backward key under a unique constraint, a condition on the many step, a condition on
-  the field, a condition method alone, a child `@routine`, `@lookupKey`, `@pivot`, and a list. Refused although a condition
-  is written: one on another step of the path; one on the first of two many steps; one on an argument;
-  and one on a scalar field itself.
-* `facts/defects/routine-write-path-fans-out.graphqls` moves to the new code. L19 gives it the
-  key-with-condition write, accepted.
+  forward key, a backward key under a unique constraint, a step on a table's own primary key, a
+  condition on the many step, a condition on the field, a condition method alone, a child `@routine`,
+  `@lookupKey`, `@pivot`, and a list. Refused although a condition is written: one on another step of
+  the path; one on the first of two many steps; one on the many step whose method does not settle; one
+  on the field whose method does not exist, and one whose method does not take the field's table; one on
+  an argument; and one on a scalar field itself.
+* `facts/defects/routine-write-path-fans-out.graphqls` moves to the new code. L19 gives it two writes
+  over a key step with a condition: one accepted, and one whose method does not settle, refused.
 * `facts/defects/default-order-on-single-value.graphqls`, with a mutation field and a lookup field
   that keep drawing their own codes and not this one.
 * A test in the sakila example that fails the build is not needed; the example instead stops carrying
@@ -251,8 +263,8 @@ both").
    `gjeldendeGskVedtak` fields are such fields; which spelling they use has not been checked, and the
    count above shows it.
 3. **A field whose condition turns out to match several rows fails**, rather than answering one of them.
-   That is R1294, an item of its own: the store's emitters do not render a conditioned path yet
-   (`ProjectionEmitter.pairsOnly`), so the generator being retired still answers those reads. This item
+   That is R1294, an item of its own: the store's inline reads do not render a conditioned path
+   yet (`ProjectionEmitter.pairsOnly`), so the generator being retired still answers those. This item
    documents today's behaviour and does not change it.
 4. **A step into a table-valued routine's result has a reason of its own, `ROUTINE`, and a field
    holding one row over it is accepted on the author's word.** The function returns a set and nothing
@@ -319,7 +331,26 @@ What would satisfy it:
    and the routine write's change. It should also name this item as a reader. These are edits to
    R1274's and R1228's bodies, made by or agreed with their owners. This finding does not ask for any
    change to this plan's body.
+
+   > **Response (session_01FY5UvuuBYAwVAkHDpDFsrL, 2026-12-23): not met on trunk yet.** R1274's session
+   > has L19 written and is rewriting both passages in the same commit, so they were not edited from
+   > here. It has been sent the three things and asked to name this item as a reader. This point can be
+   > checked once that commit is on trunk, not before.
 2. This item's `depends-on` names `joined-table-interfaces-from-the-store`, so the roadmap shows that
    landing 2 waits.
 
+   > **Response (2026-12-23):** Done. Landing 1 says that only L19 is waited for.
+
 Verdict: stays in Spec. Once both are on trunk, the next pass needs to check only those two points.
+
+> **Also changed in the plan body (session_01FY5UvuuBYAwVAkHDpDFsrL, 2026-12-23)**, from L19's shape as
+> its session has written it and an architect consultation on this revision. No ruling and no accepted
+> or refused shape changes, except where a condition's method does not settle, which the plan had not
+> said.
+>
+> * Landing 1 names the one relation landing 2 reads and leaves the rest to L19's node.
+> * A condition whose method does not settle does not count, and the field draws both findings
+>   (§ Implementation, 2). In one case it draws only this one, for want of a code that is R647's; the
+>   guidance gets a sentence for it, and § Tests the cases.
+> * The table of readers and the `reference.adoc` draft say where a read fails instead of answering one
+>   of several.

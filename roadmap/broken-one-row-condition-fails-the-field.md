@@ -43,8 +43,9 @@ Ruled (Filip, 2026-12-23): the field fails, everywhere, a routine's included.
   those paths. R1274's landing 7i replaces the `@splitQuery` reader and should keep it failing.
 * **How, for one field.** Failing the field and not its siblings is the aim. Dropping the limit from a
   scalar subselect makes PostgreSQL fail the whole statement, so an inline read needs another shape:
-  fetching up to two rows as a multiset and failing the field on the second is one.
-* **Which reads.** Only those the catalog cannot prove to-one, read off the path-level reach R1110's
-  first landing stores; a proven read keeps its statement.
+  fetching up to two rows as a multiset and failing the field on the second is one. A read that fails
+  today fails its whole batch, so failing at all is not enough there either.
+* **Which reads.** Only those the catalog cannot prove to-one, read off the path-level reach
+  R1228's node L19 stores; a proven read keeps its statement.
 * **The manual.** R1110 writes into `reference.adoc` that a condition or a routine giving two rows may
-  answer either. That sentence changes here.
+  answer either or fail, depending on how the field is read. That sentence changes here.
