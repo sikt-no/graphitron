@@ -46,11 +46,11 @@ type Query {
   authored: DocumentPage @defaultOrder(primaryKey: true)
   nodePage: [Node!]! @asConnection @defaultOrder(primaryKey: true)
   # Not lowered: a single value, and the routes the classifier takes ahead of the multitable read.
-  # A lookup states no ordering of its own, ORDER_ON_LOOKUP's (defects/order-on-lookup), so byKey
-  # declares none and draws nothing here.
+  # A lookup states no ordering of its own, ORDER_ON_LOOKUP's (defects/order-on-lookup): byKey's
+  # declared ordering is refused there and draws nothing here.
   document: Document @defaultOrder(primaryKey: true)
   serviced: [Document!]! @service(service: {className: "example.Ref", method: "m"}) @defaultOrder(primaryKey: true)
-  byKey(id: ID @lookupKey): [Document!]!
+  byKey(id: ID @lookupKey): [Document!]! @defaultOrder(primaryKey: true)
   viaRoutine: [Document!]! @routine(name: "rent_film") @defaultOrder(primaryKey: true)
   nodes: [Node!]! @defaultOrder(primaryKey: true)
 }
@@ -86,4 +86,9 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   ORDERING_ACROSS_PARTICIPANTS, Query.authored
   ORDERING_ACROSS_PARTICIPANTS, Query.nodePage
   ORDERING_ACROSS_PARTICIPANTS, Query.byKey
+  """)
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,            coordinate
+  ORDER_ON_LOOKUP, Query.byKey
   """)

@@ -75,8 +75,8 @@ UNION ALL
 -- lower it yet, which is why this rests on UNSUPPORTED. One case is lowered, and it is excluded
 -- by transcribing the classifier's precedence: a field on the query root, list-shaped (a list, or
 -- a connection, authored or @asConnection-built), that reaches the multitable read rather than an
--- earlier route (@service, a Node named type, an argument @lookupKey, @routine). A new route ahead
--- of that read owes a clause here.
+-- earlier route (@service, a Node named type, @routine). A new route ahead of that read owes a
+-- clause here. A lookup declares no ordering at all, ORDER_ON_LOOKUP's, so it owes none.
 SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
        'ORDERING_ACROSS_PARTICIPANTS' AS code, o.detail, 'spelled-tables' AS stage
   FROM (SELECT d.graph_name, fe.type_name, fe.field_name,
@@ -130,11 +130,6 @@ SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
                              WHERE se.graph_name = o.graph_name
                                AND se.coordinate = o.type_name || '.' || o.field_name
                                AND se.directive_name = 'service')
-            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application lk
-                              JOIN graphql_argument_element ae
-                                ON ae.graph_name = lk.graph_name AND ae.coordinate = lk.coordinate
-                             WHERE lk.graph_name = o.graph_name AND lk.directive_name = 'lookupKey'
-                               AND ae.type_name = o.type_name AND ae.field_name = o.field_name)
             AND NOT EXISTS (SELECT 1 FROM graphql_directive_application ra
                               JOIN graphitron_ast_routine_entry re
                                 ON re.graph_name = ra.graph_name AND re.source_name = ra.source_name
