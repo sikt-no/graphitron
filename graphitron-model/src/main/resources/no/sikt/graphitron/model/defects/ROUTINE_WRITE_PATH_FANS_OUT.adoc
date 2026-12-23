@@ -1,5 +1,5 @@
-Reported at the field, the detail naming the table the first step reaching many rows arrives at.
+Reported at the field, the detail naming the table arrived at by the first step that reaches many rows with no condition of its own.
 
 A `@routine` write's answer is read along its path from the rows the routine wrote. A step following a foreign key back from the table it references, `rental` to `payment` for one, reaches every row pointing there, so one written row could answer as several where the field holds one.
 
-*Next step.* Return a list, or write a path whose every step follows a foreign key to the one row it references. See xref:directives/routine.adoc#write[Writes on Mutation].
+*Next step.* Return a list, write a path whose every step follows a foreign key to the one row it references, or put a `condition:` on the step saying which row is meant: the condition is taken at your word, and a read where it keeps several rows fails the field. See xref:directives/routine.adoc#write[Writes on Mutation].

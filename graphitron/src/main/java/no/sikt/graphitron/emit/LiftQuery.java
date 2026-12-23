@@ -14,7 +14,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
@@ -95,11 +95,10 @@ public final class LiftQuery {
 
     /**
      * One step of the lift's path after its anchor, in path order: the table it arrives at and that
-     * table's primary key, its alias, its column pairs, which are how it joins, the condition it filters by
-     * ({@code null} where it has none), and whether it reaches one row of its table ({@code null}
-     * where the store states no reach for it).
+     * table's primary key, its alias, its column pairs, which are how it joins, and the condition it
+     * filters by ({@code null} where it has none).
      */
-    public record Hop(int position, String alias, Table table, List<KeyColumn> key, List<Pair> pairs, Condition filter, Boolean toOne) {
+    public record Hop(int position, String alias, Table table, List<KeyColumn> key, List<Pair> pairs, Condition filter) {
         public Hop {
             Objects.requireNonNull(alias, "alias");
             Objects.requireNonNull(table, "table");
@@ -109,24 +108,32 @@ public final class LiftQuery {
     }
 
     /**
+     * How many rows a lift's path reaches per record, as {@code graphitron_join_path_reach} states it:
+     * one, several by a key, or a number the catalog cannot judge, a condition's alone or a routine's.
+     */
+    public enum Reach { ONE, SEVERAL_BY_KEY, UNJUDGED }
+
+    /**
      * One lifting occurrence: its coordinate, the type its rows are projected as, whether it lifts
      * one record or a list, whether it starts at a root or under an object, the lifted table and
-     * its key, and the hops from that table to the one the target is read off, empty for a service.
+     * its key, the hops from that table to the one the target is read off, empty for a service, and
+     * its path's reach and whether a condition filters it, as the store states them for the path.
      */
     public record Row(String coordinate, String targetType, boolean list, boolean root, Table table,
-                      List<KeyColumn> key, List<Hop> hops) {
+                      List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(targetType, "targetType");
             Objects.requireNonNull(table, "table");
+            Objects.requireNonNull(reach, "reach");
             key = List.copyOf(key);
             hops = List.copyOf(hops);
         }
 
-        /** A lift with no hops: the target is read off the lifted table itself. */
+        /** A lift with no hops: the target is read off the lifted table itself, one row per record. */
         public Row(String coordinate, String targetType, boolean list, boolean root, Table table,
                    List<KeyColumn> key) {
-            this(coordinate, targetType, list, root, table, key, List.of());
+            this(coordinate, targetType, list, root, table, key, List.of(), Reach.ONE, false);
         }
 
         /** The table the target is read off: the last hop's, or the lifted table's with none. */
@@ -141,13 +148,12 @@ public final class LiftQuery {
 
         /**
          * Whether the lift answers every record in a slot of its own, a null where no row is: its
-         * path is plain to-one hops, none filtered, so a record reaches at most one row. A path with
-         * a filtered hop, or one that may reach several rows, answers the rows it finds instead, so a
-         * record whose row is gone after such a hop answers nothing. A hop whose reach the store does
-         * not state counts as one that may reach several.
+         * path reaches one row, unfiltered. A filtered path, or one that may reach several rows,
+         * answers the rows it finds instead, so a record whose row is gone after such a hop answers
+         * nothing.
          */
         public boolean slotted() {
-            return hops.stream().allMatch(hop -> hop.filter() == null && Boolean.TRUE.equals(hop.toOne()));
+            return reach == Reach.ONE && !filtered;
         }
     }
 
@@ -313,11 +319,13 @@ public final class LiftQuery {
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
         var first = GRAPHITRON_JOIN_PATH_STEP.as("anchor_step");
+        var r = GRAPHITRON_JOIN_PATH_REACH;
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
         return store.dsl()
             .select(p.COORDINATE, ft.TARGET_TYPE_NAME, l.SHAPE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
-                t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), hops(first))
+                t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), hops(first),
+                r.REACH, r.FILTERED)
             .from(p)
             // The store states which routine writes lift and the anchor they lift from.
             .join(l).on(l.GRAPH_NAME.eq(p.GRAPH_NAME), l.COORDINATE.eq(p.COORDINATE))
@@ -328,45 +336,51 @@ public final class LiftQuery {
             // The path's first step, whose followers are the hops.
             .join(first).on(first.GRAPH_NAME.eq(p.GRAPH_NAME), first.COORDINATE.eq(p.COORDINATE),
                 first.TARGET_TYPE.eq(ft.TARGET_TYPE_NAME), first.POSITION.eq(0))
+            // The path's reach, its first step's included: that step arrives at the anchor by the key
+            // the routine's result is matched to by name, so it reaches one row unfiltered, and the
+            // path reaches what the hops after it do.
+            .leftJoin(r).on(r.GRAPH_NAME.eq(first.GRAPH_NAME), r.COORDINATE.eq(first.COORDINATE),
+                r.TARGET_TYPE.eq(first.TARGET_TYPE))
             .join(t).on(t.SOURCE_NAME.eq(l.ANCHOR_SOURCE_NAME), t.TABLE_SCHEMA.eq(l.ANCHOR_SCHEMA),
                 t.TABLE_NAME.eq(l.ANCHOR_TABLE))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("ROUTINE"))
             .orderBy(p.COORDINATE)
-            .fetch(rec -> new Row(rec.value1(), rec.value2(), "RECORD_LIST".equals(rec.value3()), true,
-                new Table(rec.value4(), rec.value5(), rec.value6(), rec.value7(), rec.value8()),
-                rec.value9(), rec.value10()));
+            .fetch(rec -> {
+                if (rec.value11() == null) {
+                    throw new IllegalStateException("Graphitron generator bug (lift): the store states " + rec.value1()
+                        + " a lift along a path whose reach it does not state");
+                }
+                return new Row(rec.value1(), rec.value2(), "RECORD_LIST".equals(rec.value3()), true,
+                    new Table(rec.value4(), rec.value5(), rec.value6(), rec.value7(), rec.value8()),
+                    rec.value9(), rec.value10(), Reach.valueOf(rec.value11()), rec.value12());
+            });
     }
 
     /**
      * The steps of {@code anchor}'s path after it, in path order, each with its table and that
-     * table's key, its column pairs as the store orients them, the condition method it filters by
-     * and whether it reaches one row.
+     * table's key, its column pairs as the store orients them and the condition method it filters by.
      */
     private static Field<List<Hop>> hops(no.sikt.graphitron.model.tables.GraphitronJoinPathStep anchor) {
         var s = GRAPHITRON_JOIN_PATH_STEP.as("hop_step");
         var m = GRAPHITRON_JOIN_PATH_STEP_METHOD;
-        var one = GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
         var t = SQL_TABLE.as("hop_table");
         var ts = SQL_SCHEMA.as("hop_table_schema");
         return multiset(
             select(s.POSITION, t.TABLE_NAME, t.CLASS_FQN, ts.TABLES_CLASS_FQN, t.JOOQ_NAME, t.RECORD_CLASS_FQN,
-                key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), pairs(s), m.METHOD_CLASS_NAME, m.METHOD_NAME, one.TO_ONE)
+                key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), pairs(s), m.METHOD_CLASS_NAME, m.METHOD_NAME)
                 .from(s)
                 .join(t).on(t.SOURCE_NAME.eq(s.TO_SOURCE_NAME), t.TABLE_SCHEMA.eq(s.TO_SCHEMA),
                     t.TABLE_NAME.eq(s.TO_TABLE))
                 .join(ts).on(ts.SOURCE_NAME.eq(t.SOURCE_NAME), ts.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
                 .leftJoin(m).on(m.GRAPH_NAME.eq(s.GRAPH_NAME), m.COORDINATE.eq(s.COORDINATE),
                     m.TARGET_TYPE.eq(s.TARGET_TYPE), m.POSITION.eq(s.POSITION))
-                .leftJoin(one).on(one.GRAPH_NAME.eq(s.GRAPH_NAME), one.COORDINATE.eq(s.COORDINATE),
-                    one.TARGET_TYPE.eq(s.TARGET_TYPE), one.POSITION.eq(s.POSITION))
                 .where(s.GRAPH_NAME.eq(anchor.GRAPH_NAME), s.COORDINATE.eq(anchor.COORDINATE),
                     s.TARGET_TYPE.eq(anchor.TARGET_TYPE), s.POSITION.gt(anchor.POSITION))
                 .orderBy(s.POSITION))
             .convertFrom(rs -> rs.map(h -> new Hop(h.value1(), "hop" + h.value1(),
                 new Table(h.value2(), h.value3(), h.value4(), h.value5(), h.value6()), h.value7(), h.value8(),
-                h.value9() == null || h.value10() == null ? null : new Condition(h.value9(), h.value10()),
-                h.value11())));
+                h.value9() == null || h.value10() == null ? null : new Condition(h.value9(), h.value10()))));
     }
 
     /** A step's column pairs, in the order the step pairs them. */

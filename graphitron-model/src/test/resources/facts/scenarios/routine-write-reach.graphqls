@@ -7,10 +7,17 @@
 # filed only under a root category answers nothing either. filmCategoryChildren ends on category's
 # key to itself, and a list walks such a step back to the rows pointing here, so it answers each film's
 # categories' children, and a film filed only under a leaf category answers nothing.
+#
+# rent_film hands back one rental, and a single record read off it along a key reaching several rows
+# is accepted where the step carries a condition, the author's word that one row is meant.
+# rentFilmLatestPayment's condition keeps the rental's latest payment, so it answers that one;
+# rentFilmAnyPayment's narrows nothing, so a rental with several payments breaks the word and the read
+# refuses it rather than answering one of them.
 
 type Language @table(name: "language") { name: String }
 type Category @table(name: "category") { name: String }
 type Staff @table(name: "staff") { username: String }
+type Payment @table(name: "payment") { paymentId: Int @field(name: "payment_id") }
 
 type Query { language: Language }
 
@@ -31,6 +38,16 @@ type Mutation {
     @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
     @reference(path: [{table: "film"}, {table: "film_category"}, {table: "category"},
       {key: "category_parent_category_id_fkey"}])
+  rentFilmLatestPayment(inventoryId: Int!, customerId: Int!): Payment
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}, {table: "payment",
+      condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+        method: "latestPaymentOfRental"}}])
+  rentFilmAnyPayment(inventoryId: Int!, customerId: Int!): Payment
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}, {table: "payment",
+      condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+        method: "anyPaymentOfRental"}}])
 }
 
 # The step from category to itself leaves on its key and arrives on the foreign key's own column, the
@@ -41,22 +58,37 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_column",
   Mutation.filmCategoryChildren, Category,    3,        category_id, parent_category_id
   """)
 
-extend schema @expectEquals(relation: "graphitron_join_path_step_to_one",
+extend schema @expectEquals(relation: "graphitron_join_path_step_reach",
     where: "coordinate = 'Mutation.filmCategoryChildren'", rows: """
-  coordinate,                    target_type, position, to_one
-  Mutation.filmCategoryChildren, Category,    0,        TRUE
-  Mutation.filmCategoryChildren, Category,    1,        FALSE
-  Mutation.filmCategoryChildren, Category,    2,        TRUE
-  Mutation.filmCategoryChildren, Category,    3,        FALSE
+  coordinate,                    target_type, position, reach_reason
+  Mutation.filmCategoryChildren, Category,    0,        KEY_ONE
+  Mutation.filmCategoryChildren, Category,    1,        KEY_MANY
+  Mutation.filmCategoryChildren, Category,    2,        KEY_ONE
+  Mutation.filmCategoryChildren, Category,    3,        KEY_MANY
   """)
 
-# Each write lifts its records from film, the table its path's first step reaches.
+# What each write's path reaches per record, which is what decides its slot: filmOriginalLanguages
+# reaches one row unfiltered, so it alone answers every record in a slot of its own.
+extend schema @expectEquals(relation: "graphitron_join_path_reach", where: "coordinate LIKE 'Mutation.%' AND coordinate NOT LIKE '%(%'", rows: """
+  coordinate,                     target_type, reach,          filtered
+  Mutation.filmCategoriesNotRoot, Category,    SEVERAL_BY_KEY, TRUE
+  Mutation.filmCategoryChildren,  Category,    SEVERAL_BY_KEY, FALSE
+  Mutation.filmOriginalLanguages, Language,    ONE,            FALSE
+  Mutation.filmStoreManagers,     Staff,       SEVERAL_BY_KEY, FALSE
+  Mutation.rentFilmAnyPayment,    Payment,     SEVERAL_BY_KEY, TRUE
+  Mutation.rentFilmLatestPayment, Payment,     SEVERAL_BY_KEY, TRUE
+  """)
+
+# Each write lifts its records from the table its path's first step reaches, film for films_for_actor's
+# and rental for rent_film's.
 extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
   coordinate,                     shape,       anchor_table
   Mutation.filmCategoriesNotRoot, RECORD_LIST, film
   Mutation.filmCategoryChildren,  RECORD_LIST, film
   Mutation.filmOriginalLanguages, RECORD_LIST, film
   Mutation.filmStoreManagers,     RECORD_LIST, film
+  Mutation.rentFilmAnyPayment,    SINGLE_RECORD, rental
+  Mutation.rentFilmLatestPayment, SINGLE_RECORD, rental
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: """

@@ -11,6 +11,7 @@ import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmEndorsement;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmsForActor;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.JtiEvent;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.JtiEventNote;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Payment;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Rental;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.RoleAssignment;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.SplitFilterParent;
@@ -99,6 +100,26 @@ public final class ReferencePathConditionFixtures {
      */
     public static Condition customerIsActive(Rental rental, Customer customer) {
         return customer.ACTIVEBOOL.isTrue();
+    }
+
+    /**
+     * Hop-filter fixture: the {@code condition:} half of a {@code {table:, condition:}} hop from
+     * {@code rental} to {@code payment}, keeping a rental's latest payment alone. The foreign key still
+     * joins the hop and reaches every payment of the rental; this is the author's word that one is meant.
+     */
+    public static Condition latestPaymentOfRental(Rental rental, Payment payment) {
+        var other = Payment.PAYMENT.as("latest_payment");
+        return payment.PAYMENT_ID.eq(DSL.select(DSL.max(other.PAYMENT_ID)).from(other)
+            .where(other.RENTAL_ID.eq(rental.RENTAL_ID)));
+    }
+
+    /**
+     * Hop-filter fixture: the {@code condition:} half of a {@code {table:, condition:}} hop from
+     * {@code rental} to {@code payment} that narrows nothing, so a single record read along it keeps the
+     * author's word that one payment is meant even where a rental has several, and is refused for it.
+     */
+    public static Condition anyPaymentOfRental(Rental rental, Payment payment) {
+        return DSL.noCondition();
     }
 
     /**

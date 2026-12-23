@@ -131,9 +131,10 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
           WHERE c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD') = 1
    AND NOT cf.is_list AND cf.non_null
 UNION ALL
--- A routine write handing back one record whose path takes a step reaching many rows, at the field:
--- one written row could answer as several. A step whose reach the store does not state, one joining
--- by no columns, is not judged. The detail is the table the first such step arrives at.
+-- A routine write handing back one record whose path rides a key reaching many rows with no condition
+-- of its own, at the field: one written row could answer as several. A condition on the step is the
+-- author's word that one row is meant, and a step whose rows the catalog cannot judge, a condition's
+-- alone or a routine's, is not refused. The detail is the table the first such step arrives at.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
        'ROUTINE_WRITE_PATH_FANS_OUT', s.to_table, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
@@ -144,16 +145,12 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
-  JOIN graphitron_join_path_step_to_one t
-    ON t.graph_name = p.graph_name AND t.coordinate = p.coordinate
-   AND t.target_type = ft.target_type_name AND NOT t.to_one
+  JOIN graphitron_join_path_fan_out fo
+    ON fo.graph_name = p.graph_name AND fo.coordinate = p.coordinate AND fo.target_type = ft.target_type_name
   JOIN graphitron_join_path_step s
-    ON s.graph_name = t.graph_name AND s.coordinate = t.coordinate AND s.target_type = t.target_type
-   AND s.position = t.position
+    ON s.graph_name = fo.graph_name AND s.coordinate = fo.coordinate AND s.target_type = fo.target_type
+   AND s.position = fo.position
  WHERE p.graph_name = ?1 AND p.kind = 'ROUTINE' AND NOT f.is_list
-   AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_to_one e
-                    WHERE e.graph_name = t.graph_name AND e.coordinate = t.coordinate
-                      AND e.target_type = t.target_type AND NOT e.to_one AND e.position < t.position)
 UNION ALL
 -- A plural identifying mutation behind a routine returning a table, with no default order stated on
 -- the routine's result, at the field: the field owes its answer in the order of its input, and the

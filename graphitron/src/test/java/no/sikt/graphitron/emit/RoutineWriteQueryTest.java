@@ -148,15 +148,16 @@ class RoutineWriteQueryTest {
      */
     @Test
     void aHopAfterTheAnchorPairsTheForeignKeyItCrosses() {
-        var hop = liftOf("rentFilmCustomer").hops().getFirst();
+        var lift = liftOf("rentFilmCustomer");
+        var hop = lift.hops().getFirst();
 
         assertThat(hop.pairs())
             .extracting(p -> p.from().javaName(), p -> p.to().javaName())
             .as("and pairs the two ends of that key, side for side")
             .containsExactly(tuple("CUSTOMER_ID", "CUSTOMER_ID"));
-        assertThat(hop.toOne())
-            .as("a rental reaches one customer along the key it declares")
-            .isTrue();
+        assertThat(lift.reach())
+            .as("a rental reaches one customer along the key it declares, so the path reaches one row")
+            .isEqualTo(LiftQuery.Reach.ONE);
     }
 
     @Test

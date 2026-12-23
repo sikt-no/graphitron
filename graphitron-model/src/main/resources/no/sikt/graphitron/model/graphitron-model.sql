@@ -9118,23 +9118,64 @@ COMMENT ON COLUMN graphitron_join_path_step_matched_key.table_source_ref IS 'the
 COMMENT ON COLUMN graphitron_join_path_step_matched_key.table_schema_ref IS 'the schema half of that key, equal to table_schema while the key stands';
 COMMENT ON COLUMN graphitron_join_path_step_matched_key.table_name_ref IS 'the table half of that key, equal to table_name while the key stands';
 
-CREATE TABLE graphitron_join_path_step_to_one (
+CREATE TABLE graphitron_join_path_step_reach (
   graph_name  VARCHAR   NOT NULL,
   coordinate  VARCHAR   NOT NULL,
   target_type VARCHAR   NOT NULL,
   position    INT       NOT NULL,
-  to_one      BOOLEAN   NOT NULL,
+  reach_reason VARCHAR  NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type, position),
   FOREIGN KEY (graph_name, coordinate, target_type, position)
     REFERENCES graphitron_join_path_step (graph_name, coordinate, target_type, position)
-    ON DELETE CASCADE
+    ON DELETE CASCADE,
+  CHECK (reach_reason IN ('KEY_ONE', 'KEY_MANY', 'CONDITION', 'ROUTINE'))
 );
-COMMENT ON TABLE graphitron_join_path_step_to_one IS 'Whether one step of a join path reaches one row of the table it arrives at: one row per step that joins by columns. For example film to language along film_language_id_fkey reaches one language, and language to film along it many films; a step joining by none, a routine''s or a condition method''s alone, has no row and is undecided.';
-COMMENT ON COLUMN graphitron_join_path_step_to_one.graph_name IS 'the owning graph''s partition, carried from the step';
-COMMENT ON COLUMN graphitron_join_path_step_to_one.coordinate IS 'the occurrence, as on the step';
-COMMENT ON COLUMN graphitron_join_path_step_to_one.target_type IS 'the need''s target type, as on the step';
-COMMENT ON COLUMN graphitron_join_path_step_to_one.position IS 'the step''s position; with the columns before it, the step';
-COMMENT ON COLUMN graphitron_join_path_step_to_one.to_one IS 'TRUE where a row the step leaves meets at most one row of its to_table: for a step riding a foreign key, written or inferred, sql_referential_constraint_reach''s answer for that key ridden the way the step rode it; for a step joining a table-valued function''s result to a table by name-matched columns, TRUE arriving at the table, whose whole primary key they match, and FALSE arriving at the function''s result';
+COMMENT ON TABLE graphitron_join_path_step_reach IS 'Why one step of a join path reaches what it does: one row per step. For example film to language along film_language_id_fkey rides a key reaching one language, language to film along it a key reaching many, a step joined by a condition method alone is the condition''s, and a step into a table-valued routine''s result the call''s.';
+COMMENT ON COLUMN graphitron_join_path_step_reach.graph_name IS 'the owning graph''s partition, carried from the step';
+COMMENT ON COLUMN graphitron_join_path_step_reach.coordinate IS 'the occurrence, as on the step';
+COMMENT ON COLUMN graphitron_join_path_step_reach.target_type IS 'the need''s target type, as on the step';
+COMMENT ON COLUMN graphitron_join_path_step_reach.position IS 'the step''s position; with the columns before it, the step';
+COMMENT ON COLUMN graphitron_join_path_step_reach.reach_reason IS 'KEY_ONE where the step rides a key reaching at most one row of its to_table: a foreign key, written or inferred, for which sql_referential_constraint_reach says so the way the step rode it, a table''s primary key to itself, or a table''s primary key matched by name out of a table-valued routine''s result; KEY_MANY where it rides a foreign key reaching several; CONDITION where it joins by a condition alone, whose rows the catalog cannot judge, whether or not one of its overloads settled; ROUTINE where it calls a table-valued routine, whose result is a set no key bounds. A condition beside a key leaves the reason the key''s, the condition stated by graphitron_join_path_step_method';
+
+CREATE TABLE graphitron_join_path_reach (
+  graph_name  VARCHAR   NOT NULL,
+  coordinate  VARCHAR   NOT NULL,
+  target_type VARCHAR   NOT NULL,
+  reach       VARCHAR   NOT NULL,
+  filtered    BOOLEAN   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, target_type),
+  -- The pin the fan-out subtype's key holds, its reach among it.
+  UNIQUE (graph_name, coordinate, target_type, reach),
+  FOREIGN KEY (graph_name, coordinate, target_type)
+    REFERENCES graphitron_join_path (graph_name, coordinate, target_type) ON DELETE CASCADE,
+  CHECK (reach IN ('ONE', 'SEVERAL_BY_KEY', 'UNJUDGED'))
+);
+COMMENT ON TABLE graphitron_join_path_reach IS 'How many rows a join path reaches per row it leaves, and whether a condition narrows them: one row per path of kind JOIN. For example Film.language reaches one language unfiltered, Language.films several films by a key, and Film.filmActors, joined by a condition method alone, an unjudged number.';
+COMMENT ON COLUMN graphitron_join_path_reach.graph_name IS 'the owning graph''s partition, carried from the path';
+COMMENT ON COLUMN graphitron_join_path_reach.coordinate IS 'the occurrence whose need the path meets';
+COMMENT ON COLUMN graphitron_join_path_reach.target_type IS 'the type the need reaches; with the two columns before it, the path''s key';
+COMMENT ON COLUMN graphitron_join_path_reach.reach IS 'SEVERAL_BY_KEY where a step of the path rides a key reaching several rows (graphitron_join_path_step_reach reach_reason KEY_MANY); else UNJUDGED where a step joins by a condition alone or calls a routine; else ONE, an empty path included, every step riding a key reaching one row. A condition beside a key does not move it: a filtered path reaching ONE still reaches at most one row';
+COMMENT ON COLUMN graphitron_join_path_reach.filtered IS 'TRUE where a step of the path filters by a condition: a method beside a key (graphitron_join_path_step_method) or a step joined by a condition alone (reach_reason CONDITION), so a row the path reaches may be held back';
+
+CREATE TABLE graphitron_join_path_fan_out (
+  graph_name  VARCHAR   NOT NULL,
+  coordinate  VARCHAR   NOT NULL,
+  target_type VARCHAR   NOT NULL,
+  reach       VARCHAR   NOT NULL,
+  position    INT       NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, target_type),
+  FOREIGN KEY (graph_name, coordinate, target_type, reach)
+    REFERENCES graphitron_join_path_reach (graph_name, coordinate, target_type, reach) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, coordinate, target_type, position)
+    REFERENCES graphitron_join_path_step_reach (graph_name, coordinate, target_type, position) ON DELETE CASCADE,
+  CHECK (reach = 'SEVERAL_BY_KEY')
+);
+COMMENT ON TABLE graphitron_join_path_fan_out IS 'The first step of a join path riding a key reaching several rows with no condition of its own to say which are meant: one row per path with such a step. For example Language.films fans out at its one step, language to film; a path whose every such step carries a condition method has no row.';
+COMMENT ON COLUMN graphitron_join_path_fan_out.graph_name IS 'the owning graph''s partition, carried from the path';
+COMMENT ON COLUMN graphitron_join_path_fan_out.coordinate IS 'the occurrence whose need the path meets';
+COMMENT ON COLUMN graphitron_join_path_fan_out.target_type IS 'the type the need reaches; with the two columns before it, the path''s key';
+COMMENT ON COLUMN graphitron_join_path_fan_out.reach IS 'always SEVERAL_BY_KEY, pinned so the foreign key holds the row to a path reaching several rows by a key';
+COMMENT ON COLUMN graphitron_join_path_fan_out.position IS 'the position of the earliest step whose reach_reason is KEY_MANY and that has no graphitron_join_path_step_method row';
 
 CREATE TABLE graphitron_join_path_step_column_key (
   graph_name         VARCHAR   NOT NULL,
@@ -15227,7 +15268,9 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depths', 'graphitron_join_path_step_routine'),
   ('occurrence-depths', 'graphitron_join_path_step_column_key'),
   ('occurrence-depths', 'graphitron_occurrence_first_hop'),
-  ('occurrence-depths', 'graphitron_join_path_step_to_one'),
+  ('occurrence-depths', 'graphitron_join_path_step_reach'),
+  ('occurrence-depths', 'graphitron_join_path_reach'),
+  ('occurrence-depths', 'graphitron_join_path_fan_out'),
   ('occurrence-depths', 'graphitron_join_path_stop'),
   ('occurrence-lookup-keys', 'graphitron_entry_defect'),
   ('occurrence-lookup-keys', 'graphitron_defect'),
@@ -17209,7 +17252,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('ROUTINE_READ_RE_READ_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_READ_RE_READ_PATH_UNSUPPORTED',
    'The field re-reading a Query @routine''s payload reaches its table along a path of more than one step, and the read captures the keys of the table the first step reaches, so a re-read walking on from there is not generated yet: re-read the table the routine''s rows name, and reach the rest from its type.'),
   ('ROUTINE_WRITE_PATH_FANS_OUT', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_WRITE_PATH_FANS_OUT',
-   'A routine write handing back one record reads it along a path with a step that reaches many rows, so one written row could answer as several: return a list, or read the record along a path whose every step reaches one row.'),
+   'A routine write handing back one record reads it along a path with a step riding a key that reaches many rows, with no condition to say which is meant, so one written row could answer as several: return a list, read the record along a path whose every key reaches one row, or put a condition on the step saying which row is meant.'),
   ('ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN',
    'A plural routine write''s @defaultOrder orders the routine''s result by its own columns, and a fields: element with a path: names no column of it: name a column the routine returns.'),
   ('ROUTINE_WRITE_PLURAL_UNORDERED', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_WRITE_PLURAL_UNORDERED',
@@ -18208,10 +18251,18 @@ INSERT INTO meta_relation VALUES
    'The primary or unique key a step joining on columns has on one of its sides: one row per such step and side whose columns there are exactly a key of that side''s table.',
    'For example a step from film to language on language_id names language_pkey on its TO side, and the step back from language to film names it on its FROM side.',
    'Whether a step''s columns are exactly a key is set equality over the step''s columns and the catalog''s, which the producer lift asked inline per occurrence; stored at the step, beside its to_one, at the earliest stage holding step_column, per fact-model.adoc.'),
-  ('graphitron_join_path_step_to_one', 'path-step', 'graphitron',
-   'Whether one step of a join path reaches one row of the table it arrives at: one row per step that joins by columns.',
-   'For example film to language along film_language_id_fkey reaches one language, and language to film along it many films; a step joining by none, a routine''s or a condition method''s alone, has no row and is undecided.',
-   'Covering a key is set containment over the step''s columns, read by the routine write''s lift and its fan-out defect; stored at the earliest stage holding step_column, per fact-model.adoc.'),
+  ('graphitron_join_path_step_reach', 'path-step', 'graphitron',
+   'Why one step of a join path reaches what it does: one row per step.',
+   'For example film to language along film_language_id_fkey rides a key reaching one language, language to film along it a key reaching many, a step joined by a condition method alone is the condition''s, and a step into a table-valued routine''s result the call''s.',
+   'Total over the steps, so no reader reads an absent row as a verdict: the reach reason is the step''s provenance, a key the catalog judges, a condition it cannot, or a call returning a set, stored once at the earliest stage holding every kind of step.'),
+  ('graphitron_join_path_reach', 'path-need', 'graphitron',
+   'How many rows a join path reaches per row it leaves, and whether a condition narrows them: one row per path of kind JOIN.',
+   'For example Film.language reaches one language unfiltered, Language.films several films by a key, and Film.filmActors, joined by a condition method alone, an unjudged number.',
+   'The answer every reader of a path''s reach asks, the lift''s slot, its order and a one-row field alike, stated once so none of them recombines the steps; reach and filtering are kept apart, since a filtered path reaching one row still reaches at most one.'),
+  ('graphitron_join_path_fan_out', 'path-need', 'graphitron',
+   'The first step of a join path riding a key reaching several rows with no condition of its own to say which are meant: one row per path with such a step.',
+   'For example Language.films fans out at its one step, language to film; a path whose every such step carries a condition method has no row.',
+   'A subtype of the path''s reach pinned to SEVERAL_BY_KEY, since the step exists only on such a path; read by the refusal of a field holding one row over a path fanning out, whose detail is the table that step arrives at.'),
   ('graphitron_occurrence_first_hop', 'graph-occurrence', 'graphitron',
    'The first hop of an occurrence''s one need, where it joins on columns with no condition: one row per occurrence with exactly one need whose path opens on such a hop.',
    'For example Film.actors over film_actor and actor opens on film to film_actor, two hops, and Customer.address, whose one hop carries a condition, has no row.',

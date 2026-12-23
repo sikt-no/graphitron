@@ -61,6 +61,7 @@ public final class LiftEmitter {
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
     private static final ClassName COLLECTIONS = ClassName.get("java.util", "Collections");
+    private static final ClassName TOO_MANY_ROWS = ClassName.get("org.jooq.exception", "TooManyRowsException");
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
 
     /** The keyed derived table's alias. */
@@ -268,13 +269,20 @@ public final class LiftEmitter {
             .build();
     }
 
-    /** {@code rows}, one slot per position up to {@code count}, each row the statement fetches set at its index. */
+    /**
+     * {@code rows}, one slot per position up to {@code count}, each row the statement fetches set at its
+     * index. A slot holds one row: a second at one index throws jOOQ's {@code TooManyRowsException}, as
+     * the root single's {@code fetchOptional} does, rather than letting the last row win.
+     */
     private static CodeBlock scatter(String count, CodeBlock statement) {
         return CodeBlock.builder()
             .addStatement("$T<$T> rows = new $T<>($T.<$T>nCopies($L, null))", LIST, RECORD, ARRAY_LIST, COLLECTIONS,
                 RECORD, count)
             .add("for ($T r : $L) {\n", RECORD, statement).indent()
-            .addStatement("rows.set(r.get(idx), r)")
+            .beginControlFlow("if (rows.set(r.get(idx), r) != null)")
+            .addStatement("throw new $T($S + r.get(idx) + $S)", TOO_MANY_ROWS,
+                "A path promising one row per lifted row reached several for row ", ", so no one of them is its answer")
+            .endControlFlow()
             .unindent().add("}\n")
             .build();
     }
@@ -305,14 +313,13 @@ public final class LiftEmitter {
     }
 
     /**
-     * The lift's order: the records' positions, then, where a hop may reach several rows, the
-     * terminal table's key, so the rows one record reaches stand in a stated order. A hop whose reach
-     * the store does not state counts as one that may reach several.
+     * The lift's order: the records' positions, then, where the path may reach several rows, the
+     * terminal table's key, so the rows one record reaches stand in a stated order.
      */
     private static CodeBlock orderBy(LiftQuery.Row row, String terminal) {
         var columns = new ArrayList<CodeBlock>();
         columns.add(CodeBlock.of("idx"));
-        if (row.hops().stream().anyMatch(hop -> !Boolean.TRUE.equals(hop.toOne()))) {
+        if (row.reach() != LiftQuery.Reach.ONE) {
             for (var column : row.terminalKey()) {
                 columns.add(CodeBlock.of("$L.$L", terminal, column.javaName()));
             }

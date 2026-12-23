@@ -563,11 +563,15 @@ may hand back a list, a set or any iterable of what its field returns (Alf, 2026
 
 A routine write's rows are lifted the same way, in the order the routine delivers them, which
 is defined only where the routine defines it (Alf, 2026-11-18). What a key that reaches no row
-answers is decided once, by the path's shape: along a path of plain to-one steps,
-a row gone by the time it is read leaves a `null` in its slot rather than shortening the list; along
-a path with a filtered step, or one that may reach several rows, the answer is the rows found, so a
-row gone after such a step answers nothing, as a row the filter refuses does, since the filter says
-the row is not part of the answer. A single-record routine write whose path fans out is a defect. A routine write that
+answers is decided once, by the path's reach as the store states it: every step says why it reaches
+what it does, a key reaching one row, a key reaching several, a condition the catalog cannot judge
+or a table-valued routine returning a set, and the path reaches one row, several by a key, or an
+unjudged number. Along an unfiltered path reaching one row, a row gone by the time it is read leaves
+a `null` in its slot rather than shortening the list; along a path with a filtered step, or one that
+may reach several rows, the answer is the rows found, so a row gone after such a step answers
+nothing, as a row the filter refuses does, since the filter says the row is not part of the answer.
+A single-record routine write whose path rides a key reaching several rows with no condition of its
+own is a defect; a condition on that step is the author's word that one row is meant. A routine write that
 answers a payload and finds no row answers the payload with `null` data and a `null` errors
 field, as a `@service` does; an errors field that cannot hold `null` is refused at build as
 `ERRORS_FIELD_NON_NULL`, so no other answer arises.

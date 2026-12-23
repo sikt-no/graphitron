@@ -1012,20 +1012,27 @@ consider an sql query a private thing and each emitter should have its own").
     whose `filmCategoryChildren` answered `Genre` before, and by `facts/scenarios/field-key-row.graphqls`
     claiming each of `Category`'s steps' reach. Whether a written step should be able to state its
     direction, which a list reached through another step's fan-out cannot today, is R1280.
-  * **L19. A path's reach is stored once, at the path's grain** `open`, ahead of L3. Whether a path
-    reaches at most one row per departing row is read twice today, by the
-    `ROUTINE_WRITE_PATH_FANS_OUT` arm of `graphitron_occurrence_routine_write_entry_defect_rule.sql`
-    and by `LiftQuery.Row.slotted`, and the two disagree on a step whose reach the store does not
-    state: the rule leaves it unjudged, the lift counts it as reaching several. A relation keyed as
-    `graphitron_join_path` is, filled in `occurrence-depths`, names that fact, and both read it. The
-    fact is total because each step states why it reaches what it does: by a key reaching one row, by a
-    key reaching several, or by an authored condition the catalog cannot judge (Alf, 2026-12-17,
-    replacing the plan that a lift over a step of unstated reach be a defect). `ROUTINE_WRITE_PATH_FANS_OUT`
-    fires only over a key reaching several rows, so a single-record routine write through a
-    condition-only step stays accepted; a lift stays slotted only over unfiltered key-to-one steps; the
-    path-level relation states both answers, and `LiftQuery.Hop` loses its nullable `toOne`. L3's
-    source lifts are its third reader (architect, 2026-12-16). R1274 takes it, after its child
-    connection landing.
+  * **L19. A path's reach is stored once, at the path's grain** `done`, by R1274 ahead of the rest of
+    its landing 7i, agreed with R1110, whose refusal reads it. Each step states why it reaches what it
+    does, `graphitron_join_path_step_reach` (`KEY_ONE`, `KEY_MANY`, `CONDITION`, `ROUTINE`), total because
+    its rule selects every step and its `NOT NULL` reason lets no row go without one: a table's primary key ridden to itself, which stated nothing before, reaches
+    one row, and a step calling a table-valued routine reaches the set the call returns. Each path
+    states `graphitron_join_path_reach`, its reach (`ONE`, `SEVERAL_BY_KEY`, `UNJUDGED`) and apart
+    from it whether a condition filters it, since a filtered path reaching one row still reaches at most
+    one; and, where a key fans it out with no condition of its own, its subtype
+    `graphitron_join_path_fan_out` names that step. `graphitron_join_path_step_to_one` and
+    `LiftQuery.Hop.toOne` are gone: the lift's slot is `reach = ONE` and unfiltered, its order adds the
+    terminal key wherever the reach is not `ONE`, and `ROUTINE_WRITE_PATH_FANS_OUT` reads the fan-out
+    step, so a single-record routine write through a key step carrying a condition is accepted, the
+    condition being the author's word that one row is meant (R1110's ruling 2); a condition keeping
+    several rows breaks the word and the read refuses it with jOOQ's `TooManyRowsException`, the root
+    single by `fetchOptional` and a slot of the lift's scatter on a second row, so no row wins silently.
+    A step joined by a condition is the condition's whether or not an overload settles, and a condition
+    beside a key that settles on none leaves the key fanning out, so such a single draws the fan-out
+    beside its own `CODE_REFERENCE_METHOD_NOT_FOUND`, both true of what was written. Pinned by
+    `scenarios/join-path-step-reach`, one case per reason, `scenarios/routine-write-reach` with
+    `LiftReachExecutionTest`, and `defects/routine-write-path-fans-out`'s near misses. L3's source lifts
+    are its third reader.
   * **L20. A key too wide for the keyed derived table is refused for every producer that lifts**
     `open`. `KeyedValues.MAX_KEY_COLUMNS` throws past 21 key columns, and the store refuses the case
     only for a `@service` (`SERVICE_KEY_TOO_WIDE_UNSUPPORTED`, its limit read off `code_tuple_class`).

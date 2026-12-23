@@ -282,18 +282,18 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_column_key",
   Category.grandparent, Category,    1,        TO,   category,   category_pkey
   """)
 
-# Whether each of category's self-referencing steps reaches one row: toward the parent it leaves on
-# the foreign key's own column, so it rides the key forward and reaches one; toward the children it
-# leaves on the key, backward, and reaches many.
-extend schema @expectEquals(relation: "graphitron_join_path_step_to_one",
+# What each of category's self-referencing steps reaches: toward the parent it leaves on the foreign
+# key's own column, so it rides the key forward and reaches one; toward the children it leaves on the
+# key, backward, and reaches many.
+extend schema @expectEquals(relation: "graphitron_join_path_step_reach",
     where: "coordinate IN ('Category.parent', 'Category.children', 'Category.grandparent', 'Query.categoryKeys.parent', 'Query.categoryKeys.children')", rows: """
-  coordinate,                  target_type, position, to_one
-  Category.parent,             Category,    0,        TRUE
-  Category.children,           Category,    0,        FALSE
-  Category.grandparent,        Category,    0,        TRUE
-  Category.grandparent,        Category,    1,        TRUE
-  Query.categoryKeys.parent,   Category,    0,        TRUE
-  Query.categoryKeys.children, Category,    0,        FALSE
+  coordinate,                  target_type, position, reach_reason
+  Category.parent,             Category,    0,        KEY_ONE
+  Category.children,           Category,    0,        KEY_MANY
+  Category.grandparent,        Category,    0,        KEY_ONE
+  Category.grandparent,        Category,    1,        KEY_ONE
+  Query.categoryKeys.parent,   Category,    0,        KEY_ONE
+  Query.categoryKeys.children, Category,    0,        KEY_MANY
   """)
 
 # The first hop of an occurrence with one need, where it joins on columns with no condition, and how

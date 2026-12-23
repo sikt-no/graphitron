@@ -471,9 +471,9 @@ A directive naming Java code or a routine is resolved once, by the graphitron an
 classpath and catalog, and every reader reads that resolution rather than a view of its own.
 
 * **`sql_name_matched_key_column` is gone** `blocked`, on the child below. With `NameMatchedKeys`,
-  and `fact-model.adoc` stops citing it; the walk's name-match step reads it today and moves too, and
-  so does `graphitron_join_path_step_to_one_rule`'s arm answering a name-matched step to-one, which
-  goes with it. Every step riding a key reads `sql_referential_constraint_reach`, the to-one test
+  and `fact-model.adoc` stops citing it; the walk's name-match step reads it today and moves too.
+  `graphitron_join_path_step_reach_rule` no longer reads it, answering a name-matched step by its
+  `graphitron_join_path_step_matched_key` row. Every step riding a key reads `sql_referential_constraint_reach`, the to-one test
   stated once in the sql family (Alf, 2026-11-25); `graphitron_occurrence_producer_lift_rule` asks
   which key identifies a lift, not whether a hop reaches one row, and is not its reader.
   * **A routine result's name-matched pairs are written where a join asks for them** `open`. By the

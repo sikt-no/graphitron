@@ -9,9 +9,11 @@ import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.db.TestDatabase;
 import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.RentalRecord;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.exception.TooManyRowsException;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -29,13 +31,16 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * What a routine write's emitted re-read answers where a record finds no row along its path, run
  * against PostgreSQL over the {@code scenarios/routine-write-reach} fact document. A path of plain
  * to-one hops answers every record in its own slot, a null where no row is; a path that fans out or
  * filters answers the rows it finds, in the records' order, so a record whose row is gone after such
- * a hop answers nothing. A step from a table to itself walks the way the store orients its columns.
+ * a hop answers nothing. A step from a table to itself walks the way the store orients its columns. A
+ * single record read along a key reaching several rows under a condition answers the one row the
+ * condition keeps, and is refused where the condition keeps several rather than answering one of them.
  */
 @ExecutionTier
 class LiftReachExecutionTest {
@@ -169,5 +174,39 @@ class LiftReachExecutionTest {
         assertThat(lift("filmCategoryChildren", List.of(film(1), film(2))))
             .extracting(LiftReachExecutionTest::categoryName)
             .containsExactly("Action", "Animation", "Comedy");
+    }
+
+    /** A rental of film copy 1 to customer 1, written in {@code tx} with two payments, the later 900002. */
+    private static RentalRecord rentalWithTwoPayments(DSLContext tx) {
+        var now = java.time.LocalDateTime.of(2026, 1, 1, 12, 0);
+        tx.insertInto(Tables.RENTAL, Tables.RENTAL.RENTAL_ID, Tables.RENTAL.RENTAL_DATE, Tables.RENTAL.INVENTORY_ID,
+                Tables.RENTAL.CUSTOMER_ID, Tables.RENTAL.STAFF_ID)
+            .values(900000, now, 1, 1, 1).execute();
+        for (int id : new int[] {900001, 900002}) {
+            tx.insertInto(Tables.PAYMENT, Tables.PAYMENT.PAYMENT_ID, Tables.PAYMENT.CUSTOMER_ID, Tables.PAYMENT.STAFF_ID,
+                    Tables.PAYMENT.RENTAL_ID, Tables.PAYMENT.AMOUNT, Tables.PAYMENT.PAYMENT_DATE)
+                .values(id, 1, 1, 900000, java.math.BigDecimal.ONE, now).execute();
+        }
+        var rental = new RentalRecord();
+        rental.set(Tables.RENTAL.RENTAL_ID, 900000);
+        return rental;
+    }
+
+    private static Record single(DSLContext dsl, String name, Record lifted) throws Exception {
+        return (Record) lifts.get(name).invoke(null, ENV, dsl, lifted);
+    }
+
+    @Test
+    void aSingleReadUnderAConditionAnswersTheOneRowTheConditionKeeps() {
+        var lifted = rolledBack(tx -> java.util.Collections.singletonList(
+            single(tx, "rentFilmLatestPayment", rentalWithTwoPayments(tx))));
+        assertThat(lifted).extracting(r -> r.get(Tables.PAYMENT.PAYMENT_ID.getName())).containsExactly(900002);
+    }
+
+    @Test
+    void aSingleReadWhoseConditionKeepsSeveralRowsIsRefused() {
+        assertThatThrownBy(() -> rolledBack(tx -> java.util.Collections.singletonList(
+                single(tx, "rentFilmAnyPayment", rentalWithTwoPayments(tx)))))
+            .hasRootCauseInstanceOf(TooManyRowsException.class);
     }
 }

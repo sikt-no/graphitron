@@ -368,6 +368,8 @@ type Mutation {
 
 The generated fetcher is two statements. Statement 1 executes the routine inside a transaction and captures only the columns the first hop's key needs from the routine's result rows (here `rental_id`); that transaction commits when the statement returns, on the owned-connection path as on the escape hatch, where it is the mutation field's own transaction. Statement 2 is a read-only SELECT anchored on the first hop's table, keyed by the captured values, with any remaining hops joined as in a read chain, projecting the terminus type. The routine never appears in statement 2: re-invoking it would re-execute the write. The field's return therefore always binds to the post-commit re-read, never to the routine's own rows, so the response observes committed state without exception.
 
+A field holding one record reads one row per row written, so its path may not reach several by a key alone: a hop following a foreign key back from the table it references, `rental` to `payment` for one, reaches every row pointing there, and the build refuses the field (`ROUTINE_WRITE_PATH_FANS_OUT`). Return a list, or put a `condition:` on that hop saying which row is meant; the build takes the condition at your word, and a read where it keeps several rows fails the field rather than answering one of them.
+
 An SQL error from the routine rolls the transaction back and surfaces on the mutation field like any DML error. A read error in statement 2 cannot undo the already-committed write, the same caveat the DML mutations carry: it is a field error, which no `@error` channel claims (xref:../../../architecture/reference/runtime-extension-points.adoc#owned-path-transactions[Transactions on the owned-connection path]).
 
 === The payload carrier

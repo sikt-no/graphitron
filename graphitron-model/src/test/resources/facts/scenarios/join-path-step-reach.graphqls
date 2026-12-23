@@ -1,0 +1,117 @@
+# Why each step of a join path reaches what it does, one reason for every step, and how many rows the
+# path reaches per row it leaves. A step riding a key reads sql_referential_constraint_reach for the
+# way it rode: from its declaring table it arrives on the key it references, one row; toward it, on its
+# own columns, which reach one row only where a UNIQUE holds them. A table's primary key ridden to
+# itself, and one matched by name out of a routine's result, reach one row. A step joined by a
+# condition method alone reaches what the condition lets through, which the catalog cannot judge, and
+# a step calling a table-valued routine reaches the set the call returns. A condition beside a key
+# leaves the reason the key's and marks the path filtered.
+#
+# A path reaches several rows by a key where one of its steps does, else an unjudged number where one
+# joins by a condition alone or calls a routine, else one. Its fan-out is the first step riding a key
+# to several rows with no condition of its own: Category.childrenNotComedy's one such step carries a
+# condition, so it has none, and Category.grandchildrenOfNotComedy's first step carries one and its
+# second does not, so it fans out at the second.
+
+type Film @table(name: "film") {
+  title: String
+  # The key on the step's from side: film to language reaches one language.
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  # A condition alone, no columns.
+  filmActors: [FilmActor!]! @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "filmToFilmActor"}}])
+  # The table's own primary key, each row to itself.
+  self: Film @reference(path: [{key: "film_pkey"}])
+  # In through film_actor, the routine called per junction row, and back out to film by name.
+  castRecentFilms(minLength: Int!): [Film!]
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor",
+             argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+    @defaultOrder(primaryKey: true)
+}
+
+type Language @table(name: "language") {
+  name: String
+  # The same key on the step's to side: language to film reaches many films.
+  films: [Film!]! @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type FilmActor @table(name: "film_actor") { lastUpdate: String @field(name: "last_update") }
+
+type Category @table(name: "category") {
+  name: String
+  # The key from category to itself, walked back to the rows pointing here, under a condition.
+  childrenNotComedy: [Category!]! @reference(path: [{key: "category_parent_category_id_fkey",
+    condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "arrivedCategoryIsNoComedy"}}])
+  # Two such steps, the first under a condition and the second not.
+  grandchildrenOfNotComedy: [Category!]! @reference(path: [
+    {key: "category_parent_category_id_fkey",
+     condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+       method: "arrivedCategoryIsNoComedy"}},
+    {key: "category_parent_category_id_fkey"}])
+}
+
+type DivergedRefChild @table(name: "diverged_ref_child") {
+  childName: String @field(name: "child_name")
+  # The key on the to side, its referencing column child_id also UNIQUE: one label per child.
+  labels: [DivergedChildLabel!]! @reference(path: [{key: "diverged_child_label_child_id_fkey"}])
+}
+
+type DivergedChildLabel @table(name: "diverged_child_label") { label: String }
+
+type Query {
+  films: [Film!]!
+  languages: [Language!]!
+  categories: [Category!]!
+  divergedChildren: [DivergedRefChild!]!
+  # The routine's result reaches film by film_pkey's columns matched by name.
+  recentFilmsForActor(actorId: Int!, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+}
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_reach", where: """
+  coordinate IN ('Film.language', 'Language.films', 'DivergedRefChild.labels', 'Query.recentFilmsForActor',
+    'Film.filmActors', 'Film.self', 'Film.castRecentFilms', 'Category.childrenNotComedy',
+    'Category.grandchildrenOfNotComedy')
+  """, rows: """
+  coordinate,                        target_type,        position, reach_reason
+  Category.childrenNotComedy,        Category,           0,        KEY_MANY
+  Category.grandchildrenOfNotComedy, Category,           0,        KEY_MANY
+  Category.grandchildrenOfNotComedy, Category,           1,        KEY_MANY
+  DivergedRefChild.labels,           DivergedChildLabel, 0,        KEY_ONE
+  Film.castRecentFilms,              Film,               0,        KEY_MANY
+  Film.castRecentFilms,              Film,               1,        ROUTINE
+  Film.castRecentFilms,              Film,               2,        KEY_ONE
+  Film.filmActors,                   FilmActor,          0,        CONDITION
+  Film.language,                     Language,           0,        KEY_ONE
+  Film.self,                         Film,               0,        KEY_ONE
+  Language.films,                    Film,               0,        KEY_MANY
+  Query.recentFilmsForActor,         Film,               0,        KEY_ONE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_reach", where: """
+  coordinate IN ('Film.language', 'Language.films', 'DivergedRefChild.labels', 'Query.recentFilmsForActor',
+    'Film.filmActors', 'Film.self', 'Film.castRecentFilms', 'Category.childrenNotComedy',
+    'Category.grandchildrenOfNotComedy')
+  """, rows: """
+  coordinate,                        target_type,        reach,          filtered
+  Category.childrenNotComedy,        Category,           SEVERAL_BY_KEY, TRUE
+  Category.grandchildrenOfNotComedy, Category,           SEVERAL_BY_KEY, TRUE
+  DivergedRefChild.labels,           DivergedChildLabel, ONE,            FALSE
+  Film.castRecentFilms,              Film,               SEVERAL_BY_KEY, FALSE
+  Film.filmActors,                   FilmActor,          UNJUDGED,       TRUE
+  Film.language,                     Language,           ONE,            FALSE
+  Film.self,                         Film,               ONE,            FALSE
+  Language.films,                    Film,               SEVERAL_BY_KEY, FALSE
+  Query.recentFilmsForActor,         Film,               ONE,            FALSE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_fan_out", rows: """
+  coordinate,                        target_type, position
+  Category.grandchildrenOfNotComedy, Category,    1
+  Film.castRecentFilms,              Film,        0
+  Language.films,                    Film,        0
+  """)

@@ -50,7 +50,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETE
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETER_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_FAN_OUT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_REACH;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
@@ -273,14 +275,14 @@ public final class Steps {
         }
         inferred(dsl, graph, depth, taken);
         steps(dsl, graph, depth, taken);
-        // The pairs are staged before a step's reach is read off its pairs, so an edited step is
-        // judged by the columns it joins on now.
         columns(dsl, graph, depth);
-        toOne(dsl, graph, depth);
         columnKey(dsl, graph, depth);
         methods(dsl, graph, depth, found, written, defects);
         parameters(dsl, graph, depth, routines, defects);
         paths(dsl, graph, depth, walks.values(), defects);
+        // A step's reach is read once its columns and methods are merged, so an edited step is judged
+        // by how it joins now, and a path's once its steps' are.
+        reach(dsl, graph, depth);
         firstHop(dsl, graph, depth);
         wildcardArrivals(dsl, graph, defects);
         if (depth == 0) {
@@ -649,14 +651,23 @@ public final class Steps {
     }
 
     /**
-     * Whether each step of an occurrence at {@code depth} reaches one row of the table it arrives at,
-     * off the stage's to-one rule file: a row per step its column pairs were just staged for, none
-     * for a step joining by none.
+     * Why each step of an occurrence at {@code depth} reaches what it does, then how many rows each of
+     * its join paths reaches and, where a key fans one out with no condition of its own, at which step,
+     * off the stage's reach rule files: every step a reason and every path a reach, so no reader takes
+     * an absent row for a verdict.
      */
-    private static void toOne(DSLContext dsl, String graph, int depth) {
-        var t = GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
-        RuleText.stage(dsl, t, stepKey(t), with(stepKey(t), t.TO_ONE), atDepth(t, depth),
-            "graphitron", STAGE, "graphitron_join_path_step_to_one_rule", graph, depth);
+    private static void reach(DSLContext dsl, String graph, int depth) {
+        var t = GRAPHITRON_JOIN_PATH_STEP_REACH;
+        RuleText.stage(dsl, t, stepKey(t), with(stepKey(t), t.REACH_REASON), atDepth(t, depth),
+            "graphitron", STAGE, "graphitron_join_path_step_reach_rule", graph, depth);
+        var p = GRAPHITRON_JOIN_PATH_REACH;
+        List<Field<?>> pathKey = List.of(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE);
+        RuleText.stage(dsl, p, pathKey, with(pathKey, p.REACH, p.FILTERED), atDepth(p, depth),
+            "graphitron", STAGE, "graphitron_join_path_reach_rule", graph, depth);
+        var f = GRAPHITRON_JOIN_PATH_FAN_OUT;
+        List<Field<?>> fanOutKey = List.of(f.GRAPH_NAME, f.COORDINATE, f.TARGET_TYPE);
+        RuleText.stage(dsl, f, fanOutKey, with(fanOutKey, f.REACH, f.POSITION), atDepth(f, depth),
+            "graphitron", STAGE, "graphitron_join_path_fan_out_rule", graph, depth);
     }
 
     /**
