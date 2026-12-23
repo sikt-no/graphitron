@@ -1,0 +1,46 @@
+# A @condition on an input field of an input object a write takes is refused as READ_SURFACE_ON_WRITE
+# even where the field names no column, so its own condition would consume it on a read: the write's
+# input holds values and keys, never a filter. Insert, update and delete each take an input whose
+# noColumn field names no column of film and carries a @condition without override, and each draws
+# READ_SURFACE_ON_WRITE at that @condition. The same input field under a query draws nothing.
+
+type Film @table(name: "film") { title: String }
+
+input ColumnlessInsertInput {
+  title: String
+  noColumn: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "filmTitlePrefixCondition", argMapping: "titlePrefix: noColumn"})
+}
+input ColumnlessKeyInput {
+  filmId: Int! @field(name: "film_id")
+  title: String
+  noColumn: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "filmTitlePrefixCondition", argMapping: "titlePrefix: noColumn"})
+}
+input ColumnlessPkInput {
+  filmId: Int! @field(name: "film_id")
+  noColumn: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "filmTitlePrefixCondition", argMapping: "titlePrefix: noColumn"})
+}
+input ColumnlessReadInput {
+  noColumn: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "filmTitlePrefixCondition", argMapping: "titlePrefix: noColumn"})
+}
+
+type Query {
+  films(in: ColumnlessReadInput): [Film!]! @defaultOrder(primaryKey: true)
+}
+
+type Mutation {
+  addFilm(in: ColumnlessInsertInput!): Film @mutation(typeName: INSERT)
+  retitleFilm(in: ColumnlessKeyInput!): Film @mutation(typeName: UPDATE)
+  dropFilm(in: ColumnlessPkInput!): ID @mutation(typeName: DELETE, table: "film")
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  READ_SURFACE_ON_WRITE, ColumnlessInsertInput.noColumn
+  READ_SURFACE_ON_WRITE, ColumnlessKeyInput.noColumn
+  READ_SURFACE_ON_WRITE, ColumnlessPkInput.noColumn
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  READ_SURFACE_ON_WRITE, ColumnlessReadInput.noColumn
+  """)
