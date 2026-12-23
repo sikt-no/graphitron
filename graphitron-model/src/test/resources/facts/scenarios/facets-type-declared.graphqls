@@ -1,0 +1,40 @@
+# A facets type the author declares beside an @asConnection field, with its facet value type, which graphitron uses in place of
+# minting one. Its fields are in the author's order, runtime before rentals, while FilmFilter surfaces
+# rentals before runtime, both of one facet value type. The type's order is the record's, and what the
+# producer surfaces is matched to it by name. note is a field the facets shape does not state: no facet,
+# and nothing fills it.
+
+type Film @table(name: "film") { title: String }
+
+type QueryFilmsConnectionFacets {
+  runtime: [IntFacetValue!]
+  rentals: [IntFacetValue!]
+  note: String
+}
+
+type IntFacetValue {
+  value: Int!
+  count: Int!
+}
+
+input FilmFilter {
+  rentals: [Int!] @field(name: "rental_duration") @asFacet
+  runtime: [Int!] @field(name: "length") @asFacet
+}
+
+type Query {
+  films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_field", where: "type_name = 'QueryFilmsConnectionFacets'", rows: """
+  type_name,                  field_name, ordinal, named_type
+  QueryFilmsConnectionFacets, runtime,    0,       IntFacetValue
+  QueryFilmsConnectionFacets, rentals,    1,       IntFacetValue
+  QueryFilmsConnectionFacets, note,       2,       String
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_facet", rows: """
+  coordinate,  facet_name, position
+  Query.films, rentals,    1
+  Query.films, runtime,    2
+  """)

@@ -51,7 +51,7 @@ class ConnectionsEmitterTest {
 
     /**
      * The connection classes of {@code shapes}, compiled. The facets records are stand-ins, empty,
-     * since the facets generator writes them and a connection only names them; the router is the
+     * since {@link FacetsEmitter} writes them and a connection only names them; the router is the
      * {@link ErrorRouter} stub.
      */
     private static EmittedCodeHarness compile(ConnectionsQuery.Shapes shapes) {

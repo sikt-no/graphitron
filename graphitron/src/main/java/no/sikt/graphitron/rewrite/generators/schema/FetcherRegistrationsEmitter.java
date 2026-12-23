@@ -33,8 +33,9 @@ import java.util.TreeMap;
  *       {@code <Type>Fetchers} class, as a method reference or a {@code LightFetcher}-wrapped read.</li>
  * </ol>
  *
- * <p>Connection and edge types have no body here: the store-rendered {@code Connections} class
- * registers their fields to its own members.
+ * <p>Connection and edge types have no body here, nor facets and facet value types: the
+ * store-rendered {@code Connections} and {@code Facets} classes register their fields to their own
+ * members.
  *
  * <p>The fetcher-value expressions come from {@link FetcherEmitter#bind}'s
  * {@code registrationValue()}. Output map ordering is alphabetical by type name for stable
@@ -105,8 +106,6 @@ public final class FetcherRegistrationsEmitter {
             case GraphitronType.EdgeType ignored -> Optional.empty();
             case GraphitronType.PageInfoType pageInfo -> pageInfo.declaredSpecFields().isEmpty()
                 ? Optional.empty() : Optional.of(pageInfoBody(pageInfo, units));
-            case GraphitronType.FacetsType facets -> Optional.of(facetRecordBody(name, facets, outputPackage));
-            case GraphitronType.FacetValueType value -> Optional.of(facetRecordBody(name, value, outputPackage));
             // Single-record DML carriers bind to a JooqTableRecordType and hold one record-sourced
             // BatchedTableField data field that needs a wired fetcher entry; a nesting target that
             // also classifies as a producer-backed result is a mixed-source type whose merged body
@@ -224,24 +223,6 @@ public final class FetcherRegistrationsEmitter {
         return body.add(";\n").unindent().build();
     }
 
-    /**
-     * A facets type's or facet value type's fields, each registered to read the component of its
-     * name on the type's generated record in {@code util.Facets}.
-     */
-    private static CodeBlock facetRecordBody(String typeName,
-            no.sikt.graphitron.rewrite.model.CarriesObjectForm type, String outputPackage) {
-        var record = ClassName.get(outputPackage + ".util",
-            no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator.CLASS_NAME, typeName);
-        var env = ClassName.get("graphql.schema", "DataFetchingEnvironment");
-        var body = CodeBlock.builder().add("codeRegistry").indent();
-        for (var field : type.schemaType().getFieldDefinitions()) {
-            body.add("\n.dataFetcher($T.coordinates($S, $S), ($T env) -> (($T) env.getSource()).$L())",
-                FIELD_COORDS, typeName, field.getName(), env, record,
-                no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator.memberName(field.getName()));
-        }
-        return body.add(";\n").unindent().build();
-    }
-
     private static CodeBlock buildBody(GraphitronSchema schema, String typeName, List<GraphitronField> fields,
             ClassName fetchersClass, TableRef parentTable, GraphitronType.ResultType resultType,
             String outputPackage, NestedTypeWiring dualWiring) {
@@ -348,7 +329,6 @@ public final class FetcherRegistrationsEmitter {
             collectNestedTypes(nested, out);
         }
     }
-
 
     /**
      * The {@code <Type>Fetchers} class a registration references, off the naming vocabulary's

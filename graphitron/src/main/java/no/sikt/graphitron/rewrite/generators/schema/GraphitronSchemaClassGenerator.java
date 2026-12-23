@@ -100,11 +100,9 @@ public final class GraphitronSchemaClassGenerator {
      * {@code registerFetchers} method, each of which gets a call. Scalars are registered through spec
      * built-in constants or per-scalar factory helpers, having no class of their own.
      *
-     * <p>{@code connections} is the store-rendered {@code Connections} class where the run wrote
-     * one: it registers every connection and edge field itself, so the schema class calls its
-     * {@code register} once. {@code null} for a run without a connection type. {@code vouchers} is
-     * the store-rendered {@code Vouchers} class where the graph issues, registering every voucher
-     * field the same way; {@code null} otherwise. {@code generatedScalars} is the store-rendered
+     * <p>{@code registrars} are the store-rendered classes of the run that register their own fields,
+     * the connections, the facets and the voucher fields among them, each through one {@code register}
+     * the schema class calls. {@code generatedScalars} is the store-rendered
      * {@code GeneratedScalars} class where the graph declares a generated scalar: it registers
      * {@code generatedScalarNames} itself, so the schema class calls its {@code register} once and its
      * own scalar loop leaves those names to it; {@code null} and empty for a graph declaring none.
@@ -115,8 +113,8 @@ public final class GraphitronSchemaClassGenerator {
     public static List<TypeSpec> generate(GraphitronSchema schema, GraphQLSchema assembled,
                                           List<no.sikt.graphitron.emit.PublishedTypeQuery.PublishedType> publishedTypes,
                                           java.util.Set<String> typesWithFetchers,
-                                          String outputPackage, boolean federationLink, ClassName connections,
-                                          ClassName vouchers, ClassName generatedScalars,
+                                          String outputPackage, boolean federationLink,
+                                          List<ClassName> registrars, ClassName generatedScalars,
                                           java.util.Set<String> generatedScalarNames, boolean entityDispatch,
                                           no.sikt.graphitron.emit.ConstructEmission constructs,
                                           Map<String, Map<String, String>> joinedRoutes,
@@ -153,11 +151,8 @@ public final class GraphitronSchemaClassGenerator {
         for (String name : sortedFetcherTypes) {
             body.addStatement("$T.registerFetchers(codeRegistry)", ClassName.get(schemaPackage, name + "Type"));
         }
-        if (connections != null) {
-            body.addStatement("$T.register(codeRegistry)", connections);
-        }
-        if (vouchers != null) {
-            body.addStatement("$T.register(codeRegistry)", vouchers);
+        for (var registrar : registrars) {
+            body.addStatement("$T.register(codeRegistry)", registrar);
         }
 
         // Node interface TypeResolver, wherever the interface has an implementing node. Routes via

@@ -11,7 +11,6 @@ import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
-import no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
@@ -133,7 +132,8 @@ class ChildLoadEmitterExecutionTest {
         var read = FACTS.read(DOCUMENT, graph -> new Read(ChildLoadQuery.read(graph.handle()),
             OrderMethodQuery.read(graph.handle()), ConnectionsQuery.read(graph.handle()),
             ConnectionsQuery.byField(graph.handle()), ConditionQuery.read(graph.handle()),
-            NodeIdDecodeQuery.read(graph.handle()), BuildQuery.read(graph.handle())));
+            NodeIdDecodeQuery.read(graph.handle()), BuildQuery.read(graph.handle()),
+            FacetTypesQuery.read(graph.handle())));
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         for (var field : List.of("Stream.events", "Stream.eventsWhere", "Stream.eventsOfBatch", "Film.contents",
                 "Stream.eventsFaceted", "Stream.rows", "EventRow.sameStream", "EventRow.streams")) {
@@ -179,13 +179,12 @@ class ChildLoadEmitterExecutionTest {
         units.add(JavaFile.builder(PACKAGE + ".schema", DiscriminatedRootEmitterExecutionTest.errorRouterStub()).build());
         var runtime = new ConnectionsEmitter.Runtime(
             ClassName.get(PACKAGE + ".util", PageInfoClassGenerator.CLASS_NAME),
-            ClassName.get(PACKAGE + ".util", FacetsClassGenerator.CLASS_NAME),
+            ClassName.get(PACKAGE + ".util", FacetsEmitter.CLASS_NAME),
             ClassName.get(PACKAGE + ".schema", "ErrorRouter"));
         for (var spec : ConnectionsEmitter.emit(read.shapes(), PACKAGE, runtime)) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
-        for (var spec : FacetsClassGenerator.generate(
-                DiscriminatedRootEmitterExecutionTest.facetsCommand(read.shapes(), read.byField(), PACKAGE), PACKAGE)) {
+        for (var spec : FacetsEmitter.emit(read.facetsTypes(), PACKAGE)) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
         units.add(JavaFile.builder(PACKAGE, DiscriminatedRootEmitterExecutionTest.selectionStub()).build());
@@ -225,7 +224,8 @@ class ChildLoadEmitterExecutionTest {
     private record Read(ChildLoadQuery.Loads loads, List<OrderMethodQuery.Order> orders,
                         ConnectionsQuery.Shapes shapes, ConnectionsQuery.FieldConnections byField,
                         List<ConditionQuery.Row> conditions, NodeIdDecodeQuery decodes,
-                        Map<BuildQuery.Root, BuildQuery.Result> builds) {}
+                        Map<BuildQuery.Root, BuildQuery.Result> builds,
+                        List<FacetTypesQuery.FacetsType> facetsTypes) {}
 
     /** How a condition reads the request: no fill here reads the context, the session or a node id. */
     private static final FillEmitter.Runtime CONDITION_RUNTIME = new FillEmitter.Runtime(
@@ -356,7 +356,7 @@ class ChildLoadEmitterExecutionTest {
                     var record = member(ran.connections().get(stream), "facets", ran.env());
                     for (var facet : List.of("kind", "note")) {
                         var values = new LinkedHashMap<String, Integer>();
-                        for (var bucket : (List<?>) member(record, FacetsClassGenerator.memberName(facet))) {
+                        for (var bucket : (List<?>) member(record, FacetsEmitter.memberName(facet))) {
                             values.put(String.valueOf(member(bucket, "value")), (Integer) member(bucket, "count"));
                         }
                         out.put(stream + "." + facet, values);

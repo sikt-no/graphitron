@@ -341,9 +341,6 @@ public final class PlanCompileGraph {
                         // fetchEntities admits its representations through the key limits first.
                         precise(dispatch.unit(), require(GlobalUnitKind.KEY_LIMITS));
                     }
-                    // The facets and facet value records reference nothing generated; their
-                    // readers reach them by the precise edges in addBlanketEdges.
-                    case GlobalCommand.Facets ignored -> { }
                     case GlobalCommand.Fixed fixed -> addFixedKindEdges(fixed.kind(), fixed.units());
                 }
             }
@@ -369,7 +366,7 @@ public final class PlanCompileGraph {
                      CONNECTION_HELPER, PAGE_INFO, ONE_OF_DIRECTIVE_SDL,
                      SELECTION_OCCURRENCES, TABLE_ALIASES, NESTING_COORDINATES, ORDER_BY_RESULT,
                      CONSTRAINT_VIOLATIONS, CLIENT_EXCEPTION, ZERO_ROWS_MATCHED_EXCEPTION, ERROR_ROUTER, OUTCOME,
-                     ERROR_MAPPINGS, VOUCHER_KEYS -> { }
+                     ERROR_MAPPINGS, VOUCHER_KEYS, FACETS -> { }
                 // A generated scalar's decoders refuse a wrong value with the client exception.
                 case GENERATED_SCALARS -> precise(units.get(0), require(GlobalUnitKind.CLIENT_EXCEPTION));
                 // The voucher arm of the request rejection extends the connection runtime's sealed
@@ -400,8 +397,6 @@ public final class PlanCompileGraph {
                     precise(units.get(0), require(GlobalUnitKind.VOUCHER_KEYS));
                     precise(units.get(0), require(GlobalUnitKind.VOUCHER_REJECTED_EXCEPTION));
                 }
-                // Always a Facets row, never a fixed one; its edges are the row's arm above.
-                case FACETS -> { }
                 // The connection classes build the shared page info, build the facets records a
                 // faceted connection hands out, and route a failed count or facets field through
                 // the router. Declared: which of them a run's classes name follows the positions
@@ -551,6 +546,8 @@ public final class PlanCompileGraph {
                     refOf(GlobalUnitKind.ONE_OF_DIRECTIVE_SDL).ifPresent(o -> precise(schemaClass, o));
                     // The connection and edge fields register through the connection classes.
                     refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(schemaClass, c));
+                    // The facets and facet value fields register through the facets records.
+                    refOf(GlobalUnitKind.FACETS).ifPresent(f -> precise(schemaClass, f));
                     // The voucher fields register through the voucher fetchers.
                     refOf(GlobalUnitKind.VOUCHER_FETCHERS).ifPresent(v -> precise(schemaClass, v));
                     // The generated scalars register through their store-rendered unit.
@@ -731,7 +728,7 @@ public final class PlanCompileGraph {
                         refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
                         if (connection.facets() != null) {
                             // The facets closure builds the type's facets record.
-                            precise(owner, require(GlobalUnitKind.FACETS));
+                            refOf(GlobalUnitKind.FACETS).ifPresent(f -> precise(owner, f));
                             precise(owner, connection.facets().base().method().owner());
                             connection.facets().facets().forEach(entry ->
                                 precise(owner, entry.condition().method().owner()));
@@ -768,6 +765,10 @@ public final class PlanCompileGraph {
                 if (root.pageSize() != null) {
                     precise(owner, require(GlobalUnitKind.CONNECTION_HELPER));
                     refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
+                    if (root.faceted()) {
+                        // The facets closure builds the type's facets record.
+                        refOf(GlobalUnitKind.FACETS).ifPresent(f -> precise(owner, f));
+                    }
                 }
                 // A list or a page in an order of its own picks it by its dispatch, calling each order's method
                 // and ordering by the carrier it returns.
@@ -1134,12 +1135,6 @@ public final class PlanCompileGraph {
                     if (schema.type(shape.typeName()) instanceof no.sikt.graphitron.rewrite.model.GraphitronType.PageInfoType pageInfo
                             && !pageInfo.declaredSpecFields().isEmpty()) {
                         precise(shape.ref(), require(GlobalUnitKind.PAGE_INFO));
-                    }
-                    // A facets or facet value type's fields are registered to read its record.
-                    var type = schema.type(shape.typeName());
-                    if (type instanceof no.sikt.graphitron.rewrite.model.GraphitronType.FacetsType
-                            || type instanceof no.sikt.graphitron.rewrite.model.GraphitronType.FacetValueType) {
-                        precise(shape.ref(), require(GlobalUnitKind.FACETS));
                     }
                 }
             }

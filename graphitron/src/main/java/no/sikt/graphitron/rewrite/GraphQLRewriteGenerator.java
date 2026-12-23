@@ -676,17 +676,14 @@ public class GraphQLRewriteGenerator {
         // instrumentation carry the limits for the same answer.
         var keyLookups = plan.keyLookups();
         var fixedRuntime = FixedRuntimeEmitter.render(store, voucherRoles, keyLookups);
-        // The schema class calls the store-rendered connections' registration where the run
-        // wrote them.
-        var connections = fixedRuntime.stream()
-            .filter(unit -> unit.kind() == no.sikt.graphitron.command.GlobalUnitKind.CONNECTIONS)
+        // The schema class calls the registration of each store-rendered class that registers its own
+        // fields: the connections and their facets, and the voucher fields where the graph issues.
+        var registrars = java.util.stream.Stream.of(no.sikt.graphitron.command.GlobalUnitKind.CONNECTIONS,
+                no.sikt.graphitron.command.GlobalUnitKind.FACETS,
+                no.sikt.graphitron.command.GlobalUnitKind.VOUCHER_FETCHERS)
+            .flatMap(kind -> fixedRuntime.stream().filter(unit -> unit.kind() == kind))
             .map(unit -> com.palantir.javapoet.ClassName.get(unit.ref().packageName(), unit.ref().simpleName()))
-            .findFirst().orElse(null);
-        // And the store-rendered voucher fields' registration, where the graph issues.
-        var vouchers = fixedRuntime.stream()
-            .filter(unit -> unit.kind() == no.sikt.graphitron.command.GlobalUnitKind.VOUCHER_FETCHERS)
-            .map(unit -> com.palantir.javapoet.ClassName.get(unit.ref().packageName(), unit.ref().simpleName()))
-            .findFirst().orElse(null);
+            .toList();
         // And the store-rendered generated scalars' registration, where the graph declares one; the
         // schema class's own scalar loop leaves those scalars to it.
         var generatedScalars = fixedRuntime.stream()
@@ -700,7 +697,7 @@ public class GraphQLRewriteGenerator {
             writeCommand(command,
                 renderGlobal(command, outputPackage, schema, assembled, publishedTypes, fetcherBodies.keySet(), tenantKeyType, tenantColumn,
                     connectionKeyShape, federationLink, plan.errorMappings(), storeFacts.legacyKeyShapes(),
-                    plan.sessionIdentity(), connections, vouchers, generatedScalars, generatedScalarNames,
+                    plan.sessionIdentity(), registrars, generatedScalars, generatedScalarNames,
                     voucherRoles,
                     plan.outboxes().rows().stream().anyMatch(row -> !row.failureMessages().isEmpty()),
                     keyLookups, plan.projections().flip().constructs()),
@@ -811,8 +808,7 @@ public class GraphQLRewriteGenerator {
                                         no.sikt.graphitron.emit.ErrorMappingsQuery.Rows errorMappings,
                                         no.sikt.graphitron.model.derive.StoreLegacyKeyShapes.Shapes legacyKeyShapes,
                                         no.sikt.graphitron.emit.SessionIdentityRows sessionIdentity,
-                                        com.palantir.javapoet.ClassName connections,
-                                        com.palantir.javapoet.ClassName vouchers,
+                                        List<com.palantir.javapoet.ClassName> registrars,
                                         com.palantir.javapoet.ClassName generatedScalars,
                                         java.util.Set<String> generatedScalarNames,
                                         no.sikt.graphitron.emit.VoucherRuntime.Roles voucherRoles,
@@ -836,8 +832,6 @@ public class GraphQLRewriteGenerator {
             case CONNECTION_HELPER -> ConnectionHelperClassGenerator.generate(outputPackage, tenantKeyType != null,
                 GraphConfiguration.maxPageSize(store));
             case PAGE_INFO -> no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator.generate();
-            case FACETS -> no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator.generate(
-                (GlobalCommand.Facets) command, outputPackage);
             case ONE_OF_DIRECTIVE_SDL -> OneOfDirectiveSdlGenerator.generate(outputPackage);
             case SELECTION_OCCURRENCES -> SelectionOccurrencesClassGenerator.generate(outputPackage);
             case TABLE_ALIASES -> no.sikt.graphitron.rewrite.generators.util.TableAliasesClassGenerator.generate(outputPackage);
@@ -852,12 +846,12 @@ public class GraphQLRewriteGenerator {
             case GRAPHITRON_CONTEXT, TRANSACTION_PROVIDER, CONSTRAINT_VIOLATIONS, CLIENT_EXCEPTION,
                  ZERO_ROWS_MATCHED_EXCEPTION, ERROR_ROUTER, OUTCOME, VOUCHER_CODEC, VOUCHER_KEYS,
                  VOUCHER_REJECTED_EXCEPTION, VOUCHER_FETCHERS, VOUCHED_VALUE_LIMIT, GENERATED_SCALARS,
-                 CONNECTIONS, REPRESENTATION_LIMIT, NODE_ID_LIMIT, KEY_LIMITS -> throw new IllegalStateException(command.kind()
+                 CONNECTIONS, FACETS, REPRESENTATION_LIMIT, NODE_ID_LIMIT, KEY_LIMITS -> throw new IllegalStateException(command.kind()
                 + " is written by FixedRuntimeEmitter and never planned");
             case ERROR_MAPPINGS -> ErrorMappingsEmitter.generate(errorMappings,
                 ErrorRouterClassGenerator.mappingsNames(outputPackage));
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, publishedTypes, typesWithFetchers, outputPackage,
-                federationLink, connections, vouchers, generatedScalars, generatedScalarNames, entityDispatch,
+                federationLink, registrars, generatedScalars, generatedScalarNames, entityDispatch,
                 constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.joinedRoutes(store),
                 errorMappings.containerNames());
             case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(store);

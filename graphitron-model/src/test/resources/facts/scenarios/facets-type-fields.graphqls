@@ -1,0 +1,57 @@
+# What a facets type holds is a fact of the type: a field per facet, naming the facet value type its
+# buckets are, in the order its connection's producer surfaces them, which is the order of the filter
+# arguments and then of each argument's fields. Query.films surfaces title and synopsis from filter
+# and length from range.
+#
+# Archive is the near miss: nothing in the schema leads to it, so Archive.films has no producing
+# occurrence and surfaces no facets, while the connection its @asConnection mints and that
+# connection's facets type are published as any other type is.
+
+type Film @table(name: "film") { title: String }
+
+input FilmFilter {
+  title: [String!] @field(name: "title") @asFacet
+  synopsis: [String] @field(name: "description") @asFacet
+}
+
+input FilmRange { length: [Int!] @field(name: "length") @asFacet }
+
+type Query {
+  films(filter: FilmFilter, range: FilmRange): [Film!]! @asConnection @defaultOrder(primaryKey: true)
+}
+
+type Archive @table(name: "language") {
+  films(filter: FilmFilter): [Film!]!
+    @asConnection @reference(path: [{key: "film_language_id_fkey"}]) @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_field_position", where: "position = 'FACETS'", rows: """
+  type_name,              field_name
+  QueryFilmsConnection,   facets
+  ArchiveFilmsConnection, facets
+  """)
+
+extend schema @expectEquals(relation: "graphitron_field", where: "type_name LIKE '%Facets' OR type_name LIKE '%FacetValue%'",
+    rows: """
+  type_name,                    field_name, ordinal, named_type
+  QueryFilmsConnectionFacets,   title,      1,       StringFacetValue
+  QueryFilmsConnectionFacets,   synopsis,   2,       StringFacetValueOrNull
+  QueryFilmsConnectionFacets,   length,     3,       IntFacetValue
+  ArchiveFilmsConnectionFacets, title,      1,       StringFacetValue
+  ArchiveFilmsConnectionFacets, synopsis,   2,       StringFacetValueOrNull
+  StringFacetValue,             value,      0,       String
+  StringFacetValue,             count,      1,       Int
+  StringFacetValueOrNull,       value,      0,       String
+  StringFacetValueOrNull,       count,      1,       Int
+  IntFacetValue,                value,      0,       Int
+  IntFacetValue,                count,      1,       Int
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_facet", rows: """
+  coordinate,  facet_name, position
+  Query.films, title,      1
+  Query.films, synopsis,   2
+  Query.films, length,     3
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

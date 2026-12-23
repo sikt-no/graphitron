@@ -26,9 +26,6 @@ public final class ConnectionConstruction {
     /** The lambda parameter a facets closure takes, named apart from the producer's own {@code env}. */
     public static final String FACETS_ENV = "facetsEnv";
 
-    /** The generated unit holding the facets records, beside the helper in the util package. */
-    private static final String FACETS_CLASS_NAME = "Facets";
-
     private ConnectionConstruction() {}
 
     /** The class a producer of {@code connection} builds, beside {@code helper} in the util package. */
@@ -136,12 +133,12 @@ public final class ConnectionConstruction {
     /**
      * A facets closure over {@code buckets}, an expression of the facet buckets by label read in the
      * closure: the type's facets record from the buckets, one component per facet the producer
-     * surfaces, in the store's order ({@link FieldConnection#facets()}), each bucket a record of the
+     * surfaces, in the order of the type's fields ({@link FieldConnection#facets()}), each bucket a record of the
      * facet's value type. A facet the client did not select has no buckets and its component stays
      * {@code null}, unread.
      */
     private static CodeBlock facetsFrom(ClassName helper, FieldConnection connection, CodeBlock bucketsOf) {
-        var facets = ClassName.get(helper.packageName(), FACETS_CLASS_NAME);
+        var facets = ClassName.get(helper.packageName(), FacetsEmitter.CLASS_NAME);
         var record = facetsRecord(helper, connection);
         var components = CodeBlock.builder();
         for (int i = 0; i < connection.facets().size(); i++) {
@@ -152,8 +149,7 @@ public final class ConnectionConstruction {
             components.add("buckets.get($S) == null ? null : buckets.get($S).stream()"
                 + ".map(bucket -> new $T(bucket.get(\"value\"), ($T) bucket.get(\"count\"))).toList()",
                 facet.name(), facet.name(),
-                facets.nestedClass(no.sikt.graphitron.model.grammar.FacetNaming.facetValueTypeName(
-                    facet.valueTypeName(), facet.valueNullable())), Integer.class);
+                facets.nestedClass(facet.valueTypeName()), Integer.class);
         }
         var map = ClassName.get("java.util", "Map");
         var buckets = com.palantir.javapoet.ParameterizedTypeName.get(map, ClassName.get(String.class),
@@ -172,8 +168,7 @@ public final class ConnectionConstruction {
 
     /** The facets record of {@code connection}'s type, in the facets unit beside {@code helper}. */
     private static ClassName facetsRecord(ClassName helper, FieldConnection connection) {
-        return ClassName.get(helper.packageName(), FACETS_CLASS_NAME).nestedClass(
-            no.sikt.graphitron.model.grammar.FacetNaming.facetsTypeName(connection.connectionTypeName()));
+        return ClassName.get(helper.packageName(), FacetsEmitter.CLASS_NAME).nestedClass(connection.facetsTypeName());
     }
 
     /**

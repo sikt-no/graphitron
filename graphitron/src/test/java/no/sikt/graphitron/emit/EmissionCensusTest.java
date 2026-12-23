@@ -46,6 +46,7 @@ class EmissionCensusTest {
 
     /** What each census reads of the sakila example's schema, captured once for all of them. */
     private static ConnectionsQuery.Shapes connections;
+    private static List<FacetTypesQuery.FacetsType> facetsTypes;
     private static List<ConditionQuery.Row> conditions;
     private static NodeIdDecodeQuery decodes;
     private static Map<BuildQuery.Root, BuildQuery.Result> builds;
@@ -70,6 +71,7 @@ class EmissionCensusTest {
         SakilaExampleSchema.read(graph -> {
                 var handle = graph.handle();
                 connections = ConnectionsQuery.read(handle);
+                facetsTypes = FacetTypesQuery.read(handle);
                 conditions = ConditionQuery.read(handle);
                 decodes = NodeIdDecodeQuery.read(handle);
                 builds = BuildQuery.read(handle);
@@ -101,7 +103,7 @@ class EmissionCensusTest {
         var shapes = connections;
         var runtime = new ConnectionsEmitter.Runtime(
             ClassName.get("census.util", no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator.CLASS_NAME),
-            ClassName.get("census.util", no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator.CLASS_NAME),
+            ClassName.get("census.util", FacetsEmitter.CLASS_NAME),
             ClassName.get("census.schema", "ErrorRouter"));
         var units = new java.util.HashMap<String, TypeSpec>();
         // The router a faceted connection's registration routes a failure through, as a stand-in
@@ -122,22 +124,13 @@ class EmissionCensusTest {
         for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator.generate()) {
             units.put("census.util." + spec.name(), spec);
         }
-        // The facets records the connections name, as empty records: what a record holds is the
-        // facets generator's, and what the connections need is its name.
-        var facets = shapes.connections().stream()
-            .map(ConnectionsQuery.Connection::facetsTypeName).filter(java.util.Objects::nonNull)
-            .map(name -> new no.sikt.graphitron.command.GlobalCommand.FacetsRecord(name, List.of()))
-            .toList();
-        for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator.generate(
-                new no.sikt.graphitron.command.GlobalCommand.Facets(
-                    new no.sikt.graphitron.command.UnitRef("census.util", "Facets"), List.of(), facets),
-                "census")) {
+        for (TypeSpec spec : FacetsEmitter.emit(facetsTypes, "census")) {
             units.put("census.util." + spec.name(), spec);
         }
         EmittedCodeHarness.compileStrictly(units).close();
         assertThat(shapes.connections()).as("the example's connection types").isNotEmpty();
         assertThat(shapes.edges()).as("the example's edge types").isNotEmpty();
-        assertThat(facets).as("the example's faceted connections").isNotEmpty();
+        assertThat(facetsTypes).as("the example's faceted connections").isNotEmpty();
     }
 
     @Test

@@ -10,7 +10,6 @@ import java.util.TreeMap;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_EDGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FACET_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_POSITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
@@ -19,6 +18,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
+import static org.jooq.impl.DSL.when;
 
 /**
  * The generated connection classes' query: one row per connection type and one per edge type of the
@@ -34,7 +34,8 @@ import static org.jooq.impl.DSL.select;
  *
  * <p>{@link #byField} reads what fills each connection at the grain of the field that returns it,
  * which is what a producer building the class needs: the class it names, whether it fills a count and
- * facets, and the facets it surfaces from its own filter arguments. What fills a connection is a fact
+ * facets, and the facets it surfaces from its own filter arguments, each as the facets type's own field
+ * of that name: the record's name, its component order and its buckets' types are the type's. What fills a connection is a fact
  * of the producing occurrence ({@code graphitron_occurrence_producer_connection} and
  * {@code graphitron_occurrence_producer_facet}); the producers render per declared field, so this
  * collapses a field's occurrences onto it and fails where they disagree rather than choosing one.
@@ -81,28 +82,32 @@ public final class ConnectionsQuery {
     }
 
     /**
-     * One facet a producer surfaces, in its place: the argument its filter value rides in, the facet's
-     * name, the column its counts group by as written, the value type and whether a value may be null,
-     * and whether a {@code @reference} puts the column on the table a path ends at.
+     * One facet a producer surfaces: its name, which is its field on the connection's facets type, and
+     * the facet value type that field names.
      */
-    public record Facet(String filterArgumentName, String name, String columnName, String valueTypeName,
-            boolean valueNullable, boolean referenceBound) {}
+    public record Facet(String name, String valueTypeName) {}
 
     /**
      * A field returning a connection: the field's coordinate, the connection type it returns, which
-     * names the class its producer builds, whether the producer fills a count and whether it fills
-     * facets, and the facets it surfaces in component order, empty where it fills none.
+     * names the class its producer builds, whether the producer fills a count, the facets type it fills
+     * or null, and the facets it surfaces in the order of that type's own fields, which is the order of
+     * the record's components whatever order the producer's filters state them in.
      */
     public record FieldConnection(String parentTypeName, String fieldName, String connectionTypeName,
-            boolean counts, boolean faceted, List<Facet> facets) {
+            boolean counts, String facetsTypeName, List<Facet> facets) {
         public FieldConnection {
             facets = List.copyOf(facets);
         }
 
         /** A field filling no facets. */
         public FieldConnection(String parentTypeName, String fieldName, String connectionTypeName,
-                boolean counts, boolean faceted) {
-            this(parentTypeName, fieldName, connectionTypeName, counts, faceted, List.of());
+                boolean counts) {
+            this(parentTypeName, fieldName, connectionTypeName, counts, null, List.of());
+        }
+
+        /** Whether the producer fills facets. */
+        public boolean faceted() {
+            return facetsTypeName != null;
         }
     }
 
@@ -145,19 +150,25 @@ public final class ConnectionsQuery {
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var pf = GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
-        var b = GRAPHITRON_FACET_BINDING;
+        var fp = GRAPHITRON_FIELD_POSITION;
+        // The connection type's facets field, naming the facets type, and that type's field per facet.
+        var facetsField = GRAPHITRON_FIELD.as("facets_field");
+        var component = GRAPHITRON_FIELD.as("component");
         var rows = store.dsl()
-            .select(c.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, c.CONNECTION_TYPE_NAME, c.COUNTS, c.FACETED,
-                multiset(select(pf.FILTER_ARGUMENT_NAME, pf.FACET_NAME, b.COLUMN_NAME, b.VALUE_TYPE_NAME,
-                        b.VALUE_NULLABLE, b.REFERENCE_BOUND)
+            .select(c.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, c.CONNECTION_TYPE_NAME, c.COUNTS,
+                when(c.FACETED, facetsField.NAMED_TYPE),
+                multiset(select(component.FIELD_NAME, component.NAMED_TYPE)
                     .from(pf)
-                    .join(b).on(b.GRAPH_NAME.eq(pf.GRAPH_NAME), b.TYPE_NAME.eq(pf.FACET_TYPE_NAME),
-                        b.FIELD_NAME.eq(pf.FACET_NAME))
+                    .join(component).on(component.GRAPH_NAME.eq(pf.GRAPH_NAME),
+                        component.TYPE_NAME.eq(facetsField.NAMED_TYPE), component.FIELD_NAME.eq(pf.FACET_NAME))
                     .where(pf.GRAPH_NAME.eq(c.GRAPH_NAME), pf.COORDINATE.eq(c.COORDINATE))
-                    .orderBy(pf.POSITION))
-                    .convertFrom(r -> r.map(x -> new Facet(x.value1(), x.value2(), x.value3(), x.value4(),
-                        x.value5(), x.value6()))))
+                    .orderBy(component.ORDINAL))
+                    .convertFrom(r -> r.map(x -> new Facet(x.value1(), x.value2()))))
             .from(c)
+            .leftJoin(fp).on(fp.GRAPH_NAME.eq(c.GRAPH_NAME), fp.TYPE_NAME.eq(c.CONNECTION_TYPE_NAME),
+                fp.POSITION.eq("FACETS"))
+            .leftJoin(facetsField).on(facetsField.GRAPH_NAME.eq(fp.GRAPH_NAME),
+                facetsField.TYPE_NAME.eq(fp.TYPE_NAME), facetsField.FIELD_NAME.eq(fp.FIELD_NAME))
             .join(o).on(o.GRAPH_NAME.eq(c.GRAPH_NAME), o.COORDINATE.eq(c.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .where(c.GRAPH_NAME.eq(store.graphName()))

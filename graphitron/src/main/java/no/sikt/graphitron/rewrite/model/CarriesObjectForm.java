@@ -20,8 +20,8 @@ import graphql.schema.GraphQLObjectType;
  * resolution and the unregistered-scalar guard in {@code GraphitronSchemaBuilder}, and the
  * scalar-demand sweep in {@code ConnectionPromoter}, which reaches every minted form through this
  * accessor rather than restating the arm list. A schema-shape class renders from the
- * emitted schema alone; the one emitter reading a form is {@code FetcherRegistrationsEmitter}, for a
- * facets type's fields.
+ * emitted schema alone; the one form an emission still reads is a page info's, through
+ * {@link GraphitronType.PageInfoType#declaredSpecFields}.
  */
 public interface CarriesObjectForm {
 

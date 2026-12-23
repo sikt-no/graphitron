@@ -742,8 +742,8 @@ consider an sql query a private thing and each emitter should have its own").
   with its count and facets closures; how that landed is in R876's history. What is open is how the
   fields read it: each field of a connection, its edge, `PageInfo` and the facets types gets a
   `public static` fetcher on its type's `<TypeName>Fetchers` (`QueryFilmsConnectionFetchers.edges`,
-  `PageInfoFetchers.hasNextPage`), where `ConnectionsEmitter` and `FetcherRegistrationsEmitter`
-  register lambdas today (Alf, 2026-12-01, `emitter-conventions.adoc` § Return types).
+  `PageInfoFetchers.hasNextPage`), where `ConnectionsEmitter`, `FacetsEmitter` and, for `PageInfo`,
+  `FetcherRegistrationsEmitter` register lambdas today (Alf, 2026-12-01, `emitter-conventions.adoc` § Return types).
   What stands from the design, with the principles-architect:
   * One class per connection type and one per edge type, not generic: graphql-java registers a
     fetcher per type and field, so what differs per producer (table, condition, ordering, the
@@ -765,22 +765,32 @@ consider an sql query a private thing and each emitter should have its own").
   * The moved fetchers keep the routing `ConnectionsEmitter.register` does today: a field that runs a
     statement on request, one `graphitron_producer` states as `COUNT` or `FACETS`
     (`ConnectionsQuery.Connection.pageFreeFields()`), answers its failure through the error router.
-  * **A facets type's fields are registered from the store** `open`. `FetcherRegistrationsEmitter`
-    picks a facets or facet value type's registrations by the walk's `GraphitronType.FacetsType` and
-    `FacetValueType` and reads their components off the walk's form, so a facets type only the store
-    mints registers nothing. It reads them from the store's facet relations instead
-    (`graphitron_connection_facet`, `graphitron_facet_binding`). Carved out of "The facade, dev
-    executor, registrations and schema class read the store" so `@asFacet` does not wait on the node
-    fetcher's fact, which has nothing to do with facets (principles-architect, 2026-12-21); the
-    registrations stay lambdas until this branch moves them to `<TypeName>Fetchers`.
-  * **`@asFacet` behind an authored connection type** `blocked`, on "A facets type's fields are registered
-    from the store".
+  * **A facets type's fields are registered from the store** `done`. `FacetTypesQuery` reads each
+    facets type a connection's `FACETS` position names (`graphitron_field_position`), with the type's
+    own fields in order, and `FacetsEmitter` writes the `Facets` class from it, as `ConnectionsEmitter`
+    writes `Connections`: a record per facets type and facet value type, and one `register` handing
+    every field its component. So a facets type registers whoever minted it. The plan's facets command
+    and the walk's two arms went. The components are the type's facet fields, no longer what a producer
+    surfaces, which also fixes generated code that did not compile: a faceted connection only an
+    unreached type returns has a facets type and no producer, and `Connections` named a record nothing
+    wrote (`scenarios/facets-type-fields`). A producer reads its record's name, order and bucket types
+    off the same fields (`ConnectionsQuery.byField`), so a facets type the author declares in an order
+    of their own is filled by name (`scenarios/facets-type-declared`), and `emit` spells neither name.
+    Undecided: a field an author adds to a declared facets or facet value type beyond the shape is
+    accepted, answers null and has no fetcher, as before; whether it is refused, as one on `PageInfo`
+    is, waits for a ruling. Like
+    `Connections`, the class registers an unreached type's fields too; both follow the rule that such
+    a type gets no fetchers once their registrations move to `<TypeName>Fetchers`.
+  * **`@asFacet` behind an authored connection type** `open`.
     `@asFacet` does not need `@asConnection`, and using it hands the facets shape to graphitron,
     which mints the facets type and the connection type's `facets` field, an authored connection
-    type included (Alf, 2026-11-13). The store can mint them, and the type gets its schema class from the store, but
-    the fetcher registrations are still built from the classified schema,
-    where an authored connection's structural arm has no facets; minting in the store alone would leave the type unwired, and
-    extending the classifier grows what is retiring. Shipped without it (Alf, 2026-11-18);
+    type included (Alf, 2026-11-13). The store can mint them, and the type gets its schema class, its records and its
+    registrations from the store. Shipped without it (Alf, 2026-11-18), since minting in the store alone
+    then left the type unwired. What is left is the mint and one reader: every facet arm of
+    `graphitron_field_minted_candidate_rule.sql` joins `graphitron_connection_carrier`, which holds
+    `@asConnection` fields alone, `graphitron_field_minted` withholds a minted field from a type the
+    author declared, and `FacetsQuery` takes the bucket type from `graphitron_connection_facet`, which
+    has no row for an authored connection, where the facets type's own field states it;
     `asFacet.adoc` says authored connections do not gain facets yet. With it goes
     `CONNECTION_FACETS_FIELD_DECLARED`'s restriction to types no `@asConnection` mints. Until then an `@asFacet` filter taken only by fields returning authored
     connection types is `AUTHORED_CONNECTION_FACET_UNSUPPORTED`, a deferral, not
@@ -794,7 +804,7 @@ consider an sql query a private thing and each emitter should have its own").
     `RESULT_EXPRESSION` and `ResultShape.Connection` go, with the retirement sweep, as does the
     store answer's carriage on `LauncherRelation` and `TypeFetcherEmissionContext` where the
     producer renderers read the store rather than `LauncherCommand` rows. The facets records and the
-    producers' facets closures read the store through the plan's facets command; the facet plans'
+    producers' facets closures read the store; the facet plans'
     groupings and condition fragments are still built from the classifier's facet specs, until R876's "A connection's facets are a producer of their own".
     The facet plans the batched and discriminated arms bind go with it.
 
@@ -1199,8 +1209,8 @@ the store is not, each emitter's query being its own.
   * **An absent emitted form is an invariant failure** `done`. Every schema-shape class and scalar
     registration renders from the emitted schema alone (`EmittedForms.of`), and a type or enum value
     it lacks fails the run. An enum's runtime names, which that schema does not publish, come from
-    the store. One emitter still reads a variant's form, `FetcherRegistrationsEmitter` for a facets
-    type's fields, which goes with "Each field's wiring is stated".
+    the store. One form is still read, a page info's, through `PageInfoType.declaredSpecFields` for
+    which of its fields register, which goes with "Each field's wiring is stated".
   * **A federation enum's values are stated** `open`. `link__Purpose` is in `graphitron_type`, its
     class is generated since the emitted `@link` definition's `for` argument refers to it, and no
     relation holds its values: the capture reads the `EnumTypeDefinition` and drops them. They are
@@ -1480,7 +1490,7 @@ agents and the principles-architect. A row is a kind of seam; "store" is `no.sik
 
 Against the conventions: 321 registered lambdas in `Connections`, 22 on `PageInfo` and the facet
 types and 33 type-resolver lambdas in `GraphitronSchema`; `PropertyDataFetcher` on the `@error`
-fields and in `FilmLookupInvalidFetchers`; `Connections` and `Vouchers` shared by several types;
+fields and in `FilmLookupInvalidFetchers`; `Connections`, `Facets` and `Vouchers` shared by several types;
 `QueryFetchers` near 10,000 lines and `MutationFetchers` near 9,000; names such as
 `...ConnectionConnection` and `Length`; the walk's and the store's root fetchers written in two
 styles side by side; `Row2<...>[]` casts under `@SuppressWarnings` in every batched rows method.
@@ -1680,6 +1690,10 @@ Recorded as each node lands.
   `MultiTablePolymorphicEmitter.rowClass` and `.recordClass`; a derived table's `idx` column and its
   positional read `parentInput.field(0, Integer.class)`: every derived table is a `KeyedValues`, its
   index `__idx__`, read by `KeyedValues.index`.
+* `FacetsClassGenerator`, `GlobalCommand.Facets`, `GlobalCommand.FacetsRecord`,
+  `GlobalCommand.FacetComponent`, `EmitPlan.facetsCommand`, `EmitPlan.facetValueTypeName`, `FetcherRegistrationsEmitter.facetRecordBody`
+  and _the plan's facets command_: the facets class is written by `FacetsEmitter` from
+  `FacetTypesQuery`, its registrations with it.
 
 ## Reviewer findings
 

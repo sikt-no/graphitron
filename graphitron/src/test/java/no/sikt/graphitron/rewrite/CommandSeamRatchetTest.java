@@ -179,8 +179,10 @@ class CommandSeamRatchetTest {
      * store: the registrations emitter's seven {@code instanceof} sites became arms here, and with
      * them the connection and edge arms of the schema-shape planner, deleted for 27 references of
      * the pin below. They leave as each kind's registrations are rendered from the store.
+     * Lowered 51 to 49 when the facets and facet value types' registrations came to be rendered beside
+     * their records, from the store: the arms of the two kinds went.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 51;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 49;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation
@@ -322,7 +324,7 @@ class CommandSeamRatchetTest {
      *
      * <p>Raised 141 to 143 when the facets types were wired: the schema-shape planner's arm for the
      * facets and facet value leaves, which register always; the facets row's producer reads the
-     * same leaves. Both leave when the facets records are written from the store.
+     * same leaves. Both have left: the facets records and their registrations are written from the store.
      *
      * <p>Lowered 143 to 142 when the connection classes came to be rendered from the store: the
      * fetchers planner's connection-pair arm went with the per-type connection fetchers.

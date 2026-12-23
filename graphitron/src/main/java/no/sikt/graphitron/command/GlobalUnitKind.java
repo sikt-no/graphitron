@@ -5,13 +5,12 @@ package no.sikt.graphitron.command;
  * that commits a fixed-name unit set per run (the {@code GeneratedUnits} {@code singleton} /
  * {@code rootUnit} naming schemes) rather than one unit per schema type. Each kind appears at
  * most once in a produced plan; most appear exactly once, and the gated kinds
- * ({@link #ONE_OF_DIRECTIVE_SDL}, {@link #ENTITY_FETCHER_DISPATCH}, {@link #QUERY_NODE_FETCHER},
- * {@link #FACETS})
+ * ({@link #ONE_OF_DIRECTIVE_SDL}, {@link #ENTITY_FETCHER_DISPATCH}, {@link #QUERY_NODE_FETCHER})
  * are absent when their producer-side membership predicate excludes them.
  *
- * <p>Seventeen kinds never appear in a plan: {@link #GRAPHITRON_CONTEXT}, {@link #TRANSACTION_PROVIDER},
+ * <p>Eighteen kinds never appear in a plan: {@link #GRAPHITRON_CONTEXT}, {@link #TRANSACTION_PROVIDER},
  * {@link #CONSTRAINT_VIOLATIONS}, {@link #CLIENT_EXCEPTION}, {@link #ZERO_ROWS_MATCHED_EXCEPTION},
- * {@link #ERROR_ROUTER}, {@link #OUTCOME}, {@link #CONNECTIONS} and the voucher runtime's {@link #VOUCHER_CODEC},
+ * {@link #ERROR_ROUTER}, {@link #OUTCOME}, {@link #CONNECTIONS}, {@link #FACETS} and the voucher runtime's {@link #VOUCHER_CODEC},
  * {@link #VOUCHER_KEYS}, {@link #VOUCHER_REJECTED_EXCEPTION},
  * {@link #VOUCHER_FETCHERS} and {@link #VOUCHED_VALUE_LIMIT}, the key limits {@link #REPRESENTATION_LIMIT},
  * {@link #NODE_ID_LIMIT} and {@link #KEY_LIMITS}, and {@link #GENERATED_SCALARS}, are written by {@link no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter}, which keys
@@ -38,7 +37,10 @@ public enum GlobalUnitKind {
     CONNECTION_HELPER,
     /** The page info every connection hands its {@code pageInfo} field, one class shared by all. */
     PAGE_INFO,
-    /** Present exactly when the schema has a faceted connection: the facets and facet value records. */
+    /**
+     * The facets and facet value records every faceted connection hands out, rendered from the store;
+     * present exactly when the graph has a facets type.
+     */
     FACETS,
     /** Present exactly when the schema is federated and uses {@code @oneOf}. */
     ONE_OF_DIRECTIVE_SDL,

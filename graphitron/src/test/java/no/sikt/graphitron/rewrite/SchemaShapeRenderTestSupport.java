@@ -65,7 +65,7 @@ public final class SchemaShapeRenderTestSupport {
                                              boolean federationLink) {
         return GraphitronSchemaClassGenerator.generate(schema, assembled, published(schema, assembled),
             typesWithFetchers, outputPackage, federationLink,
-            null, null, null, Set.of(), !schema.entitiesByType().isEmpty(),
+            List.of(), null, Set.of(), !schema.entitiesByType().isEmpty(),
             no.sikt.graphitron.emit.ConstructEmission.none(), java.util.Map.of(), Set.of());
     }
 

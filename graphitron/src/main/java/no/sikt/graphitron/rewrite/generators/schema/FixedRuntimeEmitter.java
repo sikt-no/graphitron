@@ -6,6 +6,8 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.emit.ConnectionsEmitter;
 import no.sikt.graphitron.emit.ConnectionsQuery;
+import no.sikt.graphitron.emit.FacetTypesQuery;
+import no.sikt.graphitron.emit.FacetsEmitter;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.plan.GeneratedUnits;
 import no.sikt.graphitron.rewrite.generators.util.GraphitronContextInterfaceGenerator;
@@ -30,9 +32,10 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
  * <p>Beside them it writes the runtime classes rendered from the store's facts rather than from
  * the package alone: {@code Connections}, the connection and edge classes every connection
  * producer builds, read by {@link ConnectionsQuery}, written exactly when the graph has a
- * connection type; and {@code GeneratedScalars}, the scalars Graphitron generates, read by
+ * connection type; {@code Facets}, the records a faceted connection hands out, read by
+ * {@link FacetTypesQuery}, written exactly when the graph has a facets type; and {@code GeneratedScalars}, the scalars Graphitron generates, read by
  * {@link no.sikt.graphitron.emit.GeneratedScalarQuery}, written exactly when the graph declares
- * one. Neither needs a plan.
+ * one. None needs a plan.
  *
  * <p>The units it returns are the record of what was written, which the incremental compile graph
  * reads in place of a planned entry per class.
@@ -98,6 +101,11 @@ public final class FixedRuntimeEmitter {
             add(out, GlobalUnitKind.CONNECTIONS, units.connections(),
                 ConnectionsEmitter.emit(shapes, outputPackage, new ConnectionsEmitter.Runtime(
                     className(units.pageInfo()), className(units.facets()), className(units.errorRouter()))));
+        }
+        var facetsTypes = FacetTypesQuery.read(store);
+        if (!facetsTypes.isEmpty()) {
+            add(out, GlobalUnitKind.FACETS, new GeneratedUnits(outputPackage).facets(),
+                FacetsEmitter.emit(facetsTypes, outputPackage));
         }
         return List.copyOf(out);
     }

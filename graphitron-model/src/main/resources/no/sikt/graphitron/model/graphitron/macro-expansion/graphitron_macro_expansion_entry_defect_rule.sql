@@ -55,8 +55,8 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
 UNION ALL
 -- A facets field an author declared on a connection type no @asConnection mints, at the field's
 -- declaration: a connection's facets field and its facets type are graphitron's, generated from the
--- @asFacet filters of the fields returning it, and a declared one names a facets record nothing
--- builds. A declaration standing in for a type @asConnection mints is checked against the mint by
+-- @asFacet filters of the fields returning it, and a declared one is filled
+-- by nothing. A declaration standing in for a type @asConnection mints is checked against the mint by
 -- MINTED_TYPE_DECLARED_SHORT instead. The detail is the connection type.
 SELECT fp.graph_name, el.source_name, el.source_line, el.source_column,
        'CONNECTION_FACETS_FIELD_DECLARED' AS code, fp.type_name AS detail, 'macro-expansion' AS stage

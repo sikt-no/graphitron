@@ -12,14 +12,10 @@ import graphql.GraphQLContext;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
 import graphql.schema.SelectedField;
-import no.sikt.graphitron.command.GlobalCommand;
-import no.sikt.graphitron.command.UnitRef;
-import no.sikt.graphitron.model.grammar.FacetNaming;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
-import no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
@@ -148,7 +144,7 @@ class DiscriminatedRootEmitterExecutionTest {
     static void emit() throws Exception {
         var read = FACTS.read(DOCUMENT, graph -> new Read(RootQuery.read(graph.handle()),
             OrderMethodQuery.read(graph.handle()), ConnectionsQuery.read(graph.handle()),
-            ConnectionsQuery.byField(graph.handle())));
+            ConnectionsQuery.byField(graph.handle()), FacetTypesQuery.read(graph.handle())));
         rendered = new LinkedHashMap<>();
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         var conditions = TypeSpec.classBuilder("Conditions").addModifiers(Modifier.PUBLIC);
@@ -174,12 +170,12 @@ class DiscriminatedRootEmitterExecutionTest {
         units.add(JavaFile.builder(PACKAGE + ".schema", errorRouterStub()).build());
         var runtime = new ConnectionsEmitter.Runtime(
             ClassName.get(PACKAGE + ".util", PageInfoClassGenerator.CLASS_NAME),
-            ClassName.get(PACKAGE + ".util", FacetsClassGenerator.CLASS_NAME),
+            ClassName.get(PACKAGE + ".util", FacetsEmitter.CLASS_NAME),
             ClassName.get(PACKAGE + ".schema", "ErrorRouter"));
         for (var spec : ConnectionsEmitter.emit(read.shapes(), PACKAGE, runtime)) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
-        for (var spec : FacetsClassGenerator.generate(facetsCommand(read.shapes(), read.byField(), PACKAGE), PACKAGE)) {
+        for (var spec : FacetsEmitter.emit(read.facetsTypes(), PACKAGE)) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }
         units.add(JavaFile.builder(PACKAGE, selectionStub()).build());
@@ -219,7 +215,8 @@ class DiscriminatedRootEmitterExecutionTest {
     }
 
     private record Read(Map<String, RootQuery.Result> roots, List<OrderMethodQuery.Order> orders,
-                        ConnectionsQuery.Shapes shapes, ConnectionsQuery.FieldConnections byField) {}
+                        ConnectionsQuery.Shapes shapes, ConnectionsQuery.FieldConnections byField,
+                        List<FacetTypesQuery.FacetsType> facetsTypes) {}
 
     /** A conditions method the bodies call, filtering nothing, taking what the root's condition takes. */
     private static MethodSpec conditionStub(RootQuery.Emitted root, String name) {
@@ -249,34 +246,6 @@ class DiscriminatedRootEmitterExecutionTest {
                 .addStatement("return null")
                 .build())
             .build();
-    }
-
-    /**
-     * The facets records the connections build, a component per facet each faceted field surfaces, each
-     * naming the value record its buckets are, as the generator's plan reads them off the store.
-     */
-    static GlobalCommand.Facets facetsCommand(ConnectionsQuery.Shapes shapes,
-                                              ConnectionsQuery.FieldConnections byField, String outputPackage) {
-        var facetsTypeNames = new java.util.HashMap<String, String>();
-        shapes.connections().stream().filter(c -> c.facetsTypeName() != null)
-            .forEach(c -> facetsTypeNames.put(c.typeName(), c.facetsTypeName()));
-        var records = new ArrayList<GlobalCommand.FacetsRecord>();
-        var valueTypes = new java.util.TreeSet<String>();
-        for (var connection : byField.byCoordinate().values()) {
-            if (!connection.faceted()) {
-                continue;
-            }
-            var components = new ArrayList<GlobalCommand.FacetComponent>();
-            for (var facet : connection.facets()) {
-                var valueType = FacetNaming.facetValueTypeName(facet.valueTypeName(), facet.valueNullable());
-                valueTypes.add(valueType);
-                components.add(new GlobalCommand.FacetComponent(facet.name(), valueType));
-            }
-            records.add(new GlobalCommand.FacetsRecord(facetsTypeNames.get(connection.connectionTypeName()),
-                components));
-        }
-        return new GlobalCommand.Facets(new UnitRef(outputPackage + ".util", FacetsClassGenerator.CLASS_NAME),
-            List.copyOf(valueTypes), records);
     }
 
     /** The request context the connection helper reads its statement's {@code DSLContext} off, unread here. */
@@ -463,7 +432,7 @@ class DiscriminatedRootEmitterExecutionTest {
             var buckets = new LinkedHashMap<String, Map<Object, Integer>>();
             for (var facet : facets) {
                 var values = new LinkedHashMap<Object, Integer>();
-                for (var bucket : (List<?>) member(record, FacetsClassGenerator.memberName(facet))) {
+                for (var bucket : (List<?>) member(record, FacetsEmitter.memberName(facet))) {
                     values.put(String.valueOf(member(bucket, "value")), (Integer) member(bucket, "count"));
                 }
                 buckets.put(facet, values);
