@@ -3169,11 +3169,12 @@ class BuildContext {
                         writeBound(field, resolvedTable, List.of(col), direct)));
                 })
                 .or(() -> {
-                    // Column miss under the field's own @condition(override: true): the method owns
-                    // the predicate, called on the table the path reaches, and the field names no
-                    // column. The carrier carries no path; the store holds it and renders the call.
+                    // Column miss under the field's own @condition, overriding or not: the method
+                    // owns the predicate, called on the table the path reaches, and the field names
+                    // no column, so there is no implicit predicate to suppress. The carrier carries
+                    // no path; the store holds it and renders the call.
                     var written = readConditionDirective(field);
-                    if (written == null || !written.override()) return Optional.empty();
+                    if (written == null) return Optional.empty();
                     return buildInputFieldCondition(field, parentTypeName, name, conditionFailures)
                         .map(cond -> new InputFieldResolution.Resolved(new InputField.ConditionOwnedField(
                             parentTypeName, name, locationOf(field), typeName, nonNull, list,
@@ -3295,46 +3296,21 @@ class BuildContext {
                 List.of(column), cond, direct,
                 writeBound(field, resolvedTable, List.of(column), direct)));
         }
-        // Column miss. @condition(override: true) lifts to ConditionOwnedField (the method owns
-        // the predicate, and with no column resolved its resolvedColumn is empty). Otherwise the
-        // field is genuinely unbound: with an authored @condition (override: false, required to
-        // compose with an implicit predicate that has no column to bind) the malformed-shape fact
-        // is minted here, keyed by this definition and the resolving table, unconditional on any
-        // enclosing cascade; with no @condition it compares nothing, the store's
-        // COLUMN_UNRESOLVED.
-        //
-        // The malformed-shape mint reads the authored directive rather than the built
-        // ArgConditionRef: a failing condition build empties the carrier's condition by design
-        // (the reflection error rides the errors list), and the fact asserted is about the
-        // authored shape.
-        var conditionDirective = readConditionDirective(field);
-        Optional<ArgConditionRef> unboundCond = Optional.empty();
-        if (conditionDirective != null) {
-            unboundCond = buildInputFieldCondition(field, parentTypeName, name, conditionFailures);
-        }
-        if (unboundCond.isPresent() && unboundCond.get().override()) {
-            return new InputFieldResolution.Resolved(new InputField.ConditionOwnedField(
-                parentTypeName, name, locationOf(field), typeName, nonNull, list,
-                unboundCond.get(), Optional.empty()));
-        }
-        if (conditionDirective != null && !conditionDirective.override()) {
-            // Typed as UnknownName so the attempted column and the Levenshtein candidates
-            // survive for LSP fix-its, with the malformed-shape remedy in the summary.
-            addDiagnostic(new ValidationError(
-                parentTypeName + "." + name,
-                Rejection.unknownColumn(
-                    "Input field '" + parentTypeName + "." + name
-                        + "': @condition(override: false) requires the implicit column predicate "
-                        + "to compose, and no column resolves on table '" + tableName
-                        + "'; either add a matching column, or set override: true so the "
-                        + "condition method owns the WHERE predicate entirely",
-                    columnName,
-                    catalog.columnSqlNamesOf(tableName)),
-                locationOf(field)));
+        // Column miss. The field's own @condition, overriding or not, lifts to ConditionOwnedField:
+        // the method owns the predicate, there being no column for an implicit one, and with no
+        // column resolved its resolvedColumn is empty. With no @condition the field is genuinely
+        // unbound and compares nothing, the store's COLUMN_UNRESOLVED. A condition whose build
+        // failed leaves the field unbound too; its reflection error rides conditionFailures.
+        if (readConditionDirective(field) != null) {
+            var ownCond = buildInputFieldCondition(field, parentTypeName, name, conditionFailures);
+            if (ownCond.isPresent()) {
+                return new InputFieldResolution.Resolved(new InputField.ConditionOwnedField(
+                    parentTypeName, name, locationOf(field), typeName, nonNull, list,
+                    ownCond.get(), Optional.empty()));
+            }
         }
         return new InputFieldResolution.Resolved(new InputField.UnboundField(
-            parentTypeName, name, locationOf(field), typeName, nonNull, list,
-            unboundCond, columnName));
+            parentTypeName, name, locationOf(field), typeName, nonNull, list, columnName));
     }
 
     /**

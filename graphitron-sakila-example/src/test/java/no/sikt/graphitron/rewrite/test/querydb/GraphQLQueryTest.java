@@ -617,6 +617,23 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void filmsByOwnedTitlePrefix_argumentWithNoColumnAndConditionWithoutOverride_isConsumedByItsCondition() {
+        Map<String, Object> data = execute("{ filmsByOwnedTitlePrefix(titlePrefix: \"AC\") { title } }");
+        assertThat(data).extractingByKey("filmsByOwnedTitlePrefix", as(list(Map.class)))
+            .extracting(f -> f.get("title"))
+            .containsExactly("ACADEMY DINOSAUR", "ACE GOLDFINGER");
+    }
+
+    @Test
+    void filmsByOwnedTitlePrefixFilter_inputFieldWithNoColumnAndConditionWithoutOverride_isConsumedByItsCondition() {
+        Map<String, Object> data = execute(
+            "{ filmsByOwnedTitlePrefixFilter(filter: {titlePrefix: \"AG\"}) { title } }");
+        assertThat(data).extractingByKey("filmsByOwnedTitlePrefixFilter", as(list(Map.class)))
+            .extracting(f -> f.get("title"))
+            .containsExactly("AGENT TRUMAN");
+    }
+
+    @Test
     void filmsBySearchBean_setterBeanWithNestedBeanThroughADottedPath_filtersByNestedMember() {
         // Titles starting "A" are all five films; the nested range (length 48..100) keeps
         // ACADEMY DINOSAUR (86), ACE GOLDFINGER (48) and ADAPTATION HOLES (50).

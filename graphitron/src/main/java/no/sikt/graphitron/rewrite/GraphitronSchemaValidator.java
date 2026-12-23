@@ -474,8 +474,8 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.InputField.ColumnBackedField f     -> {} // column resolution guaranteed by the builder; arity/extraction invariants enforced by the record ctor
             case no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField f -> validateInputColumnBackedReferenceField(f, errors);
             case no.sikt.graphitron.rewrite.model.InputField.NestingField f          -> validateInputNestingField(f, errors);
-            case no.sikt.graphitron.rewrite.model.InputField.UnboundField f          -> {} // the malformed @condition(override:false) fact is minted at classification (BuildContext.classifyInputField, definition-and-table keyed); the cascade verdict is use-keyed and minted by the consumer walk
-            case no.sikt.graphitron.rewrite.model.InputField.ConditionOwnedField f   -> {} // the explicit @condition(override:true) method owns the predicate; the carrier's compact constructor pins the shape and the DML walkers own the write-side rejections
+            case no.sikt.graphitron.rewrite.model.InputField.UnboundField f          -> {} // a genuine miss with no @condition of its own; the cascade verdict is use-keyed and minted by the consumer walk
+            case no.sikt.graphitron.rewrite.model.InputField.ConditionOwnedField f   -> {} // the field's own @condition method owns the predicate; the carrier's compact constructor pins the shape and the DML walkers own the write-side rejections
             case no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField f -> validateUnclassifiedField(f, errors);
             case no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField f -> {} // the store owns the field whole; its defects are the only refusals it has
         }
@@ -606,7 +606,7 @@ public class GraphitronSchemaValidator {
      */
     private static void validateInputFieldRecursive(no.sikt.graphitron.rewrite.model.InputField field, List<ValidationError> errors) {
         switch (field) {
-            case no.sikt.graphitron.rewrite.model.InputField.UnboundField uf -> {} // the malformed @condition(override:false) fact is minted at classification; the DML walkers own the write-side consequence
+            case no.sikt.graphitron.rewrite.model.InputField.UnboundField uf -> {} // a genuine miss with no @condition of its own; the DML walkers own the write-side consequence
             case no.sikt.graphitron.rewrite.model.InputField.ConditionOwnedField cof -> {} // shape pinned by the carrier's compact constructor; write-side admission is the DML walkers' arm
             case no.sikt.graphitron.rewrite.model.InputField.NestingField nf -> {
                 for (var nested : nf.fields()) {

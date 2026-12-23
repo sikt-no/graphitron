@@ -759,7 +759,7 @@ class UpdateRowsWalkerTest {
     }
 
     private static InputField.UnboundField unboundField(String name) {
-        return new InputField.UnboundField("In", name, loc(), "String", false, false, Optional.empty(), name);
+        return new InputField.UnboundField("In", name, loc(), "String", false, false, name);
     }
 
     private static InputField.ConditionOwnedField conditionOwnedFieldAt(String name, SourceLocation location) {

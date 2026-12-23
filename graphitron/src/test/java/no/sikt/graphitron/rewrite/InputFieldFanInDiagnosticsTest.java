@@ -269,18 +269,7 @@ class InputFieldFanInDiagnosticsTest {
                 """ + FILM + "type Query { films(filter: PlainFilter): [Film!]! }\n",
                 "PlainFilter.inner", "nested input type 'Inner' has 1 unresolvable field",
                 Rejection.AuthorError.Structural.class,
-                "a consequence, not a cause: the causes are minted at the nested fields"),
-
-            new ProducerCase("malformed shape (@condition(override: false) with no column)",
-                """
-                input PlainFilter {
-                  foo: String
-                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "lifterFieldCondition"})
-                }
-                """ + FILM + "type Query { films(filter: PlainFilter): [Film!]! }\n",
-                "PlainFilter.foo", "@condition(override: false)",
-                Rejection.AuthorError.UnknownName.class,
-                "definition-and-table keyed; minted at classification, unretracted by any cascade"));
+                "a consequence, not a cause: the causes are minted at the nested fields"));
     }
 
     @Test

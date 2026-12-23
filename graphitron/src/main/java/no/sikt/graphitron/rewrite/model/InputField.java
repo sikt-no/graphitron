@@ -229,10 +229,11 @@ public sealed interface InputField extends GraphitronField
     ) implements InputField {}
 
     /**
-     * Input field whose explicit {@code @condition(override: true)} method owns the WHERE
-     * predicate entirely. No implicit column predicate is emitted by construction, and both
-     * classification outcomes (column resolved, column missing) mint this one carrier so it means
-     * exactly one thing on the condition axis.
+     * Input field whose own {@code @condition} method owns the WHERE predicate entirely: one with
+     * {@code override: true}, or one naming no column, which its condition consumes with or
+     * without the override since there is no implicit predicate to suppress. No implicit column
+     * predicate is emitted by construction, and both classification outcomes (column resolved,
+     * column missing) mint this one carrier so it means exactly one thing on the condition axis.
      *
      * <p>{@code resolvedColumn} is the binding axis, beside the condition axis, and not a carrier
      * role: the column the field's name resolved on the resolving table when the plain column
@@ -241,8 +242,8 @@ public sealed interface InputField extends GraphitronField
      * {@link no.sikt.graphitron.rewrite.ColumnBindingLedger} record that the field binds it, so
      * the tenant fold reads a tenant-column binding whatever the condition does to the predicate.
      *
-     * <p>The compact constructor pins the defining fact: the condition is present with
-     * {@code override: true}. Consumers branch on carrier identity, never on a
+     * <p>The compact constructor pins the defining fact: the condition is present, and carries
+     * {@code override: true} wherever a column resolved. Consumers branch on carrier identity, never on a
      * {@code condition().isPresent() && override()} re-derivation: the filter walk fires the
      * method unconditionally (every authored {@code @condition} produces SQL), the DML walkers
      * reject it as an unsupported write shape at their own arms, and the mutation admission
@@ -265,34 +266,22 @@ public sealed interface InputField extends GraphitronField
         public ConditionOwnedField {
             java.util.Objects.requireNonNull(condition, "condition");
             java.util.Objects.requireNonNull(resolvedColumn, "resolvedColumn");
-            if (!condition.override()) {
+            if (!condition.override() && resolvedColumn.isPresent()) {
                 throw new IllegalArgumentException(
                     "InputField.ConditionOwnedField '" + name
-                    + "' requires @condition(override: true); got override: false");
+                    + "' resolves a column, so it requires @condition(override: true); got override: false");
             }
         }
     }
 
     /**
      * Input field that does not bind to a SQL column: the classifier looked
-     * {@code attemptedColumnName} up against the resolving table and found nothing. A field whose
-     * explicit {@code @condition(override: true)} owns the predicate is {@link ConditionOwnedField},
-     * never this carrier, so the miss here is always a genuine one.
-     *
-     * <p>{@code condition} distinguishes the two remaining cases:
-     * <ul>
-     *   <li>{@code condition.isPresent()} ({@code override: false} by construction, the
-     *       {@code override: true} shape being {@link ConditionOwnedField}): the malformed shape.
-     *       {@code override: false} means the implicit column predicate is required to compose
-     *       with the explicit method, and there is no column to bind. The fact is minted into the
-     *       build diagnostics at classification, keyed by this definition and the resolving
-     *       table; the consumer's walk still fires the authored method (every {@code @condition}
-     *       produces SQL) while the diagnostic fails the build.</li>
-     *   <li>{@code condition.isEmpty()}: the field has no {@code @condition} of its own. Admitted
-     *       at consumption when an enclosing arg- or field-level
-     *       {@code @condition(override: true)} cascade resolves it; otherwise it compares nothing,
-     *       the store's {@code COLUMN_UNRESOLVED}, whose verdict stops the build first.</li>
-     * </ul>
+     * {@code attemptedColumnName} up against the resolving table and found nothing, and the field
+     * has no {@code @condition} of its own (one that has is {@link ConditionOwnedField}, consumed by
+     * its condition), so the miss here is always a genuine one. Admitted at consumption when an
+     * enclosing arg- or field-level {@code @condition(override: true)} cascade resolves it;
+     * otherwise it compares nothing, the store's {@code COLUMN_UNRESOLVED}, whose verdict stops the
+     * build first.
      *
      * <p>Not a {@link LookupKeyField} / {@link SetField}: those rails require a column tuple to
      * drive the VALUES+JOIN or INSERT/UPDATE columnlist; unbound carriers have neither.
@@ -307,20 +296,11 @@ public sealed interface InputField extends GraphitronField
         String typeName,
         boolean nonNull,
         boolean list,
-        Optional<ArgConditionRef> condition,
         String attemptedColumnName
     ) implements InputField {
 
         public UnboundField {
             java.util.Objects.requireNonNull(attemptedColumnName, "attemptedColumnName");
-            condition.ifPresent(c -> {
-                if (c.override()) {
-                    throw new IllegalArgumentException(
-                        "InputField.UnboundField '" + name + "' with @condition(override: true) is"
-                        + " the ConditionOwnedField carrier's shape; UnboundField carries only the"
-                        + " genuine miss");
-                }
-            });
         }
     }
 }

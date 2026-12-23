@@ -213,6 +213,14 @@ input CustomerDistrictBeanInput {
     addressDistrict: String @field(name: "district") @reference(path: [{key: "customer_address_id_fkey"}])
 }
 
+# An input field naming no column, consumed by its own @condition without override
+# (Query.filmsByOwnedTitlePrefixFilter).
+input OwnedTitlePrefixFilter {
+    titlePrefix: String @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition"})
+}
+
 # A filter's @reference written twice composes one path in the order written:
 # customer -> address -> city, comparing city.city (Query.customersInCityTwice and its input twin).
 input CityTwiceFilter {
@@ -271,6 +279,12 @@ type Query {
     filmsByTitlePrefix(titlePrefix: String @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
             method: "filmTitlePrefixCondition"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+    # The same without override: naming no column, the argument and the input field are consumed by
+    # their own condition, with no implicit comparison beside it.
+    filmsByOwnedTitlePrefix(titlePrefix: String @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "filmTitlePrefixCondition"})): [Film!]! @defaultOrder(primaryKey: true)
+    filmsByOwnedTitlePrefixFilter(filter: OwnedTitlePrefixFilter): [Film!]! @defaultOrder(primaryKey: true)
     filmsBySearchBean(wrap: FilmSearchWrapInput): [Film!]! @defaultOrder(primaryKey: true)
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",

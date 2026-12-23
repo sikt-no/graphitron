@@ -2047,14 +2047,13 @@ class FieldBuilder {
     }
 
     /**
-     * Whether a scalar argument that resolved no column is owned by its own
-     * {@code @condition(override: true)}: the method then supplies the whole predicate, so the
-     * argument needs no column. An argument with {@code @lookupKey} still needs one to drive its
-     * VALUES+JOIN, so it stays rejected, as does an argument without the override.
+     * Whether a scalar argument that resolved no column is owned by its own {@code @condition},
+     * with or without the override: the method then supplies the whole predicate, so the argument
+     * needs no column. An argument with {@code @lookupKey} still needs one to drive its
+     * VALUES+JOIN, so it stays rejected.
      */
-    private static boolean ownedByOverride(Optional<ArgConditionRef> argCondition, GraphQLArgument arg) {
-        return argCondition.isPresent() && argCondition.get().override()
-            && !arg.hasAppliedDirective(DIR_LOOKUP_KEY);
+    private static boolean ownedByOwnCondition(Optional<ArgConditionRef> argCondition, GraphQLArgument arg) {
+        return argCondition.isPresent() && !arg.hasAppliedDirective(DIR_LOOKUP_KEY);
     }
 
     private ArgumentRef classifyArgument(String parentTypeName, GraphQLFieldDefinition fieldDef,
@@ -2340,16 +2339,12 @@ class FieldBuilder {
             String refColumnName = argString(arg, DIR_FIELD, ARG_NAME).orElse(name);
             var refCol = svc.resolveColumnForReference(refColumnName, refPath.elements(), rt);
             if (refCol.isEmpty()) {
-                if (ownedByOverride(argCondition, arg)) {
+                if (ownedByOwnCondition(argCondition, arg)) {
                     return new ArgumentRef.ScalarArg.ConditionOwnedArg(
                         name, typeName, nonNull, list, argCondition.get(), Optional.empty());
                 }
                 String reason = "no column '" + refColumnName + "' reachable via @reference path from table '"
                     + rt.tableName() + "'";
-                if (argCondition.isPresent() && !argCondition.get().override()) {
-                    return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                        Rejection.structural(reason));
-                }
                 return new ArgumentRef.ScalarArg.UnboundArg(
                     name, typeName, nonNull, list, refColumnName, reason);
             }
@@ -2379,19 +2374,15 @@ class FieldBuilder {
         String columnName = argString(arg, DIR_FIELD, ARG_NAME).orElse(name);
         var col = ctx.catalog.findColumn(rt.tableName(), columnName);
         if (col.isEmpty()) {
-            if (ownedByOverride(argCondition, arg)) {
+            // An argument naming no column is consumed by its own @condition, overriding or not:
+            // there is no implicit predicate for the override to suppress. With no condition it
+            // compares nothing, the store's COLUMN_UNRESOLVED.
+            if (ownedByOwnCondition(argCondition, arg)) {
                 return new ArgumentRef.ScalarArg.ConditionOwnedArg(
                     name, typeName, nonNull, list, argCondition.get(), Optional.empty());
             }
             String reason = "column '" + columnName + "' could not be resolved in table '" + rt.tableName() + "'"
                 + candidateHint(columnName, ctx.catalog.columnJavaNamesOf(rt.tableName()));
-            // Its own @condition still runs beside the implicit predicate, which has no column to
-            // compare: the walk's refusal until the override is read as consumption. With no
-            // condition it compares nothing, the store's COLUMN_UNRESOLVED.
-            if (argCondition.isPresent() && !argCondition.get().override()) {
-                return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                    Rejection.structural(reason));
-            }
             return new ArgumentRef.ScalarArg.UnboundArg(name, typeName, nonNull, list, columnName, reason);
         }
         var columnRef = new ColumnRef(col.get().sqlName(), col.get().javaName(), col.get().columnClass(), col.get().databaseType());
@@ -3023,22 +3014,15 @@ class FieldBuilder {
                         walkRejections, containerSummary);
                 }
                 case InputField.ConditionOwnedField cof ->
-                    // The explicit @condition(override: true) method owns the WHERE predicate
-                    // entirely. Every authored @condition produces SQL (the cascade doctrine in
+                    // The field's own @condition method owns the WHERE predicate entirely. Every authored @condition produces SQL (the cascade doctrine in
                     // manual/how-to/migrating-from-legacy.adoc), and there is no implicit
                     // predicate to suppress by construction, so no cascade branch exists here.
                     out.add(conditionResolver.rewrapForNested(cof.condition().filter(), outerArgName, leafPath));
-                case InputField.UnboundField uf -> {
-                    // UnboundField is the genuine column-miss carrier. With an authored
-                    // @condition (override: false by the carrier's invariant) the method still
-                    // fires (every authored @condition produces SQL) while the malformed-shape
-                    // fact, minted at classification keyed by the definition and the resolving
-                    // table, fails the build. Without one it compares nothing: COLUMN_UNRESOLVED
-                    // in the store, or ARGUMENT_UNBOUND under an override nothing reads it under,
-                    // and the store's verdict stops the build before this runs.
-                    uf.condition().ifPresent(c -> out.add(conditionResolver.rewrapForNested(
-                        c.filter(), outerArgName, leafPath)));
-                }
+                // UnboundField is the genuine column-miss carrier, with no @condition of its own:
+                // it compares nothing, COLUMN_UNRESOLVED in the store, or ARGUMENT_UNBOUND under
+                // an override nothing reads it under, and the store's verdict stops the build
+                // before this runs.
+                case InputField.UnboundField uf -> { }
             }
         }
     }
@@ -3208,8 +3192,6 @@ class FieldBuilder {
                         columnSlots, cells, containerSummary);
                     yield null;
                 }
-                case InputField.UnboundField uf when uf.condition().isPresent() ->
-                    throw storeRefusesElement(f, "LIST_ELEMENT_CONDITION");
                 // Naming no column, it is no cell: COLUMN_UNRESOLVED in the store.
                 case InputField.UnboundField uf -> null;
             };

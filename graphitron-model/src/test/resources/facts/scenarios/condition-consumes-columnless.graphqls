@@ -1,0 +1,63 @@
+# An argument or input field naming no column is consumed by its own @condition, whether or not the
+# condition overrides: there is no implicit comparison for the override to suppress, so the method is
+# the whole predicate. Query.filmsByTitlePrefix's titlePrefix and TitlePrefixFilter.titlePrefix name
+# no column of film and carry a @condition without override: each is taken by its CONDITION, filling
+# the method's parameter, and compared by nothing. CityPrefixFilter.cityName reaches city over a
+# @reference path, names no column there, and is consumed the same way, its method called on city.
+# The near miss, Query.filmsByTitleAndCondition's title, names film.title: without the override it
+# keeps both, the column compared and the method called.
+
+type Film @table(name: "film") {
+    title: String
+}
+
+type Customer @table(name: "customer") {
+    firstName: String @field(name: "first_name")
+}
+
+input TitlePrefixFilter {
+    titlePrefix: String @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition"})
+}
+
+input CityPrefixFilter {
+    cityName: String
+        @reference(path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "cityNamed"})
+}
+
+type Query {
+    filmsByTitlePrefix(titlePrefix: String @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition"})): [Film!]! @defaultOrder(primaryKey: true)
+    filmsByTitlePrefixFilter(filter: TitlePrefixFilter): [Film!]! @defaultOrder(primaryKey: true)
+    customersByCityName(filter: CityPrefixFilter): [Customer!]! @defaultOrder(primaryKey: true)
+    filmsByTitleAndCondition(title: String @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition", argMapping: "titlePrefix: title"})): [Film!]!
+        @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_taken", where: "coordinate LIKE 'Query.%(%'", rows: """
+  coordinate,                                          taken_by
+  Query.filmsByTitlePrefix(titlePrefix:),              CONDITION
+  Query.filmsByTitlePrefix(titlePrefix:),              PARAMETER
+  Query.filmsByTitlePrefixFilter(filter.titlePrefix:), CONDITION
+  Query.filmsByTitlePrefixFilter(filter.titlePrefix:), PARAMETER
+  Query.customersByCityName(filter.cityName:),         CONDITION
+  Query.customersByCityName(filter.cityName:),         PARAMETER
+  Query.filmsByTitleAndCondition(title:),              CONDITION
+  Query.filmsByTitleAndCondition(title:),              PARAMETER
+  Query.filmsByTitleAndCondition(title:),              COMPARED
+  """)
+
+# Only the near miss names a column.
+extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                             bound,       column_name, matched_by
+  Query.filmsByTitleAndCondition(title:), public.film, title,       SQL_NAME
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

@@ -38,8 +38,8 @@ import java.util.Optional;
  *   <li>{@link ScalarArg.ColumnBackedReferenceArg} — FK-target {@code @nodeId(typeName: T)}
  *       scalar arg with a resolved single-hop {@code joinPath}; carries the target NodeType's
  *       key columns (arity 1..N).</li>
- *   <li>{@link ScalarArg.ConditionOwnedArg} — scalar arg whose
- *       {@code @condition(override: true)} method owns the whole {@code WHERE} contribution:
+ *   <li>{@link ScalarArg.ConditionOwnedArg} — scalar arg whose own
+ *       {@code @condition} method owns the whole {@code WHERE} contribution:
  *       a {@code @nodeId} arg with no route to the target table, or a plain scalar arg that
  *       matches no column.</li>
  *   <li>{@link ScalarArg.UnboundArg} — scalar arg whose column could not be resolved and that
@@ -209,7 +209,7 @@ public sealed interface ArgumentRef {
         }
 
         /**
-         * Scalar arg whose explicit {@code @condition(override: true)} method owns the
+         * Scalar arg whose own {@code @condition} method owns the
          * {@code WHERE} predicate entirely, because no column or route resolved for it and the
          * author took responsibility instead: a {@code @nodeId} arg with no route from the field's
          * table to the node type's table, or a plain scalar arg that matches no column. The argument coordinate's
@@ -233,8 +233,9 @@ public sealed interface ArgumentRef {
          * field-level install would have to special-case the one carrier that declines to say what
          * its slot decodes. Empty for a plain scalar arg, which has no slot decode.
          *
-         * <p>The compact constructor pins {@code override: true}; consumers branch on carrier
-         * identity rather than re-deriving it from the condition.
+         * <p>The override does not matter here: with no column there is no implicit predicate for
+         * it to suppress, so the argument is consumed by its condition either way. Consumers branch
+         * on carrier identity rather than re-deriving it from the condition.
          */
         record ConditionOwnedArg(
             String name,
@@ -248,11 +249,6 @@ public sealed interface ArgumentRef {
             public ConditionOwnedArg {
                 java.util.Objects.requireNonNull(condition, "condition");
                 java.util.Objects.requireNonNull(decode, "decode");
-                if (!condition.override()) {
-                    throw new IllegalArgumentException(
-                        "ArgumentRef.ScalarArg.ConditionOwnedArg '" + name
-                        + "' requires @condition(override: true); got override: false");
-                }
             }
         }
 

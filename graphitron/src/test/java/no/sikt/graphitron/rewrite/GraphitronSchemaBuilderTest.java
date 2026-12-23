@@ -3259,8 +3259,8 @@ class GraphitronSchemaBuilderTest {
             }),
 
         PLAIN_INPUT_ARG_FIELD_CONDITION_EMITTED(
-            "@condition on a plain input field, classified per call-site → condition emitted at the matching "
-                + "call site; R205 Path B rejects the mismatched call site rather than silently dropping it",
+            "@condition on a plain input field, classified per call-site → condition emitted at both call "
+                + "sites; where no column resolves the condition consumes the field",
             """
             input FilmInput {
               filmId: Int! @field(name: "film_id")
@@ -3277,18 +3277,13 @@ class GraphitronSchemaBuilderTest {
                 var films = (QueryField.QueryTableField) schema.field("Query", "films");
                 assertThat(films.filters()).hasSize(1);
                 assertThat(((ConditionFilter) films.filters().get(0)).methodName()).isEqualTo("inputColumnCondition");
-                // The Language call site cannot resolve 'film_id': the same definition is fine
-                // on film and malformed on language, which is why the malformed-shape fact is
-                // keyed by definition joined with the resolving table. The consumer classifies
-                // (the authored method fires) and the diagnostic fails the build.
-                assertThat(schema.field("Query", "languages")).isNotInstanceOf(UnclassifiedField.class);
-                var minted = schema.diagnostics().stream()
-                    .filter(d -> "FilmInput.filmId".equals(d.coordinate()))
-                    .toList();
-                assertThat(minted).hasSize(1);
-                var un = (Rejection.AuthorError.UnknownName) minted.getFirst().rejection();
-                assertThat(un.attempt()).isEqualTo("film_id");
-                assertThat(un.message()).contains("@condition(override: false)", "table 'language'");
+                // The Language call site resolves no 'film_id': there the field's own condition
+                // consumes it, with no implicit predicate beside the method and no diagnostic.
+                var languages = (QueryField.QueryTableField) schema.field("Query", "languages");
+                assertThat(languages.filters()).hasSize(1);
+                assertThat(((ConditionFilter) languages.filters().get(0)).methodName()).isEqualTo("inputColumnCondition");
+                assertThat(schema.diagnostics().stream()
+                    .filter(d -> "FilmInput.filmId".equals(d.coordinate()))).isEmpty();
             }),
 
         // ===== Implicit column conditions for input types (resolved per consuming field) =====
@@ -3670,36 +3665,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     /**
-     * Acceptance test #4, reshaped by the malformed-shape mint: an unresolvable column under
-     * {@code @condition(override: false)} is the malformed shape, minted into the build
-     * diagnostics at the definition with the resolving table in the key and the typed
-     * {@link Rejection.AuthorError.UnknownName} payload (attempted column, candidates). The
-     * consumer classifies: the authored method still fires (every {@code @condition} produces
-     * SQL) while the diagnostic fails the build.
-     */
-    @Test
-    void plainInput_unresolvedFieldWithCondition_mintsMalformedShapeWithUnknownName() {
-        var schema = build("""
-            input PlainFilter {
-              noSuch: String @field(name: "no_such_column")
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "inputColumnCondition", argMapping: "filmId: noSuch"})
-            }
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
-            type Query { films(filter: PlainFilter): [Film!]! }
-            """);
-        assertThat(schema.field("Query", "films")).isNotInstanceOf(UnclassifiedField.class);
-        var minted = schema.diagnostics().stream()
-            .filter(d -> "PlainFilter.noSuch".equals(d.coordinate()))
-            .toList();
-        assertThat(minted).hasSize(1);
-        assertThat(minted.getFirst().rejection()).isInstanceOf(Rejection.AuthorError.UnknownName.class);
-        var un = (Rejection.AuthorError.UnknownName) minted.getFirst().rejection();
-        assertThat(un.attempt()).isEqualTo("no_such_column");
-        assertThat(un.candidates()).isNotEmpty();
-        assertThat(un.message()).contains("@condition(override: false)", "table 'film'", "did you mean:");
-    }
-
-    /**
      * {@code @condition(override: true)} on a plain-input field whose name does not
      * match any column on the resolving table classifies as
      * {@link InputField.ConditionOwnedField}: the method owns the predicate entirely, so
@@ -3764,27 +3729,6 @@ class GraphitronSchemaBuilderTest {
             .map(ConditionFilter::methodName)).containsExactly("inputRefCondition");
     }
 
-    /**
-     * The override is still the gate on a {@code @reference} input field: without it, a column
-     * miss on the table the path reaches keeps today's refusal.
-     */
-    @Test
-    void referenceInput_overrideFalseWithoutMatchingColumn_stillFailsTheBuild() {
-        var schema = build("""
-            input FilmInput {
-              languageName: String @reference(path: [{key: "film_language_id_fkey"}])
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "inputRefCondition"})
-            }
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
-            type Query { films(in: FilmInput): [Film!]! }
-            """);
-        var refused = (UnclassifiedField) schema.field("Query", "films");
-        assertThat(refused.reason()).contains("plain input type 'FilmInput'", "1 input field could not be resolved");
-        assertThat(TestSchemaHelper.diagnosticMessages(schema))
-            .contains("FilmInput.languageName: ")
-            .contains("reachable via @reference path");
-    }
-
     private static final String SAKSKODE_OVERRIDE =
         "@condition(condition: {className: \"no.sikt.graphitron.rewrite.TestConditionStub\","
         + " method: \"sakskodeCondition\"}, override: true)";
@@ -3822,22 +3766,6 @@ class GraphitronSchemaBuilderTest {
         assertThat(f.filters().stream().anyMatch(GeneratedConditionFilter.class::isInstance)).isFalse();
     }
 
-    /** The override is the gate: the same argument without it is still an unbound-column rejection. */
-    @Test
-    void argument_overrideFalseWithoutMatchingColumn_stillRejected() {
-        var f = (no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField) build("""
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
-            type Query {
-              films(sakskode: String
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "sakskodeCondition"})): [Film!]!
-            }
-            """).field("Query", "films");
-        assertThat(f.reason())
-            .contains("argument 'sakskode'")
-            .contains("could not be resolved in table 'film'");
-        assertThat(f.kind()).isEqualTo(RejectionKind.AUTHOR_ERROR);
-    }
-
     /**
      * The column-binding rows a {@link InputField.ConditionOwnedField} produces for
      * {@code Query.films} against {@code film}. The carrier is not retained on the model past the
@@ -3865,37 +3793,6 @@ class GraphitronSchemaBuilderTest {
     @Test
     void conditionOwnedField_withNoMatchingColumnResolvesNone() {
         assertThat(filmsColumnBindings(InputFieldResolutionCase.CONDITION_OWNED_FIELD.sdl)).isEmpty();
-    }
-
-    /**
-     * Boundary test: the override flag is the gate. {@code @condition(override: false)}
-     * (or default) on a plain-input field with no matching column is the malformed shape;
-     * this test pins the override:false↔override:true behaviour boundary by name so a future
-     * contributor cannot quietly relax the override:false case alongside override:true.
-     */
-    @Test
-    void plainInput_overrideFalseWithoutMatchingColumn_stillFailsTheBuild() {
-        var schema = build("""
-            input PlainFilter {
-              sakskode: String
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "sakskodeCondition"})
-            }
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
-            type Query { films(filter: PlainFilter): [Film!]! }
-            """);
-        // override:false (default) means the implicit predicate is required to compose with
-        // the explicit method; without a resolvable column there is no implicit predicate to
-        // emit, so the malformed-shape fact fails the build from the diagnostics channel. The
-        // consumer classifies (the authored method still fires), unlike the override:true
-        // sibling above only in that the diagnostic exists.
-        assertThat(schema.field("Query", "films")).isNotInstanceOf(UnclassifiedField.class);
-        var minted = schema.diagnostics().stream()
-            .filter(d -> "PlainFilter.sakskode".equals(d.coordinate()))
-            .toList();
-        assertThat(minted).hasSize(1);
-        var un = (Rejection.AuthorError.UnknownName) minted.getFirst().rejection();
-        assertThat(un.attempt()).isEqualTo("sakskode");
-        assertThat(un.message()).contains("@condition(override: false)");
     }
 
     /**
@@ -3977,7 +3874,7 @@ class GraphitronSchemaBuilderTest {
     }
 
     /**
-     * #11 — Inner explicit {@code @condition} on an {@code UnboundField} fires under an
+     * #11 — Inner explicit {@code @condition} on a field naming no column fires under an
      * outer {@code @condition(override: true)} cascade. Per the cascade-divergence section of
      * {@code docs/manual/how-to/migrating-from-legacy.adoc}, {@code override: true} suppresses
      * only the rewrite's implicit column predicate; every {@code @condition} the author writes
@@ -3986,9 +3883,8 @@ class GraphitronSchemaBuilderTest {
      * explicit {@code @condition} unconditionally and decides rejection separately, so the inner
      * condition is never silently dropped when the cascade resolves the outer override.
      *
-     * <p>The shape here is structurally malformed ({@code override:false} on a no-column field);
-     * no validator walk over {@code PlainInputArg.fields()} rejects UnboundFields, so the schema
-     * builds and the consumer-arm emit-anyway behavior honors the doc contract at runtime.
+     * <p>The inner field names no column, so its own {@code override:false} condition consumes
+     * it: a {@code ConditionOwnedField}, no implicit predicate beside the method.
      */
     @Test
     void r215_innerExplicitConditionFiresOnUnboundFieldUnderOverrideCascade() {
@@ -4014,7 +3910,7 @@ class GraphitronSchemaBuilderTest {
             .as("outer arg-level @condition plus inner field-level @condition both emit ConditionFilters")
             .isEqualTo(2L);
         assertThat(qtf.filters().stream().anyMatch(GeneratedConditionFilter.class::isInstance))
-            .as("no implicit body params on UnboundField under cascade")
+            .as("no implicit body params on a field its own condition consumes")
             .isFalse();
     }
 
