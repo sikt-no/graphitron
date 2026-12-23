@@ -1,7 +1,7 @@
 ---
 id: R1188
 title: "_entities and nodes refuse a request giving more keys than a configurable limit"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 1
 theme: nodeid
@@ -119,3 +119,7 @@ For sign-off with the change, each in its page's own voice:
 Consulted twice on 2026-12-23. On taking the item up, taken from it: two hooks rather than one, a class of its own rather than `ErrorRouter` as the home, the count kept per lookup and per execution, the unwrapped `fetchEntities` and the `.exceptionally`-only `nodes` route, the shared limit helper, and the interaction with `VouchedValueLimit`'s default. It withdrew an earlier leaning towards a build-time parameter, and put the defaults to Filip, who ruled on them (ruling 1). It suggested gating `NodeIdLimit` on `graphitron_node_served_by_id`; the plan ties it to whatever gates `QueryNodeFetcher` instead.
 
 On the finished plan, before review: it agreed with that last answer and raised nine corrections, all taken. The ones that changed the plan are `FixedRuntimeEmitter` as the one owner of the new classes, where the plan had also registered them in `EmitPlan`; the narrower criterion passage, with the counterexamples to the first draft; the `nodes` test asserting what it can see; and both messages spelled out.
+
+On the implementation, before review, it raised four points. `EmitPlan.keyLookups()` is the right home until the gate moves to the store, and R1228's node "Whether the entity dispatch and the node fetcher are emitted is stated once" should name it and the `node-served-by-column-id-only` witness when it is next revised; left to that item. The defaulting overloads of `FixedRuntimeEmitter.render` and the two runtime generators could go; kept, as the `VouchedValueLimit` overloads were, since each has callers that build no lookup. The addresses of `KeyLimits` and the hooks are spelled at each use rather than taken from one place, as `VouchedValueLimit`'s are; that belongs to R1228's node on spelling the fixed runtime's API once. And the reviewer should confirm that the `runtime-extension-points.adoc` passage, which ships ruling 3's text verbatim, has the wording sign-off ruling 3 asks for; the commit records the ruling, not a separate sign-off of its words.
+
+The `node-served-by-column-id-only` fact document states no configuration, so the test-schema generator generates and compiles it, as the emission test asks.
