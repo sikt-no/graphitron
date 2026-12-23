@@ -1,7 +1,7 @@
 ---
 id: R1147
 title: "A claimed exception with no message nulls the whole errors list"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 4
 theme: error-channel
@@ -127,3 +127,14 @@ Consulted at pickup and on the fallback fork, 2026-12-23. It agreed with `client
 ## Provenance
 
 Found by the kreg Graphitron 10 port session (kreg branch `worktree-kreg-g10` at `0d9997fd39`), replaying recorded Graphitron 9 requests against 10.0.0-RC46, RC47 and a trunk snapshot (`claude/graphitron-rewrite` at `06d71b62b`), 2026-11-03; identical on all three. There `annullerVgdok` throws a `MeldingerException`, which holds its texts in a list and answers null from `getMessage()`; the session reported the whole `errors` list null, which is what a list of non-null elements does.
+
+## Implementation handover
+
+Landed in `fix(R1147)` (the commit after `chore(R1147): Ready -> In Progress`), as planned; the constant is `ConnectionRuntimeClassGenerator.GENERIC_ERROR_MESSAGE`. Tests: `ErrorRouterClientMessageTest` (seven cases, the list under "Tests"); `ErrorRouterLog` is now public. Verification build green on the rebased tree.
+
+Architect consulted at handover: no divergence from the plan or the direction. It raised two small points:
+
+- The emitted javadoc of the default `unmatchedMessage` still spells out `"An error occurred. Reference: <reference>."` by hand, so a change to the constant would leave it stale. It was left as is, because the `<reference>` placeholder makes `$L` awkward there. A reviewer may decide otherwise.
+- The changelog entry is owed at Done. It names both consumer-visible effects from "The rule": a `matchedMessage` that tests `defaultMessage == null` stops seeing null, and `$error.message` in an `@outbox(on: ERROR)` payload goes from JSON null to the text.
+
+`graphitron-jakarta-rest`'s `RedactionDefaults` also spells the unmatched text. That spelling predates this item, and the module cannot name the generator's constant, so it is untouched.
