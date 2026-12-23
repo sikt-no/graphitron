@@ -1,7 +1,7 @@
 ---
 id: R1167
 title: "Error-channel dispatch routes every throw where Graphitron 9 routed it"
-status: In Review
+status: Ready
 bucket: dx
 priority: 3
 theme: error-channel
@@ -396,3 +396,53 @@ its unit cases, the kind-sequence check with its no-store relation, and the dele
 answer from the handler `claim` recorded, and the mappings class reads handlers from the store
 alone, so none of the three questions arises. "The rule" gained the bare `SQLException`, and
 "Divergences" (g) and (h). The next pass reads the body afresh.
+
+### Round 2: In Review → Ready (session_01FY5Uvs53HviBARrn62gf4J, 2026-12-23)
+
+Verdict: rework. The dispatch code is the change the spec approved and reads correctly against
+"The rule". `ErrorRouter.claim` strips wrappers through `failureOf`, classifies through `outerKind`,
+offers `firstSqlException` alone to `Handlers.database` and walks `Handlers.generic` over the chain.
+`claimedIn`/`claimedAs` replace the re-check. `ErrorMappingsEmitter` over `ErrorMappingsQuery`
+replaces `ErrorMappingsClassGenerator`. `commitWrite` wraps a refused commit as
+`DataAccessException("Could not commit transaction", …)`. The docs and the history page are in place,
+and the retirement sweep is clean. `ErrorDispatchOrderTest` holds every case the spec lists under
+"The emitted methods". The gate fails on question 2, plus the reconciliation precondition.
+
+**Finding 1 (question 2: completeness evidence). Two of the four requests the spec names under
+"Tests → Requests" were not delivered, and nothing in the body says why.**
+
+- *A refused commit, on a new sakila mutation writing `mutation_scope_deferred_child`*: a `DATABASE`
+  handler on `23503` claims it, and a `GENERIC` catch-all on `RuntimeException` claims it where
+  that is the only handler. No such mutation exists in `graphitron-sakila-example`. The refused-commit
+  tests in `MutationScopeExecutionTest` run on fields that have no errors channel. The only evidence
+  for the wrap is `OutboxFailureSettleTest`, which asserts the exception's shape and claims it through
+  a hand-built `DATABASE`-only table. The behaviour the `BREAKING-CHANGE:` footer promises ("a
+  `GENERIC` handler on `RuntimeException` now claims it") is not demonstrated anywhere. The spec gives
+  the reason this case belongs in the execution tier: the refusal is PostgreSQL's, at a commit the
+  emitted scope makes.
+- *An `@outbox(on: ERROR)` message reading `$error.__typename` and `$error.message` on a channel that
+  mixes the kinds, broad `GENERIC` first*, showing that the message holds what the response shows.
+  Every `$error` message in the tree sits on a `DATABASE`-only or `VALIDATION` union
+  (`FilmInsertError`, `outbox-error-outcome.graphqls`). The companion's reading of the new claim
+  record is therefore never tested on the ordering this item changes.
+
+Satisfied by: both requests added as specified. Alternatively, if one is judged unnecessary, the
+spec says so and names the test that carries its evidence, and a reviewer accepts that substitution.
+
+**Finding 2 (approval precondition: the body reflects what shipped).** The In Progress → In Review
+commit changed only `status:`. The body is still the full plan, with no "shipped at `1d1d604`" notes
+and no account of the two requests above. Collapse the plan sections into shipped notes and name
+whatever work remains.
+
+**Not holding the gate.**
+
+- The spec says `commitWrite` "drops `throws SQLException`". The emitted method still declares it
+  (`MutationFieldScopeEmitter.commitWrite`, `.addException(SQL_EXCEPTION)`), although no path throws
+  one any more. `OwnedTransactionBodyExecutionTest.body` still says "The early commit throws the
+  refused commit as the SQLException it is", which is the "thrown bare" vocabulary this item retires.
+  Either drop the declaration as specified or record why it stays, and reword the comment.
+- "Architect consultation" lists six consultations, and none of them is the one owed before handing
+  over for review. Name the consultation at the next handover, as CLAUDE.md asks.
+- `mvn install -Plocal-db` passes on trunk `d1ff8ee`. The first run failed in `graphitron` with
+  `paged_group` unresolved, because the fast-forward had brought new DDL. The failure went away after
+  the database was re-seeded (`.claude/web-environment.md`), so it was not this item's.
