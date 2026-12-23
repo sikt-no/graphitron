@@ -44,7 +44,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * carrying the error the field's {@code @error} channel claimed it as ({@code kind}, {@code detail}),
  * its name in every language, the object a {@code @construct} of texts builds on each error type
  * ({@code feilnavn}), and in Bokmål alone ({@code navnNb}), the title asked for and the mounted
- * principal ({@code by}).
+ * principal ({@code by}). One case runs on {@code Mutation.updateFilmRentalRateGuarded}, whose
+ * channel lists a {@code GENERIC} catch-all ahead of a {@code DATABASE} member.
  *
  * <p>Each case finds its rows by a title only it wrote, and its log lines by an alias only it used,
  * which the field's path in every line the carrier logs names. The connection cases are built on what
@@ -71,7 +72,8 @@ class OutboxFailureExecutionTest {
         dsl.execute("delete from film where title like 'outbox-failure-%'");
         dsl.execute("delete from outbox where (type = ? and payload ->> 'title' like 'outbox-failure-%')"
             + " or (type = 'FilmReported' and payload ->> 'reported' like 'outbox-failure-%')"
-            + " or (type = 'MarkerFailed' and payload ->> 'marker' like 'outbox-failure-%')", FAILED);
+            + " or (type = 'MarkerFailed' and payload ->> 'marker' like 'outbox-failure-%')"
+            + " or (type = 'FilmRentalRateRefused' and payload ->> 'alias' like 'outboxFailure%')", FAILED);
     }
 
     private static String marker() {
@@ -187,6 +189,39 @@ class OutboxFailureExecutionTest {
             .containsEntry("navn_nb", "Språket finnes ikke")
             .as("read on the field's connection, its session still mounted")
             .containsEntry("by", "alice"));
+    }
+
+    @Test
+    void onAChannelMixingTheKinds_theMessageHoldsTheMemberTheResponseShows() {
+        // The catch-all is declared first; only the first overflow has a DATABASE handler to go to.
+        var toTheDatabaseMember = "outboxFailure" + alias();
+        var toTheCatchAll = "outboxFailure" + alias();
+        var result = execute(engine(), "mutation { "
+            + updateRentalRateGuarded(toTheDatabaseMember, "rentalRate: 1000") + " "
+            + updateRentalRateGuarded(toTheCatchAll, "replacementCost: 100000") + " }");
+
+        assertThat(result.getErrors()).as("both claimed into their payloads").isEmpty();
+        assertThat(shown(result, toTheDatabaseMember))
+            .isEqualTo(Map.of("kind", "FilmRentalRateOverflow", "detail", "The rental rate is too large"));
+        assertThat(shown(result, toTheCatchAll))
+            .isEqualTo(Map.of("kind", "FilmUpdateFailed", "detail", "The film could not be updated"));
+        assertThat(List.of(toTheDatabaseMember, toTheCatchAll)).allSatisfy(alias ->
+            assertThat(dsl.fetch("select payload ->> 'kind' as kind, payload ->> 'detail' as detail from outbox"
+                    + " where type = 'FilmRentalRateRefused' and payload ->> 'alias' = ?", alias).intoMaps())
+                .containsExactly(shown(result, alias)));
+    }
+
+    private static String updateRentalRateGuarded(String alias, String price) {
+        return alias + ": updateFilmRentalRateGuarded(in: {filmId: 1, " + price + "}) { errors { __typename"
+            + " ... on FilmRentalRateOverflow { message } ... on FilmUpdateFailed { message } } }";
+    }
+
+    /** The one error the response shows at {@code alias}, under the names the failure message gives its parts. */
+    private static Map<String, Object> shown(ExecutionResult result, String alias) {
+        var payload = (Map<String, Object>) ((Map<String, Object>) result.getData()).get(alias);
+        var errors = (List<Map<String, Object>>) payload.get("errors");
+        assertThat(errors).hasSize(1);
+        return Map.of("kind", errors.getFirst().get("__typename"), "detail", errors.getFirst().get("message"));
     }
 
     @Test

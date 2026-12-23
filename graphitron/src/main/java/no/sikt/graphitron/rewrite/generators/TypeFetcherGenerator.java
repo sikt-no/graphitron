@@ -5647,7 +5647,7 @@ public class TypeFetcherGenerator {
     // Every emitted fetcher returns DataFetcherResult<P> (sync) or
     // CompletableFuture<DataFetcherResult<P>> (async). The success arm wraps the
     // produced payload; the catch arm forks on the field's ErrorChannel:
-    //   - present  -> the Outcome wrapper's error arm, ErrorDispatchFragments.outcomeCatchArm
+    //   - present  -> the Outcome wrapper's error arm, ErrorDispatchFragments.outcomeArm
     //   - empty    -> ErrorRouter.surfaceClientErrorOrRedact(e, env)
     // The no-channel disposition is uniform across sync catch arms and async
     // .exceptionally arms; its one definition lives on

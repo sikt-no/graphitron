@@ -10,7 +10,7 @@ import com.palantir.javapoet.TypeName;
  * error router, and what the router is asked to do with it.
  *
  * <p>The primitives ({@link #redactArm}, {@link #outcomeArm}) take the generated classes they
- * name, so each emitted disposition has one spelling whoever decided it.
+ * name.
  */
 public final class ErrorDispatchFragments {
 
@@ -46,7 +46,7 @@ public final class ErrorDispatchFragments {
      * {@code ErrorList(List.of(cause))} as the entry point's data, which the payload's errors
      * field reads off its source. An unmatched throw falls through to {@link #redactArm}, the
      * same disposition a fetcher without a channel gets, so an unclaimed client exception
-     * surfaces its own message rather than redacting. One spelling for every producer on the {@code Outcome} transport.
+     * surfaces its own message rather than redacting.
      */
     public static CodeBlock outcomeArm(ClassName errorMappingsClass,
             String mappingsConstantName, TypeName valueType, ClassName errorListClass,

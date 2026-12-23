@@ -6725,8 +6725,10 @@ type Mutation {
     # rental-rate type, so a replacement-cost overflow there redacts.
     updateFilmPrice(in: FilmPriceUpdateInput!): FilmPriceUpdatePayload @mutation(typeName: UPDATE)
     updateFilmRentalRate(in: FilmPriceUpdateInput!): FilmRentalRateUpdatePayload @mutation(typeName: UPDATE)
-    # The same write behind a catch-all declared first; see FilmRentalRateGuardedError.
+    # The same write behind a catch-all declared first; see FilmRentalRateGuardedError. Its failure
+    # message names the member the response shows (OutboxFailureExecutionTest).
     updateFilmRentalRateGuarded(in: FilmPriceUpdateInput!): FilmRentalRateGuardedUpdatePayload @mutation(typeName: UPDATE)
+        @outbox(on: ERROR, event: "FilmRentalRateRefused", argMapping: "kind: $error.__typename, detail: $error.message, alias: $scope.alias")
 
     # A DML INSERT whose errors field is a union of two @error types claiming different
     # constraint violations; see FilmInsertError. It writes a message on each outcome
@@ -7597,6 +7599,12 @@ type Mutation {
         @mutation(typeName: INSERT, table: "mutation_scope_marker")
         @outbox(event: "ScopeMarkerPayloadInserted", argMapping: "marker: in.marker")
         @outbox(on: ERROR, event: "ScopeMarkerPayloadFailed", argMapping: "marker: in.marker")
+    # INSERTs PostgreSQL refuses at COMMIT when parentId names no parent, each with an error channel
+    # that claims the refusal: the first by its DATABASE member, the second by a catch-all alone.
+    scopeInsertDeferredChild(in: ScopeDeferredChildInput!): ScopeDeferredChildPayload
+        @mutation(typeName: INSERT, table: "mutation_scope_deferred_child")
+    scopeInsertDeferredChildCatchAll(in: ScopeDeferredChildInput!): ScopeDeferredChildCatchAllPayload
+        @mutation(typeName: INSERT, table: "mutation_scope_deferred_child")
     # How many marker rows carry the marker, as the field's transaction sees them.
     scopeCountMarkers(marker: String!): Int
         @service(service: {
@@ -7665,6 +7673,39 @@ union ScopeMarkerError = ScopeMarkerReadFailed
 type ScopeMarkerPayload {
     marker: ScopeMarker
     errors: [ScopeMarkerError]
+}
+
+# A row whose foreign key is deferred: an INSERT naming no parent succeeds, and PostgreSQL refuses
+# the COMMIT with 23503. A refused commit reaches the handlers as jOOQ's DataAccessException around
+# the driver's exception, so a DATABASE handler claims it ahead of a catch-all declared first, and a
+# catch-all on RuntimeException claims it where it stands alone. Neither has a description:, so
+# message: reads the exception each claimed.
+type ScopeDeferredChild @table(name: "mutation_scope_deferred_child") {
+    marker: String!
+}
+input ScopeDeferredChildInput {
+    parentId: Int!    @field(name: "parent_id")
+    marker:   String! @field(name: "marker")
+}
+type ScopeWriteFailed @error(handlers: [{
+        handler: GENERIC,
+        className: "java.lang.RuntimeException"
+    }]) {
+    path: [String!]!
+    message: String!
+}
+type ScopeParentMissing @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) {
+    path: [String!]!
+    message: String!
+}
+union ScopeDeferredChildError = ScopeWriteFailed | ScopeParentMissing
+type ScopeDeferredChildPayload {
+    child: ScopeDeferredChild
+    errors: [ScopeDeferredChildError]
+}
+type ScopeDeferredChildCatchAllPayload {
+    child: ScopeDeferredChild
+    errors: [ScopeWriteFailed]
 }
 
 # ===== @pivot fixtures =====

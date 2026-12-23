@@ -347,7 +347,8 @@ class EmissionCensusTest {
             "InventoryUnit", "KeyedCategoryFilmCount", "KeyedNode", "LanguageAlias", "LanguageNode", "LevelInterval", "Mailbox", "Milestone", "MilestoneEvent", "NamedCity",
             "PagedA", "PagedB", "PagedGroup", "Party", "PartyCircle", "PaymentLegacyProbe", "Person", "PresenceDetail",
             "PresenceDetailNode", "PresenceHost", "PresenceHostRefs", "PresenceItem", "Project",
-            "ProjectEvent", "ProjectNote", "Rental", "RoleAssignment", "RoleHolder", "ScopeMarker", "SecureNote",
+            "ProjectEvent", "ProjectNote", "Rental", "RoleAssignment", "RoleHolder",
+            "ScopeDeferredChild", "ScopeMarker", "SecureNote",
             "SessionCustomer", "ShortContent", "SplitFilterTarget", "SplitKeyChild",
             "SplitKeyParent", "SplitParent", "SplitParentTag", "SquadMember", "Staff", "StockFilm",
             "StockInventory", "StorageBin", "StoreLocation", "StoreManager", "StudyLevel", "Subject",
@@ -1019,7 +1020,9 @@ class EmissionCensusTest {
             "Mutation.insertBookmarkOverlap", "Mutation.insertBookmarkOverlaps", "Mutation.insertEmailReplies",
             "Mutation.insertEmailReply", "Mutation.insertEndorsementNestedOverlap",
             "Mutation.insertEndorsementOverlap", "Mutation.insertEndorsementsNestedOverlap",
-            "Mutation.insertFilmReportingFailure", "Mutation.scopeInsertMarker", "Mutation.scopeInsertMarkerPayload");
+            "Mutation.insertFilmReportingFailure", "Mutation.scopeInsertDeferredChild",
+            "Mutation.scopeInsertDeferredChildCatchAll", "Mutation.scopeInsertMarker",
+            "Mutation.scopeInsertMarkerPayload");
         assertThat(census).as("every insert of the example schema is emitted").containsOnlyKeys(EMITTED);
     }
 

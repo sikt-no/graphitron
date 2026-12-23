@@ -864,6 +864,57 @@ class MutationScopeExecutionTest {
     }
 
     @Test
+    void aRefusedCommit_isClaimedByTheDatabaseMember_aheadOfACatchAllDeclaredFirst() {
+        String orphan = marker(), next = marker();
+
+        ExecutionResult result = execute("""
+            mutation {
+                orphan: scopeInsertDeferredChild(in: { parentId: -1, marker: "%s" }) {
+                    child { marker }
+                    errors { __typename ... on ScopeWriteFailed { message } ... on ScopeParentMissing { message } }
+                }
+                next: scopeWriteOne(marker: "%s")
+            }
+            """.formatted(orphan, next));
+
+        assertThat(result.getErrors()).as("claimed into the payload").isEmpty();
+        Map<String, Object> payload = (Map<String, Object>) data(result).get("orphan");
+        assertThat(payload).containsEntry("child", null);
+        assertThat((List<Map<String, Object>>) payload.get("errors")).singleElement()
+            .satisfies(error -> {
+                assertThat(error).containsEntry("__typename", "ScopeParentMissing");
+                assertThat((String) error.get("message")).as("PostgreSQL's refusal, not jOOQ's wrapper around it")
+                    .contains("mutation_scope_deferred_child_parent_id_fkey");
+            });
+        assertThat(deferredChildren(orphan)).as("nothing the refused commit wrote stayed").isZero();
+        assertThat(rows(next)).as("the next field ran and committed").isEqualTo(1);
+    }
+
+    @Test
+    void aRefusedCommit_isClaimedByACatchAllOnRuntimeException_whereNoDatabaseHandlerIsDeclared() {
+        String orphan = marker();
+
+        ExecutionResult result = execute("""
+            mutation {
+                orphan: scopeInsertDeferredChildCatchAll(in: { parentId: -1, marker: "%s" }) {
+                    child { marker }
+                    errors { __typename message }
+                }
+            }
+            """.formatted(orphan));
+
+        assertThat(result.getErrors()).as("claimed into the payload").isEmpty();
+        Map<String, Object> payload = (Map<String, Object>) data(result).get("orphan");
+        assertThat(payload).containsEntry("child", null);
+        assertThat((List<Map<String, Object>>) payload.get("errors")).singleElement()
+            .satisfies(error -> assertThat(error)
+                .containsEntry("__typename", "ScopeWriteFailed")
+                .as("the refusal in the shape it has on a transaction the consumer owns")
+                .containsEntry("message", "Could not commit transaction"));
+        assertThat(deferredChildren(orphan)).isZero();
+    }
+
+    @Test
     void aFailedCommit_onTheLastField_isReportedFromTheOperationsOwnSettle() {
         String first = marker(), orphan = marker();
 
@@ -969,6 +1020,10 @@ class MutationScopeExecutionTest {
 
     private int rows(String marker) {
         return dsl.fetchCount(DSL.table("mutation_scope_marker"), DSL.field("marker").eq(marker));
+    }
+
+    private int deferredChildren(String marker) {
+        return dsl.fetchCount(DSL.table("mutation_scope_deferred_child"), DSL.field("marker").eq(marker));
     }
 
     private ExecutionResult execute(String query) {

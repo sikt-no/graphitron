@@ -174,7 +174,8 @@ class OwnedTransactionBodyExecutionTest {
             .addParameter(ENV, "env")
             .addParameter(DSL_CONTEXT, "dsl")
             .addParameter(String.class, "marker")
-            // The early commit throws the refused commit as the SQLException it is, as a fetcher does.
+            // commitWrite declares it: opening the transaction for the field's reads can fail after
+            // the commit. A refused commit is a DataAccessException.
             .addException(java.sql.SQLException.class);
         if (extraType != null) {
             method.addParameter(extraType, extra);
