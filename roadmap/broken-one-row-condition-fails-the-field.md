@@ -23,7 +23,8 @@ hold.
 
 Today it depends on how the field is read. An inline object or scalar answers whichever row comes
 first, silently. The same field with `@splitQuery` fails. A single record behind the store's per-parent
-read (`LiftEmitter.scatter`) keeps the last row fetched, silently.
+read (`LiftEmitter.scatter`) fails too, since R1274's L19 landing throws `TooManyRowsException` on a
+second row in one slot, as a root single's `fetchOptional` already did.
 
 The sakila example has one: `Film.soleActorFirstName` joins `film_actor` by a condition method that
 only matches the film, so a film with two actors has two answers, and its test

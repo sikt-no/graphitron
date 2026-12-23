@@ -1013,7 +1013,7 @@ consider an sql query a private thing and each emitter should have its own").
     claiming each of `Category`'s steps' reach. Whether a written step should be able to state its
     direction, which a list reached through another step's fan-out cannot today, is R1280.
   * **L19. A path's reach is stored once, at the path's grain** `done`, by R1274 ahead of the rest of
-    its landing 7i, agreed with R1110, whose refusal reads it. Each step states why it reaches what it
+    its landing 7i, agreed with R1110, whose refusal of a single-valued field over a path reaching several rows by a key (`SINGLE_VALUE_PATH_TO_MANY`) reads `graphitron_join_path_fan_out`. Each step states why it reaches what it
     does, `graphitron_join_path_step_reach` (`KEY_ONE`, `KEY_MANY`, `CONDITION`, `ROUTINE`), total because
     its rule selects every step and its `NOT NULL` reason lets no row go without one: a table's primary key ridden to itself, which stated nothing before, reaches
     one row, and a step calling a table-valued routine reaches the set the call returns. Each path
