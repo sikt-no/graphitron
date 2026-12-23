@@ -1499,6 +1499,9 @@ type Query {
     pagedItems(first: Int, after: String, last: Int, before: String): [PagedItem!]!
         @asConnection(defaultFirstValue: 3)
 
+    # The composite-key participants under a parent: each group's items page on the whole key.
+    pagedGroups: [PagedGroup!]!
+
     # R36 item 2 fixture: composite-PK parent for child interface @asConnection. Project has
     # composite PK (org_id, project_id); ProjectNote and ProjectEvent are single-PK children
     # that FK back via composite (org_id, project_id) → project(org_id, project_id). Exercises
@@ -5415,6 +5418,15 @@ type PagedB implements PagedItem @table(name: "paged_b") {
     k1:   Int!    @field(name: "K1")
     k2:   Int!    @field(name: "K2")
     name: String! @field(name: "NAME")
+}
+
+# The parent both PagedItem tables reference on k1. items is a child connection over the
+# composite-key participants: stage 1 pages each group on (k1, k2) then __typename, and every
+# group in the DataLoader batch gets its own page.
+type PagedGroup @table(name: "paged_group") {
+    k1:    Int!    @field(name: "K1")
+    items(first: Int, after: String, last: Int, before: String): [PagedItem!]!
+        @asConnection(defaultFirstValue: 2)
 }
 
 # R36 item 2 fixture: composite-PK parent for child interface @asConnection.

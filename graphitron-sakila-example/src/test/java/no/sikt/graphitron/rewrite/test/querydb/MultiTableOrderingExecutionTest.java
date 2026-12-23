@@ -14,8 +14,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -249,6 +251,75 @@ class MultiTableOrderingExecutionTest {
         assertThat(pageBackward("pagedItems", "", 2, PAGED_ITEM)).containsExactlyElementsOf(expected);
     }
 
+    /**
+     * The same composite-key participants under a parent, {@code PagedGroup.items}: one batched
+     * child connection serves all three groups, and each pages on the whole key. Group 1 walks in
+     * {@code (k1, k2, __typename)} order, {@code (1, 10)} after {@code (1, 3)} and the {@code (1, 1)}
+     * tie broken by type name, while groups 2 and 3, loaded in the same batch, each get their own
+     * one-row page.
+     */
+    @Test
+    void childConnection_overCompositeKeys_pagesEachParentInKeyOrder_forward() {
+        var pages = new ArrayList<List<String>>();
+        String after = null;
+        for (int guard = 0; guard < 10; guard++) {
+            var groups = pagedGroups("first: 2" + (after == null ? "" : ", after: \"" + after + "\""),
+                "hasNextPage endCursor");
+            if (after == null) {
+                assertThat(nodes(groups.get(2))).containsExactly("A-2-1");
+                assertThat(nodes(groups.get(3))).containsExactly("B-3-1");
+                assertThat(hasMore(groups.get(2), "hasNextPage")).isFalse();
+                assertThat(hasMore(groups.get(3), "hasNextPage")).isFalse();
+            }
+            var group1 = groups.get(1);
+            pages.add(nodes(group1));
+            if (!hasMore(group1, "hasNextPage")) {
+                assertThat(pages).containsExactly(
+                    List.of("A-1-1", "B-1-1"), List.of("A-1-2", "B-1-3"), List.of("B-1-10"));
+                return;
+            }
+            after = cursor(group1, "endCursor");
+        }
+        throw new AssertionError("paging did not terminate: " + pages);
+    }
+
+    /** The backward walk of {@link #childConnection_overCompositeKeys_pagesEachParentInKeyOrder_forward}. */
+    @Test
+    void childConnection_overCompositeKeys_pagesEachParentInKeyOrder_backward() {
+        var pages = new ArrayList<List<String>>();
+        String before = null;
+        for (int guard = 0; guard < 10; guard++) {
+            var groups = pagedGroups("last: 2" + (before == null ? "" : ", before: \"" + before + "\""),
+                "hasPreviousPage startCursor");
+            if (before == null) {
+                assertThat(nodes(groups.get(2))).containsExactly("A-2-1");
+                assertThat(nodes(groups.get(3))).containsExactly("B-3-1");
+            }
+            var group1 = groups.get(1);
+            pages.addFirst(nodes(group1));
+            if (!hasMore(group1, "hasPreviousPage")) {
+                assertThat(pages).containsExactly(
+                    List.of("A-1-1"), List.of("B-1-1", "A-1-2"), List.of("B-1-3", "B-1-10"));
+                return;
+            }
+            before = cursor(group1, "startCursor");
+        }
+        throw new AssertionError("paging did not terminate: " + pages);
+    }
+
+    /** Each group in the batch counts its own rows. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void childConnection_overCompositeKeys_countsEachParent() {
+        var rows = (List<Map<String, Object>>) execute(
+            "{ pagedGroups { k1 items { totalCount } } }").get("pagedGroups");
+        var counts = new TreeMap<Integer, Object>();
+        for (var row : rows) {
+            counts.put((Integer) row.get("k1"), ((Map<String, Object>) row.get("items")).get("totalCount"));
+        }
+        assertThat(counts).containsExactly(Map.entry(1, 5), Map.entry(2, 1), Map.entry(3, 1));
+    }
+
     // ===== A client-side computed order column =====
 
     /** Without this the listener tests below would pass whether or not the slot keeps the generator. */
@@ -331,6 +402,30 @@ class MultiTableOrderingExecutionTest {
         return ((List<Map<String, Object>>) connection.get("edges")).stream()
             .map(edge -> label((Map<String, Object>) edge.get("node")))
             .toList();
+    }
+
+    /** Every group's {@code items} connection under {@code arguments}, keyed by the group's {@code k1}. */
+    @SuppressWarnings("unchecked")
+    private Map<Integer, Map<String, Object>> pagedGroups(String arguments, String pageInfo) {
+        var rows = (List<Map<String, Object>>) execute("{ pagedGroups { k1 items(" + arguments + ") {"
+            + " edges { node { " + PAGED_ITEM + " } }"
+            + " pageInfo { " + pageInfo + " } } } }").get("pagedGroups");
+        var byGroup = new HashMap<Integer, Map<String, Object>>();
+        for (var row : rows) {
+            byGroup.put((Integer) row.get("k1"), (Map<String, Object>) row.get("items"));
+        }
+        assertThat(byGroup).containsOnlyKeys(1, 2, 3);
+        return byGroup;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean hasMore(Map<String, Object> connection, String flag) {
+        return (Boolean) ((Map<String, Object>) connection.get("pageInfo")).get(flag);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String cursor(Map<String, Object> connection, String name) {
+        return (String) ((Map<String, Object>) connection.get("pageInfo")).get(name);
     }
 
     /** Pages forward from the start in pages of {@code size}, collecting every node in order. */

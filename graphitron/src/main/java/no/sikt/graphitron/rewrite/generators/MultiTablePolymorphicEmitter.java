@@ -1535,14 +1535,14 @@ public final class MultiTablePolymorphicEmitter {
      * <p>Stage-1 shape:
      * <pre>{@code
      * Table<?> pagesTable =
-     *     dsl.select(<typename, pk0, parentInput.idx>)
+     *     dsl.select(<typename, pk0..pkN, parentInput.idx>)
      *        .from(stage1_Customer).join(parentInput).on(stage1_Customer.address_id = parentInput.address_id)
      *     .unionAll(
      *     dsl.select(<...>)
      *        .from(stage1_Staff).join(parentInput).on(stage1_Staff.address_id = parentInput.address_id))
      *     .asTable("pages");
      * Table<?> ranked = dsl
-     *     .select(__typename, __pk0__, __idx__,
+     *     .select(__typename, __pk0__ .. __pkN__, __idx__,
      *             ROW_NUMBER() OVER (PARTITION BY __idx__ ORDER BY page.effectiveOrderBy()) AS __rn__)
      *     .from(pagesTable)
      *     .orderBy(page.effectiveOrderBy())
@@ -1621,24 +1621,27 @@ public final class MultiTablePolymorphicEmitter {
         b.addStatement("$T after = env.getArgument($S)", stringClass, "after");
         b.addStatement("$T before = env.getArgument($S)", stringClass, "before");
 
-        // Order and cursor columns: the first key column, typed by the first participant's, then
-        // tieField for deterministic ordering of cross-participant key ties. This arm reads only
-        // the first key column throughout (projection, binding and order).
-        b.add(declareKeyFields(ctx, firstParticipantKeyTypingColumns(participants, 1)));
+        // Order and cursor columns: every key column, typed by the first participant's (the store
+        // refuses participants whose keys differ in arity or binding at any position), then
+        // tieField for deterministic ordering of cross-participant key ties.
+        int pkArity = participants.get(0).table().primaryKeyColumns().size();
+        b.add(declareKeyFields(ctx, firstParticipantKeyTypingColumns(participants, pkArity)));
         b.add(declareTieField());
+        var keyAndTie = keyAndTieLocals(pkArity);
         TypeName listOfSortField = ParameterizedTypeName.get(LIST,
             ParameterizedTypeName.get(SORT_FIELD, WildcardTypeName.subtypeOf(Object.class)));
         TypeName fieldWildcard = ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class));
         TypeName listOfFieldWildcard = ParameterizedTypeName.get(LIST, fieldWildcard);
-        b.addStatement("$T orderBy = $T.of($L.asc(), tieField.asc())", listOfSortField, LIST, keyLocal(0));
-        b.addStatement("$T extraFields = new $T<>($T.<$T>of($L, tieField))",
-            listOfFieldWildcard, ARRAY_LIST, LIST, fieldWildcard, keyLocal(0));
+        b.addStatement("$T orderBy = $T.of($L)", listOfSortField, LIST,
+            CodeBlock.join(keyAndTie.stream().map(l -> CodeBlock.of("$L.asc()", l)).toList(), ", "));
+        b.addStatement("$T extraFields = new $T<>($T.<$T>of($L))",
+            listOfFieldWildcard, ARRAY_LIST, LIST, fieldWildcard, String.join(", ", keyAndTie));
 
         b.addStatement("$T page = $T.pageRequest(first, last, after, before, $L,\n"
             + "        orderBy, extraFields, $T.of())",
             pageRequestClass, connectionHelperClass, defaultPageSize, LIST);
 
-        // Stage 1: per-branch UNION ALL projecting (typename, pk0, idx) plus JOIN parentInput.
+        // Stage 1: per-branch UNION ALL projecting (typename, pk0..pkN, idx) plus JOIN parentInput.
         // Wrap as derived table "pages". The same pagesTable reference feeds the batch's one
         // BatchCounts, whose grouped count serves every per-parent totalCount.
         TypeName tableWildcard = ParameterizedTypeName.get(TABLE, WildcardTypeName.subtypeOf(Object.class));
@@ -1673,7 +1676,9 @@ public final class MultiTablePolymorphicEmitter {
         b.add("$T<?> ranked = dsl\n", TABLE);
         b.add("    .select(\n");
         b.add("        $T.field($T.name($S), $T.class),\n", DSL, DSL, TYPENAME_COLUMN, stringClass);
-        b.add("        $L,\n", keyLocal(0));
+        for (int s = 0; s < pkArity; s++) {
+            b.add("        $L,\n", keyLocal(s));
+        }
         b.add("        idxField,\n");
         b.add("        $T.rowNumber().over($T.partitionBy(idxField).orderBy(page.effectiveOrderBy())).as($S))\n",
             DSL, DSL, RN_COLUMN);
@@ -1706,7 +1711,13 @@ public final class MultiTablePolymorphicEmitter {
         b.addStatement("$T r = stage1.get(outerIdx)", RECORD);
         b.addStatement("parentIdxByOuter[outerIdx] = r.get($S, $T.class)", IDX_COLUMN, integerClass);
         b.addStatement("String tn = r.get($S, String.class)", TYPENAME_COLUMN);
-        b.addStatement("Object[] pks = new Object[]{r.get($S)}", keyAlias(0));
+        var pksBuilder = CodeBlock.builder().add("new Object[]{");
+        for (int s = 0; s < pkArity; s++) {
+            if (s > 0) pksBuilder.add(", ");
+            pksBuilder.add("r.get($S)", keyAlias(s));
+        }
+        pksBuilder.add("}");
+        b.addStatement("Object[] pks = $L", pksBuilder.build());
         b.addStatement("byType.computeIfAbsent(tn, k -> new $T<>()).add(new Object[]{outerIdx, pks})", ARRAY_LIST);
         b.endControlFlow();
 
@@ -1760,21 +1771,6 @@ public final class MultiTablePolymorphicEmitter {
             .addParameter(ENV, "env")
             .addCode(b.build())
             .build();
-    }
-
-    /**
-     * Batched connection per-branch projection: same shape as {@link #branchProjection} but
-     * additionally projects the parent input's index as {@code IDX_COLUMN} so the windowed CTE can
-     * partition by the parent index. Projects the first key column only, which is all this arm
-     * orders, seeks and dispatches on.
-     */
-    private static CodeBlock batchedBranchProjection(ParticipantRef.TableBound participant, String tableAlias) {
-        var pks = participant.table().primaryKeyColumns();
-        var b = CodeBlock.builder();
-        b.add("$T.inline($S).as($S)", DSL, participant.typeName(), TYPENAME_COLUMN);
-        b.add(", $L.$L.as($S)", tableAlias, pks.get(0).javaName(), keyAlias(0));
-        b.add(", $L.as($S)", KeyedValues.index(PARENT_INPUT), IDX_COLUMN);
-        return b.build();
     }
 
     /**
@@ -2054,8 +2050,7 @@ public final class MultiTablePolymorphicEmitter {
         TypeName listOfRecord = ParameterizedTypeName.get(LIST, RECORD);
         TypeName listOfListOfRecord = ParameterizedTypeName.get(LIST, listOfRecord);
 
-        // Participant PK arity (uniform across participants — validator enforces). List form
-        // doesn't constrain to single-column the way connection does, so iterate per slot.
+        // Participant PK arity (uniform across participants: the store refuses keys that differ).
         int participantPkArity = participants.get(0).table().primaryKeyColumns().size();
 
         var b = CodeBlock.builder();
@@ -2081,7 +2076,7 @@ public final class MultiTablePolymorphicEmitter {
         for (int p = 0; p < participants.size(); p++) {
             var participant = participants.get(p);
             String alias = "stage1_" + participant.typeName();
-            CodeBlock projection = batchedListBranchProjection(participant, alias);
+            CodeBlock projection = batchedBranchProjection(participant, alias);
             CodeBlock correlationChain = batchedBranchCorrelationChain(participant, participantJoinPaths, parentSourceKey, parentKeyOwnerTable);
             if (p == 0) {
                 b.add("dsl.select($L)\n", projection);
@@ -2154,12 +2149,11 @@ public final class MultiTablePolymorphicEmitter {
     }
 
     /**
-     * List-arm per-branch projection: typename literal + ALL participant PK columns
-     * ({@code __pk0__..__pkN__}) + {@code __idx__}. Differs from the connection-arm projection
-     * ({@link #batchedBranchProjection}) by projecting the full PK arity (not just the first
-     * column).
+     * Batched per-branch projection, shared by the list and connection arms: typename literal + ALL
+     * participant PK columns ({@code __pk0__..__pkN__}) + {@code __idx__}, the parent input's index
+     * that buckets the rows per parent and that the connection arm's windowed CTE partitions by.
      */
-    private static CodeBlock batchedListBranchProjection(ParticipantRef.TableBound participant, String tableAlias) {
+    private static CodeBlock batchedBranchProjection(ParticipantRef.TableBound participant, String tableAlias) {
         var pks = participant.table().primaryKeyColumns();
         var b = CodeBlock.builder();
         b.add("$T.inline($S).as($S)", DSL, participant.typeName(), TYPENAME_COLUMN);

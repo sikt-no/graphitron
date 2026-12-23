@@ -831,8 +831,16 @@ INSERT INTO milestone_event (milestone, note) VALUES
 -- (Integer, Integer) composite PK shape, so the polymorphic emitter orders and seeks the union on
 -- the key columns (k1, k2) then the type name. Seven rows (3 + 4) paginate with default first: 3;
 -- B-1-10 sorts after B-1-3 by key, where a text rendering of the key would put it first.
+-- paged_group is the parent both reference on k1: it exists to put the composite-key participants
+-- under a child connection (PagedGroup.items), which pages each group's rows on the whole key.
+CREATE TABLE paged_group (
+    k1    integer     PRIMARY KEY,
+    label varchar(50) NOT NULL
+);
+INSERT INTO paged_group (k1, label) VALUES (1, 'G-1'), (2, 'G-2'), (3, 'G-3');
+
 CREATE TABLE paged_a (
-    k1   integer     NOT NULL,
+    k1   integer     NOT NULL REFERENCES paged_group (k1),
     k2   integer     NOT NULL,
     name varchar(50) NOT NULL,
     PRIMARY KEY (k1, k2)
@@ -840,7 +848,7 @@ CREATE TABLE paged_a (
 INSERT INTO paged_a (k1, k2, name) VALUES (1, 1, 'A-1-1'), (1, 2, 'A-1-2'), (2, 1, 'A-2-1');
 
 CREATE TABLE paged_b (
-    k1   integer     NOT NULL,
+    k1   integer     NOT NULL REFERENCES paged_group (k1),
     k2   integer     NOT NULL,
     name varchar(50) NOT NULL,
     PRIMARY KEY (k1, k2)
