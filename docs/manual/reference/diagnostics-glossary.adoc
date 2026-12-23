@@ -4,7 +4,7 @@
 
 You probably arrived here because the build failed with a `[<kind>] <message>` line and you searched for it. The rest of this page is organised so the line you saw is the entry point: top-level kinds first, then the `unknown-name` attempt kinds (the most common shape). Each entry leads with a sample line you can grep for.
 
-This page covers the classification walk's rejections. A finding that carries a code, such as `GRAPHITRON_COLUMN_UNRESOLVED` in the editor or `MUTATION_UPSERT` in a build message, is a defect the fact store reports, and every such code has an entry in the xref:defects.adoc[defects reference], with its fix guidance.
+This page covers the classification walk's rejections, and the one limit a capture refuses a graph on, xref:#capture-occurrence-limit[a schema too densely connected to capture]. A finding that carries a code, such as `GRAPHITRON_COLUMN_UNRESOLVED` in the editor or `MUTATION_UPSERT` in a build message, is a defect the fact store reports, and every such code has an entry in the xref:defects.adoc[defects reference], with its fix guidance.
 
 == Reading an error line
 
@@ -107,6 +107,15 @@ Under an input object built into a jOOQ record, a nested input groups onto the r
 *Cause.* A `@nodeId` directive's `typeName:` argument (or a similar refType lookup) did not match any GraphQL type in the assembled SDL.
 
 *Next step.* Correct case or pull in the missing schema file. xref:directives/nodeId.adoc[`@nodeId` directive reference] covers the typeName resolution.
+
+[#capture-occurrence-limit]
+== A schema too densely connected to capture
+
+*Sample line.* `Graph people is too densely connected to capture: it passed 50000 occurrences at depth 6 (61204 written). The paths still growing run through Address, Contact, Person. These types have no @table and reach each other, so every path through them is an occurrence of its own; restructure the cycle, or report the schema, since the limit is not configurable.`
+
+*Cause.* Graphitron records every place a field is reached from where a fetch starts. A path ends at a type with `@table`, written or not resolved by the catalog, and a type's own fields start fresh paths there. Types with no `@table` do not end a path, so where several of them reference each other in a cycle, every route through the cycle is a place of its own, and their number grows by a factor at each depth. Such a schema is legal GraphQL. Graphitron stops capturing a graph once it has recorded more than 50,000 of these places, checked after each depth, so a graph can pass the limit by one depth's growth before it stops. The largest real schemas measured stay below 7,000. The limit is interim: it is not configurable, and it may become a defect the editor can underline.
+
+*Next step.* The line names the types the growing paths run through. Break the cycle among them: drop a back-reference that no client needs, or reach the far side through a field that returns an identifier rather than the whole object. If a type in the cycle does stand for rows of a table, give it `@table`, which ends the paths there. If the schema needs the cycle as written, report it with the line, since that is the evidence for where the limit should sit.
 
 == Drift protection
 

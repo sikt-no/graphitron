@@ -79,12 +79,12 @@ public final class Occurrences {
             }
             written += stepped;
             if (written > budget) {
-                throw new IllegalStateException("graphitron_occurrence for " + graph + " passed "
-                    + budget + " occurrences at depth " + (depth + 1) + " (" + written
-                    + " written); the paths still growing run through "
-                    + String.join(", ", growing(dsl, graph, depth + 1))
-                    + ", types with no @table reaching each other densely enough that every path through"
-                    + " them is an occurrence");
+                throw new IllegalStateException("Graph " + graph + " is too densely connected to capture:"
+                    + " it passed " + budget + " occurrences at depth " + (depth + 1) + " (" + written
+                    + " written). The paths still growing run through "
+                    + String.join(", ", growing(dsl, graph, depth + 1)) + ". These types have no @table"
+                    + " and reach each other, so every path through them is an occurrence of its own;"
+                    + " restructure the cycle, or report the schema, since the limit is not configurable.");
             }
             if (depth > bound) {
                 throw new IllegalStateException("graphitron_occurrence did not converge for " + graph

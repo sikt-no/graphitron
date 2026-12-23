@@ -48,7 +48,7 @@ class OccurrenceBudgetTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(graph)
                 .hasMessageContaining("passed 10 occurrences at depth 2 (14 written)")
-                .hasMessageContaining("run through B, C, D,");
+                .hasMessageContaining("run through B, C, D.");
 
             Occurrences.derive(dsl, graph, whole);
             assertThat(dsl.fetchCount(o, o.GRAPH_NAME.eq(graph)))
