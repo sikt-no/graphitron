@@ -85,7 +85,7 @@ A field is refused when all of this holds:
 What picks among them:
 
 * a `condition:` on that step: the author's word that at most one row is left, which the catalog cannot
-  check (see Decisions). Every step reaching several rows needs its own;
+  check (see Rulings). Every step reaching several rows needs its own;
 * `@condition` on the field itself, where the field returns an object: the same word, given once for
   the whole path. On a scalar it does not count, since neither `ProjectionEmitter.terminal` nor
   `SelectTerm.ScalarSubselect` applies one to the subquery (read in the code, not run);
@@ -230,28 +230,27 @@ gives the same three remedies.
   `DeliveryFactPinTest`, `HoversTest`. Those reading only the old classifier may be unaffected; the
   first build says which.
 
-## Decisions for Alf and Filip
+## Rulings
 
-The plan above is written to the recommendation in each. None is ruled yet.
+Put to Filip with a recommendation in each, and settled as recommended (Filip, 2026-12-23: "go with
+your recommendations on all three").
 
-1. **Refuse at once, or warn for a release first?** Recommended: refuse. Every comparable case already
+1. **The shape is an error at once, with no release that only warns.** Every comparable case already
    fails the build (`SORT_KEY_PATH_TO_MANY`, `LOOKUP_KEY_NOT_IDENTIFYING`, `LIST_ORDER_UNDETERMINED`,
    the routine write). It does break schemas whose answers are right today: a unique index or a view
    without a declared key reads as "many" although the data never is. Those need one declaration each,
-   so count the hits in the consumer schemas before the landing.
-2. **Does an authored condition count as the author's word that one row is left?** Recommended: yes,
-   on the step or on an object field. Ruling (R) says so for a step joined by a condition alone; this
-   extends it to a condition beside a key and to the field's own `@condition`. Refusing them would
-   leave a "current row of a history" field no spelling short of a view. Opptak's
-   `gjeldendeGskVedtak` fields are such fields; which spelling they use has not been checked.
-3. **When that word is broken at request time, what does the field answer?** Today an inline read
-   answers any of the rows, a `@splitQuery` fails and the store's per-parent read keeps the last.
-   Recommended: the field fails, everywhere, as an item of its own. It cannot ride along here: the
-   store's emitters do not render a conditioned path yet (`ProjectionEmitter.pairsOnly`), so the
-   generator being retired still answers those reads. `Film.soleActorFirstName` in the sakila example
-   is such a field, whose test accepts either of two actors. This item documents the behaviour and
-   does not change it. R1274's landing 7i replaces the `@splitQuery` reader, so it should not settle
-   the question by accident before this is ruled.
+   so the hits in the consumer schemas are counted before landing 2 ships. No session here can read
+   those schemas, so the count has to come from someone who can.
+2. **An authored condition is the author's word that one row is left**, on the path step that reaches
+   several, or on the field itself where it returns an object. Ruling (R) said so for a step joined by
+   a condition alone; this extends it to a condition beside a key and to the field's own `@condition`.
+   Refusing them would leave a "current row of a history" field no spelling short of a view. Opptak's
+   `gjeldendeGskVedtak` fields are such fields; which spelling they use has not been checked, and the
+   count above shows it.
+3. **A field whose condition turns out to match several rows fails**, rather than answering one of them.
+   That is R1294, an item of its own: the store's emitters do not render a conditioned path yet
+   (`ProjectionEmitter.pairsOnly`), so the generator being retired still answers those reads. This item
+   documents today's behaviour and does not change it.
 
 ## Retired vocabulary
 
