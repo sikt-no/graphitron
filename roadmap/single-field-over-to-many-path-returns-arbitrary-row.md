@@ -1,7 +1,7 @@
 ---
 id: R1110
 title: "A single-valued field over a to-many path returns an arbitrary row, and @defaultOrder on it is silently ignored"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 3
 theme: codegen-correctness
