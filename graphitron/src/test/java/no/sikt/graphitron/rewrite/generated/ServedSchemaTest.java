@@ -32,6 +32,9 @@ class ServedSchemaTest {
 
     private static final String UNREACHED = "no.sikt.graphitron.generated.facts.unreached_types";
 
+    /** A scenario whose reached Store shares a union with City and an interface with Town, neither returned. */
+    private static final String UNRETURNED_CONTAINER = "no.sikt.graphitron.generated.facts.container_nothing_returns";
+
     @Test
     void everyScenarioServesTheTypesItPrints() throws Exception {
         List<String> packages;
@@ -62,11 +65,24 @@ class ServedSchemaTest {
         assertThat(served(UNREACHED)).contains("Shelf", "Room", "Stored", "Place", "ShelfKind", "ShelfFilter", "Weight");
 
         for (var name : List.of("Shelf", "Room")) {
-            assertThat(Class.forName(UNREACHED + ".schema." + name + "Type").getMethods())
-                .extracting(java.lang.reflect.Method::getName).contains("type").doesNotContain("registerFetchers");
+            assertThat(schemaClassMethods(UNREACHED, name)).contains("type").doesNotContain("registerFetchers");
         }
-        assertThat(Class.forName(UNREACHED + ".schema.FilmType").getMethods())
-            .extracting(java.lang.reflect.Method::getName).contains("registerFetchers");
+        assertThat(schemaClassMethods(UNREACHED, "Film")).contains("registerFetchers");
+    }
+
+    @Test
+    void aMemberOnlyAnUnreturnedContainerLeadsToIsServedWithoutFetchers() throws Exception {
+        assertThat(served(UNRETURNED_CONTAINER)).contains("City", "Named", "Place", "Town");
+
+        for (var name : List.of("City", "Town")) {
+            assertThat(schemaClassMethods(UNRETURNED_CONTAINER, name)).contains("type").doesNotContain("registerFetchers");
+        }
+        assertThat(schemaClassMethods(UNRETURNED_CONTAINER, "Actor")).contains("registerFetchers");
+    }
+
+    private static List<String> schemaClassMethods(String outputPackage, String typeName) throws Exception {
+        return Stream.of(Class.forName(outputPackage + ".schema." + typeName + "Type").getMethods())
+            .map(java.lang.reflect.Method::getName).toList();
     }
 
     /** The author's types: neither GraphQL's own nor the ones federation-jvm adds to a served schema. */

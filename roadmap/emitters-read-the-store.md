@@ -219,15 +219,20 @@ consider an sql query a private thing and each emitter should have its own").
   same question, and `OneOfDirectiveSdl.usesOneOf`, whose strictly-internal skip asks it of the
   served schema (principles-architect, 2026-12-21, after an agreement probe found `graphitron_type`
   and the published set apart in every graph).
-* **The types the schema leads to are the ones a result can be** `open`, for Alf and Filip.
-  `code-generation-triggers.adoc` § Producer says a type is reached as an entrance or where a field of
-  a reached type returns it, itself or as a member of a union or interface the field returns.
-  `graphitron_type_schema_reach_step_rule` also reaches the container of a reached member, and from it
-  the container's other members: under `union U = A | B`, returned by no field and with `A` reached,
-  the page says `B` is unreached and the store says it is reached, so a `@service` on a field of `B`
-  keeps a producer no request asks. `scenarios/type-schema-reach-entity` pins `Node` reached through
-  its member. Either the rule loses the arm or the page states it (principles-architect,
-  2026-12-23).
+* **The types the schema leads to are the ones a result can be** `done`. A union or interface no
+  field of a reached type returns is not reached and leads to none of its members, whichever of them
+  are (`code-generation-triggers.adoc` § Producer; Filip, 2026-12-23).
+  `graphitron_type_schema_reach_step_rule` lost its step from a member to its containers, and a
+  container's members are the object types among them; the walk, `SchemaReachability`, lost its edges
+  from a type to the interfaces it implements. Under a union nothing returned, the store used to reach
+  a member the walk did not, and a parent-keyed `@service` on it failed the build as a generator bug;
+  under such an interface both reached it and generated fetchers no request asks.
+  `scenarios/container-nothing-returns` pins both. A `@nodeId` written on an interface's argument
+  alone is still refused where an implementation is reached
+  (`NodeIdDecodeCoverageFacts.interfaceArgumentInstructions`), until a stored defect at the written
+  directive takes it over. The walk still enters every resolvable node, one no field returns in a
+  graph with no federation link among them, where the store does not: that leaves unused code and no
+  refusal, and goes with the walk (principles-architect, 2026-12-23).
 * **Each field's wiring is stated** `open`, one family at a time with "`TypeFetcherGenerator` reads
   the store, one family of field at a time": each family's node states the wiring of its fields, the
   cases `FetcherEmitter.bind` switches on.

@@ -26,6 +26,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>the synthesised {@code @asConnection} types are reachable through the rebuilt carrier field,</li>
  *   <li>{@code LeafProbeFilter} is reachable only through an argument edge, and
  *       {@code LeafProbeKind} only through that input's field edge,</li>
+ *   <li>{@code Unreturned} and {@code Titled}, a union and an interface no field returns, are reached
+ *       through none of their reached members, nor are their members {@code UnreturnedMember} and
+ *       {@code UnreturnedImplementor} through them,</li>
  *   <li>{@code OrphanCat}, {@code OrphanFilter}, {@code OrphanKind}, {@code OrphanStamp} and
  *       {@code OrphanSortHolder} are reached by nothing, so they are pruned: not classified.</li>
  * </ul>
@@ -42,7 +45,11 @@ class SchemaReachabilityTest {
           leafProbe(filter: LeafProbeFilter): Film
         }
         type Film @table(name: "film") { title: String }
-        type Actor @table(name: "actor") { firstName: String @field(name: "FIRST_NAME") }
+        type Actor implements Titled @table(name: "actor") { firstName: String @field(name: "FIRST_NAME") }
+        interface Titled { firstName: String }
+        type UnreturnedImplementor implements Titled @table(name: "customer") { firstName: String @field(name: "FIRST_NAME") }
+        union Unreturned = Film | UnreturnedMember
+        type UnreturnedMember @table(name: "store") { storeId: Int @field(name: "store_id") }
         union FilmOrActor = Film | Actor
         interface MediaItem @table(name: "film") @discriminate(on: "text_rating") { title: String }
         type FilmMedia implements MediaItem @table(name: "film") @discriminator(value: "film") { title: String }
@@ -111,8 +118,9 @@ class SchemaReachabilityTest {
             .as("slice 6: every classified output composite is reachable (the prune is observable)")
             .containsAll(classifiedOutputComposites);
         assertThat(bundle.model().types())
-            .as("the unreachable @table object is pruned, not classified")
-            .doesNotContainKey("OrphanCat");
+            .as("the unreachable @table object is pruned, not classified, and so is a container no"
+                + " field returns and what only it leads to")
+            .doesNotContainKeys("OrphanCat", "Titled", "UnreturnedImplementor", "Unreturned", "UnreturnedMember");
     }
 
     @Test

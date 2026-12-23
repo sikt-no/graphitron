@@ -43,8 +43,8 @@ import no.sikt.graphitron.model.grammar.NodeDeclaration;
  * one.
  *
  * <h3>Descent edges</h3>
- * The walk follows the output-structure edges (field output target, union member, interface
- * implementor, object/interface {@code implements}) and the input edges (field argument type,
+ * The walk follows the output edges (field output target, union member, interface implementor)
+ * and the input edges (field argument type,
  * input-object field type), supplied through the
  * {@link SchemaTraverser#SchemaTraverser(Function) custom child function} because graphql-java's
  * native {@code getChildren()} lacks the interface to implementor edge
@@ -54,7 +54,9 @@ import no.sikt.graphitron.model.grammar.NodeDeclaration;
  * unreached leaf is pruned exactly like an unreached output composite. No default-value descent is
  * needed: a default-value literal must conform to its declared type, so the type edges subsume
  * every leaf a default value could reference. Scalars and enums are leaves. Survivor directive
- * definitions additionally seed their argument types (see {@link #seeds}). The recorded
+ * definitions additionally seed their argument types (see {@link #seeds}). A type's own
+ * {@code implements} clause is no edge: an interface no field returns types no result, so a type
+ * implementing it leads neither to it nor to its other implementors. The recorded
  * <em>set</em> stays output-only ({@link #recordIfNamedType} filters to object / interface /
  * union); the walk, not the observatory, owns the input edges' classification consequences.
  *
@@ -112,19 +114,9 @@ public final class SchemaReachability {
             return List.of();
         }
         return switch (element) {
-            case GraphQLObjectType obj -> {
-                var kids = fieldTargets(obj.getFieldDefinitions());
-                // An object's implemented interfaces are part of its emitted structure (the
-                // `implements I` clause references I), so a reachable object reaches its
-                // interfaces even when no field returns the interface: the federation case where
-                // a @node / @key implementor is seeded directly. Without this edge the interface
-                // would be pruned and the implements clause would dangle.
-                kids.addAll(obj.getInterfaces());
-                yield kids;
-            }
+            case GraphQLObjectType obj -> fieldTargets(obj.getFieldDefinitions());
             case GraphQLInterfaceType iface -> {
                 var kids = fieldTargets(iface.getFieldDefinitions());
-                kids.addAll(iface.getInterfaces());
                 kids.addAll(schema.getImplementations(iface));
                 yield kids;
             }

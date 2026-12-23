@@ -1,0 +1,95 @@
+# A union or interface no field returns leads to nothing: no result is typed by it, so a member the
+# schema reaches another way reaches neither the container nor the container's other members.
+#
+# Store is reached, Query.stores returning it. City shares the union Place with it, and Town the
+# interface Named, and no field returns either container, so City and Town are not reached: the
+# @service on a field of each is a candidate with no producer and no fetcher. Both are published all
+# the same. The near misses are returned: Actor is reached as a member of the union Query.listed
+# returns and by nothing else, and Actor.films keeps its producer; Category as an implementation of
+# the interface Query.titled returns, where Subtitled, an interface implementing it, is the type of
+# no result and is not reached.
+
+union Place = Store | City
+
+interface Named { name: String }
+
+union Listed = Film | Actor
+
+interface Titled { title: String }
+
+interface Subtitled implements Titled { title: String }
+
+type Category implements Titled & Subtitled @table(name: "category") {
+  title: String @field(name: "name")
+}
+
+type Store implements Named @table(name: "store") {
+  name: String @field(name: "store_id")
+}
+
+type City @table(name: "city") {
+  name: String @field(name: "city")
+  cityUppercase: String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.CityService", method: "cityUppercase"})
+}
+
+type Town implements Named @table(name: "city") {
+  name: String @field(name: "city")
+  cityLowercase: String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.CityService", method: "cityLowercase"})
+}
+
+type Film @table(name: "film") { title: String }
+
+type FilmActor @table(name: "film_actor") { filmId: Int @field(name: "film_id") }
+
+type Actor @table(name: "actor") {
+  firstName: String @field(name: "first_name")
+  films: [FilmActor!]! @splitQuery
+}
+
+type Query {
+  stores: [Store!]! @defaultOrder(primaryKey: true)
+  listed: [Listed!]! @defaultOrder(primaryKey: true)
+  titled: [Titled!]! @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_type_schema_reach", rows: """
+  type_name, depth
+  Query,     0
+  Listed,    1
+  Store,     1
+  Titled,    1
+  Actor,     2
+  Category,  2
+  Film,      2
+  FilmActor, 3
+  """)
+
+extend schema @expectEquals(relation: "graphitron_producer_candidate", rows: """
+  type_name, field_name,    kind
+  Actor,     films,         SELECT
+  City,      cityUppercase, SERVICE
+  Query,     listed,        SELECT
+  Query,     stores,        SELECT
+  Query,     titled,        SELECT
+  Town,      cityLowercase, SERVICE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_producer", rows: """
+  type_name, field_name, kind
+  Actor,     films,      SELECT
+  Query,     listed,     SELECT
+  Query,     stores,     SELECT
+  Query,     titled,     SELECT
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_fetcher", where: "type_name IN ('City', 'Town')")
+
+extend schema @assertContains(relation: "graphitron_type_published", rows: """
+  type_name
+  City
+  Named
+  Place
+  Town
+  """)

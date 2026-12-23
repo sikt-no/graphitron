@@ -31,6 +31,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SHAP
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_SCHEMA_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT_ELEMENT;
@@ -73,7 +74,7 @@ public final class NodeIdDecodeCoverageFacts {
         GRAPHITRON_OCCURRENCE_NODE_ID, GRAPHITRON_BINDING_CLAIM, GRAPHITRON_NODE,
         GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED, GRAPHQL_ARGUMENT_ELEMENT, GRAPHQL_ARGUMENT,
         GRAPHQL_FIELD_ELEMENT, GRAPHQL_FIELD, GRAPHQL_ROOT_OPERATION, GRAPHITRON_TYPE,
-        GRAPHITRON_TYPE_SCHEMA_REACH, GRAPHITRON_OCCURRENCE,
+        GRAPHITRON_TYPE_SCHEMA_REACH, GRAPHITRON_TYPE_MEMBER, GRAPHITRON_OCCURRENCE,
         GRAPHITRON_FIELD, GRAPHITRON_ARGUMENT,
         GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION, GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER,
         GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER);
@@ -161,7 +162,9 @@ public final class NodeIdDecodeCoverageFacts {
      * A {@code @nodeId(typeName:)} an interface's field argument carries, where no occurrence reaches
      * the interface's own field: an implementation redeclares the argument and need not repeat the
      * directive, so the interface's declaration is the one place the author's instruction can be
-     * named. Read off what was written, the claim, since nothing binds there.
+     * named. Read off what was written, the claim, since nothing binds there. Counted where an
+     * implementation is reached, whether or not a field returns the interface: the implementation's
+     * argument is the one that takes the id as a plain value.
      */
     private static List<Instruction> interfaceArgumentInstructions(DSLContext dsl, String graphName) {
         var cl = GRAPHITRON_BINDING_CLAIM;
@@ -169,6 +172,7 @@ public final class NodeIdDecodeCoverageFacts {
         var t = GRAPHITRON_TYPE;
         var da = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var o = GRAPHITRON_OCCURRENCE;
+        var m = GRAPHITRON_TYPE_MEMBER;
         return dsl.selectDistinct(ae.TYPE_NAME, ae.FIELD_NAME, ae.ARGUMENT_NAME, cl.NAMED,
                 da.SOURCE_NAME, da.SOURCE_LINE, da.SOURCE_COLUMN)
             .from(cl)
@@ -178,7 +182,9 @@ public final class NodeIdDecodeCoverageFacts {
             .join(da).on(da.GRAPH_NAME.eq(cl.GRAPH_NAME), da.COORDINATE.eq(cl.COORDINATE),
                 da.DIRECTIVE_NAME.eq("nodeId"))
             .where(cl.GRAPH_NAME.eq(graphName), cl.KIND.eq("NODE_ID"), cl.NAMED.isNotNull(),
-                reached(graphName, ae.TYPE_NAME),
+                exists(selectOne().from(m)
+                    .where(m.GRAPH_NAME.eq(ae.GRAPH_NAME), m.CONTAINER_NAME.eq(ae.TYPE_NAME),
+                        reached(graphName, m.MEMBER_TYPE_NAME))),
                 notExists(selectOne().from(o)
                     .where(o.GRAPH_NAME.eq(cl.GRAPH_NAME), o.ELEMENT_COORDINATE.eq(cl.COORDINATE))))
             .orderBy(ae.TYPE_NAME, ae.FIELD_NAME, ae.ARGUMENT_NAME)

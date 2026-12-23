@@ -3,7 +3,8 @@
 # Address, a node the graph mints an id key for. Each is reached, and with it what its fields return,
 # so City's @service child keeps its producer and its fetcher. CityHidden's key says resolvable:
 # false, so no router enters it and nothing else leads there: it is not reached, and its @service child
-# has no fetcher. Node is reached as the interface a reached member implements. Query reaches Film only.
+# has no fetcher. Nothing returns Node, so Address being reached leaves it unreached. Query reaches Film
+# only.
 
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
 
@@ -34,7 +35,6 @@ extend schema @expectEquals(relation: "graphitron_type_schema_reach", rows: """
   Address
   City
   Film
-  Node
   Query
   """)
 

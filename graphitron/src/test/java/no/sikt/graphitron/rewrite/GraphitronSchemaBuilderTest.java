@@ -2143,7 +2143,7 @@ class GraphitronSchemaBuilderTest {
             """
             interface MediaItem @table(name: "film") @discriminate(on: "text_rating") { title: String }
             type Film implements MediaItem @table(name: "film") @discriminator(value: "film") { title: String }
-            type Query { film: Film }
+            type Query { media: MediaItem }
             """,
             schema -> {
                 var t = (TableInterfaceType) schema.type("MediaItem");
