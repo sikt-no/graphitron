@@ -133,8 +133,8 @@ built-in directive means what graphql-java executes.
   writes", so the step rules join `position = consumed + 1` instead of cutting `path_rest` with
   `REGEXP_REPLACE` and `SUBSTRING` in `graphitron_argmapping_step_next_rule.sql`, and `path_head`,
   `path_rest`, the stage tables' `rest` and probably `path_segments` go (from R1232 on Alf's word,
-  2026-12-16). R1232's `@construct` accessor landing walks a mapping path the same way and converts
-  with it.
+  2026-12-16). The `@construct` accessor landing converts with them: `graphitron_argmapping_landing_accessor_step_head_rule.sql`
+  (reads `path_head`), `_step_next_rule.sql` (cuts `path_rest`) and `graphitron_argmapping_landing_accessor_rule.sql` (reads `path_segments`).
 * **An application is named by its coordinate, directive and ordinal** `blocked`, on the two below.
   Only the `ast_*_entry` relations key a fact by file, line and column; every other relation names an
   application, and what is written inside one, by names, keeping where it was written only for a
