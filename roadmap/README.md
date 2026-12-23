@@ -14,7 +14,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 
 | ID | Item | Status | Updated | Plan |
 |---|---|---|---|---|
-| `R1188` | _entities and nodes refuse a request giving more keys than a configurable limit | Spec | 2026-12-23 <sub>created 2026-11-16</sub> | [plan](column-coercion-cost-is-bounded.md) |
+| `R1188` | _entities and nodes refuse a request giving more keys than a configurable limit | Ready | 2026-12-23 <sub>created 2026-11-16</sub> | [plan](column-coercion-cost-is-bounded.md) |
 | `R1274` | A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants | In Progress | 2026-12-16 | [plan](joined-table-interfaces-from-the-store.md) |
 | `R876` | Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject | In Progress | 2026-11-12 <sub>created 2026-08-28</sub> | [plan](derived-read-cost-is-a-shape-problem.md) |
 | `R1228` | Generated code is emitted from the store, each emitter owning its query and its side of every seam | In Progress | 2026-12-12 <sub>created 2026-12-01</sub> | [plan](emitters-read-the-store.md) |
@@ -510,7 +510,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### nodeid
 
-- `R1188` [**_entities and nodes refuse a request giving more keys than a configurable limit**](column-coercion-cost-is-bounded.md) — Spec, bug
+- `R1188` [**_entities and nodes refuse a request giving more keys than a configurable limit**](column-coercion-cost-is-bounded.md) — Ready, bug
 - `R615` [**init.sql documents the live idreffixture DDL as serving deleted shim tests**](idreffixture-purpose-comment-stale.md) — Backlog, tech-debt
 - `R902` [**@node key columns defaulted from the primary key are a grain table, not a read-time tier**](node-default-key-columns-are-a-grain.md) — Backlog, architecture
 - `R929` [**A @referenceFor route is a discovered key in the store**](store-reads-no-referencefor-step.md) — Backlog, bug
