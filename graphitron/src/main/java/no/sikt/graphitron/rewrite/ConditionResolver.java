@@ -71,7 +71,7 @@ final class ConditionResolver {
             return new ArgConditionResult.Rejected(Rejection.structural("argument '" + argName + "' @condition: " + cond.error()));
         }
         var bindingResult = ArgBindingMap.of(java.util.Map.of(argName, arg.getType()),
-            cond.argMapping());
+            relativeToArgument(argName, cond.argMapping()));
         if (bindingResult instanceof ArgBindingMap.Result.Failure f) {
             return new ArgConditionResult.Rejected(Rejection.structural("argument '" + argName + "' @condition: " + f.message()));
         }
@@ -87,6 +87,29 @@ final class ConditionResolver {
         return new ArgConditionResult.Ok(new ArgConditionRef(
             new ConditionFilter(methodRef.className(), methodRef.methodName(), methodRef.params()),
             cond.override()));
+    }
+
+    /**
+     * An argument-level {@code argMapping} path either repeats the argument's own name or starts at a
+     * field of what the argument opens into; both spellings land on the same slot. The second is read
+     * here by putting the argument's name in front, so every path reaches {@link ArgBindingMap#of}
+     * headed by the one slot in scope. The store lands both, and refuses a head naming neither, as
+     * the head rule of {@code graphitron_argmapping_landing} states, before the walk reads it.
+     */
+    private static java.util.Map<String, List<String>> relativeToArgument(String argName,
+            java.util.Map<String, List<String>> overrides) {
+        var out = new java.util.LinkedHashMap<String, List<String>>();
+        overrides.forEach((javaName, segments) -> {
+            if (segments.isEmpty() || segments.get(0).equals(argName)) {
+                out.put(javaName, segments);
+            } else {
+                var prefixed = new ArrayList<String>(segments.size() + 1);
+                prefixed.add(argName);
+                prefixed.addAll(segments);
+                out.put(javaName, List.copyOf(prefixed));
+            }
+        });
+        return out;
     }
 
     /**

@@ -634,6 +634,24 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void filmsByRelativeTitlePrefix_argMappingRelativeToTheArgument_bindsTheInputField() {
+        Map<String, Object> data = execute(
+            "{ filmsByRelativeTitlePrefix(filter: {prefix: \"AD\"}) { title } }");
+        assertThat(data).extractingByKey("filmsByRelativeTitlePrefix", as(list(Map.class)))
+            .extracting(f -> f.get("title"))
+            .containsExactly("ADAPTATION HOLES");
+    }
+
+    @Test
+    void filmsByRepeatedTitlePrefix_argMappingRepeatingTheArgumentsName_bindsTheSameInputField() {
+        Map<String, Object> data = execute(
+            "{ filmsByRepeatedTitlePrefix(filter: {prefix: \"AD\"}) { title } }");
+        assertThat(data).extractingByKey("filmsByRepeatedTitlePrefix", as(list(Map.class)))
+            .extracting(f -> f.get("title"))
+            .containsExactly("ADAPTATION HOLES");
+    }
+
+    @Test
     void stockByLanguageName_referenceForOnAFilterInputFieldWithoutNodeId_followsEachParticipantsPath() {
         // Every seeded film is in English: the film branch reaches language over film.language_id, the
         // inventory branch through film. In Italian neither branch keeps a seeded row.

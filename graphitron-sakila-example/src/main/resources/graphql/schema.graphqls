@@ -221,6 +221,9 @@ input OwnedTitlePrefixFilter {
         method: "filmTitlePrefixCondition"})
 }
 
+# An argument-level @condition's argMapping read from the argument (Query.filmsByRelativeTitlePrefix).
+input RelativeTitlePrefixInput { prefix: String }
+
 # A filter's @reference written twice composes one path in the order written:
 # customer -> address -> city, comparing city.city (Query.customersInCityTwice and its input twin).
 input CityTwiceFilter {
@@ -285,6 +288,15 @@ type Query {
             className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
             method: "filmTitlePrefixCondition"})): [Film!]! @defaultOrder(primaryKey: true)
     filmsByOwnedTitlePrefixFilter(filter: OwnedTitlePrefixFilter): [Film!]! @defaultOrder(primaryKey: true)
+    # An argument-level argMapping path relative to the argument, and the spelling repeating its name.
+    filmsByRelativeTitlePrefix(filter: RelativeTitlePrefixInput @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "filmTitlePrefixCondition", argMapping: "titlePrefix: prefix"}, override: true)): [Film!]!
+        @defaultOrder(primaryKey: true)
+    filmsByRepeatedTitlePrefix(filter: RelativeTitlePrefixInput @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "filmTitlePrefixCondition", argMapping: "titlePrefix: filter.prefix"}, override: true)): [Film!]!
+        @defaultOrder(primaryKey: true)
     filmsBySearchBean(wrap: FilmSearchWrapInput): [Film!]! @defaultOrder(primaryKey: true)
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",

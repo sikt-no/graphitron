@@ -1,0 +1,32 @@
+# An argument's own @condition reads its argMapping from the argument: a path names a field of what
+# the argument opens into, or repeats the argument's own name first, and both spellings land on the
+# same input field. Query.filmsByRelativePrefix writes "titlePrefix: prefix", relative to its filter
+# argument; Query.filmsByRepeatedPrefix writes "titlePrefix: filter.prefix", repeating it. Each lands
+# on its filter.prefix, which the condition takes, and neither draws a defect.
+
+type Film @table(name: "film") {
+    title: String
+}
+
+input TitlePrefixInput {
+    prefix: String
+}
+
+type Query {
+    filmsByRelativePrefix(filter: TitlePrefixInput @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition", argMapping: "titlePrefix: prefix"}, override: true)): [Film!]!
+        @defaultOrder(primaryKey: true)
+    filmsByRepeatedPrefix(filter: TitlePrefixInput @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition", argMapping: "titlePrefix: filter.prefix"}, override: true)): [Film!]!
+        @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_argmapping_landing", rows: """
+  coordinate,                            directive_name, owner,     target_name, call_coordinate,                       landing_coordinate,                           trailing_name, repeats_own_name
+  Query.filmsByRelativePrefix(filter:),  condition,      condition, titlePrefix, Query.filmsByRelativePrefix(filter:),  Query.filmsByRelativePrefix(filter.prefix:),  ,              FALSE
+  Query.filmsByRepeatedPrefix(filter:),  condition,      condition, titlePrefix, Query.filmsByRepeatedPrefix(filter:),  Query.filmsByRepeatedPrefix(filter.prefix:),  ,              TRUE
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
