@@ -131,7 +131,7 @@ class SourceShapeProjectionTest {
             input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
             type Query { x: String }
             type Mutation {
-                updateFilm(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE)
+                updateFilm(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE, table: "film")
             }
             """);
         // FilmPayload is record-backed: the DML producer hands back the written FilmRecord, so the

@@ -79,13 +79,14 @@ class MutationTableArgClassificationTest {
     // ===== INSERT write target derived from the return type =====
     //
     // The INSERT lattice: rung 1 (the return's own @table, preferred), rung 2 (@mutation(table:)),
-    // with the must-agree cross-check. An INSERT whose return names the write target (a @table
-    // return, or a carrier payload's @table-element data field) needs nothing else.
+    // with the must-agree cross-check. An INSERT whose @table return names the write target needs
+    // nothing else; one returning a payload names it with @mutation(table:), a payload's fields
+    // never naming the write's table.
 
     @Test
-    void insertPayload_bulk_returnDerived_classifies() {
-        // A bulk payload-returning INSERT (list input, list @table-element data field): the
-        // payload's data field derives the write target; the input needs no directive.
+    void insertPayload_bulk_tableArg_classifies() {
+        // A bulk payload-returning INSERT (list input, list @table-element data field) naming its
+        // write target with @mutation(table:); the input needs no directive.
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }
             type FilmsPayload { films: [Film!] }
@@ -93,17 +94,17 @@ class MutationTableArgClassificationTest {
             input FilmInput {
               title: String
             }
-            type Mutation { createFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT) }
+            type Mutation { createFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film") }
             """);
 
         assertThat(schema.field("Mutation", "createFilms"))
-            .as("the store owns an INSERT whose payload's data field names the write target")
+            .as("the store owns a payload-returning INSERT naming its write target with table:")
             .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField.class);
         assertThat(schema.diagnostics()).isEmpty();
     }
 
     @Test
-    void insertPayload_single_returnDerived_classifies() {
+    void insertPayload_single_tableArg_classifies() {
         var schema = TestSchemaHelper.buildSchema("""
             type Film @table(name: "film") { title: String }
             type FilmPayload { film: Film }
@@ -111,11 +112,11 @@ class MutationTableArgClassificationTest {
             input FilmInput {
               title: String
             }
-            type Mutation { createFilm(in: FilmInput!): FilmPayload @mutation(typeName: INSERT) }
+            type Mutation { createFilm(in: FilmInput!): FilmPayload @mutation(typeName: INSERT, table: "film") }
             """);
 
         assertThat(schema.field("Mutation", "createFilm"))
-            .as("the store owns an INSERT whose payload's data field names the write target")
+            .as("the store owns a payload-returning INSERT naming its write target with table:")
             .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField.class);
         assertThat(schema.diagnostics()).isEmpty();
     }

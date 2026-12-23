@@ -33,7 +33,7 @@ class SuperkeyNodeIdDmlClassificationTest {
         type InventoryUnitsPayload { inventoryUnits: [InventoryUnit!] }
         type Query { x: String }
         type Mutation {
-            updateInventoryUnits(in: [InventoryUnitUpdateInput!]!): InventoryUnitsPayload @mutation(typeName: UPDATE)
+            updateInventoryUnits(in: [InventoryUnitUpdateInput!]!): InventoryUnitsPayload @mutation(typeName: UPDATE, table: "inventory")
         }
         """;
 

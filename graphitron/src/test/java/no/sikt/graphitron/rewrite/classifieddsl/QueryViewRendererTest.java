@@ -107,7 +107,7 @@ class QueryViewRendererTest {
               deleteFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
               deleteFilmsBroadcast(in: FilmTitleInput!): ID
                 @mutation(typeName: DELETE, multiRow: true, table: "film")
-              createFilmPayload(in: FilmCreateInput!): FilmPayload @mutation(typeName: INSERT)
+              createFilmPayload(in: FilmCreateInput!): FilmPayload @mutation(typeName: INSERT, table: "film")
             }
             """, "mutation { updateFilm { title } deleteFilm createFilmPayload { film { title } } }");
 
