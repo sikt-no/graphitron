@@ -43,9 +43,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
-| `R1147` | A claimed exception with no message nulls the whole errors list | Ready | 2026-12-23 <sub>created 2026-11-03</sub> | [plan](claimed-error-without-message-nulls-errors.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-12 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
+| `R1147` | A claimed exception with no message nulls the whole errors list | In Progress | 2026-12-23 <sub>created 2026-11-03</sub> | [plan](claimed-error-without-message-nulls-errors.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
@@ -587,7 +587,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1168` [**An error handler that an earlier handler shadows is reported, as a warning or an error**](shadowed-error-handler-is-reported.md) — Ready, dx, blocked by [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)
 - `R1167` [**Error-channel dispatch routes every throw where Graphitron 9 routed it**](error-dispatch-matches-graphitron-9.md) — Ready, dx
 - `R423` [**redaction reference id derives from OTel trace_id (via MDC) when present**](redaction-reference-id-from-otel-traceid.md) — Backlog, enhancement
-- `R1147` [**A claimed exception with no message nulls the whole errors list**](claimed-error-without-message-nulls-errors.md) — Ready, bug
+- `R1147` [**A claimed exception with no message nulls the whole errors list**](claimed-error-without-message-nulls-errors.md) — In Progress, bug
 - `R397` [**Let bare-entity query fields host @error so decode and other client errors route through handlers**](error-directive-on-query-fields.md) — Backlog, architecture
 - `R778` [**Collapse the four verbatim copies of the CamelCase to SCREAMING_SNAKE transform**](screaming-snake-transform-single-spelling.md) — Backlog, cleanup
 - `R1254` [**A ruling says where a predicate a consumer hook asks is stated: on the class that owns the fact, or on the hook interface**](consumer-hook-predicate-placement.md) — Backlog, architecture
