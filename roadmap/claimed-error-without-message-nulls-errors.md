@@ -65,7 +65,7 @@ When the default message of a caught exception is null, it is "An error occurred
 
 Two effects reach a consumer beyond the response, and the changelog entry names both. A `matchedMessage` that tests `defaultMessage == null` stops seeing null; it can test `source.getMessage()` instead. And `$error.message` in an `@outbox(on: ERROR)` payload goes from JSON null to the text, which is what `outbox.adoc` already promises: the message the client read for the error.
 
-*To confirm, Alf or Filip:* the text "An error occurred." itself. It lands on a reference page, no page states it today, and the item first suggested the exception's class name; the grounds for not using that are under "Other solutions we've considered".
+The text "An error occurred." is decided: signed off by Filip, 2026-12-23, over the exception's class name (see "Other solutions we've considered"). It lands on `error.adoc`, the reference page that states the rule.
 
 ## Implementation
 
@@ -122,7 +122,7 @@ No request-level case is added. That a claimed exception's entry reaches `errors
 
 ## Architect consult
 
-Consulted at pickup and on the fallback fork, 2026-12-23. It agreed with `clientMessage` as the place, with the constant, and with null-only and no log line. Taken into the plan from it: tests on the generated methods instead of through requests; the local instead of a reassigned parameter; the grounds against the class name; the two consumer-visible effects; the list of passages and comments to correct; and leaving the text for Alf or Filip to confirm. It asked whether Bean Validation can put a null in the slot: it cannot, since graphql-java's builder refuses it (see "What happens today").
+Consulted at pickup and on the fallback fork, 2026-12-23. It agreed with `clientMessage` as the place, with the constant, and with null-only and no log line. Taken into the plan from it: tests on the generated methods instead of through requests; the local instead of a reassigned parameter; the grounds against the class name; the two consumer-visible effects; the list of passages and comments to correct; and asking Alf or Filip to confirm the text, which Filip did. It asked whether Bean Validation can put a null in the slot: it cannot, since graphql-java's builder refuses it (see "What happens today").
 
 ## Provenance
 
