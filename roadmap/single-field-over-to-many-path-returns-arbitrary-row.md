@@ -1,24 +1,279 @@
 ---
 id: R1110
 title: "A single-valued field over a to-many path returns an arbitrary row, and @defaultOrder on it is silently ignored"
-status: Backlog
+status: Spec
 bucket: bug
 priority: 3
 theme: codegen-correctness
 depends-on: []
 created: 2026-10-27
-last-updated: 2026-10-27
+last-updated: 2026-12-23
 ---
 
 # A single-valued field over a to-many path returns an arbitrary row, and @defaultOrder on it is silently ignored
 
 ## Goal
 
-A single-valued output field whose `@reference` path reaches many rows per parent either returns a row the author chose or fails the build, instead of returning whichever row the database happens to produce first. Today such a field builds with no error or warning: inline delivery renders the read as a correlated subquery capped at `.limit(1)` with no `ORDER BY` (`ProjectionUnitRenderer`, the `Arity.SINGLE` arm), and `@defaultOrder` on the field, which the SDL accepts, never reaches it, because `OrderByResolver.resolve` returns `OrderBySpec.None` for every non-list field before reading the directive. The same field with `@splitQuery` builds too and throws `IllegalStateException` at runtime when two rows match (`SplitRowsMethodEmitter`, "single-cardinality @splitQuery contract requires ≤1 terminal row per key"). Scalar column references through a to-many path (`PathFragments.scalarInnerSelect`) take the same unordered `.limit(1)`. The `reference-path-fans-out` warning covers list fields only. Found while working out GitHub issue #562.
+A field that holds one row is never answered with a row nobody chose. Where the schema reads such a
+field along a foreign key that reaches many rows, and nothing the author wrote says which one is
+meant, the build fails at the field and says how to state it. Today the build passes without a word
+and the field answers with whichever row the database reaches first.
 
-## Open for Spec
+The shape is one parent, many rows, one slot:
 
-- **Which fix.** Honour `@defaultOrder` on a single-valued field as "the first row in this order" (the emitter already places an `ORDER BY` before the `LIMIT 1`; only the resolver gate needs to admit it), or reject a single-valued field over a to-many path and point at a modelled alternative (a view with a unique key plus a synthetic foreign key, or an `@externalField`). The first keeps one directive meaning "sort a list" on list fields and "choose a row" here; the second keeps `@defaultOrder` list-only. Either way the order must be deterministic (append the landing table's primary key unless a key is covered, as for connections).
-- **What the build says.** Schemas that build today return arbitrary rows already, so a hard error breaks them only where the answer is already wrong; a warning first is the gentler step. The to-many test is the same "target-side columns cover a candidate key" primitive the related-table ordering item names.
-- **`@splitQuery` parity.** Whatever the inline arm does, the batched single-row arm must agree instead of throwing at runtime.
+```graphql
+type Store @table(name: "store") {
+    storeId:   Int! @field(name: "store_id")
+    customer:  Customer      # refused after this item: a store has many customers
+    customers: [Customer!]!  # fine: a list holds them all
+}
+type Customer @table(name: "customer") {
+    customerId: Int! @field(name: "customer_id")
+    store:      Store        # fine: the same key the other way, a customer has one store
+}
+```
 
+`customer.store_id` points at `store`. Followed from the customer, the key reaches one store.
+Followed back from the store, it reaches every customer pointing there, and `customer.store_id` is
+under no unique constraint, so the catalog says there may be several. No `@reference` is needed to
+get here: a path is inferred over the one key between the tables in either direction, so the bare
+field above is enough.
+
+Measured on trunk `16b9a87` with fields of this shape added to the sakila example, built, and read
+through GraphQL on PostgreSQL:
+
+* The build accepted every form (inferred, written `@reference`, scalar, with `@defaultOrder`, with
+  `@splitQuery`) with no error and no warning naming any of them.
+* Store 1 answered customer 1, Mary. After `update customer set email = email where customer_id = 1`,
+  which changes no value, the same query answered customer 2, Patricia.
+* `@defaultOrder(fields: [{name: "customer_id"}], direction: DESC)` on the field changed nothing: it
+  answered the same two customers, never customer 4, the highest id. The generated read has no
+  `ORDER BY`.
+* The same field with `@splitQuery` answered `null` and an error.
+
+Two scalars over the same path are two subqueries, so they can answer from *different* rows: a
+`name` and a `lang` that belong to no single row. This was measured with hand-written SQL in the
+generated shape over a synthetic history table (three rows per parent, one index per column set):
+3372 of 5000 parents answered such a pair. It has not been reproduced with generated code.
+
+## What a request answers today
+
+The shape has one cause and several answers, depending on which reader the field gets:
+
+| Field | Reader | Several rows match |
+|---|---|---|
+| Object or scalar, read inline | `ProjectionUnitRenderer`, `PathFragments.scalarInnerSelect`; in the store's emitters `ProjectionEmitter.subselect` and `singleRow` | any one of them, silently |
+| Interface or union over several tables | `MultiTablePolymorphicEmitter.buildScalarPerParentFetcher` | the lowest primary key across all the tables, silently |
+| Single record behind the store's per-parent read | `LiftEmitter.scatter` | the last one fetched, silently |
+| Interface on one table (`@discriminate`) | `TypeFetcherGenerator.buildTableInterfaceFieldFetcher`, `fetchOne()` | the field fails |
+| `@splitQuery` | `SplitRowsMethodEmitter.buildScatterSingleByIdxHelper` | the batch fails |
+
+The refusal removes the question for all of them, so none of these readers is changed for it, and the
+generator being retired (`rewrite/`, `render/`) gets no fix.
+
+## The rule
+
+A field is refused when all of this holds:
+
+* it returns neither a list nor a connection (no `graphitron_field_many` row; a list of scalars holds
+  many and is not single);
+* a type it must reach is reached by joins, and a step of that path rides a key that reaches several
+  rows of the table it arrives at, whether the path is written, inferred, or inherited from an
+  interface's field;
+* nothing the author wrote picks among them.
+
+What picks among them:
+
+* a `condition:` on that step: the author's word that at most one row is left, which the catalog cannot
+  check (see Decisions). Every step reaching several rows needs its own;
+* `@condition` on the field itself, where the field returns an object: the same word, given once for
+  the whole path. On a scalar it does not count, since neither `ProjectionEmitter.terminal` nor
+  `SelectTerm.ScalarSubselect` applies one to the subquery (read in the code, not run);
+* a `@lookupKey` argument: `LOOKUP_KEY_NOT_IDENTIFYING` already holds it to one row;
+* `@pivot`: it aggregates the rows rather than choosing one.
+
+What does not: a filter argument or a condition on an argument, since a client may leave the argument
+out; the discriminator of an interface, since several rows may share it; and `@defaultOrder`, refused
+here by a rule of its own below.
+
+A step joined by a condition method alone stays accepted, and so does a step into or out of a
+table-valued function's result that no key judges: neither has a key saying several rows are reached.
+
+An interface or union over several tables is judged one participant at a time, each by its own path.
+A field whose participants each reach at most one row stays accepted even though two participants may
+both have a row; that is a different defect, over no to-many path, and is not covered here. Neither is
+a list of scalars such as `[String]` over a to-many path. It returns a list, so this rule leaves it
+alone, but the store's emitter appears to read it through the same one-row subquery (`terminal` never
+looks at the list depth; not run). The implementer checks that and files it if it holds.
+
+## Implementation
+
+Two landings.
+
+**1. A path's reach is stored once.** This is node L19 of R1228 ("A path's reach is stored once, at
+the path's grain"), which R1274 has taken as part of its landing 7i under its ruling (R). This item
+needs the fact and none of the rest of 7i, so L19 lands on its own, ahead of 7i, agreed with R1274's
+session first (not asked yet); if 7i lands first, this landing is already done. It must not become a third reader of
+`graphitron_join_path_step_to_one` that recombines steps for itself. What this item asks of it, beyond
+what the ruling states:
+
+* the answer names the first step that rides a key reaching several rows *and carries no condition of
+  its own*. Naming the first such step and whether it is conditioned is not enough: a path with two,
+  only the first conditioned, would pass;
+* a step from or to a table-valued function's result has a stated reason too, so the fact is total;
+  L19's text names three reasons and this is a fourth;
+* the two places that work reach out for themselves today, the routine write's rule and
+  `LiftQuery.Row.slotted`, read it from here on, as L19 says.
+
+**2. The refusal.** One rule file in `occurrence-depth-defects`,
+`graphitron_occurrence_single_value_path_entry_defect_rule.sql`, raising `SINGLE_VALUE_PATH_TO_MANY`
+at severity `error`, category `GRAPHITRON`:
+
+* It reads field occurrences only (`graphitron_occurrence.kind = 'FIELD'`), since a path under an
+  argument or input field lowers to an `EXISTS` and holds nothing.
+* `graphitron_occurrence_condition` and `graphitron_occurrence_lookup_key` are filled in earlier
+  stages than this one (43 and 44 against 50), so the rule can read both. A field's condition has one
+  row per table it is applied to, so match its `bound` table to the one each participant's path
+  reaches.
+* It draws one defect at the field however many occurrences or participants meet it (the defect's key
+  is the written position, the code and the stage), with the table the first such step arrives at as
+  the detail, one detail per distinct table.
+* It replaces `ROUTINE_WRITE_PATH_FANS_OUT`, whose arm in
+  `graphitron_occurrence_routine_write_entry_defect_rule.sql` asks the same question of one producer.
+  One visible effect: a single-record routine write over a key step *with* a condition is refused
+  today and accepted after, as the same path is on a read.
+
+A second code, `DEFAULT_ORDER_ON_SINGLE_VALUE`, refuses `@defaultOrder` on a field with no
+`graphitron_field_many` row, at the directive. It is an arm of
+`graphitron_field_target_entry_defect_rule.sql`, since `field-targets` is the first stage holding both
+facts. It leaves fields of the mutation type to `DEFAULT_ORDER_ON_MUTATION`. It keeps no list of the
+other codes that may fall on the same directive, `ORDERING_ACROSS_PARTICIPANTS` among them: a second
+finding there costs less than the skip list. Outside the defect fixtures the tree has one such field,
+in `MultiTableOrderingLoweringTest`.
+
+`reference-path-fans-out`, the warning about repeated rows in *lists*, keeps its scope; its javadoc
+stops describing the scalar case as an open defect.
+
+The commit is `feat(R1110)!:` with a `BREAKING-CHANGE:` footer naming both codes and the remedies.
+
+## What the author is told
+
+The guidance page leads with the case where the schema is right and the catalog is not:
+
+> A field that holds one row is read along a foreign key that reaches many: the key is followed from
+> the table it references back to the table that declares it, and no unique constraint there says at
+> most one row matches.
+>
+> *Next step.* If at most one row can match, declare it: a unique constraint on the key's columns in
+> the database, or a synthetic unique key in the jOOQ configuration where the table is a view or
+> carries only a unique index. If several can, return a list. If one of the several is meant, say
+> which: a view holding only that row, with a unique key and a synthetic foreign key to it, or a
+> `condition` method on the path that leaves at most one.
+
+`DEFAULT_ORDER_ON_SINGLE_VALUE` says that `@defaultOrder` sorts a list and does not choose a row, and
+gives the same three remedies.
+
+## User documentation
+
+* `reference.adoc`: a new section, "A field that holds one row", stating the rule with the
+  `Store.customer` example, what counts as saying which row, and that a condition is taken at the
+  author's word: one matching two rows may answer either. The boundary "A scalar field over the same
+  path is a different defect", which recommends "an ordering or a narrower path", is replaced by a
+  link to it.
+* `docs/architecture/reference/code-generation-triggers.adoc` says "A single-record routine write whose
+  path fans out is a defect"; it states the rule for every field holding one row.
+* `defaultOrder.adoc`: constraint for single-valued fields. `routine.adoc`: the write section
+  links to the new section (it does not name the retired code). `splitQuery.adoc`: the single-valued example names its key's
+  uniqueness.
+* Three published examples have the refused shape and change: `Film.filmContent` and
+  `Language.dubbedMedia` in `how-to/polymorphic-types.adoc`, and `Language.dubbedFilm` in
+  `referenceFor.adoc`. All become lists.
+* `how-to/join-with-references.adoc`, the `Category.similar` example: a single-valued field over a
+  name-prefix condition, which cannot promise one row. It becomes a list.
+* `JoinStep`'s javadoc, "Nothing rejects a fanning hop under a single-value field", states the new
+  rule.
+
+## Tests
+
+* `facts/defects/single-value-path-to-many.graphqls`, holding refused and accepted twins: inferred and
+  written; object, scalar and `@nodeId`; the many step first and last on the path; an interface's
+  inherited path; one participant of a union among to-one others; `@splitQuery`; and, accepted, the
+  forward key, a backward key under a unique constraint, a condition on the many step, a condition on
+  the field, a condition method alone, `@lookupKey`, `@pivot`, and a list. Refused although a condition
+  is written: one on another step of the path; one on the first of two many steps; one on an argument;
+  and one on a scalar field itself.
+* `facts/defects/routine-write-path-fans-out.graphqls` moves to the new code and gains the
+  key-with-condition write, now accepted.
+* `facts/defects/default-order-on-single-value.graphqls`, with a mutation field and a lookup field
+  that keep drawing their own codes and not this one.
+* A test in the sakila example that fails the build is not needed; the example instead stops carrying
+  the shape. These fields have it today, each covered by execution tests that keep their subject over
+  a to-one path or a list:
+  * `FanAlpha.note` (`GraphQLQueryTest.fanItems_fanningCrossTableHop_oneEntityPerBaseRow` and
+    `fanItem_singleFetchOverFanningCrossTableHop_returnsTheRow` assert "one of three notes" and go
+    with it). Keep a participant scalar over a *to-one* key in its place: R1253 relies on this
+    field's coverage of row gating.
+  * `Film.filmContent`, the single-valued interface on one table.
+  * `Film.firstMemberViaJunction`, `Film.firstByCondition`, `Category.parentRef`, and the four
+    fields over `AddressOccupant` (`firstOccupant` on three carriers, `occupant` on
+    `AddressOccupantsRecordPayload`), the single-valued interfaces over several tables.
+* Fact documents that carry the shape for another reason and need a to-one path or a list:
+  `scenarios/field-path-fanout` (`Film.creditOne`), `scenarios/discriminated-service-lift`,
+  `scenarios/field-key-row`, `scenarios/path-origin`, `defects/path-inference`,
+  `defects/field-target-column`, `defects/service-discriminated-reads`,
+  `undecided/field-column-table`, `undecided/node-id-reference-landing`,
+  `undecided/write-payload-member`.
+* Java tests with the shape in inline SDL: `ReferencePathTerminalTargetTest`,
+  `ColumnReferenceFieldPipelineTest`, `GraphitronSchemaBuilderTest`,
+  `BatchedDiscriminatedInterfaceChildPipelineTest`, `SameTableInlineChildPipelineTest`,
+  `MultiTableChildReferenceForPipelineTest`, `ClassifierAdvisoryFixPipelineTest`,
+  `DeliveryFactPinTest`, `HoversTest`. Those reading only the old classifier may be unaffected; the
+  first build says which.
+
+## Decisions for Alf and Filip
+
+The plan above is written to the recommendation in each. None is ruled yet.
+
+1. **Refuse at once, or warn for a release first?** Recommended: refuse. Every comparable case already
+   fails the build (`SORT_KEY_PATH_TO_MANY`, `LOOKUP_KEY_NOT_IDENTIFYING`, `LIST_ORDER_UNDETERMINED`,
+   the routine write). It does break schemas whose answers are right today: a unique index or a view
+   without a declared key reads as "many" although the data never is. Those need one declaration each,
+   so count the hits in the consumer schemas before the landing.
+2. **Does an authored condition count as the author's word that one row is left?** Recommended: yes,
+   on the step or on an object field. Ruling (R) says so for a step joined by a condition alone; this
+   extends it to a condition beside a key and to the field's own `@condition`. Refusing them would
+   leave a "current row of a history" field no spelling short of a view. Opptak's
+   `gjeldendeGskVedtak` fields are such fields; which spelling they use has not been checked.
+3. **When that word is broken at request time, what does the field answer?** Today an inline read
+   answers any of the rows, a `@splitQuery` fails and the store's per-parent read keeps the last.
+   Recommended: the field fails, everywhere, as an item of its own. It cannot ride along here: the
+   store's emitters do not render a conditioned path yet (`ProjectionEmitter.pairsOnly`), so the
+   generator being retired still answers those reads. `Film.soleActorFirstName` in the sakila example
+   is such a field, whose test accepts either of two actors. This item documents the behaviour and
+   does not change it. R1274's landing 7i replaces the `@splitQuery` reader, so it should not settle
+   the question by accident before this is ruled.
+
+## Retired vocabulary
+
+* `ROUTINE_WRITE_PATH_FANS_OUT`, `GRAPHITRON_ROUTINE_WRITE_PATH_FANS_OUT` and its guidance page:
+  now `SINGLE_VALUE_PATH_TO_MANY`.
+* Prose saying a single-valued field "picks one row", "reads its first row" or is "a capped subselect"
+  over a path that fans out.
+
+## Other solutions we've considered
+
+* **Let `@defaultOrder` choose the row.** The smallest change, since `ProjectionUnitRenderer` already
+  places an order before its limit. Rejected: two scalars over one path could state different orders
+  and still answer from different rows; "the current one" is usually a predicate and not an order; and
+  a directive that sorts a list would mean something else on a field without one. The manual already
+  sends the same question on sort keys to a view or a computed column.
+* **Add a fixed order, such as the primary key.** The answer stops moving and stays unchosen: the
+  field would steadily return the oldest customer, which is harder to notice. The reader for
+  interfaces over several tables does this today.
+* **Extend the `reference-path-fans-out` warning to single-valued fields.** A warning fits a list with
+  repeated rows, whose answer can still be read. Here the answer is wrong.
+* **Accept a path that fans out and closes again on one row**, as two composite keys can. Proving it
+  needs a dependency analysis the store does not have. Refused with the rest; the consumer counts say
+  whether anyone writes one.
+* **Fix each reader.** Five readers, most of them being retired, and it still needs an answer to which
+  row was meant.
