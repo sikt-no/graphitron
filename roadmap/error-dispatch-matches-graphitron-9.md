@@ -1,7 +1,7 @@
 ---
 id: R1167
 title: "Error-channel dispatch routes every throw where Graphitron 9 routed it"
-status: Spec
+status: Ready
 bucket: dx
 priority: 3
 theme: error-channel
