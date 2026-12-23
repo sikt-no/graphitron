@@ -835,6 +835,34 @@ class FederationEntitiesDispatchTest {
     }
 
     /**
+     * A list past the operation's limit on representations fails the field with one client error,
+     * before any representation is read: the malformed id in it is never decoded and no statement runs.
+     * On the escape hatch the limit is the request's context entry under its class.
+     */
+    @Test
+    void entities_aListPastTheRepresentationLimit_failsTheFieldBeforeAnyKeyIsRead() {
+        no.sikt.graphitron.generated.federated.schema.RepresentationLimit limit = env -> 2;
+        QUERY_COUNT.set(0);
+        var result = graphql.execute(Graphitron.newExecutionInput(dsl)
+            .query(TYPENAME_ONLY)
+            .variables(Map.of("reps", List.of(
+                Map.of("__typename", "Film", "id", NodeIdEncoder.encode("Film", 1)),
+                Map.of("__typename", "Film", "id", "not-a-node-id"),
+                Map.of("__typename", "Film", "filmId", 2))))
+            .graphQLContext(b -> b.put(no.sikt.graphitron.generated.federated.schema.RepresentationLimit.class, limit))
+            .build());
+
+        assertThat(result.getErrors()).singleElement().satisfies(error -> {
+            assertThat(error.getPath()).isEqualTo(List.of("_entities"));
+            assertThat(error.getMessage()).isEqualTo("_entities takes at most 2 representations in one request,"
+                + " and this request gives more. Ask for fewer entities in one request.");
+        });
+        Object data = result.getData();
+        assertThat(data).as("_entities is [_Entity]!, so the refusal reaches data").isNull();
+        assertThat(QUERY_COUNT.get()).as("no statement runs for a refused field").isZero();
+    }
+
+    /**
      * A source that refuses the key with no parts answers every representation null with no error
      * on the owned path, exactly as a representation that names no row: a refused key cannot be
      * told from an absent one.

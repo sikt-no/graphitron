@@ -1,0 +1,22 @@
+# A subgraph whose one resolvable node reads its id from a column: it has a node type, so the node
+# fetcher and its Query.node and Query.nodes are generated, but no node is fetched by a node id, so
+# graphitron_node_served_by_id holds no row. Whatever the generated nodes asks before it reads an id
+# is generated with it, not with the nodes served by id, and the generated code compiles.
+
+interface Node { id: ID! }
+
+# Resolvable, but its id reads the address_id column: no node id to fetch it by.
+type Address implements Node @table(name: "address") @node { id: ID! @field(name: "address_id") }
+
+type Query {
+  node(id: ID!): Node
+  nodes(ids: [ID!]!): [Node]
+  addresses: [Address!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_node_served_by_id")
+
+extend schema @expectEquals(relation: "graphitron_node", rows: """
+  type_name, type_id, resolvable
+  Address,   Address, TRUE
+  """)

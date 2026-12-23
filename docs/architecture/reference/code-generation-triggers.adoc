@@ -526,7 +526,9 @@ another subgraph's type from one that exists nowhere, and a gateway asking every
 hears `null` from those that do not own it. Where
 a field answers node ids by position, as `Query.nodes` does, a malformed id fails its own position
 and not the field (Filip, 2026-11-20): that position is `null` with the client error at its path, and
-the other ids are answered, so how far one bad id reaches is the schema's own nullability to say. A root producer has no
+the other ids are answered, so how far one bad id reaches is the schema's own nullability to say. The one
+exception is a list that takes the operation past its limit on ids (`NodeIdLimit`): that fails the whole
+field, before any id is decoded, since the limit is on the size of the list and not on any one id. A root producer has no
 parent and so has no source. An argument or an input field never produces and reads the table it
 binds.
 

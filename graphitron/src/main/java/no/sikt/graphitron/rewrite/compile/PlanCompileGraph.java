@@ -338,6 +338,8 @@ public final class PlanCompileGraph {
                         // failed check through the carrier.
                         refOf(GlobalUnitKind.VOUCHER_CODEC).ifPresent(c -> declared(dispatch.unit(), c));
                         refOf(GlobalUnitKind.VOUCHER_REJECTED_EXCEPTION).ifPresent(c -> declared(dispatch.unit(), c));
+                        // fetchEntities admits its representations through the key limits first.
+                        precise(dispatch.unit(), require(GlobalUnitKind.KEY_LIMITS));
                     }
                     // The facets and facet value records reference nothing generated; their
                     // readers reach them by the precise edges in addBlanketEdges.
@@ -382,8 +384,18 @@ public final class PlanCompileGraph {
                     precise(units.get(0), require(GlobalUnitKind.COLUMN_VALUES));
                 }
                 // The cap's javadoc names the runtime's default.
-                case VOUCHED_VALUE_LIMIT -> runtimeUnit("GraphitronRuntime")
+                case VOUCHED_VALUE_LIMIT, REPRESENTATION_LIMIT, NODE_ID_LIMIT -> runtimeUnit("GraphitronRuntime")
                     .ifPresent(r -> declared(units.get(0), r));
+                // The key limits ask the hooks the build has, through the router's limitOf, read the
+                // runtime's defaults and refuse with the client exception.
+                case KEY_LIMITS -> {
+                    var keyLimits = units.get(0);
+                    refOf(GlobalUnitKind.REPRESENTATION_LIMIT).ifPresent(h -> precise(keyLimits, h));
+                    refOf(GlobalUnitKind.NODE_ID_LIMIT).ifPresent(h -> precise(keyLimits, h));
+                    precise(keyLimits, require(GlobalUnitKind.ERROR_ROUTER));
+                    precise(keyLimits, require(GlobalUnitKind.CLIENT_EXCEPTION));
+                    runtimeUnit("GraphitronRuntime").ifPresent(r -> precise(keyLimits, r));
+                }
                 case VOUCHER_CODEC -> {
                     precise(units.get(0), require(GlobalUnitKind.VOUCHER_KEYS));
                     precise(units.get(0), require(GlobalUnitKind.VOUCHER_REJECTED_EXCEPTION));
@@ -478,6 +490,9 @@ public final class PlanCompileGraph {
                         fetcherErrorResponse.ifPresent(l -> declared(r, l));
                         batchSizeLimit.ifPresent(l -> declared(r, l));
                         vouchedValueLimit.ifPresent(l -> declared(r, l));
+                        // The limits on the keys a lookup is given, in a build with that lookup.
+                        refOf(GlobalUnitKind.REPRESENTATION_LIMIT).ifPresent(l -> declared(r, l));
+                        refOf(GlobalUnitKind.NODE_ID_LIMIT).ifPresent(l -> declared(r, l));
                         refOf(GlobalUnitKind.CONNECTION_INSTRUMENTATION).ifPresent(i -> declared(r, i));
                     });
                     ownedConnections.ifPresent(t -> {
@@ -522,6 +537,9 @@ public final class PlanCompileGraph {
                     runtimeUnit("FetcherErrorLog").ifPresent(l -> declared(instrumentation, l));
                     runtimeUnit("FetcherErrorResponse").ifPresent(l -> declared(instrumentation, l));
                     runtimeUnit("BatchSizeLimit").ifPresent(l -> declared(instrumentation, l));
+                    // It publishes the key limits the build has.
+                    refOf(GlobalUnitKind.REPRESENTATION_LIMIT).ifPresent(l -> declared(instrumentation, l));
+                    refOf(GlobalUnitKind.NODE_ID_LIMIT).ifPresent(l -> declared(instrumentation, l));
                     refOf(GlobalUnitKind.TRANSACTION_PROVIDER).ifPresent(tp -> declared(instrumentation, tp));
                     // A mutation field whose transaction fails to settle is reported through the
                     // router, in every owned build.
@@ -553,6 +571,8 @@ public final class PlanCompileGraph {
                     // Each node type's loader is built with the router's options, and a list slot's
                     // failure is answered through it.
                     precise(nodeFetcher, require(GlobalUnitKind.ERROR_ROUTER));
+                    // nodes admits its ids through the key limits first.
+                    precise(nodeFetcher, require(GlobalUnitKind.KEY_LIMITS));
                     precise(nodeFetcher, require(GlobalUnitKind.SELECTION_OCCURRENCES));
                     // Every node read acquires through the carrier, keyed by the connection key.
                     runtimeUnit("OwnedConnections").ifPresent(t -> precise(nodeFetcher, t));

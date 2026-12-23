@@ -50,7 +50,9 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
  *
  * <p>{@code node} answers a malformed id with the failed future of the client error. {@code nodes}
  * answers in id order, a malformed id's element {@code null} with the client error at its own path and a
- * failed batch's elements {@code null} with the error surfaced or redacted at each of their paths.
+ * failed batch's elements {@code null} with the error surfaced or redacted at each of their paths. A
+ * list that takes the operation past its limit on ids fails the whole field with the client error,
+ * before any id is decoded ({@link KeyLimitsEmitter}).
  */
 public final class QueryNodeEmitter {
 
@@ -65,7 +67,7 @@ public final class QueryNodeEmitter {
     private record Runtime(String typesPackage, ClassName nodeIdEncoder, ClassName errorRouter,
                            ClassName clientException, ClassName ownedConnections, ClassName selectionOccurrences,
                            String handDownMethod, String nodeLoaderName, String typenameColumn,
-                           NodeIdDecodeEmitter.Runtime judgement) {
+                           NodeIdDecodeEmitter.Runtime judgement, ClassName keyLimits) {
 
         static Runtime of(String outputPackage) {
             var nodeIdEncoder = ClassName.get(outputPackage + ".util", "NodeIdEncoder");
@@ -75,7 +77,8 @@ public final class QueryNodeEmitter {
                 ClassName.get(outputPackage + ".schema", "OwnedConnections"),
                 ProjectionCalls.selectionOccurrencesClass(outputPackage),
                 "handDown", "nodeLoaderName", TYPENAME_COLUMN,
-                new NodeIdDecodeEmitter.Runtime(nodeIdEncoder, outputPackage));
+                new NodeIdDecodeEmitter.Runtime(nodeIdEncoder, outputPackage),
+                ClassName.get(outputPackage + ".schema", KeyLimitsEmitter.CLASS_NAME));
         }
     }
 
@@ -173,6 +176,12 @@ public final class QueryNodeEmitter {
         b.addStatement("return $T.completedFuture($T.<$T>newResult().data($T.of()).build())",
             CF, DATA_FETCHER_RESULT, listOfObject, LIST);
         b.endControlFlow();
+        b.add("// The whole list is counted against the operation's limit before any id is decoded.\n");
+        b.beginControlFlow("try");
+        b.addStatement("$T.$L(env, ids.size())", runtime.keyLimits(), KeyLimitsEmitter.ADMIT_NODE_IDS);
+        b.nextControlFlow("catch ($T refused)", runtime.clientException());
+        b.addStatement("return $T.failedFuture(refused)", CF);
+        b.endControlFlow();
         b.addStatement("$T<$T> slots = new $T<>(ids.size())", LIST, answer(), ARRAY_LIST);
         b.beginControlFlow("for (int i = 0; i < ids.size(); i++)");
         b.addStatement("int index = i");
@@ -221,7 +230,8 @@ public final class QueryNodeEmitter {
                 + "batch into one SELECT, under the request's batch size limit. An element is {@code null}\n"
                 + "for a null id, an id of a type this subgraph does not serve by id, or one naming no row,\n"
                 + "and {@code null} with an error at its own path for a malformed id or when its batch\n"
-                + "failed.\n")
+                + "failed. A list that takes the operation past its limit on ids ({@code KeyLimits}) fails\n"
+                + "the future with the client error, and none of its ids is decoded.\n")
             .addCode(b.build())
             .build();
     }

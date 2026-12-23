@@ -489,7 +489,7 @@ known to vouch for a value to a caller for one accepting type and not the other;
 differently shaped values cannot share a row at all, and a set per shape would still let a type's
 policies see values vouched for another type that happened to share its shape.
 
-The set is bounded by a runtime hook, not by the schema (Filip, 2026-11-24). How many distinct
+The set is bounded by a runtime hook, not by the schema (see <<request-limits>>). How many distinct
 vouched-for values one set admits is asked of a limit the consumer gives the runtime
 (`withVouchedValueLimit`), a hook shaped like `BatchSizeLimit` and taking the environment of the first
 field presenting a value, once per operation; each set, and so each connection key, is capped by its
@@ -679,6 +679,20 @@ list surfaces as a compile error at the factory call (not a `null` at request
 time).
 
 '''
+
+[#request-limits]
+== Limits on what a request asks of the schema
+
+How much one request may ask of the generated schema is limited in one of two places, and what reads
+the limit decides which. A limit nothing at build time reads is a hook on the runtime, since the right
+number depends on the deployment and on the request, and a build knows neither: `NodeIdLimit` for the ids
+given to `nodes`, `RepresentationLimit` for the representations given to `_entities`, `VouchedValueLimit`
+for the vouched-for values one connection key admits. A limit the build reads is build configuration:
+`<maxAllowedPageSize>` lowers the default page size the schema publishes and fails the build on a larger
+default an author wrote, as well as lowering a larger page a client asks for. Two settings beside these
+limit something else. `BatchSizeLimit` is a hook too, but it splits a batch over several statements and
+refuses nothing. The size of a request body is the HTTP endpoint's to limit, with
+`GraphitronApplication.maxRequestBytes()`, before the schema is reached.
 
 == Complementary Technologies
 

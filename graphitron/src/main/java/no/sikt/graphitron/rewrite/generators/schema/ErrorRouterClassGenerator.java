@@ -33,7 +33,8 @@ import java.util.function.Supplier;
  * consumer's {@code BatchSizeLimit}, a package-private {@code contained} for a hook generated beside
  * the router in some graphs only (the accepting carrier's {@code VouchedValueLimit}), and its
  * package-private subject form, which the connection carrier hands the transaction provider to run
- * an after-commit action through,
+ * an after-commit action through, a package-private {@code limitOf}, the one reading of a limit
+ * hook that fails closed (the vouched-for cap, and the representation and node id limits),
  * plus the nested {@code Mapping} taxonomy the dispatch arms match against. Per-method
  * contracts live in the emitted javadoc (the {@code addJavadoc} strings below).
  *
@@ -287,6 +288,7 @@ public final class ErrorRouterClassGenerator {
             .addMethod(buildConfiguredMethod())
             .addMethod(buildContainedMethod())
             .addMethod(buildContainedAtFieldMethod())
+            .addMethod(buildLimitOfMethod())
             .addMethod(buildAnswerMethod(fetcherErrorResponse))
             .addMethod(buildPathOfMethod())
             .build();
@@ -1071,6 +1073,34 @@ public final class ErrorRouterClassGenerator {
                 + "failure line names the field's path. The one containment every consumer hook is called\n"
                 + "through, here for a hook generated beside this class in some graphs only.\n")
             .addStatement("return contained(hookClass, hook, call, () -> $S + pathOf(env))", "path = ")
+            .build();
+    }
+
+    /**
+     * {@code limitOf(hookClass, hook, call, env, defaultLimit)}: the one reading of a limit hook that
+     * fails closed. No hook, or a throwing one, gives the default; an answer below 1 gives none.
+     * Package-private, so each class asking such a hook, wherever it finds it, reads it the same way.
+     */
+    private static MethodSpec buildLimitOfMethod() {
+        var typeH = TypeVariableName.get("H");
+        return MethodSpec.methodBuilder(no.sikt.graphitron.emit.KeyLimitsEmitter.LIMIT_OF)
+            .addModifiers(Modifier.STATIC)
+            .addTypeVariable(typeH)
+            .returns(int.class)
+            .addParameter(ParameterizedTypeName.get(ClassName.get(Class.class), typeH), "hookClass")
+            .addParameter(typeH, "hook")
+            .addParameter(ParameterizedTypeName.get(FUNCTION_CN, typeH, ClassName.get(Integer.class)), "call")
+            .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
+            .addParameter(int.class, "defaultLimit")
+            .addJavadoc("The limit {@code hook} answers through {@code call}, asked on behalf of the field\n"
+                + "{@code env} fetches and contained as every hook call is. With no hook, or where it throws or\n"
+                + "answers {@code null}, {@code defaultLimit} stands. It fails closed: an answer below 1 is 0,\n"
+                + "which admits nothing.\n")
+            .beginControlFlow("if (hook == null)")
+            .addStatement("return defaultLimit")
+            .endControlFlow()
+            .addStatement("$T answer = contained(hookClass, hook, call, env)", Integer.class)
+            .addStatement("return answer == null ? defaultLimit : $T.max(0, answer)", Math.class)
             .build();
     }
 

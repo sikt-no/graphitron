@@ -23,7 +23,9 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
  * there is nothing to plan: this reads the package off {@code store_graph_output} and renders. A graph
  * that issues or accepts vouchers adds the voucher runtime ({@link no.sikt.graphitron.emit.VoucherRuntime}),
  * whose gate is the store's, and one that accepts adds the {@code VouchedValueLimit} hook the connection
- * runtime names there.
+ * runtime names there. A graph with {@code _entities} or {@code nodes} adds the limits on the keys
+ * those lookups are given and {@code KeyLimits}, which asks them ({@link no.sikt.graphitron.emit.KeyLimitsEmitter}),
+ * for the lookups the plan emits.
  *
  * <p>Beside them it writes the runtime classes rendered from the store's facts rather than from
  * the package alone: {@code Connections}, the connection and edge classes every connection
@@ -51,6 +53,17 @@ public final class FixedRuntimeEmitter {
      * {@link no.sikt.graphitron.emit.VoucherRuntime#roles}.
      */
     public static List<Unit> render(StoreHandle store, no.sikt.graphitron.emit.VoucherRuntime.Roles vouchers) {
+        return render(store, vouchers, no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups.none());
+    }
+
+    /**
+     * As {@link #render(StoreHandle, no.sikt.graphitron.emit.VoucherRuntime.Roles)}, with the lookups the
+     * plan emits ({@code keyLookups}): the {@code RepresentationLimit} hook where it has the entity
+     * dispatch, the {@code NodeIdLimit} hook where it has the node fetcher, and {@code KeyLimits}, which
+     * both ask, where it has either. No build has a limit without the code that asks it.
+     */
+    public static List<Unit> render(StoreHandle store, no.sikt.graphitron.emit.VoucherRuntime.Roles vouchers,
+                                    no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups) {
         String outputPackage = store.dsl()
             .select(STORE_GRAPH_OUTPUT.OUTPUT_PACKAGE)
             .from(STORE_GRAPH_OUTPUT)
@@ -68,6 +81,7 @@ public final class FixedRuntimeEmitter {
                 List.of(no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator
                     .renderVouchedValueLimit(outputPackage)));
         }
+        out.addAll(renderKeyLimits(outputPackage, keyLookups));
         var issues = no.sikt.graphitron.emit.VoucherIssueQuery.read(store);
         if (!issues.byCoordinate().isEmpty()) {
             add(out, GlobalUnitKind.VOUCHER_FETCHERS, new GeneratedUnits(outputPackage).vouchers(),
@@ -90,6 +104,28 @@ public final class FixedRuntimeEmitter {
 
     private static ClassName className(UnitRef ref) {
         return ClassName.get(ref.packageName(), ref.simpleName());
+    }
+
+    /** The limits on the keys a lookup is given, and the class asking them, for the lookups a build has. */
+    public static List<Unit> renderKeyLimits(String outputPackage, no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups) {
+        var units = new GeneratedUnits(outputPackage);
+        var out = new ArrayList<Unit>();
+        if (keyLookups.entities()) {
+            add(out, GlobalUnitKind.REPRESENTATION_LIMIT,
+                units.singleton(GeneratedUnits.SUB_SCHEMA, no.sikt.graphitron.emit.KeyLimitsEmitter.REPRESENTATION_LIMIT),
+                List.of(no.sikt.graphitron.emit.KeyLimitsEmitter.representationLimit(outputPackage)));
+        }
+        if (keyLookups.nodes()) {
+            add(out, GlobalUnitKind.NODE_ID_LIMIT,
+                units.singleton(GeneratedUnits.SUB_SCHEMA, no.sikt.graphitron.emit.KeyLimitsEmitter.NODE_ID_LIMIT),
+                List.of(no.sikt.graphitron.emit.KeyLimitsEmitter.nodeIdLimit(outputPackage)));
+        }
+        if (keyLookups.any()) {
+            add(out, GlobalUnitKind.KEY_LIMITS,
+                units.singleton(GeneratedUnits.SUB_SCHEMA, no.sikt.graphitron.emit.KeyLimitsEmitter.CLASS_NAME),
+                List.of(no.sikt.graphitron.emit.KeyLimitsEmitter.keyLimits(outputPackage, keyLookups)));
+        }
+        return List.copyOf(out);
     }
 
     /** The voucher runtime written under {@code outputPackage}, in a graph that issues or accepts. */

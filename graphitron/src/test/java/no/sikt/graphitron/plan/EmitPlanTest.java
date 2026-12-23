@@ -52,6 +52,9 @@ class EmitPlanTest {
         GlobalUnitKind.VOUCHER_REJECTED_EXCEPTION,
         GlobalUnitKind.VOUCHER_FETCHERS,
         GlobalUnitKind.VOUCHED_VALUE_LIMIT,
+        GlobalUnitKind.REPRESENTATION_LIMIT,
+        GlobalUnitKind.NODE_ID_LIMIT,
+        GlobalUnitKind.KEY_LIMITS,
         GlobalUnitKind.GENERATED_SCALARS,
         GlobalUnitKind.CONNECTIONS));
 

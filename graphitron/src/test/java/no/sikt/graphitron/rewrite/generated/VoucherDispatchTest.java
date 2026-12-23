@@ -71,6 +71,8 @@ class VoucherDispatchTest {
     private static GraphQL engine;
     /** An engine whose runtime caps an operation's vouched-for set at two values. */
     private static GraphQL capped;
+    /** An engine whose runtime takes at most two representations to an operation. */
+    private static GraphQL fewRepresentations;
 
     private final List<ConnectionKey> asked = Collections.synchronizedList(new ArrayList<>());
     private ListAppender<ILoggingEvent> audit;
@@ -81,6 +83,8 @@ class VoucherDispatchTest {
         keys = VoucherKeys.ed25519("k1", pair.getPrivate(), Map.of("k1", pair.getPublic()));
         engine = Graphitron.runtime(SQLDialect.POSTGRES, keys).newGraphQL(Graphitron.buildSchema(b -> {})).build();
         capped = Graphitron.runtime(SQLDialect.POSTGRES, keys).withVouchedValueLimit(env -> 2)
+            .newGraphQL(Graphitron.buildSchema(b -> {})).build();
+        fewRepresentations = Graphitron.runtime(SQLDialect.POSTGRES, keys).withRepresentationLimit(env -> 2)
             .newGraphQL(Graphitron.buildSchema(b -> {})).build();
     }
 
@@ -199,6 +203,23 @@ class VoucherDispatchTest {
         assertThat(entities.get(1)).isNull();
         assertThat(asked).as("the guarded row is read only on the vouched key").containsExactly(owners("olivia"));
         assertThat(auditLines()).as("a missing voucher is neither redeemed nor rejected").hasSize(1);
+    }
+
+    @Test
+    void aFieldPastTheRepresentationLimitVerifiesNoVoucher_writesNoAuditLine_andRejectsNothing() {
+        var good = valid("olivia");
+        var tampered = good.substring(0, good.length() - 4) + "AAAA";
+        var result = present(fewRepresentations, ENTITIES,
+            Map.of("representations", List.of(rep("1", good), rep("2", tampered), rep("3", valid("peter")))));
+        assertThat(result.getErrors()).singleElement().satisfies(error -> {
+            assertThat(error.getPath()).isEqualTo(List.of("_entities"));
+            assertThat(error.getMessage()).isEqualTo("_entities takes at most 2 representations in one request,"
+                + " and this request gives more. Ask for fewer entities in one request.");
+        });
+        Object data = result.getData();
+        assertThat(data).as("_entities is [_Entity]!, so the refusal reaches data").isNull();
+        assertThat(asked).as("no key is asked for").isEmpty();
+        assertThat(auditLines()).as("no voucher is read, so none is redeemed or rejected").isEmpty();
     }
 
     @Test

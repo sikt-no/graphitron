@@ -9,11 +9,12 @@ package no.sikt.graphitron.command;
  * {@link #FACETS})
  * are absent when their producer-side membership predicate excludes them.
  *
- * <p>Fourteen kinds never appear in a plan: {@link #GRAPHITRON_CONTEXT}, {@link #TRANSACTION_PROVIDER},
+ * <p>Seventeen kinds never appear in a plan: {@link #GRAPHITRON_CONTEXT}, {@link #TRANSACTION_PROVIDER},
  * {@link #CONSTRAINT_VIOLATIONS}, {@link #CLIENT_EXCEPTION}, {@link #ZERO_ROWS_MATCHED_EXCEPTION},
  * {@link #ERROR_ROUTER}, {@link #OUTCOME}, {@link #CONNECTIONS} and the voucher runtime's {@link #VOUCHER_CODEC},
  * {@link #VOUCHER_KEYS}, {@link #VOUCHER_REJECTED_EXCEPTION},
- * {@link #VOUCHER_FETCHERS} and {@link #VOUCHED_VALUE_LIMIT}, and {@link #GENERATED_SCALARS}, are written by {@link no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter}, which keys
+ * {@link #VOUCHER_FETCHERS} and {@link #VOUCHED_VALUE_LIMIT}, the key limits {@link #REPRESENTATION_LIMIT},
+ * {@link #NODE_ID_LIMIT} and {@link #KEY_LIMITS}, and {@link #GENERATED_SCALARS}, are written by {@link no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter}, which keys
  * what it wrote by these constants so the compile graph's wiring for them stays one switch.
  *
  * <p>A pure key: where a unit of the kind lands is carried by the command's {@link UnitRef}s,
@@ -70,6 +71,12 @@ public enum GlobalUnitKind {
      * which the connection runtime holds and its per-operation carrier asks.
      */
     VOUCHED_VALUE_LIMIT,
+    /** Written exactly when the plan emits the entity dispatch: the consumer's limit on representations. */
+    REPRESENTATION_LIMIT,
+    /** Written exactly when the plan emits the node fetcher: the consumer's limit on ids given to {@code nodes}. */
+    NODE_ID_LIMIT,
+    /** Written exactly when the plan emits either lookup: the class both ask before they read a key. */
+    KEY_LIMITS,
     /** Written exactly when the graph declares a generated scalar: each one's type and their registration. */
     GENERATED_SCALARS,
     ERROR_MAPPINGS,

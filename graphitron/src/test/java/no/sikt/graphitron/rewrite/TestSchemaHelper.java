@@ -266,11 +266,23 @@ public final class TestSchemaHelper {
             FactGraphs.Reader facts, String path) {
         var ctx = TestConfiguration.testContext();
         var bundle = walkBundle(no.sikt.graphitron.model.test.Scenario.load(path).composed(), ctx);
-        return facts.read(path, graph -> no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(
-            no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
-                bundle.usesOneOf(), ctx.outputPackage(), graph.handle()),
-            no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(ctx.outputPackage()),
-            schemaShapes(bundle.model(), graph, ctx.outputPackage()), bundle.model(), graph.handle()));
+        return facts.read(path, graph -> {
+            var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
+                bundle.usesOneOf(), ctx.outputPackage(), graph.handle());
+            return no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(plan,
+                fixedRuntime(ctx.outputPackage(), plan),
+                schemaShapes(bundle.model(), graph, ctx.outputPackage()), bundle.model(), graph.handle());
+        });
+    }
+
+    /** The fixed runtime classes a run of {@code plan} writes whatever its vouchers: the package's, and its key limits. */
+    private static java.util.ArrayList<no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit> fixedRuntime(
+            String outputPackage, no.sikt.graphitron.plan.EmitPlan plan) {
+        var fixed = new java.util.ArrayList<>(
+            no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(outputPackage));
+        fixed.addAll(no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter
+            .renderKeyLimits(outputPackage, plan.keyLookups()));
+        return fixed;
     }
 
     /**
@@ -282,8 +294,9 @@ public final class TestSchemaHelper {
         var ctx = TestConfiguration.testContext();
         var bundle = walkBundle(no.sikt.graphitron.model.test.Scenario.load(path).composed(), ctx);
         return facts.read(path, graph -> {
-            var fixed = new java.util.ArrayList<>(
-                no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(ctx.outputPackage()));
+            var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
+                bundle.usesOneOf(), ctx.outputPackage(), graph.handle());
+            var fixed = fixedRuntime(ctx.outputPackage(), plan);
             fixed.addAll(no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter
                 .renderVoucherRuntime(ctx.outputPackage()));
             fixed.add(new no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit(
@@ -291,9 +304,7 @@ public final class TestSchemaHelper {
                 new no.sikt.graphitron.plan.GeneratedUnits(ctx.outputPackage()).vouchers(),
                 no.sikt.graphitron.emit.VoucherIssueEmitter.render(
                     no.sikt.graphitron.emit.VoucherIssueQuery.read(graph.handle()), ctx.outputPackage())));
-            return no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(
-                no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
-                    bundle.usesOneOf(), ctx.outputPackage(), graph.handle()),
+            return no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(plan,
                 fixed, schemaShapes(bundle.model(), graph, ctx.outputPackage()), bundle.model(), graph.handle());
         });
     }

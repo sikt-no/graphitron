@@ -328,6 +328,20 @@ public final class ConnectionRuntimeClassGenerator {
     public static List<TypeSpec> generate(String outputPackage, SessionIdentityRows identity,
                                           ConnectionKeyShape shape, CodeBlock tenantColumn, boolean vouches,
                                           boolean failureMessages, FanOutLeases leases) {
+        return generate(outputPackage, identity, shape, tenantColumn, vouches, failureMessages, leases,
+            no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups.none());
+    }
+
+    /**
+     * As {@link #generate(String, SessionIdentityRows, ConnectionKeyShape, CodeBlock, boolean, boolean, FanOutLeases)},
+     * with the lookups the build has: the runtime holds a {@code RepresentationLimit} where it has
+     * {@code _entities} and a {@code NodeIdLimit} where it has {@code nodes}, each with its default,
+     * wither and accessor. The hooks themselves are the fixed runtime's.
+     */
+    public static List<TypeSpec> generate(String outputPackage, SessionIdentityRows identity,
+                                          ConnectionKeyShape shape, CodeBlock tenantColumn, boolean vouches,
+                                          boolean failureMessages, FanOutLeases leases,
+                                          no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups) {
         TypeName tenantKeyType = shape.tenant().orElse(null);
         if ((tenantKeyType == null) != (tenantColumn == null)) {
             throw new IllegalArgumentException("A multi-tenant runtime needs both the tenant key type and"
@@ -383,7 +397,7 @@ public final class ConnectionRuntimeClassGenerator {
         units.add(runtime(runtime, pinnedConnection, instrumentation, fetcherErrorLog, fetcherErrorResponse,
             batchSizeLimit, multiTenant,
             vouches ? ClassName.get(schemaPackage, no.sikt.graphitron.emit.VoucherRuntime.KEYS) : null,
-            failureMessages, connectionKey, connectionSource, vouchedValueLimit, handleType != null));
+            failureMessages, connectionKey, connectionSource, vouchedValueLimit, handleType != null, keyLookups));
         units.add(ownedConnections(ownedConnections, runtime, pinnedConnection, provider, commitPolicy, tenantKey,
             multiTenant, identity, tenantColumn, errorRouter, columnValues, acquisitionFailed,
             keyNotPermitted, connectionSource, keyType, connectionKey, failureMessages, requestRejected,
@@ -793,7 +807,13 @@ public final class ConnectionRuntimeClassGenerator {
                                     ClassName fetcherErrorLog, ClassName fetcherErrorResponse,
                                     ClassName batchSizeLimit, boolean multiTenant, ClassName voucherKeys,
                                     boolean failureMessages, ClassName connectionKey, ClassName connectionSource,
-                                    ClassName vouchedValueLimit, boolean handled) {
+                                    ClassName vouchedValueLimit, boolean handled,
+                                    no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups) {
+        String schemaPackage = runtime.packageName();
+        var representationLimit = keyLookups.entities()
+            ? ClassName.get(schemaPackage, no.sikt.graphitron.emit.KeyLimitsEmitter.REPRESENTATION_LIMIT) : null;
+        var nodeIdLimit = keyLookups.nodes()
+            ? ClassName.get(schemaPackage, no.sikt.graphitron.emit.KeyLimitsEmitter.NODE_ID_LIMIT) : null;
         // In a graph with failure messages the copy constructor carries the outbox acquisition bound
         // after the batch size limit, so every wither hands it on.
         String outboxArg = failureMessages ? ", outboxAcquisitionTimeout" : "";
@@ -803,9 +823,18 @@ public final class ConnectionRuntimeClassGenerator {
         java.util.function.UnaryOperator<String> delegating = call -> call.substring(0, call.length() - 1) + keysArg + ")";
         java.util.function.UnaryOperator<MethodSpec.Builder> takesKeys = b -> voucherKeys == null ? b
             : b.addParameter(voucherKeys, "voucherKeys");
-        // In a build that accepts vouchers the copy constructor also carries the cap on each
-        // vouched-for set, after the keys, so every wither hands it on; copying is delegating plus it.
-        String limitArg = vouchedValueLimit == null ? "" : ", vouchedValueLimit";
+        // The copy constructor also carries, after the keys, each limit hook only some builds have: the
+        // cap on each vouched-for set in a build that accepts vouchers, and the representation and node
+        // id limits where the build has _entities or nodes. Every wither hands them on; copying is
+        // delegating plus them, and a limit's own wither replaces its one.
+        var trailing = new ArrayList<String>();
+        if (vouchedValueLimit != null) trailing.add("vouchedValueLimit");
+        if (representationLimit != null) trailing.add("representationLimit");
+        if (nodeIdLimit != null) trailing.add("nodeIdLimit");
+        String limitArg = trailing.stream().map(name -> ", " + name).collect(java.util.stream.Collectors.joining());
+        java.util.function.UnaryOperator<String> replacingLimit = replaced -> trailing.stream()
+            .map(name -> ", " + (name.equals(replaced) ? "$T.requireNonNull(limit, $S)" : name))
+            .collect(java.util.stream.Collectors.joining());
         java.util.function.UnaryOperator<String> copying = call -> {
             String delegated = delegating.apply(call);
             return delegated.substring(0, delegated.length() - 1) + limitArg + ")";
@@ -889,8 +918,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addStatement("this.fetcherErrorLog = null")
             .addStatement("this.fetcherErrorResponse = null")
             .addStatement("this.batchSizeLimit = null");
-        if (vouchedValueLimit != null) {
-            canonicalBuilder.addStatement("this.vouchedValueLimit = null");
+        for (var name : trailing) {
+            canonicalBuilder.addStatement("this.$L = null", name);
         }
         if (failureMessages) {
             canonicalBuilder.addStatement("this.outboxAcquisitionTimeout = DEFAULT_OUTBOX_ACQUISITION_TIMEOUT");
@@ -931,6 +960,14 @@ public final class ConnectionRuntimeClassGenerator {
         if (vouchedValueLimit != null) {
             copyBuilder.addParameter(vouchedValueLimit, "vouchedValueLimit")
                 .addStatement("this.vouchedValueLimit = vouchedValueLimit");
+        }
+        if (representationLimit != null) {
+            copyBuilder.addParameter(representationLimit, "representationLimit")
+                .addStatement("this.representationLimit = representationLimit");
+        }
+        if (nodeIdLimit != null) {
+            copyBuilder.addParameter(nodeIdLimit, "nodeIdLimit")
+                .addStatement("this.nodeIdLimit = nodeIdLimit");
         }
         copyBuilder
             .addStatement("this.dialect = dialect")
@@ -1007,7 +1044,7 @@ public final class ConnectionRuntimeClassGenerator {
                 .addModifiers(Modifier.PUBLIC)
                 .returns(runtime)
                 .addParameter(vouchedValueLimit, "limit")
-                .addStatement(withLimit.substring(0, withLimit.length() - 1) + ", $T.requireNonNull(limit, $S))",
+                .addStatement(withLimit.substring(0, withLimit.length() - 1) + replacingLimit.apply("vouchedValueLimit") + ")",
                     runtime, OBJECTS, "limit")
                 .addJavadoc("A copy of this runtime that asks {@code limit}, once per operation, how many distinct\n"
                     + "vouched-for values each vouched-for set, and so each connection key, admits. Without one a set\n"
@@ -1316,12 +1353,65 @@ public final class ConnectionRuntimeClassGenerator {
             builder.addMethod(withVouchedValueLimit)
                 .addMethod(vouchedValueLimitAccessor);
         }
+        String delegatedHead = delegating.apply("return new $T(" + head
+            + ", fetcherErrorLog, fetcherErrorResponse, batchSizeLimit" + outboxArg + ")");
+        String withKeyLimit = delegatedHead.substring(0, delegatedHead.length() - 1);
+        if (representationLimit != null) {
+            addKeyLimit(builder, runtime, representationLimit, "representationLimit", "withRepresentationLimit",
+                no.sikt.graphitron.emit.KeyLimitsEmitter.DEFAULT_REPRESENTATION_LIMIT_FIELD,
+                no.sikt.graphitron.emit.KeyLimitsEmitter.DEFAULT_REPRESENTATION_LIMIT,
+                "representations one request may give {@code _entities}, summed over the operation",
+                withKeyLimit + replacingLimit.apply("representationLimit") + ")");
+        }
+        if (nodeIdLimit != null) {
+            addKeyLimit(builder, runtime, nodeIdLimit, "nodeIdLimit", "withNodeIdLimit",
+                no.sikt.graphitron.emit.KeyLimitsEmitter.DEFAULT_NODE_ID_LIMIT_FIELD,
+                no.sikt.graphitron.emit.KeyLimitsEmitter.DEFAULT_NODE_ID_LIMIT,
+                "ids one request may give the plural {@code Node} root field, summed over the operation",
+                withKeyLimit + replacingLimit.apply("nodeIdLimit") + ")");
+        }
         if (multiTenant) {
             builder.addMethod(fanOutExecutorAccessor)
                 .addMethod(fanOutTimeoutAccessor)
                 .addMethod(boundedFanOutPool);
         }
         return builder.build();
+    }
+
+    /**
+     * One limit on the keys a lookup is given: its default, the field holding the consumer's hook,
+     * the wither setting it and the accessor the instrumentation publishes it through.
+     */
+    private static void addKeyLimit(TypeSpec.Builder builder, ClassName runtime, ClassName hook, String field,
+                                    String wither, String defaultField, int defaultValue, String what,
+                                    String copyStatement) {
+        builder.addField(FieldSpec.builder(int.class, defaultField, Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+                .initializer("$L", defaultValue)
+                .addJavadoc("The most " + what + ", without a {@code $L}, or where the one\n"
+                    + "given throws.\n", hook.simpleName())
+                .build())
+            .addField(FieldSpec.builder(hook, field, Modifier.PRIVATE, Modifier.FINAL)
+                .addJavadoc("The consumer's limit, or {@code null} for {@link #$L}. Set by {@link #$L}.\n",
+                    defaultField, wither)
+                .build())
+            .addMethod(MethodSpec.methodBuilder(wither)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(runtime)
+                .addParameter(hook, "limit")
+                .addStatement(copyStatement, runtime, OBJECTS, "limit")
+                .addJavadoc("A copy of this runtime that asks {@code limit}, once per operation, how many\n"
+                    + what + ". A field past it answers {@code null} with one\n"
+                    + "client error, before any of its keys is read. Without one the limit is {@value #$L}.\n"
+                    + "The copy shares everything else with this runtime; this runtime is unchanged.\n"
+                    + "@param limit the consumer's limit; must not be {@code null}\n"
+                    + "@return a runtime carrying {@code limit}\n", defaultField)
+                .build())
+            .addMethod(MethodSpec.methodBuilder(field)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(ParameterizedTypeName.get(OPTIONAL, hook))
+                .addStatement("return $T.ofNullable($L)", OPTIONAL, field)
+                .addJavadoc("The limit set by {@link #$L}, or empty for {@value #$L}.\n", wither, defaultField)
+                .build());
     }
 
     /**
@@ -2991,25 +3081,17 @@ public final class ConnectionRuntimeClassGenerator {
 
     /**
      * {@code private int vouchedValueCap(DataFetchingEnvironment env)}: the most distinct vouched-for values
-     * this operation admits. The runtime's {@code VouchedValueLimit} answers, its call contained by the
-     * error router as every consumer hook's is; without one, or where it throws, the runtime's default
-     * stands. Unlike {@code BatchSizeLimit} it fails closed: an answer below 1 admits no value.
+     * this operation admits: the runtime's {@code VouchedValueLimit} read through the error router's
+     * {@code limitOf}, the one reading of a limit that fails closed.
      */
     private static MethodSpec vouchedValueCap(ClassName runtime, ClassName vouchedValueLimit, ClassName errorRouter) {
         return MethodSpec.methodBuilder("vouchedValueCap")
             .addModifiers(Modifier.PRIVATE)
             .returns(int.class)
             .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
-            .addStatement("$T limit = runtime.vouchedValueLimit().orElse(null)", vouchedValueLimit)
-            .beginControlFlow("if (limit == null)")
-            .addStatement("return $T.DEFAULT_VOUCHED_VALUE_LIMIT", runtime)
-            .endControlFlow()
-            .addStatement("$T answer = $T.contained($T.class, limit, hook -> hook.maxVouchedValues(env), env)",
-                Integer.class, errorRouter, vouchedValueLimit)
-            .beginControlFlow("if (answer == null)")
-            .addStatement("return $T.DEFAULT_VOUCHED_VALUE_LIMIT", runtime)
-            .endControlFlow()
-            .addStatement("return $T.max(0, answer)", Math.class)
+            .addStatement("return $T.$L($T.class, runtime.vouchedValueLimit().orElse(null),\n"
+                    + "    hook -> hook.maxVouchedValues(env), env, $T.DEFAULT_VOUCHED_VALUE_LIMIT)",
+                errorRouter, no.sikt.graphitron.emit.KeyLimitsEmitter.LIMIT_OF, vouchedValueLimit, runtime)
             .build();
     }
 

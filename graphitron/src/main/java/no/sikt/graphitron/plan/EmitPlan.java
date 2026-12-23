@@ -426,6 +426,17 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             .fetch(ek.TYPE_NAME);
     }
 
+    /**
+     * Which of the two lookups that take a list of keys this plan emits: {@code _entities} where it
+     * carries the entity dispatch, {@code nodes} where it carries the node fetcher. The fixed runtime
+     * writes the limits on their keys for this answer, and the connection runtime carries them.
+     */
+    public no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups() {
+        return new no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups(
+            globals.stream().anyMatch(GlobalCommand.EntityDispatch.class::isInstance),
+            globals.stream().anyMatch(command -> command.kind() == GlobalUnitKind.QUERY_NODE_FETCHER));
+    }
+
     /** A fixed-substrate global command committing exactly one unit. */
     private static GlobalCommand one(GlobalUnitKind kind, UnitRef unit) {
         return new GlobalCommand.Fixed(kind, List.of(unit));

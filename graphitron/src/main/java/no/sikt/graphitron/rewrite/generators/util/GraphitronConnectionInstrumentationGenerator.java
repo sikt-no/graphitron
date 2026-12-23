@@ -29,7 +29,8 @@ import java.util.List;
  *   <li>Publish the runtime's {@code FetcherErrorLog}, {@code FetcherErrorResponse} and
  *       {@code BatchSizeLimit}, each when one is set, under its class key, where {@code ErrorRouter}
  *       reads the first two for every fetcher exception and the third for every loader it builds
- *       options for.</li>
+ *       options for; and, where the build has the lookup that asks it, its {@code RepresentationLimit}
+ *       and {@code NodeIdLimit}, which {@code KeyLimits} reads.</li>
  *   <li>Publish the per-operation {@code OwnedConnections} carrier under its own class key, on
  *       both topologies. Acquisition is lazy on every path: fetchers resolve contexts through
  *       the carrier ({@code getDslContext(env)} / {@code dslFor} / {@code dslDefault}), which
@@ -160,6 +161,17 @@ public final class GraphitronConnectionInstrumentationGenerator {
      */
     public static List<TypeSpec> generate(String outputPackage, TypeName tenantKeyType, SessionIdentityRows sessionHooks,
                                           boolean issues) {
+        return generate(outputPackage, tenantKeyType, sessionHooks, issues,
+            no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups.none());
+    }
+
+    /**
+     * As {@link #generate(String, TypeName, SessionIdentityRows, boolean)}, with the lookups the build has:
+     * each operation also publishes the runtime's {@code RepresentationLimit} where it has
+     * {@code _entities}, and its {@code NodeIdLimit} where it has {@code nodes}, when one is set.
+     */
+    public static List<TypeSpec> generate(String outputPackage, TypeName tenantKeyType, SessionIdentityRows sessionHooks,
+                                          boolean issues, no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups) {
         TypeName tenantKey = tenantKeyType == null ? null
             : (tenantKeyType.isPrimitive() ? tenantKeyType.box() : tenantKeyType);
         String schemaPackage = outputPackage + ".schema";
@@ -176,14 +188,30 @@ public final class GraphitronConnectionInstrumentationGenerator {
         return List.of(instrumentation(self, runtime, ownedConnections, fetcherErrorLog,
             fetcherErrorResponse, batchSizeLimit, commitPolicy, state, tenantKey, sessionHooks, errorRouter,
             issues ? ClassName.get(schemaPackage, no.sikt.graphitron.emit.VoucherRuntime.CODEC)
-                .nestedClass(no.sikt.graphitron.emit.VoucherRuntime.ISSUERS) : null));
+                .nestedClass(no.sikt.graphitron.emit.VoucherRuntime.ISSUERS) : null, keyLookups));
+    }
+
+    /** Where the build has them, the runtime's limits on the keys a lookup is given, put where {@code KeyLimits} reads them. */
+    private static com.palantir.javapoet.CodeBlock keyLimitsPublished(String schemaPackage,
+                                                                      no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups) {
+        var code = com.palantir.javapoet.CodeBlock.builder();
+        if (keyLookups.entities()) {
+            code.addStatement("runtime.representationLimit().ifPresent(limit -> graphQLContext.put($T.class, limit))",
+                ClassName.get(schemaPackage, no.sikt.graphitron.emit.KeyLimitsEmitter.REPRESENTATION_LIMIT));
+        }
+        if (keyLookups.nodes()) {
+            code.addStatement("runtime.nodeIdLimit().ifPresent(limit -> graphQLContext.put($T.class, limit))",
+                ClassName.get(schemaPackage, no.sikt.graphitron.emit.KeyLimitsEmitter.NODE_ID_LIMIT));
+        }
+        return code.build();
     }
 
     private static TypeSpec instrumentation(
             ClassName self, ClassName runtime, ClassName ownedConnections,
             ClassName fetcherErrorLog, ClassName fetcherErrorResponse, ClassName batchSizeLimit,
             ClassName commitPolicy, ClassName state,
-            TypeName tenantKey, SessionIdentityRows sessionHooks, ClassName errorRouter, ClassName issuers) {
+            TypeName tenantKey, SessionIdentityRows sessionHooks, ClassName errorRouter, ClassName issuers,
+            no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups) {
 
         var runtimeField = FieldSpec.builder(runtime, "runtime", Modifier.PRIVATE, Modifier.FINAL).build();
         var policyField = FieldSpec.builder(commitPolicy, "commitPolicy", Modifier.PRIVATE, Modifier.FINAL).build();
@@ -281,6 +309,7 @@ public final class GraphitronConnectionInstrumentationGenerator {
                 fetcherErrorResponse)
             .addStatement("runtime.batchSizeLimit().ifPresent(limit -> graphQLContext.put($T.class, limit))",
                 batchSizeLimit)
+            .addCode(keyLimitsPublished(self.packageName(), keyLookups))
             .addCode("\n")
             .addComment("Publish the per-operation carrier; acquisition is lazy on every path. Fetchers")
             .addComment("resolve contexts through the carrier (getDslContext / dslFor / dslDefault), which")

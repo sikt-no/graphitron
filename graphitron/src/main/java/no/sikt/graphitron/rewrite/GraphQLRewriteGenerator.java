@@ -670,7 +670,11 @@ public class GraphQLRewriteGenerator {
         // stays deliberately shell-side: per-family argument assembly (including tenantKeyType,
         // a javapoet TypeName the plan must not hold), and the generators' own model reads. The
         // per-type-emitting families below fold over the type-unit relation's rows the same way.
-        var fixedRuntime = FixedRuntimeEmitter.render(store, voucherRoles);
+        // Which of the two key-list lookups the plan emits, read once: the limits on their keys and the
+        // class asking them are written exactly where the lookups are, and the runtime and its
+        // instrumentation carry the limits for the same answer.
+        var keyLookups = plan.keyLookups();
+        var fixedRuntime = FixedRuntimeEmitter.render(store, voucherRoles, keyLookups);
         // The schema class calls the store-rendered connections' registration where the run
         // wrote them.
         var connections = fixedRuntime.stream()
@@ -690,7 +694,7 @@ public class GraphQLRewriteGenerator {
             .findFirst().orElse(null);
         var generatedScalarNames = no.sikt.graphitron.emit.GeneratedScalarQuery.read(store).names();
         // The schema class wires the entity dispatch exactly where the plan committed its unit.
-        boolean entityDispatch = plan.globals().stream().anyMatch(GlobalCommand.EntityDispatch.class::isInstance);
+        boolean entityDispatch = keyLookups.entities();
         for (GlobalCommand command : plan.globals()) {
             writeCommand(command,
                 renderGlobal(command, outputPackage, schema, assembled, publishedTypes, fetcherBodies.keySet(), tenantKeyType, tenantColumn,
@@ -698,7 +702,7 @@ public class GraphQLRewriteGenerator {
                     plan.sessionIdentity(), connections, vouchers, generatedScalars, generatedScalarNames,
                     voucherRoles,
                     plan.outboxes().rows().stream().anyMatch(row -> !row.failureMessages().isEmpty()),
-                    entityDispatch, plan.projections().flip().constructs()),
+                    keyLookups, plan.projections().flip().constructs()),
                 emittedThisRun);
         }
         for (var unit : fixedRuntime) {
@@ -811,9 +815,11 @@ public class GraphQLRewriteGenerator {
                                         com.palantir.javapoet.ClassName generatedScalars,
                                         java.util.Set<String> generatedScalarNames,
                                         no.sikt.graphitron.emit.VoucherRuntime.Roles voucherRoles,
-                                        boolean failureMessages, boolean entityDispatch,
+                                        boolean failureMessages,
+                                        no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups,
                                         no.sikt.graphitron.emit.ConstructEmission constructs) {
         boolean vouches = voucherRoles.any();
+        boolean entityDispatch = keyLookups.entities();
         return switch (command.kind()) {
             case GRAPHITRON_VALUES -> GraphitronValuesClassGenerator.generate();
             case LIGHT_FETCHER -> LightFetcherClassGenerator.generate(outputPackage);
@@ -838,13 +844,14 @@ public class GraphQLRewriteGenerator {
             case ORDER_BY_RESULT -> OrderByResultClassGenerator.generate();
             case CONNECTION_RUNTIME -> ConnectionRuntimeClassGenerator.generate(outputPackage, sessionIdentity, connectionKeyShape, tenantColumn,
                 vouches, failureMessages, connectionKeyShape.hasTenant()
-                    ? no.sikt.graphitron.emit.FanOutLeases.read(store) : no.sikt.graphitron.emit.FanOutLeases.none());
+                    ? no.sikt.graphitron.emit.FanOutLeases.read(store) : no.sikt.graphitron.emit.FanOutLeases.none(),
+                keyLookups);
             case CONNECTION_INSTRUMENTATION -> GraphitronConnectionInstrumentationGenerator.generate(outputPackage, tenantKeyType, sessionIdentity,
-                voucherRoles.issues());
+                voucherRoles.issues(), keyLookups);
             case GRAPHITRON_CONTEXT, TRANSACTION_PROVIDER, CONSTRAINT_VIOLATIONS, CLIENT_EXCEPTION,
                  ZERO_ROWS_MATCHED_EXCEPTION, ERROR_ROUTER, OUTCOME, VOUCHER_CODEC, VOUCHER_KEYS,
                  VOUCHER_REJECTED_EXCEPTION, VOUCHER_FETCHERS, VOUCHED_VALUE_LIMIT, GENERATED_SCALARS,
-                 CONNECTIONS -> throw new IllegalStateException(command.kind()
+                 CONNECTIONS, REPRESENTATION_LIMIT, NODE_ID_LIMIT, KEY_LIMITS -> throw new IllegalStateException(command.kind()
                 + " is written by FixedRuntimeEmitter and never planned");
             case ERROR_MAPPINGS -> ErrorMappingsClassGenerator.generate(schema, outputPackage, errorChannels);
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, publishedTypes, typesWithFetchers, outputPackage,

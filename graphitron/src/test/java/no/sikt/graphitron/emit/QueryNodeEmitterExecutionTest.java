@@ -116,6 +116,11 @@ class QueryNodeEmitterExecutionTest {
         files.add(write(dir, pkg + ".schema", "ConnectionKey", connectionKeyStub(pkg, multiTenant)));
         files.add(write(dir, pkg + ".schema", "OwnedConnections", ownedConnectionsStub(pkg, multiTenant)));
         files.add(write(dir, pkg + ".schema", "ErrorRouter", errorRouterStub(pkg)));
+        files.add(write(dir, pkg + ".schema", "GraphitronRuntime", RUNTIME_STUB.formatted(pkg)));
+        var nodeLookup = new KeyLimitsEmitter.Lookups(false, true);
+        for (TypeSpec spec : List.of(KeyLimitsEmitter.nodeIdLimit(pkg), KeyLimitsEmitter.keyLimits(pkg, nodeLookup))) {
+            files.add(JavaFile.builder(pkg + ".schema", spec).build().writeToPath(dir));
+        }
         files.add(write(dir, pkg + ".util", "SelectionOccurrences", SELECTION_OCCURRENCES_STUB.formatted(pkg)));
         var served = new HashMap<String, NodeQuery.Node>();
         for (var node : read.served()) {
@@ -222,6 +227,13 @@ class QueryNodeEmitterExecutionTest {
                         .path(java.util.List.<Object>of("nodes", index)).build();
                 }
 
+                static <H> int limitOf(Class<H> hookClass, H hook, java.util.function.Function<H, Integer> call,
+                                       graphql.schema.DataFetchingEnvironment env, int defaultLimit) {
+                    if (hook == null) return defaultLimit;
+                    Integer answer = call.apply(hook);
+                    return answer == null ? defaultLimit : Math.max(0, answer);
+                }
+
                 public static <P> graphql.execution.DataFetcherResult<P> surfaceClientErrorOrRedact(
                         Throwable thrown, graphql.schema.DataFetchingEnvironment env) {
                     return graphql.execution.DataFetcherResult.<P>newResult()
@@ -230,6 +242,17 @@ class QueryNodeEmitterExecutionTest {
             }
             """.formatted(pkg);
     }
+
+    /** The runtime's default the key limits read; the runtime itself is not part of this build. */
+    private static final String RUNTIME_STUB = """
+        package %s.schema;
+
+        public final class GraphitronRuntime {
+            public static final int DEFAULT_NODE_ID_LIMIT = 1000;
+
+            private GraphitronRuntime() {}
+        }
+        """;
 
     private static final String SELECTION_OCCURRENCES_STUB = """
         package %s.util;
@@ -309,6 +332,26 @@ class QueryNodeEmitterExecutionTest {
         return (DataFetcherResult<?>) call(build.nodes(), env(Map.of("ids", Arrays.asList(ids))));
     }
 
+    /** {@code nodes} in a request whose {@code NodeIdLimit} answers {@code limit}. */
+    private static DataFetcherResult<?> nodesUnderLimit(Build build, int limit, String... ids) throws Throwable {
+        var hookClass = build.harness().load(build.nodes().getDeclaringClass().getPackageName()
+            .replace(".fetchers", ".schema") + "." + KeyLimitsEmitter.NODE_ID_LIMIT);
+        var context = GraphQLContext.newContext().build();
+        context.put(hookClass, java.lang.reflect.Proxy.newProxyInstance(build.harness().classLoader(),
+            new Class<?>[]{hookClass}, (proxy, method, args) -> switch (method.getName()) {
+                case "maxNodeIds" -> limit;
+                case "hashCode" -> System.identityHashCode(proxy);
+                case "equals" -> proxy == args[0];
+                default -> "TestLimit";
+            }));
+        var env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+            .graphQLContext(context)
+            .dataLoaderRegistry(new DataLoaderRegistry())
+            .arguments(Map.of("ids", Arrays.asList(ids)))
+            .build();
+        return (DataFetcherResult<?>) call(build.nodes(), env);
+    }
+
     private static Object key(Build build, Integer tenant) throws Exception {
         if (tenant == null) {
             return build.connectionKey().getMethod("defaultSource").invoke(null);
@@ -385,6 +428,24 @@ class QueryNodeEmitterExecutionTest {
         });
         Assertions.<Object>assertThat(plain.asked()).as("one batch per served type, each on the key with no parts")
             .containsExactly(key(plain, null), key(plain, null));
+    }
+
+    @Test
+    void aListPastTheLimitFailsTheFieldWithTheClientError_beforeAnyIdIsDecoded() throws Exception {
+        var customer = id(plain, "Customer", Map.of("customer_id", 1));
+        assertThatThrownBy(() -> nodesUnderLimit(plain, 2, customer, "not-a-valid-base64-id", customer))
+            .satisfies(e -> assertThat(e.getClass().getSimpleName()).isEqualTo("GraphitronClientException"))
+            .hasMessage("nodes takes at most 2 ids in one request, and this request gives more."
+                + " Split the ids over several requests.");
+        Assertions.<Object>assertThat(plain.asked()).as("no id reaches a loader").isEmpty();
+    }
+
+    @Test
+    void aListAtTheLimitIsAnswered() throws Throwable {
+        var result = nodesUnderLimit(plain, 2,
+            id(plain, "Customer", Map.of("customer_id", 1)), id(plain, "Customer", Map.of("customer_id", 2)));
+        assertThat(result.getErrors()).isEmpty();
+        assertThat((List<?>) result.getData()).hasSize(2);
     }
 
     // ----- A multi-tenant build -----

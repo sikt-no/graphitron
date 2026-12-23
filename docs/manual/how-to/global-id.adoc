@@ -11,7 +11,7 @@ The opaque ID is base64-url-encoded `"typeId:v1,v2,..."` (no padding, UTF-8). Co
 Two things follow from the wire format:
 
 * The `typeId`, the `keyColumns`, and the *order* of those columns are part of the public ID contract. Changing any of them invalidates IDs that clients have already cached or persisted.
-* A malformed ID is a client error on every path but federation's `_entities`, which keeps a `null` slot for it. `Query.node(id:)` and `Query.nodes(ids:)` fail with the same message an argument gives for an ID that cannot be read as a node ID at all, or whose key does not decode for a type this subgraph serves; in `nodes` the error sits at that ID's own position. They return `null` for a well-formed ID of a type this subgraph does not serve, and for one naming no row (Relay spec). On the *argument* path, decode errors surface as `GraphqlErrorException` because the request is asserting "these are valid IDs of *this* type"; see "Decode-side errors" below.
+* A malformed ID is a client error on every path but federation's `_entities`, which keeps a `null` slot for it. `Query.node(id:)` and `Query.nodes(ids:)` fail with the same message an argument gives for an ID that cannot be read as a node ID at all, or whose key does not decode for a type this subgraph serves; in `nodes` the error sits at that ID's own position, and only a list past the limit on ids fails the whole field (see <<node-dispatch>>). They return `null` for a well-formed ID of a type this subgraph does not serve, and for one naming no row (Relay spec). On the *argument* path, decode errors surface as `GraphqlErrorException` because the request is asserting "these are valid IDs of *this* type"; see "Decode-side errors" below.
 
 == Stable-ID strategies
 
@@ -261,6 +261,7 @@ Invalid node id "RmlsbTo0Mg==" for this argument: decodes to type "Film", expect
 
 The same shape works at a top-level `@service` argument whose producer parameter is named for it, and at a list slot (`[ID!]` into `List<UpdatableRecord<?>>`), where each element decodes on its own prefix. What it does not do is reach a read-side coordinate: naming an interface at an output field, or at a filter input or lookup argument of a generated query, is refused, the polymorphic decode being a rule about a slot that hands a record to your code. The read side's own polymorphic readings are the two sections above.
 
+[#node-dispatch]
 == `Query.node` and `Query.nodes` dispatch
 
 The two Relay entry points are emitted automatically when at least one `@node` type is classified for the schema:
@@ -276,6 +277,8 @@ type Query {
 `Query.node(id:)` peeks the typeId via `NodeIdEncoder.peekTypeId(id)`, decodes the id against that node type's key columns, and `SELECT`s the requested fields plus a synthetic `__typename` column. The `Node` `TypeResolver` reads `__typename` to route the row at scatter time. A null ID, an ID of a type this subgraph does not serve, and an ID naming no row return `null`; an ID that is not base64 of `<typeId>:<key>`, or whose key does not decode for its type, is the client error.
 
 `Query.nodes(ids:)` is the batched form. It groups IDs by node type, and in a multi-tenant build by tenant too, fans out one batched `SELECT` per group (DataLoader-backed so siblings sharing a typeId collapse into one round trip), and scatters rows back to each request's original positions. Mixing `Customer`, `Address`, and `Film` IDs in one call still produces just three queries.
+
+A request may give `nodes` a thousand ids, summed over every such field of the operation, aliases included. A field that goes past that answers `null` with one client error naming the limit, before any of its ids is decoded: the one refusal that fails the whole field rather than one position. A client over the limit splits its ids over several requests; an application that needs another limit sets it with xref:../reference/runtime-api.adoc#runtime-hooks[`NodeIdLimit`].
 
 Both entry points only project the fields the client actually selects. The framework knows the type's table from `@node`, so the projection respects xref:../reference/directives/field.adoc[`@field(name:)`] aliases, xref:../reference/directives/reference.adoc[`@reference`] joins, and the rest of the directive surface uniformly.
 

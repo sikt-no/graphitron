@@ -177,7 +177,7 @@ A single canonical wire format across every generated dispatcher is what makes n
 [#runtime-hooks]
 == Consumer hooks on `GraphitronRuntime`
 
-Three interfaces are emitted unconditionally into `<outputPackage>.schema`, next to `GraphitronRuntime`, and a fourth, `VouchedValueLimit`, beside them in a build that accepts vouchers. Each is a callback you implement and hand to the runtime through a wither, which returns a copy of the runtime carrying it; a runtime you configure nothing on behaves as the "default" column says. On the escape-hatch engine (`Graphitron.newGraphQL()`), which has no runtime, put one of the first three into each request's `GraphQLContext` under its class; a build that accepts vouchers has no escape hatch, so its `VouchedValueLimit` is always given to the runtime.
+Three interfaces are emitted unconditionally into `<outputPackage>.schema`, next to `GraphitronRuntime`. Beside them are `VouchedValueLimit` in a build that accepts vouchers, `RepresentationLimit` in a build with a federation key on a table-bound type, and `NodeIdLimit` in a build with a node type this subgraph resolves. Each is a callback you implement and hand to the runtime through a wither, which returns a copy of the runtime carrying it; a runtime you configure nothing on behaves as the "default" column says. On the escape-hatch engine (`Graphitron.newGraphQL()`), which has no runtime, put any of them but `VouchedValueLimit` into each request's `GraphQLContext` under its class; a build that accepts vouchers has no escape hatch, so its `VouchedValueLimit` is always given to the runtime.
 
 [cols="2,3,3,3"]
 |===
@@ -202,6 +202,16 @@ Three interfaces are emitted unconditionally into `<outputPackage>.schema`, next
 | `withVouchedValueLimit(limit)`
 | The most distinct vouched-for values one vouched-for set, and so one connection key, admits (`maxVouchedValues(env)`), asked once per request, with the environment of the `_entities` field that admitted the first voucher, and held for the request; each set is capped on its own, and two aliased `_entities` fields admit into sets of their own. A representation whose value is past it answers `null` and an error at its own index. Accepting builds only.
 | A thousand (`GraphitronRuntime.DEFAULT_VOUCHED_VALUE_LIMIT`), sized to a list. It fails closed: an answer below 1 admits no value, so answer `Integer.MAX_VALUE` for no practical bound. Unlike `BatchSizeLimit`, which only splits a statement, no limit here would drop a bound on what one connection key admits.
+
+| `RepresentationLimit`
+| `withRepresentationLimit(limit)`
+| The most representations one request may give `_entities` (`maxRepresentations(env)`), summed over every `_entities` field of the operation, asked once per request and held. A field that goes past it answers `null` with one client error, before any key is read. Only in a build with a federation key on a table-bound type.
+| Ten thousand (`GraphitronRuntime.DEFAULT_REPRESENTATION_LIMIT`). It fails closed: an answer below 1 admits none, so answer `Integer.MAX_VALUE` for no practical bound.
+
+| `NodeIdLimit`
+| `withNodeIdLimit(limit)`
+| The most ids one request may give `nodes` (`maxNodeIds(env)`), summed over every such field of the operation, asked once per request and held. A field that goes past it answers `null` with one client error, before any id is decoded. Only in a build with a node type this subgraph resolves.
+| A thousand (`GraphitronRuntime.DEFAULT_NODE_ID_LIMIT`). It fails closed: an answer below 1 admits none, so answer `Integer.MAX_VALUE` for no practical bound.
 |===
 
 A hook that throws never fails the request: the default stands, and Graphitron logs one ERROR line naming the hook's class and the class of what it threw. Only JVM-fatal errors propagate.

@@ -8,7 +8,7 @@
 16 docs/architecture/how-to/testing.adoc
 44 docs/architecture/reference/code-generation-triggers.adoc
 14 docs/architecture/reference/emitter-conventions.adoc
-11 docs/architecture/reference/runtime-extension-points.adoc
+10 docs/architecture/reference/runtime-extension-points.adoc
 4 docs/manual/how-to/result-types.adoc
 1 docs/manual/how-to/sort-results.adoc
 1 docs/manual/how-to/tenant-scoping.adoc

@@ -273,6 +273,34 @@ public final class EntityFetcherDispatchClassGenerator {
             .build();
     }
 
+    /**
+     * The statements both {@code fetchEntities} bodies begin with: the representations as received, the
+     * empty list's answer, and the key limits' admission of the whole list before any element is read.
+     * The field is registered unwrapped, so a refusal is caught here and answered as the field's client
+     * error; nothing else is caught.
+     */
+    private static CodeBlock fetchEntitiesHead(String outputPackage) {
+        var listOfObject = ParameterizedTypeName.get(LIST, ClassName.get(Object.class));
+        var clientExceptionUnit = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).clientException();
+        var clientException = ClassName.get(clientExceptionUnit.packageName(), clientExceptionUnit.simpleName());
+        var errorRouter = no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator.routerClass(outputPackage);
+        var keyLimits = ClassName.get(outputPackage + ".schema", no.sikt.graphitron.emit.KeyLimitsEmitter.CLASS_NAME);
+        var b = CodeBlock.builder();
+        b.addStatement("$T<?> received = env.getArgument($S)", LIST, "representations");
+        b.beginControlFlow("if (received == null || received.isEmpty())");
+        b.addStatement("return $T.completedFuture($T.<$T>newResult().data($T.of()).build())",
+            CF, DATA_FETCHER_RESULT, listOfObject, LIST);
+        b.endControlFlow();
+        b.add("// The whole list is counted against the operation's limit before any representation is read:\n");
+        b.add("// a refused field reads no __typename, verifies no voucher and decodes no key.\n");
+        b.beginControlFlow("try");
+        b.addStatement("$T.$L(env, received.size())", keyLimits, no.sikt.graphitron.emit.KeyLimitsEmitter.ADMIT_REPRESENTATIONS);
+        b.nextControlFlow("catch ($T refused)", clientException);
+        b.addStatement("return $T.completedFuture($T.surfaceClientErrorOrRedact(refused, env))", CF, errorRouter);
+        b.endControlFlow();
+        return b.build();
+    }
+
     private static MethodSpec buildFetchEntitiesMethod(String outputPackage) {
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var clientExceptionUnit = units.clientException();
@@ -281,11 +309,7 @@ public final class EntityFetcherDispatchClassGenerator {
         var listOfObject = ParameterizedTypeName.get(LIST, ClassName.get(Object.class));
 
         var b = CodeBlock.builder();
-        b.addStatement("$T<?> received = env.getArgument($S)", LIST, "representations");
-        b.beginControlFlow("if (received == null || received.isEmpty())");
-        b.addStatement("return $T.completedFuture($T.<$T>newResult().data($T.of()).build())",
-            CF, DATA_FETCHER_RESULT, listOfObject, LIST);
-        b.endControlFlow();
+        b.add(fetchEntitiesHead(outputPackage));
         b.add("// A representation this subgraph does not resolve keeps its slot null and gets an error\n");
         b.add("// there; it reaches the dispatch as null, so it takes no connection and fires no SQL.\n");
         b.addStatement("$T<$T<String, Object>> reps = new $T<>(received.size())", LIST, MAP, ARRAY_LIST);
@@ -318,7 +342,9 @@ public final class EntityFetcherDispatchClassGenerator {
                 + "({@code [\"_entities\", <index>]}); the router only sends a subgraph the types it\n"
                 + "declared resolvable, so either means the supergraph and this subgraph disagree. Every\n"
                 + "other representation goes to {@link #$L}, which answers {@code null} with no error\n"
-                + "for one that names no row.\n",
+                + "for one that names no row. A list that takes the operation past its limit on\n"
+                + "representations ({@code KeyLimits}) answers the field {@code null} with one client error,\n"
+                + "and none of it is read.\n",
                 RESOLVABLE_TYPENAMES_FIELD, RESOLVE_BY_REPS_METHOD)
             .addCode(b.build())
             .build();
@@ -491,11 +517,7 @@ public final class EntityFetcherDispatchClassGenerator {
         MethodSpec fetchEntities() {
             var listOfObject = listOf(ClassName.get(Object.class));
             var b = CodeBlock.builder();
-            b.addStatement("$T<?> received = env.getArgument($S)", LIST, "representations");
-            b.beginControlFlow("if (received == null || received.isEmpty())");
-            b.addStatement("return $T.completedFuture($T.<$T>newResult().data($T.of()).build())",
-                CF, DATA_FETCHER_RESULT, listOfObject, LIST);
-            b.endControlFlow();
+            b.add(fetchEntitiesHead(outputPackage));
             b.addStatement("$T<$T<$T>> slots = new $T<>(received.size())", LIST, CF, slotResult(), ARRAY_LIST);
             if (keyed) {
                 b.add("// Every voucher is verified and admitted, in representation order, before any loads: the\n");
@@ -539,7 +561,9 @@ public final class EntityFetcherDispatchClassGenerator {
                     + "declared resolvable, so either means the supergraph and this subgraph disagree. Every\n"
                     + "other representation is read through the loader for its type, which answers\n"
                     + "{@code null} with no error for one that names no row; a batch that fails answers\n"
-                    + "{@code null} and an error at each of its own slots, and no other.\n",
+                    + "{@code null} and an error at each of its own slots, and no other. A list that takes the\n"
+                    + "operation past its limit on representations ({@code KeyLimits}) answers the field\n"
+                    + "{@code null} with one client error, and none of it is read.\n",
                     RESOLVABLE_TYPENAMES_FIELD)
                 .addCode(b.build())
                 .build();

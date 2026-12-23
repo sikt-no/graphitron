@@ -1892,6 +1892,23 @@ class TenantDivinedRoutingExecutionTest {
         assertThat(TENANT_2_OPENED.get()).isZero();
     }
 
+    @Test
+    void keyedEntity_aListPastTheRepresentationLimitFailsTheField_beforeAnyKeyIsRead() {
+        var limited = new GraphitronRuntime(SQLDialect.POSTGRES).withRepresentationLimit(env -> 2)
+            .newGraphQL(Graphitron.buildSchema(b -> {})).build();
+        var result = limited.execute(Graphitron.newOwnedExecutionInput(source("{\"sub\":\"test-user\"}", List.of(1, 2)))
+            .query(INVENTORY_ENTITIES)
+            .variables(Map.of("reps", List.of(inventoryRep(1, 1),
+                Map.of("__typename", "FilmActor", "id", "not-a-node-id"), inventoryRep(1, 2))))
+            .build());
+        assertThat(result.getErrors()).singleElement().satisfies(error -> {
+            assertThat(error.getPath()).isEqualTo(List.of("_entities"));
+            assertThat(error.getMessage()).startsWith("_entities takes at most 2 representations in one request");
+        });
+        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get() + DEFAULT_OPENED.get())
+            .as("no connection is taken for a refused field").isZero();
+    }
+
     // ===== An empty list names no tenant: an empty answer, or a readable refusal =====
 
     private static void assertNoTenantOpened() {
