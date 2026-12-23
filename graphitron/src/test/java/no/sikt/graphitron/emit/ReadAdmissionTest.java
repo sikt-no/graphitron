@@ -10,7 +10,6 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -73,11 +72,13 @@ class ReadAdmissionTest {
     }
 
     @Test
-    void aListChildIsNoConnectionAndStaysOnTheWalk() {
-        var verdict = FACTS.read("scenarios/discriminated-child-connection",
-            graph -> ReadAdmission.read(graph.handle()).get("Film.contentList"));
-        assertThat(verdict.admitted()).isFalse();
-        assertThat(verdict.exclusions()).containsExactly(ReadAdmission.Exclusion.NOT_A_CONNECTION);
+    void aListChildIsLoadedAsAListWithNoPage() {
+        var load = FACTS.read("scenarios/discriminated-child-connection",
+            graph -> ChildLoadQuery.read(graph.handle())).loadFor("Film", "contentList").orElseThrow();
+        assertThat(load.list()).isTrue();
+        assertThat(load.page().pageSize()).isNull();
+        assertThat(load.page().facets()).isEmpty();
+        assertThat(load.page().selection().projectedTypes()).containsExactlyInAnyOrder("FilmContent", "ShortContent");
     }
 
     @Test
@@ -85,8 +86,8 @@ class ReadAdmissionTest {
         var loads = FACTS.read("scenarios/discriminated-child-connection",
             graph -> ChildLoadQuery.read(graph.handle()));
         assertThat(loads.coordinates()).containsExactlyInAnyOrder("Stream.events", "Stream.eventsWhere",
-            "Stream.eventsOfBatch", "Stream.eventsFaceted", "Film.contents", "Stream.rows", "EventRow.sameStream",
-            "EventRow.streams");
+            "Stream.eventsOfBatch", "Stream.eventsFaceted", "Film.contents", "Film.contentList", "Stream.rows",
+            "EventRow.sameStream", "EventRow.streams", "Stream.rowsList", "Stream.eventsList");
         // A path opening on a condition starts at the key's own table and joins on by the condition.
         var sameStream = loads.loadFor("EventRow", "sameStream").orElseThrow();
         assertThat(sameStream.anchor().tableName()).isEqualTo("jti_event");
@@ -103,8 +104,6 @@ class ReadAdmissionTest {
             .containsExactly(tuple("stream_id", "stream_id"));
         assertThat(loads.loadFor("Stream", "rows").orElseThrow().page().selection())
             .as("a plain child selects its one type's projection").isEqualTo(new PageValues.Projected("EventRow", false));
-        assertThat(loads.excluded()).containsEntry("Film.contentList",
-            Set.of(ReadAdmission.Exclusion.NOT_A_CONNECTION));
         var events = loads.loadFor("Stream", "events").orElseThrow();
         assertThat(events.page().table().tableName()).isEqualTo("jti_event");
         assertThat(events.page().selection().projectedTypes()).containsExactlyInAnyOrder("Plain", "Note", "Badge");

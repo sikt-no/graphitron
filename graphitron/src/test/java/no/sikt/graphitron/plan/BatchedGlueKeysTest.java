@@ -2,6 +2,8 @@ package no.sikt.graphitron.plan;
 
 import no.sikt.graphitron.command.CarrierDsl;
 import no.sikt.graphitron.command.LauncherCommand;
+import no.sikt.graphitron.emit.ChildLoadQuery;
+import no.sikt.graphitron.emit.RootQuery;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
@@ -18,10 +20,12 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A batched rows method calls its condition method as the store's signature says the method is
- * defined: where a {@code @condition} takes the batch's parent keys, the call passes them, on every
- * batched rail, the run's own and a nesting-reached type's alike, and a field whose condition takes
- * none passes none. Read over the {@code scenarios/condition-parent-keys} fact document.
+ * A batched read calls its condition method as the store's signature says the method is defined:
+ * where a {@code @condition} takes the batch's parent keys, the call passes them, and a field whose
+ * condition takes none passes none. A child list or connection the store loads reads the signature
+ * off its load and launches through no row; the walk's batched rows method, reached here through a
+ * nesting type, passes the keys too. Read over the {@code scenarios/condition-parent-keys} fact
+ * document.
  */
 @PipelineTier
 class BatchedGlueKeysTest {
@@ -63,6 +67,7 @@ class BatchedGlueKeysTest {
 
     private static GraphitronSchema schema;
     private static LauncherRelation launchers;
+    private static ChildLoadQuery.Loads loads;
 
     @BeforeAll
     static void produce() {
@@ -70,6 +75,7 @@ class BatchedGlueKeysTest {
         var conditions = ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE);
         launchers = FACTS.read("scenarios/condition-parent-keys",
             graph -> LauncherCommands.produce(schema, conditions, DEFAULT_OUTPUT_PACKAGE, graph.handle()));
+        loads = FACTS.read("scenarios/condition-parent-keys", graph -> ChildLoadQuery.read(graph.handle()));
     }
 
     private static LauncherCommand row(LauncherRelation relation, String type, String field) {
@@ -77,21 +83,20 @@ class BatchedGlueKeysTest {
     }
 
     @Test
-    void aSplitField_passesTheKeys_andItsConnectionTwinIsTheStores() {
-        var where = row(launchers, "Actor", "categoryFilmCounts").where();
-        assertThat(where).isNotNull();
-        assertThat(where.takesKeys()).isTrue();
-        assertThat(where.takesEnv()).isFalse();
-        assertThat(where.takesDsl()).isFalse();
-        // The connection twin is loaded by the store's keyed page, which hands its condition the batch's keys.
-        assertThat(launchers.rowFor("Actor", "categoryFilmCountsConnection")).isEmpty();
+    void aSplitList_passesTheKeys_andSoDoesItsConnectionTwin() {
+        // Both are loaded by the store, which hands their condition the batch's keys.
+        for (var field : List.of("categoryFilmCounts", "categoryFilmCountsConnection")) {
+            assertThat(launchers.rowFor("Actor", field)).as(field).isEmpty();
+            assertThat(loads.loadFor("Actor", field).orElseThrow().page().condition()).as(field)
+                .isEqualTo(new RootQuery.Signature(false, false, true));
+        }
     }
 
     @Test
     void aFieldWhoseConditionTakesNoKeys_passesNone() {
-        var where = row(launchers, "Actor", "categoryFilmCountsIn").where();
-        assertThat(where).isNotNull();
-        assertThat(where.takesKeys()).isFalse();
+        assertThat(launchers.rowFor("Actor", "categoryFilmCountsIn")).isEmpty();
+        assertThat(loads.loadFor("Actor", "categoryFilmCountsIn").orElseThrow().page().condition())
+            .isEqualTo(new RootQuery.Signature(false, false, false));
     }
 
     @Test

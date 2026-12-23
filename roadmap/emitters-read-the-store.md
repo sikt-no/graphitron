@@ -887,8 +887,11 @@ consider an sql query a private thing and each emitter should have its own").
   * **L3. A batched list or single child is loaded from the store** `blocked`, taken by R1274's
     landing 7 (Alf, 2026-12-17: the store takes every child shape, plain `@table` children included,
     the discriminated load being the plain load with its participants' restriction, selection and
-    lookups), which lands it as 7b to 7j and re-points this node as each lands; list and single come
-    after L19. It reads its parent's key off whatever row fetched the parent, so it does not wait on
+    lookups), which lands it as 7b to 7j and re-points this node as each lands. The list is on trunk
+    (landing 7i): one statement for the batch, `KeyedValues` joined to the rows its key reaches, ordered
+    by `__idx__` then the order's sort fields, bucketed per parent, each restricted bound column also
+    compared to the batch's values for the planner. The single child moves with the inline single
+    child's flip (R1274's ruling AI). It reads its parent's key off whatever row fetched the parent, so it does not wait on
     "The root query fetchers are emitted from the store". It calls whichever `$project` unit the flip
     chose (Alf, 2026-11-25). A loader is named by the response path, and by the tenant where the
     connection is routed; the arguments are held by the loader, not used to name it, so two aliases

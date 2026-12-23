@@ -36,8 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <ul>
  *   <li><b>model → row</b>: every schema coordinate the covered families claim (derived
  *       per-family from the model's leaf kinds, never a hand tag) has exactly one relation
- *       row, but for a root the store reads whole, which is covered and launches through no
- *       row; RootReadEmitter renders it;</li>
+ *       row, but for a root the store reads whole or a child it loads, which is covered and
+ *       launches through no row; RootReadEmitter and ChildLoadEmitter render them;</li>
  *   <li><b>exactly-one</b>: no two rows claim the same emitted method (enforced by the
  *       relation constructor's census over the minted method ref; pinned here at the run
  *       level, on the same unfolded {@code fqcn#method} key).</li>
@@ -100,18 +100,29 @@ class LauncherRelationClosureTest {
             .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
+    /** The children the store loads by one keyed statement per field, each launched through no row. */
+    private static Set<String> childLoadCoordinates() {
+        return coveredCoordinates().stream()
+            .filter(c -> {
+                int dot = c.indexOf('.');
+                return launchers.childLoadFor(c.substring(0, dot), c.substring(dot + 1)).isPresent();
+            })
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
     /**
      * Model → row: the relation's coordinate keys are exactly the fact-derived covered families,
-     * less the roots the store reads whole.
+     * less the roots the store reads whole and the children it loads.
      */
     @Test
     void everyCoveredCoordinateHasExactlyOneRow() {
         Set<String> expected = new LinkedHashSet<>(coveredCoordinates());
         expected.removeAll(rootReadCoordinates());
+        expected.removeAll(childLoadCoordinates());
         assertThat(launchers.rows())
             .extracting(LauncherRelationClosureTest::coordinateOf)
             .as("relation coordinates == the coordinates the covered families' leaf kinds claim,"
-                + " less the roots the store reads whole (a missing entry means a family member"
+                + " less the roots the store reads whole and the children it loads (a missing entry means a family member"
                 + " bypassed production; an extra one means production minted outside the declared"
                 + " families)")
             .containsExactlyInAnyOrderElementsOf(expected);

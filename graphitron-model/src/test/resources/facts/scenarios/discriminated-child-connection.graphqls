@@ -26,7 +26,9 @@
 # condition and kept to the participants' values.
 #
 # Stream.rows pages EventRow, a plain type on jti_event with no participants, over the same hop: the
-# same keyed page selecting one type's projection, its lift the one Stream.events has.
+# same keyed page selecting one type's projection, its lift the one Stream.events has. Stream.rowsList
+# and Stream.eventsList read the same rows as lists, split and discriminated: every row each stream's
+# key reaches, in the order, with no page.
 #
 # EventRow.sameStream pages EventRow again, from an event to the events of its stream over a path
 # whose one hop is a condition from jti_event back to jti_event: no hop the query can start at, so its
@@ -77,12 +79,15 @@ type EventRow @table(name: "jti_event") {
   sameStream(first: Int, after: String): [EventRow!]! @asConnection
     @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "sameStream"}}])
   streams(first: Int, after: String): [Stream!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+  stream: Stream @splitQuery @reference(path: [{key: "jti_event_stream_fk"}])
 }
 
 type Stream @table(name: "jti_event_stream") {
   streamId: Int! @field(name: "stream_id")
   rows(first: Int, after: String): [EventRow!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+  rowsList: [EventRow!]! @splitQuery @reference(path: [{key: "jti_event_stream_fk"}])
   events(first: Int, after: String): [Event!]! @asConnection @reference(path: [{key: "jti_event_stream_fk"}])
+  eventsList: [Event!]! @reference(path: [{key: "jti_event_stream_fk"}])
   eventsWhere(
     first: Int, after: String,
     title: String @field(name: "title"),
@@ -124,6 +129,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", row
   coordinate, read, arity, key_table, key_constraint, origin, path_target_type, start_position
   EventRow.sameStream, COLUMNS, ONE, jti_event, jti_event_pkey, SOURCE, EventRow,
   EventRow.streams, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, TARGET, Stream, 0
+  EventRow.stream, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, TARGET, Stream, 0
   Film.contentList, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
   Film.contents, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
   Stream.events, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
@@ -131,6 +137,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", row
   Stream.eventsFaceted, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
   Stream.eventsWhere, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
   Stream.rows, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, EventRow, 0
+  Stream.eventsList, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
+  Stream.rowsList, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, EventRow, 0
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column", where: "coordinate IN ('EventRow.sameStream', 'EventRow.streams', 'Stream.rows')", rows: """
@@ -204,5 +212,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_table", whe
   Stream.eventsWhere, public.jti_event
   """)
 
-# The child load takes every connection here, the faceted one included: no read exclusion names one.
-extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Stream.%'")
+# The child load takes every connection and list here, the faceted connection included: no read exclusion
+# names one. EventRow.stream, the same hop as EventRow.streams read as one record, is the near miss: a
+# single child stays on the walk until the inline single child moves to the store with it.
+extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Stream.%' OR coordinate LIKE 'EventRow.%' OR coordinate LIKE 'Film.%'", rows: """
+  coordinate,      exclusion
+  EventRow.stream, SINGLE_RECORD
+  """)

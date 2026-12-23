@@ -1,7 +1,7 @@
 -- Why the store does not load a child read it decides on, by where it runs or is wired: once per tenant,
 -- routed by a tenant its batch key does not hold, or a field read at several occurrences. Each row a
 -- reason that holds; the reads are the stored graphitron_occurrence_read rows, written first.
--- SCATTERED: a connection marked @tenantFanOut, run once on each tenant's key.
+-- SCATTERED: a read marked @tenantFanOut, a list run once on each tenant's key.
 SELECT r.graph_name, r.coordinate, 'SCATTERED' AS exclusion
   FROM graphitron_occurrence_read r
   JOIN graphitron_occurrence_producer p

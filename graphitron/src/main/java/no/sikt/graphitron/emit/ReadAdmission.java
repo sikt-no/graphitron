@@ -51,8 +51,12 @@ public final class ReadAdmission {
          * discriminator tells apart, which no page reads off one table.
          */
         TABLE_PARTICIPANTS,
-        /** Under an object, a list or one record rather than a connection. */
-        NOT_A_CONNECTION,
+        /**
+         * Under an object, one record rather than a list or a connection, which the store loads with the
+         * inline single child: the store answers a single child absent exactly when its read finds no
+         * row, and a split field answers as its inline form.
+         */
+        SINGLE_RECORD,
         /**
          * A field whose condition method takes the keys of the batch ({@code $parentKeys}) where the
          * lift's key is not its parent table's primary key, the key the page holds the batch by. Any
@@ -63,7 +67,7 @@ public final class ReadAdmission {
          */
         CONDITION,
         /**
-         * A connection marked {@code @tenantFanOut}, run once on each tenant's key the request may see.
+         * A read marked {@code @tenantFanOut}, run once on each tenant's key the request may see.
          * One routed by its parent's tenant or its parent entity's voucher is loaded, its loader named by
          * the response path and what routes it.
          */

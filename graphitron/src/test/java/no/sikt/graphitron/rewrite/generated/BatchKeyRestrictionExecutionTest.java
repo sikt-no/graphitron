@@ -31,7 +31,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The batched rows methods and the child connection load of the fact scenario
+ * The batched rows method and the child list and connection loads of the fact scenario
  * {@code batch-key-restriction.graphqls}, called directly against the shared database. Each is a target lift over the grouping view
  * {@code actor_category_film_count_keyed}, so its statement restricts the view's key columns to the
  * batch's values beside the parent-input join. The restriction is redundant by construction, so
@@ -80,11 +80,12 @@ class BatchKeyRestrictionExecutionTest {
 
     @Test
     void eachActorGetsItsOwnCounts_andAnActorWithNoneGetsNone() {
-        List<List<Record>> buckets = ActorFetchers.rowsFilmCounts(
-            List.of(DSL.row(2), DSL.row(1), DSL.row(4)),
-            env(TestDatabase.dsl(), Map.of(), countFields("ActorCategoryFilmCount")));
+        // A child list the store loads: one statement for every actor, each actor's rows in its order.
+        var actors = List.of(actor(2), actor(1), actor(4));
+        Map<Record1<Integer>, List<Record>> byActor = ActorFetchers.filmCountsLoad(new LinkedHashSet<>(actors),
+            env(TestDatabase.dsl(), Map.of(), countFields("ActorCategoryFilmCount")), TestDatabase.dsl());
 
-        assertThat(buckets.stream().map(b -> b.stream().map(BatchKeyRestrictionExecutionTest::countOf).toList()).toList())
+        assertThat(actors.stream().map(a -> byActor.get(a).stream().map(BatchKeyRestrictionExecutionTest::countOf).toList()).toList())
             .containsExactly(List.of("4:2"), List.of("1:1", "3:1", "4:1"), List.of());
     }
 
@@ -135,8 +136,8 @@ class BatchKeyRestrictionExecutionTest {
         // to the batch's keys alone, Postgres computes the whole view and reads all seven.
         var statements = new ArrayList<Query>();
         var dsl = recording(statements);
-        ActorFetchers.rowsFilmCounts(List.of(DSL.row(1), DSL.row(2)),
-            env(dsl, Map.of(), countFields("ActorCategoryFilmCount")));
+        ActorFetchers.filmCountsLoad(new LinkedHashSet<>(List.of(actor(1), actor(2))),
+            env(dsl, Map.of(), countFields("ActorCategoryFilmCount")), dsl);
         assertThat(statements).as("the batch is one statement").hasSize(1);
 
         String plan = TestDatabase.dsl()

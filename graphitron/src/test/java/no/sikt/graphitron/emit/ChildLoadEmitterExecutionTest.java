@@ -136,11 +136,13 @@ class ChildLoadEmitterExecutionTest {
             FacetTypesQuery.read(graph.handle())));
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         for (var field : List.of("Stream.events", "Stream.eventsWhere", "Stream.eventsOfBatch", "Film.contents",
-                "Stream.eventsFaceted", "Stream.rows", "EventRow.sameStream", "EventRow.streams")) {
+                "Stream.eventsFaceted", "Stream.rows", "EventRow.sameStream", "EventRow.streams", "Stream.rowsList",
+                "Stream.eventsList", "Film.contentList")) {
             var parts = field.split("\\.");
             var load = read.loads().loadFor(parts[0], parts[1]).orElse(null);
             assertThat(load).as(field).isNotNull();
-            var render = ChildLoadEmitter.render(load, NAMES, read.byField().at(parts[0], parts[1]));
+            var render = ChildLoadEmitter.render(load, NAMES,
+                load.list() ? null : read.byField().at(parts[0], parts[1]));
             host.addMethod(render.body());
             render.helpers().forEach(host::addMethod);
         }
@@ -296,6 +298,34 @@ class ChildLoadEmitterExecutionTest {
         assertThat(ran.nodes(B).get(0).field("note")).as("a note with no row of its own still has the field")
             .isNotNull();
         assertThat(ran.nodes(B).get(0).get("note")).isNull();
+    }
+
+    @Test
+    void everyParentsListIsOneStatementEachInItsOwnOrderWithEveryRowItReaches() {
+        var ran = rolledBack(tx -> {
+            streams(tx);
+            return load(tx, "eventsListLoad", Map.of(), List.of(), Tables.JTI_EVENT_STREAM.STREAM_ID, A, B, C);
+        });
+        assertThat(ran.statements()).as("one list for every parent, one Note and one Badge lookup across them")
+            .isEqualTo(3);
+        assertThat(ran.listIds(A)).as("every row, not a page").containsExactly(930111, 930112, 930113, 930114);
+        assertThat(ran.listIds(B)).as("a value no participant states is in no parent's list")
+            .containsExactly(930121, 930123);
+        assertThat(ran.list(C)).as("a parent with no rows has an empty list").isEmpty();
+        assertThat(ran.list(A).get(0).get("note")).as("Note's row, merged in").isEqualTo("stream note");
+        assertThat(ran.list(A).get(1).get("badge")).isEqualTo("silver");
+    }
+
+    @Test
+    void aPlainChildsListIsOneStatementOfItsTypesProjection() {
+        var ran = rolledBack(tx -> {
+            streams(tx);
+            return load(tx, "rowsListLoad", Map.of(), List.of(), Tables.JTI_EVENT_STREAM.STREAM_ID, A, B, C);
+        });
+        assertThat(ran.statements()).as("one list for every parent and no lookup").isEqualTo(1);
+        assertThat(ran.listIds(A)).containsExactly(930111, 930112, 930113, 930114);
+        assertThat(ran.listIds(B)).as("every row of the table, whatever its kind").containsExactly(930121, 930122, 930123);
+        assertThat(ran.list(C)).isEmpty();
     }
 
     @Test
@@ -530,6 +560,16 @@ class ChildLoadEmitterExecutionTest {
 
         List<Integer> ids(int stream) {
             return ids(stream, Tables.JTI_EVENT.EVENT_ID);
+        }
+
+        /** A list's records for {@code parent}, as the body answers them. */
+        @SuppressWarnings("unchecked")
+        List<Record> list(int parent) {
+            return (List<Record>) connections.get(parent);
+        }
+
+        List<Integer> listIds(int parent) {
+            return list(parent).stream().map(r -> r.get(Tables.JTI_EVENT.EVENT_ID)).toList();
         }
 
         List<Integer> ids(int parent, Field<Integer> key) {

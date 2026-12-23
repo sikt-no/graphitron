@@ -7,6 +7,7 @@ import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.render.CatalogRefs;
+import no.sikt.graphitron.render.ColumnComparison;
 
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
@@ -70,6 +71,7 @@ public final class ChildLoadEmitter {
     private static final ClassName RESULT = ClassName.get("org.jooq", "Result");
     private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
     private static final ClassName TABLE = ClassName.get("org.jooq", "Table");
+    private static final ClassName SORT_FIELD = ClassName.get("org.jooq", "SortField");
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName MAP = ClassName.get("java.util", "Map");
     private static final ClassName SET = ClassName.get("java.util", "Set");
@@ -105,23 +107,29 @@ public final class ChildLoadEmitter {
     public static RootReadEmitter.Rendered render(ChildLoadQuery.Load load, RootReadEmitter.Names names,
                                                   ConnectionsQuery.FieldConnection connection) {
         var root = load.page();
-        if (root.pageSize() == null || connection == null || load.correlation().isEmpty()) {
+        boolean list = load.list();
+        if (load.correlation().isEmpty() || list != (connection == null)) {
             throw new IllegalStateException("Graphitron generator bug (child load): " + load.coordinate()
-                + " is no connection with a connection class and a key correlating it, which the store admits alone");
+                + " is neither a connection with a connection class nor a list without one, with a key correlating"
+                + " it, which the store admits alone");
         }
-        if (connection.faceted() != root.faceted()) {
+        if (list && root.faceted()) {
+            throw new IllegalStateException("Graphitron generator bug (child load): the store states "
+                + load.coordinate() + " a list surfacing facets");
+        }
+        if (!list && connection.faceted() != root.faceted()) {
             throw new IllegalStateException("Graphitron generator bug (child load): the store states "
                 + load.coordinate() + (root.faceted() ? " facets" : " no facet") + " and a connection class for its"
                 + " field filling " + (connection.faceted() ? "facets" : "none"));
         }
         var helper = names.connectionHelper();
-        var connectionClass = ConnectionConstruction.classOf(helper, connection);
+        TypeName valueType = list ? LIST_OF_RECORD : ConnectionConstruction.classOf(helper, connection);
         var keyType = keyType(load);
         String bodyName = bodyName(load);
         String participantsName = bodyName + "Participants";
         var method = MethodSpec.methodBuilder(bodyName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(ParameterizedTypeName.get(MAP, keyType, connectionClass))
+            .returns(ParameterizedTypeName.get(MAP, keyType, valueType))
             .addParameter(ParameterizedTypeName.get(SET, keyType), "keys")
             .addParameter(ENV, "env")
             .addParameter(DSL_CONTEXT, "dsl");
@@ -147,7 +155,7 @@ public final class ChildLoadEmitter {
         var joined = RootReadEmitter.join(declarations, new HashSet<>(Set.of(anchor)), anchor, load.hops());
         String table = joined.terminal();
         method.addCode(declarations.build());
-        var scope = ProjectionCalls.SelectionScope.of(true);
+        var scope = ProjectionCalls.SelectionScope.of(!list);
         var slot = switch (root.selection()) {
             case PageValues.Projected projected -> projected(root, projected, names, table, scope);
             case PageValues.Participants(var told) -> participants(root, told, participantsName, names, table, scope);
@@ -161,6 +169,9 @@ public final class ChildLoadEmitter {
         method.addStatement("$T correlation = $L", CONDITION, chain(on));
 
         method.addCode(slot.selection());
+        if (list) {
+            return listBody(method, load, names, table, anchor, joined.from(), slot, keyType);
+        }
         method.addCode(RootReadEmitter.order(root, names, table, true));
         method.addStatement("Integer first = env.getArgument($S)", "first");
         method.addStatement("Integer last = env.getArgument($S)", "last");
@@ -226,13 +237,60 @@ public final class ChildLoadEmitter {
                 batchFacets, batchFacets, index);
             facetsOf = ConnectionConstruction.batchFacetsOf(helper, connection, routed, CodeBlock.of("slot"));
         }
-        method.addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, connectionClass, HASH_MAP)
+        method.addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, valueType, HASH_MAP)
             .beginControlFlow("for (int i = 0; i < parents.size(); i++)")
             .addStatement("int slot = i")
             .addStatement("$T pageRows = byParent.get(i)", LIST_OF_RECORD)
             .addStatement("out.put(parents.get(i), $L)", ConnectionConstruction.build(helper, connection, "pageRows",
                 count, facetsOf))
             .endControlFlow()
+            .addStatement("return out");
+        return new RootReadEmitter.Rendered(method.build(), slot.helpers());
+    }
+
+    /**
+     * A list's body after its selection: every parent's rows in one statement, the batch's keys joined to
+     * the rows they reach under the field's condition, ordered by the parent's position and then the
+     * field's sort fields, so each parent's rows come back in its order; every parent answers its list,
+     * empty where its key reaches no row. Each column the key binds is also restricted to the batch's
+     * values of it: the join already pairs each row with its parent, so the restriction changes no
+     * result, and it is there for the planner, which can push a constant qualifier on a grouping
+     * column into a {@code GROUP BY} view where it cannot push the join's condition.
+     */
+    private static RootReadEmitter.Rendered listBody(MethodSpec.Builder method, ChildLoadQuery.Load load,
+                                                     RootReadEmitter.Names names, String table, String anchor,
+                                                     CodeBlock from, Slot slot, TypeName keyType) {
+        var root = load.page();
+        var index = KeyedValues.index(INPUT);
+        var restriction = new ArrayList<CodeBlock>();
+        // The frame's key and the correlation are both the lift's columns in key position, so each
+        // correlated column's values are the key's cell at its own position.
+        var key = load.frame().parent().orElseThrow().key();
+        for (int i = 0; i < load.correlation().size(); i++) {
+            var pair = load.correlation().get(i);
+            var element = ClassName.bestGuess(key.get(i).bindingType());
+            method.addStatement("$T[] batchValues$L = parents.stream().map(k -> k.value$L()).toArray($T[]::new)",
+                element, i, i + 1, element);
+            restriction.add(ColumnComparison.membershipAgainstValues(anchor, pair.base(), pair.key(),
+                load.parentTable(), CodeBlock.of("batchValues$L", i)));
+        }
+        method.addCode(RootReadEmitter.order(root, names, table, false));
+        method.addStatement("$T<$T> selectFields = new $T<>(fields)", LIST, ANY_FIELD, ARRAY_LIST)
+            .addStatement("selectFields.add($L)", index)
+            .addStatement("$T<$T<?>> sort = new $T<>()", LIST, SORT_FIELD, ARRAY_LIST)
+            .addStatement("sort.add($L.asc())", index)
+            .addStatement("sort.addAll(orderBy)");
+        method.addStatement("$T flat = dsl\n.select(selectFields)\n.from($L)\n.join($L).on(correlation)\n"
+                + ".where(condition.and($L))\n.orderBy(sort)\n.fetch()", ParameterizedTypeName.get(RESULT, RECORD), from,
+            INPUT, chain(restriction))
+            .addStatement("$T rows = $L", LIST_OF_RECORD, slot.rows())
+            .addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, LIST_OF_RECORD, HASH_MAP)
+            .addStatement("$T<$T> byParent = new $T<>(parents.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
+            .addStatement("for (int i = 0; i < parents.size(); i++) byParent.add(new $T<>())", ARRAY_LIST)
+            .addStatement("$T<$T> idx = $T.field($T.name($S), $T.class)", FIELD, Integer.class, DSL, DSL,
+                KeyedValues.INDEX, Integer.class)
+            .addStatement("for ($T r : rows) byParent.get(r.get(idx)).add(r)", RECORD)
+            .addStatement("for (int i = 0; i < parents.size(); i++) out.put(parents.get(i), byParent.get(i))")
             .addStatement("return out");
         return new RootReadEmitter.Rendered(method.build(), slot.helpers());
     }

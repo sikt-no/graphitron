@@ -238,12 +238,11 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code =
   occurrence-read-admissions, Recited.contentsOfFilms
   """)
 
-# What the refusal reads: the store does not load the list it leaves to the fetchers stage, nor the
-# connection stepping through a routine, and loads Catalogued.contentsPage, Catalogued.contentsOrdered
-# and Catalogued.contentsFaceted, which no exclusion names.
+# What the refusal reads: the store does not load the connection stepping through a routine, and
+# loads Catalogued.contentsPage, Catalogued.contentsOrdered and Catalogued.contentsFaceted, which no
+# exclusion names, as it would the list the fetchers stage refuses.
 extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Catalogued.%' OR coordinate LIKE 'Recited.%'", rows: """
   coordinate,                 exclusion
-  Catalogued.contents,        NOT_A_CONNECTION
   Recited.contentsOfFilms,    ROUTINE_STEP
   """)
 

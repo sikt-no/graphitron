@@ -12954,13 +12954,13 @@ CREATE TABLE graphitron_occurrence_read_exclusion (
   PRIMARY KEY (graph_name, coordinate, exclusion),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_read (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (exclusion IN ('LOOKUP', 'ROUTINE', 'TABLE_PARTICIPANTS', 'NOT_A_CONNECTION', 'CONDITION',
+  CHECK (exclusion IN ('LOOKUP', 'ROUTINE', 'TABLE_PARTICIPANTS', 'SINGLE_RECORD', 'CONDITION',
                        'SCATTERED', 'ROUTINE_STEP', 'TENANT_SLOT', 'KEY', 'SHARED_FIELD'))
 );
-COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example Actor.filmsConnection is ROUTINE_STEP, a path stepping through a table-valued routine, and Film.contentList is NOT_A_CONNECTION.';
+COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example Actor.filmsConnection is ROUTINE_STEP, a path stepping through a table-valued routine, and a @splitQuery Customer.address is SINGLE_RECORD.';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.coordinate IS 'the read''s producer, a graphitron_occurrence_read key; with the exclusion, the key';
-COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'LOOKUP, a lookup, whose keys the keyed page does not read; ROUTINE, a routine''s rows; under an object only: TABLE_PARTICIPANTS, participants each on a table of their own; NOT_A_CONNECTION, a list or one record; CONDITION, a condition method taking the batch''s keys where the lift''s key is not the parent table''s primary key; SCATTERED, a connection marked @tenantFanOut; ROUTINE_STEP, a path stepping through a table-valued routine; TENANT_SLOT, routed by its parent row''s tenant where no key the parent is batched by names it; KEY, no key read off the parent''s columns; SHARED_FIELD, a field read at several occurrences, whose fetcher is wired once';
+COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'LOOKUP, a lookup, whose keys the keyed page does not read; ROUTINE, a routine''s rows; under an object only: TABLE_PARTICIPANTS, participants each on a table of their own; SINGLE_RECORD, one record rather than a list or a connection, which the store loads with the inline single child, so a split field keeps answering as its inline form; CONDITION, a condition method taking the batch''s keys where the lift''s key is not the parent table''s primary key; SCATTERED, a read marked @tenantFanOut; ROUTINE_STEP, a path stepping through a table-valued routine; TENANT_SLOT, routed by its parent row''s tenant where no key the parent is batched by names it; KEY, no key read off the parent''s columns; SHARED_FIELD, a field read at several occurrences, whose fetcher is wired once';
 
 CREATE TABLE graphitron_occurrence_condition (
   graph_name       VARCHAR   NOT NULL,
@@ -18001,7 +18001,7 @@ INSERT INTO meta_relation VALUES
    'The reads whose loading the store decides, stated once so every site deciding one reads the same rows: the root read, the keyed child page, the launchers stepping aside for both, the projection flip and the voucher refusal. A read is loaded where no exclusion names it. Written by occurrence-read-admissions.'),
   ('graphitron_occurrence_read_exclusion', 'graph-occurrence-read-exclusion', 'graphitron',
    'Why the store does not load a read it decides on: one row per read and exclusion that holds.',
-   'For example Actor.filmsConnection is ROUTINE_STEP, a path stepping through a table-valued routine, and Film.contentList is NOT_A_CONNECTION.',
+   'For example Actor.filmsConnection is ROUTINE_STEP, a path stepping through a table-valued routine, and a @splitQuery Customer.address is SINGLE_RECORD.',
    'One row per exclusion that holds rather than the first by some order, so each is a fact of its own and a landing that takes a shape deletes its arm and nothing else. A subtype of graphitron_occurrence_read, so only a read the store decides on is excluded. Written with it.'),
   ('graphitron_occurrence_producer_lift_column', 'graph-occurrence-lift-column', 'graphitron',
    'Where a COLUMNS lift''s key is read and what it binds: one row per such lift and position in its key.',

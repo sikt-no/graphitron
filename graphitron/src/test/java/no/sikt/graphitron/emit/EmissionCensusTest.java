@@ -461,46 +461,42 @@ class EmissionCensusTest {
     }
 
     /**
-     * Which of the example's child reads the store loads by one keyed page per field, plain and
-     * discriminated alike, and why each of the rest stays the walk's.
+     * Which of the example's child reads the store loads by one keyed statement per field, plain and
+     * discriminated alike, a connection's page or a list's rows, and why each of the rest stays the walk's.
      */
     @Test
     void theCensusOfTheExampleSchemasChildLoads() {
-        assertThat(childLoads.coordinates()).as("the child connections the store loads")
-            .containsExactlyInAnyOrder("Actor.categoryFilmCountsConnection", "Actor.filmCountsByCategory",
-                "EventStream.events", "EventStream.eventsTitled", "FanOwner.fanItemsConnection",
+        assertThat(childLoads.coordinates()).as("the child connections and lists the store loads")
+            .containsExactlyInAnyOrder("Actor.categoryCounts.counts", "Actor.categoryFilmCounts",
+                "Actor.categoryFilmCountsConnection", "Actor.filmCountsByCategory", "ActorMember.films",
+                "ConverterOrg.campuses", "DivergedRefOrg.splitChildren", "EventStream.events",
+                "EventStream.eventsTitled", "FanOwner.fanItemsConnection", "Film.actorsByCondition",
                 "Film.actorsConnection", "Film.actorsExceptEdFaceted", "Film.actorsFaceted",
-                "Film.actorsOrderedConnection", "Film.filmContentsConnection", "Film.filmContentsFaceted",
-                "Film.info.castFaceted", "Language.filmsByOriginalLanguage", "Language.filmsByRentalRate");
+                "Film.actorsOrderedBySplit", "Film.actorsOrderedConnection", "Film.actorsViaJunctionCondition",
+                "Film.castCategoryFilmCounts", "Film.filmContents", "Film.filmContentsByFilmTitle",
+                "Film.filmContentsConnection", "Film.filmContentsFaceted", "Film.info.cast", "Film.info.castFaceted",
+                "FilmActor.categoryFilmCounts", "FilmInventory.films", "Language.films",
+                "Language.filmsByMixedFilterSplit", "Language.filmsByOriginalLanguage", "Language.filmsByRentalRate",
+                "Language.filmsListByOriginalLanguage", "Language.filmsListByOriginalLanguageDesc",
+                "Language.filmsSplitByOriginalLanguageList", "PartyCircle.members", "PresenceHost.holdingsSplit.items",
+                "RoleHolder.roles", "SplitParent.tags", "Store.customersByAddressDistrictSplit",
+                "Store.customersByFirstNameSplit", "Store.customersByNodeIdSplit", "Store.customersSeenByUser");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
             excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate)));
         excluded.values().forEach(java.util.Collections::sort);
         assertThat(excluded)
             // Each read counts under every exclusion that holds for it, the store stating them all.
-            // A list or one record, which the walk's batched rows still read.
-            .containsEntry("NOT_A_CONNECTION", List.of(
-                "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.filmCardsSplit",
-                "Actor.filmsSplit", "Actor.recentFilmsSplit", "ActorMember.films", "Address.occupants",
-                "Category.childRefs", "Category.parentRef", "ConverterCampus.organisation", "ConverterOrg.campuses",
-                "Customer.addressSplit", "Customer.storeAddressSplit", "DivergedRefChild.polyOrg",
-                "DivergedRefChild.splitOrganisation", "DivergedRefOrg.polyChildren", "DivergedRefOrg.splitChildren",
-                "FanAlpha.targetLoaded", "FanBeta.targetLoaded", "Film.actorsByCondition",
-                "Film.actorsOrderedBySplit", "Film.actorsViaJunctionCondition", "Film.castByCondition",
-                "Film.castCategoryFilmCounts", "Film.filmContent", "Film.filmContents",
-                "Film.filmContentsByFilmTitle", "Film.firstByCondition", "Film.firstMemberViaJunction",
-                "Film.info.cast", "Film.membersViaJunction", "Film.pricesSplit", "Film.sameRowSplit",
-                "Film.titleTranslationsSplit", "FilmActor.categoryFilmCounts", "FilmInventory.films",
-                "Language.films", "Language.filmsByMixedFilterSplit", "Language.filmsListByOriginalLanguage",
-                "Language.filmsListByOriginalLanguageDesc", "Language.filmsSplitByOriginalLanguageList",
-                "PartyCircle.members", "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit",
-                "PresenceHost.holdingsSplit.items", "Query.addressOccupantCarrier.firstOccupant",
-                "Query.nestedOccupantCarrier.firstOccupant", "Query.occupantsBatch.occupants",
-                "Query.occupantsNonNullWithErrors.occupants", "Query.occupantsRecordWithErrors.occupant",
-                "Query.occupantsWithErrors.firstOccupant", "Query.occupantsWithErrors.occupants", "RoleHolder.roles",
-                "SplitFilterParent.targetSplit", "SplitParent.tags", "Store.contact",
-                "Store.customersByAddressDistrictSplit", "Store.customersByFirstNameSplit",
-                "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.manager"))
+            // One record, which the store loads with the inline single child rather than ahead of it.
+            .containsEntry("SINGLE_RECORD", List.of(
+                "Category.parentRef", "ConverterCampus.organisation", "Customer.addressSplit",
+                "Customer.storeAddressSplit", "DivergedRefChild.polyOrg", "DivergedRefChild.splitOrganisation",
+                "FanAlpha.targetLoaded", "FanBeta.targetLoaded", "Film.filmContent", "Film.firstByCondition",
+                "Film.firstMemberViaJunction", "Film.pricesSplit", "Film.sameRowSplit", "Film.titleTranslationsSplit",
+                "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit",
+                "Query.addressOccupantCarrier.firstOccupant", "Query.nestedOccupantCarrier.firstOccupant",
+                "Query.occupantsRecordWithErrors.occupant", "Query.occupantsWithErrors.firstOccupant",
+                "SplitFilterParent.targetSplit", "Store.contact", "Store.manager"))
             // A path stepping through a table-valued routine, whose rows the keyed page does not join to.
             .containsEntry("ROUTINE_STEP", List.of(
                 "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit",
@@ -522,7 +518,7 @@ class EmissionCensusTest {
                 "Query.addressOccupantCarrier.firstOccupant", "Query.nestedOccupantCarrier.firstOccupant",
                 "Query.occupantsBatch.occupants", "Query.occupantsNonNullWithErrors.occupants",
                 "Query.occupantsWithErrors.firstOccupant", "Query.occupantsWithErrors.occupants"))
-            .containsOnlyKeys("NOT_A_CONNECTION", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "KEY");
+            .containsOnlyKeys("SINGLE_RECORD", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "KEY");
     }
 
     /**

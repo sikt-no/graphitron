@@ -13,9 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION_CARRIER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_EDGE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
@@ -27,7 +26,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
@@ -68,14 +67,26 @@ public final class ChildLoadQuery {
     }
 
     /**
-     * One child connection the store loads: the page each parent reads, the table the parent's key is
-     * read off, the table the page starts at, which the key binds, the key's columns in key order, the
-     * hops on from that table to the shared one, none where the page starts at it, and its frame and
-     * connection.
+     * What a loaded child produces, as {@code graphitron_occurrence_producer_result.shape} states it: a
+     * list of every row each parent's key reaches, or a connection's page of them. The admission holds
+     * every other shape back, so a load of any other is a drift the query refuses.
      */
-    public record Load(PageValues page, TableRef parentTable, TableRef anchor, List<Correlation> correlation,
-                       List<RootQuery.JoinHop> hops, FrameQuery.Row frame, Optional<ConnectionQuery.Row> connection) {
+    public enum Shape {
+        LIST, CONNECTION
+    }
+
+    /**
+     * One child connection or list the store loads: what it produces, the page each parent reads, the
+     * table the parent's key is read off, the table the page starts at, which the key binds, the key's
+     * columns in key order, the hops on from that table to the shared one, none where the page starts at
+     * it, and its frame and connection. A list's page has no page size and surfaces no facets: each
+     * parent reads every row its key reaches.
+     */
+    public record Load(Shape shape, PageValues page, TableRef parentTable, TableRef anchor,
+                       List<Correlation> correlation, List<RootQuery.JoinHop> hops, FrameQuery.Row frame,
+                       Optional<ConnectionQuery.Row> connection) {
         public Load {
+            Objects.requireNonNull(shape, "shape");
             Objects.requireNonNull(page, "page");
             Objects.requireNonNull(parentTable, "parentTable");
             Objects.requireNonNull(anchor, "anchor");
@@ -87,6 +98,11 @@ public final class ChildLoadQuery {
 
         public String coordinate() {
             return page.coordinate();
+        }
+
+        /** Whether each parent reads a list of every row its key reaches rather than a connection's page. */
+        public boolean list() {
+            return shape == Shape.LIST;
         }
     }
 
@@ -175,9 +191,8 @@ public final class ChildLoadQuery {
         var facets = ConnectionFacetsQuery.read(store);
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
-        var cn = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
-        var gc = GRAPHITRON_CONNECTION;
-        var ge = GRAPHITRON_EDGE;
+        var res = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+        var ft = GRAPHITRON_FIELD_TARGET;
         var te = GRAPHITRON_TABLETYPE;
         var cc = GRAPHITRON_CONNECTION_CARRIER;
         var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
@@ -219,24 +234,25 @@ public final class ChildLoadQuery {
                     js.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE), js.POSITION.gt(coalesce(kr.START_POSITION, inline(-1))))
                 .orderBy(js.POSITION))
             .convertFrom(rs -> rs.map(r -> new Step(r.value1(), r.value2(), r.value3(), r.value4(), r.value5())));
+        // The type each row is read as: the field's target, unwrapped from a connection where it returns one.
+        var item = ft.TARGET_TYPE_NAME;
         var session = field(exists(selectOne().from(ts)
-            .where(ts.GRAPH_NAME.eq(ge.GRAPH_NAME), ts.TYPE_NAME.eq(ge.ITEM_TYPE_NAME))));
+            .where(ts.GRAPH_NAME.eq(o.GRAPH_NAME), ts.TYPE_NAME.eq(item))));
         // The condition method the shared table has, where the field filters it: the one table the
         // admission lets a loaded child's condition be stated on.
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
         var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
         var out = new LinkedHashMap<String, Load>();
         store.dsl()
-            .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, ge.ITEM_TYPE_NAME, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
+            .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
                 te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lc0.READ_SOURCE_NAME, lc0.READ_SCHEMA, lc0.READ_TABLE, correlation,
                 m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
-                lc0.BOUND_SOURCE_NAME, lc0.BOUND_SCHEMA, lc0.BOUND_TABLE, steps)
+                lc0.BOUND_SOURCE_NAME, lc0.BOUND_SCHEMA, lc0.BOUND_TABLE, steps, res.SHAPE)
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(cn).on(cn.GRAPH_NAME.eq(o.GRAPH_NAME), cn.COORDINATE.eq(o.COORDINATE))
-            .join(gc).on(gc.GRAPH_NAME.eq(cn.GRAPH_NAME), gc.TYPE_NAME.eq(cn.CONNECTION_TYPE_NAME))
-            .join(ge).on(ge.GRAPH_NAME.eq(gc.GRAPH_NAME), ge.TYPE_NAME.eq(gc.EDGE_TYPE_NAME))
-            .join(te).on(te.GRAPH_NAME.eq(ge.GRAPH_NAME), te.TYPE_NAME.eq(ge.ITEM_TYPE_NAME))
+            .join(res).on(res.GRAPH_NAME.eq(o.GRAPH_NAME), res.COORDINATE.eq(o.COORDINATE))
+            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
+            .join(te).on(te.GRAPH_NAME.eq(o.GRAPH_NAME), te.TYPE_NAME.eq(item))
             .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE))
             .leftJoin(lc0).on(lc0.GRAPH_NAME.eq(kr.GRAPH_NAME), lc0.COORDINATE.eq(kr.COORDINATE), lc0.KEY_POSITION.eq(0))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
@@ -256,7 +272,7 @@ public final class ChildLoadQuery {
                 if (table == null || parent == null || anchor == null || order == null || row.value12().isEmpty()) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
                         + coordinate + " and states it no table, key column, default order or table its key binds;"
-                        + " a connection with nothing to order by is LIST_ORDER_UNDETERMINED");
+                        + " a connection or list with nothing to order by is LIST_ORDER_UNDETERMINED");
                 }
                 // The hops on from the table the key binds: after the one the lift starts at, else every one.
                 var hops = hops(store, coordinate, anchor, row.value21());
@@ -277,7 +293,15 @@ public final class ChildLoadQuery {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
                         + coordinate + " and states no frame for it; the queries have drifted");
                 }
-                int pageSize = row.value8() != null ? row.value8()
+                var shape = switch (row.value22()) {
+                    case "RECORD_LIST" -> Shape.LIST;
+                    case "CONNECTION" -> Shape.CONNECTION;
+                    default -> throw new IllegalStateException("Graphitron generator bug (child load): the store"
+                        + " admits " + coordinate + ", producing " + row.value22() + ", where the admission holds"
+                        + " back every child producing neither a list of records nor a connection");
+                };
+                // A list has no page: each parent reads every row its key reaches.
+                Integer pageSize = shape == Shape.LIST ? null : row.value8() != null ? row.value8()
                     : ConnectionDefaults.defaultPageSize(row.value13() == null ? OptionalInt.empty()
                         : OptionalInt.of(row.value13()));
                 var connection = Optional.ofNullable(connections.get(coordinate));
@@ -287,13 +311,13 @@ public final class ChildLoadQuery {
                     row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
                         row.value17()),
                     facets.getOrDefault(coordinate, List.of()));
-                out.put(coordinate, new Load(page, parent, anchor, row.value12(), hops, frame, connection));
+                out.put(coordinate, new Load(shape, page, parent, anchor, row.value12(), hops, frame, connection));
             });
         if (!out.keySet().equals(admitted)) {
             var missing = new java.util.TreeSet<>(admitted);
             missing.removeAll(out.keySet());
             throw new IllegalStateException("Graphitron generator bug (child load): the store admits " + missing
-                + " and states no connection of a table type it is read off; the queries have drifted");
+                + " and states no connection or list of a table type it is read off; the queries have drifted");
         }
         return new Loads(out, excluded);
     }
