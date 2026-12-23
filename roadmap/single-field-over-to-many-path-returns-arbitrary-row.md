@@ -5,7 +5,7 @@ status: Spec
 bucket: bug
 priority: 3
 theme: codegen-correctness
-depends-on: [joined-table-interfaces-from-the-store]
+depends-on: []
 created: 2026-10-27
 last-updated: 2026-12-23
 ---
@@ -64,7 +64,7 @@ The shape has one cause and several answers, depending on which reader the field
 |---|---|---|
 | Object or scalar, read inline | `ProjectionUnitRenderer`, `PathFragments.scalarInnerSelect`; in the store's emitters `ProjectionEmitter.subselect` and `singleRow` | any one of them, silently |
 | Interface or union over several tables | `MultiTablePolymorphicEmitter.buildScalarPerParentFetcher` | the lowest primary key across all the tables, silently |
-| Single record behind the store's per-parent read | `LiftEmitter.scatter` | the last one fetched, silently; the batch fails once L19 lands (see Implementation) |
+| Single record behind the store's per-parent read | `LiftEmitter.scatter` | the batch fails, since `c68e1ab`; before it, the last one fetched, silently |
 | Interface on one table (`@discriminate`) | `TypeFetcherGenerator.buildTableInterfaceFieldFetcher`, `fetchOne()` | the field fails |
 | `@splitQuery` | `SplitRowsMethodEmitter.buildScatterSingleByIdxHelper` | the batch fails |
 
@@ -109,13 +109,10 @@ looks at the list depth; not run). The implementer checks that and files it if i
 
 ## Implementation
 
-Two landings.
+Two landings, the first shipped.
 
-**1. A path's reach is stored once.** This is node L19 of R1228 ("A path's reach is stored once, at
-the path's grain"), the first commit of R1274's landing 7i. R1274's session writes it and lands it on
-trunk on its own, ahead of the rest of 7i (agreed between the two sessions, 2026-12-23), so this item
-writes no copy. Landing 2 waits for that commit and for nothing else in R1274; `depends-on` records the
-wait, and the edge goes once L19 is on trunk. The node specifies the relations and lands with them.
+**1. A path's reach is stored once.** Shipped at `c68e1ab` as node L19 of R1228, by R1274's session. The
+node specifies the relations.
 
 Landing 2 reads one of them, `graphitron_join_path_fan_out`: keyed as the path, a row where a step rides
 a key that reaches several rows *and carries no condition of its own*, its `position` naming the first
@@ -125,8 +122,8 @@ row, or reaches what no key states, by a condition alone or into a routine's res
 (`graphitron_join_path_reach`: `ONE` or `UNJUDGED`), or every step reaching several carries a condition.
 All of these are accepted here.
 
-The routine write's rule reads the same relation from L19 on, so ruling 2 reaches that write there: a
-single-record routine write over a key step *with* a condition is refused today and accepted from L19 on.
+The routine write's rule already reads the same relation, so ruling 2 holds for that write: a
+single-record routine write over a key step *with* a condition is accepted.
 
 **2. The refusal.** One rule file in `occurrence-depth-defects`,
 `graphitron_occurrence_single_value_path_entry_defect_rule.sql`, raising `SINGLE_VALUE_PATH_TO_MANY`
@@ -143,7 +140,10 @@ at severity `error`, category `GRAPHITRON`:
   fan-out row on a key step whose condition settles on no method, and `graphitron_occurrence_condition`
   has a row only where the call pinned one. The field then draws this code beside the one naming the
   method. Keeping it out would take the rule from the path back to the element as written, which no
-  relation states at the step. One case draws this code alone today: a field's `@condition` whose method
+  relation states at the step. R1274's session has asked Filip whether the store should state that a
+  condition was written, so that only the method's finding is drawn. If so, the fan-out row goes from
+  such a step and this rule reads it unchanged; the field's `@condition` would need the same fact. The
+  plan holds as written until then. One case draws this code alone today: a field's `@condition` whose method
   exists but does not take the field's table, which the store reports nowhere yet (R647). The guidance
   names it.
 * It draws one defect at the field however many occurrences or participants meet it (the defect's key
@@ -192,8 +192,8 @@ gives the same three remedies.
   path is a different defect", which recommends "an ordering or a narrower path", is replaced by a
   link to it.
 * `docs/architecture/reference/code-generation-triggers.adoc` says "A single-record routine write whose
-  path fans out is a defect". L19 rewords it for a condition on the step; here it states the rule for
-  every field holding one row.
+  path rides a key reaching several rows with no condition of its own is a defect". It states the rule
+  for every field holding one row.
 * `defaultOrder.adoc`: constraint for single-valued fields. `routine.adoc`: the write section
   links to the new section (it does not name the retired code). `splitQuery.adoc`: the single-valued example names its key's
   uniqueness.
@@ -216,8 +216,9 @@ gives the same three remedies.
   the path; one on the first of two many steps; one on the many step whose method does not settle; one
   on the field whose method does not exist, and one whose method does not take the field's table; one on
   an argument; and one on a scalar field itself.
-* `facts/defects/routine-write-path-fans-out.graphqls` moves to the new code. L19 gives it two writes
-  over a key step with a condition: one accepted, and one whose method does not settle, refused.
+* `facts/defects/routine-write-path-fans-out.graphqls` moves to the new code, its two
+  writes over a key step with a condition included: `rentFilmLatestPayment`, accepted, and
+  `rentFilmUnsettledPayment`, whose method does not exist, refused beside that finding.
 * `facts/defects/default-order-on-single-value.graphqls`, with a mutation field and a lookup field
   that keep drawing their own codes and not this one.
 * A test in the sakila example that fails the build is not needed; the example instead stops carrying
@@ -270,7 +271,7 @@ both").
    holding one row over it is accepted on the author's word.** The function returns a set and nothing
    declares how many rows: `films_for_actor` returns many and `rent_film` one, under the same kind of
    declaration. It rides no key, so it is not a key reaching several, and matches nothing, so it is
-   not a condition. The first half extends ruling (R) and is L19's to write. When the function does
+   not a condition. The first half extends ruling (R) and is recorded there as (AH). When the function does
    return several rows, ruling 3 applies.
 
 ## Retired vocabulary
@@ -332,19 +333,20 @@ What would satisfy it:
    R1274's and R1228's bodies, made by or agreed with their owners. This finding does not ask for any
    change to this plan's body.
 
-   > **Response (session_01FY5UvuuBYAwVAkHDpDFsrL, 2026-12-23): not met on trunk yet.** R1274's session
-   > has L19 written and is rewriting both passages in the same commit, so they were not edited from
-   > here. It has been sent the three things and asked to name this item as a reader. This point can be
-   > checked once that commit is on trunk, not before.
+   > **Response (session_01FY5UvuuBYAwVAkHDpDFsrL, 2026-12-23):** Met at `c68e1ab` and `973e9dc`, by
+   > R1274's session. R1228's L19 node states the relation, `ROUTINE` and the routine write's change, and
+   > names `SINGLE_VALUE_PATH_TO_MANY` as a reader; R1274's 7i points to it and ruling (AH) records
+   > `ROUTINE`. The relation's key is in its DDL.
 2. This item's `depends-on` names `joined-table-interfaces-from-the-store`, so the roadmap shows that
    landing 2 waits.
 
-   > **Response (2026-12-23):** Done. Landing 1 says that only L19 is waited for.
+   > **Response (2026-12-23):** Done at `991037e`, and dropped again now that L19 is on trunk: the field
+   > records only what blocks today, and nothing else in R1274 does.
 
 Verdict: stays in Spec. Once both are on trunk, the next pass needs to check only those two points.
 
-> **Also changed in the plan body (session_01FY5UvuuBYAwVAkHDpDFsrL, 2026-12-23)**, from L19's shape as
-> its session has written it and an architect consultation on this revision. No ruling and no accepted
+> **Also changed in the plan body (session_01FY5UvuuBYAwVAkHDpDFsrL, 2026-12-23)**, from L19 as
+> it landed and an architect consultation on this revision. No ruling and no accepted
 > or refused shape changes, except where a condition's method does not settle, which the plan had not
 > said.
 >
