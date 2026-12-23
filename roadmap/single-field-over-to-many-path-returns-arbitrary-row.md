@@ -285,3 +285,41 @@ both").
   whether anyone writes one.
 * **Fix each reader.** Five readers, most of them being retired, and it still needs an answer to which
   row was meant.
+
+## Reviewer findings
+
+### Round 1 (session_01FY5UvujwutqhVYsR28hz9y, 2026-12-23): request revisions
+
+Question 1 (viability) fails on one point; question 2 passes, and everything else in the plan is ready.
+
+**What landing 1 must deliver is written only here, not in the item that delivers it.** Landing 2 reads
+a path-grain relation naming the first step that rides a key reaching several rows *with no condition of
+its own*. It also needs `ROUTINE` as a fourth step reason, and it needs the routine write over a key step
+that carries a condition to become accepted. This item waits for L19 to deliver all of that and writes no
+copy. But the two places L19 is specified do not include it:
+
+* R1228's L19 (`roadmap/emitters-read-the-store.md`) gives three reasons. It names one fact, whether a
+  path reaches at most one row per departing row, read by the routine write, by
+  `LiftQuery.Row.slotted` and, as "its third reader", by L3's source lifts. It does not mention this
+  item, `ROUTINE`, or the first unconditioned step.
+* R1274's ruling (R) and landing 7i (`roadmap/joined-table-interfaces-from-the-store.md`) also give
+  three reasons. They say the path-level relation "states both answers its readers ask", meaning the
+  routine write and the lift, and that `ROUTINE_WRITE_PATH_FANS_OUT` "fires only on a step over a key
+  reaching several rows". That wording does not say the key-with-condition write becomes accepted.
+
+Commit `dd256e0` says the `ROUTINE` reason "is L19's to write, in R1274", but that commit changed
+neither item. `graphitron_join_path_fan_out` appears nowhere in the tree except this file. A session
+implementing L19 from its own item would build a relation that landing 2 cannot read, so the outcome
+here depends on an agreement no other session can see. `depends-on: []` hides the wait as well.
+
+What would satisfy it:
+
+1. L19's own text (R1274's 7i or ruling (R), and R1228's L19 node, or one of them pointing to the
+   other) states the three things above: the relation and its key, `ROUTINE` as the fourth reason,
+   and the routine write's change. It should also name this item as a reader. These are edits to
+   R1274's and R1228's bodies, made by or agreed with their owners. This finding does not ask for any
+   change to this plan's body.
+2. This item's `depends-on` names `joined-table-interfaces-from-the-store`, so the roadmap shows that
+   landing 2 waits.
+
+Verdict: stays in Spec. Once both are on trunk, the next pass needs to check only those two points.
