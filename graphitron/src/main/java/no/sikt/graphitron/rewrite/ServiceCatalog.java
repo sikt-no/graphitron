@@ -951,11 +951,6 @@ class ServiceCatalog {
      *       one, which has no consuming coordinate to key it on. A bean that cannot be built fails
      *       with the message naming why. A {@code Set} of beans is refused: the helper builds a
      *       {@code List}, which is what graphql-java delivers.</li>
-     *   <li>{@link InputBeanResolver.SlotCarrier.JooqRecordInput} is refused as
-     *       {@link WireCoercionError.ConditionJooqRecordCarrier}: a record carrier is bound on the
-     *       column axis, which the condition path does not generate. A bean class that is itself a
-     *       jOOQ record the store refuses as {@code CONDITION_PARAMETER_RECORD} before the walk
-     *       reads it.</li>
      *   <li>{@link InputBeanResolver.SlotCarrier.Rejected} is refused as
      *       {@link WireCoercionError.Assignability}: the declared type against the {@code Map} (or
      *       {@code List} of it) graphql-java delivers, the input-object arm of the cast guard
@@ -992,8 +987,6 @@ class ServiceCatalog {
             case InputBeanResolver.SlotCarrier.MapPassThrough ignored ->
                 new ArgExtraction.Resolved(new CallSiteExtraction.Direct());
             case InputBeanResolver.SlotCarrier.Rejected ignored -> assignability(leafType, typeName, where);
-            case InputBeanResolver.SlotCarrier.JooqRecordInput ignored -> new ArgExtraction.Rejected(
-                new WireCoercionError.ConditionJooqRecordCarrier(typeName, where));
             case InputBeanResolver.SlotCarrier.Bean bean -> {
                 if (InputBeanResolver.isJooqRecord(bean.beanClass())) {
                     throw new IllegalStateException(where + " takes the jOOQ record '" + typeName

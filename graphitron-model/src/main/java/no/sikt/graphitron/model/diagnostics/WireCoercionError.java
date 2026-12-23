@@ -23,10 +23,10 @@ import java.util.stream.Collectors;
  * no matching Java constant), a sibling arm rather than a second axis folded into
  * {@link Assignability}. The two share this family because they share the failure they prevent: an
  * emitted call that compiles at the consumer and is wrong about what the value at that position
- * actually is. Which declared types take a decoded {@code @nodeId} is the store's to judge. {@link ConditionBeanAtInputField} and
- * {@link ConditionJooqRecordCarrier} are the two carriers a {@code @condition} parameter bound to an
- * input object cannot be handed although {@code @service} can: the value graphql-java delivers would
- * have to be converted, and at those sites no conversion is generated.
+ * actually is. Which declared types take a decoded {@code @nodeId} is the store's to judge. {@link ConditionBeanAtInputField} is
+ * the carrier a {@code @condition} parameter bound to an input object cannot be handed although
+ * {@code @service} can: the value graphql-java delivers would have to be converted, and at that site
+ * no conversion is generated.
  *
  * <p>Sibling to {@link ReflectionError} / {@link UpdateRowsError}: each typed arm carries the
  * structural data its diagnostic message needs and a stable {@link #lspCode()} under the
@@ -38,8 +38,7 @@ import java.util.stream.Collectors;
 public sealed interface WireCoercionError extends Rejection.AuthorError permits
     WireCoercionError.Assignability,
     WireCoercionError.EnumConstantDivergence,
-    WireCoercionError.ConditionBeanAtInputField,
-    WireCoercionError.ConditionJooqRecordCarrier
+    WireCoercionError.ConditionBeanAtInputField
 {
     /** LSP wire code under the {@code graphitron.wire-coercion.} namespace. */
     String lspCode();
@@ -130,27 +129,5 @@ public sealed interface WireCoercionError extends Rejection.AuthorError permits
                 + " or argument";
         }
         @Override public String lspCode() { return "graphitron.wire-coercion.condition-bean-at-input-field"; }
-    }
-
-    /**
-     * A {@code @condition} parameter bound to an input object declares a generated jOOQ record. A
-     * record carrier binds the input's fields onto columns, which the {@code @service} parameter path
-     * generates and the condition glue does not, so the parameter would receive the delivered
-     * {@code Map} cast to the record type.
-     *
-     * @param declaredType the record type the parameter declares
-     * @param site         the parameter and method
-     */
-    record ConditionJooqRecordCarrier(
-        String declaredType,
-        String site
-    ) implements WireCoercionError {
-        @Override public String message() {
-            return site + ": the parameter declares the jOOQ record '" + declaredType + "', and a"
-                + " @condition does not populate a jOOQ record from an input object. Declare the"
-                + " parameter as 'java.util.Map<String, Object>' or as a bean (a record or a class"
-                + " with a public no-arg constructor and setters) mirroring the input";
-        }
-        @Override public String lspCode() { return "graphitron.wire-coercion.condition-jooq-record-carrier"; }
     }
 }

@@ -224,6 +224,10 @@ input OwnedTitlePrefixFilter {
 # An argument-level @condition's argMapping read from the argument (Query.filmsByRelativeTitlePrefix).
 input RelativeTitlePrefixInput { prefix: String }
 
+# One input type built per use site: into film's FilmRecord at Mutation.saveFilmTitleRecord's
+# @service, and into the FilmTitleFilter bean at Query.filmsByTitleRecordInput's @condition.
+input FilmTitleRecordInput { title: String }
+
 # A filter's @reference written twice composes one path in the order written:
 # customer -> address -> city, comparing city.city (Query.customersInCityTwice and its input twin).
 input CityTwiceFilter {
@@ -297,6 +301,10 @@ type Query {
             className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
             method: "filmTitlePrefixCondition", argMapping: "titlePrefix: filter.prefix"}, override: true)): [Film!]!
         @defaultOrder(primaryKey: true)
+    filmsByTitleRecordInput(by: FilmTitleRecordInput): [Film!]! @defaultOrder(primaryKey: true)
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+            method: "filmTitleRecord", argMapping: "filter: by"}, override: true)
     filmsBySearchBean(wrap: FilmSearchWrapInput): [Film!]! @defaultOrder(primaryKey: true)
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
@@ -7302,6 +7310,13 @@ type Mutation {
     # R311 root singular: a jOOQ FilmRecord bound directly as the @service input param. createFilmRecord
     # decodes the `filmId` @nodeId into film_id and fromArray-loads `title`/`release_year`; the service
     # reads all three back. The motivating shape's singular member.
+    # The record half of FilmTitleRecordInput's two builds (Query.filmsByTitleRecordInput the bean's).
+    saveFilmTitleRecord(in: FilmTitleRecordInput!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.FilmRecordService",
+            method: "modifyFilmRecord"
+        })
+
     modifyFilmRecord(in: ModifyFilmRecordInput!): String
         @service(service: {
             className: "no.sikt.graphitron.rewrite.test.services.FilmRecordService",

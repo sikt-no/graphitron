@@ -348,11 +348,6 @@ class RejectionResidueCoverageTest {
                 "FilmWrap", "inner", "com.example.FilmFilter",
                 "parameter 'inner' of condition method 'byFilter' in class 'com.example.Conditions'");
         }
-        if (permit == no.sikt.graphitron.model.diagnostics.WireCoercionError.ConditionJooqRecordCarrier.class) {
-            return new no.sikt.graphitron.model.diagnostics.WireCoercionError.ConditionJooqRecordCarrier(
-                "com.example.jooq.tables.records.FilmRecord",
-                "parameter 'input' of condition method 'byFilter' in class 'com.example.Conditions'");
-        }
         // PivotError sub-seal of AuthorError (@pivot classification). One sample per arm;
         // the residue loader's switch on Rejection.AuthorError catches them uniformly (Error
         // severity), and lspCodeOf forwards each arm's stable graphitron.pivot.* code.

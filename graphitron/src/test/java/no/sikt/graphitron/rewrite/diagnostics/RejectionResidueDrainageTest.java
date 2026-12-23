@@ -56,7 +56,6 @@ class RejectionResidueDrainageTest {
         "FailOnMissingError.UnsupportedVerb",
         "WireCoercionError.Assignability", "WireCoercionError.EnumConstantDivergence",
         "WireCoercionError.ConditionBeanAtInputField",
-        "WireCoercionError.ConditionJooqRecordCarrier",
         "PivotError.NonNullSlot", "PivotError.NonScalarSlot", "PivotError.DivergentSlotType",
         "PivotError.VocabularyNotTextEnum", "PivotError.SlotMissingFromVocabulary",
         "PivotError.DuplicateSlotToken", "PivotError.ColumnUnresolved",

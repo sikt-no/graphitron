@@ -1,0 +1,34 @@
+# What an input object is built into is the receiving parameter's business, decided at each use: one
+# input type can be built into a jOOQ record where a @service takes it and into a bean where a
+# @condition takes it. FilmTitleRecordInput is built into film's FilmRecord at Mutation.saveFilmTitle,
+# whose service takes the record, and into the FilmTitleFilter record bean at Query.filmsByTitleRecord,
+# whose condition takes the bean. Neither use draws a defect.
+
+type Film @table(name: "film") {
+    title: String
+}
+
+input FilmTitleRecordInput {
+    title: String
+}
+
+type Query {
+    filmsByTitleRecord(by: FilmTitleRecordInput): [Film!]! @defaultOrder(primaryKey: true)
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+            method: "filmTitleRecord", argMapping: "filter: by"}, override: true)
+}
+
+type Mutation {
+    saveFilmTitle(in: FilmTitleRecordInput!): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.FilmRecordService",
+        method: "modifyFilmRecord"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_built_class", rows: """
+  coordinate,                    class_name,                                                    declared_via
+  Query.filmsByTitleRecord(by:), no.sikt.graphitron.rewrite.test.conditions.FilmTitleFilter,    PARAMETER
+  Mutation.saveFilmTitle(in:),   no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord, PARAMETER
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

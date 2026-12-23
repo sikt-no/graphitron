@@ -12,7 +12,6 @@ import com.palantir.javapoet.ClassName;
 import no.sikt.graphitron.model.catalog.SchemaCoordinateSyntax;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
-import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.diagnostics.WireCoercionError;
 
@@ -75,8 +74,6 @@ final class InputBeanResolver {
      *       {@code List} of either (or a type a {@code List} is assignable to) on a list slot. The
      *       raw cast is wire-safe.</li>
      *   <li>{@link Bean}: a consumer class to build from the map, through {@link #buildBean}.</li>
-     *   <li>{@link JooqRecordInput}: the input type classified as a jOOQ-record input, a carrier
-     *       bound on the column axis.</li>
      *   <li>{@link Rejected}: the declared type is no carrier for an input object at all (not
      *       loadable, a JDK / jOOQ / enum / array type, a {@code Map} shape graphql-java does not
      *       deliver, or a list-versus-single mismatch). The caller states the refusal, naming the
@@ -90,7 +87,6 @@ final class InputBeanResolver {
     sealed interface SlotCarrier {
         record MapPassThrough() implements SlotCarrier {}
         record Bean(Class<?> beanClass, GraphQLInputObjectType inputType) implements SlotCarrier {}
-        record JooqRecordInput() implements SlotCarrier {}
         record Rejected() implements SlotCarrier {}
     }
 
@@ -133,15 +129,9 @@ final class InputBeanResolver {
                 || elt.list() != sdl.list()) {
             return new SlotCarrier.Rejected();
         }
-        // The classifier's verdict for this SDL input is JooqTableRecordInputType, table and
-        // all; read that answer rather than re-resolving. lookAheadVerdict recomputes it
-        // registry-free: this runs during field classification, when the input may be a
-        // not-yet-visited child of the walk. A jOOQ-record param binds on the column axis, not
-        // the Java-member axis the bean path uses. Sits after the shared input-object gates
-        // above so it reuses the loadable / Map / cardinality-parity checks.
-        if (ctx.lookAheadVerdict(iot.getName()) instanceof GraphitronType.JooqTableRecordInputType) {
-            return new SlotCarrier.JooqRecordInput();
-        }
+        // What the input is built into is the receiving parameter's business, decided per use
+        // site: the same input type a @service builds into a jOOQ record is built into this
+        // parameter's bean here.
         return new SlotCarrier.Bean(elementClass, iot);
     }
 

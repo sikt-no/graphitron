@@ -652,6 +652,21 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void filmsByTitleRecordInput_inputASiblingServiceBuildsIntoARecord_isBuiltIntoTheConditionsBean() {
+        Map<String, Object> data = execute(
+            "{ filmsByTitleRecordInput(by: {title: \"ACE GOLDFINGER\"}) { filmId } }");
+        assertThat(data).extractingByKey("filmsByTitleRecordInput", as(list(Map.class)))
+            .extracting(f -> f.get("filmId")).containsExactly(2);
+    }
+
+    @Test
+    void saveFilmTitleRecord_inputAConditionBuildsIntoABean_isBuiltIntoTheServicesRecord() {
+        Map<String, Object> data = execute(
+            "mutation { saveFilmTitleRecord(in: {title: \"ACE GOLDFINGER\"}) }");
+        assertThat(data).containsEntry("saveFilmTitleRecord", "film:null:title=ACE GOLDFINGER:year=null");
+    }
+
+    @Test
     void stockByLanguageName_referenceForOnAFilterInputFieldWithoutNodeId_followsEachParticipantsPath() {
         // Every seeded film is in English: the film branch reaches language over film.language_id, the
         // inventory branch through film. In Italian neither branch keeps a seeded row.
