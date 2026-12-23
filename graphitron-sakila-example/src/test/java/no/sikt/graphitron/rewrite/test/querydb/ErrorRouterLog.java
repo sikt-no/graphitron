@@ -29,10 +29,10 @@ import java.util.logging.Logger;
  * While it does, every other class's {@link #capture()} sees {@code DEBUG} records too, so a test
  * that did not raise the level counts with {@link #errorsMentioning}, never across levels.
  */
-final class ErrorRouterLog implements AutoCloseable {
+public final class ErrorRouterLog implements AutoCloseable {
 
     /** Annotate a class that calls {@link #captureWithDebug()} {@code @ResourceLock(ErrorRouterLog.LEVEL_LOCK)}. */
-    static final String LEVEL_LOCK = "error-router-logger-level";
+    public static final String LEVEL_LOCK = "error-router-logger-level";
 
     private static final int ERROR = org.jboss.logmanager.Level.ERROR.intValue();
     private static final int DEBUG = org.jboss.logmanager.Level.DEBUG.intValue();
@@ -57,27 +57,27 @@ final class ErrorRouterLog implements AutoCloseable {
     }
 
     /** Reads the router's records at the level the logger already has. */
-    static ErrorRouterLog capture() {
+    public static ErrorRouterLog capture() {
         return new ErrorRouterLog(false);
     }
 
     /** Reads the router's records with its logger at {@code DEBUG}; the class holds {@link #LEVEL_LOCK}. */
-    static ErrorRouterLog captureWithDebug() {
+    public static ErrorRouterLog captureWithDebug() {
         return new ErrorRouterLog(true);
     }
 
     /** The {@code ERROR} records whose message contains {@code text}. */
-    List<LogRecord> errorsMentioning(String text) {
+    public List<LogRecord> errorsMentioning(String text) {
         return mentioning(text, ERROR);
     }
 
     /** The {@code DEBUG} records whose message contains {@code text}. */
-    List<LogRecord> debugsMentioning(String text) {
+    public List<LogRecord> debugsMentioning(String text) {
         return mentioning(text, DEBUG);
     }
 
     /** Every record, at any level, whose message contains {@code text}. */
-    List<LogRecord> mentioning(String text) {
+    public List<LogRecord> mentioning(String text) {
         return mentioning(text, null);
     }
 

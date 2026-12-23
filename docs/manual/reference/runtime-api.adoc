@@ -191,7 +191,7 @@ Three interfaces are emitted unconditionally into `<outputPackage>.schema`, next
 | `FetcherErrorResponse`
 | `withFetcherErrorResponse(response)`
 | What the client reads for a fetcher exception: its `reference`, a caught error's `message:` (`matchedMessage`), and the top-level text of a client error (`clientErrorMessage`) or of anything else unclaimed (`unmatchedMessage`).
-| A random UUID as the reference, minted once per exception per request; the handler's `description:` or the exception's message; "An error occurred. Reference: <reference>.", with "The service failed; graphitron rolled nothing back, so what it committed stands." in front on a field `OwnedConnections.isServiceControlled` answers true for.
+| A random UUID as the reference, minted once per exception per request; the handler's `description:`, else the exception's message, else "An error occurred." when it has none; "An error occurred. Reference: <reference>.", with "The service failed; graphitron rolled nothing back, so what it committed stands." in front on a field `OwnedConnections.isServiceControlled` answers true for.
 
 | `BatchSizeLimit`
 | `withBatchSizeLimit(limit)`

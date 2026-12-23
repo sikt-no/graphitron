@@ -46,7 +46,9 @@ import java.util.List;
  * <ol>
  *   <li>The {@code Throwable} block, for every source that is a {@code Throwable}. It chooses
  *       the default message and hands it to {@code ErrorRouter.clientMessage}, which returns it
- *       unless the consumer's {@code FetcherErrorResponse} replaces it at runtime. Up to the
+ *       unless the consumer's {@code FetcherErrorResponse} replaces it at runtime; a {@code null}
+ *       default, a source-message arm over an exception with no message, becomes
+ *       {@link ConnectionRuntimeClassGenerator#GENERIC_ERROR_MESSAGE} there, not here. Up to the
  *       last handler on this type that declares a {@code description:}, each handler emits its
  *       own {@code if (ErrorRouter.matchesSource(ByType.<TYPE>[i], thr, context)) return
  *       ErrorRouter.clientMessage(thr, ..., env);} against the type's own {@code Mapping[]}

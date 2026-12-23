@@ -128,7 +128,7 @@ To change only the wording, and keep the error at the top level, override `Fetch
 
 == `description:` overrides `message:`, and nothing else
 
-Set `description:` on a handler entry and the `message:` field of that entry's `@error` type reads the authored string instead of the matched exception's `getMessage()`. Leave it off and `message:` reads the source's own message. Nothing else about the error changes.
+Set `description:` on a handler entry and the `message:` field of that entry's `@error` type reads the authored string instead of the matched exception's `getMessage()`. Leave it off and `message:` reads the source's own message, or "An error occurred." when the exception has none (`getMessage()` is `null`). Nothing else about the error changes.
 
 That last sentence is the load-bearing one. Dispatch is *source-direct*: the matched `Throwable` itself is what goes into the payload's `errors` list (the outcome's `ErrorList(List.of(t))`), and the override is resolved on the read side, at the `message:` fetcher. So the matched exception is never wrapped or substituted, which is what keeps three other things pointed at the live object:
 
@@ -160,7 +160,7 @@ an exception thrown by `createFilm` and matched into `errors[0]` produces `path:
 
 `message:` resolves in two steps, in this order:
 
-. If the source is a `Throwable`, the fetcher walks its own `@error` type's handler list in declaration order. The first handler that matches the source and carries a `description:` gives the default message; with none, the default is `Throwable.getMessage()`. A configured <<fetcher-error-response,`FetcherErrorResponse`>> can then replace the default through `matchedMessage`; without one, `message:` reads the default.
+. If the source is a `Throwable`, the fetcher walks its own `@error` type's handler list in declaration order. The first handler that matches the source and carries a `description:` gives the default message; with none, the default is `Throwable.getMessage()`, or "An error occurred." when that is `null`. A configured <<fetcher-error-response,`FetcherErrorResponse`>> can then replace the default through `matchedMessage`; without one, `message:` reads the default.
 . Otherwise, if the source is a `GraphQLError`, `message:` reads `GraphQLError.getMessage()`. This is the VALIDATION path: `ConstraintViolations.toGraphQLError` builds `GraphQLError` instances that need not be `Throwable`s at all.
 
 The `Throwable` step runs first on purpose, whatever the handlers declare, because a source can be both shapes at once: `graphql.GraphQLError` is a plain interface, so an author's own exception class may implement it (Graphitron's own generated `GraphitronClientException` does, by extending `GraphqlErrorException`). For such a class the two steps would return different strings, and resolving the `GraphQLError` step first would silently drop an authored `description:`, and keep the exception from `matchedMessage`.
@@ -168,6 +168,8 @@ The `Throwable` step runs first on purpose, whatever the handlers declare, becau
 The walk is per `@error` type rather than channel-wide. The union's type resolver runs the same mappings, through the same re-check against the exceptions that wrapped the source when dispatch claimed it, so `message:` agrees with the `__typename` the client reads in the same selection set.
 
 If you want a localised or sanitised message and `description:` is too static for it (a per-request locale, say), compute it in `FetcherErrorResponse.matchedMessage`; see <<fetcher-error-response,Choosing what the client reads>>. That also reaches an exception class you do not own, such as jOOQ's `DataAccessException`, and can quote the error's reference.
+
+An exception that keeps its text somewhere other than `getMessage()`, in a list of messages for example, reads "An error occurred." until you say otherwise. Override `getMessage()` on the class, or read the texts off `source` in `matchedMessage`.
 
 [#unmatched-exceptions]
 == Unmatched exceptions: redact and correlate
@@ -317,7 +319,7 @@ final class FsErrorResponse implements FetcherErrorResponse {
 ----
 
 * `reference` mints the text that joins a client's report to your log line. The default is a random UUID. Return a trace id to let an operator go straight from a support ticket to the trace. Read it from somewhere the fetcher's thread can see: a fetcher may run on a thread that does not carry your request's tracing context, so put the trace id into the request's `GraphQLContext` when you build the execution input, and read it here. Graphitron hands the same reference to your `FetcherErrorLog` and to `matchedMessage` and `unmatchedMessage`, so they always agree. A runtime with a log and no response uses the default reference.
-* `matchedMessage` is called when a payload error's `message:` is read, with the exception the handler caught, the message Graphitron would return (the handler's `description:`, else the exception's own message), the reference and the `message` field's environment. `env.getParentType()` is the `@error` type, which is how to change the message of one type only. Return `defaultMessage` for errors you leave alone.
+* `matchedMessage` is called when a payload error's `message:` is read, with the exception the handler caught, the message Graphitron would return (the handler's `description:`, else the exception's own message, else "An error occurred." when that is `null`; never `null`), the reference and the `message` field's environment. `env.getParentType()` is the `@error` type, which is how to change the message of one type only. Return `defaultMessage` for errors you leave alone.
 * `clientErrorMessage` is the top-level error's message for a `GraphitronClientException` no handler caught, for example a tenant your connection source refuses. It receives the exception and the failing field's environment. The default is the exception's own message. There is no reference: Graphitron neither logs these errors nor gives them one. All of Graphitron's client errors are one class, so tell them apart by message; that text is Graphitron's and may be reworded in a release, so match it loosely and fall back to `FetcherErrorResponse.super.clientErrorMessage(error, env)` when nothing matches.
 * [[unmatched-message]]`unmatchedMessage` is the top-level error's message when no handler caught the exception. The default is "An error occurred. Reference: <reference>.". On a mutation field whose `@service` says `transactionControl: SERVICE`, or a field under one, the default puts "The service failed; graphitron rolled nothing back, so what it committed stands." in front, because graphitron opened no transaction there and what the service committed before it failed is still committed. An override decides the whole text on every field; one that returns `FetcherErrorResponse.super.unmatchedMessage(thrown, reference, env)` for the cases it leaves alone keeps the sentence there. To keep a notice of your own on those fields, ask xref:../reference/runtime-api.adoc#is-service-controlled[`OwnedConnections.isServiceControlled(env)`]:
 +

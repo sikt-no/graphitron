@@ -227,7 +227,8 @@ public final class ErrorRouterClassGenerator {
         var defaultResponse = FieldSpec.builder(fetcherErrorResponse, DEFAULT_RESPONSE,
                 Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addJavadoc("Answers when no {@code FetcherErrorResponse} is configured, or when the configured one\n"
-                + "fails: the interface's default methods are the only spelling of the default text.\n")
+                + "fails: the interface's default methods spell the default text, after\n"
+                + "{@code clientMessage} has settled a missing message.\n")
             .initializer("new $T() {}", fetcherErrorResponse)
             .build();
         var matchesSource = buildMatchesSourceMethod();
@@ -915,17 +916,23 @@ public final class ErrorRouterClassGenerator {
                 + "{@link $T} configured, {@code defaultMessage}; otherwise its\n"
                 + "{@code matchedMessage}, given the reference {@link #claim} minted for the source.\n"
                 + "Called by every {@code <ErrorType>Fetchers.message} for a {@code Throwable} source.\n"
-                + "A failure of the configured method is contained, and {@code defaultMessage} stands.\n"
+                + "A {@code null} {@code defaultMessage}, an exception with no message and no\n"
+                + "{@code description:}, is settled to {@code \"$L\"} first, so the hook is never\n"
+                + "handed {@code null}. A failure of the configured method is contained, and the settled\n"
+                + "default stands.\n"
                 + "@param source the payload's error source\n"
-                + "@param defaultMessage the handler's {@code description:}, else the source's own message\n"
+                + "@param defaultMessage the handler's {@code description:}, else the source's own message,\n"
+                + "which may be {@code null}\n"
                 + "@param env the {@code message} field's environment\n"
-                + "@return the client's message\n"
+                + "@return the client's message, never {@code null}\n"
                 + "@throws IllegalStateException when the request recorded no claim of {@code source};\n"
                 + "every {@code Throwable} in an errors list is claimed first, so this is a defect\n",
-                fetcherErrorResponse)
+                fetcherErrorResponse, no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.GENERIC_ERROR_MESSAGE)
+            .addStatement("$T message = defaultMessage == null ? $S : defaultMessage", STRING_CN,
+                no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.GENERIC_ERROR_MESSAGE)
             .addStatement("$T response = configured(env, $T.class)", fetcherErrorResponse, fetcherErrorResponse)
             .beginControlFlow("if (response == null)")
-            .addStatement("return defaultMessage")
+            .addStatement("return message")
             .endControlFlow()
             .addStatement("$T record = env.getGraphQlContext().get($T.class)", claims, claims)
             .addStatement("$T reference = record == null ? null : record.referenceOf(source)", STRING_CN)
@@ -934,7 +941,7 @@ public final class ErrorRouterClassGenerator {
                 "A payload error's source (", ") was never claimed in this request; every Throwable in an"
                     + " errors list goes through ErrorRouter.claim")
             .endControlFlow()
-            .addStatement("return answer(response, hook -> hook.matchedMessage(source, defaultMessage,"
+            .addStatement("return answer(response, hook -> hook.matchedMessage(source, message,"
                 + " reference, env), () -> $S + reference)", "reference = ")
             .build();
     }

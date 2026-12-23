@@ -160,6 +160,14 @@ public final class ConnectionRuntimeClassGenerator {
         "The service failed; graphitron rolled nothing back, so what it committed stands. ";
 
     /**
+     * The client's text for an error with nothing more specific to say: the {@code message:} of a
+     * caught exception whose {@code getMessage()} is {@code null} and whose handler has no
+     * {@code description:}, and the opening of the default {@code unmatchedMessage}, which adds the
+     * reference.
+     */
+    public static final String GENERIC_ERROR_MESSAGE = "An error occurred.";
+
+    /**
      * The consumer-implemented callback that bounds how many keys one batched query carries; held
      * by the runtime beside {@link #FETCHER_ERROR_LOG_CLASS_NAME} and read by
      * {@code ErrorRouter.loaderOptions}.
@@ -3151,11 +3159,13 @@ public final class ConnectionRuntimeClassGenerator {
     /**
      * The consumer-implemented {@code FetcherErrorResponse}: default methods only, no abstract
      * one, so it is deliberately not a functional interface and a consumer overrides only what it
-     * needs. The defaults are the only spelling of Graphitron's client-facing text for a fetcher
-     * exception: {@code ErrorRouter} calls a default instance when none is configured rather than
-     * restating them. That includes the {@link #SERVICE_FAILED_NOTICE} the default
-     * {@code unmatchedMessage} puts in front on a field {@code ownedConnections} reports as
-     * service-controlled.
+     * needs. The defaults spell Graphitron's client-facing text for a fetcher exception:
+     * {@code ErrorRouter} calls a default instance when none is configured rather than restating
+     * them. That includes the {@link #SERVICE_FAILED_NOTICE} the default {@code unmatchedMessage}
+     * puts in front on a field {@code ownedConnections} reports as service-controlled. The one text
+     * {@code ErrorRouter} settles itself is {@link #GENERIC_ERROR_MESSAGE} for a caught exception
+     * with no message, before {@code matchedMessage} is asked, so the hook never sees a
+     * {@code null} default.
      */
     private static TypeSpec fetcherErrorResponse(ClassName self, ClassName clientException,
                                                  ClassName ownedConnections) {
@@ -3190,11 +3200,13 @@ public final class ConnectionRuntimeClassGenerator {
                 + "{@code defaultMessage} for the errors you leave alone.\n"
                 + "@param source the exception the handler caught, the error entry's source\n"
                 + "@param defaultMessage what Graphitron returns without this method: the handler's\n"
-                + "{@code description:}, else the exception's own message\n"
+                + "{@code description:}, else the exception's own message, else, when that is\n"
+                + "{@code null}, {@code \"$L\"}; never {@code null}\n"
                 + "@param reference the reference minted for {@code source}, the one the log received\n"
                 + "@param env the {@code message} field's environment; {@code env.getParentType()} is the\n"
                 + "{@code @error} type\n"
-                + "@return the client's message; {@code null} falls back to {@code defaultMessage}\n")
+                + "@return the client's message; {@code null} falls back to {@code defaultMessage}\n",
+                GENERIC_ERROR_MESSAGE)
             .build();
         var clientErrorMessage = MethodSpec.methodBuilder("clientErrorMessage")
             .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
@@ -3219,7 +3231,7 @@ public final class ConnectionRuntimeClassGenerator {
             .addParameter(Throwable.class, "thrown")
             .addParameter(String.class, "reference")
             .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
-            .addStatement("$T message = $S + reference + $S", String.class, "An error occurred. Reference: ", ".")
+            .addStatement("$T message = $S + reference + $S", String.class, GENERIC_ERROR_MESSAGE + " Reference: ", ".")
             .addStatement("return $T.isServiceControlled(env) ? $S + message : message",
                 ownedConnections, SERVICE_FAILED_NOTICE)
             .addJavadoc("The top-level error's message when no handler caught the exception. The default is\n"

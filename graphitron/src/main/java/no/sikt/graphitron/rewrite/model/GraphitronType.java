@@ -362,7 +362,10 @@ public sealed interface GraphitronType
                 }
             }
 
-            /** No {@code description:}; {@code message} resolves to the source's own message. */
+            /**
+             * No {@code description:}; {@code message} resolves to the source's own message, or
+             * to a fixed text when the source has none ({@code getMessage()} is {@code null}).
+             */
             record FromSource() implements ClientMessage {}
         }
 

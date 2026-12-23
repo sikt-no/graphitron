@@ -201,8 +201,8 @@ class ErrorRouterClassGeneratorTest {
 
     @Test
     void defaultResponse_isAPrivateStaticFetcherErrorResponse() {
-        // The generated defaults are spelled once, on the interface: the router answers through a
-        // default instance rather than restating them.
+        // The generated defaults are spelled on the interface: the router answers through a
+        // default instance rather than restating them, and settles only a missing message itself.
         var field = generate().fieldSpecs().stream()
             .filter(f -> f.name().equals("DEFAULT_RESPONSE"))
             .findFirst().orElseThrow();
