@@ -387,7 +387,9 @@ consider an sql query a private thing and each emitter should have its own").
     That flip changes `map-types-to-tables.adoc` § "When a single object resolves to `null`" in the
     same commit as `TableChildNullContractExecutionTest`'s re-pin: today the passage gives a `@table`
     child whose columns are all null the walk's null, so its sentence splits from the nesting case,
-    which flips separately.
+    which flips separately. The batched single child (`@splitQuery`, and a discriminated one) flips
+    in the same commit, so a split field keeps answering as its inline form and consumers meet the
+    change once (R1274's ruling AI, Filip, 2026-12-23); R1274's last landing waits on it.
   * **A projection's SQL names read like the schema** `blocked`, on "The projection units are rendered
     from the store", with whose readers' flip it lands; off the critical path. The generated
     SQL is to be easy to read; a hashed name is hostile to that (Alf, 2026-11-13). Today an aliased
