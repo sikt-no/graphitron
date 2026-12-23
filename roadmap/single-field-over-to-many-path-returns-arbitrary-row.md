@@ -111,24 +111,26 @@ looks at the list depth; not run). The implementer checks that and files it if i
 Two landings.
 
 **1. A path's reach is stored once.** This is node L19 of R1228 ("A path's reach is stored once, at
-the path's grain"), which R1274 has taken as part of its landing 7i under its ruling (R). This item
-needs the fact and none of the rest of 7i, so L19 lands on its own, ahead of 7i, agreed with R1274's
-session first (not asked yet); if 7i lands first, this landing is already done. It must not become a third reader of
-`graphitron_join_path_step_to_one` that recombines steps for itself. What this item asks of it, beyond
-what the ruling states:
+the path's grain"), the first commit of R1274's landing 7i. R1274's session writes it and lands it on
+trunk on its own, ahead of the rest of 7i (agreed between the two sessions, 2026-12-23), so this item
+waits for it and writes no copy. What this item needs from it, and what that session has planned:
 
-* the answer names the first step that rides a key reaching several rows *and carries no condition of
-  its own*. Naming the first such step and whether it is conditioned is not enough: a path with two,
+* one row per path that names the first step riding a key that reaches several rows *and carries no
+  condition of its own* (planned as `graphitron_join_path_fan_out`, keyed as the path and referencing
+  that step). Naming the first such step and whether it is conditioned is not enough: a path with two,
   only the first conditioned, would pass;
-* a step from or to a table-valued function's result has a stated reason too, so the fact is total;
-  L19's text names three reasons and this is a fourth;
+* a stated reason for every step, one through a table-valued routine's result included, so the fact is
+  total. Ruling (R) names three reasons, and this needs a fourth, which is not ruled yet;
 * the two places that work reach out for themselves today, the routine write's rule and
-  `LiftQuery.Row.slotted`, read it from here on, as L19 says.
+  `LiftQuery.Row.slotted`, read it from there on, as L19 says. For the routine write that applies
+  ruling 2 already: a single-record routine write over a key step *with* a condition is refused today
+  and accepted from L19 on.
 
 **2. The refusal.** One rule file in `occurrence-depth-defects`,
 `graphitron_occurrence_single_value_path_entry_defect_rule.sql`, raising `SINGLE_VALUE_PATH_TO_MANY`
 at severity `error`, category `GRAPHITRON`:
 
+* It reads the path's fan-out off landing 1 and recombines no step facts of its own.
 * It reads field occurrences only (`graphitron_occurrence.kind = 'FIELD'`), since a path under an
   argument or input field lowers to an `EXISTS` and holds nothing.
 * `graphitron_occurrence_condition` and `graphitron_occurrence_lookup_key` are filled in earlier
@@ -140,8 +142,6 @@ at severity `error`, category `GRAPHITRON`:
   the detail, one detail per distinct table.
 * It replaces `ROUTINE_WRITE_PATH_FANS_OUT`, whose arm in
   `graphitron_occurrence_routine_write_entry_defect_rule.sql` asks the same question of one producer.
-  One visible effect: a single-record routine write over a key step *with* a condition is refused
-  today and accepted after, as the same path is on a read.
 
 A second code, `DEFAULT_ORDER_ON_SINGLE_VALUE`, refuses `@defaultOrder` on a field with no
 `graphitron_field_many` row, at the directive. It is an arm of
@@ -181,7 +181,8 @@ gives the same three remedies.
   path is a different defect", which recommends "an ordering or a narrower path", is replaced by a
   link to it.
 * `docs/architecture/reference/code-generation-triggers.adoc` says "A single-record routine write whose
-  path fans out is a defect"; it states the rule for every field holding one row.
+  path fans out is a defect". L19 rewords it for a condition on the step; here it states the rule for
+  every field holding one row.
 * `defaultOrder.adoc`: constraint for single-valued fields. `routine.adoc`: the write section
   links to the new section (it does not name the retired code). `splitQuery.adoc`: the single-valued example names its key's
   uniqueness.
@@ -202,8 +203,8 @@ gives the same three remedies.
   the field, a condition method alone, `@lookupKey`, `@pivot`, and a list. Refused although a condition
   is written: one on another step of the path; one on the first of two many steps; one on an argument;
   and one on a scalar field itself.
-* `facts/defects/routine-write-path-fans-out.graphqls` moves to the new code and gains the
-  key-with-condition write, now accepted.
+* `facts/defects/routine-write-path-fans-out.graphqls` moves to the new code. L19 gives it the
+  key-with-condition write, accepted.
 * `facts/defects/default-order-on-single-value.graphqls`, with a mutation field and a lookup field
   that keep drawing their own codes and not this one.
 * A test in the sakila example that fails the build is not needed; the example instead stops carrying
