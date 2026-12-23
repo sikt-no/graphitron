@@ -1,7 +1,7 @@
 ---
 id: R1074
 title: "A multi-table child connection pages and dispatches on the first column of a composite participant key"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 3
 theme: codegen-correctness
