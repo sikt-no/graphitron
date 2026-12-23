@@ -22,7 +22,8 @@ import java.util.function.Function;
  * <ul>
  *   <li>{@code AS_SENT}: the value at the end of the stored path, null wherever an input object on
  *       the way is absent;</li>
- *   <li>{@code ENUM_CONSTANT}: the value's name as the constant of the parameter's enum;</li>
+ *   <li>{@code ENUM_CONSTANT}: the value's name as the constant of the parameter's enum, or each
+ *       element's so into an array of them;</li>
  *   <li>{@code LIST_TO_ARRAY}: a list copied into an array of the parameter's component type, in the
  *       list's order, graphql-java handing a list over as a {@code java.util.List}, which the
  *       routine's array parameter does not take;</li>

@@ -8547,6 +8547,48 @@ class GraphQLQueryTest {
             .isEqualTo(countBefore + 1);
     }
 
+    // ===== Root @routine reads taking the mpaa_rating enum, one value or an array =====
+
+    /** The ids of the films rated one of {@code ratings}, read off {@code context} in film_id order. */
+    private static List<Integer> filmIdsRated(DSLContext context, String... ratings) {
+        return context.select(DSL.field("film_id", Integer.class)).from(DSL.table("film"))
+            .where(DSL.field("rating::text").in((Object[]) ratings))
+            .orderBy(DSL.field("film_id")).fetch(0, Integer.class);
+    }
+
+    private static List<Object> filmIds(Map<String, Object> data, String field) {
+        return ((List<Map<String, Object>>) data.get(field)).stream().map(f -> f.get("filmId")).toList();
+    }
+
+    @Test
+    void filmsRatedAny_aListOfTwoRatingsAnswersTheFilmsOfThoseRatings() {
+        // G and NC_17 reach films_rated_any as an array of MpaaRating constants, NC_17 the constant
+        // of the GraphQL value's name, whose literal is 'NC-17': the seed's films 2 and 4 (G) and 3
+        // (NC-17), and neither PG film.
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ filmsRatedAny(ratings: [G, NC_17]) { filmId } }");
+            var expected = filmIdsRated(snapshot, "G", "NC-17");
+            assertThat(expected).contains(2, 3, 4).doesNotContain(1, 5);
+            assertThat(filmIds(data, "filmsRatedAny")).containsExactlyInAnyOrderElementsOf(expected);
+        });
+    }
+
+    @Test
+    void filmsRated_oneRatingAnswersTheFilmsOfThatRating() {
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ filmsRated(rating: PG) { filmId } }");
+            var expected = filmIdsRated(snapshot, "PG");
+            assertThat(expected).contains(1, 5).doesNotContain(2, 3, 4);
+            assertThat(filmIds(data, "filmsRated")).containsExactlyInAnyOrderElementsOf(expected);
+        });
+    }
+
+    @Test
+    void filmsRatedAny_anEmptyListAnswersNoFilms() {
+        inSnapshot(snapshot -> assertThat(filmIds(executeOn(snapshot, "{ filmsRatedAny(ratings: []) { filmId } }"),
+            "filmsRatedAny")).isEmpty());
+    }
+
     // ===== Routine write: @routine on Mutation commits before the follow-up query =====
 
     /** Rentals of one (inventory, customer) pair: a count over rows the calling test names, not the table. */

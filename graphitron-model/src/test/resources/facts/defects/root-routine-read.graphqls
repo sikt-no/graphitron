@@ -1,9 +1,10 @@
 # A root @routine read's parameters and what the store refuses at them.
 #
 # Query.filmsRated binds pRating, which jOOQ types as its generated MpaaRating enum, to a GraphQL enum
-# argument: the value reaches the parameter as MpaaRating's constant of its name. Query.filmsForActor
-# binds two Int arguments, which arrive as sent, and Query.filmsByIds a list of Int into the
-# function's integer array, copied into it: the near misses.
+# argument: the value reaches the parameter as MpaaRating's constant of its name, and Query.filmsRatedAny
+# binds pRatings, an array of MpaaRating, to a list of them, each element read as its constant.
+# Query.filmsForActor binds two Int arguments, which arrive as sent, and Query.filmsByIds a list of Int
+# into the function's integer array, copied into it: the near misses.
 #
 # A parameter of one value takes what arrives as its own class. Query.filmsRatedByText binds pRating
 # to a String, which arrives as no MpaaRating, Query.filmsForActorByText pActorId to a String, and
@@ -12,10 +13,9 @@
 # An array parameter takes the list a path ends on. Query.filmsByPicks binds pFilmIds through the
 # list picks to each pick's id, a list above the path's last step: ROUTINE_ARGUMENT_PATH_UNSUPPORTED.
 # An array parameter takes a list too: Query.filmsById hands it one Int and Query.filmsByTitles a
-# list of String for its integers, each PARAMETER_MISMATCH. An array of enum constants is not read
-# element by element yet: Query.filmsRatedAny is ROUTINE_ENUM_ARRAY_UNSUPPORTED. A GraphQL enum value
-# the Java enum has no constant for throws when sent: Query.filmsRatedLoosely, whose LOOSE names no
-# MpaaRating, is ENUM_CONSTANT_MISSING.
+# list of String for its integers, each PARAMETER_MISMATCH. A GraphQL enum value the Java enum has no
+# constant for throws when sent: Query.filmsRatedLoosely, whose LOOSE names no MpaaRating, is
+# ENUM_CONSTANT_MISSING, and so is Query.filmsRatedAnyLoosely, a list of them into the array.
 #
 # A root routine's connection surfacing facets counts them over the rows its call returns:
 # Query.filmsForActorFaceted, a facet on its result's own title, is a near miss, a connection whose
@@ -143,6 +143,9 @@ type Query {
   filmsRatedLoosely(rating: LooseRating!): [RatedFilm!]
     @routine(name: "films_rated", argMapping: "pRating: rating")
     @defaultOrder(fields: [{name: "film_id"}])
+  filmsRatedAnyLoosely(ratings: [LooseRating!]!): [RatedFilm!]
+    @routine(name: "films_rated_any", argMapping: "pRatings: ratings")
+    @defaultOrder(fields: [{name: "film_id"}])
   actorsForActor(actorId: Int!, minLength: Int!): [ActorRow!]
     @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
     @defaultOrder(primaryKey: true)
@@ -152,27 +155,28 @@ type Query {
     @defaultOrder(primaryKey: true)
 }
 
-# A routine's parameter is an enum where the class its binding type names declares constants, and an
-# array takes a list copied into it.
+# A routine's parameter is an enum where the class its binding type names declares constants, an array
+# of them takes each element as its constant, and any other array takes a list copied into it.
 extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
-    where: "coordinate IN ('Query.filmsRated(rating:)', 'Query.filmsForActor(actorId:)', 'Query.filmsForActor(minLength:)', 'Query.filmsByIds(ids:)')", rows: """
+    where: "coordinate IN ('Query.filmsRated(rating:)', 'Query.filmsRatedAny(ratings:)', 'Query.filmsForActor(actorId:)', 'Query.filmsForActor(minLength:)', 'Query.filmsByIds(ids:)')", rows: """
   coordinate,                        extraction,    component
   Query.filmsByIds(ids:),            LIST_TO_ARRAY,
   Query.filmsForActor(actorId:),     AS_SENT,
   Query.filmsForActor(minLength:),   AS_SENT,
   Query.filmsRated(rating:),         ENUM_CONSTANT,
+  Query.filmsRatedAny(ratings:),     ENUM_CONSTANT,
   """)
 
 # Each refusal, at the @routine, the parameter its detail; the near misses draw none.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
-    where: "coordinate LIKE 'Query.%' AND code IN ('PARAMETER_MISMATCH', 'ROUTINE_ARGUMENT_PATH_UNSUPPORTED', 'ROUTINE_ENUM_ARRAY_UNSUPPORTED', 'ENUM_CONSTANT_MISSING')", rows: """
+    where: "coordinate LIKE 'Query.%' AND code IN ('PARAMETER_MISMATCH', 'ROUTINE_ARGUMENT_PATH_UNSUPPORTED', 'ENUM_CONSTANT_MISSING')", rows: """
   coordinate,                code
   Query.filmsById,           PARAMETER_MISMATCH
   Query.filmsByPicks,        ROUTINE_ARGUMENT_PATH_UNSUPPORTED
   Query.filmsByTitles,       PARAMETER_MISMATCH
   Query.filmsForActorByText, PARAMETER_MISMATCH
   Query.filmsForActors,      PARAMETER_MISMATCH
-  Query.filmsRatedAny,       ROUTINE_ENUM_ARRAY_UNSUPPORTED
+  Query.filmsRatedAnyLoosely, ENUM_CONSTANT_MISSING
   Query.filmsRatedByText,    PARAMETER_MISMATCH
   Query.filmsRatedLoosely,   ENUM_CONSTANT_MISSING
   """)
@@ -182,7 +186,6 @@ extend schema @assertContains(relation: "graphitron_defect_detail", rows: """
   PARAMETER_MISMATCH,                pFilmIds
   ROUTINE_ARGUMENT_PATH_UNSUPPORTED, pFilmIds
   PARAMETER_MISMATCH,                pActorId
-  ROUTINE_ENUM_ARRAY_UNSUPPORTED,    pRatings
   PARAMETER_MISMATCH,                pRating
   ENUM_CONSTANT_MISSING,             LooseRating.LOOSE
   """)

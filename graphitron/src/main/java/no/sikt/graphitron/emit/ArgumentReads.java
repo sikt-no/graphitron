@@ -184,10 +184,19 @@ final class ArgumentReads {
     /**
      * An enum argument into a Java enum. graphql-java hands an enum value over as its runtime value,
      * the string the schema gives it, so the string is read off the fetch and turned into the
-     * parameter's constant of the same name, or into a list of them.
+     * parameter's constant of the same name, or into a list or an array of them. An array keeps the
+     * list's order and its nulls, as a list copied into an array does.
      */
     static List<CodeBlock> enumConstant(TypeName type, String local, List<String> path) {
         var wire = local + "Wire";
+        if (type instanceof ArrayTypeName array) {
+            var element = array.componentType();
+            var name = local + "Name";
+            return List.of(value(ParameterizedTypeName.get(LIST, STRING), wire, path),
+                CodeBlock.of("$T $L = $L == null ? null : $L.stream().map($L -> $L == null ? null : $T.valueOf($L))"
+                        + ".toArray($T[]::new)",
+                    type, local, wire, wire, name, name, element, name, element));
+        }
         if (type instanceof ParameterizedTypeName list && LIST.equals(list.rawType())) {
             var element = list.typeArguments().getFirst();
             return List.of(value(ParameterizedTypeName.get(LIST, STRING), wire, path),

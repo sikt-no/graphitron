@@ -11199,7 +11199,7 @@ COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.declared_in IS '
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.parameter_name IS 'the name the parameter is bound under: the Java parameter''s, NULL where the class was compiled without -parameters, the name jOOQ gives a routine''s parameter in its generated method, or a write''s argument''s';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.takes_many IS 'whether the parameter takes many values: a Java parameter delivering MANY, a routine''s array parameter, or a write''s list argument';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.takes_input_object IS 'whether the parameter can take an input object: a Java parameter can, as a record or a bean graphitron builds; a routine''s parameter cannot, the function taking one value of its type';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.extraction IS 'how an argument is coerced into the parameter: ENUM_VALUE_OF where it takes one value of a Java enum, Enum.valueOf of the bound name, DIRECT otherwise. A Java parameter''s is code_method_parameter.extraction; a routine''s is ENUM_VALUE_OF where it takes one value of a class the graph read that declares enum constants';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.extraction IS 'how an argument is coerced into the parameter: ENUM_VALUE_OF where it takes values of a Java enum, Enum.valueOf of each bound name, DIRECT otherwise. A Java parameter''s is code_method_parameter.extraction; a routine''s is ENUM_VALUE_OF where it takes one value, or an array, of a class the graph read that declares enum constants, each element taken so';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_source_name IS 'the catalog partition of the table whose generated jOOQ record the parameter takes, itself or as its element type; NULL where it takes no table''s record';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_schema IS 'the SQL schema of that table';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_table IS 'the table whose record the parameter takes, itself or as its element type: for a Java parameter graphitron_call_parameter_table''s RECORD fit at the method and position, for a write''s input object argument the table written. An argument binding the parameter lands there, the input filling that record. Decided by the method and the position, not by what fills it, so stated here once and never on a fill. NULL where the parameter takes no table''s record, and always for a routine''s';
@@ -11609,7 +11609,7 @@ CREATE TABLE graphitron_occurrence_call_parameter_defect (
   CHECK (code IN ('PARAMETER_UNFILLED', 'PARAMETER_FILLED_TWICE',
                   'PARAMETER_NAMES_MISSING', 'PARAMETER_MISMATCH', 'PARAMETER_TYPE_UNSPELLED',
                   'ROUTINE_SOURCE_AT_ROOT', 'ROUTINE_BOUND_INPUT_FILTERED',
-                  'ROUTINE_ARGUMENT_PATH_UNSUPPORTED', 'ROUTINE_ENUM_ARRAY_UNSUPPORTED'))
+                  'ROUTINE_ARGUMENT_PATH_UNSUPPORTED'))
 );
 COMMENT ON TABLE graphitron_occurrence_call_parameter_defect IS 'A parameter of a call that nothing binds, that two fills bind, or that cannot take what fills it: one row per occurrence, call, parameter and code. For example a method taking String query on a field with no argument by that name and no pair naming it is PARAMETER_UNFILLED at that parameter, under each occurrence of the call.';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.graph_name IS 'the owning graph''s partition';
@@ -11618,7 +11618,7 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.call IS 'which of 
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.call_kind IS 'the call''s kind, the split its writing stages share it by';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.position IS 'the parameter''s position in the call';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.parameter_name IS 'the parameter''s name, what a message names; NULL where the class was compiled without its names';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.code IS 'PARAMETER_UNFILLED, PARAMETER_FILLED_TWICE, PARAMETER_NAMES_MISSING, PARAMETER_MISMATCH, ROUTINE_SOURCE_AT_ROOT, ROUTINE_BOUND_INPUT_FILTERED, ROUTINE_ARGUMENT_PATH_UNSUPPORTED or ROUTINE_ENUM_ARRAY_UNSUPPORTED, completing the key';
+COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.code IS 'PARAMETER_UNFILLED, PARAMETER_FILLED_TWICE, PARAMETER_NAMES_MISSING, PARAMETER_MISMATCH, ROUTINE_SOURCE_AT_ROOT, ROUTINE_BOUND_INPUT_FILTERED or ROUTINE_ARGUMENT_PATH_UNSUPPORTED, completing the key';
 CREATE INDEX graphitron_occurrence_call_parameter_defect_graph_code_ix ON graphitron_occurrence_call_parameter_defect (graph_name, code);
 COMMENT ON INDEX graphitron_occurrence_call_parameter_defect_graph_code_ix IS 'Serves the method binding and producer defect rules, which read one graph''s defects of one code: led by the graph, so no plan reaches the rows through the code alone and reads every graph''s.';
 
@@ -11997,7 +11997,7 @@ COMMENT ON TABLE graphitron_occurrence_binding_extraction IS 'How the value an a
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.coordinate IS 'the argument or input-field occurrence binding the parameter';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.bound IS 'the parameter, spelled as graphitron_occurrence_binding_parameter spells it';
-COMMENT ON COLUMN graphitron_occurrence_binding_extraction.extraction IS 'how the value reaches the parameter: SCALAR_COMPONENT, one component of a generated scalar decoded once per call; NODE_ID_RECORD, a node id decoded into its record, the parameter taking the key column component names, or the record or a tuple of its key whole where component is null, as graphitron_occurrence_node_id_shape states at the slot; BUILT, an input object built into its class; LIST_TO_ARRAY, a list copied into the array a routine parameter takes; ENUM_CONSTANT, an enum value as the Java enum''s constant of its name; AS_SENT, the value as it arrives, which a node id never is: an argument wanting the id as sent declares no @nodeId';
+COMMENT ON COLUMN graphitron_occurrence_binding_extraction.extraction IS 'how the value reaches the parameter: SCALAR_COMPONENT, one component of a generated scalar decoded once per call; NODE_ID_RECORD, a node id decoded into its record, the parameter taking the key column component names, or the record or a tuple of its key whole where component is null, as graphitron_occurrence_node_id_shape states at the slot; BUILT, an input object built into its class; LIST_TO_ARRAY, a list copied as it arrives into the array a routine parameter takes; ENUM_CONSTANT, an enum value as the Java enum''s constant of its name, each element so where the parameter takes a list or an array; AS_SENT, the value as it arrives, which a node id never is: an argument wanting the id as sent declares no @nodeId';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.component IS 'the component of the generated scalar the parameter takes, always at SCALAR_COMPONENT; at NODE_ID_RECORD the key column of the decoded record the pair names past the id, null where the record or a tuple of its key is taken whole; null otherwise';
 
 CREATE TABLE graphitron_occurrence_producer_node (
@@ -18050,8 +18050,6 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A voucher marker''s vouchesFor names something that is no field of the type for the voucher''s vouched-for values to be read off or parse into: a name the type does not declare, the voucher field, or a nested selection.'),
   ('ROUTINE_ARGUMENT_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_ARGUMENT_PATH_UNSUPPORTED',
    'A root @routine parameter taking an array is bound along a path that reads through a list above its last name, and the call copies only the list the path ends on into the array: bind the list itself.'),
-  ('ROUTINE_ENUM_ARRAY_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_ENUM_ARRAY_UNSUPPORTED',
-   'A root @routine parameter takes an array of a Java enum''s constants, and the call copies a list into the array as it arrives, without reading each element as its constant: bind a parameter taking an array of the enum''s names, or one constant at a time.'),
   ('ROUTINE_LOOKUP_DEFERRED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_LOOKUP_DEFERRED',
    '@routine with @lookupKey on one field, at the root or as a step of a split child''s path, classifies but graphitron does not generate it yet.'),
   ('MUTATION_WITHOUT_VERB', 'error', 'GRAPHITRON', 'GRAPHITRON_MUTATION_WITHOUT_VERB',

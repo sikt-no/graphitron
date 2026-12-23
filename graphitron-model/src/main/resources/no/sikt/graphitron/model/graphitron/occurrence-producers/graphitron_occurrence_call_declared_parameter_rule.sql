@@ -41,8 +41,8 @@ SELECT m.graph_name,
    AND rt.method_name = p.method_name AND rt.descriptor = p.descriptor AND rt.position = p.position
  WHERE m.graph_name = ?1 AND m.call_kind = ?2
 UNION ALL
--- A routine's parameter taking one value of a class the graph read that declares enum constants is
--- handed Enum.valueOf of the argument; any other takes it as sent.
+-- A routine's parameter taking one value, or an array, of a class the graph read that declares enum
+-- constants is handed Enum.valueOf of each value the argument sends; any other takes it as sent.
 SELECT oc.graph_name,
        oc.coordinate,
        oc.call,
@@ -55,8 +55,7 @@ SELECT oc.graph_name,
        sp.delivery = 'MANY',
        TRUE,
        FALSE,
-       CASE WHEN sp.delivery = 'DIRECT'
-             AND EXISTS (SELECT 1 FROM code_classpath_class g
+       CASE WHEN EXISTS (SELECT 1 FROM code_classpath_class g
                            JOIN code_enum_constant k
                              ON k.source_name = g.source_name AND k.class_name = g.class_name
                           WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND g.class_name = sp.element_class)

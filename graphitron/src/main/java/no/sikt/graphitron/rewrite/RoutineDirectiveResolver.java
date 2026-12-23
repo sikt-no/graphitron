@@ -381,9 +381,9 @@ final class RoutineDirectiveResolver {
      *       non-scalar leaf).</li>
      *   <li>The shared coercion-aware gate, {@link ServiceCatalog#argExtraction}. Three outcomes,
      *       not two: a rejection is an authoring error, a {@link CallSiteExtraction.Direct}
-     *       extraction proceeds, and any other extraction is a deferral: the routine call
-     *       emitter renders a direct read only, so an enum or converted leaf would need the
-     *       coercing arms that do not emit yet.</li>
+     *       extraction proceeds, and any other extraction is a deferral at a child field's
+     *       routine, whose call reads argument values directly. At a root the call is emitted
+     *       from the store, which reads an enum leaf as its constant, so the gate stands aside.</li>
      * </ol>
      *
      * <p>Both checks stand aside on a leaf carrying {@code @nodeId}, because neither is about the
@@ -440,7 +440,8 @@ final class RoutineDirectiveResolver {
             return isRoot ? null : rejected.rejection(); // at a root, the store's PARAMETER_MISMATCH
         }
         var resolved = ((ServiceCatalog.ArgExtraction.Resolved) extraction).extraction();
-        if (!(resolved instanceof CallSiteExtraction.Direct)) {
+        // At a root the store states the enum read, ENUM_CONSTANT, one value or each element of a list.
+        if (!(resolved instanceof CallSiteExtraction.Direct) && !isRoot) {
             return Rejection.deferred(
                 "@routine parameter '" + param.name() + "' binds to '" + path.asString()
                 + "', which needs a " + resolved.getClass().getSimpleName()

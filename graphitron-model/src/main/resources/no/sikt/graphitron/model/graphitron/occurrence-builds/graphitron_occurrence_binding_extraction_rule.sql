@@ -5,10 +5,11 @@
 -- names one past it; a node id decoded into its record, the parameter taking the key column the pair
 -- names past the id or the record or a tuple of the key whole, as graphitron_occurrence_node_id_shape
 -- states at the slot, and never the id as sent (Alf, 2026-11-26);
--- an input object built into the class graphitron_occurrence_built_class states; a list copied into
--- the array a routine's parameter takes; a value as the constant of its name where the parameter
--- is a Java enum, as the declared parameter's extraction states it; and as it arrives otherwise. In that order, the first
--- that holds.
+-- an input object built into the class graphitron_occurrence_built_class states; a value as the
+-- constant of its name where the parameter is a Java enum, as the declared parameter's extraction
+-- states it, each element so where a routine's parameter takes an array of one; a list copied into
+-- the array a routine's parameter takes; and as it arrives otherwise. In that order, the first that
+-- holds.
 SELECT b.graph_name,
        b.coordinate,
        b.bound,
@@ -17,8 +18,8 @@ SELECT b.graph_name,
             WHEN it.type_kind = 'INPUT_OBJECT'
              AND EXISTS (SELECT 1 FROM graphitron_occurrence_built_class bc
                           WHERE bc.graph_name = b.graph_name AND bc.coordinate = b.coordinate) THEN 'BUILT'
-            WHEN b.call_kind = 'ROUTINE' AND dp.takes_many THEN 'LIST_TO_ARRAY'
             WHEN dp.extraction = 'ENUM_VALUE_OF' THEN 'ENUM_CONSTANT'
+            WHEN b.call_kind = 'ROUTINE' AND dp.takes_many THEN 'LIST_TO_ARRAY'
             ELSE 'AS_SENT' END AS extraction,
        COALESCE(al.trailing_name, kn.column_name) AS component
   FROM graphitron_occurrence_binding_parameter b

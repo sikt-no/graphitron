@@ -525,6 +525,13 @@ type Query {
             name: "films_for_actor"
             argMapping: "pActorId: actorId, pMinLength: minLength"
         )
+    # An enum argument bound to a routine parameter taking the mpaa_rating enum jOOQ generates as
+    # MpaaRating: the value reaches it as the constant of its name. A list of them bound to a
+    # parameter taking mpaa_rating[] reaches it as an array of those constants, in the list's order.
+    filmsRated(rating: MpaaRating!): [Film!]!
+        @routine(name: "films_rated", argMapping: "pRating: rating")
+    filmsRatedAny(ratings: [MpaaRating!]!): [Film!]!
+        @routine(name: "films_rated_any", argMapping: "pRatings: ratings")
     # An omitted @nodeId in a key projection reaches the routine as null, and the NULL-tolerant
     # function decides what absence means. Three coordinates, one rule, differing only in where the
     # optionality sits and which consumer reads the projected value.
