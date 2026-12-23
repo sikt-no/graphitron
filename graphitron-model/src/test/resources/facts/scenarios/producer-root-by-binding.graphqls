@@ -3,7 +3,9 @@
 # Query is a type bound to no slot, so the same field there is no root's, and nothing in the schema
 # reaches Query, no field returning it, so it is fetched by nothing. A @service on a type nothing in
 # the schema reaches runs nothing either (Alf, 2026-11-19): Query.rated is a SERVICE candidate only,
-# with no producer and no fetcher, as notRoot has none.
+# with no producer and no fetcher, as notRoot has none. The shapes only a root may carry are no
+# root's here either: Query.forActor's @routine read and Query.addFilm's INSERT draw no defect and
+# no fetcher, and the generator emits Api as the query root and nothing for Query.
 
 schema { query: Api }
 
@@ -14,9 +16,14 @@ type Api {
   allFilms: [Film!]!
 }
 
+input FilmInput @table(name: "film") { title: String }
+
 type Query {
   rated: Int @service(service: {className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService", method: "filmCount"})
   notRoot: [Film!]!
+  forActor(actorId: Int!, minLength: Int!): [Film!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
 }
 
 extend schema @expectEquals(relation: "graphitron_producer", where: "type_name IN ('Api', 'Query')", rows: """
@@ -38,6 +45,4 @@ extend schema @expectEquals(relation: "graphitron_type_schema_reach", rows: """
   Film
   """)
 
-extend schema @assertEmpty(relation: "graphitron_fetcher", where: "type_name = 'Query' AND field_name = 'notRoot'")
-
-extend schema @assertEmpty(relation: "graphitron_fetcher", where: "type_name = 'Query' AND field_name = 'rated'")
+extend schema @assertEmpty(relation: "graphitron_fetcher", where: "type_name = 'Query'")

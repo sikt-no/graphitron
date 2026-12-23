@@ -101,9 +101,6 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  */
 class TypeBuilder {
 
-
-    private static final Set<String> ROOT_TYPE_NAMES = Set.of("Query", "Mutation", "Subscription");
-
     private final BuildContext ctx;
     private final ServiceCatalog svc;
     private final Map<String, Class<?>> recordBackingClasses = new LinkedHashMap<>();
@@ -1080,7 +1077,8 @@ class TypeBuilder {
         SourceLocation location = locationOf(namedType);
 
         if (namedType instanceof GraphQLObjectType objType) {
-            if (ROOT_TYPE_NAMES.contains(name)) {
+            // A root is the type the schema binds to an operation, never a type named like one.
+            if (ctx.isRootType(name)) {
                 return new RootType(name, location);
             }
             // A @table + @error combination is no longer intercepted here: both claims are rows

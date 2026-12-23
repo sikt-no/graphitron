@@ -961,6 +961,35 @@ class BuildContext {
     }
 
     /**
+     * Whether {@code typeName} serves a root operation. The roots are what the schema binds: a written
+     * schema definition states every one, and the names {@code Query}, {@code Mutation} and
+     * {@code Subscription} answer only where none is written, the rule the store's
+     * {@code graphql_root_operation} follows too. Never a type's name alone.
+     */
+    boolean isRootType(String typeName) {
+        return isQueryRoot(typeName) || isMutationRoot(typeName) || isSubscriptionRoot(typeName);
+    }
+
+    /** Whether {@code typeName} is the type the schema binds to the query operation. */
+    boolean isQueryRoot(String typeName) {
+        return bindsTo(schema == null ? null : schema.getQueryType(), typeName);
+    }
+
+    /** Whether {@code typeName} is the type the schema binds to the mutation operation. */
+    boolean isMutationRoot(String typeName) {
+        return bindsTo(schema == null ? null : schema.getMutationType(), typeName);
+    }
+
+    /** Whether {@code typeName} is the type the schema binds to the subscription operation. */
+    boolean isSubscriptionRoot(String typeName) {
+        return bindsTo(schema == null ? null : schema.getSubscriptionType(), typeName);
+    }
+
+    private static boolean bindsTo(GraphQLObjectType root, String typeName) {
+        return root != null && root.getName().equals(typeName);
+    }
+
+    /**
      * Whether {@code payloadTypeName} is the (unwrapped) return type of a root {@code @service} field
      * on Query or Mutation. Read straight off the assembled schema, so it is independent of
      * field-classification order. The single producer of this fact, shared by

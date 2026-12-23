@@ -3613,11 +3613,11 @@ class FieldBuilder {
         String name = fieldDef.getName();
         SourceLocation location = locationOf(fieldDef);
 
-        // The root position is read once here and feeds the chain interception's root arms
-        // below, so no second string-comparison site appears.
+        // The root position is read once here, off the operation the schema binds the parent to and
+        // never off its name, and feeds the chain interception's root arms below.
         boolean isRoot = parentType instanceof RootType;
-        boolean isQueryRoot = isRoot && parentTypeName.equals("Query");
-        boolean isMutationRoot = isRoot && parentTypeName.equals("Mutation");
+        boolean isQueryRoot = isRoot && ctx.isQueryRoot(parentTypeName);
+        boolean isMutationRoot = isRoot && ctx.isMutationRoot(parentTypeName);
 
         // A @service field is the store's whole, at the root and under any parent: the store emits
         // its fetcher and its defects are the only refusals it has, so the walk resolves nothing of
@@ -4521,10 +4521,10 @@ class FieldBuilder {
             return new UnclassifiedField(parentTypeName, fieldDef.getName(), locationOf(fieldDef),
                 new PivotError.RecordBackedParent(parentTypeName + "." + fieldDef.getName(), parentTypeName));
         }
-        if (parentTypeName.equals("Mutation")) {
+        if (ctx.isMutationRoot(parentTypeName)) {
             return classifyMutationField(fieldDef, parentTypeName);
         }
-        if (parentTypeName.equals("Query")) {
+        if (ctx.isQueryRoot(parentTypeName)) {
             return classifyQueryField(fieldDef, parentTypeName);
         }
         return new UnclassifiedField(parentTypeName, fieldDef.getName(), locationOf(fieldDef),

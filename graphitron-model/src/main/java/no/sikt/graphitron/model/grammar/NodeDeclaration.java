@@ -8,7 +8,6 @@ import graphql.schema.GraphQLObjectType;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 
 import java.util.Locale;
-import java.util.Set;
 
 import static no.sikt.graphitron.model.grammar.DirectiveArgs.argString;
 
@@ -75,9 +74,6 @@ public final class NodeDeclaration {
     public static final String ARG_RESOLVABLE = "resolvable";
 
 
-    /** The root operation types, which a {@code @table} binds no table on. */
-    private static final Set<String> ROOT_TYPES = Set.of("Query", "Mutation", "Subscription");
-
     private final JooqCatalog catalog;
 
     /**
@@ -97,7 +93,7 @@ public final class NodeDeclaration {
      * whose backing class publishes node metadata.
      */
     public boolean isNodeType(GraphQLObjectType obj) {
-        if (!obj.hasAppliedDirective(DIR_TABLE) || !bindsATable(obj.getName(), boundTableName(obj))) {
+        if (!obj.hasAppliedDirective(DIR_TABLE) || !bindsATable(boundTableName(obj))) {
             return false;
         }
         return obj.hasAppliedDirective(DIR_NODE)
@@ -110,7 +106,7 @@ public final class NodeDeclaration {
      * read off the AST.
      */
     public boolean isNodeType(ObjectTypeDefinition obj) {
-        if (!hasDirective(obj, DIR_TABLE) || !bindsATable(obj.getName(), boundTableName(obj))) {
+        if (!hasDirective(obj, DIR_TABLE) || !bindsATable(boundTableName(obj))) {
             return false;
         }
         return hasDirective(obj, DIR_NODE)
@@ -119,12 +115,12 @@ public final class NodeDeclaration {
 
     /**
      * Whether a type's {@code @table} binds exactly one table, as {@code graphitron_tabletype} binds
-     * it: a root operation type binds none, and a name the catalog does not hold, or holds in
-     * several schemas, binds none either.
+     * it: a name the catalog does not hold, or holds in several schemas, binds none. A {@code @table}
+     * on a root operation type is the store's {@code ROOT_OPERATION_TYPE_TABLE_BOUND}, which stops the
+     * build before this is asked; the roots are what the schema binds, never what a type is called.
      */
-    private boolean bindsATable(String typeName, String tableSqlName) {
+    private boolean bindsATable(String tableSqlName) {
         return catalog != null
-            && !ROOT_TYPES.contains(typeName)
             && catalog.findTable(tableSqlName) instanceof JooqCatalog.TableResolution.Resolved;
     }
 

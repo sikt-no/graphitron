@@ -703,7 +703,7 @@ final class RecordBindingResolver {
      * anywhere else, and a routine name that resolves to no table-valued function.
      */
     private void groundRoutineReturnType(GraphQLObjectType parent, GraphQLFieldDefinition field) {
-        if ("Mutation".equals(parent.getName())) return;
+        if (ctx.isMutationRoot(parent.getName())) return;
         var chain = field.getAppliedDirectives().stream()
             .filter(d -> DIR_ROUTINE.equals(d.getName()) || DIR_REFERENCE.equals(d.getName()))
             .toList();
@@ -751,7 +751,7 @@ final class RecordBindingResolver {
      * names, a failed name-match derivation, and unloadable record classes.
      */
     private void groundRoutineMutationField(GraphQLObjectType parent, GraphQLFieldDefinition field) {
-        if (!"Mutation".equals(parent.getName())) return;
+        if (!ctx.isMutationRoot(parent.getName())) return;
         if (!field.hasAppliedDirective(DIR_ROUTINE)) return;
         if (field.hasAppliedDirective(DIR_REFERENCE)) return;
 

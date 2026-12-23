@@ -35,6 +35,9 @@ class ServedSchemaTest {
     /** A scenario whose reached Store shares a union with City and an interface with Town, neither returned. */
     private static final String UNRETURNED_CONTAINER = "no.sikt.graphitron.generated.facts.container_nothing_returns";
 
+    /** A scenario whose schema definition binds Api to the query, beside a type named Query it leaves unbound. */
+    private static final String ROOT_BY_BINDING = "no.sikt.graphitron.generated.facts.producer_root_by_binding";
+
     @Test
     void everyScenarioServesTheTypesItPrints() throws Exception {
         List<String> packages;
@@ -80,6 +83,15 @@ class ServedSchemaTest {
         assertThat(schemaClassMethods(UNRETURNED_CONTAINER, "Actor")).contains("registerFetchers");
     }
 
+    @Test
+    void theRootIsTheTypeTheSchemaDefinitionBindsAndATypeNamedQueryIsNone() throws Exception {
+        assertThat(schema(ROOT_BY_BINDING).getQueryType().getName()).isEqualTo("Api");
+        assertThat(schemaClassMethods(ROOT_BY_BINDING, "Api")).contains("registerFetchers");
+        assertThat(schemaClassMethods(ROOT_BY_BINDING, "Query")).contains("type").doesNotContain("registerFetchers");
+        assertThat(Files.exists(GENERATED.resolve(ROOT_BY_BINDING.replace('.', '/')).resolve("fetchers/QueryFetchers.java")))
+            .isFalse();
+    }
+
     private static List<String> schemaClassMethods(String outputPackage, String typeName) throws Exception {
         return Stream.of(Class.forName(outputPackage + ".schema." + typeName + "Type").getMethods())
             .map(java.lang.reflect.Method::getName).toList();
@@ -99,12 +111,15 @@ class ServedSchemaTest {
         return names;
     }
 
-    private static TreeSet<String> served(String outputPackage) throws Exception {
+    private static GraphQLSchema schema(String outputPackage) throws Exception {
         Consumer<GraphQLSchema.Builder> untouched = builder -> { };
-        var schema = (GraphQLSchema) Class.forName(outputPackage + ".Graphitron")
+        return (GraphQLSchema) Class.forName(outputPackage + ".Graphitron")
             .getMethod("buildSchema", Consumer.class).invoke(null, untouched);
+    }
+
+    private static TreeSet<String> served(String outputPackage) throws Exception {
         var names = new TreeSet<String>();
-        schema.getAllTypesAsList().stream().map(GraphQLNamedType::getName)
+        schema(outputPackage).getAllTypesAsList().stream().map(GraphQLNamedType::getName)
             .filter(ServedSchemaTest::authored).forEach(names::add);
         return names;
     }
