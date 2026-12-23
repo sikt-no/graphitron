@@ -6269,25 +6269,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void subscriptionRoutineChainLandsGenericSubscriptionDeferred() {
-        // D1 — a Subscription routine chain falls through to classifyRootField's generic
-        // Subscription Deferred (everything on Subscription lands there); it is not routed to the
-        // Query routine classifier.
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type Query { film: Film }
-            type Subscription {
-              recentFilms(actorId: Int!, minLength: Int!): [Film!]!
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-                @reference(path: [{table: "film"}])
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Subscription", "recentFilms");
-        assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason()).contains("Subscription is not supported");
-    }
-
-    @Test
     void mutationRepeatedReferenceChainLandsMutationFallbackNotRootHeadRejection() {
         // D1 — a Mutation multi-node chain with no routine node (repeated @reference) falls
         // through to classifyMutationField, landing the Mutation "both absent" fallback rather than

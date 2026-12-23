@@ -239,19 +239,6 @@ class PivotValidationTest {
     }
 
     @Test
-    void rootField_rejected() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Texts { nob: String }
-            type Query {
-              texts: Texts @reference(path: [{table: "film_translation"}])
-                @pivot(on: "lang_code", value: "title_txt")
-            }
-            """);
-        assertThat(rejectionOf(schema, "Query", "texts"))
-            .isInstanceOf(PivotError.RecordBackedParent.class);
-    }
-
-    @Test
     void classifyTimeRejections_surfaceThroughValidate() {
         var schema = TestSchemaHelper.buildSchema(pivotFilmSchema(
             "type Texts { nob: String! }",

@@ -3633,17 +3633,13 @@ class FieldBuilder {
                 && MutationInputResolver.parseDmlKind(fieldDef)
                     instanceof MutationInputResolver.DmlKindResult.Kind(var kind)
                 && (kind == DmlKind.INSERT || kind == DmlKind.UPDATE || kind == DmlKind.DELETE)) {
-            return boundAsOperationRoot(parentTypeName)
-                ? new StoreOwnedField(parentTypeName, name, location)
-                : unboundRootField(parentTypeName, name, location);
+            return new StoreOwnedField(parentTypeName, name, location);
         }
 
         // A query root @routine read is the store's whole in the same way: the store renders the read,
         // what it returns and any payload's re-read, and refuses every shape it does not render.
         if (isQueryRoot && fieldDef.hasAppliedDirective(DIR_ROUTINE)) {
-            return boundAsOperationRoot(parentTypeName)
-                ? new StoreOwnedField(parentTypeName, name, location)
-                : unboundRootField(parentTypeName, name, location);
+            return new StoreOwnedField(parentTypeName, name, location);
         }
 
         // Mutually exclusive claiming directives are no longer intercepted here: every claim is
@@ -3671,14 +3667,12 @@ class FieldBuilder {
             boolean isMutationWriteChain = isMutationRoot && routineApplications > 0 && chainDirectives.size() > 1;
             // The root-head rule (and the root chain classifiers below, whose leaves' source()
             // asserts the matching root) applies to Query chains and Mutation write chains alike;
-            // Subscription chains fall through to classifyRootField's generic Deferred.
+            // a field on the subscription root never reaches the walk, the store refusing it as
+            // SUBSCRIPTION_FIELD.
             if ((isQueryRoot || isMutationWriteChain) && !DIR_ROUTINE.equals(chainDirectives.get(0))) {
-                if (boundAsOperationRoot(parentTypeName)) {
-                    throw new IllegalStateException("root chain on " + parentTypeName + "." + name
-                        + " starting with @reference, which the store refuses as ROOT_REFERENCE_WITHOUT_ROUTINE"
-                        + " before the walk reads it");
-                }
-                return unboundRootField(parentTypeName, name, location);
+                throw new IllegalStateException("root chain on " + parentTypeName + "." + name
+                    + " starting with @reference, which the store refuses as ROOT_REFERENCE_WITHOUT_ROUTINE"
+                    + " before the walk reads it");
             }
             // A second routine node needs the multi-lateral emit and stays typed Deferred, at
             // root and child positions alike.
@@ -3693,8 +3687,8 @@ class FieldBuilder {
                 return classifyChildRoutineChain(fieldDef, parentTypeName, parentType, name, location);
             }
             // Remaining shapes fall through: the Mutation single-node @routine (classifyMutationField's top
-            // check, a typed Deferred), Mutation/Subscription non-routine or Subscription
-            // routine chains (their classifyRootField stories), and child chains of repeated
+            // check, a typed Deferred), Mutation non-routine chains (its classifyRootField
+            // story), and child chains of repeated
             // @reference applications with no routine node, whose concatenated path the ordinary
             // classification below consumes like any longer @reference path.
         }
@@ -3713,30 +3707,6 @@ class FieldBuilder {
         }
 
         return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("parent type is unclassified"));
-    }
-
-    /**
-     * Whether the schema binds {@code typeName} as its query or mutation root. The walk reads a root
-     * by its type's name and the store by the operation the schema binds; the two differ only for a
-     * type named like a root that a written schema definition leaves unbound, which no root-only
-     * store refusal reaches.
-     */
-    private boolean boundAsOperationRoot(String typeName) {
-        var query = ctx.schema.getQueryType();
-        var mutation = ctx.schema.getMutationType();
-        return (query != null && query.getName().equals(typeName))
-            || (mutation != null && mutation.getName().equals(typeName));
-    }
-
-    /**
-     * A root-only shape on a type named like a root that the schema does not bind as one, which the
-     * store judges as no root field: the walk answers it without restating the store's root rules.
-     */
-    private static UnclassifiedField unboundRootField(String parentTypeName, String name,
-            SourceLocation location) {
-        return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-            "'" + parentTypeName + "' is named like a root operation type, but the schema definition "
-            + "does not bind it as one, so its fields are not root fields"));
     }
 
     /**
@@ -3799,9 +3769,6 @@ class FieldBuilder {
                     && walk.steps().get(0) instanceof JoinStep.Hop hop0
                     && (!(hop0.on() instanceof On.ColumnPairs) || hop0.filter() != null);
                 if (connection || conditionOnHop0) {
-                    if (!boundAsOperationRoot(parentTypeName)) {
-                        yield unboundRootField(parentTypeName, name, location);
-                    }
                     throw new IllegalStateException("the routine write " + parentTypeName + "." + name
                         + (connection
                             ? " returns a connection, which the store refuses as CONNECTION_RETURN"
@@ -4515,11 +4482,9 @@ class FieldBuilder {
     // ===== Root field classification (P5) =====
 
     private GraphitronField classifyRootField(GraphQLFieldDefinition fieldDef, String parentTypeName) {
-        // @pivot is a child-field projection off an SQL-backed parent row; a root field has no
-        // parent query to correlate with. Same typed arm as the record-backed-parent rejection.
         if (fieldDef.hasAppliedDirective(DIR_PIVOT)) {
-            return new UnclassifiedField(parentTypeName, fieldDef.getName(), locationOf(fieldDef),
-                new PivotError.RecordBackedParent(parentTypeName + "." + fieldDef.getName(), parentTypeName));
+            throw new IllegalStateException("@pivot on the root field " + parentTypeName + "."
+                + fieldDef.getName() + ", which the store refuses as PIVOT_AT_ROOT before the walk reads it");
         }
         if (ctx.isMutationRoot(parentTypeName)) {
             return classifyMutationField(fieldDef, parentTypeName);
@@ -4527,8 +4492,8 @@ class FieldBuilder {
         if (ctx.isQueryRoot(parentTypeName)) {
             return classifyQueryField(fieldDef, parentTypeName);
         }
-        return new UnclassifiedField(parentTypeName, fieldDef.getName(), locationOf(fieldDef),
-            Rejection.deferred("fields on '" + parentTypeName + "' (Subscription is not supported)"));
+        throw new IllegalStateException("the field " + parentTypeName + "." + fieldDef.getName()
+            + " on the subscription root, which the store refuses as SUBSCRIPTION_FIELD before the walk reads it");
     }
 
     private GraphitronField classifyQueryField(GraphQLFieldDefinition fieldDef, String parentTypeName) {
