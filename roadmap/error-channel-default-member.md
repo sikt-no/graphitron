@@ -22,11 +22,16 @@ The first consumer studied (sis, on Graphitron 9.4.4) makes all three a `Ugyldig
 
 ## Where the default sits in dispatch
 
-R1167 (`error-dispatch-matches-graphitron-9`) fixes dispatch as one order: `DATABASE` handlers, only when the outer exception is a `DataAccessException`, then `GENERIC` handlers. The default slots in as a conditional middle step, which reproduces Graphitron 9 for every schema that declares one and leaves a schema without one as R1167 has it:
+R1167 (`error-dispatch-matches-graphitron-9`) fixes dispatch as one order: `DATABASE` handlers, only for a database error (an outer `DataAccessException` or `SQLException`), then `GENERIC` handlers. The default slots in as a conditional middle step, which reproduces Graphitron 9 for every schema that declares one and leaves a schema without one as R1167 has it:
 
 - outer `DataAccessException`: `DATABASE` handlers, then the default, then `GENERIC` handlers;
 - outer `IllegalArgumentException`: the default, then `GENERIC` handlers;
+- an outer `SQLException` that nothing wrapped, which only a `@service` method declaring `throws SQLException` produces: `DATABASE` handlers, then `GENERIC` handlers; whether the default comes between them is open, since no Graphitron 9 schema is known to have met one;
 - anything else: `GENERIC` handlers.
+
+A commit the database refuses is a `DataAccessException` on every path, so it takes the first of these. What a mutation field throws after its write has committed reaches no handler, and so no default.
+
+`ErrorMappings.typeOf<Container>` and `<ErrorType>Fetchers.messageOf` answer from the `Mapping` that `ErrorRouter.claim` recorded (`claimedIn`, `claimedAs`), and nothing works the claim out again, so a throw the default takes has to be recorded as a `Mapping` of the default's `@error` type. `ErrorRouter.outerKind` answers an enum so that this item can add the kind for `IllegalArgumentException`.
 
 A `GENERIC` handler on a `DataAccessException` class (sis's `UgyldigId`) or on `IllegalArgumentException` becomes unreachable behind a declared default, as it was on Graphitron 9; R1168 (`shadowed-error-handler-is-reported`) or this item reports it, and for sis that is migration friction to name in the migration guide.
 
