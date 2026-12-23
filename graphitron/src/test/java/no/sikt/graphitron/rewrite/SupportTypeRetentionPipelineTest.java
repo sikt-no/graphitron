@@ -10,10 +10,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Classification-time retention of the support types declared in
- * {@code directives.graphqls}. The retention decision materialises as
- * {@link GraphitronSchema#types()} membership, which the runtime registration
- * ({@code GraphitronSchemaClassGenerator.planFor}) consumes; the published schema decides the same
- * question structurally, in {@code EmittedRegistry}.
+ * {@code directives.graphqls}: which of them {@link GraphitronSchema#types()} holds. Which the
+ * emitted schema publishes, and so which get a schema class, is the store's
+ * {@code graphitron_type_published}.
  */
 @PipelineTier
 class SupportTypeRetentionPipelineTest {

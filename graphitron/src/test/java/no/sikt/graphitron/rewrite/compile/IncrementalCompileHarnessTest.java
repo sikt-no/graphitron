@@ -452,8 +452,8 @@ class IncrementalCompileHarnessTest {
         record Run(GraphQLRewriteGenerator.GenerationResult result, PlanCompileGraph.Projection projection) {}
         var run = CapturedGraphs.read(ctx, store -> {
             var result = new GraphQLRewriteGenerator(ctx, store.handle(), store.schema()).generate();
-            return new Run(result, PlanCompileGraph.project(result.plan(), result.fixedRuntime(), model,
-                store.handle()));
+            return new Run(result, PlanCompileGraph.project(result.plan(), result.fixedRuntime(),
+                result.schemaShapes(), model, store.handle()));
         });
         var result = run.result();
         return new Generated(model, result.plan(), result.fixedRuntime(), result.emittedUnits(),

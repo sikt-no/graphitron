@@ -1044,8 +1044,7 @@ class TypeBuilder {
         // exist only to shape build-time directive arguments. Strictly internal ones never
         // classify; published ones (SortDirection) classify only when a non-support coordinate
         // references them. Must run before the enum branch so the support enums are gated too.
-        // schema.types() membership is the single retention decision both the runtime arm
-        // (GraphitronSchemaClassGenerator.planFor) and the print seam (SchemaSdlEmitter) consume.
+        // Which of them the emitted schema publishes is the store's to say; this keeps the walk to those.
         if (no.sikt.graphitron.model.schema.DirectiveSupportTypes.isStrictlyInternal(namedType.getName())) {
             return null;
         }
@@ -1311,12 +1310,11 @@ class TypeBuilder {
      * Registers the {@link GraphitronType.ScalarType} row for {@code name} when {@code name} is a
      * scalar and nothing has registered it yet.
      *
-     * <p>The demand entry for a surface the generator synthesises rather than the author writing
-     * it. Registration is otherwise sourced from author-reachability (the classification walk
-     * classifies the scalars a reachable coordinate names), and the two sets diverge the moment a
-     * minted surface references a scalar the SDL never mentions: connection synthesis names
-     * {@code Int}, {@code String} and {@code Boolean} on its pagination shapes whatever the author
-     * wrote. The registered set is what {@code GraphitronSchemaClassGenerator} turns into
+     * <p>The demand entry for a scalar no reachable coordinate names, which is where the
+     * classification walk classifies one: a scalar only a surface the generator synthesises mentions,
+     * connection synthesis naming {@code Int}, {@code String} and {@code Boolean} on its pagination
+     * shapes whatever the author wrote, and one only a type nothing leads to does, the emitted schema
+     * publishing that type all the same. The registered set is what {@code GraphitronSchemaClassGenerator} turns into
      * {@code schemaBuilder.additionalType(...)} calls, so a missing row means the generated schema
      * class names the scalar through a {@code typeRef} with nothing registering it and consumer
      * assembly fails with "type Int not found in schema".

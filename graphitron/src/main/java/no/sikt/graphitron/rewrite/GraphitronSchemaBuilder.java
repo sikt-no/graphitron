@@ -295,13 +295,15 @@ public class GraphitronSchemaBuilder {
                                      no.sikt.graphitron.emit.ConstructEmission constructs) {
         return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
             contextKeys, generatedScalars, foreignNodeIds, vouchedRoutes, constructs,
-            no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals.none());
+            no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals.none(), java.util.Set.of());
     }
 
     /**
      * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext, java.util.Set, java.util.Map, java.util.Map, java.util.List, java.util.Set, java.util.List, java.util.Set, no.sikt.graphitron.emit.ConstructEmission)},
      * reading a column's generated enum value as the value the database stores where {@code enumLiterals}
-     * says its field's scalar does.
+     * says its field's scalar does, and resolving every scalar of {@code emittedScalars}, the emitted
+     * schema's, whether or not the walk reaches a use of it: each is registered on the served schema,
+     * so one bound to no Java type is refused.
      */
     public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
                                      java.util.Set<String> authoredTenants,
@@ -312,7 +314,8 @@ public class GraphitronSchemaBuilder {
                                      java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds,
                                      java.util.Set<String> vouchedRoutes,
                                      no.sikt.graphitron.emit.ConstructEmission constructs,
-                                     no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals enumLiterals) {
+                                     no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals enumLiterals,
+                                     java.util.Set<String> emittedScalars) {
         var registry = attributed.registry();
         boolean federationLink = attributed.federationLink();
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
@@ -336,7 +339,7 @@ public class GraphitronSchemaBuilder {
         bctx.typeBuilder = typeBuilder;
         var fieldBuilder = new FieldBuilder(bctx, svc);
         fieldBuilder.setTypeBuilder(typeBuilder);
-        var result = buildSchema(bctx, typeBuilder, fieldBuilder);
+        var result = buildSchema(bctx, typeBuilder, fieldBuilder, emittedScalars);
         return new Bundle(result.model, result.assembled, federationLink,
             OneOfDirectiveSdl.usesOneOf(result.assembled), bctx.decodeLedger(),
             bctx.columnBindingLedger());
@@ -440,7 +443,8 @@ public class GraphitronSchemaBuilder {
 
     private record BuildResult(GraphitronSchema model, GraphQLSchema assembled) {}
 
-    private static BuildResult buildSchema(BuildContext ctx, TypeBuilder typeBuilder, FieldBuilder fieldBuilder) {
+    private static BuildResult buildSchema(BuildContext ctx, TypeBuilder typeBuilder, FieldBuilder fieldBuilder,
+                                           java.util.Set<String> emittedScalars) {
         validateDirectiveSchema(ctx);
         // The single classify-and-emit walk: one traversal of the reachable surface (output and
         // input edges alike) classifies each type on enter and the fields of each reached object
@@ -454,6 +458,8 @@ public class GraphitronSchemaBuilder {
         var synthesisAccumulator = new ConnectionSynthesisRelation.Builder();
         SchemaReachability.walk(ctx.schema, ctx.nodeDeclaration, new ClassifyingVisitor(
             ctx, typeBuilder, fieldBuilder, synthesisAccumulator));
+        // A type nothing leads to is published all the same, and its class names its scalars.
+        emittedScalars.stream().sorted().forEach(typeBuilder::ensureScalarRegistered);
         // The relation seals against the finished registry view: the coordinate-keyed sidecar
         // the rebuild, the facet-misuse reduction and the plan's facet producers all read.
         var connectionSynthesis = synthesisAccumulator.build(ctx.types);

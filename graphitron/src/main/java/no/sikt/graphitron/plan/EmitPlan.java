@@ -373,11 +373,9 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
     }
 
     /**
-     * The per-type compilation units this run emits, composed from the three planners that decide
-     * them. Composed here rather than in one producer: input-record membership is a reach fact,
-     * the fetcher arms ask which types host fetchers, and a schema shape asks which have a
-     * graphql-java form. Three questions, three planners, and this method is the only place that
-     * wants all three answers at once.
+     * The per-type compilation units this run plans, composed from the two planners that decide
+     * them: input-record membership is a reach fact, the fetcher arms ask which types host fetchers,
+     * and this method is the only place that wants both answers at once.
      */
     private static TypeUnitRelation typeUnits(StoreHandle store, GraphitronSchema schema,
                                               String outputPackage,
@@ -385,7 +383,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         var rows = new java.util.ArrayList<no.sikt.graphitron.command.TypeUnitCommand>();
         rows.addAll(InputRecordPlanner.produce(store, schema, outputPackage));
         rows.addAll(FetchersPlanner.produce(schema, outputPackage, ownership));
-        rows.addAll(SchemaShapePlanner.produce(schema, outputPackage, ownership));
         return new TypeUnitRelation(rows);
     }
 

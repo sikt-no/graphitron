@@ -5,6 +5,9 @@ import graphql.schema.GraphQLObjectType;
 import graphql.schema.GraphQLTypeReference;
 import graphql.schema.idl.SchemaParser;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
+import no.sikt.graphitron.emit.ConstructEmission;
+import no.sikt.graphitron.emit.EnumLiteralQuery;
+import no.sikt.graphitron.model.schema.SchemaAssembly;
 import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
@@ -14,6 +17,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,6 +88,30 @@ class ScalarReferenceClosurePipelineTest {
             .contains("Tally.totalCount")
             .contains("type Int not found in schema")
             .contains("generator defect"));
+    }
+
+    /**
+     * The emitted schema publishes a type nothing leads to, so its scalars are registered as any
+     * type's are, and one bound to no Java type is refused.
+     */
+    @Test
+    void aScalarOnlyAnUnreachedTypeNamesIsRegisteredOrRefused() {
+        var attributed = AttributedRegistry.from(new SchemaParser().parse(directivePrelude() + """
+            scalar Weight @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
+            scalar Unbound
+            type Shelf { capacity: Weight unbound: Unbound }
+            type Film @table(name: "film") { title: String }
+            type Query { films: [Film!]! @defaultOrder(primaryKey: true) }
+            """));
+        var assembled = SchemaAssembly.of(attributed.registry()).orThrow();
+
+        var model = GraphitronSchemaBuilder.buildBundle(attributed, assembled, FIXTURE_CTX, Set.of(), Map.of(),
+            Map.of(), List.of(), Set.of(), List.of(), Set.of(), ConstructEmission.none(),
+            EnumLiteralQuery.EnumLiterals.none(), Set.of("String", "Unbound", "Weight")).model();
+
+        assertThat(model.types().get("Weight")).isInstanceOf(GraphitronType.ScalarType.class);
+        assertThat(new GraphitronSchemaValidator().validate(model)).singleElement()
+            .satisfies(e -> assertThat(e.message()).contains("scalar 'Unbound'").contains("@scalarType"));
     }
 
     private static final RunContext FIXTURE_CTX = new RunContext(

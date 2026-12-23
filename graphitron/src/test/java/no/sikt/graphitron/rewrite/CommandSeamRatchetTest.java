@@ -126,8 +126,10 @@ class CommandSeamRatchetTest {
      * went, a field the store owns being kept whatever the walk made of it.
      * Lowered 58 to 57 when a DELETE came to be emitted from the store: the id-from-RETURNING child
      * leaf went, taking its fetcher dispatch site with it.
+     * Lowered 57 to 50 when which types get a schema class came to be read from the store: the
+     * registrations emitter's choice of body became a switch, its arms counted by the pin below.
      */
-    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 57;
+    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 50;
 
     /**
      * {@code case} patterns in {@code generators/} naming a leaf of the seven hierarchies.
@@ -172,9 +174,12 @@ class CommandSeamRatchetTest {
      * 45 when the walk's service leaves were deleted: the fetcher dispatch's ten service arms
      * went with them, the store emitting every {@code @service} field. Lowered 43 to 42 when a
      * DELETE came to be emitted from the store: the id-from-RETURNING child leaf's fetcher arm went
-     * with the leaf.
+     * with the leaf. Raised 42 to 51 when which types get a schema class came to be read from the
+     * store: the registrations emitter's seven {@code instanceof} sites became arms here, and with
+     * them the connection and edge arms of the schema-shape planner, deleted for 27 references of
+     * the pin below. They leave as each kind's registrations are rendered from the store.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 42;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 51;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation
@@ -328,8 +333,11 @@ class CommandSeamRatchetTest {
      *
      * <p>Lowered 123 to 121 when a DELETE came to be emitted from the store: the projection and
      * fetcher edge producers' arms for the id-from-RETURNING child leaf went with the leaf.
+     *
+     * <p>Lowered 121 to 94 when which types get a schema class came to be read from the store: the
+     * schema-shape planner went, with its arm for each kind of type.
      */
-    private static final int PLAN_LEAF_REFERENCES = 121;
+    private static final int PLAN_LEAF_REFERENCES = 94;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

@@ -30,16 +30,14 @@ import no.sikt.graphitron.model.schema.input.FederationLinkApplier;
 import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.model.schema.input.SchemaInputAttribution;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
-import no.sikt.graphitron.rewrite.generators.schema.EnumTypeGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.ErrorMappingsClassGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.FetcherRegistrationsEmitter;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronDevExecutorGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronFacadeGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronSchemaClassGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.InputRecordGenerator;
-import no.sikt.graphitron.rewrite.generators.schema.InputTypeGenerator;
-import no.sikt.graphitron.rewrite.generators.schema.ObjectTypeGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.SchemaSdlEmitter;
+import no.sikt.graphitron.rewrite.generators.schema.SchemaShapeEmitter;
 import no.sikt.graphitron.rewrite.generators.util.LightFetcherClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ErrorTypeFetcherClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
@@ -230,11 +228,13 @@ public class GraphQLRewriteGenerator {
      * <p>{@code plan} is the {@link EmitPlan} the run rendered from, whole: every relation the
      * producers minted, never a re-derivation. The bidirectional closure oracle joins
      * {@code plan().launchers()} against {@code emittedUnits}, and the recompile graph is
-     * projected from the same plan, so both read what the run actually rendered from.
+     * projected from the same plan and from {@code fixedRuntime} and {@code schemaShapes}, the classes
+     * the run wrote without planning them, so both read what the run actually rendered from.
      */
     public record GenerationResult(Set<Path> emitted, Set<Path> changed,
                                    Map<String, TypeSpec> emittedUnits, Set<String> changedUnits,
-                                   EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime) {}
+                                   EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime,
+                                   List<SchemaShapeEmitter.Unit> schemaShapes) {}
 
     /**
      * Mutable per-run accumulator for the emitted set and the changed-file delta, tracked both by path
@@ -516,6 +516,14 @@ public class GraphQLRewriteGenerator {
                 .map(e -> e.errorClass() + " " + e.message()).toList());
     }
 
+    /** The scalars {@code emitted} holds, each of which the schema class registers. */
+    private static Set<String> scalarNames(GraphQLSchema emitted) {
+        return emitted.getAllTypesAsList().stream()
+            .filter(graphql.schema.GraphQLScalarType.class::isInstance)
+            .map(graphql.schema.GraphQLNamedType::getName)
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     /**
      * The store's warning-severity defects, each in the message the build's errors take: logged by
      * the build, read by the editor and the MCP server off the diagnostic view, one statement apiece.
@@ -573,6 +581,7 @@ public class GraphQLRewriteGenerator {
         // The fields the store routes by their parent entity's voucher, which the walk splits and the
         // plan is checked against once the store's child loads are read.
         var vouchedRoutes = no.sikt.graphitron.emit.VoucherRouteQuery.read(store);
+        var assembled = emittedSchema();
         var bundle = GraphitronSchemaBuilder.buildBundle(attributed, accepted, ctx,
             no.sikt.graphitron.emit.AuthoredTenantsQuery.read(store),
             no.sikt.graphitron.emit.RowTenantsQuery.read(store),
@@ -582,10 +591,10 @@ public class GraphQLRewriteGenerator {
             no.sikt.graphitron.emit.NodeIdEncoderQuery.readForeign(store),
             vouchedRoutes,
             constructs,
-            no.sikt.graphitron.emit.EnumLiteralQuery.read(store));
+            no.sikt.graphitron.emit.EnumLiteralQuery.read(store),
+            scalarNames(assembled));
         var schema = bundle.model();
         boolean federationLink = bundle.federationLink();
-        var assembled = emittedSchema();
 
         // Where the run writes, which a generating run's configuration states and a validating one's
         // does not, so only a pass that emits asks.
@@ -633,10 +642,13 @@ public class GraphQLRewriteGenerator {
             services,
             connectionKeyShape,
             plan.projections().flip());
-        // registerFetchers bodies render from the schema-shape rows' registersFetchers flag,
-        // the same fact the per-type emitter and the schema-class assembler read.
-        var fetcherBodies  = FetcherRegistrationsEmitter.emit(schema, outputPackage, plan.typeUnits().schemaShapes(),
+        // One schema class per published type. The registerFetchers bodies say which types register a
+        // fetcher, so a class carries the method exactly where the schema class calls it.
+        var fetcherBodies = FetcherRegistrationsEmitter.emit(schema, outputPackage,
             FetcherOwnership.of(services, constructs));
+        var publishedTypes = no.sikt.graphitron.emit.PublishedTypeQuery.read(store);
+        var schemaShapes = SchemaShapeEmitter.render(schema, assembled, publishedTypes,
+            no.sikt.graphitron.emit.EnumRuntimeNameQuery.read(store), fetcherBodies, outputPackage);
 
         EmissionLog emittedThisRun = new EmissionLog(written.sources());
         // The representative tenant column, rendered beside the key type: its DataType and
@@ -681,7 +693,7 @@ public class GraphQLRewriteGenerator {
         boolean entityDispatch = plan.globals().stream().anyMatch(GlobalCommand.EntityDispatch.class::isInstance);
         for (GlobalCommand command : plan.globals()) {
             writeCommand(command,
-                renderGlobal(command, outputPackage, schema, assembled, plan.typeUnits().schemaShapes(), tenantKeyType, tenantColumn,
+                renderGlobal(command, outputPackage, schema, assembled, publishedTypes, fetcherBodies.keySet(), tenantKeyType, tenantColumn,
                     connectionKeyShape, federationLink, plan.errorChannels(), storeFacts.legacyKeyShapes(),
                     plan.sessionIdentity(), connections, vouchers, generatedScalars, generatedScalarNames,
                     voucherRoles,
@@ -753,23 +765,9 @@ public class GraphQLRewriteGenerator {
         // unit-set check.
         writeUnits("fetchers", plan.typeUnits().fetchersUnits(), fetcherClasses, emittedThisRun);
 
-        // The type-unit relation's schema-shape rows: one <Name>Type class per row, membership
-        // and form decided by the producer's total switch over the classification permits; the
-        // shell dispatches each row to its form's renderer and lands the class at the committed
-        // ref. The registerFetchers body rides the row's flag (null for unflagged rows).
-        var enumRuntimeNames = no.sikt.graphitron.emit.EnumRuntimeNameQuery.read(store);
-        writeUnits("schema shapes",
-            plan.typeUnits().schemaShapeUnits(),
-            plan.typeUnits().schemaShapes().stream()
-                .map(row -> switch (row.form()) {
-                    case ENUM -> EnumTypeGenerator.generateFor(row.typeName(), assembled,
-                        enumRuntimeNames.get(row.typeName()), outputPackage);
-                    case INPUT -> InputTypeGenerator.generateFor(row.typeName(), assembled);
-                    case OBJECT, INTERFACE, UNION -> ObjectTypeGenerator.generateFor(
-                        schema, assembled, row, fetcherBodies.get(row.typeName()));
-                })
-                .toList(),
-            emittedThisRun);
+        for (var shape : schemaShapes) {
+            writeUnits("schema class of " + shape.typeName(), List.of(shape.ref()), List.of(shape.spec()), emittedThisRun);
+        }
         emittedThisRun.add(SchemaSdlEmitter.emit(assembled, written.resources(), outputPackage));
         sweepOrphans(written, emittedThisRun.emitted);
         var result = new GenerationResult(
@@ -778,14 +776,15 @@ public class GraphQLRewriteGenerator {
             Collections.unmodifiableMap(emittedThisRun.emittedUnits),
             Collections.unmodifiableSet(emittedThisRun.changedUnits),
             plan,
-            fixedRuntime
+            fixedRuntime,
+            schemaShapes
         );
         // Only the dev-loop incremental compiler needs the compile-dependency graph; production
         // generate() skips the build. See the sourcing seam in CompileDependencyGraph: the graph
         // is projected from the same plan this run rendered from and the fixed classes it wrote,
         // so it is always consistent with the sources just written.
         CompileDependencyGraph graph = projection.compileGraph()
-            ? PlanCompileGraph.fromPlan(plan, fixedRuntime, schema, store)
+            ? PlanCompileGraph.fromPlan(plan, fixedRuntime, schemaShapes, schema, store)
             : null;
         return new PassProducts(captured.walkErrors(), captured.errors(), warnings, storedWarnings,
             new IncrementalGeneration(result, graph));
@@ -799,7 +798,8 @@ public class GraphQLRewriteGenerator {
      */
     private List<TypeSpec> renderGlobal(GlobalCommand command, String outputPackage, GraphitronSchema schema,
                                         GraphQLSchema assembled,
-                                        List<no.sikt.graphitron.command.TypeUnitCommand.SchemaShapeUnit> schemaShapeRows,
+                                        List<no.sikt.graphitron.emit.PublishedTypeQuery.PublishedType> publishedTypes,
+                                        Set<String> typesWithFetchers,
                                         TypeName tenantKeyType, CodeBlock tenantColumn,
                                         no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
                                         boolean federationLink,
@@ -847,7 +847,7 @@ public class GraphQLRewriteGenerator {
                  CONNECTIONS -> throw new IllegalStateException(command.kind()
                 + " is written by FixedRuntimeEmitter and never planned");
             case ERROR_MAPPINGS -> ErrorMappingsClassGenerator.generate(schema, outputPackage, errorChannels);
-            case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, schemaShapeRows, outputPackage,
+            case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, publishedTypes, typesWithFetchers, outputPackage,
                 federationLink, connections, vouchers, generatedScalars, generatedScalarNames, entityDispatch,
                 constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.joinedRoutes(store));
             case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(store);

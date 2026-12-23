@@ -18,7 +18,7 @@ import java.util.function.Predicate;
  * same is a generator bug ({@link ServiceEmission#requireOwnedWhereFetched}). Every other classified
  * field keeps its classified fetcher, and an unclassified one gets none.
  *
- * <p>The fetchers classes, their registrations, the schema-shape rows and the nesting reach all ask
+ * <p>The fetchers classes, their registrations and the nesting reach all ask
  * {@link #hasFetcher}, so a field is wired by every one of them or by none. A field the classified
  * model refused and the store emits is wired, rather than left to graphql-java's default fetcher,
  * which would answer null with no error.

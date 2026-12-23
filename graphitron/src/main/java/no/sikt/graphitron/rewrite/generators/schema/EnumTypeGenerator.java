@@ -62,9 +62,7 @@ public final class EnumTypeGenerator {
     private EnumTypeGenerator() {}
 
     /**
-     * Renders the {@code <Name>Type} class for one enum row of the type-keyed command relation.
-     * Membership (which enums get a class) lives on the relation's schema-shape rows; this
-     * method only renders content.
+     * The {@code <Name>Type} class of the enum type {@code name}.
      *
      * <p>Everything a value carries is {@code emitted}'s form of it, a configured {@code @tag} or note
      * among it, save the string it is bound by, which that schema does not publish: that is

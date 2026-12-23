@@ -75,7 +75,7 @@ If you serve the subgraph with `graphitron-jakarta-rest`, pass it to your adapte
 super(() -> Graphitron.buildSchema(b -> {}), Graphitron::schemaSdl);
 ----
 
-The SDL is printed from the schema your application executes, so anything your `buildSchema` customizer adds is included.
+The SDL is printed from the schema your application executes, so anything your `buildSchema` customizer adds is included. So is every type your `.graphqls` files declare, one no field returns among them: remove the declaration if the supergraph should not have the type.
 
 == Override the entity fetcher
 

@@ -198,7 +198,6 @@ class FetcherEdgeRelationTest {
         committed.addAll(plan.conditions().units());
         committed.addAll(plan.projections().units());
         committed.addAll(plan.typeUnits().fetchersUnits());
-        committed.addAll(plan.typeUnits().schemaShapeUnits());
         committed.addAll(plan.typeUnits().inputRecordUnits());
         for (var row : plan.fetcherEdges().rows()) {
             assertThat(row.targets())

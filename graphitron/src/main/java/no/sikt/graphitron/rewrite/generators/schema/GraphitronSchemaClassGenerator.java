@@ -17,7 +17,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.InterfaceType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.NodeType;
-import no.sikt.graphitron.rewrite.model.GraphitronType.RootType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.UnionType;
 import no.sikt.graphitron.rewrite.model.ParticipantRef;
@@ -40,10 +39,9 @@ import java.util.function.Consumer;
  *   <li>Creates a {@link graphql.schema.GraphQLCodeRegistry.Builder} and registers on it the
  *       data fetchers and {@code TypeResolver}s for the emitted types (one
  *       {@code registerFetchers} call per emitted type that owns data fetchers).</li>
- *   <li>Creates a {@link graphql.schema.GraphQLSchema.Builder}. Routes root operation types
- *       ({@code Query}, {@code Mutation}, {@code Subscription}) through the corresponding
- *       {@code .query(...)} / {@code .mutation(...)} / {@code .subscription(...)} entry points
- *       when present; passes every other emitted type through {@code .additionalType(...)}.</li>
+ *   <li>Creates a {@link graphql.schema.GraphQLSchema.Builder}. Routes the types the schema binds
+ *       to its operations, whatever their names, through the corresponding
+ *       {@code .query(...)} / {@code .mutation(...)} / {@code .subscription(...)} entry points; passes every other emitted type through {@code .additionalType(...)}.</li>
  *   <li>Attaches the code registry via {@code .codeRegistry(GraphQLCodeRegistry)}. User
  *       customizers that need to append to the registry must use the
  *       {@code .codeRegistry(UnaryOperator)} overload on the schema builder; see
@@ -63,10 +61,9 @@ import java.util.function.Consumer;
  * count; this guards against the chained-call attribution stack overflow that a single deep
  * fluent chain triggers in incremental {@code javac} on large schemas.
  *
- * <p>Type membership comes from the type-keyed command relation's schema-shape rows (one row
- * per emitted {@code <Name>Type} class, produced once for the whole run), so the registration
- * loop here and the per-type emitters read the same decision. Scalars have no row and register
- * generator-side, split on how the rest of the runtime schema reaches them: the spec built-ins
+ * <p>Which types it registers is the published types, the ones {@link SchemaShapeEmitter} writes a
+ * {@code <Name>Type} class for, so the served schema holds what the printed one does, a type nothing
+ * in the schema leads to included. Scalars have no class and register here, split on how the rest of the runtime schema reaches them: the spec built-ins
  * ({@code Int}, {@code Float}, {@code String}, {@code Boolean}, {@code ID}) are referenced as
  * objects by introspection, federation-jvm and the emitted argument types, so they register as
  * the {@code graphql.Scalars} constants themselves; every other scalar is reached only by name,
@@ -96,14 +93,11 @@ public final class GraphitronSchemaClassGenerator {
     private GraphitronSchemaClassGenerator() {}
 
     /**
-     * Renders {@code GraphitronSchema} from the type-keyed command relation's schema-shape
-     * rows: the registration loop routes each row's {@code <Name>Type} class through the root
-     * entry points ({@code RootType} rows, by name) or {@code .additionalType(...)} (every
-     * other row), and the {@code registerFetchers} call sites come from the rows'
-     * {@code registersFetchers} flag, the same fact the per-type emitter renders the method
-     * from, so the class, the body and the call cannot drift. Scalar registrations stay
-     * generator-side (they route through spec built-in constants or per-scalar factory helpers,
-     * not per-type classes, so no row exists for them).
+     * Renders {@code GraphitronSchema} over {@code publishedTypes}: the types {@code assembled}
+     * binds to its operations go through the root entry points and every other one through
+     * {@code .additionalType(...)}. {@code typesWithFetchers} are the types whose class carries a
+     * {@code registerFetchers} method, each of which gets a call. Scalars are registered through spec
+     * built-in constants or per-scalar factory helpers, having no class of their own.
      *
      * <p>{@code connections} is the store-rendered {@code Connections} class where the run wrote
      * one: it registers every connection and edge field itself, so the schema class calls its
@@ -118,7 +112,8 @@ public final class GraphitronSchemaClassGenerator {
      * fields, as {@code constructs} states them, are registered to the fetcher its fetchers class renders.
      */
     public static List<TypeSpec> generate(GraphitronSchema schema, GraphQLSchema assembled,
-                                          List<no.sikt.graphitron.command.TypeUnitCommand.SchemaShapeUnit> rows,
+                                          List<no.sikt.graphitron.emit.PublishedTypeQuery.PublishedType> publishedTypes,
+                                          java.util.Set<String> typesWithFetchers,
                                           String outputPackage, boolean federationLink, ClassName connections,
                                           ClassName vouchers, ClassName generatedScalars,
                                           java.util.Set<String> generatedScalarNames, boolean entityDispatch,
@@ -126,25 +121,21 @@ public final class GraphitronSchemaClassGenerator {
                                           Map<String, Map<String, String>> joinedRoutes) {
         String schemaPackage = outputPackage + ".schema";
 
-        boolean hasQuery = false, hasMutation = false, hasSubscription = false;
-        var additionalTypeNames = new ArrayList<String>();
-        var typesWithFetchers = new ArrayList<String>();
-        for (var row : rows) {
-            if (row.registersFetchers()) {
-                typesWithFetchers.add(row.typeName());
-            }
-            if (schema.type(row.typeName()) instanceof RootType) {
-                switch (row.typeName()) {
-                    case "Query"        -> hasQuery = true;
-                    case "Mutation"     -> hasMutation = true;
-                    case "Subscription" -> hasSubscription = true;
-                    default -> { }
-                }
-            } else {
-                additionalTypeNames.add(row.typeName());
-            }
+        var rootEntryPoints = new java.util.LinkedHashMap<String, String>();
+        if (assembled.getQueryType() != null) {
+            rootEntryPoints.put("query", assembled.getQueryType().getName());
         }
-        additionalTypeNames.sort(Comparator.naturalOrder());
+        if (assembled.getMutationType() != null) {
+            rootEntryPoints.put("mutation", assembled.getMutationType().getName());
+        }
+        if (assembled.getSubscriptionType() != null) {
+            rootEntryPoints.put("subscription", assembled.getSubscriptionType().getName());
+        }
+        var additionalTypeNames = publishedTypes.stream()
+            .map(no.sikt.graphitron.emit.PublishedTypeQuery.PublishedType::name)
+            .filter(name -> !rootEntryPoints.containsValue(name))
+            .sorted()
+            .toList();
 
         var builderType = ClassName.get("graphql.schema", "GraphQLSchema", "Builder");
         var customizerType = ParameterizedTypeName.get(
@@ -158,7 +149,6 @@ public final class GraphitronSchemaClassGenerator {
         var sortedFetcherTypes = new ArrayList<>(typesWithFetchers);
         sortedFetcherTypes.sort(Comparator.naturalOrder());
         for (String name : sortedFetcherTypes) {
-            // one call per row flagged registersFetchers; the flagged row also carries the method
             body.addStatement("$T.registerFetchers(codeRegistry)", ClassName.get(schemaPackage, name + "Type"));
         }
         if (connections != null) {
@@ -175,6 +165,11 @@ public final class GraphitronSchemaClassGenerator {
         boolean hasNodeTypes = schema.types().values().stream().anyMatch(t -> t instanceof NodeType);
         boolean servesNodes = schema.types().values().stream()
             .anyMatch(t -> t instanceof NodeType node && node.resolvable());
+        // The interfaces and unions given a resolver; every other published one gets one below.
+        var resolved = new java.util.HashSet<String>();
+        if (servesNodes || hasNodeTypes) {
+            resolved.add("Node");
+        }
         if (servesNodes) {
             var queryNodeFetcher = ClassName.get(outputPackage + ".fetchers",
                 QueryNodeFetcherClassGenerator.CLASS_NAME);
@@ -201,6 +196,7 @@ public final class GraphitronSchemaClassGenerator {
                 // hold as a participant, routes by its value all the same.
                 joinedRoutes.getOrDefault(tit.name(), Map.of()).forEach(routes::putIfAbsent);
                 if (routes.isEmpty()) return;
+                resolved.add(tit.name());
                 var cb = CodeBlock.builder();
                 cb.add("codeRegistry.typeResolver($S, env -> {\n", tit.name()).indent();
                 cb.addStatement("$T record = ($T) env.getObject()", JOOQ_RECORD, JOOQ_RECORD);
@@ -234,6 +230,7 @@ public final class GraphitronSchemaClassGenerator {
             .filter(e -> !isErrorOnlyPolymorphic(e.getValue(), schema))
             .sorted(Map.Entry.comparingByKey())
             .forEach(e -> {
+                resolved.add(e.getKey());
                 var cb = CodeBlock.builder();
                 cb.add("codeRegistry.typeResolver($S, env -> {\n", e.getKey()).indent();
                 cb.addStatement("$T record = ($T) env.getObject()", JOOQ_RECORD, JOOQ_RECORD);
@@ -254,7 +251,20 @@ public final class GraphitronSchemaClassGenerator {
             .filter(e -> e.getValue() instanceof InterfaceType || e.getValue() instanceof UnionType)
             .filter(e -> isErrorOnlyPolymorphic(e.getValue(), schema))
             .sorted(Map.Entry.comparingByKey())
-            .forEach(e -> body.add(buildErrorPolymorphicResolver(e.getKey(), outputPackage)));
+            .forEach(e -> {
+                resolved.add(e.getKey());
+                body.add(buildErrorPolymorphicResolver(e.getKey(), outputPackage));
+            });
+
+        // graphql-java requires a resolver of every interface and union it is handed. One with none
+        // above has no value a fetcher here could answer with, no field returning it or no type of
+        // this schema's being one, so its resolver names no type. A customizer may put its own in its place.
+        publishedTypes.stream()
+            .filter(t -> t.kind() == no.sikt.graphitron.emit.PublishedTypeQuery.Kind.INTERFACE
+                || t.kind() == no.sikt.graphitron.emit.PublishedTypeQuery.Kind.UNION)
+            .map(no.sikt.graphitron.emit.PublishedTypeQuery.PublishedType::name)
+            .filter(name -> !resolved.contains(name))
+            .forEach(name -> body.addStatement("codeRegistry.typeResolver($S, env -> null)", name));
 
         // Per-@error-type path/message DataFetchers. The SDL grammar restricts
         // @error types to {path: [String!]!, message: String!}; the @error type's source
@@ -271,17 +281,15 @@ public final class GraphitronSchemaClassGenerator {
 
         body.addStatement("$T schemaBuilder = $T.newSchema()", SCHEMA_BUILDER, GRAPHQL_SCHEMA);
 
-        if (hasQuery)        body.addStatement("schemaBuilder.query($T.type())",        ClassName.get(schemaPackage, "QueryType"));
-        if (hasMutation)     body.addStatement("schemaBuilder.mutation($T.type())",     ClassName.get(schemaPackage, "MutationType"));
-        if (hasSubscription) body.addStatement("schemaBuilder.subscription($T.type())", ClassName.get(schemaPackage, "SubscriptionType"));
+        rootEntryPoints.forEach((entryPoint, name) ->
+            body.addStatement("schemaBuilder.$L($T.type())", entryPoint, ClassName.get(schemaPackage, name + "Type")));
         for (String name : additionalTypeNames) {
             body.addStatement("schemaBuilder.additionalType($T.type())", ClassName.get(schemaPackage, name + "Type"));
         }
         // Built-in GraphQL scalars aren't auto-registered on a programmatic schema. The
         // classifier resolves every SDL scalar through ScalarTypeResolver, and the resulting
-        // ScalarType variants drive the registration here (no schema-shape row: scalars have no
-        // per-type class to route through, so this enumeration is registration plumbing, not
-        // unit membership).
+        // ScalarType variants, one for every scalar the emitted schema holds, drive the
+        // registration here.
         //
         // Registration splits on how the rest of the runtime schema reaches the scalar.
         // The spec built-ins are identity-bound: introspection, federation-jvm and the

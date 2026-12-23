@@ -47,9 +47,7 @@ public final class InputTypeGenerator {
     private InputTypeGenerator() {}
 
     /**
-     * Renders the {@code <Name>Type} class for one input row of the type-keyed command
-     * relation. Membership (which input types get a class) lives on the relation's schema-shape
-     * rows; this method only renders content.
+     * The {@code <Name>Type} class of the input type {@code name}.
      *
      * <p>Rendered from {@code emitted}'s form of the type, so a field carries what the
      * post-synthesis schema gives it, a configured {@code @tag} or note among them.

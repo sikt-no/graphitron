@@ -59,9 +59,6 @@ class ConnectionRegistrationsTest {
     }
 
     private static boolean registersFetchers(GraphitronSchema schema, String typeName) {
-        return no.sikt.graphitron.plan.SchemaShapePlanner.produce(schema, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(row -> row.typeName().equals(typeName))
-            .findFirst().orElseThrow()
-            .registersFetchers();
+        return FetcherRegistrationsEmitter.emit(schema, DEFAULT_OUTPUT_PACKAGE).containsKey(typeName);
     }
 }

@@ -33,6 +33,7 @@ The customizer is *additive only*. The following are unsupported and break the a
 * `.query(...)` / `.mutation(...)` / `.subscription(...)` -- replaces the root types Graphitron just wired.
 * `.clearDirectives()` -- drops the directive set Graphitron emits for federation, authorization, and validation.
 * `.codeRegistry(GraphQLCodeRegistry)` (the *replace* overload) -- replaces the fetcher registry Graphitron just populated.
+* `.additionalType(...)` for a type your `.graphqls` files declare -- Graphitron adds every declared type, whether or not a field returns it, and graphql-java refuses a second type of the same name.
 
 The supported extension shape for `codeRegistry` is the *transform* overload `.codeRegistry(UnaryOperator<GraphQLCodeRegistry.Builder>)`; that one is fine and is the seam for adding type resolvers to interfaces and unions whose Java types Graphitron cannot infer (hand-rolled domain types, types pulled in from a non-Graphitron source, polymorphic shapes outside the catalog). xref:../how-to/polymorphic-types.adoc[How-to: Polymorphic types] covers the resolver shape.
 

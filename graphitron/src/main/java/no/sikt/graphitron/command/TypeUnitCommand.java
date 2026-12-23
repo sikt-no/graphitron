@@ -7,9 +7,9 @@ import java.util.Objects;
  * {@code (typeName, arm)}. The arms are the unit kinds the per-type generator families used to
  * decide with their own membership loops ("should I emit my kind for this type"); a row existing
  * IS the decision, made once by the producer, and the shell folds over the rows rendering each
- * unit at the address its row committed. Arms are declared with their first produced row, per
- * the migration's non-vacuity discipline; the remaining per-type families (the schema-shape
- * classes, the fetchers classes) join as their kinds cut over.
+ * unit at the address its row committed. A type's schema class is no arm: the store states which
+ * types are published, and
+ * {@link no.sikt.graphitron.rewrite.generators.schema.SchemaShapeEmitter} renders one for each.
  *
  * <p>Rows carry membership and naming, never content: the renderers keep their model reads for
  * the class bodies, mirroring how the global command relation left per-family argument assembly
@@ -67,32 +67,6 @@ public sealed interface TypeUnitCommand {
             Objects.requireNonNull(unit, "unit");
             Objects.requireNonNull(errorMappings, "errorMappings");
             Objects.requireNonNull(errorRouter, "errorRouter");
-        }
-    }
-
-    /**
-     * The graphql-java form a schema-shape class builds, decided once by the producer's total
-     * switch over the classification permits (a new permit is a compile-time decision there,
-     * never a silent skip at a renderer's {@code instanceof} chain); the renderer dispatches on
-     * this value and resolves the concrete graphql-java type for the body render-side.
-     */
-    enum SchemaShapeForm { OBJECT, INTERFACE, UNION, INPUT, ENUM }
-
-    /**
-     * A {@code <TypeName>Type} schema-shape class ({@code <pkg>.schema}): emitted for every
-     * user-surface classified type (the federation-internal {@code _}-prefixed names, scalars
-     * and unclassified verdicts have no row; the underscore skip's one home is the producer).
-     * {@link #form} routes the renderer; {@link #registersFetchers} is the coordinate-grain
-     * fact "this class carries a {@code registerFetchers} body", the one home the registrations
-     * emitter renders from and the schema-class assembler's registration loop reads, so the
-     * class, the body and the call cannot drift.
-     */
-    record SchemaShapeUnit(String typeName, UnitRef unit, SchemaShapeForm form,
-            boolean registersFetchers) implements TypeUnitCommand {
-        public SchemaShapeUnit {
-            Objects.requireNonNull(typeName, "typeName");
-            Objects.requireNonNull(unit, "unit");
-            Objects.requireNonNull(form, "form");
         }
     }
 }

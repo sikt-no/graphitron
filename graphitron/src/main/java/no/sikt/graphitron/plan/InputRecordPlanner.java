@@ -19,9 +19,8 @@ import java.util.List;
  * <p>Its membership is a reach fact and nothing else, the store's argument-reachable input types
  * intersected with the record-shape capability ({@link HasInputRecordShape}). Neither variant
  * membership nor a coordinate fold, which is why it is its own planner: the fetcher family asks
- * which types host fetchers and the schema-shape family asks which have a graphql-java form, and
- * three unrelated questions in one producer meant a caller wanting one of them reached past the
- * other two.
+ * which types host fetchers, and two unrelated questions in one producer meant a caller wanting one
+ * of them reached past the other.
  *
  * <p>Rows sort by type name, which is what makes the emitted file set the same twice.
  */

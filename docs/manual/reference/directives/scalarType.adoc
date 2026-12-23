@@ -36,7 +36,7 @@ Graphitron's scalar resolver recognises two implicit paths plus the directive:
 . *Federation-namespaced scalars* (e.g. `_FieldSet`) are auto-wired when the SDL declares an Apollo Federation `@link`; do not redeclare them with `@scalarType`.
 . *`@scalarType(scalar:)` directive.* The single explicit binding path for every other scalar; point it at a library constant (`scalar UUID @scalarType(scalar: "graphql.scalars.ExtendedScalars.UUID")`) or your own (`scalar BigDecimal @scalarType(scalar: "com.example.Scalars.MONEY")`).
 
-A non-spec, non-federation scalar with no `@scalarType` is unresolved and the build fails with an error naming `@scalarType(scalar:)` as the fix. There is no silent fallback to `Object`.
+A non-spec, non-federation scalar with no `@scalarType` is unresolved and the build fails with an error naming `@scalarType(scalar:)` as the fix. This holds for a scalar no field or argument a client can reach uses, too: the generated schema serves every type your schema declares. There is no silent fallback to `Object`.
 
 == Migration
 

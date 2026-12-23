@@ -270,7 +270,7 @@ public final class TestSchemaHelper {
             no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
                 bundle.usesOneOf(), ctx.outputPackage(), graph.handle()),
             no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(ctx.outputPackage()),
-            bundle.model(), graph.handle()));
+            schemaShapes(bundle.model(), graph, ctx.outputPackage()), bundle.model(), graph.handle()));
     }
 
     /**
@@ -294,8 +294,20 @@ public final class TestSchemaHelper {
             return no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(
                 no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
                     bundle.usesOneOf(), ctx.outputPackage(), graph.handle()),
-                fixed, bundle.model(), graph.handle());
+                fixed, schemaShapes(bundle.model(), graph, ctx.outputPackage()), bundle.model(), graph.handle());
         });
+    }
+
+    /** The schema class of each type {@code graph} publishes, as a run renders them over {@code model}. */
+    private static java.util.List<no.sikt.graphitron.rewrite.generators.schema.SchemaShapeEmitter.Unit> schemaShapes(
+            GraphitronSchema model, FactGraphs.FactGraph graph, String outputPackage) {
+        var emitted = ((no.sikt.graphitron.model.schema.SchemaAssembly.Assembled)
+            graph.schema().synthesised().orElseThrow()).schema();
+        return no.sikt.graphitron.rewrite.generators.schema.SchemaShapeEmitter.render(model, emitted,
+            no.sikt.graphitron.emit.PublishedTypeQuery.read(graph.handle()),
+            no.sikt.graphitron.emit.EnumRuntimeNameQuery.read(graph.handle()),
+            no.sikt.graphitron.rewrite.generators.schema.FetcherRegistrationsEmitter.emit(model, outputPackage),
+            outputPackage);
     }
 
     /** A store-backed plan and the store's record accessors, read in the one capture window. */

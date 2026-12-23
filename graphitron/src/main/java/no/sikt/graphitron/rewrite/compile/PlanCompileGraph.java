@@ -12,6 +12,7 @@ import no.sikt.graphitron.command.ResultShape;
 import no.sikt.graphitron.command.TenantStrategy;
 import no.sikt.graphitron.command.UnitRef;
 import no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter;
+import no.sikt.graphitron.rewrite.generators.schema.SchemaShapeEmitter;
 import no.sikt.graphitron.plan.EmitPlan;
 import no.sikt.graphitron.plan.GeneratedUnits;
 import no.sikt.graphitron.model.read.StoreHandle;
@@ -52,7 +53,7 @@ import java.util.Set;
  *       blanket (every fetchers unit into each {@link #FROZEN_SCAFFOLD_KINDS} singleton and the
  *       {@code GraphitronContext} interface; every projection unit into the client exception and
  *       the selection-occurrence helpers), the wiring hub (the schema class into every fetchers
- *       and schema-shape unit; each schema shape into its own fetchers and {@code LightFetcher}),
+ *       and schema-shape class; each schema shape into its own fetchers and {@code LightFetcher}),
  *       the connection-runtime substrate's internal wiring, the fetcher edge relation's declared
  *       families, and the leaf-derived {@code NodeIdEncoder} edges below.</li>
  * </ul>
@@ -125,16 +126,18 @@ public final class PlanCompileGraph {
      */
     public record Projection(CompileDependencyGraph graph, CompileDependencyGraph declaredSuperset) {}
 
-    /** The production entry point: the full graph for one run's plan and fixed classes. */
+    /** The production entry point: the full graph for one run's plan, fixed classes and schema classes. */
     public static CompileDependencyGraph fromPlan(EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime,
+                                                  List<SchemaShapeEmitter.Unit> schemaShapes,
                                                   GraphitronSchema schema, StoreHandle store) {
-        return project(plan, fixedRuntime, schema, store).graph();
+        return project(plan, fixedRuntime, schemaShapes, schema, store).graph();
     }
 
     /** The graph plus its declared-superset view, for the oracle's bounded-gap leg. */
     public static Projection project(EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime,
+                                     List<SchemaShapeEmitter.Unit> schemaShapes,
                                      GraphitronSchema schema, StoreHandle store) {
-        return new Builder(plan, fixedRuntime, schema, store).build();
+        return new Builder(plan, fixedRuntime, schemaShapes, schema, store).build();
     }
 
     /** The frozen-scaffold units of one run, resolved by kind (never re-minted). */
@@ -157,6 +160,7 @@ public final class PlanCompileGraph {
 
         private final EmitPlan plan;
         private final List<FixedRuntimeEmitter.Unit> fixedRuntime;
+        private final List<SchemaShapeEmitter.Unit> schemaShapes;
         private final GraphitronSchema schema;
         private final StoreHandle store;
         private final MapCompileDependencyGraph.Accumulator graph = new MapCompileDependencyGraph.Accumulator();
@@ -166,11 +170,12 @@ public final class PlanCompileGraph {
         private final Map<String, UnitRef> fetchersBySimpleName = new LinkedHashMap<>();
         private final Map<String, UnitRef> schemaShapeBySimpleName = new LinkedHashMap<>();
 
-        private Builder(EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime, GraphitronSchema schema,
-                        StoreHandle store) {
+        private Builder(EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime,
+                        List<SchemaShapeEmitter.Unit> schemaShapes, GraphitronSchema schema, StoreHandle store) {
             this.plan = plan;
             this.store = java.util.Objects.requireNonNull(store, "store");
             this.fixedRuntime = List.copyOf(fixedRuntime);
+            this.schemaShapes = List.copyOf(schemaShapes);
             this.schema = schema;
             for (GlobalCommand command : plan.globals()) {
                 byKind.put(command.kind(), command.units());
@@ -190,8 +195,8 @@ public final class PlanCompileGraph {
             for (UnitRef unit : plan.typeUnits().fetchersUnits()) {
                 fetchersBySimpleName.put(unit.simpleName(), unit);
             }
-            for (UnitRef unit : plan.typeUnits().schemaShapeUnits()) {
-                schemaShapeBySimpleName.put(unit.simpleName(), unit);
+            for (var shape : this.schemaShapes) {
+                schemaShapeBySimpleName.put(shape.ref().simpleName(), shape.ref());
             }
         }
 
@@ -266,7 +271,7 @@ public final class PlanCompileGraph {
             }
             plan.typeUnits().inputRecordUnits().forEach(graph::addNode);
             plan.typeUnits().fetchersUnits().forEach(graph::addNode);
-            plan.typeUnits().schemaShapeUnits().forEach(graph::addNode);
+            schemaShapes.forEach(shape -> graph.addNode(shape.ref()));
         }
 
         /**
@@ -1019,12 +1024,12 @@ public final class PlanCompileGraph {
                 if (fetchers == null) {
                     return;
                 }
-                // Looked up among the committed units, never minted again.
+                // Looked up among the classes written, never minted again.
                 String host = wrap.helper().hostSimpleName();
                 UnitRef shape = schemaShapeBySimpleName.get(host);
                 if (shape == null) {
                     throw new IllegalStateException("field " + field.qualifiedName() + " wraps its read in "
-                        + host + ", which the plan commits no schema-shape unit for; every classified enum"
+                        + host + ", which the run writes no schema class for; every published enum"
                         + " has one");
                 }
                 precise(fetchers, shape);
@@ -1097,24 +1102,24 @@ public final class PlanCompileGraph {
                     }
                 }
             });
-            for (var row : plan.typeUnits().schemaShapes()) {
-                declared(schemaClass, row.unit());
-                declared(row.unit(), lightFetcher);
-                if (row.registersFetchers()) {
-                    UnitRef own = fetchersBySimpleName.get(row.typeName() + GeneratedUnits.FETCHERS_SUFFIX);
+            for (var shape : schemaShapes) {
+                declared(schemaClass, shape.ref());
+                declared(shape.ref(), lightFetcher);
+                if (shape.registersFetchers()) {
+                    UnitRef own = fetchersBySimpleName.get(shape.typeName() + GeneratedUnits.FETCHERS_SUFFIX);
                     if (own != null) {
-                        declared(row.unit(), own);
+                        declared(shape.ref(), own);
                     }
                     // The page info's fields are registered to read the shared generated PageInfo.
-                    if (schema.type(row.typeName()) instanceof no.sikt.graphitron.rewrite.model.GraphitronType.PageInfoType pageInfo
+                    if (schema.type(shape.typeName()) instanceof no.sikt.graphitron.rewrite.model.GraphitronType.PageInfoType pageInfo
                             && !pageInfo.declaredSpecFields().isEmpty()) {
-                        precise(row.unit(), require(GlobalUnitKind.PAGE_INFO));
+                        precise(shape.ref(), require(GlobalUnitKind.PAGE_INFO));
                     }
                     // A facets or facet value type's fields are registered to read its record.
-                    var type = schema.type(row.typeName());
+                    var type = schema.type(shape.typeName());
                     if (type instanceof no.sikt.graphitron.rewrite.model.GraphitronType.FacetsType
                             || type instanceof no.sikt.graphitron.rewrite.model.GraphitronType.FacetValueType) {
-                        precise(row.unit(), require(GlobalUnitKind.FACETS));
+                        precise(shape.ref(), require(GlobalUnitKind.FACETS));
                     }
                 }
             }

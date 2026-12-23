@@ -9,7 +9,6 @@ import graphql.schema.GraphQLOutputType;
 import graphql.schema.GraphQLSchema;
 import graphql.schema.GraphQLType;
 import graphql.schema.GraphQLUnionType;
-import no.sikt.graphitron.command.TypeUnitCommand;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
@@ -50,9 +49,6 @@ import java.util.Map;
  * routes through {@link HelperMethodSink} as its own {@code private static} factory method
  * on the same emitted class, so no single expression-statement carries a fluent chain whose
  * depth scales with type-element count.
- *
- * <p>Introspection types (names starting with {@code __}) and federation-injected types
- * (names starting with {@code _}) are skipped; neither is part of the user surface.
  */
 public final class ObjectTypeGenerator {
 
@@ -69,27 +65,22 @@ public final class ObjectTypeGenerator {
     private ObjectTypeGenerator() {}
 
     /**
-     * Renders the {@code <Name>Type} class for one object-family row (OBJECT, INTERFACE or
-     * UNION form) of the type-keyed command relation. Membership lives on the row; this method
-     * renders {@code assembled}'s type of the row's name, which has the row's committed form or
-     * fails the run (a producer drift, never a silent skip). {@code fetcherBody} is the row's
-     * {@code registerFetchers} body when the row is flagged, {@code null} otherwise;
-     * {@link FetcherRegistrationsEmitter} renders the bodies from the same flagged rows so the two
-     * cannot drift.
+     * The {@code <Name>Type} class of the object type {@code name}, rendered from {@code emitted}'s form
+     * of it. {@code fetcherBody} is the body of its {@code registerFetchers} method, {@code null} for a
+     * type that registers no fetcher.
      */
-    public static TypeSpec generateFor(GraphitronSchema schema, GraphQLSchema assembled,
-                                       TypeUnitCommand.SchemaShapeUnit row, CodeBlock fetcherBody) {
-        String name = row.typeName();
-        return switch (row.form()) {
-            case OBJECT -> buildObjectTypeSpec(
-                EmittedForms.of(assembled, name, GraphQLObjectType.class), fetcherBody, schema);
-            case INTERFACE -> buildInterfaceTypeSpec(
-                EmittedForms.of(assembled, name, GraphQLInterfaceType.class), schema);
-            case UNION -> buildUnionTypeSpec(EmittedForms.of(assembled, name, GraphQLUnionType.class));
-            case INPUT, ENUM -> throw new IllegalStateException(
-                "schema-shape row for '" + name + "' has form " + row.form()
-                + ", which belongs to another renderer family");
-        };
+    static TypeSpec objectType(GraphitronSchema schema, GraphQLSchema emitted, String name, CodeBlock fetcherBody) {
+        return buildObjectTypeSpec(EmittedForms.of(emitted, name, GraphQLObjectType.class), fetcherBody, schema);
+    }
+
+    /** The {@code <Name>Type} class of the interface type {@code name}. */
+    static TypeSpec interfaceType(GraphitronSchema schema, GraphQLSchema emitted, String name) {
+        return buildInterfaceTypeSpec(EmittedForms.of(emitted, name, GraphQLInterfaceType.class), schema);
+    }
+
+    /** The {@code <Name>Type} class of the union type {@code name}. */
+    static TypeSpec unionType(GraphQLSchema emitted, String name) {
+        return buildUnionTypeSpec(EmittedForms.of(emitted, name, GraphQLUnionType.class));
     }
 
     // ===== Object =====

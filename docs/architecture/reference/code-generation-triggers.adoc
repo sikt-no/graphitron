@@ -657,6 +657,7 @@ the bindings already state; this holds for a root query as for a root `@service`
 
 '''
 
+[#what-the-facts-generate]
 == What the facts generate
 
 Each producer becomes a data fetcher, and each producer kind decides what that fetcher runs.
@@ -697,6 +698,15 @@ query, or a nested `multiset` for a list. A `NODE_ID` binding packs or unpacks k
 `EXPRESSION` binding is its method's value selected in place. A field that neither produces nor needs
 a value of its own, a plain type's field reading its parent's row, generates no query of its own;
 like every field it is wired (`emitter-conventions.adoc` § Return types).
+
+Each type the emitted schema publishes, `graphitron_type_published`, becomes a class building it, a
+scalar aside, which is registered through its constant, and the schema the generated code serves is
+assembled from those classes. A type nothing in the schema leads to is published like any other, so
+it gets its class too: the served schema holds the types the printed `schema.graphqls` does, and
+introspection and a federation service SDL answer with them. Its fields get no fetcher, no request
+reaching one, and an interface or union among them gets a type resolver that names no type,
+graphql-java requiring one of every interface and union and no request asking it. Its scalars are registered as any type's are, so a custom scalar
+only such a type names still needs its `@scalarType`.
 
 Between these facts and the code sits the planning tier as it stands today: emit joins what it
 reads into command rows, one per thing it will write, and renders each into a class or a method.

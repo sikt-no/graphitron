@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite.generators.schema;
 
-import no.sikt.graphitron.command.TypeUnitCommand;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import no.sikt.graphitron.rewrite.FetcherOwnership;
@@ -39,7 +38,7 @@ import java.util.TreeMap;
  *
  * <p>The fetcher-value expressions come from {@link FetcherEmitter#bind}'s
  * {@code registrationValue()}. Output map ordering is alphabetical by type name for stable
- * generated-source diffs; callers pass {@code keySet()} to
+ * generated-source diffs; the key set goes to
  * {@link GraphitronSchemaClassGenerator} so the emitted {@code GraphitronSchema.build()} invokes
  * {@code registerFetchers} on every type that has one.
  */
@@ -61,93 +60,88 @@ public final class FetcherRegistrationsEmitter {
 
     private FetcherRegistrationsEmitter() {}
 
-    /**
-     * Renders the {@code registerFetchers} bodies for the schema-shape rows flagged
-     * {@code registersFetchers}: membership lives on the row (decided once by the type-unit
-     * producer), this emitter only dispatches each flagged row to its body renderer by
-     * classification. A flagged row whose renderer produces nothing is a drift bug between the
-     * producer's flag rules and the body construction gates, and fails loudly.
-     */
-    public static Map<String, CodeBlock> emit(GraphitronSchema schema, String outputPackage,
-            List<TypeUnitCommand.SchemaShapeUnit> rows) {
-        return emit(schema, outputPackage, rows, FetcherOwnership.NONE);
+    /** {@link #emit(GraphitronSchema, String, FetcherOwnership)}, the store owning no field. */
+    public static Map<String, CodeBlock> emit(GraphitronSchema schema, String outputPackage) {
+        return emit(schema, outputPackage, FetcherOwnership.NONE);
     }
 
     /**
-     * {@link #emit(GraphitronSchema, String, List)}, registering the fields {@code ownership} says
-     * have a fetcher: a field the store owns is registered whatever the classified model made of it,
-     * and a classified service nothing in the schema leads to is not.
+     * The {@code registerFetchers} body of every type that registers a fetcher, by type name, and no
+     * entry for one that registers none: whether a type's class carries the method, and whether the
+     * schema class calls it, is whether it has an entry here. The fields registered are the ones
+     * {@code ownership} says have a fetcher: a field the store owns is registered whatever the
+     * classified model made of it, and a classified service nothing in the schema leads to is not. A
+     * type nothing in the schema leads to registers none, no request reading a field of it.
      */
     public static Map<String, CodeBlock> emit(GraphitronSchema schema, String outputPackage,
-            List<TypeUnitCommand.SchemaShapeUnit> rows, FetcherOwnership ownership) {
+            FetcherOwnership ownership) {
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-
         var nestedTypeMap = new LinkedHashMap<String, NestedTypeWiring>();
         schema.fields().values().forEach(field -> collectNestedTypes(field, nestedTypeMap));
         var reach = schema.nestingReach();
 
+        var names = new java.util.TreeSet<>(schema.types().keySet());
+        names.addAll(ownership.payloadFields().keySet());
+        names.addAll(ownership.constructedTypeFields().keySet());
         var result = new TreeMap<String, CodeBlock>();
-        for (var row : rows) {
-            if (!row.registersFetchers()) {
-                continue;
-            }
-            String name = row.typeName();
-            var type = schema.type(name);
-            CodeBlock body;
-            var payloadFields = ownership.payloadFields().get(name);
-            if (payloadFields != null) {
-                body = payloadBody(name, payloadFields, fetchersClass(units, name));
-            } else if (type instanceof GraphitronType.PageInfoType pageInfo) {
-                body = pageInfoBody(pageInfo, units);
-            } else if (type instanceof GraphitronType.FacetsType
-                    || type instanceof GraphitronType.FacetValueType) {
-                body = facetRecordBody(name, ((no.sikt.graphitron.rewrite.model.CarriesObjectForm) type),
-                    outputPackage);
-            } else if (type instanceof GraphitronType.TableType
-                    || type instanceof GraphitronType.NodeType
-                    || type instanceof GraphitronType.RootType
-                    // Single-record DML carriers bind to a JooqTableRecordType and hold one
-                    // record-sourced BatchedTableField data field that needs a wired fetcher
-                    // entry; a nesting target that also classifies as a producer-backed result
-                    // is a mixed-source type whose merged body (dual-shape coordinates as a
-                    // run-time source-shape dispatch) is rendered here, never as a nested body.
-                    || type instanceof GraphitronType.ResultType) {
-                body = typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership)
-                    .orElseThrow(() -> new IllegalStateException(
-                        "schema-shape row for '" + name + "' is flagged registersFetchers but its"
-                        + " hosting-classification body is empty; the producer's flag rule and the"
-                        + " body construction gate disagree"));
-            } else {
-                // Nested bodies follow the reach fold's representative selection, the same
-                // wiring the emitted <Type>Fetchers class was built from, so a registration
-                // cannot reference a method the class (built under a different anchor's
-                // representative) does not carry.
-                var wiring = reach.wiringFor(name);
-                var constructedTypeFields = ownership.constructedTypeFields().get(name);
-                if (wiring == null && constructedTypeFields != null) {
-                    // A type a construct builds that no nesting field reaches: each field registered
-                    // to the fetcher reading the record, which the store renders into its class.
-                    result.put(name, payloadBody(name, constructedTypeFields, fetchersClass(units, name)));
-                    continue;
-                }
-                if (wiring == null) {
-                    throw new IllegalStateException(
-                        "schema-shape row for '" + name + "' is flagged registersFetchers but the"
-                        + " nesting-reach fold has no wiring for it; the producer's flag rule and"
-                        + " the reach fold disagree");
-                }
-                body = nestedBody(schema, new NestedTypeWiring(name, NestingReach.wiredFields(wiring),
-                        wiring.returnType().table()), units, outputPackage, ownership)
-                    .orElseThrow(() -> new IllegalStateException(
-                        "schema-shape row for '" + name + "' is flagged registersFetchers but its"
-                        + " nested body is empty; the producer's flag rule and the ownsFetchers"
-                        + " gate disagree"));
-            }
-            result.put(name, body);
+        for (var name : names) {
+            body(schema, name, units, outputPackage, nestedTypeMap, reach, ownership)
+                .ifPresent(body -> result.put(name, body));
         }
         return result;
     }
 
+    private static Optional<CodeBlock> body(GraphitronSchema schema, String name,
+            no.sikt.graphitron.plan.GeneratedUnits units, String outputPackage,
+            Map<String, NestedTypeWiring> nestedTypeMap, NestingReach reach, FetcherOwnership ownership) {
+        // A payload is the store's whole, whatever the classified model made of it.
+        var payloadFields = ownership.payloadFields().get(name);
+        if (payloadFields != null) {
+            return Optional.of(payloadBody(name, payloadFields, fetchersClass(units, name)));
+        }
+        return switch (schema.type(name)) {
+            // The store-rendered Connections class registers these fields itself.
+            case GraphitronType.ConnectionType ignored -> Optional.empty();
+            case GraphitronType.EdgeType ignored -> Optional.empty();
+            case GraphitronType.PageInfoType pageInfo -> pageInfo.declaredSpecFields().isEmpty()
+                ? Optional.empty() : Optional.of(pageInfoBody(pageInfo, units));
+            case GraphitronType.FacetsType facets -> Optional.of(facetRecordBody(name, facets, outputPackage));
+            case GraphitronType.FacetValueType value -> Optional.of(facetRecordBody(name, value, outputPackage));
+            // Single-record DML carriers bind to a JooqTableRecordType and hold one record-sourced
+            // BatchedTableField data field that needs a wired fetcher entry; a nesting target that
+            // also classifies as a producer-backed result is a mixed-source type whose merged body
+            // (dual-shape coordinates as a run-time source-shape dispatch) is rendered here, never
+            // as a nested body.
+            case GraphitronType.TableType ignored ->
+                typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership);
+            case GraphitronType.NodeType ignored ->
+                typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership);
+            case GraphitronType.RootType ignored ->
+                typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership);
+            case GraphitronType.ResultType ignored ->
+                typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership);
+            case null, default -> nestedOrConstructedBody(schema, name, reach, units, outputPackage, ownership);
+        };
+    }
+
+    /**
+     * The body of a type a nesting field reaches, else of one only a construct builds. A nested body
+     * follows the reach fold's representative selection, the same wiring the emitted
+     * {@code <Type>Fetchers} class was built from, so a registration cannot reference a method the
+     * class (built under a different anchor's representative) does not carry.
+     */
+    private static Optional<CodeBlock> nestedOrConstructedBody(GraphitronSchema schema, String name,
+            NestingReach reach, no.sikt.graphitron.plan.GeneratedUnits units, String outputPackage, FetcherOwnership ownership) {
+        var wiring = reach.wiringFor(name);
+        if (wiring != null) {
+            return nestedBody(schema, new NestedTypeWiring(name, NestingReach.wiredFields(wiring),
+                wiring.returnType().table()), units, outputPackage, ownership);
+        }
+        // Each field registered to the fetcher reading the record the construct builds, which the
+        // store renders into the type's class.
+        return Optional.ofNullable(ownership.constructedTypeFields().get(name))
+            .map(fields -> payloadBody(name, fields, fetchersClass(units, name)));
+    }
 
     private static Optional<CodeBlock> typeBody(GraphitronSchema schema, String typeName,
             no.sikt.graphitron.plan.GeneratedUnits units, String outputPackage, NestedTypeWiring dualWiring,

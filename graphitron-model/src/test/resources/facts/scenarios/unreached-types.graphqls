@@ -1,0 +1,66 @@
+# Types nothing in the schema leads to, one of each kind: no field of a type an operation reaches
+# returns them, takes them as an argument, or names a type that does. The emitted schema publishes
+# them all the same, so the served schema holds them too, each with a schema class. Nothing reads a
+# field of one, so none has a producer, and none gets a fetcher.
+#
+# Shelf is the object, with a field of its own scalar, Weight, and one returning the other object;
+# Stored the interface it implements; Place the union it belongs to; ShelfFilter the input, naming
+# the enum ShelfKind.
+
+scalar Weight @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
+
+interface Stored {
+  label: String
+}
+
+type Shelf implements Stored {
+  label:    String
+  capacity: Weight
+  room(filter: ShelfFilter): Room
+}
+
+type Room {
+  shelves: [Shelf!]
+}
+
+union Place = Shelf | Room
+
+enum ShelfKind {
+  OPEN
+  CLOSED
+}
+
+input ShelfFilter {
+  kind: ShelfKind
+}
+
+type Film @table(name: "film") {
+  title: String
+}
+
+type Query {
+  films: [Film!]! @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_type_published",
+    where: "type_name NOT IN ('Boolean', 'Float', 'ID', 'Int', 'String')", rows: """
+  type_name,   depth
+  Film,        0
+  Place,       0
+  Query,       0
+  Room,        0
+  Shelf,       0
+  ShelfFilter, 0
+  ShelfKind,   0
+  Stored,      0
+  Weight,      0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_type_schema_reach", rows: """
+  type_name, depth
+  Query,     0
+  Film,      1
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_producer",
+    where: "coordinate NOT LIKE 'Query.%'")
