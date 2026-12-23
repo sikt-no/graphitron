@@ -1,7 +1,7 @@
 ---
 id: R1147
 title: "A claimed exception with no message nulls the whole errors list"
-status: Spec
+status: Ready
 bucket: bug
 priority: 4
 theme: error-channel
