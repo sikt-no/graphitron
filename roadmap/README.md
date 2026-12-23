@@ -27,6 +27,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
 | `R1285` | A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially | In Review | 2026-12-22 <sub>created 2026-12-20</sub> | [plan](occurrence-expansion-bounded-without-catalog.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-12-01 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
+| `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Spec | 2026-12-23 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R1099` | Inputs navigate through output fields, and argMapping names its source <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-11-03 <sub>created 2026-10-24</sub> | [plan](input-navigation-through-output-fields.md) |
 | `R816` | Refuse a routine write's first-hop condition instead of deferring it | Spec | 2026-08-24 <sub>created 2026-08-23</sub> | [plan](routine-write-reread-drops-first-hop-condition.md) |
 | `R851` | Retire @classified, @classifiedType and @commits: the corpus asserts relations, not leaves <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-29 <sub>created 2026-08-27</sub> | [plan](corpus-directives-to-expect-equals.md) |
@@ -35,7 +36,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1074` | A multi-table child connection pages and dispatches on the first column of a composite participant key | Ready | 2026-12-23 <sub>created 2026-10-20</sub> | [plan](multi-table-child-connection-truncates-composite-key.md) |
 | `R838` | Agents write archeological, deliberation-narrating javadoc; the conventions and guards only cover roadmap citations | Ready | 2026-08-26 | [plan](declarative-comment-style.md) |
 | `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
-| `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
@@ -584,7 +584,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 - `R1171` [**A default @error member receives the throws Graphitron 9 handed to consumer code**](error-channel-default-member.md) — Backlog, dx, blocked by [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)
 - `R1168` [**An error handler that an earlier handler shadows is reported, as a warning or an error**](shadowed-error-handler-is-reported.md) — Ready, dx, blocked by [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)
-- `R1167` [**Error-channel dispatch routes every throw where Graphitron 9 routed it**](error-dispatch-matches-graphitron-9.md) — Ready, dx
+- `R1167` [**Error-channel dispatch routes every throw where Graphitron 9 routed it**](error-dispatch-matches-graphitron-9.md) — Spec, dx
 - `R423` [**redaction reference id derives from OTel trace_id (via MDC) when present**](redaction-reference-id-from-otel-traceid.md) — Backlog, enhancement
 - `R1147` [**A claimed exception with no message nulls the whole errors list**](claimed-error-without-message-nulls-errors.md) — Backlog, bug
 - `R397` [**Let bare-entity query fields host @error so decode and other client errors route through handlers**](error-directive-on-query-fields.md) — Backlog, architecture
