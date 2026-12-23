@@ -96,8 +96,9 @@ What does not: a filter argument or a condition on an argument, since a client m
 out; the discriminator of an interface, since several rows may share it; and `@defaultOrder`, refused
 here by a rule of its own below.
 
-A step joined by a condition method alone stays accepted, and so does a step into or out of a
-table-valued function's result that no key judges: neither has a key saying several rows are reached.
+A step joined by a condition method alone stays accepted, and so does a step into a table-valued
+routine's result (see Rulings): no key says several rows are reached, and the author's word is all
+there is. A step out of a routine's result, matched by name to a table's primary key, reaches one row.
 
 An interface or union over several tables is judged one participant at a time, each by its own path.
 A field whose participants each reach at most one row stays accepted even though two participants may
@@ -120,7 +121,7 @@ waits for it and writes no copy. What this item needs from it, and what that ses
   that step). Naming the first such step and whether it is conditioned is not enough: a path with two,
   only the first conditioned, would pass;
 * a stated reason for every step, one through a table-valued routine's result included, so the fact is
-  total. Ruling (R) names three reasons, and this needs a fourth, which is not ruled yet;
+  total. Ruling (R) names three reasons; `ROUTINE` is the fourth (see Rulings);
 * the two places that work reach out for themselves today, the routine write's rule and
   `LiftQuery.Row.slotted`, read it from there on, as L19 says. For the routine write that applies
   ruling 2 already: a single-record routine write over a key step *with* a condition is refused today
@@ -177,7 +178,7 @@ gives the same three remedies.
 
 * `reference.adoc`: a new section, "A field that holds one row", stating the rule with the
   `Store.customer` example, what counts as saying which row, and that a condition is taken at the
-  author's word: one matching two rows may answer either. The boundary "A scalar field over the same
+  author's word, as a routine's result is: one giving two rows may answer either. The boundary "A scalar field over the same
   path is a different defect", which recommends "an ordering or a narrower path", is replaced by a
   link to it.
 * `docs/architecture/reference/code-generation-triggers.adoc` says "A single-record routine write whose
@@ -200,7 +201,7 @@ gives the same three remedies.
   written; object, scalar and `@nodeId`; the many step first and last on the path; an interface's
   inherited path; one participant of a union among to-one others; `@splitQuery`; and, accepted, the
   forward key, a backward key under a unique constraint, a condition on the many step, a condition on
-  the field, a condition method alone, `@lookupKey`, `@pivot`, and a list. Refused although a condition
+  the field, a condition method alone, a child `@routine`, `@lookupKey`, `@pivot`, and a list. Refused although a condition
   is written: one on another step of the path; one on the first of two many steps; one on an argument;
   and one on a scalar field itself.
 * `facts/defects/routine-write-path-fans-out.graphqls` moves to the new code. L19 gives it the
@@ -233,8 +234,9 @@ gives the same three remedies.
 
 ## Rulings
 
-Put to Filip with a recommendation in each, and settled as recommended (Filip, 2026-12-23: "go with
-your recommendations on all three").
+Put to Filip with a recommendation in each, and settled as recommended: the first three (Filip,
+2026-12-23: "go with your recommendations on all three"), then the fourth (Filip, 2026-12-23: "yes to
+both").
 
 1. **The shape is an error at once, with no release that only warns.** Every comparable case already
    fails the build (`SORT_KEY_PATH_TO_MANY`, `LOOKUP_KEY_NOT_IDENTIFYING`, `LIST_ORDER_UNDETERMINED`,
@@ -252,6 +254,12 @@ your recommendations on all three").
    That is R1294, an item of its own: the store's emitters do not render a conditioned path yet
    (`ProjectionEmitter.pairsOnly`), so the generator being retired still answers those reads. This item
    documents today's behaviour and does not change it.
+4. **A step into a table-valued routine's result has a reason of its own, `ROUTINE`, and a field
+   holding one row over it is accepted on the author's word.** The function returns a set and nothing
+   declares how many rows: `films_for_actor` returns many and `rent_film` one, under the same kind of
+   declaration. It rides no key, so it is not a key reaching several, and matches nothing, so it is
+   not a condition. The first half extends ruling (R) and is L19's to write. When the function does
+   return several rows, ruling 3 applies.
 
 ## Retired vocabulary
 
