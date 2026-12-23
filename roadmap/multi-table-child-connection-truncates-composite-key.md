@@ -1,7 +1,7 @@
 ---
 id: R1074
 title: "A multi-table child connection pages and dispatches on the first column of a composite participant key"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 3
 theme: codegen-correctness
@@ -140,5 +140,40 @@ sakila-example tests run; R1062's first build failed on exactly that (see
   landings away, and until it lands a consumer with this shape gets a failing field. The fix
   deletes a method rather than adding one, and its test carries forward to 7k as acceptance, so
   little of the work is thrown away.
+
+## Implementation handover
+
+Landed in `fix(R1074): a multi-table child connection pages on its participants' whole key`,
+as planned with no departure. `buildBatchedConnectionRowsMethod` now types its key fields with
+`firstParticipantKeyTypingColumns(participants, arity)`, orders and builds cursors on
+`keyAndTieLocals(arity)`, projects every key field in the ranked select and binds every
+`__pk<i>__` into `pks`. The first-column projection is deleted. The list arm's projection, which
+now serves both batched arms, took over the name `batchedBranchProjection`, and its javadoc says
+so.
+
+* **How the unfixed emitter failed.** With the fixture, schema and tests in place and the emitter
+  untouched, both walks failed on their first request. Every group's `items` returned "An error
+  occurred", and the server log showed `ArrayIndexOutOfBoundsException: Index 1 out of bounds for
+  length 1`: stage 2 read `pks[1]` past the one-column binding. The defect is the one the Goal
+  describes. It failed outright rather than returning wrong rows. `totalCount` passed before the
+  fix, since the count never reads the key.
+* **Tests.** `MultiTableOrderingExecutionTest`: `childConnection_overCompositeKeys_pagesEachParentInKeyOrder_forward`
+  and `_backward` each read all three groups in every request. Group 1 walks `A-1-1, B-1-1 |
+  A-1-2, B-1-3 | B-1-10` forward, and the same rows backward at `last: 2`. Groups 2 and 3 each
+  return their one row on the first page (forward, both report `hasNextPage` false).
+  `childConnection_overCompositeKeys_countsEachParent` reads 5, 1 and 1. The assertions read
+  results only.
+* **Census.** `EmissionCensusTest` gained `PagedGroup` (projection units), `Query.pagedGroups`
+  (root reads), `PagedGroupOrders#tableKey` and `Query.pagedGroups tableKey` (orders), and
+  `PagedGroup.items` under `TABLE_PARTICIPANTS`. The last one hands this coordinate to the store
+  load as acceptance.
+* **Fixture.** `paged_group` with an FK from each participant's `k1`. The existing readers of
+  `paged_a` and `paged_b` (`pagedItems*`, `MultiTableOrderingLoweringTest`,
+  `node-key-columns.graphqls`) are unchanged in the full build.
+* **Architect.** Consulted on take-up. It found nothing that works against the store load.
+  Besides the projection, the only further deletion it found was the "reads only the first key
+  column" comment, which this commit drops. It predicted the census additions above and confirmed
+  that execution-tier tests are enough, since no new unit is emitted. None of its points needed a
+  change to the design.
 
 ## Reviewer findings
