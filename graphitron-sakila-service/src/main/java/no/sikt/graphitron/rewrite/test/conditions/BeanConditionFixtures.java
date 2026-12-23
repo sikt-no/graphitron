@@ -58,6 +58,20 @@ public final class BeanConditionFixtures {
     }
 
     /**
+     * A self-referential setter bean built along an acyclic chain of input types: films whose title
+     * starts with every prefix down the chain, the outer bean's and each nested one's.
+     */
+    public static Condition filmTitleChain(Table<?> table, FilmTitleChainFilter chain) {
+        Condition condition = DSL.noCondition();
+        for (var link = chain; link != null; link = link.getInner()) {
+            if (link.getTitlePrefix() != null) {
+                condition = condition.and(table.field(Film.FILM.TITLE).startsWith(link.getTitlePrefix()));
+            }
+        }
+        return condition;
+    }
+
+    /**
      * A setter bean with a nested bean member, bound by a dotted {@code argMapping}: films whose
      * title starts with the filter's, within the nested length range.
      */

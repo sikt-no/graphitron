@@ -667,6 +667,17 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void filmsByTitleChain_beanClassRecurringAlongAnAcyclicInputChain_buildsBothLevels() {
+        // "A" alone keeps all five films; the inner "AC" keeps the two it starts, so the inner bean
+        // arrived populated.
+        Map<String, Object> data = execute(
+            "{ filmsByTitleChain(chain: {titlePrefix: \"A\", inner: {titlePrefix: \"AC\"}}) { title } }");
+        assertThat(data).extractingByKey("filmsByTitleChain", as(list(Map.class)))
+            .extracting(f -> f.get("title"))
+            .containsExactly("ACADEMY DINOSAUR", "ACE GOLDFINGER");
+    }
+
+    @Test
     void stockByLanguageName_referenceForOnAFilterInputFieldWithoutNodeId_followsEachParticipantsPath() {
         // Every seeded film is in English: the film branch reaches language over film.language_id, the
         // inventory branch through film. In Italian neither branch keeps a seeded row.

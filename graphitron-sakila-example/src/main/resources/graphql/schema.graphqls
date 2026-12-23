@@ -228,6 +228,11 @@ input RelativeTitlePrefixInput { prefix: String }
 # @service, and into the FilmTitleFilter bean at Query.filmsByTitleRecordInput's @condition.
 input FilmTitleRecordInput { title: String }
 
+# A self-referential bean class built along an acyclic chain of input types
+# (Query.filmsByTitleChain): OuterTitleChain and InnerTitleChain both build FilmTitleChainFilter.
+input OuterTitleChain { titlePrefix: String inner: InnerTitleChain }
+input InnerTitleChain { titlePrefix: String }
+
 # A filter's @reference written twice composes one path in the order written:
 # customer -> address -> city, comparing city.city (Query.customersInCityTwice and its input twin).
 input CityTwiceFilter {
@@ -305,6 +310,10 @@ type Query {
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
             method: "filmTitleRecord", argMapping: "filter: by"}, override: true)
+    filmsByTitleChain(chain: OuterTitleChain): [Film!]! @defaultOrder(primaryKey: true)
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+            method: "filmTitleChain"}, override: true)
     filmsBySearchBean(wrap: FilmSearchWrapInput): [Film!]! @defaultOrder(primaryKey: true)
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",

@@ -1,0 +1,33 @@
+# A bean class may recur along a chain of input types that does not: a cycle is judged on the input
+# types (INPUT_CYCLE_EXPANDED), never on the classes they are built into. FilmTitleChainFilter is a
+# setter bean whose inner member is its own class; Query.filmsByTitleChain's condition takes it,
+# built from OuterTitleChain at the argument and from InnerTitleChain at chain.inner, two input
+# types, neither reaching itself. Both levels are built into the one class and no defect is drawn.
+
+type Film @table(name: "film") {
+    title: String
+}
+
+input OuterTitleChain {
+    titlePrefix: String
+    inner: InnerTitleChain
+}
+
+input InnerTitleChain {
+    titlePrefix: String
+}
+
+type Query {
+    filmsByTitleChain(chain: OuterTitleChain): [Film!]! @defaultOrder(primaryKey: true)
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+            method: "filmTitleChain"}, override: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_built_class", rows: """
+  coordinate,                               class_name,                                                         declared_via
+  Query.filmsByTitleChain(chain:),          no.sikt.graphitron.rewrite.test.conditions.FilmTitleChainFilter,    PARAMETER
+  Query.filmsByTitleChain(chain.inner:),    no.sikt.graphitron.rewrite.test.conditions.FilmTitleChainFilter,    MEMBER
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

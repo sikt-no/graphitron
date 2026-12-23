@@ -46,7 +46,7 @@ import static no.sikt.graphitron.rewrite.BuildContext.argString;
  * public no-arg constructor and JavaBean-style setters. The bean class itself must be
  * {@code public}: generated fetchers live in a separate {@code .generated.fetchers} package and
  * cannot reach package-private types. Anything else (builders, immutable value classes without a
- * no-arg constructor, abstract bean classes, recursive shapes) is rejected structurally.
+ * no-arg constructor, abstract bean classes) is rejected structurally.
  */
 final class InputBeanResolver {
 
@@ -197,31 +197,29 @@ final class InputBeanResolver {
      * supported; everything else is rejected. A nested input-object field whose binding key names a
      * member recurses into a nested {@code InputBean} leaf; one that names no member is a
      * <em>grouping</em> input whose own fields flatten onto this bean, see {@link #indexSdlFields}.
-     * The {@code visited} set carries the in-flight chain of bean classes
-     * so a self-referential or mutually-recursive shape fails as a structural rejection rather
-     * than a {@code StackOverflowError}.
+     * The {@code visited} set carries the in-flight chain of SDL input types: cycles are judged on
+     * the input types, never on the Java classes, so one bean class may recur along an acyclic chain
+     * (a self-referential class built from an outer and an inner input type).
      */
     private Built buildInputBean(Class<?> beanClass, GraphQLInputObjectType iot,
                                   String paramName, String methodName, String className,
-                                  Set<Class<?>> visited, ClassifyContext.UseSite useSite) {
-        if (!visited.add(beanClass)) {
-            return new Built.Fail(Rejection.structural(
-                "parameter '" + paramName + "' on method '" + methodName + "' in class '"
-                + className + "': bean class '" + beanClass.getName() + "' is recursive — input-object"
-                + " shapes that reference themselves (directly or via another bean) are not supported"
-                + " by the input-bean instantiation path"));
+                                  Set<String> visited, ClassifyContext.UseSite useSite) {
+        if (!visited.add(iot.getName())) {
+            throw new IllegalStateException("parameter '" + paramName + "' on method '" + methodName
+                + "' in class '" + className + "': input type '" + iot.getName() + "' reaches itself"
+                + " again, which the store refuses as INPUT_CYCLE_EXPANDED before the walk reads it");
         }
         try {
             return buildInputBeanBody(beanClass, iot, paramName, methodName, className, visited,
                 useSite);
         } finally {
-            visited.remove(beanClass);
+            visited.remove(iot.getName());
         }
     }
 
     private Built buildInputBeanBody(Class<?> beanClass, GraphQLInputObjectType iot,
                                       String paramName, String methodName, String className,
-                                      Set<Class<?>> visited, ClassifyContext.UseSite useSite) {
+                                      Set<String> visited, ClassifyContext.UseSite useSite) {
         if (!Modifier.isPublic(beanClass.getModifiers())) {
             return new Built.Fail(Rejection.structural(
                 "parameter '" + paramName + "' on method '" + methodName + "' in class '"
@@ -383,9 +381,9 @@ final class InputBeanResolver {
                 + " member named '" + f.getName() + "' typed as a list of a bean mirroring '"
                 + nestedIot.getName() + "'");
         }
-        // Cycle detection is on SDL grouping-input type names, not the Java axis buildInputBean's
-        // Set<Class<?>> visited guards: a flattened group contributes no Java class, so without this
-        // an input type reaching itself through directiveless nesting recurses until the stack dies.
+        // Cycle detection on SDL grouping-input type names: a flattened group is not built by
+        // buildInputBean, whose visited set it never enters, so without this an input type reaching
+        // itself through directiveless nesting recurses until the stack dies.
         if (classifyCtx.isExpanding(nestedIot.getName())) {
             throw new IllegalStateException(where + ": nested input field '" + dottedPath(path)
                 + "' reaches input type '" + nestedIot.getName() + "' again, which the store refuses as "
@@ -409,7 +407,7 @@ final class InputBeanResolver {
     private Built bindRecord(Class<?> beanClass, GraphQLInputObjectType iot,
             Map<String, JavaMember> componentsByName,
             Map<String, IndexEntry> sdlByBindingKey,
-            String paramName, String methodName, String className, Set<Class<?>> visited) {
+            String paramName, String methodName, String className, Set<String> visited) {
         var bindings = new ArrayList<CallSiteExtraction.FieldBinding>();
         var consumedKeys = new HashSet<String>();
         // Direction A: every component binds, a component nothing fills being the store's
@@ -458,7 +456,7 @@ final class InputBeanResolver {
     private Built bindJavaBean(Class<?> beanClass, GraphQLInputObjectType iot,
             Map<String, JavaMember> settersByName,
             Map<String, IndexEntry> sdlByBindingKey,
-            String paramName, String methodName, String className, Set<Class<?>> visited) {
+            String paramName, String methodName, String className, Set<String> visited) {
         var bindings = new ArrayList<CallSiteExtraction.FieldBinding>();
         // sdlByBindingKey iterates in SDL declaration order (LinkedHashMap), so the bindings list
         // keeps that order; for JavaBean setters the order is not load-bearing, only stable.
@@ -504,7 +502,7 @@ final class InputBeanResolver {
      */
     private FieldResult bindField(GraphQLInputObjectField sdlField, List<String> accessPath,
             String definition, JavaMember member,
-            String paramName, String methodName, String className, Set<Class<?>> visited,
+            String paramName, String methodName, String className, Set<String> visited,
             ClassifyContext.UseSite at) {
         // Messages name the dotted access path, so a hoisted leaf points at the SDL the author
         // wrote rather than at a bare field name that appears nowhere on the enclosing input type.
