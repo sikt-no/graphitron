@@ -1,7 +1,7 @@
 ---
 id: R1285
 title: "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially"
-status: Ready
+status: In Review
 bucket: bug
 priority: 2
 theme: model-cleanup
