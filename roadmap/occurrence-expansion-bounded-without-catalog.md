@@ -1,13 +1,13 @@
 ---
 id: R1285
 title: "A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially"
-status: In Review
+status: Ready
 bucket: bug
 priority: 2
 theme: model-cleanup
 depends-on: []
 created: 2026-12-20
-last-updated: 2026-12-22
+last-updated: 2026-12-23
 ---
 
 # A capture without a resolving catalog expands every @table type as nested, and the occurrences grow exponentially
@@ -100,3 +100,23 @@ At the design fork over where the predicate lives (2026-12-22), after the first 
 - **Root types.** `TableTypes` leaves `Query`, `Mutation` and `Subscription` out of `graphitron_tabletype`; the predicate as written ("the claim at priority 0 on an `OBJECT` or `INTERFACE` type") does not. A root type carrying `@table` would end paths under the predicate and not today. Either the predicate states the same exclusion, or the census records why it does not matter; the existing occurrence claims catch the difference only if some fact document has such a type.
 - **The budget needs a provisional number.** The open question leaves the per-depth stop's budget to Alf and Filip, but the stop cannot be built without one. A named constant chosen from the measurements above (at most 6,358 occurrences once claims end the path, against hundreds of thousands without) serves until they settle it.
 - **One step of overshoot.** The stop checks the rows a step wrote before the next step runs, so a capture can exceed the budget by one depth's growth before it stops. That still spares H2's undo log in the sense the plan intends; the budget's number should allow for it.
+
+### Round 2 (2026-12-23), In Review -> Done
+
+**Verdict: rework, In Review -> Ready. The implementation is correct and is the change the plan describes, as amended on 2026-12-22. One gate check fails: the reference check.**
+
+What holds, checked against the tree at `e14e6035b` with CI's full build green on `e3786e684`:
+
+- **Correct, and the change approved.** `graphitron_table_shaped_type` is stored, written by `table-types` from `graphitron_table_shaped_type_rule.sql`, keyed and cascading into `graphitron_type` by kind, and registered in `meta_relation`. `graphitron_tabletype` is its subtype, with a cascading foreign key. `TableTypes` joins the new relation instead of repeating the directive, kind and root-name filters. Roots come from `graphql_root_operation`, whose convention arm also covers an implicit `Query` when no `schema` block is written, so dropping the name list loses no root. The census in the commit messages sorts all 93 readers, 48 moved and 45 staying, each with a reason. Spot checks hold: `graphitron_result_start_rule.sql` swaps its ad hoc read of the `@table` directive for the predicate and still writes a row of no table for an unresolved `@table`, and `DISCRIMINATE_WITHOUT_TABLE` now turns on whether `@table` is written, which matches its own reference wording ("an interface or union with no @table").
+- **Complete.** Every test the plan names exists and claims what the goal needs. `defects/table-claim-ends-occurrence-path` is the minimal pair: the same occurrences for both pairs, and `TABLE_UNRESOLVED` as the only defect, pinned by `@expectEquals` over `graphitron_entry_defect_site`. `scenarios/occurrence-table-claims-dense` and its `-bare` twin claim identical `graphitron_occurrence` and `graphitron_occurrence_chain` rows with and without a catalog. `OccurrenceBudgetTest` drives the stop over `shapes/occurrence-table-less-cycle` with the budget lowered, and pins the depth, the count and the types.
+- **The code is better.** The root-name list is gone from the model in favour of captured facts, and `root-operation-type-table-bound-renamed` exposed the bug it hid. Two fetcher rules lose their own reads of the `@table` directive. A binding for a type that is not table-shaped can no longer be written. An unresolved `@table` no longer draws defects saying the type has none.
+- **The amendment.** The plan changed while In Progress (a stored relation instead of a view, roots from the schema, ambiguous `@table` as the author's defect). It carries Alf's rulings and the architect's endorsement in the body, and it tightens rather than widens what the approved plan built, so it needs no fresh `Spec -> Ready` pass.
+
+**Finding: the occurrence budget is a new refusal no reference page states (reference check, `roadmap/workflow.adoc`).** A capture now fails a graph that writes more than `Occurrences.OCCURRENCE_BUDGET` (50,000) occurrences, with an `IllegalStateException`. That is a change to what is refused, and a legal schema can meet it: the javadoc itself calls a dense table-less cycle legal GraphQL. Nothing under `docs/manual/` says so; the only budgets the manual mentions are the language server's read budgets in `how-to/dev-loop.adoc`. The open question about whether it becomes a defect code does not change this: until Alf and Filip settle it, the interim stop is the rule an author meets, and "a rule only in code or tests is not delivered".
+
+What would satisfy it: a reference page, the author's choice where (the diagnostics glossary or the mojo-configuration page are the natural homes), that states the bound, what the failure says, what kind of schema meets it, and what an author can do. The last part is today's answer: restructure the cycle, or report it, since the bound is not configurable. The page may call the bound interim without citing the open question.
+
+Non-blocking, for the author to weigh:
+
+- The failure message names the store relation (`graphitron_occurrence for ... passed ...`), and the type list runs straight into the explanation ("run through B, C, D, types with no @table ..."). Leading with the graph and the types, with the explanation as a separate sentence, would read better to an author who has never heard of the store. The page above is a good moment to settle the wording, since it will quote the message.
+- The commit messages are the only record of the census. That is what the plan asked for, and it is the right durable home, but `8c5a90d5c` and `e3786e684` each carry a full copy and the earlier one is superseded. Whoever reads it later should read `e3786e684`'s.
