@@ -1,0 +1,101 @@
+= Error dispatch: the Graphitron 9 divergences
+:description: How Graphitron 9 routed a throw to an @error handler, the compatibility rule that binds the rewrite to it, and the places the rewrite departs from it.
+:!toc:
+
+The rewrite's dispatch rule is stated in
+xref:../manual/how-to/error-channel.adoc[How-to: The errors channel] and
+xref:../manual/reference/directives/error.adoc[`@error`]. This page records what Graphitron 9 did,
+the rule that ties the rewrite to it, and each place a Graphitron 9 schema can still see a
+different answer, with its reason. It is history rather than reference: a
+reader migrating a schema written against Graphitron 9 reads it to know where to look.
+
+== Compatibility
+
+Error-channel dispatch is backwards compatible with Graphitron 9: every throw Graphitron 9 put into a payload through a handler lands in
+the same `@error` member, through the same handler, on Graphitron 10. The divergences below are the
+places the rewrite deliberately does not follow Graphitron 9.
+
+== What Graphitron 9 did
+
+Described from Graphitron 9.4.4, which dispatches exactly as 9.3.0.
+
+* `SchemaBasedErrorStrategy.handleException` unwrapped one `CompletionException`, checked that the
+  exception it then held (the _outer_ exception) was an instance of some class registered for the
+  operation, and branched on the outer exception's own type. `ValidationViolationGraphQLException`
+  and `IllegalArgumentException` went to methods the consumer wrote, a `DataAccessException` went to
+  the operation's `DATABASE` handlers only, and anything else to its `GENERIC` handlers only.
+* An outer `DataAccessException` no `DATABASE` handler matched went to the consumer's
+  `createDefaultDataAccessError`, which built an error in the payload.
+* Each of the two lists was built in union-member order, then `handlers:` order, and the first
+  handler that matched won. A `GENERIC` handler walked the cause chain for an instance of its
+  class; a `DATABASE` handler read `sqlState` and `code` off the first `SQLException` under the
+  `DataAccessException`, and tested `matches:` against the messages of the chain's
+  `DataAccessException` links.
+* `message:` was the claiming handler's `description:`, or else the outer exception's message;
+  `path:` was `[fieldName]`.
+
+Graphitron 10 keeps that order. A database error, a jOOQ `DataAccessException` or an `SQLException`
+judged by the outer exception's own class, goes to the `DATABASE` handlers first and then to the
+`GENERIC` ones; anything else goes to the `GENERIC` handlers only; each kind in member order, then
+`handlers:` order. The `GENERIC` part for a database error claims only what no `DATABASE` handler
+claimed, which Graphitron 9 handed to `createDefaultDataAccessError`; Graphitron 10 keeps it because
+its own schemas claim database errors with `GENERIC` handlers on a `DataAccessException` subclass.
+
+== Divergences
+
+(a) Wrapped exceptions are claimed::
+Graphitron 9 offered an exception to handlers only when the outer exception was an instance of a
+registered class, so an exception inside an unregistered wrapper became a top-level error even with
+a `GENERIC` handler for it. Graphitron 10 claims it through the cause chain. *Kept.* Compatibility does not cover throws Graphitron 9 left at the top level, and the handler was written to claim that exception.
+
+(b) Throws Graphitron 9 handed to consumer code::
+Graphitron 9 called consumer-written methods for an unclaimed outer `DataAccessException`, for every
+`IllegalArgumentException`, and for validation exceptions. *Deferred* to a declared default member
+placed in the order above. Until it lands an unclaimed database error is redacted at the top level,
+and an `IllegalArgumentException` goes to the `GENERIC` handler that matches it. Validation
+exceptions have their Graphitron 10 counterpart in `VALIDATION` handlers.
+
+(c) `message:` without `description:` reads the claimed exception::
+Graphitron 9 read the outer exception's message. For a `DATABASE` handler that is jOOQ's message,
+which carries the SQL statement; Graphitron 10 reads the driver's `SQLException`. For a `GENERIC`
+handler that matched a cause, Graphitron 10 reads the cause. *Kept.* Reproducing Graphitron 9 sends SQL text to clients. The protection does not reach a `GENERIC`
+handler whose class is `DataAccessException` itself, which claims jOOQ's exception: give that
+handler a `description:`.
+
+(d) `path:` is the response path::
+Graphitron 9 answered `[fieldName]`; Graphitron 10 answers the response path, which uses the
+field's alias and carries list indexes. The two agree for an unaliased root field, the only place
+Graphitron 9 had a channel. *Kept*, the aliased case included; the
+response path is what GraphQL clients address.
+
+(e) The outer exception is found past any depth of wrappers::
+Graphitron 9 removed one `CompletionException` and never an `ExecutionException`. Graphitron 10
+removes every leading `CompletionException` and `ExecutionException`, so a `DataAccessException`
+inside two wrappers reaches the `DATABASE` handlers. No Graphitron 9 schema is known to see this:
+its root-field fetchers did not wrap a throw twice. *Kept*, for one definition of the outer
+exception.
+
+(f) `matches:` on a `DATABASE` handler reads more messages::
+Graphitron 9 read the messages of the chain's `DataAccessException` links; Graphitron 10 reads every
+link from the outer exception down to the claimed `SQLException`. A handler that matched on
+Graphitron 9 still matches, and one that did not can match only on text that appears in no jOOQ
+message. *Kept*: narrowing it would add a class test to a read that is
+otherwise one walk.
+
+(g) A bare `SQLException` is a database error::
+Graphitron 9 offered an outer `SQLException` to its `GENERIC` list only. Graphitron 10 offers it to
+the `DATABASE` handlers first. No Graphitron 9 schema is known to see this: jOOQ wrapped every
+failure of its own, and a Graphitron 9 service could not declare `throws SQLException`. *Kept*: the
+build already takes a `DATABASE` handler as covering such a method.
+
+(h) What a mutation field throws after its write has committed reaches no handler::
+Graphitron 9's strategy received every throw of the operation. Graphitron 10 commits the write
+before it reads the payload, and an error after that is redacted, or surfaced as a client error, at
+the field's path: an error list would describe a write that stands. *Kept*, a consequence of
+the early commit. A commit the database refuses is still part of the write: it reaches the
+fetcher as a `DataAccessException` and is dispatched like any other database error.
+
+Graphitron 10 also gives a channel to fields below the root, which Graphitron 9 did not have at
+all. That is additive, not a divergence.
+
+xref:index.adoc[← History]

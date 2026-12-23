@@ -66,7 +66,7 @@ public final class SchemaShapeRenderTestSupport {
         return GraphitronSchemaClassGenerator.generate(schema, assembled, published(schema, assembled),
             typesWithFetchers, outputPackage, federationLink,
             null, null, null, Set.of(), !schema.entitiesByType().isEmpty(),
-            no.sikt.graphitron.emit.ConstructEmission.none(), java.util.Map.of());
+            no.sikt.graphitron.emit.ConstructEmission.none(), java.util.Map.of(), Set.of());
     }
 
     /** The schema class for a fixture with no fetcher-carrying names and no package prefix. */

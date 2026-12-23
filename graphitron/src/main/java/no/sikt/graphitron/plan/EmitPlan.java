@@ -53,6 +53,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                        FetcherEdgeRelation fetcherEdges, TypeUnitRelation typeUnits,
                        RoutineWriteQuery.Rows routineWrites,
                        ErrorChannelRelation errorChannels,
+                       no.sikt.graphitron.emit.ErrorMappingsQuery.Rows errorMappings,
                        OutboxQuery.Rows outboxes,
                        SessionIdentityRows sessionIdentity,
                        Map<String, RootQuery.Result> rootReads) {
@@ -83,6 +84,9 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         }
         if (errorChannels == null) {
             throw new IllegalArgumentException("the plan carries the error-channel relation; an empty relation is a value, not null");
+        }
+        if (errorMappings == null) {
+            throw new IllegalArgumentException("the plan carries the error mappings rows; no rows is a value, not null");
         }
         if (outboxes == null) {
             throw new IllegalArgumentException("the plan carries the outbox rows; no rows is a value, not null");
@@ -282,6 +286,10 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                 no.sikt.graphitron.emit.NodeIdDecodeQuery.read(store),
                 no.sikt.graphitron.emit.ProjectionSessionQuery.read(store));
         var errorChannels = store == null ? ErrorChannelRelation.empty() : ErrorChannelRelation.read(store);
+        // The dispatch tables and the containers whose type choice the schema class wires, read once
+        // for both units so the two cannot disagree on which containers have one.
+        var errorMappings = store == null ? no.sikt.graphitron.emit.ErrorMappingsQuery.Rows.empty()
+            : no.sikt.graphitron.emit.ErrorMappingsQuery.read(store);
         var outboxes = store == null ? OutboxQuery.Rows.empty() : OutboxQuery.read(store);
         // The store's verdict on each root read, read once and handed to the projection flip and the
         // launchers here and to the frame reader after the plan: a verdict that goes with the walk's root
@@ -302,6 +310,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             typeUnits(store, schema, outputPackage, ownership),
             routineWrites,
             errorChannels,
+            errorMappings,
             outboxes,
             sessionIdentity,
             rootReads);

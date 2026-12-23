@@ -90,6 +90,7 @@ final class MutationFieldScopeEmitter {
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName OPTIONAL = ClassName.get("java.util", "Optional");
     private static final ClassName THREAD_LOCAL = ClassName.get("java.lang", "ThreadLocal");
+    private static final ClassName DATA_ACCESS_EXCEPTION = ClassName.get("org.jooq.exception", "DataAccessException");
     private static final ClassName SQL_EXCEPTION = ClassName.get("java.sql", "SQLException");
     private static final ClassName STATEMENT = ClassName.get("java.sql", "Statement");
     private static final ClassName SQL_DIALECT = ClassName.get("org.jooq", "SQLDialect");
@@ -704,7 +705,9 @@ final class MutationFieldScopeEmitter {
             .endControlFlow()
             .addStatement("$T cause = ended.cause", Throwable.class)
             .beginControlFlow("if (cause instanceof $T sql)", SQL_EXCEPTION)
-            .addStatement("throw sql")
+            .addComment("The shape and text a refused commit has on a transaction the consumer owns, so a")
+            .addComment("handler claims the one refusal alike on either path.")
+            .addStatement("throw new $T($S, sql)", DATA_ACCESS_EXCEPTION, "Could not commit transaction")
             .endControlFlow()
             .beginControlFlow("if (cause instanceof $T unchecked)", RuntimeException.class)
             .addStatement("throw unchecked")
@@ -722,14 +725,17 @@ final class MutationFieldScopeEmitter {
                 + "{@code ErrorRouter.claim} declines it ({@link #isWriteCommitted}). When the commit is\n"
                 + "refused (a deferred constraint, an aborted transaction), everything rolls back, the\n"
                 + "failure messages are written as at settle, and the cause is thrown for the fetcher to\n"
-                + "route. A field already marked failed, a refusal answered as its payload say, rolls back\n"
+                + "route: the driver's {@code SQLException} as the cause of a jOOQ\n"
+                + "{@code DataAccessException(\"Could not commit transaction\")}, the shape the same refusal\n"
+                + "has on a transaction the consumer owns, so a database error on every path. A field\n"
+                + "already marked failed, a refusal answered as its payload say, rolls back\n"
                 + "the same way and is handed {@code written} back, its answer already decided. Lenient as {@link #markFieldFailed} is: a\n"
                 + "no-op without a carrier, without an active field, for a field whose service owns its\n"
                 + "transactions, or for a path that is not the field's own.\n"
                 + "@param env the writing field's environment\n"
                 + "@param written what the write produced, handed back as it is\n"
                 + "@return {@code written}\n"
-                + "@throws SQLException the refused commit, unwrapped\n")
+                + "@throws SQLException the fresh transaction for the reads could not open\n")
             .build();
     }
 

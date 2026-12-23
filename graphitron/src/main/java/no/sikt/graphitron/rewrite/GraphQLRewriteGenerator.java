@@ -3,6 +3,7 @@ package no.sikt.graphitron.rewrite;
 import graphql.schema.GraphQLSchema;
 import no.sikt.graphitron.command.GlobalCommand;
 import no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter;
+import no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator;
 import no.sikt.graphitron.command.UnitRef;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.JavaFile;
@@ -30,7 +31,7 @@ import no.sikt.graphitron.model.schema.input.FederationLinkApplier;
 import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.model.schema.input.SchemaInputAttribution;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
-import no.sikt.graphitron.rewrite.generators.schema.ErrorMappingsClassGenerator;
+import no.sikt.graphitron.emit.ErrorMappingsEmitter;
 import no.sikt.graphitron.rewrite.generators.schema.FetcherRegistrationsEmitter;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronDevExecutorGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronFacadeGenerator;
@@ -698,7 +699,7 @@ public class GraphQLRewriteGenerator {
         for (GlobalCommand command : plan.globals()) {
             writeCommand(command,
                 renderGlobal(command, outputPackage, schema, assembled, publishedTypes, fetcherBodies.keySet(), tenantKeyType, tenantColumn,
-                    connectionKeyShape, federationLink, plan.errorChannels(), storeFacts.legacyKeyShapes(),
+                    connectionKeyShape, federationLink, plan.errorMappings(), storeFacts.legacyKeyShapes(),
                     plan.sessionIdentity(), connections, vouchers, generatedScalars, generatedScalarNames,
                     voucherRoles,
                     plan.outboxes().rows().stream().anyMatch(row -> !row.failureMessages().isEmpty()),
@@ -807,7 +808,7 @@ public class GraphQLRewriteGenerator {
                                         TypeName tenantKeyType, CodeBlock tenantColumn,
                                         no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
                                         boolean federationLink,
-                                        no.sikt.graphitron.emit.ErrorChannelRelation errorChannels,
+                                        no.sikt.graphitron.emit.ErrorMappingsQuery.Rows errorMappings,
                                         no.sikt.graphitron.model.derive.StoreLegacyKeyShapes.Shapes legacyKeyShapes,
                                         no.sikt.graphitron.emit.SessionIdentityRows sessionIdentity,
                                         com.palantir.javapoet.ClassName connections,
@@ -853,10 +854,12 @@ public class GraphQLRewriteGenerator {
                  VOUCHER_REJECTED_EXCEPTION, VOUCHER_FETCHERS, VOUCHED_VALUE_LIMIT, GENERATED_SCALARS,
                  CONNECTIONS, REPRESENTATION_LIMIT, NODE_ID_LIMIT, KEY_LIMITS -> throw new IllegalStateException(command.kind()
                 + " is written by FixedRuntimeEmitter and never planned");
-            case ERROR_MAPPINGS -> ErrorMappingsClassGenerator.generate(schema, outputPackage, errorChannels);
+            case ERROR_MAPPINGS -> ErrorMappingsEmitter.generate(errorMappings,
+                ErrorRouterClassGenerator.mappingsNames(outputPackage));
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, publishedTypes, typesWithFetchers, outputPackage,
                 federationLink, connections, vouchers, generatedScalars, generatedScalarNames, entityDispatch,
-                constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.joinedRoutes(store));
+                constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.joinedRoutes(store),
+                errorMappings.containerNames());
             case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(store);
             case FACADE -> GraphitronFacadeGenerator.generate(schema, outputPackage, federationLink,
                 no.sikt.graphitron.model.schema.OneOfDirectiveSdl.usesOneOf(assembled), sessionIdentity, vouches,

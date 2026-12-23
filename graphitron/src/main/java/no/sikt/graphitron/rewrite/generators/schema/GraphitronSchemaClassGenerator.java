@@ -10,6 +10,7 @@ import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.ScalarTypeResolver;
 import no.sikt.graphitron.model.schema.OneOfDirectiveSdl;
+import no.sikt.graphitron.emit.ErrorMappingsEmitter;
 import no.sikt.graphitron.rewrite.generators.MultiTablePolymorphicEmitter;
 import no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
@@ -118,7 +119,8 @@ public final class GraphitronSchemaClassGenerator {
                                           ClassName vouchers, ClassName generatedScalars,
                                           java.util.Set<String> generatedScalarNames, boolean entityDispatch,
                                           no.sikt.graphitron.emit.ConstructEmission constructs,
-                                          Map<String, Map<String, String>> joinedRoutes) {
+                                          Map<String, Map<String, String>> joinedRoutes,
+                                          java.util.Set<String> errorContainers) {
         String schemaPackage = outputPackage + ".schema";
 
         var rootEntryPoints = new java.util.LinkedHashMap<String, String>();
@@ -227,7 +229,7 @@ public final class GraphitronSchemaClassGenerator {
         schema.types().entrySet().stream()
             .filter(e -> e.getValue() instanceof InterfaceType || e.getValue() instanceof UnionType)
             .filter(e -> !"Node".equals(e.getKey()))
-            .filter(e -> !isErrorOnlyPolymorphic(e.getValue(), schema))
+            .filter(e -> !errorContainers.contains(e.getKey()))
             .sorted(Map.Entry.comparingByKey())
             .forEach(e -> {
                 resolved.add(e.getKey());
@@ -245,11 +247,12 @@ public final class GraphitronSchemaClassGenerator {
         // @error-only union/interface TypeResolvers. The runtime source for each entry in a
         // payload's errors list is the matched object itself (Throwable for GENERIC/DATABASE
         // handlers, GraphQLError for VALIDATION); no developer-supplied data class. Each such
-        // union or interface gets a resolver that re-runs the participants' own dispatch
-        // mappings against the source, so it agrees with dispatch by construction.
+        // union or interface gets a resolver that asks the type choice the mappings class emits
+        // for it, which reads the handler dispatch recorded, so it agrees with dispatch by
+        // construction. Which containers have one is the store's answer, read once for both units.
         schema.types().entrySet().stream()
             .filter(e -> e.getValue() instanceof InterfaceType || e.getValue() instanceof UnionType)
-            .filter(e -> isErrorOnlyPolymorphic(e.getValue(), schema))
+            .filter(e -> errorContainers.contains(e.getKey()))
             .sorted(Map.Entry.comparingByKey())
             .forEach(e -> {
                 resolved.add(e.getKey());
@@ -435,42 +438,17 @@ public final class GraphitronSchemaClassGenerator {
 
 
     /**
-     * True for a {@link UnionType} or {@link InterfaceType} whose participants are all classified
-     * as {@link ErrorType}. Used to fork the TypeResolver emission: jOOQ-record-backed
-     * polymorphic types read a {@code __typename} column; @error-only polymorphic types re-run
-     * their members' dispatch mappings against the source.
-     *
-     * <p>A polymorphic type with mixed @error and non-@error participants does not occur in
-     * practice: the carrier classifier only lifts a payload's errors-shaped field to
-     * {@code ErrorsField} when every member is @error (see {@code FieldBuilder.liftToErrorsField}),
-     * and the SDL grammar disallows polymorphic types whose members can't be jOOQ-record-backed
-     * either. This helper returns false for the empty-participant case (degenerate types).
-     */
-    static boolean isErrorOnlyPolymorphic(GraphitronType type, GraphitronSchema schema) {
-        List<ParticipantRef> participants = switch (type) {
-            case UnionType u -> u.participants();
-            case InterfaceType i -> i.participants();
-            default -> List.of();
-        };
-        if (participants.isEmpty()) return false;
-        for (var p : participants) {
-            if (!(schema.type(p.typeName()) instanceof ErrorType)) return false;
-        }
-        return true;
-    }
-
-    /**
      * Emits the {@code codeRegistry.typeResolver(...)} call for an @error-only union or interface:
-     * it asks {@code ErrorMappings.typeOf<Container>} ({@link ErrorMappingsClassGenerator#typeChoiceMethodName})
+     * it asks {@code ErrorMappings.typeOf<Container>} ({@link ErrorMappingsEmitter#typeChoiceMethodName})
      * which member the source resolves to, the one type choice an {@code @outbox(on: ERROR)}
      * companion also makes, so the response and the failure message cannot name different types.
      */
     private static CodeBlock buildErrorPolymorphicResolver(String typeName, String outputPackage) {
-        var mappings = ErrorMappingsClassGenerator.mappingsClass(outputPackage);
+        var mappings = ErrorRouterClassGenerator.mappingsClass(outputPackage);
         var cb = CodeBlock.builder();
         cb.add("codeRegistry.typeResolver($S, env -> {\n", typeName).indent();
         cb.addStatement("String name = $T.$L(env.getObject(), env.getGraphQLContext())", mappings,
-            ErrorMappingsClassGenerator.typeChoiceMethodName(typeName));
+            ErrorMappingsEmitter.typeChoiceMethodName(typeName));
         cb.addStatement("return name == null ? null : env.getSchema().getObjectType(name)");
         cb.unindent().add("});\n");
         return cb.build();

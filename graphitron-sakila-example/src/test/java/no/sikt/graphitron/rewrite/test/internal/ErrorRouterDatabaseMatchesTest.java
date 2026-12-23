@@ -19,8 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Direct coverage for how the generated {@link ErrorRouter} reads a {@code DATABASE} handler's
- * {@code matches}: against the message of the matched {@link SQLException} and of every exception
- * wrapping it, so a handler can key on the SQL text jOOQ puts in its {@link DataException}. The
+ * {@code matches}: against the message of the first {@link SQLException} of a database error and of
+ * every exception wrapping it, so a handler can key on the SQL text jOOQ puts in its {@link DataException}. The
  * throwables mirror an Oracle {@code ORA-01438} on an over-long column, whose driver text names no
  * column; only jOOQ's SQL text does.
  */
@@ -34,16 +34,16 @@ class ErrorRouterDatabaseMatchesTest {
         "ORA-01438: verdien er større enn presisjonsangivelsen som er tillatt for denne kolonnen";
 
     private static final ErrorRouter.DatabaseMapping BANKKONTONR =
-        new ErrorRouter.DatabaseMapping(null, "1438", "BANKKONTONR", "Bankkontonummer kan ha høyst 11 sifre");
+        new ErrorRouter.DatabaseMapping("BankAccountTooLong", null, "1438", "BANKKONTONR", "Bankkontonummer kan ha høyst 11 sifre");
     private static final ErrorRouter.DatabaseMapping PROSENTTALL =
-        new ErrorRouter.DatabaseMapping(null, "1438", "PROSENTTALL", "Prosenttall kan ikke overstige 100");
+        new ErrorRouter.DatabaseMapping("PercentTooLarge", null, "1438", "PROSENTTALL", "Prosenttall kan ikke overstige 100");
 
     @Test
     void wrapperCarriesTheText_claimReturnsTheSqlException() {
         var sqlException = oracle(ORA_ENGLISH);
         var thrown = new DataException(SQL + ORA_ENGLISH, sqlException);
 
-        assertThat(ErrorRouter.claim(thrown, new ErrorRouter.Mapping[] {BANKKONTONR}, environment()))
+        assertThat(ErrorRouter.claim(thrown, database(BANKKONTONR), environment()))
             .isSameAs(sqlException);
     }
 
@@ -52,25 +52,23 @@ class ErrorRouterDatabaseMatchesTest {
         var sqlException = oracle(ORA_NORWEGIAN);
         var thrown = new DataException(SQL + ORA_NORWEGIAN, sqlException);
 
-        assertThat(ErrorRouter.claim(thrown, new ErrorRouter.Mapping[] {BANKKONTONR}, environment()))
+        assertThat(ErrorRouter.claim(thrown, database(BANKKONTONR), environment()))
             .isSameAs(sqlException);
     }
 
     @Test
     void twoMappingsOnOneCode_pickByText() {
-        ErrorRouter.Mapping[] table = {PROSENTTALL, BANKKONTONR};
+        var table = database(PROSENTTALL, BANKKONTONR);
         var bank = oracle(ORA_ENGLISH);
         var env = environment();
         assertThat(ErrorRouter.claim(new DataException(SQL + ORA_ENGLISH, bank), table, env)).isSameAs(bank);
-        assertThat(ErrorRouter.matchesSource(PROSENTTALL, bank, env.getGraphQlContext())).isFalse();
-        assertThat(ErrorRouter.matchesSource(BANKKONTONR, bank, env.getGraphQlContext())).isTrue();
+        assertThat(ErrorRouter.claimedIn(CONTAINER, bank, env.getGraphQlContext())).isSameAs(BANKKONTONR);
 
         var percent = oracle(ORA_ENGLISH);
         var percentSql = "SQL [update \"KJERNEAPI\".\"AVTALE\" set \"PROSENTTALL\" = ?]; ";
         assertThat(ErrorRouter.claim(new DataException(percentSql + ORA_ENGLISH, percent), table, env))
             .isSameAs(percent);
-        assertThat(ErrorRouter.matchesSource(PROSENTTALL, percent, env.getGraphQlContext())).isTrue();
-        assertThat(ErrorRouter.matchesSource(BANKKONTONR, percent, env.getGraphQlContext())).isFalse();
+        assertThat(ErrorRouter.claimedIn(CONTAINER, percent, env.getGraphQlContext())).isSameAs(PROSENTTALL);
     }
 
     @Test
@@ -78,7 +76,7 @@ class ErrorRouterDatabaseMatchesTest {
         var thrown = new DataException("SQL [update \"PERSON\" set \"NAVN\" = ?]; " + ORA_ENGLISH,
             oracle(ORA_ENGLISH));
 
-        assertThat(ErrorRouter.claim(thrown, new ErrorRouter.Mapping[] {BANKKONTONR}, environment())).isNull();
+        assertThat(ErrorRouter.claim(thrown, database(BANKKONTONR), environment())).isNull();
         var result = ErrorRouter.surfaceClientErrorOrRedact(thrown, environment());
         assertThat(result.getData()).isNull();
         assertThat(result.getErrors()).singleElement()
@@ -91,49 +89,27 @@ class ErrorRouterDatabaseMatchesTest {
         sqlException.initCause(new IllegalStateException("BANKKONTONR"));
         var thrown = new DataException("SQL [update \"PERSON\" set \"NAVN\" = ?]; " + ORA_ENGLISH, sqlException);
 
-        assertThat(ErrorRouter.claim(thrown, new ErrorRouter.Mapping[] {BANKKONTONR}, environment())).isNull();
-    }
-
-    @Test
-    void matchesSource_withANullContext_evaluatesTheSourceAlone() {
-        var sqlException = oracle(ORA_ENGLISH);
-        var env = environment();
-        ErrorRouter.claim(new DataException(SQL + ORA_ENGLISH, sqlException), new ErrorRouter.Mapping[] {BANKKONTONR}, env);
-
-        assertThat(ErrorRouter.matchesSource(BANKKONTONR, sqlException, env.getGraphQlContext())).isTrue();
-        assertThat(ErrorRouter.matchesSource(BANKKONTONR, sqlException, null)).isFalse();
-        var noCode = new ErrorRouter.DatabaseMapping(null, "1438", null, null);
-        assertThat(ErrorRouter.matchesSource(noCode, sqlException, null)).isTrue();
-    }
-
-    @Test
-    void twoRootsForOneSource_answerTheSameInEitherOrder() {
-        var sqlException = oracle(ORA_ENGLISH);
-        var withText = new DataException(SQL + ORA_ENGLISH, sqlException);
-        var withoutText = new RuntimeException("batch failed", sqlException);
-        ErrorRouter.Mapping[] any = {new ErrorRouter.DatabaseMapping(null, "1438", null, null)};
-
-        var first = environment();
-        ErrorRouter.claim(withText, any, first);
-        ErrorRouter.claim(withoutText, any, first);
-        var second = environment();
-        ErrorRouter.claim(withoutText, any, second);
-        ErrorRouter.claim(withText, any, second);
-
-        assertThat(ErrorRouter.matchesSource(BANKKONTONR, sqlException, first.getGraphQlContext())).isTrue();
-        assertThat(ErrorRouter.matchesSource(BANKKONTONR, sqlException, second.getGraphQlContext())).isTrue();
-        assertThat(ErrorRouter.matchesSource(PROSENTTALL, sqlException, first.getGraphQlContext())).isFalse();
-        assertThat(ErrorRouter.matchesSource(PROSENTTALL, sqlException, second.getGraphQlContext())).isFalse();
+        assertThat(ErrorRouter.claim(thrown, database(BANKKONTONR), environment())).isNull();
     }
 
     @Test
     void genericExceptionMapping_onTheWrapperClass_stillMatchesTheWrapperByItsOwnMessage() {
         var thrown = new DataException(SQL + ORA_ENGLISH, oracle(ORA_ENGLISH));
-        ErrorRouter.Mapping[] generic = {new ErrorRouter.ExceptionMapping(DataException.class, "BANKKONTONR", null)};
+        var generic = generic(new ErrorRouter.ExceptionMapping("BankAccount", DataException.class, "BANKKONTONR", null));
 
         assertThat(ErrorRouter.claim(thrown, generic, environment())).isSameAs(thrown);
-        ErrorRouter.Mapping[] elsewhere = {new ErrorRouter.ExceptionMapping(DataException.class, "PROSENTTALL", null)};
+        var elsewhere = generic(new ErrorRouter.ExceptionMapping("Percent", DataException.class, "PROSENTTALL", null));
         assertThat(ErrorRouter.claim(thrown, elsewhere, environment())).isNull();
+    }
+
+    private static final String CONTAINER = "PersonError";
+
+    private static ErrorRouter.Handlers database(ErrorRouter.Mapping... mappings) {
+        return new ErrorRouter.Handlers(CONTAINER, mappings, new ErrorRouter.Mapping[0]);
+    }
+
+    private static ErrorRouter.Handlers generic(ErrorRouter.Mapping... mappings) {
+        return new ErrorRouter.Handlers(CONTAINER, new ErrorRouter.Mapping[0], mappings);
     }
 
     private static SQLException oracle(String message) {

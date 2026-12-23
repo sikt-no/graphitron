@@ -1,0 +1,182 @@
+# The order a throw is offered to the handlers of an errors field: a database error (a jOOQ
+# DataAccessException or a driver SQLException, by the class of what was thrown) to the DATABASE
+# handlers first and then to the GENERIC ones, anything else to the GENERIC handlers only, each kind in
+# member order and then handlers: order. A DATABASE handler reads the first SQLException of the chain.
+# Each payload below lists one union whose members between them hold one route: a broad GENERIC
+# handler declared ahead of a DATABASE one across two types (CrossTypeError) and within one, with a
+# VALIDATION entry between the two (WithinTypeError); a bare DATABASE handler declared ahead of a
+# GENERIC one for a service's own exception (OwnError, and BareOnlyError with no GENERIC member); a
+# GENERIC catch-all on DataAccessException behind a DATABASE handler it does not match
+# (FallbackError); two DATABASE handlers reading a chain of two SQLExceptions (TwoSqlError), and one
+# beside a GENERIC handler on SQLException that matches only the deeper one (DeepOrSqlError); a
+# GENERIC catch-all on Exception ahead of a DATABASE handler (BareSqlError), and a GENERIC handler on
+# SQLException behind one it does not match (SqlGenericError); a DATABASE matches: text (MatchError);
+# two unions sharing a member, alone and behind a narrower one (AloneError, PreferOwnError); and a
+# blank description: (BlankError). Unlisted is an @error type no errors field lists.
+#
+# The graphitron module generates this graph under
+# no.sikt.graphitron.generated.facts.error_handler_dispatch_order and calls its ErrorRouter,
+# ErrorMappings and <ErrorType>Fetchers in ErrorDispatchOrderTest; ErrorMappingsQueryTest reads what
+# the mappings are emitted from.
+
+type Film @table(name: "film") { title: String }
+
+input FilmInput {
+  title: String!
+  languageId: Int! @field(name: "language_id")
+}
+
+type Catchall @error(handlers: [{handler: GENERIC, className: "java.lang.RuntimeException", description: "Catch-all."}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Overflow @error(handlers: [{handler: DATABASE, sqlState: "22003", description: "Rate too large."}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Mixed @error(handlers: [
+    {handler: GENERIC, className: "java.lang.RuntimeException", description: "Mixed catch-all."},
+    {handler: VALIDATION},
+    {handler: DATABASE, sqlState: "22003", description: "Mixed overflow."}
+]) {
+  path: [String!]!
+  message: String!
+}
+
+type Bare @error(handlers: [{handler: DATABASE}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Own @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+
+type DataAccess @error(handlers: [{handler: GENERIC, className: "org.jooq.exception.DataAccessException", description: "Data access failed."}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Deep @error(handlers: [{handler: DATABASE, sqlState: "40001", description: "Deep."}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Shallow @error(handlers: [{handler: DATABASE, sqlState: "23505", description: "Shallow."}]) {
+  path: [String!]!
+  message: String!
+}
+
+type DeepSql @error(handlers: [{handler: GENERIC, className: "java.sql.SQLException", matches: "deeper", description: "Deep SQL."}]) {
+  path: [String!]!
+  message: String!
+}
+
+type AnyException @error(handlers: [{handler: GENERIC, className: "java.lang.Exception", description: "Any exception."}]) {
+  path: [String!]!
+  message: String!
+}
+
+type SqlGeneric @error(handlers: [{handler: GENERIC, className: "java.sql.SQLException", description: "SQL generic."}]) {
+  path: [String!]!
+  message: String!
+}
+
+type RateMatch @error(handlers: [{handler: DATABASE, sqlState: "22003", matches: "rental_rate"}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Blank @error(handlers: [{handler: GENERIC, className: "java.lang.UnsupportedOperationException", description: " "}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Unlisted @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalArgumentException"}]) {
+  path: [String!]!
+  message: String!
+}
+
+union CrossTypeError = Catchall | Overflow
+union WithinTypeError = Mixed
+union OwnError = Bare | Own
+union BareOnlyError = Bare
+union FallbackError = Overflow | DataAccess
+union TwoSqlError = Deep | Shallow
+union DeepOrSqlError = Deep | DeepSql
+union BareSqlError = AnyException | Overflow
+union SqlGenericError = Overflow | SqlGeneric
+union MatchError = RateMatch
+union AloneError = Catchall
+union PreferOwnError = Own | Catchall
+union BlankError = Blank
+
+type CrossTypePayload { errors: [CrossTypeError] }
+type WithinTypePayload { errors: [WithinTypeError] }
+type OwnPayload { errors: [OwnError] }
+type BareOnlyPayload { errors: [BareOnlyError] }
+type FallbackPayload { errors: [FallbackError] }
+type TwoSqlPayload { errors: [TwoSqlError] }
+type DeepOrSqlPayload { errors: [DeepOrSqlError] }
+type BareSqlPayload { errors: [BareSqlError] }
+type SqlGenericPayload { errors: [SqlGenericError] }
+type MatchPayload { errors: [MatchError] }
+type AlonePayload { errors: [AloneError] }
+type PreferOwnPayload { errors: [PreferOwnError] }
+type BlankPayload { errors: [BlankError] }
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  crossType(in: FilmInput!): CrossTypePayload @mutation(typeName: INSERT, table: "film")
+  withinType(in: FilmInput!): WithinTypePayload @mutation(typeName: INSERT, table: "film")
+  own(in: FilmInput!): OwnPayload @mutation(typeName: INSERT, table: "film")
+  bareOnly(in: FilmInput!): BareOnlyPayload @mutation(typeName: INSERT, table: "film")
+  fallback(in: FilmInput!): FallbackPayload @mutation(typeName: INSERT, table: "film")
+  twoSql(in: FilmInput!): TwoSqlPayload @mutation(typeName: INSERT, table: "film")
+  deepOrSql(in: FilmInput!): DeepOrSqlPayload @mutation(typeName: INSERT, table: "film")
+  bareSql(in: FilmInput!): BareSqlPayload @mutation(typeName: INSERT, table: "film")
+  sqlGeneric(in: FilmInput!): SqlGenericPayload @mutation(typeName: INSERT, table: "film")
+  match(in: FilmInput!): MatchPayload @mutation(typeName: INSERT, table: "film")
+  alone(in: FilmInput!): AlonePayload @mutation(typeName: INSERT, table: "film")
+  preferOwn(in: FilmInput!): PreferOwnPayload @mutation(typeName: INSERT, table: "film")
+  blank(in: FilmInput!): BlankPayload @mutation(typeName: INSERT, table: "film")
+}
+
+# Each payload's errors field lists its union: the container a claim is recorded under.
+extend schema @expectEquals(relation: "graphitron_errors_field", rows: """
+  type_name,         field_name, container_name
+  AlonePayload,      errors,     AloneError
+  BareOnlyPayload,   errors,     BareOnlyError
+  BareSqlPayload,    errors,     BareSqlError
+  BlankPayload,      errors,     BlankError
+  CrossTypePayload,  errors,     CrossTypeError
+  DeepOrSqlPayload,  errors,     DeepOrSqlError
+  FallbackPayload,   errors,     FallbackError
+  MatchPayload,      errors,     MatchError
+  OwnPayload,        errors,     OwnError
+  PreferOwnPayload,  errors,     PreferOwnError
+  SqlGenericPayload, errors,     SqlGenericError
+  TwoSqlPayload,     errors,     TwoSqlError
+  WithinTypePayload, errors,     WithinTypeError
+  """)
+
+# The handler rows the tables are read from: Mixed's three, in the order written, a VALIDATION entry
+# between two dispatch handlers.
+extend schema @assertContains(relation: "graphitron_ast_error_handler_entry",
+    where: "source_line BETWEEN 40 AND 42", rows: """
+  position, handler
+  0,        GENERIC
+  1,        VALIDATION
+  2,        DATABASE
+  """)
+
+# Blank's description is held as written; the mappings read it as none.
+extend schema @assertContains(relation: "graphitron_ast_error_generic_handler_entry",
+    where: "description = ' '", rows: """
+  class_name
+  java.lang.UnsupportedOperationException
+  """)

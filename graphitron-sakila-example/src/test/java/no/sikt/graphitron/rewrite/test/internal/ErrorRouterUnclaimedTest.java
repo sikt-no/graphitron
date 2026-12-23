@@ -37,9 +37,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @UnitTier
 class ErrorRouterUnclaimedTest {
 
-    private static final ErrorRouter.Mapping[] UNRELATED_MAPPINGS = {
-        new ErrorRouter.ExceptionMapping(UnsupportedOperationException.class, null, null)
-    };
+    private static final ErrorRouter.Handlers UNRELATED_MAPPINGS = new ErrorRouter.Handlers("FilmError",
+        new ErrorRouter.Mapping[0],
+        new ErrorRouter.Mapping[] {new ErrorRouter.ExceptionMapping("Unsupported", UnsupportedOperationException.class, null, null)});
 
     private static final SourceLocation FIELD_LOCATION = new SourceLocation(3, 5);
 
@@ -79,9 +79,9 @@ class ErrorRouterUnclaimedTest {
     @Test
     void anAuthoredMappingThatMatchesTheClientException_stillClaimsIt() {
         var clientError = new GraphitronClientException("Tenant '2' is not permitted for this request.");
-        ErrorRouter.Mapping[] claiming = {
-            new ErrorRouter.ExceptionMapping(graphql.GraphqlErrorException.class, null, null)
-        };
+        var claiming = new ErrorRouter.Handlers("FilmError", new ErrorRouter.Mapping[0], new ErrorRouter.Mapping[] {
+            new ErrorRouter.ExceptionMapping("ClientError", graphql.GraphqlErrorException.class, null, null)
+        });
 
         assertThat(ErrorRouter.claim(new RuntimeException("wrapper", clientError), claiming, environment()))
             .isSameAs(clientError);

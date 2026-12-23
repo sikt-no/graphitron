@@ -199,8 +199,15 @@ consider an sql query a private thing and each emitter should have its own").
   `graphitron_ast_discriminate_entry` and `graphitron_ast_discriminator_entry`.
 * **The `@error` handlers are stated** `open`. No new relation: `graphitron_ast_error_handler_entry`
   and its per-kind tables state the handlers, `position` their order within a type, and
-  `graphitron_error_handler_source` where they come from. `ErrorMappingsClassGenerator` reads them, a
-  choice the walk still makes becoming a defect, and `ErrorType.Handler` and its arms go.
+  `graphitron_error_handler_source` where they come from. `ErrorMappingsEmitter` now writes the
+  mappings class from them through `ErrorMappingsQuery`, without the walk. What is left: the walk's
+  refusals about a handler (a `GENERIC` one without a class, `sqlState` beside `code`) becoming
+  stored defects, which the emitter still re-checks by throwing, and the deletion of
+  `ErrorType.Handler` and its arms. The query strips a blank `description:` or `matches:` to none
+  in one private helper; that normalized handler text belongs in a stored derived column beside
+  the entry, so every reader reads one answer. Which unions and interfaces are `@error`-only is
+  likewise a derived fact two readers share (the mappings query and the schema class's type
+  resolvers); it moves into the model with them.
 * **Which types the emitted schema publishes is stated** `done`. Graphitron's own support types,
   the types the bundled `directives.graphqls` declares, are rows of `graphitron_type` in every graph,
   but the emitted schema withholds each one no published type references, directly or through a

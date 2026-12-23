@@ -72,9 +72,10 @@ class CommandSeamRatchetTest {
      *
      * <p>9 to 7 when the node id encoder came to read its nodes from the store and the
      * {@code Query.node} fetcher stopped reading the model for whether any node exists; 7 to 6 when the
-     * entity dispatch came to render from the store's entities.
+     * entity dispatch came to render from the store's entities; 6 to 5 when the dispatch tables came
+     * to be emitted from the store's handler entries.
      */
-    private static final int MODEL_TAKING_ENTRY_POINTS = 6;
+    private static final int MODEL_TAKING_ENTRY_POINTS = 5;
 
     /**
      * {@code instanceof} sites in {@code generators/} naming a leaf of the seven hierarchies.

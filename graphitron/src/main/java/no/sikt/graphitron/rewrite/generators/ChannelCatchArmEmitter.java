@@ -3,7 +3,6 @@ package no.sikt.graphitron.rewrite.generators;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
-import no.sikt.graphitron.rewrite.generators.schema.ErrorMappingsClassGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.OutcomeClassGenerator;
 
@@ -16,7 +15,7 @@ import no.sikt.graphitron.rewrite.generators.schema.OutcomeClassGenerator;
  * resolves the generated units and delegates.
  *
  * <p>{@code mappingsConstant} is the {@code ErrorMappings} constant of the producer's outcome type,
- * {@link ErrorMappingsClassGenerator#channelConstantName}. {@code valueType} is the
+ * {@link no.sikt.graphitron.plan.GeneratedUnits#mappingsConstant}. {@code valueType} is the
  * {@code Outcome<X>} parameterisation of the emitted {@code DataFetcherResult}.
  */
 public final class ChannelCatchArmEmitter {
@@ -28,7 +27,7 @@ public final class ChannelCatchArmEmitter {
             TypeName valueType,
             String outputPackage) {
         return no.sikt.graphitron.render.ErrorDispatchFragments.outcomeArm(
-            ErrorMappingsClassGenerator.mappingsClass(outputPackage),
+            ErrorRouterClassGenerator.mappingsClass(outputPackage),
             mappingsConstant, valueType, errorListClass(outputPackage),
             ErrorRouterClassGenerator.routerClass(outputPackage));
     }

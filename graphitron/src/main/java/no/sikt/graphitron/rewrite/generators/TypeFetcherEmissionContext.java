@@ -226,7 +226,7 @@ final class TypeFetcherEmissionContext {
      */
     String mappingsConstant(String fieldName) {
         return errorChannels.outcomeOf(parentTypeName, fieldName)
-            .map(no.sikt.graphitron.rewrite.generators.schema.ErrorMappingsClassGenerator::channelConstantName)
+            .map(no.sikt.graphitron.plan.GeneratedUnits::mappingsConstant)
             .orElseThrow(() -> new IllegalStateException("Graphitron generator bug (error channel): '"
                 + parentTypeName + "." + fieldName + "' catches into an outcome the classified schema"
                 + " states and graphitron_producer_outcome does not; the walk and the store have"

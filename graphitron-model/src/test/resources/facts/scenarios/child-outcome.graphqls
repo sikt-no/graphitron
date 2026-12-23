@@ -41,7 +41,29 @@ type Film @table(name: "film") {
   "Caught into its outcome: the verdict on success, the refusal when the service throws one."
   verdict: FilmVerdictOutcome
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmVerdictService", method: "verdict"})
+  "The same verdict behind a catch-all: a throw in the service's batch is claimed as itself, not as the wrapper the loader adds."
+  guardedVerdict: FilmGuardedVerdictOutcome
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmVerdictService", method: "verdict"})
 }
+
+"A verdict on a film, or why there is none, with a catch-all for any other failure."
+type FilmGuardedVerdictOutcome {
+  "The verdict, when the service gave one."
+  verdict: String
+  "Why there is no verdict."
+  errors: [GuardedVerdictFailure]
+}
+
+"Any other failure of the verdict service."
+type VerdictBroken @error(handlers: [{handler: GENERIC, className: "java.lang.RuntimeException"}]) {
+  "Where the failure arose."
+  path: [String!]!
+  "What failed."
+  message: String!
+}
+
+"What can stop a guarded verdict."
+union GuardedVerdictFailure = VerdictRefused | VerdictBroken
 
 "A verdict on a film, or why there is none."
 type FilmVerdictOutcome {
@@ -66,6 +88,7 @@ union VerdictFailure = VerdictRefused
 extend schema @expectEquals(relation: "graphitron_errors_field", rows: """
   type_name,          field_name, container_name
   FilmLookupPayload,  errors,     VerdictFailure
+  FilmGuardedVerdictOutcome, errors, GuardedVerdictFailure
   FilmRecordOutcome,  errors,     VerdictFailure
   FilmVerdictOutcome, errors,     VerdictFailure
   """)
@@ -74,6 +97,7 @@ extend schema @expectEquals(relation: "graphitron_errors_field", rows: """
 # being one is what makes the service under it read its keys off the outcome's value.
 extend schema @expectEquals(relation: "graphitron_producer_outcome", rows: """
   type_name, field_name,       kind,    outcome_type_name,  errors_field_name
+  Film,      guardedVerdict,   SERVICE, FilmGuardedVerdictOutcome, errors
   Film,      verdict,          SERVICE, FilmVerdictOutcome, errors
   Query,     filmLookup,       SERVICE, FilmLookupPayload,  errors
   Query,     filmRecordLookup, SERVICE, FilmRecordOutcome,  errors

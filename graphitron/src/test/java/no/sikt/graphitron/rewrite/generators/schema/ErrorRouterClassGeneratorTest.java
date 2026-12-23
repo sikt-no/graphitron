@@ -13,9 +13,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Pipeline test for {@link ErrorRouterClassGenerator}: SDL-independent emission of the runtime
  * {@code ErrorRouter} class. Asserts the claim arm and sealed-style {@code Mapping} taxonomy
- * are present in the produced {@link TypeSpec}, that the catch-arm signature matches §3, and
- * that runtime invariants (no top-level handler, source-order first-match dispatch) are
- * reachable through the generated method shapes.
+ * are present in the produced {@link TypeSpec}, and that the catch-arm and claim-record
+ * signatures are the ones the emitted callers spell. What dispatch does is asserted on generated
+ * code, in {@code ErrorDispatchOrderTest}.
  */
 @UnitTier
 class ErrorRouterClassGeneratorTest {
@@ -29,32 +29,31 @@ class ErrorRouterClassGeneratorTest {
     }
 
     @Test
-    void emits_mappingNestedInterfaceWithMatchAndDescription() {
-        // Source-direct dispatch: Mapping has match() + description() only. The legacy
-        // build(path, message) factory is gone; the matched source goes into the errors list
-        // directly and graphql-java's PropertyDataFetcher reads each declared @error field
-        // off the source.
+    void emits_mappingNestedInterfaceWithMatchDescriptionAndErrorType() {
+        // Source-direct dispatch: Mapping has match(), description() and errorType() only. The
+        // matched source goes into the errors list directly and graphql-java's
+        // PropertyDataFetcher reads each declared @error field off the source.
         var router = generate();
         TypeSpec mapping = nested(router, "Mapping");
         assertThat(mapping.kind().name()).isEqualTo("INTERFACE");
         assertThat(mapping.methodSpecs()).extracting(MethodSpec::name)
-            .containsExactlyInAnyOrder("match", "description");
+            .containsExactlyInAnyOrder("match", "description", "errorType");
     }
 
     @Test
-    void mapping_match_takesTheThrowAndTheCandidate() {
-        // A DATABASE mapping's matches text is tested against every link from the outermost
-        // throw down to the candidate, so match sees both.
+    void mapping_match_takesTheOuterExceptionAndTheCandidate() {
+        // A DATABASE mapping's matches text is tested against every link from the outer
+        // exception down to the candidate, so match sees both.
         var match = method(nested(generate(), "Mapping"), "match");
         assertThat(match.returnType().toString()).isEqualTo("boolean");
         assertThat(match.parameters()).extracting(p -> p.type().toString())
             .containsExactly("java.lang.Throwable", "java.lang.Throwable");
         assertThat(match.parameters()).extracting(p -> p.name())
-            .containsExactly("thrown", "candidate");
+            .containsExactly("outer", "candidate");
     }
 
     @Test
-    void emits_twoConcreteMappingClassesAndThePrivateClaimRecord() {
+    void emits_twoConcreteMappingClassesTheTablesTheKindAndThePrivateClaimRecord() {
         // ValidationMapping retired with §5: validation runs as a wrapper pre-execution step,
         // not via the dispatcher, so its Mapping shape is no longer needed. Every DATABASE
         // discriminator is one DatabaseMapping.
@@ -64,6 +63,8 @@ class ErrorRouterClassGeneratorTest {
             "Mapping",
             "ExceptionMapping",
             "DatabaseMapping",
+            "Handlers",
+            "OuterKind",
             "Claims",
             "OutboxEmitException");
         assertThat(nested(router, "Claims").modifiers()).contains(Modifier.PRIVATE, Modifier.STATIC);
@@ -75,9 +76,9 @@ class ErrorRouterClassGeneratorTest {
         var em = nested(router, "ExceptionMapping");
         assertThat(em.modifiers()).contains(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL);
         assertThat(em.fieldSpecs()).extracting(f -> f.name())
-            .containsExactly("exceptionClass", "matches", "description");
+            .containsExactly("errorType", "exceptionClass", "matches", "description");
         assertThat(em.methodSpecs()).extracting(MethodSpec::name)
-            .contains("match", "description")
+            .contains("match", "description", "errorType")
             .doesNotContain("build");
     }
 
@@ -87,12 +88,12 @@ class ErrorRouterClassGeneratorTest {
         var dm = nested(router, "DatabaseMapping");
         assertThat(dm.modifiers()).contains(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL);
         assertThat(dm.fieldSpecs()).extracting(f -> f.name())
-            .containsExactly("sqlState", "vendorCode", "matches", "description");
+            .containsExactly("errorType", "sqlState", "vendorCode", "matches", "description");
         var ctor = dm.methodSpecs().stream().filter(MethodSpec::isConstructor).findFirst().orElseThrow();
         assertThat(ctor.parameters()).extracting(p -> p.name())
-            .containsExactly("sqlState", "vendorCode", "matches", "description");
+            .containsExactly("errorType", "sqlState", "vendorCode", "matches", "description");
         assertThat(method(dm, "match").parameters()).extracting(p -> p.name())
-            .containsExactly("thrown", "candidate");
+            .containsExactly("outer", "candidate");
     }
 
     @Test
@@ -102,19 +103,21 @@ class ErrorRouterClassGeneratorTest {
         assertThat(claim.returnType().toString()).isEqualTo("java.lang.Throwable");
         assertThat(claim.parameters()).extracting(p -> p.type().toString()).containsExactly(
             "java.lang.Throwable",
-            "Mapping[]",
+            "Handlers",
             "graphql.schema.DataFetchingEnvironment");
     }
 
     @Test
-    void matchesSource_signature_takesTheMappingTheSourceAndTheContext() {
-        var matchesSource = method(generate(), "matchesSource");
-        assertThat(matchesSource.modifiers()).contains(Modifier.PUBLIC, Modifier.STATIC);
-        assertThat(matchesSource.returnType().toString()).isEqualTo("boolean");
-        assertThat(matchesSource.parameters()).extracting(p -> p.type().toString()).containsExactly(
-            "Mapping",
-            "java.lang.Throwable",
-            "graphql.GraphQLContext");
+    void claimedInAndClaimedAs_takeANameTheSourceAndTheContext() {
+        for (var name : List.of("claimedIn", "claimedAs")) {
+            var reader = method(generate(), name);
+            assertThat(reader.modifiers()).contains(Modifier.PUBLIC, Modifier.STATIC);
+            assertThat(reader.returnType().toString()).isEqualTo("Mapping");
+            assertThat(reader.parameters()).extracting(p -> p.type().toString()).containsExactly(
+                "java.lang.String",
+                "java.lang.Throwable",
+                "graphql.GraphQLContext");
+        }
     }
 
     @Test
@@ -170,7 +173,7 @@ class ErrorRouterClassGeneratorTest {
         // unmatched failure's reference lives in a map of its own, behind accessors of its own.
         var claims = nested(generate(), "Claims");
         assertThat(claims.fieldSpecs()).extracting(f -> f.name())
-            .containsExactly("roots", "references", "unmatchedReferences");
+            .containsExactly("claims", "references", "unmatchedReferences");
         assertThat(claims.methodSpecs()).extracting(MethodSpec::name)
             .contains("referenceOf", "assignReference", "unmatchedReferenceOf", "assignUnmatchedReference");
     }

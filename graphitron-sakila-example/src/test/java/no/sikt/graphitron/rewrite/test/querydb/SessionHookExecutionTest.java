@@ -329,18 +329,21 @@ class SessionHookExecutionTest {
         // A GENERIC handler on RuntimeException, or a database mapping on the SQLState, would
         // otherwise turn a rejected identity into payload data.
         var claimsEverything = new no.sikt.graphitron.generated.schema.ErrorRouter.Mapping() {
-            @Override public boolean match(Throwable thrown, Throwable candidate) { return true; }
+            @Override public boolean match(Throwable outer, Throwable candidate) { return true; }
             @Override public String description() { return null; }
+            @Override public String errorType() { return "Anything"; }
         };
+        // In the generic array, which every throw reaches, so the control still claims.
+        var handlers = new no.sikt.graphitron.generated.schema.ErrorRouter.Handlers("Anything",
+            new no.sikt.graphitron.generated.schema.ErrorRouter.Mapping[0],
+            new no.sikt.graphitron.generated.schema.ErrorRouter.Mapping[]{claimsEverything});
         var rejected = new AcquisitionFailedException(new SQLException("unentitled principal", "P0001"));
 
         assertThat(no.sikt.graphitron.generated.schema.ErrorRouter.claim(
-                new java.util.concurrent.CompletionException(rejected),
-                new no.sikt.graphitron.generated.schema.ErrorRouter.Mapping[]{claimsEverything}, null))
+                new java.util.concurrent.CompletionException(rejected), handlers, null))
             .isNull();
         assertThat(no.sikt.graphitron.generated.schema.ErrorRouter.claim(
-                new IllegalStateException("an ordinary fault"),
-                new no.sikt.graphitron.generated.schema.ErrorRouter.Mapping[]{claimsEverything}, null))
+                new IllegalStateException("an ordinary fault"), handlers, null))
             .as("control: the same mapping claims anything else")
             .isNotNull();
     }

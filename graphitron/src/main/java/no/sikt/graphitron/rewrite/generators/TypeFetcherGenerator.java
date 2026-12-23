@@ -13,7 +13,7 @@ import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.render.NodeIdDecodeFailure;
 import no.sikt.graphitron.rewrite.generators.schema.ConstraintViolationsClassGenerator;
-import no.sikt.graphitron.rewrite.generators.schema.ErrorMappingsClassGenerator;
+import no.sikt.graphitron.emit.ErrorMappingsEmitter;
 import no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.OutcomeClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator;
@@ -227,8 +227,6 @@ public class TypeFetcherGenerator {
             }
             result.add(no.sikt.graphitron.rewrite.generators.util.ErrorTypeFetcherClassGenerator
                 .generateFor(et, com.palantir.javapoet.ClassName.get(
-                    row.errorMappings().packageName(), row.errorMappings().simpleName()),
-                    com.palantir.javapoet.ClassName.get(
                         row.errorRouter().packageName(), row.errorRouter().simpleName()),
                     schema.errorFieldReads(row.typeName()),
                     projectionFlip.constructs().constantsOn(row.typeName()), outputPackage));
@@ -5043,8 +5041,8 @@ public class TypeFetcherGenerator {
                 @Override
                 public CodeBlock typeChoice(String containerName, String sourceLocal, String envLocal) {
                     return CodeBlock.of("$T.$L($L, $L.getGraphQlContext())",
-                        no.sikt.graphitron.rewrite.generators.schema.ErrorMappingsClassGenerator.mappingsClass(outputPackage),
-                        no.sikt.graphitron.rewrite.generators.schema.ErrorMappingsClassGenerator.typeChoiceMethodName(containerName),
+                        ErrorRouterClassGenerator.mappingsClass(outputPackage),
+                        ErrorMappingsEmitter.typeChoiceMethodName(containerName),
                         sourceLocal, envLocal);
                 }
 
@@ -5673,9 +5671,7 @@ public class TypeFetcherGenerator {
     }
 
     private static ClassName errorMappingsClass(String outputPackage) {
-        return ClassName.get(
-            outputPackage + ".schema",
-            ErrorMappingsClassGenerator.CLASS_NAME);
+        return ErrorRouterClassGenerator.mappingsClass(outputPackage);
     }
 
     /**

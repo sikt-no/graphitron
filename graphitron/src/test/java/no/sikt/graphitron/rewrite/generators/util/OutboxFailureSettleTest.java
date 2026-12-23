@@ -66,6 +66,7 @@ class OutboxFailureSettleTest {
     private static Class<?> errorRouterClass;
     private static Class<?> mappingClass;
     private static Class<?> databaseMappingClass;
+    private static Class<?> handlersClass;
 
     private final List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
     /** Labels whose fake connection fails {@code commit()} as a deferred constraint does. */
@@ -112,6 +113,7 @@ class OutboxFailureSettleTest {
         errorRouterClass = harness.load(SCHEMA_PACKAGE + ".ErrorRouter");
         mappingClass = harness.load(SCHEMA_PACKAGE + ".ErrorRouter$Mapping");
         databaseMappingClass = harness.load(SCHEMA_PACKAGE + ".ErrorRouter$DatabaseMapping");
+        handlersClass = harness.load(SCHEMA_PACKAGE + ".ErrorRouter$Handlers");
         var providerClass = harness.load(SCHEMA_PACKAGE + ".GraphitronTransactionProvider");
         commitPolicyClass = java.util.Arrays.stream(providerClass.getDeclaredClasses())
             .filter(c -> c.getSimpleName().equals("CommitPolicy"))
@@ -240,7 +242,10 @@ class OutboxFailureSettleTest {
             Object own = dslFor(tc, "A");
 
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> commitWrite(env, "written"))
-                .as("the refused commit, for the fetcher to route").isInstanceOf(SQLException.class);
+                .as("the refused commit, for the fetcher to route, in the shape it has on a consumer's transaction")
+                .isInstanceOf(org.jooq.exception.DataAccessException.class)
+                .hasMessage("Could not commit transaction")
+                .cause().isInstanceOf(SQLException.class);
             assertThat(events).containsSubsequence("commit:A", "rollback:A", "written");
             assertThat(written).singleElement().satisfies(w -> assertThat(w[0]).isSameAs(own));
 
@@ -460,7 +465,7 @@ class OutboxFailureSettleTest {
         register(env);
         dslFor(tc, "A");
         var violation = new SQLException("insert violates foreign key", "23503");
-        var caught = new RuntimeException("wrapped by the driver's caller", violation);
+        var caught = new org.jooq.exception.DataAccessException("SQL [insert]; insert violates foreign key", violation);
 
         assertThat(claim(caught, env)).as("the claim matched below what was thrown").isSameAs(violation);
         settleField(tc, false);
@@ -660,15 +665,19 @@ class OutboxFailureSettleTest {
             .invoke(null, env, thrown));
     }
 
-    /** The generated router's claim over one mapping, of foreign key violations. */
+    /** The generated router's claim over one {@code DATABASE} handler, of foreign key violations. */
     private Throwable claim(Throwable thrown, DataFetchingEnvironment env) throws Throwable {
-        Object mapping = databaseMappingClass.getConstructor(String.class, String.class, String.class, String.class)
-            .newInstance("23503", null, null, null);
-        Object mappings = java.lang.reflect.Array.newInstance(mappingClass, 1);
-        java.lang.reflect.Array.set(mappings, 0, mapping);
+        Object mapping = databaseMappingClass
+            .getConstructor(String.class, String.class, String.class, String.class, String.class)
+            .newInstance("ForeignKeyViolation", "23503", null, null, null);
+        Object database = java.lang.reflect.Array.newInstance(mappingClass, 1);
+        java.lang.reflect.Array.set(database, 0, mapping);
+        Object generic = java.lang.reflect.Array.newInstance(mappingClass, 0);
+        Object handlers = handlersClass.getConstructor(String.class, database.getClass(), generic.getClass())
+            .newInstance("ForeignKeyViolation", database, generic);
         return (Throwable) invoke(() -> errorRouterClass
-            .getMethod("claim", Throwable.class, mappings.getClass(), DataFetchingEnvironment.class)
-            .invoke(null, thrown, mappings, env));
+            .getMethod("claim", Throwable.class, handlersClass, DataFetchingEnvironment.class)
+            .invoke(null, thrown, handlers, env));
     }
 
     private Object commitWrite(DataFetchingEnvironment env, Object written) throws Throwable {

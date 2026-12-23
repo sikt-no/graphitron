@@ -61,7 +61,22 @@ class OutboxFailureCompanionTest {
             .operationDefinition(OperationDefinition.newOperationDefinition()
                 .operation(OperationDefinition.Operation.MUTATION).name("Report").build())
             .arguments(() -> graphql.collect.ImmutableMapWithNullValues.copyOf(arguments))
+            .executionStepInfo(graphql.execution.ExecutionStepInfo.newExecutionStepInfo()
+                .type(graphql.Scalars.GraphQLString)
+                .path(graphql.execution.ResultPath.parse("/report"))
+                .build())
             .build();
+    }
+
+    /**
+     * {@code failure} as the field's catch arm claimed it before the rollback, which is what the
+     * companion is then handed: the claim is recorded in {@code env}'s context, where the
+     * companion's type choice and message read it.
+     */
+    private static Throwable claimed(Throwable failure, DataFetchingEnvironment env) {
+        var claimed = ErrorRouter.claim(failure, no.sikt.graphitron.generated.schema.ErrorMappings.FILM_INSERT_PAYLOAD, env);
+        assertThat(claimed).as("a handler of the field's channel claims it").isSameAs(failure);
+        return claimed;
     }
 
     private static List<Map<String, Object>> messages(String title) {
@@ -79,8 +94,8 @@ class OutboxFailureCompanionTest {
         var violation = new SQLException("insert or update on table \"film\" violates foreign key constraint", "23503");
 
         var mounted = mounted("alice");
-        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted,
-            env(Map.of("in", Map.of("title", title, "languageId", 999999))), violation);
+        var env = env(Map.of("in", Map.of("title", title, "languageId", 999999)));
+        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env, claimed(violation, env));
 
         assertThat(messages(title)).singleElement().satisfies(row -> assertThat(row)
             .as("the foreign key violation is the union member mapped to 23503")
@@ -97,8 +112,8 @@ class OutboxFailureCompanionTest {
         var violation = new SQLException("null value in column \"rental_duration\" violates not-null constraint", "23502");
 
         var mounted = mounted("alice");
-        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env(Map.of("in", Map.of("title", title))),
-            violation);
+        var env = env(Map.of("in", Map.of("title", title)));
+        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env, claimed(violation, env));
 
         assertThat(messages(title)).singleElement().satisfies(row -> assertThat(row)
             .containsEntry("kind", "FilmInsertValueMissing")

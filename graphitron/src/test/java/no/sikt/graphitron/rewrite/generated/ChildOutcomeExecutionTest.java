@@ -10,6 +10,8 @@ import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
 import no.sikt.graphitron.generated.facts.child_outcome.Graphitron;
 import no.sikt.graphitron.generated.facts.child_outcome.fetchers.FilmFetchers;
+import no.sikt.graphitron.generated.facts.child_outcome.fetchers.VerdictBrokenFetchers;
+import no.sikt.graphitron.generated.facts.child_outcome.schema.ErrorMappings;
 import no.sikt.graphitron.generated.facts.child_outcome.schema.Outcome;
 import no.sikt.graphitron.rewrite.test.db.TestDatabase;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord;
@@ -70,6 +72,25 @@ class ChildOutcomeExecutionTest {
     }
 
     @Test
+    void aThrowInTheServicesBatch_isClaimedAsItself_byACatchAll_andAnswersTheAuthorsMessage() throws Exception {
+        // The loader hands the batch's throw to the catch arm inside a CompletionException; the
+        // GENERIC handler on RuntimeException claims what the service threw, not that wrapper.
+        var env = environment(film(FilmVerdictService.BROKEN), "guardedVerdict");
+        var pending = FilmFetchers.guardedVerdict(env);
+        env.getDataLoaderRegistry().dispatchAll();
+        var result = pending.get(30, TimeUnit.SECONDS);
+
+        assertThat(result.getErrors()).as("a claimed throw is data, not a field error").isEmpty();
+        assertThat(result.getData()).isInstanceOf(Outcome.ErrorList.class);
+        var errors = ((Outcome.ErrorList<?>) result.getData()).errors();
+        assertThat(errors).singleElement().isInstanceOf(IllegalStateException.class);
+        var claimed = errors.get(0);
+        assertThat(ErrorMappings.typeOfGuardedVerdictFailure(claimed, env.getGraphQlContext()))
+            .isEqualTo("VerdictBroken");
+        assertThat(VerdictBrokenFetchers.messageOf(claimed, env)).isEqualTo("The verdict store is unreachable");
+    }
+
+    @Test
     void aThrowBeforeTheLoaderTakesTheSamePath() throws Exception {
         // A source that is no row fails the key extraction ahead of the loader, in the fetcher's
         // own synchronous guard: still an outcome-shaped result rather than a thrown exception.
@@ -88,21 +109,25 @@ class ChildOutcomeExecutionTest {
 
     /** The generated fetcher's result for one parent, its DataLoader dispatched the way a request would. */
     private static DataFetcherResult<?> verdictOf(Object source) throws Exception {
-        var input = Graphitron.newExecutionInput(TestDatabase.dsl()).query("{ films { verdict { verdict } } }").build();
-        var registry = input.getDataLoaderRegistry();
-        DataFetchingEnvironment env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+        var env = environment(source, "verdict");
+        var pending = FilmFetchers.verdict(env);
+        env.getDataLoaderRegistry().dispatchAll();
+        return pending.get(30, TimeUnit.SECONDS);
+    }
+
+    /** An environment for one film's child field, with a request's context and loader registry. */
+    private static DataFetchingEnvironment environment(Object source, String field) {
+        var input = Graphitron.newExecutionInput(TestDatabase.dsl())
+            .query("{ films { " + field + " { verdict } } }").build();
+        return DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
             .source(source)
             .graphQLContext(input.getGraphQLContext())
-            .dataLoaderRegistry(registry)
-            .mergedField(MergedField.newMergedField(Field.newField("verdict").build()).build())
+            .dataLoaderRegistry(input.getDataLoaderRegistry())
+            .mergedField(MergedField.newMergedField(Field.newField(field).build()).build())
             .executionStepInfo(ExecutionStepInfo.newExecutionStepInfo()
                 .type(Scalars.GraphQLString)
-                .path(ResultPath.rootPath().segment("films").segment(0).segment("verdict"))
+                .path(ResultPath.rootPath().segment("films").segment(0).segment(field))
                 .build())
             .build();
-
-        var pending = FilmFetchers.verdict(env);
-        registry.dispatchAll();
-        return pending.get(30, TimeUnit.SECONDS);
     }
 }

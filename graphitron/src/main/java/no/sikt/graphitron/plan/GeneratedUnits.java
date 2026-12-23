@@ -167,13 +167,13 @@ public final class GeneratedUnits {
         return unit(SUB_SCHEMA, "Outcome");
     }
 
-    /** {@code <pkg>.schema.ErrorMappings} — the per-channel {@code Mapping[]} dispatch tables. */
+    /** {@code <pkg>.schema.ErrorMappings}: the per-channel {@code ErrorRouter.Handlers} dispatch tables. */
     public UnitRef errorMappings() {
         return unit(SUB_SCHEMA, "ErrorMappings");
     }
 
     /**
-     * The name of the {@code Mapping[]} constant on {@link #errorMappings()} that holds an outcome
+     * The name of the {@code Handlers} constant on {@link #errorMappings()} that holds an outcome
      * type's dispatch table: {@code SCREAMING_SNAKE} of the outcome type's SDL name.
      */
     public static String mappingsConstant(String mintedFrom) {

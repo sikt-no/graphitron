@@ -34,9 +34,10 @@ class ErrorRouterClientMessageTest {
 
     private static final String NO_MESSAGE = "An error occurred.";
 
-    private static final ErrorRouter.Mapping[] CLAIMING = {
-        new ErrorRouter.ExceptionMapping(FilmLookupNotFoundException.class, null, null)
-    };
+    private static final ErrorRouter.Handlers CLAIMING = new ErrorRouter.Handlers("FilmLookupNotFound",
+        new ErrorRouter.Mapping[0], new ErrorRouter.Mapping[] {
+            new ErrorRouter.ExceptionMapping("FilmLookupNotFound", FilmLookupNotFoundException.class, null, null)
+        });
 
     @Test
     void aClaimedExceptionWithNoMessage_readsTheFixedText_throughTheErrorTypesMessageField() {

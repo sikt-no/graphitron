@@ -5,15 +5,9 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.plan.GeneratedUnits;
 import no.sikt.graphitron.render.CatalogRefs;
-import no.sikt.graphitron.rewrite.generators.schema.ErrorMappingsClassGenerator;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.ErrorFieldRead;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
-import no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType.ClientMessage;
-import no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType.DatabaseHandler;
-import no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType.ExceptionHandler;
-import no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType.Handler;
-import no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType.ValidationHandler;
 
 import javax.lang.model.element.Modifier;
 import java.util.List;
@@ -44,22 +38,14 @@ import java.util.List;
  * <p>{@code message} resolves in two arms, in this order:
  *
  * <ol>
- *   <li>The {@code Throwable} block, for every source that is a {@code Throwable}. It chooses
- *       the default message and hands it to {@code ErrorRouter.clientMessage}, which returns it
- *       unless the consumer's {@code FetcherErrorResponse} replaces it at runtime; a {@code null}
- *       default, a source-message arm over an exception with no message, becomes
- *       {@link ConnectionRuntimeClassGenerator#GENERIC_ERROR_MESSAGE} there, not here. Up to the
- *       last handler on this type that declares a {@code description:}, each handler emits its
- *       own {@code if (ErrorRouter.matchesSource(ByType.<TYPE>[i], thr, context)) return
- *       ErrorRouter.clientMessage(thr, ..., env);} against the type's own {@code Mapping[]}
- *       constant on {@code ErrorMappings}, so the default is chosen at build time from that
- *       handler's {@link ClientMessage} arm rather than by a runtime test on the mapping: an
- *       override arm passes the mapping's own {@code description()}, and a source-message arm
- *       passes {@code thr.getMessage()}. Reading the authored string back off the mapping rather
- *       than inlining it keeps one spelling of that string in the emitted output, and is what
- *       makes {@code Mapping.description()} a read accessor. The block always ends in
- *       {@code return ErrorRouter.clientMessage(thr, thr.getMessage(), env)}, so a type with no
- *       {@code description:} at all is the same block with no per-handler statements.</li>
+ *   <li>The {@code Throwable} block, for every source that is a {@code Throwable}. It asks
+ *       {@code ErrorRouter.claimedAs} for the handler of this type that dispatch recorded as
+ *       having claimed the source, takes that handler's {@code description()}, or the source's
+ *       own message where the handler has none or no handler of this type claimed it, and hands
+ *       it to {@code ErrorRouter.clientMessage}, which returns it unless the consumer's
+ *       {@code FetcherErrorResponse} replaces it at runtime; a {@code null} default, an exception
+ *       with no message, becomes {@link ConnectionRuntimeClassGenerator#GENERIC_ERROR_MESSAGE}
+ *       there, not here. The body is the same whatever the type's handlers are.</li>
  *   <li>The {@code GraphQLError} arm, {@code ge.getMessage()}, reached only by a source that is not
  *       a {@code Throwable}. This is the validation path:
  *       {@code ConstraintViolations.toGraphQLError} puts {@code GraphQLError} instances in the
@@ -74,13 +60,9 @@ import java.util.List;
  * classes, and would keep them from the consumer's {@code matchedMessage} on some types and not
  * others. The order changes no default: a class that is both shapes has one {@code getMessage()}.
  *
- * <p>The walk is per-{@code @error}-type rather than channel-wide: the union {@code TypeResolver}
- * runs the same mappings, through the same {@code matchesSource}, in the same order, and this
- * method resolves the message against the type the resolver already selected. That keeps
- * {@code message} consistent with the {@code __typename} the client sees in the same selection
- * set. {@code matchesSource} re-checks a mapping against the source and against the exceptions
- * that wrapped it when dispatch claimed it, so a {@code DATABASE} {@code matches} text found only
- * in jOOQ's SQL text resolves here as it did in dispatch.
+ * <p>The union {@code TypeResolver} answers the type of the same recorded handler, so
+ * {@code message} is consistent with the {@code __typename} the client sees in the same selection
+ * set: both read what dispatch did rather than working it out again.
  *
  * <p>Every declared field also has a named read, {@code public static Object <field>Of(Object source,
  * DataFetchingEnvironment env)} ({@link #readMethodName}), which takes the error as a value rather
@@ -108,22 +90,22 @@ public final class ErrorTypeFetcherClassGenerator {
 
     /**
      * Renders one {@code @error} type's fetchers class; membership is the type-unit relation's
-     * {@code @error} fetchers row, and {@code errorMappings} and {@code errorRouter} are the refs
-     * that row carries, the addresses the {@code message} body names besides its own. This method builds the fixed method
-     * pair for the type the row names.
+     * {@code @error} fetchers row, and {@code errorRouter} is the ref that row carries, the address
+     * the {@code message} body names besides its own. This method builds the fixed method pair for
+     * the type the row names.
      */
-    public static TypeSpec generateFor(GraphitronType.ErrorType et, ClassName errorMappings,
+    public static TypeSpec generateFor(GraphitronType.ErrorType et,
             ClassName errorRouter, List<ErrorFieldRead> fieldReads) {
-        return generateFor(et, errorMappings, errorRouter, fieldReads, List.of(), "");
+        return generateFor(et, errorRouter, fieldReads, List.of(), "");
     }
 
     /**
-     * {@link #generateFor(GraphitronType.ErrorType, ClassName, ClassName, List)}, with the type's
+     * {@link #generateFor(GraphitronType.ErrorType, ClassName, List)}, with the type's
      * constant construct fields: each a {@code static final} instance of the record the construct
      * builds, in {@code outputPackage}, made of its texts, its named read returning that instance and
      * its fetcher delegating to the read, so a field's response and an outbox reading it agree.
      */
-    public static TypeSpec generateFor(GraphitronType.ErrorType et, ClassName errorMappings,
+    public static TypeSpec generateFor(GraphitronType.ErrorType et,
             ClassName errorRouter, List<ErrorFieldRead> fieldReads,
             List<no.sikt.graphitron.emit.ConstructEmission.Constant> constants, String outputPackage) {
         var cls = TypeSpec.classBuilder(et.name() + GeneratedUnits.FETCHERS_SUFFIX)
@@ -131,7 +113,7 @@ public final class ErrorTypeFetcherClassGenerator {
             .addMethod(pathMethod())
             .addMethod(pathAtMethod())
             .addMethod(messageMethod())
-            .addMethod(messageOfMethod(et, errorMappings, errorRouter));
+            .addMethod(messageOfMethod(et, errorRouter));
         cls.addMethod(pathOfMethod());
         boolean readsProperty = false;
         for (var read : fieldReads) {
@@ -325,84 +307,29 @@ public final class ErrorTypeFetcherClassGenerator {
             .build();
     }
 
-    private static MethodSpec messageOfMethod(GraphitronType.ErrorType et, ClassName errorMappings,
-            ClassName errorRouter) {
-        var method = MethodSpec.methodBuilder(readMethodName("message"))
+    private static MethodSpec messageOfMethod(GraphitronType.ErrorType et, ClassName errorRouter) {
+        var mapping = errorRouter.nestedClass(
+            no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator.MAPPING_INTERFACE);
+        return MethodSpec.methodBuilder(readMethodName("message"))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(Object.class)
             .addParameter(Object.class, "src")
             .addParameter(ENV, "env")
             .addJavadoc("The {@code message} of {@code src}, as the response reads it; {@code env} supplies the\n"
-                + "request's context and is handed to a configured {@code FetcherErrorResponse}.\n");
-
-        method.beginControlFlow("if (src instanceof $T thr)", THROWABLE);
-        int lastOverride = lastOverrideIndex(et);
-        if (lastOverride >= 0) {
-            var byType = errorMappings.nestedClass(ErrorMappingsClassGenerator.BY_TYPE_HOLDER);
-            String constant = ErrorMappingsClassGenerator.byTypeConstantName(et.name());
-            int index = 0;
-            for (var handler : et.handlers()) {
-                if (handler instanceof ValidationHandler) continue;
-                if (index > lastOverride) break;
-                // Every index up to the last override needs its own branch, including the
-                // source-message ones: dispatch is first-match-wins, so skipping an earlier
-                // source-message handler would let a later override fire in its place.
-                switch (clientMessageOf(handler)) {
-                    case ClientMessage.Static ignored -> method.addStatement(
-                        "if ($T.matchesSource($T.$L[$L], thr, env.getGraphQlContext()))"
-                            + " return $T.clientMessage(thr, $T.$L[$L].description(), env)",
-                        errorRouter, byType, constant, index, errorRouter, byType, constant, index);
-                    case ClientMessage.FromSource ignored -> method.addStatement(
-                        "if ($T.matchesSource($T.$L[$L], thr, env.getGraphQlContext()))"
-                            + " return $T.clientMessage(thr, thr.getMessage(), env)",
-                        errorRouter, byType, constant, index, errorRouter);
-                }
-                index++;
-            }
-        }
-        method.addStatement("return $T.clientMessage(thr, thr.getMessage(), env)", errorRouter)
-            .endControlFlow();
-
-        method.beginControlFlow("if (src instanceof $T ge)", GRAPHQL_ERROR)
+                + "request's context and is handed to a configured {@code FetcherErrorResponse}. For a\n"
+                + "{@code Throwable} it is the {@code description:} of the handler of {@code $L} that claimed\n"
+                + "it, or its own message where that handler has none.\n", et.name())
+            .beginControlFlow("if (src instanceof $T thr)", THROWABLE)
+            .addStatement("$T claimed = $T.claimedAs($S, thr, env.getGraphQlContext())", mapping, errorRouter, et.name())
+            .addStatement("$T description = claimed == null ? null : claimed.description()", STRING_CN)
+            .addStatement("return $T.clientMessage(thr, description != null ? description : thr.getMessage(), env)",
+                errorRouter)
+            .endControlFlow()
+            .beginControlFlow("if (src instanceof $T ge)", GRAPHQL_ERROR)
             .addStatement("return ge.getMessage()")
-            .endControlFlow();
-
-        return method.addStatement("return null").build();
+            .endControlFlow()
+            .addStatement("return null")
+            .build();
     }
 
-    /**
-     * The dispatch-table index of the last handler on this type declaring a
-     * {@link ClientMessage.Static}, or {@code -1} when none does. Indices are the emitted
-     * {@code Mapping[]}'s, not {@code handlers()}': the array mint skips
-     * {@link ValidationHandler}, so a type mixing validation with a dispatch handler shifts them.
-     * Handlers after the last override need no branch of their own, since first-match-wins makes
-     * their resolution identical to the block's {@code thr.getMessage()} tail.
-     */
-    private static int lastOverrideIndex(GraphitronType.ErrorType et) {
-        int index = 0;
-        int last = -1;
-        for (var handler : et.handlers()) {
-            if (handler instanceof ValidationHandler) continue;
-            if (clientMessageOf(handler) instanceof ClientMessage.Static) {
-                last = index;
-            }
-            index++;
-        }
-        return last;
-    }
-
-    /**
-     * The {@link ClientMessage} of a dispatch-capable handler. {@link ValidationHandler} carries
-     * none (a {@code description:} alongside {@code handler: VALIDATION} is rejected at lift
-     * time) and is skipped by every caller before this is reached.
-     */
-    private static ClientMessage clientMessageOf(Handler handler) {
-        return switch (handler) {
-            case ExceptionHandler eh -> eh.clientMessage();
-            case DatabaseHandler dh -> dh.clientMessage();
-            case ValidationHandler vh -> throw new IllegalStateException(
-                "ValidationHandler carries no ClientMessage and must be skipped before this call;"
-                    + " reached clientMessageOf with " + vh);
-        };
-    }
 }

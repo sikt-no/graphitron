@@ -50,30 +50,52 @@ Coming from Graphitron 9: one exception the handlers claim becomes one entry in 
 
 The Sakila example schema carries a worked end-to-end channel on `Query.filmLookup`: a union of `@error` types, one of them with a `description:` and one without, over a `@service`-returned payload. The classify-time fixtures live in `graphitron/src/test/java/no/sikt/graphitron/rewrite/ErrorChannelClassificationTest.java` (alongside the synthetic `SakPayload` record at `no.sikt.graphitron.codereferences.dummyreferences.SakPayload`). When you wire your first error channel, either is the right shape to copy.
 
-== Handler dispatch: source order, cause-chain unwrap
+== Handler dispatch: database errors first, then each kind in declared order
 
-Dispatch calls `ErrorRouter.claim`, whose match loop is straightforward:
+Dispatch calls `ErrorRouter.claim`. It first finds the *outer* exception: the exception your code threw, past any `CompletionException` or `ExecutionException` a future wrapped it in, which are never offered to a handler. Then it walks one order:
 
 [source,java]
 ----
-for (Mapping mapping : mappings) {
-    for (Throwable t = thrown; t != null; t = t.getCause()) {
-        if (mapping.match(thrown, t)) {
-            return t;   // and, when t != thrown, records thrown as a chain root of t
-        }
+Throwable outer = failureOf(thrown);          // past the async wrappers
+if (outerKind(outer) == DATABASE_ERROR) {     // a DataAccessException or an SQLException
+    SQLException driver = firstSqlException(outer);
+    for (Mapping mapping : handlers.database()) {
+        if (mapping.match(outer, driver)) return driver;
+    }
+}
+for (Mapping mapping : handlers.generic()) {
+    for (Throwable t = outer; t != null; t = t.getCause()) {
+        if (mapping.match(outer, t)) return t;
     }
 }
 return null;
 ----
 
-A claimed exception goes into the payload's `errors` list; `null` falls through to `surfaceClientErrorOrRedact(thrown, env)`. (`ErrorRouterClassGenerator.buildClaimMethod`.)
+A claimed exception goes into the payload's `errors` list, and the handler that claimed it is recorded for the request, which is what the union's type resolver and the `message:` field read; `null` falls through to `surfaceClientErrorOrRedact(thrown, env)`. (`ErrorRouterClassGenerator.buildClaimMethod`.)
 
-Two facts to internalise:
+Three facts to internalise:
 
-* *Source order wins.* Mappings are walked in the order the channel's types appear in the SDL (and within a type, in `handlers:` declaration order). The first mapping that returns `true` from `match(thrown, t)` is the answer. Order matters when one handler is more specific than another — declare the narrow one first.
-* *The cause chain is unwrapped per mapping.* For each mapping, the loop walks the thrown exception, then `getCause()`, then the cause's cause, and so on. The result is "first (mapping, throwable-in-chain) pair that matches", not "first throwable matched against any mapping". A `RuntimeException` wrapping a `DataAccessException` will match a `DATABASE` handler attached to the inner exception even if the outer exception class isn't itself in any handler. This is the intended shape: business exceptions surfaced through framework wrappers route to the typed channel. A `DATABASE` handler's `matches` reaches further than the exception it claims: it reads the messages of every exception from `thrown` down to the matched `SQLException`, so it sees the SQL text jOOQ's `DataAccessException` carries. The matched `SQLException` is still what goes into `errors`, and `code`/`sqlState` are still read off it.
+* *A database error goes to `DATABASE` handlers first.* A database error is jOOQ's `DataAccessException` or the driver's `SQLException`, or a subclass of either, as your code threw it. It is offered to the channel's `DATABASE` handlers, and only when none claims it to the `GENERIC` ones. Any other exception is offered to the `GENERIC` handlers only. This is the order Graphitron 9 used, so a catch-all on `RuntimeException` does not take an overflow from a `DATABASE` member, whichever is declared first:
++
+[source,graphql]
+----
+union UpdateFilmError = UgyldigInput | FilmRentalRateOverflow
 
-The build rejects duplicate handler criteria within one variant across the channel (`ERRORS_FIELD_HANDLERS_REPEATED`). Two handlers with identical `(handler, className, code, sqlState, matches)` are unreachable for the second declaration; the build fails rather than silently picking one. Cross-variant overlap is allowed: a `GENERIC` handler for `IllegalArgumentException` and a `DATABASE` handler for `sqlState: "23514"` can coexist on the same channel because their match predicates inspect orthogonal fields.
+type UgyldigInput @error(handlers: [
+    {handler: GENERIC, className: "java.lang.RuntimeException", description: "Operasjonen kunne ikke utføres."}
+]) { path: [String!]! message: String! }
+
+type FilmRentalRateOverflow @error(handlers: [{
+    handler: DATABASE, sqlState: "22003", matches: "rental_rate",
+    description: "The rental rate is too large"
+}]) { path: [String!]! message: String! }
+----
++
+A rental rate that overflows its column reaches the service as jOOQ's `DataAccessException` around the driver's `SQLException`, and lands in `FilmRentalRateOverflow` with its `description:`.
+* *Order matters within a kind.* Among the `DATABASE` handlers, and among the `GENERIC` ones, the channel's types are walked in SDL order, and within a type its `handlers:` in array order. The first match wins. Declare the narrow handler before the broad one.
+* *A `GENERIC` handler is tried down the cause chain; a `DATABASE` handler reads one link.* A `GENERIC` mapping walks the outer exception, then `getCause()`, and so on, and claims the first link that is an instance of its class and passes its `matches:`. A service that throws its own exception around a `DataAccessException` therefore goes to the `GENERIC` handler for its own class, never to a `DATABASE` handler: declare a `GENERIC` handler for that exception. A `DATABASE` mapping is offered the first `SQLException` of the chain only, and reads `code`/`sqlState` off it. Its `matches` reaches further than the exception it claims: it reads the messages of every exception from the outer exception down to that `SQLException`, so it sees the SQL text jOOQ's `DataAccessException` carries. The `SQLException` is still what goes into `errors`.
+
+The build rejects duplicate handler criteria within one kind across the channel (`ERRORS_FIELD_HANDLERS_REPEATED`). Two handlers with identical `(handler, className, code, sqlState, matches)` are unreachable for the second declaration; the build fails rather than silently picking one.
 
 [#bean-validation]
 `VALIDATION` is special-cased. There is at most one `VALIDATION` handler per channel (`ERRORS_FIELD_VALIDATION_TWICE`). It turns on Bean Validation for every `@service` field whose payload carries the channel: before the service method runs, Graphitron validates what each method parameter receives as a class you wrote (a Java record or a bean bound to an SDL `input`) or as a jOOQ record. A list parameter is validated element by element. Every violation becomes one entry in the errors list, typed as the `VALIDATION` member, with the constraint's own interpolated message, and the service is not called. The validation never enters the dispatch loop.
@@ -132,7 +154,7 @@ Set `description:` on a handler entry and the `message:` field of that entry's `
 
 That last sentence is the load-bearing one. Dispatch is *source-direct*: the matched `Throwable` itself is what goes into the payload's `errors` list (the outcome's `ErrorList(List.of(t))`), and the override is resolved on the read side, at the `message:` fetcher. So the matched exception is never wrapped or substituted, which is what keeps three other things pointed at the live object:
 
-* A `union` carrier resolves `__typename` by running the members' own dispatch mappings against the source, and against the exceptions that wrapped it when it was claimed, so the override cannot move an error to a different type. The resolver tries every member's mappings before any `VALIDATION` member's `GraphQLError` test, so an exception that is also a `GraphQLError` resolves to the type dispatch chose.
+* A `union` carrier resolves `__typename` to the type of the handler dispatch recorded as having claimed the source, so the override cannot move an error to a different type. The resolver reads that record before any `VALIDATION` member's `GraphQLError` test, so an exception that is also a `GraphQLError` resolves to the type dispatch chose.
 * xref:../reference/directives/error.adoc#extra-fields[Extra fields] on the error type still read their accessors off the live exception. An `attempted: Int @field(name: "attemptedId")` slot reads `getAttemptedId()` from the throwable that was actually caught, alongside an authored `message:`.
 * The build-time check that every extra field resolves to a real accessor on each handler's declared source class stays a build-time guarantee, rather than becoming a runtime property-fetcher miss.
 
@@ -160,12 +182,12 @@ an exception thrown by `createFilm` and matched into `errors[0]` produces `path:
 
 `message:` resolves in two steps, in this order:
 
-. If the source is a `Throwable`, the fetcher walks its own `@error` type's handler list in declaration order. The first handler that matches the source and carries a `description:` gives the default message; with none, the default is `Throwable.getMessage()`, or "An error occurred." when that is `null`. A configured <<fetcher-error-response,`FetcherErrorResponse`>> can then replace the default through `matchedMessage`; without one, `message:` reads the default.
+. If the source is a `Throwable`, the default message is the `description:` of the handler that claimed it, the handler dispatch recorded; when that handler has none, the default is `Throwable.getMessage()` of the claimed exception, or "An error occurred." when that is `null`. A configured <<fetcher-error-response,`FetcherErrorResponse`>> can then replace the default through `matchedMessage`; without one, `message:` reads the default.
 . Otherwise, if the source is a `GraphQLError`, `message:` reads `GraphQLError.getMessage()`. This is the VALIDATION path: `ConstraintViolations.toGraphQLError` builds `GraphQLError` instances that need not be `Throwable`s at all.
 
 The `Throwable` step runs first on purpose, whatever the handlers declare, because a source can be both shapes at once: `graphql.GraphQLError` is a plain interface, so an author's own exception class may implement it (Graphitron's own generated `GraphitronClientException` does, by extending `GraphqlErrorException`). For such a class the two steps would return different strings, and resolving the `GraphQLError` step first would silently drop an authored `description:`, and keep the exception from `matchedMessage`.
 
-The walk is per `@error` type rather than channel-wide. The union's type resolver runs the same mappings, through the same re-check against the exceptions that wrapped the source when dispatch claimed it, so `message:` agrees with the `__typename` the client reads in the same selection set.
+The union's type resolver reads the same record, so `message:` agrees with the `__typename` the client reads in the same selection set.
 
 If you want a localised or sanitised message and `description:` is too static for it (a per-request locale, say), compute it in `FetcherErrorResponse.matchedMessage`; see <<fetcher-error-response,Choosing what the client reads>>. That also reaches an exception class you do not own, such as jOOQ's `DataAccessException`, and can quote the error's reference.
 
@@ -343,11 +365,11 @@ With `graphitron-jakarta-rest`, a fault thrown while building the execution inpu
 [[pitfalls]]
 == Pitfalls
 
-* *Source order is significant.* Declare narrow handlers (with `matches:` substrings, more specific `className:` subclasses) before broad ones. The first match wins, not the most specific.
+* *Order matters within a kind.* Among handlers of one kind, declare narrow handlers (with `matches:` substrings, more specific `className:` subclasses) before broad ones. The first match wins, not the most specific. A database error reaches every `DATABASE` handler before any `GENERIC` one, whatever their order.
 * *`description:` changes `message:` and nothing else.* It does not move an error between union members, and it does not affect the extra fields, which keep reading the live exception. If you need the whole error shaped differently, that is a different `@error` type, not a description.
 * *`path:` is the response path.* If you need to point at an input argument, encode it in the exception or in a custom field on the error type.
 * *`VALIDATION` runs pre-execution, on the classes and jOOQ records you bind.* The Bean-Validation handler intercepts before the service method runs, checking the constraints on the records, beans and jOOQ records its parameters receive (a scalar argument is not checked; see <<bean-validation,Bean Validation>>), and the <<column-length-check,column-length check>> before a payload-returning `@mutation` writes; their results bypass the dispatch loop and route straight into the errors field. There's at most one `VALIDATION` handler per channel.
-* *Cause-chain unwrap is per mapping, not per source-order step.* If a wrapping exception declares a handler at the channel and the wrapped exception declares a different one, the *wrapping* exception wins for any mapping it matches first — even if the wrapped exception would match a later mapping more specifically. Keep handler tuples disjoint across the wrap boundary.
+* *Cause-chain unwrap is per mapping, within a kind.* If a wrapping exception declares a `GENERIC` handler at the channel and the wrapped exception declares a different one, the *wrapping* exception wins for any mapping it matches first, even if the wrapped exception would match a later mapping more specifically. Keep handler tuples disjoint across the wrap boundary.
 * *A catch-all can leak.* A broad handler without `description:` returns the exception's own message, jOOQ's SQL text included, unless a `matchedMessage` replaces it; see <<fetcher-error-response,Choosing what the client reads>>.
 * *Unmatched flows redact, except graphitron's own client errors.* A `GraphitronClientException` no handler claims surfaces as a top-level error with its own message (or your `clientErrorMessage`'s), as described under <<unmatched-exceptions,unmatched exceptions>>. If a developer expects a specific exception class to surface to the client and it doesn't, the most likely cause is "no `@error` type covers it"; check the redaction log (or your `FetcherErrorLog`) for a correlation ID, then add the handler.
 * *An errors accessor on the payload class is ignored.* A `getErrors()` or `errors()` on the class your service returns is never read: `errors:` holds what the handlers claimed and is `null` otherwise, so an errors list the service fills on success is dropped.

@@ -12135,6 +12135,56 @@ class GraphQLQueryTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void updateFilmRentalRateGuarded_rentalRateOverflow_isClaimedByTheDatabaseMember_aheadOfTheCatchAllDeclaredFirst() {
+        graphql.ExecutionResult result = executeRaw("""
+            mutation {
+                updateFilmRentalRateGuarded(in: { filmId: 1, rentalRate: 1000 }) {
+                    film { filmId }
+                    errors {
+                        __typename
+                        ... on FilmUpdateFailed { message }
+                        ... on FilmRentalRateOverflow { message }
+                    }
+                }
+            }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        Map<String, Object> data = result.getData();
+        var only = assertThat(data).extractingByKey("updateFilmRentalRateGuarded", as(MAP))
+            .extractingByKey("errors", as(list(Map.class)))
+            .hasSize(1)
+            .element(0, as(MAP));
+        only.containsEntry("__typename", "FilmRentalRateOverflow");
+        only.containsEntry("message", "The rental rate is too large");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void updateFilmRentalRateGuarded_aDatabaseErrorNoDatabaseHandlerClaims_reachesTheCatchAll() {
+        graphql.ExecutionResult result = executeRaw("""
+            mutation {
+                updateFilmRentalRateGuarded(in: { filmId: 1, replacementCost: 100000 }) {
+                    film { filmId }
+                    errors {
+                        __typename
+                        ... on FilmUpdateFailed { message }
+                        ... on FilmRentalRateOverflow { message }
+                    }
+                }
+            }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        Map<String, Object> data = result.getData();
+        var only = assertThat(data).extractingByKey("updateFilmRentalRateGuarded", as(MAP))
+            .extractingByKey("errors", as(list(Map.class)))
+            .hasSize(1)
+            .element(0, as(MAP));
+        only.containsEntry("__typename", "FilmUpdateFailed");
+        only.containsEntry("message", "The film could not be updated");
+    }
+
+    @Test
     void updateFilmRentalRate_replacementCostOverflow_redacts() {
         // This carrier's union holds only the rental-rate type, and the failing statement does not
         // name rental_rate, so no mapping claims the throw and the field redacts.
