@@ -634,6 +634,45 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void stockByLanguageName_referenceForOnAFilterInputFieldWithoutNodeId_followsEachParticipantsPath() {
+        // Every seeded film is in English: the film branch reaches language over film.language_id, the
+        // inventory branch through film. In Italian neither branch keeps a seeded row.
+        assertThat(seededStock(execute(STOCK_BY_LANGUAGE.formatted("stockByLanguageName", "English"))
+                .get("stockByLanguageName")))
+            .contains("StockFilm:1", "StockFilm:5", "StockInventory:1", "StockInventory:3");
+        assertThat(seededStock(execute(STOCK_BY_LANGUAGE.formatted("stockByLanguageName", "Italian"))
+                .get("stockByLanguageName")))
+            .isEmpty();
+    }
+
+    @Test
+    void stockByLanguageNamePrefix_referenceForUnderTheFieldsOwnCondition_callsItOverEachParticipantsPath() {
+        assertThat(seededStock(execute(STOCK_BY_LANGUAGE.formatted("stockByLanguageNamePrefix", "Eng"))
+                .get("stockByLanguageNamePrefix")))
+            .contains("StockFilm:1", "StockFilm:5", "StockInventory:1", "StockInventory:3");
+        assertThat(seededStock(execute(STOCK_BY_LANGUAGE.formatted("stockByLanguageNamePrefix", "Ita"))
+                .get("stockByLanguageNamePrefix")))
+            .isEmpty();
+    }
+
+    private static final String STOCK_BY_LANGUAGE = """
+        { %s(filter: {name: "%s"}) {
+            __typename
+            ... on StockFilm { filmId }
+            ... on StockInventory { inventoryId }
+        } }
+        """;
+
+    /** The seeded rows of a LanguageStock list, as type:id, rows other tests wrote left out. */
+    @SuppressWarnings("unchecked")
+    private static List<String> seededStock(Object rows) {
+        return ((List<Map<String, Object>>) rows).stream()
+            .map(r -> r.get("__typename") + ":" + (r.containsKey("filmId") ? r.get("filmId") : r.get("inventoryId")))
+            .filter(k -> Integer.parseInt(k.substring(k.indexOf(':') + 1)) <= 5)
+            .toList();
+    }
+
+    @Test
     void filmsBySearchBean_setterBeanWithNestedBeanThroughADottedPath_filtersByNestedMember() {
         // Titles starting "A" are all five films; the nested range (length 48..100) keeps
         // ACADEMY DINOSAUR (86), ACE GOLDFINGER (48) and ADAPTATION HOLES (50).

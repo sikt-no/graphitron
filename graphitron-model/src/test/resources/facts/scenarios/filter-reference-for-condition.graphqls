@@ -1,0 +1,54 @@
+# A filter input field without @nodeId may give each member of a union its own path with
+# @referenceFor, as an output field does. LanguageStock's members sit on film and inventory, and each
+# reaches language by a path of its own: film over film_language_id_fkey, inventory through film.
+# LanguageNamePrefixFilter.name is taken by its own @condition, which is called on language over each
+# member's path, one need per member. LanguageNameFilter.name is compared as language.name over each
+# member's path. Neither draws a defect.
+
+type StockFilm @table(name: "film") {
+    title: String
+}
+
+type StockInventory @table(name: "inventory") {
+    inventoryId: Int @field(name: "inventory_id")
+}
+
+union LanguageStock = StockFilm | StockInventory
+
+input LanguageNameFilter {
+    name: String
+        @referenceFor(type: "StockFilm", path: [{key: "film_language_id_fkey"}])
+        @referenceFor(type: "StockInventory", path: [{key: "inventory_film_id_fkey"}, {key: "film_language_id_fkey"}])
+}
+
+input LanguageNamePrefixFilter {
+    name: String
+        @referenceFor(type: "StockFilm", path: [{key: "film_language_id_fkey"}])
+        @referenceFor(type: "StockInventory", path: [{key: "inventory_film_id_fkey"}, {key: "film_language_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "languageNameStartsWith"}, override: true)
+}
+
+type Query {
+    stockByLanguageName(filter: LanguageNameFilter): [LanguageStock!]!
+    stockByLanguageNamePrefix(filter: LanguageNamePrefixFilter): [LanguageStock!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                                      target_type,    position, from_table, to_table
+  Query.stockByLanguageName(filter.name:),         StockFilm,      0,        film,       language
+  Query.stockByLanguageName(filter.name:),         StockInventory, 0,        inventory,  film
+  Query.stockByLanguageName(filter.name:),         StockInventory, 1,        film,       language
+  Query.stockByLanguageNamePrefix(filter.name:),   StockFilm,      0,        film,       language
+  Query.stockByLanguageNamePrefix(filter.name:),   StockInventory, 0,        inventory,  film
+  Query.stockByLanguageNamePrefix(filter.name:),   StockInventory, 1,        film,       language
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_filter_condition", where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                                    target_type,    table_name
+  Query.stockByLanguageNamePrefix(filter.name:), StockFilm,      film
+  Query.stockByLanguageNamePrefix(filter.name:), StockInventory, inventory
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

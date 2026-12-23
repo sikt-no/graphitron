@@ -1518,6 +1518,10 @@ type Query {
     # owns the predicate and is handed the branch's own table.
     stockByLanguageOverride(filter: LanguageStockOverrideFilter): [LanguageStock!]!
 
+    # A filter input field without @nodeId giving each participant its own path with @referenceFor.
+    stockByLanguageName(filter: LanguageStockNameFilter): [LanguageStock!]!
+    stockByLanguageNamePrefix(filter: LanguageStockNamePrefixFilter): [LanguageStock!]!
+
     # Composite-PK participants in connection mode. paged_a + paged_b have composite
     # (Integer, Integer) PKs; stage 1 orders and seeks the union on the key columns
     # (__pk0__, __pk1__) then __typename, a plain multi-column seek every dialect renders, and
@@ -4348,6 +4352,24 @@ input LanguageStockFilter {
     languageId: ID @nodeId(typeName: "LanguageNode")
         @referenceFor(type: "StockFilm", path: [{key: "film_language_id_fkey"}])
         @referenceFor(type: "StockInventory", path: [{key: "inventory_film_id_fkey"}, {key: "film_language_id_fkey"}])
+}
+
+# @referenceFor on a filter input field without @nodeId: each participant's own path to language.
+# Compared as a column (LanguageStockNameFilter) and taken by the field's own condition
+# (LanguageStockNamePrefixFilter).
+input LanguageStockNameFilter {
+    name: String
+        @referenceFor(type: "StockFilm", path: [{key: "film_language_id_fkey"}])
+        @referenceFor(type: "StockInventory", path: [{key: "inventory_film_id_fkey"}, {key: "film_language_id_fkey"}])
+}
+
+input LanguageStockNamePrefixFilter {
+    name: String
+        @referenceFor(type: "StockFilm", path: [{key: "film_language_id_fkey"}])
+        @referenceFor(type: "StockInventory", path: [{key: "inventory_film_id_fkey"}, {key: "film_language_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "languageNameStartsWith"}, override: true)
 }
 
 input LanguageStockOverrideFilter {

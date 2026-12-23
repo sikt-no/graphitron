@@ -3132,19 +3132,10 @@ class BuildContext {
                 resolved, parentTypeName, field, name, typeName, nonNull, list,
                 resolvedTable, conditionFailures);
         }
-        // @referenceFor is the per-participant path surface, and the decode rail is the only
-        // consumer of one at this coordinate so far. The wording is on the axis rather than on the
-        // directive: the plain-@reference input rail has the same expressibility gap and is the
-        // natural place for the next arm, so nothing here should teach that only @nodeId fields may
-        // carry @referenceFor.
-        if (field.hasAppliedDirective(DIR_REFERENCE_FOR)) {
-            return unresolved(field, name, Rejection.structural(
-                "input field '" + parentTypeName + "." + name + "': @referenceFor states a"
-                + " per-participant join path, and the only per-participant path an input field"
-                + " resolves today is the one a @nodeId decode leaf walks. Add @nodeId(typeName:)"
-                + " if this field carries an encoded node id, or state the path with @reference,"
-                + " which applies uniformly."));
-        }
+        // A @referenceFor here gives a participant its own path. The comparison and the field's own
+        // @condition are rendered per participant over the paths the store holds, which refuses
+        // conditions whose paths disagree as FILTER_CONDITION_PATHS_DIVERGE; the field classifies
+        // below over its @reference path.
         if (field.hasAppliedDirective(DIR_REFERENCE)) {
             // @reference is repeatable, and repeated applications compose one path in the order
             // written, here as on a field: parsePath concatenates them.

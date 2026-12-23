@@ -162,20 +162,6 @@ class NodeIdParticipantRoutePipelineTest {
             """)).contains("carries both @reference and @referenceFor");
     }
 
-    @Test
-    void referenceForOnANonNodeIdInputFieldIsRejectedOnTheAxis() {
-        String message = causeFor("""
-            input StockFilter {
-                title: String @referenceFor(type: "Film", path: [{key: "film_language_id_fkey"}])
-            }
-            type Query { stock(filter: StockFilter): [Stock!]! }
-            """);
-        // Worded on the axis, not the directive: the plain-@reference input rail has the same gap and
-        // is the natural place for the next arm, so this must not read as "only @nodeId may carry it".
-        assertThat(message).contains("the only per-participant path an input field resolves today");
-        assertThat(message).doesNotContain("only @nodeId");
-    }
-
     // ===== The override escape and its uniformity invariant =====
 
     @Test

@@ -244,7 +244,7 @@ class EmissionCensusTest {
             "Query.projectNotesByPlainFilterConnection project_note", "Query.projectNotesByProject project_note",
             "Query.rentalsByInventoryItem rental",
             "Query.splitFilterParentsByTargetLabel split_filter_parent", "Query.stockByLanguage film",
-            "Query.stockByLanguage inventory", "Query.stockByLanguageOverride film",
+            "Query.stockByLanguage inventory", "Query.stockByLanguageName film", "Query.stockByLanguageName inventory", "Query.stockByLanguageNamePrefix film", "Query.stockByLanguageNamePrefix inventory", "Query.stockByLanguageOverride film",
             "Query.stockByLanguageOverride inventory",
             "Query.tilgangerAdmin tilganger_for_feidebruker_med_fs_fiktivt_fnr",
             "Query.xlatChildByParentId xlat_child",
@@ -546,7 +546,7 @@ class EmissionCensusTest {
                 "Query.occupantsOrdered", "Query.occupantsOrderedByKey", "Query.occupantsOrderedConnection",
                 "Query.occupantsStartingWithM", "Query.pagedItems",
                 "Query.pagedItemsByName", "Query.search", "Query.searchConnection", "Query.stockByLanguage",
-                "Query.stockByLanguageOverride");
+                "Query.stockByLanguageName", "Query.stockByLanguageNamePrefix", "Query.stockByLanguageOverride");
             soft.assertThat(emitted).as("the roots the store emits").containsExactly(
                 "Query.actorFilmsFiltered", "Query.actorsByFilmFilter", "Query.actorsByFilmFilterConnection",
                 "Query.actorsByFilmIds", "Query.addressesByCountryName", "Query.addressesByCustomerIds",
