@@ -1,7 +1,7 @@
 ---
 id: R1188
 title: "_entities and nodes refuse a request giving more keys than a configurable limit"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 1
 theme: nodeid
