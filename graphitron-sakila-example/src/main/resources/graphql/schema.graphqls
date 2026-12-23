@@ -213,6 +213,14 @@ input CustomerDistrictBeanInput {
     addressDistrict: String @field(name: "district") @reference(path: [{key: "customer_address_id_fkey"}])
 }
 
+# A filter's @reference written twice composes one path in the order written:
+# customer -> address -> city, comparing city.city (Query.customersInCityTwice and its input twin).
+input CityTwiceFilter {
+    city: String
+        @reference(path: [{key: "customer_address_id_fkey"}])
+        @reference(path: [{key: "address_city_id_fkey"}])
+}
+
 # A query root routine read's payload: films_for_actor's rows name the films, and the data field
 # reads them off film by the film_id each row carries, in the routine's order.
 type ActorFilmsPayload { films: [Film!]! }
@@ -271,6 +279,11 @@ type Query {
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
             method: "customerDistrictBean"}, override: true)
+    # Repeated @reference on an argument and on an input field: one path, the applications in order.
+    customersInCityTwice(city: String
+        @reference(path: [{key: "customer_address_id_fkey"}])
+        @reference(path: [{key: "address_city_id_fkey"}])): [Customer!]! @defaultOrder(primaryKey: true)
+    customersByCityTwiceFilter(filter: CityTwiceFilter): [Customer!]! @defaultOrder(primaryKey: true)
     # The @service twin of filmsByTitleBean, taking the same bean class on the same parent: the
     # fetchers class and the conditions class each host their own builder for it.
     filmTitleEcho(by: FilmTitleInput): String @service(service: {

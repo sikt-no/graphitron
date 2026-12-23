@@ -4,7 +4,7 @@
 
 Declares an explicit foreign-key path between the field's parent table and the field's target table. The generator threads the path through jOOQ's catalog and emits a JOIN whenever the field is selected.
 
-The directive is repeatable on output field definitions: repeated applications compose one table chain in the order they are written, and they compose with xref:routine.adoc[`@routine`] so a database function can sit anywhere in the chain.
+The directive is repeatable wherever it is written: repeated applications compose one table chain in the order they are written, and on an output field they compose with xref:routine.adoc[`@routine`] so a database function can sit anywhere in the chain.
 
 == SDL signature
 
@@ -106,7 +106,7 @@ On its own this form is a stylistic choice. It exists for composition with xref:
 == Constraints
 
 * Every application carries at least one path element. An empty `path: []` names no step and is refused wherever it is written (`REFERENCE_PATH_EMPTY`): where the step can be inferred, write no `@reference`; in a chain of several applications, or after a xref:routine.adoc[`@routine`], there is nothing to infer it from.
-* Repetition is legal only on output field definitions. Repeated `@reference` on an argument or an input field is rejected, pointing at the field-level composition surface.
+* Repetition composes wherever `@reference` is written. On an argument or an input field, as on an output field, repeated applications are one path, their elements in the order written.
 * When more than one foreign key exists between the source and destination tables for a given hop, `key` is required. The build fails with an ambiguous-reference error otherwise.
 * When `key` is provided alone, `table` is inferred from the FK target. When `table` is provided alone, `key` is inferred when unique. Setting both is allowed but redundant.
 * A `condition`-only hop (no `table`, no `key`) is treated as a join `ON` condition; the generator joins the field's target table and applies the condition. Use this when the join is non-FK or computed.

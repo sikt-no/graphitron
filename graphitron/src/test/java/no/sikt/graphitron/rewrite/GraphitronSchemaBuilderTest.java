@@ -6126,41 +6126,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void repeatedReferenceOnArgumentRejectsAsDirectiveConflict() {
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type Query {
-              films(name: String @reference(path: [{key: "film_language_id_fkey"}])
-                                 @reference(path: [{key: "film_language_id_fkey"}])): [Film!]!
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "films");
-        assertThat(f.rejection()).isInstanceOf(Rejection.InvalidSchema.DirectiveConflict.class);
-        assertThat(f.reason()).contains("repeated @reference on an argument");
-    }
-
-    @Test
-    void repeatedReferenceOnInputFieldRejects() {
-        // repeatable applies semantically only where order-composition does (output field
-        // definitions); an input field has no table chain, so repetition is a conflict.
-        var schema = build("""
-            input PlainFilter {
-              district: String
-                @reference(path: [{table: "address"}])
-                @reference(path: [{table: "address"}])
-            }
-            type Customer @table(name: "customer") { customerId: Int! @field(name: "customer_id") }
-            type Query { customers(filter: PlainFilter): [Customer!]! }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "customers");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason()).contains("1 input field could not be resolved");
-        assertThat(TestSchemaHelper.diagnosticMessages(schema))
-            .contains("repeated @reference on an input field")
-            .contains("compose the chain on the field instead");
-    }
-
-    @Test
     void asConnectionOnAChildRoutineChainTakesTheBatchedLeaf() {
         // A child connection is always fetched in a query of its own, so without @splitQuery the
         // routine chain takes the batched leaf, which pages it as it pages a table chain.

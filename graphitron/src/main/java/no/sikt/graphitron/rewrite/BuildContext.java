@@ -1564,12 +1564,10 @@ class BuildContext {
     ParsedPath parsePath(GraphQLDirectiveContainer container, String fieldName,
             String startSqlTableName, String targetSqlTableName, TableRef returnTableRef, boolean isList,
             boolean admitPrimaryKey, boolean inferSelfKey) {
-        // @reference is repeatable, and repeated field-level applications compose one
-        // chain — their path elements concatenate in authored order over a single running
-        // source, so a multi-application chain is just a longer path to every downstream
-        // consumer. Argument / input-field positions reject repeated applications upstream,
-        // and the root-head rule rejects an @reference-first root chain, so concatenation
-        // here is the field-level chain rule and nothing else.
+        // @reference is repeatable, and repeated applications compose one chain, on a field, an
+        // argument or an input field alike: their path elements concatenate in authored order over
+        // a single running source, so a multi-application chain is just a longer path to every
+        // downstream consumer.
         var applications = container.getAppliedDirectives(DIR_REFERENCE);
         var elements = new ArrayList<Object>();
         for (var application : applications) {
@@ -3148,15 +3146,8 @@ class BuildContext {
                 + " which applies uniformly."));
         }
         if (field.hasAppliedDirective(DIR_REFERENCE)) {
-            // @reference is repeatable, so field-level applications compose the table
-            // chain; order-composition has no meaning on an input field, so repetition here is
-            // a conflict, not a chain.
-            if (field.getAppliedDirectives(DIR_REFERENCE).size() > 1) {
-                return unresolved(field, name, Rejection.structural(
-                    "repeated @reference on an input field is not supported — ordered chain "
-                    + "composition applies only to output field definitions; compose the chain "
-                    + "on the field instead"));
-            }
+            // @reference is repeatable, and repeated applications compose one path in the order
+            // written, here as on a field: parsePath concatenates them.
             var path = parsePath(field, name, resolvedTable.tableName(), null);
             // ParsedPath still reports prose; boundary-wrap it rather than widen that carrier here.
             if (path.hasError()) return unresolved(field, name, untypedUpstream(path.errorMessage()));

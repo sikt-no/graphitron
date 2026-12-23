@@ -250,20 +250,6 @@ class InputFieldFanInDiagnosticsTest {
                 "PlainFilter.filmId", "could not be loaded",
                 no.sikt.graphitron.model.diagnostics.ReflectionError.ClassNotLoaded.class, null),
 
-            new ProducerCase("repeated @reference",
-                """
-                input PlainFilter {
-                  district: String
-                    @reference(path: [{table: "address"}])
-                    @reference(path: [{table: "address"}])
-                }
-                type Customer @table(name: "customer") { customerId: Int! @field(name: "customer_id") }
-                type Query { customers(filter: PlainFilter): [Customer!]! }
-                """,
-                "PlainFilter.district", "repeated @reference on an input field",
-                Rejection.AuthorError.Structural.class,
-                "genuinely structural: no name is looked up against a closed set"),
-
             new ProducerCase("unresolvable @reference path",
                 """
                 input PlainFilter {

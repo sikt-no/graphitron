@@ -2028,10 +2028,12 @@ class TenantBindingClassificationTest {
         type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
         """;
 
-    /** An argument the walk refuses, repeating @reference, so the field it sits on is rejected. */
+    /**
+     * An argument the walk refuses, a @referenceFor on an argument carrying no @nodeId, so the field
+     * it sits on is rejected.
+     */
     private static final String REJECTING_ARGUMENT = "(rejected: String"
-        + " @reference(path: [{key: \"film_language_id_fkey\"}])"
-        + " @reference(path: [{key: \"film_language_id_fkey\"}]))";
+        + " @referenceFor(type: \"Film\", path: [{key: \"film_language_id_fkey\"}]))";
 
     private static GraphitronSchema withRejectedField(String coordinate, String inventoriesDirectives,
                                                       String rest) {

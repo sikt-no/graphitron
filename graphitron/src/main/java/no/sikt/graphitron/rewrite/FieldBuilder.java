@@ -2330,16 +2330,8 @@ class FieldBuilder {
         // predicate hop correlates through its two-argument call exactly as an FK hop correlates
         // through its column pairs.
         if (arg.hasAppliedDirective(DIR_REFERENCE)) {
-            // @reference is repeatable, so field-level applications compose the table
-            // chain; order-composition has no meaning on an argument, so repetition here is a
-            // conflict, not a chain.
-            if (arg.getAppliedDirectives(DIR_REFERENCE).size() > 1) {
-                return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                    Rejection.directiveConflict(List.of(DIR_REFERENCE),
-                        "repeated @reference on an argument is not supported — ordered chain "
-                        + "composition applies only to output field definitions; compose the chain "
-                        + "on the field instead"));
-            }
+            // @reference is repeatable, and repeated applications compose one path in the order
+            // written, here as on a field: parsePath concatenates them.
             var refPath = ctx.parsePath(arg, name, rt.tableName(), null);
             if (refPath.hasError()) {
                 return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,

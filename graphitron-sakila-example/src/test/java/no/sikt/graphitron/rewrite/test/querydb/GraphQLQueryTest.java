@@ -627,6 +627,22 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void customersInCityTwice_repeatedReferenceOnAnArgument_comparesOnTheTableTheLastApplicationReaches() {
+        // customer -> address -> city: Rome holds addresses 2, the home of Johnson and Brown.
+        Map<String, Object> data = execute("{ customersInCityTwice(city: \"Rome\") { lastName } }");
+        assertThat(data).extractingByKey("customersInCityTwice", as(list(Map.class)))
+            .extracting(c -> c.get("lastName")).containsExactly("Johnson", "Brown");
+    }
+
+    @Test
+    void customersByCityTwiceFilter_repeatedReferenceOnAnInputField_comparesOnTheTableTheLastApplicationReaches() {
+        Map<String, Object> data = execute(
+            "{ customersByCityTwiceFilter(filter: {city: \"Lethbridge\"}) { lastName } }");
+        assertThat(data).extractingByKey("customersByCityTwiceFilter", as(list(Map.class)))
+            .extracting(c -> c.get("lastName")).containsExactly("Smith", "Williams", "Jones");
+    }
+
+    @Test
     void filmTitleEcho_serviceTakingTheSameBeanAsACondition_receivesItPopulated() {
         Map<String, Object> data = execute("{ filmTitleEcho(by: {title: \"AGENT TRUMAN\"}) }");
         assertThat(data).containsEntry("filmTitleEcho", "AGENT TRUMAN");

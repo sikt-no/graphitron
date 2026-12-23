@@ -1,0 +1,46 @@
+# A filter's @reference written more than once composes one path, as on an output field: the
+# applications' steps follow each other in the order written, and the column is read on the table the
+# last of them arrives at. Query.customersInCity's argument and CityFilter.city each write the
+# customer -> address -> city path as two applications of one key each, and each compares city.city.
+# Query.customersInCityOneApplication writes the same path as one application, for comparison: the
+# store holds the same steps for both spellings.
+
+type Customer @table(name: "customer") {
+    firstName: String @field(name: "first_name")
+}
+
+input CityFilter {
+    city: String
+        @reference(path: [{key: "customer_address_id_fkey"}])
+        @reference(path: [{key: "address_city_id_fkey"}])
+}
+
+type Query {
+    customersInCity(city: String
+        @reference(path: [{key: "customer_address_id_fkey"}])
+        @reference(path: [{key: "address_city_id_fkey"}])): [Customer!]! @defaultOrder(primaryKey: true)
+    customersByCityFilter(filter: CityFilter): [Customer!]! @defaultOrder(primaryKey: true)
+    customersInCityOneApplication(city: String
+        @reference(path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}])): [Customer!]!
+        @defaultOrder(primaryKey: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column",
+    where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                                   bound,       column_name, matched_by
+  Query.customersInCity(city:),                 public.city, city,        SQL_NAME
+  Query.customersByCityFilter(filter.city:),    public.city, city,        SQL_NAME
+  Query.customersInCityOneApplication(city:),   public.city, city,        SQL_NAME
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                                 position, from_table, to_table
+  Query.customersInCity(city:),               0,        customer,   address
+  Query.customersInCity(city:),               1,        address,    city
+  Query.customersByCityFilter(filter.city:),  0,        customer,   address
+  Query.customersByCityFilter(filter.city:),  1,        address,    city
+  Query.customersInCityOneApplication(city:), 0,        customer,   address
+  Query.customersInCityOneApplication(city:), 1,        address,    city
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
