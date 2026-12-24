@@ -1713,6 +1713,58 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
+    void updateFilmsWithCastFilms_callsTheRoutineOnThePathPerActorOfEachFilmWritten() {
+        // The castFilms field reads after the write from each film written through film_actor to
+        // films_for_actor(actor, minLength) and on to film. Written: B then A. A's one actor plays in A
+        // (120 minutes) and in short (40); B's two actors play in B (90), and one of them in long (150)
+        // too. With minLength 60, B answers B twice, once per actor, and long; A answers A alone, the
+        // short film below the length; each film written's rows by film_id.
+        inRolledBackTransaction(tx -> {
+            int a = insertFilmOfLength(tx, randomMarker("cast-films"), 120);
+            int b = insertFilmOfLength(tx, randomMarker("cast-films"), 90);
+            int shortFilm = insertFilmOfLength(tx, randomMarker("cast-films"), 40);
+            int longFilm = insertFilmOfLength(tx, randomMarker("cast-films"), 150);
+            int actorOfA = insertActor(tx);
+            int firstOfB = insertActor(tx);
+            int secondOfB = insertActor(tx);
+            seedFilmActor(tx, actorOfA, a);
+            seedFilmActor(tx, actorOfA, shortFilm);
+            seedFilmActor(tx, firstOfB, b);
+            seedFilmActor(tx, secondOfB, b);
+            seedFilmActor(tx, secondOfB, longFilm);
+
+            Map<String, Object> data = execute(tx, """
+                mutation { updateFilmsWithCastFilms(in: [{ filmId: %d, title: "b" }, { filmId: %d, title: "a" }]) {
+                  films { filmId } castFilms(minLength: 60) { filmId } } }
+                """.formatted(b, a));
+
+            var payload = (Map<String, Object>) data.get("updateFilmsWithCastFilms");
+            assertThat((List<Map<String, Object>>) payload.get("films"))
+                .extracting(f -> f.get("filmId")).containsExactly(b, a);
+            // long was inserted after B, so its film_id orders after B's.
+            assertThat((List<Map<String, Object>>) payload.get("castFilms"))
+                .extracting(f -> f.get("filmId")).containsExactly(b, b, longFilm, a);
+        });
+    }
+
+    private static int insertFilmOfLength(DSLContext tx, String title, int length) {
+        return tx.insertInto(DSL.table("film"))
+            .set(DSL.field("title"), title)
+            .set(DSL.field("language_id"), (short) 1)
+            .set(DSL.field("length"), (short) length)
+            .returningResult(DSL.field("film_id", Integer.class))
+            .fetchOne().value1();
+    }
+
+    private static int insertActor(DSLContext tx) {
+        return tx.insertInto(DSL.table("actor"))
+            .set(DSL.field("first_name"), "Cast")
+            .set(DSL.field("last_name"), "Films")
+            .returningResult(DSL.field("actor_id", Integer.class))
+            .fetchOne().value1();
+    }
+
+    @Test
     void refileInventoryUnit_anIdMintedBeforeAStoreChange_matchesNoRowThoughTheInputBindsNoStore() {
         // Every column the id carries is matched on, whatever else the input type has: the input binds
         // store_id by nothing but the id, and an id minted before the row moved still names no row.

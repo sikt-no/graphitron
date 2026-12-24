@@ -165,6 +165,8 @@ type Mutation {
 }
 ----
 
+A path may step through a xref:routine.adoc[`@routine`] on the way, as under a field of the written table's own type: the function is called once per row of the table the step departs, its arguments bound as the `argMapping` writes.
+
 The film is the one the updated row points at after the update. Where the path reaches at most one row from each row written, the field answers one value per row written, in the order the rows were written, and `null` where the read finds no row: a film with no original language answers `null` in its place. Where it can reach several, as through a junction table, the field answers the rows it finds, in the order the rows were written and then by the target table's key.
 
 [[_naming_the_delete_write_target]]

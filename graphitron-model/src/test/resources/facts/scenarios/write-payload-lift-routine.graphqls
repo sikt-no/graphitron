@@ -1,0 +1,77 @@
+# A write's payload field reads after the write from the rows it hands back, along its path, and a
+# path stepping through a @routine is a step like any other: the routine is called once per row of
+# the table the step departs, as the same path is joined under a field of the written table's own
+# type. retitleFilm updates film; its payload's castRecentFilms walks from the film written through
+# film_actor to films_for_actor, bound to each actor's actor_id and the field's minLength, and on to
+# film by the film_id the function returns. The cast beside it walks through film_actor alone.
+
+type Film @table(name: "film") { title: String }
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+
+type RetitledFilm {
+  film: Film
+  cast: [Actor!] @reference(path: [{table: "film_actor"}, {table: "actor"}])
+  castRecentFilms(minLength: Int!): [Film!]
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+}
+
+type Query { films: [Film!]! }
+type Mutation {
+  retitleFilm(in: FilmPatch!): RetitledFilm @mutation(typeName: UPDATE, table: "film")
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
+
+# The path's steps: film to film_actor on film's key, film_actor to the routine's result, and the
+# result to film on the film_id it returns.
+extend schema @expectEquals(relation: "graphitron_join_path_step",
+    where: "coordinate = 'Mutation.retitleFilm.castRecentFilms'", rows: """
+  coordinate,                            target_type, position, from_table,      to_table
+  Mutation.retitleFilm.castRecentFilms,  Film,        0,        film,            film_actor
+  Mutation.retitleFilm.castRecentFilms,  Film,        1,        film_actor,      films_for_actor
+  Mutation.retitleFilm.castRecentFilms,  Film,        2,        films_for_actor, film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_routine",
+    where: "coordinate = 'Mutation.retitleFilm.castRecentFilms'", rows: """
+  coordinate,                            target_type, position, routine_name
+  Mutation.retitleFilm.castRecentFilms,  Film,        1,        films_for_actor
+  """)
+
+# The routine's parameters: pActorId from the actor_id of the film_actor row the step departs,
+# pMinLength from the field's argument.
+extend schema @expectEquals(relation: "graphitron_join_path_step_parameter_column",
+    where: "coordinate = 'Mutation.retitleFilm.castRecentFilms'", rows: """
+  coordinate,                            position, parameter_position, from_table, from_column
+  Mutation.retitleFilm.castRecentFilms,  1,        0,                  film_actor, actor_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_parameter_argument",
+    where: "coordinate = 'Mutation.retitleFilm.castRecentFilms'", rows: """
+  coordinate,                            position, parameter_position, argument_coordinate
+  Mutation.retitleFilm.castRecentFilms,  1,        1,                  Mutation.retitleFilm.castRecentFilms(minLength:)
+  """)
+
+# Each payload field is lifted off the film written, keyed on its primary key. Both paths leave film
+# on its own key, so the lift binds the film key at film_actor.film_id.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                            read,    arity, key_table, origin, path_target_type, start_position
+  Mutation.retitleFilm.cast,             COLUMNS, ONE,   film,      SOURCE, Actor,            0
+  Mutation.retitleFilm.castRecentFilms,  COLUMNS, ONE,   film,      SOURCE, Film,             0
+  Mutation.retitleFilm.film,             COLUMNS, ONE,   film,      TARGET, Film,
+  """)
+
+# Both paths reach several rows per film written, film_actor's key reaching several; a routine's rows,
+# as many as it returns, change nothing there.
+extend schema @expectEquals(relation: "graphitron_join_path_reach",
+    where: "coordinate LIKE 'Mutation.%.%' AND coordinate NOT LIKE '%(%'", rows: """
+  coordinate,                            target_type, reach,          filtered
+  Mutation.retitleFilm.cast,             Actor,       SEVERAL_BY_KEY, FALSE
+  Mutation.retitleFilm.castRecentFilms,  Film,        SEVERAL_BY_KEY, FALSE
+  Mutation.retitleFilm.film,             Film,        ONE,            FALSE
+  """)

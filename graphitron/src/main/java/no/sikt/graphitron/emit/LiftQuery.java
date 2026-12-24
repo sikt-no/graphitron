@@ -103,15 +103,22 @@ public final class LiftQuery {
 
     /**
      * One step of the lift's path after its anchor, in path order: the table it arrives at and that
-     * table's primary key, its alias, its column pairs, which are how it joins, and the condition it
-     * filters by ({@code null} where it has none).
+     * table's primary key, its alias, its column pairs, which are how it joins, the condition it
+     * filters by ({@code null} where it has none), and the routine it calls where it steps through
+     * one ({@code null} where it does not), the table it arrives at then being the routine's result.
      */
-    public record Hop(int position, String alias, Table table, List<KeyColumn> key, List<Pair> pairs, Condition filter) {
+    public record Hop(int position, String alias, Table table, List<KeyColumn> key, List<Pair> pairs, Condition filter,
+                      RoutineStepQuery.Call routine) {
         public Hop {
             Objects.requireNonNull(alias, "alias");
             Objects.requireNonNull(table, "table");
             key = List.copyOf(key);
             pairs = List.copyOf(pairs);
+        }
+
+        /** A step joining by its column pairs and condition, calling no routine. */
+        public Hop(int position, String alias, Table table, List<KeyColumn> key, List<Pair> pairs, Condition filter) {
+            this(position, alias, table, key, pairs, filter, null);
         }
     }
 
@@ -440,8 +447,9 @@ public final class LiftQuery {
 
     /**
      * The steps of the path of {@code coordinate} toward {@code targetType} after {@code after}, in path
-     * order, each with its table and that table's key, its column pairs as the store orients them and
-     * the condition method it filters by, each mapped by {@code as}.
+     * order, each with its table and that table's key, its column pairs as the store orients them, the
+     * condition method it filters by and the routine it calls ({@link RoutineStepQuery#at}), each
+     * mapped by {@code as}.
      */
     private static <T> Field<List<T>> stepsAfter(Field<String> graph, Field<String> coordinate,
                                                  Field<String> targetType, Field<Integer> after,
@@ -453,7 +461,7 @@ public final class LiftQuery {
         return multiset(
             select(s.POSITION, t.TABLE_NAME, t.CLASS_FQN, ts.TABLES_CLASS_FQN, t.JOOQ_NAME, t.RECORD_CLASS_FQN,
                 key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), pairs(s), m.METHOD_CLASS_NAME, m.METHOD_NAME,
-                t.SOURCE_NAME, t.TABLE_SCHEMA)
+                t.SOURCE_NAME, t.TABLE_SCHEMA, RoutineStepQuery.at(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION))
                 .from(s)
                 .join(t).on(t.SOURCE_NAME.eq(s.TO_SOURCE_NAME), t.TABLE_SCHEMA.eq(s.TO_SCHEMA),
                     t.TABLE_NAME.eq(s.TO_TABLE))
@@ -465,7 +473,8 @@ public final class LiftQuery {
                 .orderBy(s.POSITION))
             .convertFrom(rs -> rs.map(h -> as.apply(new PathHop(h.value11(), h.value12(), new Hop(h.value1(),
                 "hop" + h.value1(), new Table(h.value2(), h.value3(), h.value4(), h.value5(), h.value6()), h.value7(),
-                h.value8(), h.value9() == null || h.value10() == null ? null : new Condition(h.value9(), h.value10()))))));
+                h.value8(), h.value9() == null || h.value10() == null ? null : new Condition(h.value9(), h.value10()),
+                h.value13().isEmpty() ? null : h.value13().getFirst())))));
     }
 
     /** One cell of a lift's key: the record's column it is read off and the start table's column it binds. */

@@ -1,5 +1,0 @@
-Reported at the field, the detail naming the routine.
-
-A field of the object a root field returns, a write's payload or a routine's or a service's result, reads after the root field from the rows it hands back, joining from them along the field's path by keys. A path stepping through a `@routine` after those rows calls a function on the way, and that step is not generated in such a read yet.
-
-*Next step.* Reach the routine through a field of the rows' own type: return the written table's type in the payload, and put the `@routine` path on a field of that type. See xref:directives/mutation.adoc#_payload_fields_along_a_path[Payload fields along a path].

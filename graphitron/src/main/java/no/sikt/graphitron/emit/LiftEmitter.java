@@ -79,7 +79,8 @@ public final class LiftEmitter {
      *
      * <p>A row with hops reads its target off the last hop's table: each hop joins forward from the
      * one before, starting at the lifted table, as {@link LiftQuery.Hop} states it, a hop with a
-     * condition carrying it. Every join is an inner join, so a record answers only the rows its path
+     * condition carrying it and a hop through a routine calling it per row of the table before it
+     * ({@link RoutineStepEmitter}), as the same path would be joined anywhere else. Every join is an inner join, so a record answers only the rows its path
      * reaches; where {@link LiftQuery.Row#slotted} holds, each stands at its record's position and a
      * record reaching none leaves a null there, and otherwise the rows stand in the records' order,
      * the rows one record reaches in the order of the terminal table's key where a hop may reach
@@ -152,9 +153,17 @@ public final class LiftEmitter {
         var listOfRecords = ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD));
         var targetDecl = CodeBlock.builder().add("$T $L = $L.as($S);\n", ClassName.bestGuess(table.tableClassName()),
             TARGET, constants(table), TARGET);
+        String departing = TARGET;
         for (var hop : row.hops()) {
-            targetDecl.add("$T $L = $L.as($S);\n", ClassName.bestGuess(hop.table().tableClassName()), hop.alias(),
-                constants(hop.table()), hop.alias());
+            if (hop.routine() != null) {
+                // A step through a routine is its call, made per row of the table it departs.
+                targetDecl.add(RoutineStepEmitter.declare(row.coordinate(), hop.routine(),
+                    ClassName.bestGuess(hop.table().tableClassName()), hop.alias(), departing));
+            } else {
+                targetDecl.add("$T $L = $L.as($S);\n", ClassName.bestGuess(hop.table().tableClassName()), hop.alias(),
+                    constants(hop.table()), hop.alias());
+            }
+            departing = hop.alias();
         }
 
         if (row.list() && !row.root()) {
@@ -294,9 +303,14 @@ public final class LiftEmitter {
      * so a converter on one side still compiles. Never on a key's constant: a constant names no side,
      * so where the statement holds a table twice, as a step from a table to itself does, jOOQ would
      * pick the side itself. An inner join, carrying the hop's condition where it has one, so a row
-     * missing along the path, or one the condition refuses, is no row.
+     * missing along the path, or one the condition refuses, is no row. A hop through a routine joins
+     * its call laterally ({@link RoutineStepEmitter#join}), a row the call answers nothing for being no
+     * row likewise.
      */
     private static CodeBlock hopJoin(LiftQuery.Hop hop, String previous) {
+        if (hop.routine() != null) {
+            return RoutineStepEmitter.join(hop.alias());
+        }
         var pairs = new ArrayList<CodeBlock>();
         for (var pair : hop.pairs()) {
             pairs.add(ColumnComparison.equality(

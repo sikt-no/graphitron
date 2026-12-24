@@ -50,7 +50,9 @@ class WritePayloadLiftExecutionTest {
 
     @BeforeAll
     static void emit() throws Exception {
-        var rows = FACTS.read("scenarios/write-payload-lift", graph -> LiftQuery.children(graph.handle()));
+        var rows = new ArrayList<>(FACTS.read("scenarios/write-payload-lift", graph -> LiftQuery.children(graph.handle())));
+        // A path stepping through a routine, in a document of its own.
+        rows.addAll(FACTS.read("scenarios/write-payload-lift-routine", graph -> LiftQuery.children(graph.handle())));
         var selection = ClassName.get(PACKAGE, "SelectionOccurrences");
         var host = TypeSpec.classBuilder("Lifts").addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
@@ -96,7 +98,7 @@ class WritePayloadLiftExecutionTest {
         assertThat(lifts).containsOnlyKeys("refileInventory_inventory", "refileInventory_film",
             "retitleFilms_films", "retitleFilms_originalLanguages", "retitleFilms_actors",
             "addFilmWithActors_film", "addFilmWithActors_actors", "renameCategory_category",
-            "renameCategory_children");
+            "renameCategory_children", "retitleFilm_film", "retitleFilm_cast", "retitleFilm_castRecentFilms");
     }
 
     @Test
@@ -150,5 +152,22 @@ class WritePayloadLiftExecutionTest {
         assertThat(lift("renameCategory_children", List.of(written)))
             .extracting(r -> r.get(Tables.CATEGORY.CATEGORY_ID.getName()))
             .containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void aPathSteppingThroughARoutineCallsItPerRowOfTheTableBeforeIt() throws Exception {
+        // By hand from the seed: film 2's actors are 1 and 3, film 1's are 1 and 2. Actor 1 plays in
+        // films 1 (86 minutes), 2 (48) and 3 (50), actor 2 in 1 and 4 (117), actor 3 in 2 and 5 (169).
+        // films_for_actor(actor, 50) leaves film 2 out, so film 2 written reaches 1 and 3 through actor
+        // 1 and 5 through actor 3, and film 1 written reaches 1 and 3 through actor 1 and 1 and 4
+        // through actor 2: each record's rows by film_id, film 1 twice where two actors share it, and
+        // the gone film nothing.
+        var env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+            .arguments(Map.of("minLength", 50)).build();
+        @SuppressWarnings("unchecked")
+        var lifted = (List<Record>) lifts.get("retitleFilm_castRecentFilms")
+            .invoke(null, env, TestDatabase.dsl(), List.of(film(2), film(999999), film(1)));
+        assertThat(lifted).extracting(r -> r.get(Tables.FILM.FILM_ID.getName()))
+            .containsExactly(1, 3, 5, 1, 1, 3, 4);
     }
 }
