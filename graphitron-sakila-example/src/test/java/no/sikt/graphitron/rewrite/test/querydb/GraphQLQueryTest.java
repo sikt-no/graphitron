@@ -8589,6 +8589,59 @@ class GraphQLQueryTest {
             "filmsRatedAny")).isEmpty());
     }
 
+    // ===== A list of enum values bound to a Java list or array of the enum =====
+
+    /** Each element reaches a @service's List of the Java enum as its constant, in the list's order. */
+    @Test
+    void enumList_serviceTakingAListOfTheJavaEnum() {
+        assertThat(execute("{ ratingsViaList(ratings: [G, NC_17]) }"))
+            .containsEntry("ratingsViaList", "MpaaRating:G,MpaaRating:NC-17");
+    }
+
+    /** The same into an array of the Java enum. */
+    @Test
+    void enumList_serviceTakingAnArrayOfTheJavaEnum() {
+        assertThat(execute("{ ratingsViaArray(ratings: [G, NC_17]) }"))
+            .containsEntry("ratingsViaArray", "MpaaRating[],MpaaRating:G,MpaaRating:NC-17");
+    }
+
+    /** The same into a List member of the bean a @service's input object is built into. */
+    @Test
+    void enumList_serviceTakingABeanWithAListOfTheJavaEnum() {
+        assertThat(execute("{ ratingsViaBean(filter: {ratings: [G, NC_17]}) }"))
+            .containsEntry("ratingsViaBean", "MpaaRating:G,MpaaRating:NC-17");
+    }
+
+    /** A @condition taking a List of the Java enum filters on each element's constant. */
+    @Test
+    void enumList_conditionTakingAListOfTheJavaEnum() {
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ filmsRatedInCondition(ratings: [G, NC_17]) { filmId } }");
+            assertThat(filmIds(data, "filmsRatedInCondition"))
+                .containsExactlyInAnyOrderElementsOf(filmIdsRated(snapshot, "G", "NC-17"));
+        });
+    }
+
+    /** The same into an array of the Java enum. */
+    @Test
+    void enumList_conditionTakingAnArrayOfTheJavaEnum() {
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ filmsRatedInArray(ratings: [G, NC_17]) { filmId } }");
+            assertThat(filmIds(data, "filmsRatedInArray"))
+                .containsExactlyInAnyOrderElementsOf(filmIdsRated(snapshot, "G", "NC-17"));
+        });
+    }
+
+    /** The same into a List member of the bean a @condition's input object is built into. */
+    @Test
+    void enumList_conditionTakingABeanWithAListOfTheJavaEnum() {
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ filmsRatedInBean(filter: {ratings: [G, NC_17]}) { filmId } }");
+            assertThat(filmIds(data, "filmsRatedInBean"))
+                .containsExactlyInAnyOrderElementsOf(filmIdsRated(snapshot, "G", "NC-17"));
+        });
+    }
+
     // ===== Routine write: @routine on Mutation commits before the follow-up query =====
 
     /** Rentals of one (inventory, customer) pair: a count over rows the calling test names, not the table. */

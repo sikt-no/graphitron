@@ -64,6 +64,6 @@ class FillQueryTest {
     @Test
     void anInputObjectsLandingSaysSoForBuildingToTake() {
         assertThat(rows.get("Query.countDrafts").fills().getFirst().landing())
-            .contains(new FillQuery.Landing(List.of("in"), Set.of(0), "INPUT_OBJECT", false));
+            .contains(new FillQuery.Landing(List.of("in"), Set.of(0), "INPUT_OBJECT", false, "BUILT"));
     }
 }

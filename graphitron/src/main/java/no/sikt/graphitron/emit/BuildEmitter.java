@@ -35,8 +35,9 @@ import java.util.Optional;
  * called only for a field the client sent, so a member it did not send keeps the value the class
  * gives it. A field's value is read off its map, through a grouping's map where it is grouped, and is
  * {@code null} wherever a map on the way is absent: a scalar or an enum's string as the member takes
- * it, an enum through {@code valueOf} into a Java enum, and a nested input object, or a list of
- * them, through the helper that makes the member's class.
+ * it, an enum through {@code valueOf} into a Java enum, one constant or each element's as the stored
+ * extraction says, and a nested input object, or a list of them, through the helper that makes the
+ * member's class.
  */
 public final class BuildEmitter {
 
@@ -383,11 +384,10 @@ public final class BuildEmitter {
             made = member.list()
                 ? listOf(read, CodeBlock.of("e instanceof $T m ? $L(m) : null", ANY_MAP, helperName), counter)
                 : CodeBlock.of("$L instanceof $T map$L ? $L(map$L) : null", read, ANY_MAP, ++counter[0], helperName, counter[0]);
-        } else if ("ENUM".equals(member.typeKind()) && !STRING.equals(elementOf(slotType))) {
-            var element = elementOf(slotType);
-            made = member.list()
-                ? listOf(read, CodeBlock.of("e instanceof $T s ? $T.valueOf(s) : null", STRING, element), counter)
-                : CodeBlock.of("$L instanceof $T text$L ? $T.valueOf(text$L) : null", read, STRING, ++counter[0], element, counter[0]);
+        } else if ("ENUM_VALUE_OF_EACH".equals(member.extraction())) {
+            made = listOf(read, ArgumentReads.enumConstantOf(CodeBlock.of("e"), elementOf(slotType), "s"), counter);
+        } else if ("ENUM_VALUE_OF".equals(member.extraction())) {
+            made = ArgumentReads.enumConstantOf(read, slotType, "text" + ++counter[0]);
         } else if (slotType.isPrimitive()) {
             made = CodeBlock.of("$L instanceof $T number$L ? number$L : $L", read, slotType.box(), ++counter[0],
                 counter[0], defaultOf(slotType));

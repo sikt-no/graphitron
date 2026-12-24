@@ -18,6 +18,8 @@ SELECT m.graph_name,
        COALESCE(p.delivery, '') = 'MANY' AS takes_many,
        RIGHT(p.parameter_type, 2) <> '[]' AS element_stated,
        TRUE AS takes_input_object,
+       -- Whether it takes values of a Java enum, one or many, as the census decides it by loading the
+       -- class its values land as.
        p.extraction,
        EXISTS (SELECT 1 FROM graphitron_call_parameter_table pt
                 WHERE pt.graph_name = m.graph_name AND pt.fit <> 'RECORD'
@@ -42,7 +44,7 @@ SELECT m.graph_name,
  WHERE m.graph_name = ?1 AND m.call_kind = ?2
 UNION ALL
 -- A routine's parameter taking one value, or an array, of a class the graph read that declares enum
--- constants is handed Enum.valueOf of each value the argument sends; any other takes it as sent.
+-- constants takes values of a Java enum, as a Java parameter does; any other takes them as sent.
 SELECT oc.graph_name,
        oc.coordinate,
        oc.call,

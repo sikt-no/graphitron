@@ -16,6 +16,8 @@ SELECT m.graph_name,
        COALESCE(p.delivery, '') = 'MANY' AS takes_many,
        RIGHT(p.parameter_type, 2) <> '[]' AS element_stated,
        TRUE AS takes_input_object,
+       -- Whether it takes values of a Java enum, one or many, as the census decides it by loading the
+       -- class its values land as.
        p.extraction,
        EXISTS (SELECT 1 FROM graphitron_call_parameter_table pt
                 WHERE pt.graph_name = m.graph_name AND pt.fit <> 'RECORD'

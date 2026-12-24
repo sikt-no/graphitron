@@ -1291,7 +1291,6 @@ public final class CodeCapture {
                                    Map<String, Container> containers) {
         for (Member member : members) {
             for (ClassfileCensus.ParameterAt at : member.at().parameters()) {
-                String root = rootClass(at);
                 var refs = at.typeRefs();
                 staged.add(CODE_METHOD_PARAMETER, member.source(), member.className(), member.at().name(),
                     member.at().descriptor(), at.position(), at.name(), at.qualifiedType(),
@@ -1299,9 +1298,25 @@ public final class CodeCapture {
                     rootOf(refs), elementOf(deliveryOf(refs, containers)),
                     deliveryNameOf(deliveryOf(refs, containers)), firstArgumentOf(refs),
                     elementOf(deliveryOf(refs, LIST_ONLY)), roleOf(at, ancestry),
-                    root != null && ancestry.isEnum(root) ? "ENUM_VALUE_OF" : "DIRECT");
+                    extractionOf(refs, ancestry, containers));
             }
         }
+    }
+
+    /**
+     * Whether a position takes values of an enum, one or many: ENUM_VALUE_OF where the class its
+     * values land as is one, the type itself, the element its delivery containers carry or an
+     * array's component, and DIRECT otherwise, a wrapper around the enum among them. How many it
+     * takes is the delivery's to say, and how a bound value reaches it the binding's.
+     */
+    private static String extractionOf(List<ClassfileCensus.TypeRefAt> refs, ClassAncestry ancestry,
+                                       Map<String, Container> containers) {
+        var delivery = deliveryOf(refs, containers);
+        String landing = delivery != null
+            ? ("WRAPPED".equals(delivery.delivery()) ? null : delivery.elementClass())
+            : refs.stream().filter(ref -> "[]".equals(ref.path())).map(ClassfileCensus.TypeRefAt::referencedClass)
+                .findFirst().orElse(null);
+        return landing != null && ancestry.isEnum(landing) ? "ENUM_VALUE_OF" : "DIRECT";
     }
 
     /**

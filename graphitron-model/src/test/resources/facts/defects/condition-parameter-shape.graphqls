@@ -62,5 +62,5 @@ extend schema @expectEquals(relation: "graphitron_occurrence_value_slot",
 # filmsByRating's one rating reaches ratedAs's Java enum parameter as the constant of its name.
 extend schema @assertContains(relation: "graphitron_occurrence_binding_extraction", rows: """
   coordinate,                  extraction
-  Query.filmsByRating(rating:), ENUM_CONSTANT
+  Query.filmsByRating(rating:), ENUM_VALUE_OF
   """)

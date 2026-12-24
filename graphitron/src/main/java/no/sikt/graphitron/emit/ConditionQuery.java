@@ -68,7 +68,6 @@ import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectDistinct;
 import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.inline;
-import static org.jooq.impl.DSL.when;
 import static org.jooq.impl.DSL.countDistinct;
 
 /**
@@ -201,7 +200,7 @@ public final class ConditionQuery {
     /**
      * What fills one parameter of a {@code @condition}'s method: its position, its declared type and how
      * a value is coerced into it, an argument's as {@code graphitron_occurrence_binding_extraction}
-     * states it, the fill, and for an {@code ARGUMENT} the occurrence it takes, that
+     * states it, {@code AS_SENT} for any other fill, the fill, and for an {@code ARGUMENT} the occurrence it takes, that
      * occurrence's path of names from its argument, its type's kind and whether it is a node id; for a
      * {@code CONTEXT_KEY} the key, for a {@code SESSION_MEMBER} the member; the class the parameter
      * delivers once its containers are peeled off, as the census states it; whether the occurrence
@@ -492,10 +491,8 @@ public final class ConditionQuery {
         var fills = multiset(
             select(mp.POSITION, mp.PARAMETER_TYPE,
                     // An argument's as the binding's extraction states it; a context key's or a session
-                    // member's, which no client sends, as the parameter's declared type decides.
-                    when(be.EXTRACTION.isNull(), mp.EXTRACTION)
-                        .when(be.EXTRACTION.eq("ENUM_CONSTANT"), inline("ENUM_VALUE_OF"))
-                        .otherwise(inline("DIRECT")),
+                    // member's, which no client sends, as it is handed over.
+                    coalesce(be.EXTRACTION, inline("AS_SENT")),
                     coalesce(cp.FILL, inline("UNFILLED")),
                     bp.COORDINATE, lty.KIND,
                     field(coalesce(be.EXTRACTION, inline("")).eq("NODE_ID_RECORD")), cw.CONTEXT_KEY, csm.MEMBER_NAME,

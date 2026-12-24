@@ -294,7 +294,7 @@ public final class ConditionEmitter {
         }
         if (calls(row, plain).stream().flatMap(call -> call.fills().stream())
                 .anyMatch(fill -> "ARGUMENT".equals(fill.fill()) && !fill.landingNodeId()
-                    && !"ENUM_VALUE_OF".equals(fill.extraction())
+                    && !"ENUM_VALUE_OF".equals(fill.extraction()) && !"ENUM_VALUE_OF_EACH".equals(fill.extraction())
                     && javaType(fill.parameterType()).orElseThrow() instanceof ParameterizedTypeName)) {
             method.addAnnotation(com.palantir.javapoet.AnnotationSpec.builder(SuppressWarnings.class)
                 .addMember("value", "$S", "unchecked").build());
@@ -622,7 +622,8 @@ public final class ConditionEmitter {
     /**
      * The value one parameter of an authored call takes: the table the condition is applied to, as
      * {@code table} names it, or an argument's value off the map, cast to the parameter's declared type,
-     * an enum by its constant's name, a node id decoded by a helper of its own.
+     * an enum by its constant's name, or each element's into the list, set or array taken, as the
+     * binding's stored extraction says, a node id decoded by a helper of its own.
      */
     private static CodeBlock argument(MethodSpec.Builder method, List<MethodSpec> helpers, String name,
                                       ConditionQuery.Call call, ConditionQuery.Fill fill, String table, int[] counter,
@@ -675,12 +676,19 @@ public final class ConditionEmitter {
             method.addStatement(FillEmitter.made(type, local, helper, helpers));
             return CodeBlock.of("$L", local);
         }
-        if ("ENUM_VALUE_OF".equals(fill.extraction())) {
-            var spelled = "s" + ++counter[0];
-            return CodeBlock.of("$L instanceof $T $L ? $T.valueOf($L) : null", read, String.class, spelled, type,
-                spelled);
-        }
-        return CodeBlock.of("($T) $L", type.isPrimitive() ? type.box() : type, read);
+        return switch (fill.extraction()) {
+            case "ENUM_VALUE_OF" -> {
+                yield ArgumentReads.enumConstantOf(read, type, "s" + ++counter[0]);
+            }
+            case "ENUM_VALUE_OF_EACH" -> {
+                // The names arrive as a list, each read as its constant into the list, set or array taken.
+                var wire = "names" + ++counter[0];
+                var wireType = ArgumentReads.enumWire(type);
+                method.addStatement(ArgumentReads.declare(wireType, wire, CodeBlock.of("($T) $L", wireType, read)));
+                yield ArgumentReads.enumConstants(type, wire);
+            }
+            default -> CodeBlock.of("($T) $L", type.isPrimitive() ? type.box() : type, read);
+        };
     }
 
     private static final ClassName COLLECTION = ClassName.get("java.util", "Collection");

@@ -480,10 +480,10 @@ class CodeCaptureTest {
 
 
     /**
-     * The coercion a bound value takes, by the declared type alone. Six shapes in one case, because
-     * the rule is one predicate and what makes it worth stating is everything it answers DIRECT
-     * for: a plain class, a parameterised type read at its raw head, an array whose component is an
-     * enum, and a position naming no class at all.
+     * Whether a position takes values of an enum, by the declared type alone. Six shapes in one case,
+     * because the rule is one predicate and what makes it worth stating is everything it answers
+     * DIRECT for: a plain class, a parameterised type whose element is no enum, and a position naming
+     * no class at all; an array whose component is an enum takes values of it.
      *
      * <p>The enum is a nested one on purpose. The reading skips a nested class by name, so no row
      * here describes it and only its classfile's header can say it is an enum. That is the same reach a generated
@@ -491,15 +491,15 @@ class CodeCaptureTest {
      * and still missed nested ones on.
      */
     @Test
-    @DisplayName("an enum coerces by valueOf and everything else directly")
+    @DisplayName("an enum or an array of one takes values of the enum, and everything else directly")
     void theExtractionIsTheDeclaredTypesAnswer() {
         withReactorCapture(dsl -> {
             assertThat(extractionsOn(dsl, "onAnEnum"))
                 .as("a nested enum no row describes, answered by its header")
                 .containsExactly("DIRECT", "ENUM_VALUE_OF");
             assertThat(extractionsOn(dsl, "onAnEnumArray"))
-                .as("an array of that enum is not an enum; its component is a step down")
-                .containsExactly("DIRECT", "DIRECT");
+                .as("an array of that enum takes values of it, its component answered the same way")
+                .containsExactly("DIRECT", "ENUM_VALUE_OF");
             assertThat(extractionsOn(dsl, "onOneTable"))
                 .as("a parameterised type is read at its raw head, which is no enum")
                 .containsExactly("DIRECT", "DIRECT");

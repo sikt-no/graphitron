@@ -155,16 +155,17 @@ type Query {
     @defaultOrder(primaryKey: true)
 }
 
-# A routine's parameter is an enum where the class its binding type names declares constants, an array
-# of them takes each element as its constant, and any other array takes a list copied into it.
+# A routine's parameter is an enum where the class its binding type names declares constants, one value
+# taken as its constant and an array of them each element so, and any other array takes a list copied
+# into it.
 extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
     where: "coordinate IN ('Query.filmsRated(rating:)', 'Query.filmsRatedAny(ratings:)', 'Query.filmsForActor(actorId:)', 'Query.filmsForActor(minLength:)', 'Query.filmsByIds(ids:)')", rows: """
   coordinate,                        extraction,    component
   Query.filmsByIds(ids:),            LIST_TO_ARRAY,
   Query.filmsForActor(actorId:),     AS_SENT,
   Query.filmsForActor(minLength:),   AS_SENT,
-  Query.filmsRated(rating:),         ENUM_CONSTANT,
-  Query.filmsRatedAny(ratings:),     ENUM_CONSTANT,
+  Query.filmsRated(rating:),         ENUM_VALUE_OF,
+  Query.filmsRatedAny(ratings:),     ENUM_VALUE_OF_EACH,
   """)
 
 # Each refusal, at the @routine, the parameter its detail; the near misses draw none.

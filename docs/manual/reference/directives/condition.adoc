@@ -161,7 +161,7 @@ A restriction wider than the keys is safe, since the generated statement still m
 
 A parameter none of these reaches fails the build, naming it (`PARAMETER_UNFILLED`). Nothing is paired by its type: a `String titlePrefix` on a field whose one argument is `description: String` is unfilled however plain the pairing looks, and so is a parameter named like a field inside an input-object argument. Bind it in `argMapping:`, `argMapping: "titlePrefix: description"`, or with a path into the input object, `argMapping: "titlePrefix: filter.name"`, or rename the parameter after its element.
 
-What a bound element arrives as follows from the parameter's declared type and the element's GraphQL type: a scalar or enum as graphql-java delivers it, an input object as a `Map` or a bean (see <<input-object-parameter>>), a whole `@nodeId` slot as its decoded key and a dotted path through one as a key column (see the constraints below).
+What a bound element arrives as follows from the parameter's declared type and the element's GraphQL type: a scalar as graphql-java delivers it, an enum as its name where the parameter takes a `String` and as the constant of its name where it takes the Java enum, a list of enum values as each value's constant where it takes a `List`, a `Set` or an array of that enum, an input object as a `Map` or a bean (see <<input-object-parameter>>), a whole `@nodeId` slot as its decoded key and a dotted path through one as a key column (see the constraints below).
 
 [#constraints]
 == Constraints

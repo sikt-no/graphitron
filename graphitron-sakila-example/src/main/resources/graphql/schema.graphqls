@@ -203,6 +203,7 @@ input CustomerLastNameOnly  { name: String @field(name: "last_name") }
 
 # Inputs a bean-typed @condition parameter mirrors (Query.filmsByTitleBean and its siblings).
 input FilmTitleInput { title: String }
+input RatingsInput { ratings: [MpaaRating!] }
 input FilmLengthRangeInput { min: Int max: Int }
 input FilmSearchInput { title: String length: FilmLengthRangeInput }
 input FilmSearchWrapInput { search: FilmSearchInput }
@@ -532,6 +533,27 @@ type Query {
         @routine(name: "films_rated", argMapping: "pRating: rating")
     filmsRatedAny(ratings: [MpaaRating!]!): [Film!]!
         @routine(name: "films_rated_any", argMapping: "pRatings: ratings")
+    # A list of enum values bound to Java parameters taking a list or an array of the Java enum,
+    # directly and as a bean member, at a @service and at a @condition: each element its constant.
+    ratingsViaList(ratings: [MpaaRating!]!): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.EnumListParameterService",
+        method: "ratingsList"})
+    ratingsViaArray(ratings: [MpaaRating!]!): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.EnumListParameterService",
+        method: "ratingsArray"})
+    ratingsViaBean(filter: RatingsInput): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.EnumListParameterService",
+        method: "ratingsBean"})
+    filmsRatedInCondition(ratings: [MpaaRating!] @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.EnumListConditionFixtures",
+            method: "ratedIn"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+    filmsRatedInArray(ratings: [MpaaRating!] @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.EnumListConditionFixtures",
+            method: "ratedInArray"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+    filmsRatedInBean(filter: RatingsInput): [Film!]! @defaultOrder(primaryKey: true)
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.EnumListConditionFixtures",
+            method: "ratedInBean"}, override: true)
     # An omitted @nodeId in a key projection reaches the routine as null, and the NULL-tolerant
     # function decides what absence means. Three coordinates, one rule, differing only in where the
     # optionality sits and which consumer reads the projected value.

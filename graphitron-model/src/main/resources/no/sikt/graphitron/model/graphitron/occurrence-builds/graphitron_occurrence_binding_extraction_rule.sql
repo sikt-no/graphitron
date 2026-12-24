@@ -1,24 +1,32 @@
 -- Binding extraction rule: the rows the occurrence-builds stage writes into
 -- graphitron_occurrence_binding_extraction.
--- How the value an argument or input field supplies reaches the call parameter it binds, decided once
--- for every reader of a call's parameters: one generated scalar's component where the binding's pair
--- names one past it; a node id decoded into its record, the parameter taking the key column the pair
--- names past the id or the record or a tuple of the key whole, as graphitron_occurrence_node_id_shape
--- states at the slot, and never the id as sent (Alf, 2026-11-26);
--- an input object built into the class graphitron_occurrence_built_class states; a value as the
--- constant of its name where the parameter is a Java enum, as the declared parameter's extraction
--- states it, each element so where a routine's parameter takes an array of one; a list copied into
--- the array a routine's parameter takes; and as it arrives otherwise. In that order, the first that
--- holds.
+-- How the value an argument or input field supplies reaches the call parameter or the built class's
+-- member it binds, decided once for every reader of either. At a parameter: one generated scalar's
+-- component where the binding's pair names one past it; a node id decoded into its record, the
+-- parameter taking the key column the pair names past the id or the record or a tuple of the key
+-- whole, as graphitron_occurrence_node_id_shape states at the slot, and never the id as sent (Alf,
+-- 2026-11-26); an input object built into the class graphitron_occurrence_built_class states; an
+-- enum value as the constant of its name where the parameter takes values of a Java enum, as the
+-- declared parameter states it, each element so where it takes many, a list, a set or an array; a
+-- list copied into the array a routine's parameter takes; and as it arrives otherwise. In that order,
+-- the first that holds. Decided from the kind of the type the value is and the Java type taking it
+-- together: an enum value reaching a String takes its name as sent.
 SELECT b.graph_name,
        b.coordinate,
        b.bound,
+       'PARAMETER' AS kind,
        CASE WHEN al.trailing_name IS NOT NULL THEN 'SCALAR_COMPONENT'
             WHEN ns.coordinate IS NOT NULL THEN 'NODE_ID_RECORD'
             WHEN it.type_kind = 'INPUT_OBJECT'
              AND EXISTS (SELECT 1 FROM graphitron_occurrence_built_class bc
                           WHERE bc.graph_name = b.graph_name AND bc.coordinate = b.coordinate) THEN 'BUILT'
-            WHEN dp.extraction = 'ENUM_VALUE_OF' THEN 'ENUM_CONSTANT'
+            WHEN it.type_kind = 'ENUM' AND dp.extraction = 'ENUM_VALUE_OF'
+             AND (dp.takes_many
+                  OR EXISTS (SELECT 1 FROM graphitron_occurrence_call_declared_parameter_class dc
+                              WHERE dc.graph_name = dp.graph_name AND dc.coordinate = dp.coordinate
+                                AND dc.call = dp.call AND dc.position = dp.position
+                                AND NOT dc.element_stated)) THEN 'ENUM_VALUE_OF_EACH'
+            WHEN it.type_kind = 'ENUM' AND dp.extraction = 'ENUM_VALUE_OF' THEN 'ENUM_VALUE_OF'
             WHEN b.call_kind = 'ROUTINE' AND dp.takes_many THEN 'LIST_TO_ARRAY'
             ELSE 'AS_SENT' END AS extraction,
        COALESCE(al.trailing_name, kn.column_name) AS component
@@ -57,3 +65,36 @@ SELECT b.graph_name,
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape sh
                     WHERE sh.graph_name = ns.graph_name AND sh.coordinate = ns.coordinate AND sh.slot = ns.slot
                       AND (sh.decode_shape = 'KEY_VALUE') = (kn.column_name IS NOT NULL)))
+UNION ALL
+-- At a member: an input object built into the member's class; an enum value as the constant of its
+-- name where the member takes values of a Java enum, the class it takes one value as declaring enum
+-- constants among the classes the graph read, each element so where it takes many; and as it arrives
+-- otherwise. A node id's member has no row: it is decoded into its record, as
+-- graphitron_occurrence_node_id_shape states at its slot.
+SELECT bm.graph_name,
+       bm.coordinate,
+       bm.bound,
+       'MEMBER',
+       CASE WHEN it.type_kind = 'INPUT_OBJECT'
+             AND EXISTS (SELECT 1 FROM graphitron_occurrence_built_class bc
+                          WHERE bc.graph_name = bm.graph_name AND bc.coordinate = bm.coordinate) THEN 'BUILT'
+            WHEN it.type_kind = 'ENUM' AND COALESCE(ws.delivery, 'DIRECT') <> 'WRAPPED'
+             AND EXISTS (SELECT 1 FROM code_classpath_class g
+                           JOIN code_enum_constant k
+                             ON k.source_name = g.source_name AND k.class_name = g.class_name
+                          WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
+                            AND g.class_name = COALESCE(ws.element_class, ws.erased_class))
+            THEN CASE WHEN ws.delivery = 'MANY' THEN 'ENUM_VALUE_OF_EACH' ELSE 'ENUM_VALUE_OF' END
+            ELSE 'AS_SENT' END,
+       CAST(NULL AS VARCHAR)
+  FROM graphitron_occurrence_binding_member bm
+  JOIN code_write_slot ws
+    ON ws.source_name = bm.slot_source_name AND ws.class_name = bm.class_name
+   AND ws.method_name = bm.slot_method_name AND ws.descriptor = bm.slot_descriptor
+   AND ws.position = bm.slot_position
+  JOIN graphitron_occurrence lo ON lo.graph_name = bm.graph_name AND lo.coordinate = bm.coordinate
+  JOIN graphitron_occurrence_input_type it ON it.graph_name = bm.graph_name AND it.coordinate = bm.coordinate
+ WHERE bm.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
+                    WHERE x.graph_name = lo.graph_name AND x.coordinate = lo.element_coordinate
+                      AND x.kind = 'NODE_ID')

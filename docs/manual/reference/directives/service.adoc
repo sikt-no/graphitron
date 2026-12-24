@@ -112,8 +112,10 @@ the `@service`, and one names what the client sends:
   A node id decoded onto a parameter is the `@nodeId` rules' to judge.
 * *Missing constant* (`ENUM_CONSTANT_MISSING`): a GraphQL enum value it takes as a Java enum constant
   names no constant the enum declares, its `@field(name:)` or else its own name, so `Enum.valueOf`
-  would throw when a client sends it. An input bean's enum member is judged the same way, at its
-  input field. Take the value as a `String` to read it by name instead.
+  would throw when a client sends it. A list of enum values taken as a `List`, a `Set` or an array
+  of the Java enum reaches it as each value's constant, in the list's order, and is judged the same
+  way. An input bean's enum member is judged the same way, at its input field. Take the value as a
+  `String` to read it by name instead.
 * *Left behind* (`ARGUMENT_UNBOUND`): an argument, or an input field inside one, that nothing takes.
   An argument no parameter takes, itself or anything inside it, is reported at the argument. Where
   `argMapping` paths take an argument in part, as `fra: range.fraVerdi` does, an input field none of

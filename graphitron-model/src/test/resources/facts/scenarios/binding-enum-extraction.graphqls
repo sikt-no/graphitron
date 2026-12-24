@@ -1,0 +1,58 @@
+# How an enum value reaches the Java parameter or member it binds, decided once from the kind of the
+# value's type and the Java type taking it together. A value of an enum taken by one Java enum is the
+# constant of its name, ENUM_VALUE_OF; a list of them taken by a list or an array of the Java enum is
+# each element's constant, ENUM_VALUE_OF_EACH, at a @service and a @condition alike, as a parameter
+# and as a member of a bean built from an input object. An enum taken by a String is its name as
+# sent. defects/root-routine-read shows a routine's enum parameter and enum array beside these.
+
+enum MpaaRating { G PG PG_13 R NC_17 }
+
+input RatingsInput { ratings: [MpaaRating!] }
+
+type Film @table(name: "film") { title: String }
+
+type Query {
+  ratingsViaList(ratings: [MpaaRating!]!): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.EnumListParameterService",
+      method: "ratingsList"})
+  ratingsViaArray(ratings: [MpaaRating!]!): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.EnumListParameterService",
+      method: "ratingsArray"})
+  ratingsViaBean(filter: RatingsInput): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.EnumListParameterService",
+      method: "ratingsBean"})
+  filmsRatedIn(ratings: [MpaaRating!]): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.EnumListConditionFixtures",
+      method: "ratedIn"}, override: true)
+  filmsRatedInArray(ratings: [MpaaRating!]): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.EnumListConditionFixtures",
+      method: "ratedInArray"}, override: true)
+  filmsRatedInBean(filter: RatingsInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.EnumListConditionFixtures",
+      method: "ratedInBean"}, override: true)
+  filmsRatedAs(rating: MpaaRating): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionParameterShapeFixtures",
+      method: "ratedAs"}, override: true)
+  filmsTitledAsRating(title: MpaaRating): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionParameterShapeFixtures",
+      method: "titled"}, override: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
+    where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                          kind,      extraction
+  Query.ratingsViaList(ratings:),      PARAMETER, ENUM_VALUE_OF_EACH
+  Query.ratingsViaArray(ratings:),     PARAMETER, ENUM_VALUE_OF_EACH
+  Query.ratingsViaBean(filter:),       PARAMETER, BUILT
+  Query.ratingsViaBean(filter.ratings:), MEMBER,  ENUM_VALUE_OF_EACH
+  Query.filmsRatedIn(ratings:),        PARAMETER, ENUM_VALUE_OF_EACH
+  Query.filmsRatedInArray(ratings:),   PARAMETER, ENUM_VALUE_OF_EACH
+  Query.filmsRatedInBean(filter:),     PARAMETER, BUILT
+  Query.filmsRatedInBean(filter.ratings:), MEMBER, ENUM_VALUE_OF_EACH
+  Query.filmsRatedAs(rating:),         PARAMETER, ENUM_VALUE_OF
+  Query.filmsTitledAsRating(title:),   PARAMETER, AS_SENT
+  """)
+
+# No refusal at any of them.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "coordinate LIKE 'Query.%'")
+

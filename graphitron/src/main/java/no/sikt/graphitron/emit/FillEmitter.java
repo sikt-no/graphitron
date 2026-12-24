@@ -35,7 +35,8 @@ import java.util.function.Function;
  * context value, the session handle or one of its members, the batch's keys where the parameter
  * takes them in the frame's shape, and an argument or input field of a scalar type, read null-safe
  * through the input objects above it. An enum arrives as its runtime value's string, so it is
- * passed as it is into a {@code String} and through {@code valueOf} into a Java enum. Anything else
+ * passed as it is into a {@code String} and through {@code valueOf} into a Java enum, one constant
+ * or each element's, as the binding's stored extraction says. Anything else
  * has to be built into the parameter's type first, an input object into a class, a node id into its
  * key, keys into another shape, and this emitter does not build: it says which parameter needs
  * building and why, and emits nothing.
@@ -48,7 +49,6 @@ public final class FillEmitter {
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName SET = ClassName.get("java.util", "Set");
     private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
-    private static final ClassName STRING = ClassName.get("java.lang", "String");
     /** The landing types a fill reads as they arrive: an enum arrives as its runtime value's string. */
     private static final Set<String> SCALAR_OR_ENUM = Set.of("SCALAR", "ENUM");
     private static final String CONFIGURATION = "org.jooq.Configuration";
@@ -244,12 +244,14 @@ public final class FillEmitter {
                     var asList = listOfSetElements(type);
                     var readType = asList.orElse(type);
                     var readLocal = asList.isPresent() ? local + "Elements" : local;
-                    if ("ENUM".equals(landing.typeKind()) && !STRING.equals(innermost(readType))) {
-                        statements.addAll(ArgumentReads.enumConstant(readType, readLocal, landing.path()));
-                    } else {
-                        statements.add(liftsThroughList(landing)
+                    switch (landing.extraction()) {
+                        case "ENUM_VALUE_OF", "ENUM_VALUE_OF_EACH" ->
+                            statements.addAll(ArgumentReads.enumConstant(readType, readLocal, landing.path()));
+                        case "AS_SENT" -> statements.add(liftsThroughList(landing)
                             ? readThroughLists(row, fill, landing, readType, readLocal, helpers)
                             : ArgumentReads.value(readType, readLocal, landing.path()));
+                        default -> throw unfilled(row, fill, "it takes " + String.join(".", landing.path())
+                            + " " + landing.extraction() + ", which no service call reads");
                     }
                     asList.ifPresent(list -> statements.add(CodeBlock.of("$T $L = $L == null ? null : new $T<>($L)",
                         type, local, readLocal, LINKED_HASH_SET, readLocal)));
@@ -313,17 +315,16 @@ public final class FillEmitter {
 
     /**
      * Whether {@code landing} is read through a list to something not read here: a node id, an input
-     * object, or an enum a parameter of {@code type} takes as its Java constant, under a list above the
-     * last step. An enum taken by its name, a {@code String} once every list is peeled, arrives as that
-     * name and is read as a scalar is. So is any value whose parameter does not collect it in a
+     * object, or an enum the store states is taken as its Java constant, under a list above the last
+     * step. An enum taken by its name arrives as that name and is read as a scalar is. So is any value
+     * whose parameter does not collect it in a
      * {@code List} for each list read through, each of which arrives as one, or that is read through
      * more than two lists, past the containers the store states of a parameter. The store refuses each
      * such landing, peeling as this does, so meeting one here is a generator bug.
      */
     private static boolean unreadThroughList(FillQuery.Landing landing, TypeName type) {
         return liftsThroughList(landing) && (landing.nodeId()
-            || !("SCALAR".equals(landing.typeKind())
-                 || "ENUM".equals(landing.typeKind()) && STRING.equals(innermost(type)))
+            || !(SCALAR_OR_ENUM.contains(landing.typeKind()) && "AS_SENT".equals(landing.extraction()))
             || !listedForEachLift(landing, type));
     }
 
@@ -343,15 +344,6 @@ public final class FillEmitter {
         return type instanceof ParameterizedTypeName set && SET.equals(set.rawType())
             ? Optional.of(ParameterizedTypeName.get(LIST, set.typeArguments().getFirst()))
             : Optional.empty();
-    }
-
-    /** A type with every {@code List} peeled off. */
-    private static TypeName innermost(TypeName type) {
-        var leaf = type;
-        while (!elementOf(leaf).equals(leaf)) {
-            leaf = elementOf(leaf);
-        }
-        return leaf;
     }
 
     /**

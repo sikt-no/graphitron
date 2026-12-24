@@ -24,6 +24,11 @@ final class ArgumentReads {
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName STRING = ClassName.get("java.lang", "String");
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
+    private static final ClassName SET = ClassName.get("java.util", "Set");
+    private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
+    private static final ClassName COLLECTORS = ClassName.get("java.util.stream", "Collectors");
+    /** The containers a list of enum values is read into, each element as its constant. */
+    private static final Set<ClassName> COLLECTIONS = Set.of(LIST, SET, ClassName.get("java.util", "Collection"));
 
     private ArgumentReads() {}
 
@@ -189,22 +194,51 @@ final class ArgumentReads {
      */
     static List<CodeBlock> enumConstant(TypeName type, String local, List<String> path) {
         var wire = local + "Wire";
+        return List.of(value(enumWire(type), wire, path),
+            CodeBlock.of("$T $L = $L", type, local, enumConstants(type, wire)));
+    }
+
+    /**
+     * What an enum value arrives as where {@code type} takes it as its constant: a {@code List} of
+     * names where the type is a list, a set, a collection or an array of the enum, the name itself
+     * otherwise.
+     */
+    static TypeName enumWire(TypeName type) {
+        return type instanceof ArrayTypeName || type instanceof ParameterizedTypeName collection
+                && COLLECTIONS.contains(collection.rawType())
+            ? ParameterizedTypeName.get(LIST, STRING) : STRING;
+    }
+
+    /**
+     * {@code wire}, a local of {@link #enumWire}'s type, as {@code type} takes it: the constant of
+     * the name, or each name's constant in a list, a set or an array, in the list's order, {@code null}
+     * staying {@code null}.
+     */
+    static CodeBlock enumConstants(TypeName type, String wire) {
+        if (type instanceof ParameterizedTypeName set && SET.equals(set.rawType())) {
+            return CodeBlock.of("$L == null ? null : $L.stream().map($T::valueOf).collect($T.toCollection($T::new))",
+                wire, wire, set.typeArguments().getFirst(), COLLECTORS, LINKED_HASH_SET);
+        }
         if (type instanceof ArrayTypeName array) {
             var element = array.componentType();
-            var name = local + "Name";
-            return List.of(value(ParameterizedTypeName.get(LIST, STRING), wire, path),
-                CodeBlock.of("$T $L = $L == null ? null : $L.stream().map($L -> $L == null ? null : $T.valueOf($L))"
-                        + ".toArray($T[]::new)",
-                    type, local, wire, wire, name, name, element, name, element));
+            var name = wire + "Name";
+            return CodeBlock.of("$L == null ? null : $L.stream().map($L -> $L == null ? null : $T.valueOf($L))"
+                    + ".toArray($T[]::new)",
+                wire, wire, name, name, element, name, element);
         }
-        if (type instanceof ParameterizedTypeName list && LIST.equals(list.rawType())) {
-            var element = list.typeArguments().getFirst();
-            return List.of(value(ParameterizedTypeName.get(LIST, STRING), wire, path),
-                CodeBlock.of("$T $L = $L == null ? null : $L.stream().map($T::valueOf).toList()",
-                    type, local, wire, wire, element));
+        if (type instanceof ParameterizedTypeName list && COLLECTIONS.contains(list.rawType())) {
+            return CodeBlock.of("$L == null ? null : $L.stream().map($T::valueOf).toList()",
+                wire, wire, list.typeArguments().getFirst());
         }
-        return List.of(value(STRING, wire, path),
-            CodeBlock.of("$T $L = $L == null ? null : $T.valueOf($L)", type, local, wire, type, wire));
+        return CodeBlock.of("$L == null ? null : $T.valueOf($L)", wire, type, wire);
+    }
+
+    /**
+     * {@code value}, an expression of any type, as the constant of {@code type} its name spells, where
+     * it is a {@code String}; {@code null} otherwise. {@code name} is the pattern local.
+     */
+    static CodeBlock enumConstantOf(CodeBlock value, TypeName type, String name) {
+        return CodeBlock.of("$L instanceof $T $L ? $T.valueOf($L) : null", value, STRING, name, type, name);
     }
 
     /**
