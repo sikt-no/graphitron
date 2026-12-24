@@ -1713,6 +1713,12 @@ type Query {
         method: "shelves"
     })
     constructLanguages: [ConstructLanguage!]!
+    # A @construct under the object a @service hands back, its slots filled off the object's
+    # accessors rather than a row's columns.
+    constructHolder(languageId: Int): ConstructHolder @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService",
+        method: "byId"
+    })
 
     # Condition-join hops in filter paths. The reach EXISTS dispatches per hop on the join's
     # kind, so a developer-supplied predicate becomes the hop's ON exactly where an FK hop's
@@ -1832,6 +1838,21 @@ type ConstructFilm @table(name: "film") {
 type ConstructLanguage @table(name: "language") {
     name: String
     stub: LanguageStub @construct(argMapping: "language_id: language_id")
+}
+
+# A language's key held by the class a @service returns: HeldLanguage is built off the holder's
+# accessors, the key two members down through ref().languageId(), the number off a primitive.
+type ConstructHolder {
+    label: String
+    held: HeldLanguage @construct(argMapping: "language_id: ref.languageId, number: languageNumber, label: label")
+}
+
+# Bound to no table, its slots filled from the holder's accessors. It is not LanguageStub, whose
+# foreign owner id is read from a table row, which an object a service hands back does not have.
+type HeldLanguage {
+    languageId: Int @field(name: "language_id")
+    number: Int
+    label: String
 }
 
 # Bound to no table: its fields read the language_id slot each @construct reaching it fills, the

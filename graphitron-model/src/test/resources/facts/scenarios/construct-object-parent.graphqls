@@ -10,6 +10,12 @@
 # absent where all of them are null, the stub's fields being nullable. The graph draws no defect, and
 # generates: the holder's fetchers host the construct's own, which builds the stub off the holder's
 # accessors.
+#
+# LanguageHolder.keyStub builds a LanguageKey, whose languageId is non-null: the stub is absent where
+# that one value is null, the absence ANY over its member alone, the label taking no part. And
+# Query.holderOutcome's service hands back the same LanguageHolder inside an outcome, its errors
+# field catching what the service throws: LanguageHolderOutcome.stub reads the holder the outcome
+# holds, its parent stated as the same class.
 
 type Language @table(name: "language") {
   name: String
@@ -19,6 +25,26 @@ type Language @table(name: "language") {
 type LanguageHolder {
   label: String
   stub: LanguageStub @construct(argMapping: "language_id: ref.languageId, number: languageNumber, label: label")
+  keyStub: LanguageKey @construct(argMapping: "language_id: ref.languageId, label: label")
+}
+
+"The same holder, handed back inside an outcome."
+type LanguageHolderOutcome {
+  label: String
+  stub: LanguageStub @construct(argMapping: "language_id: ref.languageId, number: languageNumber, label: label")
+  errors: [HolderRefused]
+}
+
+"Why there is no holder."
+type HolderRefused @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+
+"A language's key a holder states, never absent while the key is there."
+type LanguageKey {
+  languageId: Int! @field(name: "language_id")
+  label: String
 }
 
 "A type bound to no table, its slots filled from a row under Language and from an object under LanguageHolder."
@@ -31,6 +57,8 @@ type LanguageStub {
 type Query {
   languages: [Language!]!
   holder(languageId: Int): LanguageHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService", method: "byId"})
+  holderOutcome(languageId: Int): LanguageHolderOutcome
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService", method: "byId"})
 }
 
@@ -105,4 +133,34 @@ extend schema @expectEquals(relation: "graphitron_occurrence_absence_value", whe
 extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", where: "coordinate = 'Query.holder.stub'", rows: """
   coordinate,        mode
   Query.holder.stub, ALL
+  """)
+
+# Each construct field builds from the holder's class, the outcome's construct included: the outcome
+# holds the holder, so its construct field's parent is the same class.
+
+extend schema @expectEquals(relation: "graphitron_construct_parent", where: "coordinate IN ('LanguageHolder.stub', 'LanguageHolder.keyStub', 'LanguageHolderOutcome.stub', 'Language.stub')", rows: """
+  coordinate,                 parent_kind, parent_class
+  Language.stub,              ROW,
+  LanguageHolder.keyStub,     OBJECT,      no.sikt.graphitron.rewrite.test.services.LanguageHolder
+  LanguageHolder.stub,        OBJECT,      no.sikt.graphitron.rewrite.test.services.LanguageHolder
+  LanguageHolderOutcome.stub, OBJECT,      no.sikt.graphitron.rewrite.test.services.LanguageHolder
+  """)
+
+extend schema @expectEquals(relation: "graphitron_producer_outcome", where: "type_name = 'Query' AND field_name = 'holderOutcome'", rows: """
+  field_name,    outcome_type_name,     errors_field_name
+  holderOutcome, LanguageHolderOutcome, errors
+  """)
+
+# The key stub's non-null field makes its absence ANY, over the key's value fill alone.
+
+extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", where: "coordinate IN ('Query.holder.keyStub', 'Query.holderOutcome.stub')", rows: """
+  coordinate,               mode
+  Query.holder.keyStub,     ANY
+  Query.holderOutcome.stub, ALL
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_provable_member", where: "coordinate LIKE 'Query.holder.keyStub.%'", rows: """
+  coordinate,                    proof
+  Query.holder.keyStub.label,    VALUES
+  Query.holder.keyStub.languageId, VALUES
   """)

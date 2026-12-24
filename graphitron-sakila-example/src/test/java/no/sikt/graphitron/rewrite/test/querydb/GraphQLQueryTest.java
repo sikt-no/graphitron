@@ -3952,6 +3952,21 @@ class GraphQLQueryTest {
                 tuple("Japanese", Map.of("languageId", 3, "owner", ownerId(3))));
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void construct_underAServicesObject_readsTheChainOfAccessorsEachMappingNames() {
+        // LanguageHolderService hands back a LanguageHolder for language 2, Italian; HeldLanguage is
+        // built off it, the key through ref().languageId(), the number off the primitive
+        // languageNumber(), the label off label(). The service's own select is the only statement.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("{ constructHolder(languageId: 2) { label held { languageId number label } } }");
+        assertThat(QUERY_COUNT.get()).as("the stub is read off the holder, not the database").isEqualTo(1);
+        var held = (Map<String, Object>) ((Map<String, Object>) data.get("constructHolder")).get("held");
+        assertThat(held).containsEntry("languageId", 2).containsEntry("number", 2);
+        // language.name is char(20), so the label arrives padded.
+        assertThat(((String) held.get("label")).trim()).isEqualTo("Italian");
+    }
+
     private static String ownerId(int languageId) {
         return no.sikt.graphitron.generated.util.NodeIdEncoder.encode("LangOwner", languageId);
     }

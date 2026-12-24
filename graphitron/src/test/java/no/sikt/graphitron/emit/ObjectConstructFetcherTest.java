@@ -29,11 +29,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The Java a {@code @construct} under a service's object is emitted as, compiled and called on a real
  * {@link LanguageHolder}: the record of LanguageStub built off the holder's accessors, the key through
  * {@code ref().languageId()}, the number off the primitive {@code languageNumber()}, the label off
- * {@code label()}. Read from the {@code scenarios/construct-object-parent} fact document's
- * LanguageHolder.stub, whose stated absence is ALL over all three values. Two variants of that stated
- * construct reach what the document does not state: the absence ANY over the key alone, as the store
- * states it where the key's field is non-null, and the holder arriving as the {@code Outcome} its
- * producer handed back.
+ * {@code label()}. Each construct is read as the {@code scenarios/construct-object-parent} fact
+ * document states it: LanguageHolder.stub, absent under ALL over all three values; LanguageHolder.keyStub,
+ * whose LanguageKey has a non-null key and so is absent under ANY over the key alone; and
+ * LanguageHolderOutcome.stub, whose holder arrives as the {@code Outcome} its producer handed back.
  */
 @PipelineTier
 class ObjectConstructFetcherTest {
@@ -54,27 +53,32 @@ class ObjectConstructFetcherTest {
     static void emit() throws Exception {
         var constructs = FACTS.read("scenarios/construct-object-parent", graph -> ConstructEmission.read(graph.handle()));
         var stated = constructs.objectConstructs().get("LanguageHolder.stub");
-        var type = constructs.types().get(stated.type());
-        var any = new ConstructEmission.ObjectConstruct("LanguageHolder.anyStub", "anyStub", stated.type(),
-            stated.parentClass(), false, "ANY", stated.slots(), List.of(List.of("language_id")));
-        var outcome = new ConstructEmission.ObjectConstruct("LanguageHolder.outcomeStub", "outcomeStub", stated.type(),
-            stated.parentClass(), true, stated.mode(), stated.slots(), stated.members());
+        var any = constructs.objectConstructs().get("LanguageHolder.keyStub");
+        var outcome = constructs.objectConstructs().get("LanguageHolderOutcome.stub");
+        assertThat(any.mode()).as("the store states the key stub's absence").isEqualTo("ANY");
+        assertThat(outcome.parentOutcome()).as("the store states the outcome's construct reads its value").isTrue();
         var outcomeClass = ClassName.get(PACKAGE + ".schema", OutcomeClassGenerator.CLASS_NAME);
-        var fetchers = TypeSpec.classBuilder("LanguageHolderFetchers").addModifiers(Modifier.PUBLIC);
-        for (var construct : List.of(stated, any, outcome)) {
-            fetchers.addMethod(ObjectConstructEmitter.fetcher(PACKAGE, construct, type, outcomeClass));
+        var holder = TypeSpec.classBuilder("LanguageHolderFetchers").addModifiers(Modifier.PUBLIC);
+        for (var construct : List.of(stated, any)) {
+            holder.addMethod(ObjectConstructEmitter.fetcher(PACKAGE, construct, constructs.types().get(construct.type()), outcomeClass));
         }
+        var holderOutcome = TypeSpec.classBuilder("LanguageHolderOutcomeFetchers").addModifiers(Modifier.PUBLIC)
+            .addMethod(ObjectConstructEmitter.fetcher(PACKAGE, outcome, constructs.types().get(outcome.type()), outcomeClass));
         var compiled = new HashMap<String, TypeSpec>();
-        compiled.put(PACKAGE + ".constructs.LanguageStub", ProjectionEmitter.constructRecord(type));
-        compiled.put(PACKAGE + ".fetchers.LanguageHolderFetchers", fetchers.build());
+        for (var name : List.of(stated.type(), any.type())) {
+            compiled.put(PACKAGE + ".constructs." + name, ProjectionEmitter.constructRecord(constructs.types().get(name)));
+        }
+        compiled.put(PACKAGE + ".fetchers.LanguageHolderFetchers", holder.build());
+        compiled.put(PACKAGE + ".fetchers.LanguageHolderOutcomeFetchers", holderOutcome.build());
         for (TypeSpec spec : OutcomeClassGenerator.generate(PACKAGE)) {
             compiled.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         harness = EmittedCodeHarness.compileStrictly(compiled);
         var holderFetchers = harness.load(PACKAGE + ".fetchers.LanguageHolderFetchers");
         stub = holderFetchers.getMethod("stub", DataFetchingEnvironment.class);
-        anyStub = holderFetchers.getMethod("anyStub", DataFetchingEnvironment.class);
-        outcomeStub = holderFetchers.getMethod("outcomeStub", DataFetchingEnvironment.class);
+        anyStub = holderFetchers.getMethod("keyStub", DataFetchingEnvironment.class);
+        outcomeStub = harness.load(PACKAGE + ".fetchers.LanguageHolderOutcomeFetchers")
+            .getMethod("stub", DataFetchingEnvironment.class);
         var outcomeType = harness.load(PACKAGE + ".schema." + OutcomeClassGenerator.CLASS_NAME);
         success = harness.load(outcomeType.getName() + "$" + OutcomeClassGenerator.SUCCESS_CLASS);
         errorList = harness.load(outcomeType.getName() + "$" + OutcomeClassGenerator.ERROR_LIST_CLASS);
@@ -98,6 +102,8 @@ class ObjectConstructFetcherTest {
         var holder = new LanguageHolder(null, 7, "Five", new LanguageRef(null));
         assertThat(anyStub.invoke(null, env(holder))).isNull();
         assertThat(components(stub.invoke(null, env(holder)))).containsExactly(null, 7, "Five");
+        assertThat(components(anyStub.invoke(null, env(new LanguageHolder(5, 7, null, new LanguageRef(5))))))
+            .as("the label takes no part in the key stub's absence").containsExactly(5, null);
     }
 
     @Test
