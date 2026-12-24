@@ -92,3 +92,18 @@ extend schema @expectEquals(relation: "graphitron_path_need_table",
   Mutation.dropFilms.ids,      ID,          film,        film
   Mutation.insertFilm.id,       ID,          film,        film
   """)
+
+# A data field of an insert's or an update's payload is lifted off the records the write handed it,
+# keyed on the written table's primary key, the target's own, its path empty: one key per parent under
+# a single write, many under a write taking a list, as the write's count says. The read admission
+# decides none of them, each being a child lookup over no discriminator.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                  read,    arity, key_table, origin, path_target_type, start_position
+  Mutation.addFilm.film,       COLUMNS, ONE,   film,      TARGET, Film,
+  Mutation.addFilms.films,     COLUMNS, MANY,  film,      TARGET, Film,
+  Mutation.retitleFilm.film,   COLUMNS, ONE,   film,      TARGET, Film,
+  Mutation.retitleFilms.films, COLUMNS, MANY,  film,      TARGET, Film,
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Mutation.%.%'")

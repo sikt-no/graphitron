@@ -98,3 +98,46 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_key",
   coordinate,                     target_type, position, constraint_name
   Mutation.restockInventory.film, Film,        0,        inventory_film_id_fkey
   """)
+
+# Each field of a payload is a child lookup under the write, which the store lifts off the records the
+# write hands it: keyed on the written table's primary key, the target's own where the path is empty,
+# the source's where it takes a step, so the restocked inventory's film is read from the inventory key
+# along the one step to film. A field whose need finds no single route states no lift.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer",
+    where: "coordinate LIKE 'Mutation.%.%' AND coordinate NOT LIKE '%(%'", rows: """
+  coordinate,                                kind,   start
+  Mutation.renameActorAsFilm.film,           LOOKUP, CHILD
+  Mutation.restockInventory.film,            LOOKUP, CHILD
+  Mutation.restockInventory.inventory,       LOOKUP, CHILD
+  Mutation.retitleFilmUndeclared.actors,     LOOKUP, CHILD
+  Mutation.retitleFilmUndeclared.film,       LOOKUP, CHILD
+  Mutation.retitleFilmWithActors.actors,     LOOKUP, CHILD
+  Mutation.retitleFilmWithActors.film,       LOOKUP, CHILD
+  Mutation.retitleFilmWithLanguage.film,     LOOKUP, CHILD
+  Mutation.retitleFilmWithLanguage.language, LOOKUP, CHILD
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                                read,    arity, key_table, origin, path_target_type, start_position
+  Mutation.renameActorAsFilm.film,           COLUMNS, ONE,   actor,     SOURCE, Film,
+  Mutation.restockInventory.film,            COLUMNS, ONE,   inventory, SOURCE, Film,
+  Mutation.restockInventory.inventory,       COLUMNS, ONE,   inventory, TARGET, Inventory,
+  Mutation.retitleFilmWithActors.actors,     COLUMNS, ONE,   film,      SOURCE, Actor,
+  Mutation.retitleFilmWithActors.film,       COLUMNS, ONE,   film,      TARGET, Film,
+  Mutation.retitleFilmWithLanguage.film,     COLUMNS, ONE,   film,      TARGET, Film,
+  Mutation.retitleFilmWithLanguage.language, COLUMNS, ONE,   film,      SOURCE, Language,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_reach",
+    where: "coordinate IN ('Mutation.restockInventory.film', 'Mutation.restockInventory.inventory')", rows: """
+  coordinate,                          target_type, reach, filtered
+  Mutation.restockInventory.film,      Film,        ONE,   FALSE
+  Mutation.restockInventory.inventory, Inventory,   ONE,   FALSE
+  """)
+
+# The read admission decides no payload field's read: it decides child selects and reads over
+# participants a discriminator tells apart, and a payload's field is a child lookup over neither, so
+# the lift above is the only statement of how it is read.
+extend schema @assertEmpty(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Mutation.%.%'")
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Mutation.%.%'")
