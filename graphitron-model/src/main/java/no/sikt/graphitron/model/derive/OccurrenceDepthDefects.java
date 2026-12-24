@@ -32,7 +32,8 @@ public final class OccurrenceDepthDefects {
             "graphitron", STAGE, "graphitron_occurrence_list_element_defect_rule", graph);
         EntryDefects.derive(dsl, graph, EntryDefects.DEPTHS, EntryDefects.RESULT_SHAPES, EntryDefects.ROUTINE_RETURNS,
             EntryDefects.COLUMNS, EntryDefects.NEEDS, EntryDefects.FILTERS,
-            EntryDefects.ROUTINE_WRITES, EntryDefects.ROUTINE_READ_PAYLOADS, EntryDefects.DML_WRITES, EntryDefects.SPLIT_QUERIES, EntryDefects.FACET_CARRIERS,
+            EntryDefects.ROUTINE_WRITES, EntryDefects.ROUTINE_READ_PAYLOADS, EntryDefects.ROOT_LIFTS,
+            EntryDefects.DML_WRITES, EntryDefects.SPLIT_QUERIES, EntryDefects.FACET_CARRIERS,
             EntryDefects.FACET_REFERENCES);
     }
 }
