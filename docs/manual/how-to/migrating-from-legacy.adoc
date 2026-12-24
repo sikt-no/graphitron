@@ -139,7 +139,7 @@ Because it is ignored rather than honoured, an input whose `@table` named a *dif
 The migration is per-consumer:
 
 * *Filters and lookup inputs*: delete the `@table`; nothing replaces it. The fields resolve against the consuming query field's return-type table.
-* *`INSERT` / `UPDATE` mutation inputs*: delete the `@table`; the write target is derived from the mutation field's return type (a `@table` return, or a payload whose data field is a `@table` element). If the return names no table (an encoded-`ID` / scalar return), add xref:../reference/directives/mutation.adoc[`@mutation(table: "…")`] on the field.
+* *`INSERT` / `UPDATE` mutation inputs*: delete the `@table`; the write target is the mutation field's `@table` return type. If the return names no table (an encoded `ID` or a payload), add xref:../reference/directives/mutation.adoc[`@mutation(table: "…")`] on the field; a payload's fields never name it.
 * *`DELETE` mutation inputs*: delete the `@table` and add `@mutation(table: "…")` on the field (a `DELETE` cannot derive its table from the return type).
 
 xref:../reference/directives/table.adoc[The `@table` reference page] carries the deprecation statement; xref:../reference/directives/mutation.adoc[`@mutation`] documents the write-target derivation.

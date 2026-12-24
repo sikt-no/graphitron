@@ -45,7 +45,7 @@ An input type never needed its own table fact: an input's fields resolve against
 
 * *Filters and lookup arguments* need no directive at all. Remove `@table`; the fields resolve against the consuming field's return-type table.
 * *`@mutation(typeName: DELETE)`* names its write target with xref:mutation.adoc[`@mutation(table: "…")`] on the field. A `DELETE` cannot derive its table from the return type (the row is gone after the statement, so a `@table` return is not supported).
-* *`@mutation(typeName: INSERT)` and `UPDATE`* derive the write target from the field's return type: a `@table` return, or a carrier payload whose data field is a `@table` element. For an encoded-`ID` / scalar return that names no table (e.g. `createFilm(...): ID`), name it with xref:mutation.adoc[`@mutation(table: "…")`] on the field.
+* *`@mutation(typeName: INSERT)` and `UPDATE`* take the write target from a `@table` return. For an encoded-`ID` or payload return, which names no table (e.g. `createFilm(...): ID`), name it with xref:mutation.adoc[`@mutation(table: "…")`] on the field; a payload's fields never name it.
 ====
 
 == Constraints

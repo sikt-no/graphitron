@@ -121,15 +121,15 @@ input LokaliseringInput {
   regionnavn: String
 }
 
-# URegOrganisasjon is @table(name: "ORGANISASJON"); its presence as the payload's
-# data element derives the write target.
+# URegOrganisasjon is @table(name: "ORGANISASJON"). A payload's fields do not name the
+# write's table, so the mutation names it with table:.
 type EndreOrganisasjonPayload {
   organisasjoner: [URegOrganisasjon!]
 }
 
 type Mutation {
   endreOrganisasjon(input: [EndreOrganisasjonInput!]!): EndreOrganisasjonPayload
-    @mutation(typeName: UPDATE)
+    @mutation(typeName: UPDATE, table: "ORGANISASJON")
 }
 ----
 
