@@ -1,0 +1,92 @@
+# A write's payload field is a lift after the write, read along its path from the rows written as any
+# lift after a load reads. refileInventory updates inventory and its payload's film follows
+# inventory_film_id_fkey from the inventory row written. retitleFilms updates a list of films, and its
+# payload reads each film's original language along film_original_language_id_fkey, a key reaching
+# one row or none, and each film's actors through film_actor, a key reaching several. addFilmWithActors
+# inserts one film, its actors read the same way. renameCategory updates a category, and its payload's
+# children follow category's key to itself back to the rows pointing at the one written.
+
+type Film @table(name: "film") { title: String }
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+type Language @table(name: "language") { name: String }
+type Category @table(name: "category") { name: String }
+type Inventory @table(name: "inventory") { storeId: Int @field(name: "store_id") }
+
+input InventoryPatch { inventoryId: Int! @field(name: "inventory_id") filmId: Int @field(name: "film_id") }
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+input CategoryPatch { categoryId: Int! @field(name: "category_id") name: String }
+input FilmInput @table(name: "film") { title: String languageId: Int! @field(name: "language_id") }
+
+type RefiledInventory { inventory: Inventory film: Film }
+type RetitledFilms {
+  films: [Film!]
+  originalLanguages: [Language] @reference(path: [{key: "film_original_language_id_fkey"}])
+  actors: [Actor!] @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+type AddedFilm {
+  film: Film
+  actors: [Actor!] @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+type RenamedCategory {
+  category: Category
+  children: [Category!] @reference(path: [{key: "category_parent_category_id_fkey"}])
+}
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  refileInventory(in: InventoryPatch!): RefiledInventory @mutation(typeName: UPDATE, table: "inventory")
+  retitleFilms(in: [FilmPatch!]!): RetitledFilms @mutation(typeName: UPDATE, table: "film")
+  addFilmWithActors(in: FilmInput!): AddedFilm @mutation(typeName: INSERT, table: "film")
+  renameCategory(in: CategoryPatch!): RenamedCategory @mutation(typeName: UPDATE, table: "category")
+}
+
+# Each payload field is lifted off the rows written, keyed on the written table's primary key: the
+# target's own where the path is empty, the source's where it takes a step. The actors' path leaves film
+# on its own key, so their lift starts at that first hop and binds the film key at film_actor.film_id;
+# the film and the original language leave on a foreign key of the written row, so their lift starts
+# at the written table. The category's children leave on category's own key and arrive at the foreign
+# key pointing back, so their lift binds the written category's key at parent_category_id. A write taking a list hands many keys, whatever the field declares.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                               read,    arity, key_table, origin, path_target_type, start_position
+  Mutation.addFilmWithActors.actors,        COLUMNS, ONE,   film,      SOURCE, Actor,            0
+  Mutation.addFilmWithActors.film,          COLUMNS, ONE,   film,      TARGET, Film,
+  Mutation.refileInventory.film,            COLUMNS, ONE,   inventory, SOURCE, Film,
+  Mutation.refileInventory.inventory,       COLUMNS, ONE,   inventory, TARGET, Inventory,
+  Mutation.renameCategory.category,         COLUMNS, ONE,   category,  TARGET, Category,
+  Mutation.renameCategory.children,         COLUMNS, ONE,   category,  SOURCE, Category,         0
+  Mutation.retitleFilms.actors,             COLUMNS, MANY,  film,      SOURCE, Actor,            0
+  Mutation.retitleFilms.films,              COLUMNS, MANY,  film,      TARGET, Film,
+  Mutation.retitleFilms.originalLanguages,  COLUMNS, MANY,  film,      SOURCE, Language,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                              key_position, read_table, read_column,  bound_table, bound_column
+  Mutation.addFilmWithActors.actors,       0,            film,       film_id,      film_actor,  film_id
+  Mutation.addFilmWithActors.film,         0,            film,       film_id,      film,        film_id
+  Mutation.refileInventory.film,           0,            inventory,  inventory_id, inventory,   inventory_id
+  Mutation.refileInventory.inventory,      0,            inventory,  inventory_id, inventory,   inventory_id
+  Mutation.renameCategory.category,        0,            category,   category_id,  category,    category_id
+  Mutation.renameCategory.children,        0,            category,   category_id,  category,    parent_category_id
+  Mutation.retitleFilms.actors,            0,            film,       film_id,      film_actor,  film_id
+  Mutation.retitleFilms.films,             0,            film,       film_id,      film,        film_id
+  Mutation.retitleFilms.originalLanguages, 0,            film,       film_id,      film,        film_id
+  """)
+
+# How many rows each path reaches per row written: one along a foreign key, an empty path included,
+# several through film_actor. None is filtered.
+extend schema @expectEquals(relation: "graphitron_join_path_reach",
+    where: "coordinate LIKE 'Mutation.%.%' AND coordinate NOT LIKE '%(%'", rows: """
+  coordinate,                              target_type, reach,          filtered
+  Mutation.addFilmWithActors.actors,       Actor,       SEVERAL_BY_KEY, FALSE
+  Mutation.addFilmWithActors.film,         Film,        ONE,            FALSE
+  Mutation.refileInventory.film,           Film,        ONE,            FALSE
+  Mutation.refileInventory.inventory,      Inventory,   ONE,            FALSE
+  Mutation.renameCategory.category,        Category,    ONE,            FALSE
+  Mutation.renameCategory.children,        Category,    SEVERAL_BY_KEY, FALSE
+  Mutation.retitleFilms.actors,            Actor,       SEVERAL_BY_KEY, FALSE
+  Mutation.retitleFilms.films,             Film,        ONE,            FALSE
+  Mutation.retitleFilms.originalLanguages, Language,    ONE,            FALSE
+  """)

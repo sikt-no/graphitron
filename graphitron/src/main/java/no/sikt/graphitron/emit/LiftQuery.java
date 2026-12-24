@@ -19,15 +19,19 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
+import static org.jooq.impl.DSL.coalesce;
+import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.multiset;
+import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.select;
 
 /**
@@ -45,8 +49,12 @@ import static org.jooq.impl.DSL.select;
  * keyed onto the path's first table, the anchor, by the anchor's primary key matched by name, and the
  * steps after the anchor are the lift's hops, each with how it joins, the condition it filters by and
  * whether it reaches one row. The table the target is read off is the last hop's, or the anchor's
- * where there is none. A field under a routine read on the query root re-reads the keys the read
- * captured into its payload, off the table its fill names, with no hops.
+ * where there is none.
+ *
+ * <p>A child of a root producer's object, a write's payload field or a routine read's among them,
+ * lifts off the records the producer handed the object as the store states that child's lift
+ * ({@link #children}): from the table its key's records are of, along its path, as any lift after a
+ * load reads.
  */
 public final class LiftQuery {
 
@@ -114,13 +122,33 @@ public final class LiftQuery {
     public enum Reach { ONE, SEVERAL_BY_KEY, UNJUDGED }
 
     /**
+     * The key each record hands a lift and where the lift binds it, in key order: the table whose key
+     * the record holds, that key's columns, read off the record, and the columns of the table the
+     * lift's statement starts at that each value is bound at. They are the same columns where the
+     * statement starts at the record's own table; where it starts one step on, at the table the step
+     * arrives at, the record's key is bound at the step's arriving columns.
+     */
+    public record Binding(Table table, List<KeyColumn> read, List<KeyColumn> bound) {
+        public Binding {
+            Objects.requireNonNull(table, "table");
+            read = List.copyOf(read);
+            bound = List.copyOf(bound);
+            if (read.size() != bound.size()) {
+                throw new IllegalArgumentException("a lift's key reads " + read.size() + " columns and binds "
+                    + bound.size());
+            }
+        }
+    }
+
+    /**
      * One lifting occurrence: its coordinate, the type its rows are projected as, whether it lifts
-     * one record or a list, whether it starts at a root or under an object, the lifted table and
-     * its key, the hops from that table to the one the target is read off, empty for a service, and
-     * its path's reach and whether a condition filters it, as the store states them for the path.
+     * one record or a list, whether it starts at a root or under an object, the table its statement
+     * starts at and that table's primary key, the hops from that table to the one the target is read
+     * off, empty for a service, its path's reach and whether a condition filters it, as the store
+     * states them for the path, and how each record's key binds at the table it starts at.
      */
     public record Row(String coordinate, String targetType, boolean list, boolean root, Table table,
-                      List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered) {
+                      List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered, Binding binding) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(targetType, "targetType");
@@ -128,6 +156,13 @@ public final class LiftQuery {
             Objects.requireNonNull(reach, "reach");
             key = List.copyOf(key);
             hops = List.copyOf(hops);
+            Objects.requireNonNull(binding, "binding");
+        }
+
+        /** A lift whose records are rows of the table it starts at, keyed by its primary key. */
+        public Row(String coordinate, String targetType, boolean list, boolean root, Table table,
+                   List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered) {
+            this(coordinate, targetType, list, root, table, key, hops, reach, filtered, new Binding(table, key, key));
         }
 
         /** A lift with no hops: the target is read off the lifted table itself, one row per record. */
@@ -147,6 +182,15 @@ public final class LiftQuery {
         }
 
         /**
+         * Whether the lift reads the records' own rows back: it starts at the table the records are of,
+         * binds their key at that table's own key and takes no hop. Only then does a record answering
+         * no row say its row is gone; along a path, no row is the answer where the read finds none.
+         */
+        public boolean rereads() {
+            return hops.isEmpty() && binding.table().equals(table) && binding.read().equals(binding.bound());
+        }
+
+        /**
          * Whether the lift answers every record in a slot of its own, a null where no row is: its
          * path reaches one row, unfiltered. A filtered path, or one that may reach several rows,
          * answers the rows it finds instead, so a record whose row is gone after such a hop answers
@@ -158,14 +202,14 @@ public final class LiftQuery {
     }
 
     /**
-     * The graph's lifting occurrences, by coordinate, as {@code graphitron_occurrence_lift} states
+     * The graph's lifting producers, by coordinate, as {@code graphitron_occurrence_lift} states
      * them: the services', then the routine writes'. Two statements, one per kind of producer, since a
-     * routine write's row carries its path and a service's has none.
+     * routine write's row carries its path and a service's has none. The children lifted off what a
+     * root producer hands its object are {@link #children}.
      */
     public static List<Row> read(StoreHandle store) {
         var rows = new ArrayList<Row>(services(store));
         rows.addAll(routineWrites(store));
-        rows.addAll(routinePayloads(store));
         return List.copyOf(rows);
     }
 
@@ -203,79 +247,99 @@ public final class LiftQuery {
     }
 
     /**
-     * The fields of an insert's or an update's payload reading the rows the write wrote by their keys
-     * ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS}, under the write): the table
-     * the keys name, read off for every key the write hands its payload, one or a list as the field
-     * returns them. A payload under the mutation root is one, so the keys are lifted whole. A payload
-     * an insert and an update share is read alike under both.
+     * The children a root producer's object lifts off the records the producer handed it, by
+     * coordinate, as {@code graphitron_occurrence_producer_lift} states them: every child of a root
+     * producer whose key is read off the records' columns and whose target binds a table, whatever
+     * the producer is. A write's payload field reads after the write as any lift reads after a load,
+     * and a routine read's payload field likewise.
+     *
+     * <p>Each row is the lift as stored. Its statement starts where the lift starts: at the table whose
+     * key the records hold, or, where the lift starts at its path's first hop, at the table that hop
+     * arrives at, the records' key bound at the hop's arriving columns
+     * ({@code graphitron_occurrence_producer_lift_column}). The hops are the path's steps after that
+     * start, toward the need the lift walks. Whether it lifts one record or a list is what the child
+     * produces ({@code graphitron_occurrence_producer_result}), the many records a write taking a list
+     * hands its payload being a list; its path's reach and whether a condition filters it are
+     * {@code graphitron_join_path_reach}'s, so a path reaching one row unfiltered answers every record
+     * in its slot and any other the rows it finds, in the records' order and then the terminal
+     * table's key. A child of a root field returning one object lifts the records whole; one under a
+     * root field returning a list lifts per parent.
      */
-    public static List<Row> writePayloads(StoreHandle store) {
-        var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
+    public static List<Row> children(StoreHandle store) {
         var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-        var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
         var o = GRAPHITRON_OCCURRENCE;
+        var pp = GRAPHITRON_OCCURRENCE_PRODUCER;
+        var po = GRAPHITRON_OCCURRENCE.as("lift_parent");
+        var pf = GRAPHITRON_FIELD.as("lift_parent_field");
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
-        var t = SQL_TABLE;
-        var s = SQL_SCHEMA;
+        var tt = GRAPHITRON_TABLETYPE;
+        var res = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+        var lc0 = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN.as("lift_first_key_column");
+        var kt = SQL_TABLE.as("lift_key_table");
+        var ks = SQL_SCHEMA.as("lift_key_schema");
+        var bt = SQL_TABLE.as("lift_start_table");
+        var bs = SQL_SCHEMA.as("lift_start_schema");
+        var r = GRAPHITRON_JOIN_PATH_REACH;
         return store.dsl()
-            .select(o.COORDINATE, ft.TARGET_TYPE_NAME, r.SHAPE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
-                t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME))
-            .from(w)
-            .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.PARENT_COORDINATE.eq(w.COORDINATE), o.KIND.eq("FIELD"))
-            .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE), kr.READ.eq("COLUMNS"))
-            .join(r).on(r.GRAPH_NAME.eq(o.GRAPH_NAME), r.COORDINATE.eq(o.COORDINATE))
+            .select(o.COORDINATE, ft.TARGET_TYPE_NAME, res.SHAPE, pf.IS_LIST,
+                row(bt.SOURCE_NAME, bt.TABLE_SCHEMA, bt.TABLE_NAME, bt.CLASS_FQN, bs.TABLES_CLASS_FQN, bt.JOOQ_NAME,
+                    bt.RECORD_CLASS_FQN).mapping((source, schema, name, tableClass, constants, field, record) ->
+                        new TableAt(source, schema, new Table(name, tableClass, constants, field, record))),
+                key(bt.SOURCE_NAME, bt.TABLE_SCHEMA, bt.TABLE_NAME),
+                row(kt.TABLE_NAME, kt.CLASS_FQN, ks.TABLES_CLASS_FQN, kt.JOOQ_NAME, kt.RECORD_CLASS_FQN)
+                    .mapping(Table::new),
+                binding(kr), hopsAfter(kr), r.REACH, r.FILTERED,
+                tt.TABLE_SOURCE_NAME, tt.TABLE_SCHEMA, tt.TABLE_NAME)
+            .from(kr)
+            .join(o).on(o.GRAPH_NAME.eq(kr.GRAPH_NAME), o.COORDINATE.eq(kr.COORDINATE))
+            // The parent is a root producer, the object it hands its records being its field's value.
+            .join(pp).on(pp.GRAPH_NAME.eq(o.GRAPH_NAME), pp.COORDINATE.eq(o.PARENT_COORDINATE), pp.START.eq("ROOT"))
+            .join(po).on(po.GRAPH_NAME.eq(pp.GRAPH_NAME), po.COORDINATE.eq(pp.COORDINATE))
+            .join(pf).on(pf.GRAPH_NAME.eq(po.GRAPH_NAME), pf.COORDINATE.eq(po.ELEMENT_COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
-                ft.FIELD_NAME.eq(f.FIELD_NAME))
-            .join(t).on(t.SOURCE_NAME.eq(kr.KEY_SOURCE_NAME), t.TABLE_SCHEMA.eq(kr.KEY_SCHEMA),
-                t.TABLE_NAME.eq(kr.KEY_TABLE))
-            .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.in("INSERT", "UPDATE"))
+            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
+            // The target binds a table, which its rows are read off.
+            .join(tt).on(tt.GRAPH_NAME.eq(ft.GRAPH_NAME), tt.TYPE_NAME.eq(ft.TARGET_TYPE_NAME))
+            .join(res).on(res.GRAPH_NAME.eq(o.GRAPH_NAME), res.COORDINATE.eq(o.COORDINATE))
+            .join(kt).on(kt.SOURCE_NAME.eq(kr.KEY_SOURCE_NAME), kt.TABLE_SCHEMA.eq(kr.KEY_SCHEMA),
+                kt.TABLE_NAME.eq(kr.KEY_TABLE))
+            .join(ks).on(ks.SOURCE_NAME.eq(kt.SOURCE_NAME), ks.TABLE_SCHEMA.eq(kt.TABLE_SCHEMA))
+            // The table the statement starts at: where the key's first column is bound.
+            .join(lc0).on(lc0.GRAPH_NAME.eq(kr.GRAPH_NAME), lc0.COORDINATE.eq(kr.COORDINATE), lc0.KEY_POSITION.eq(0))
+            .join(bt).on(bt.SOURCE_NAME.eq(lc0.BOUND_SOURCE_NAME), bt.TABLE_SCHEMA.eq(lc0.BOUND_SCHEMA),
+                bt.TABLE_NAME.eq(lc0.BOUND_TABLE))
+            .join(bs).on(bs.SOURCE_NAME.eq(bt.SOURCE_NAME), bs.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA))
+            .leftJoin(r).on(r.GRAPH_NAME.eq(kr.GRAPH_NAME), r.COORDINATE.eq(kr.COORDINATE),
+                r.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE))
+            .where(kr.GRAPH_NAME.eq(store.graphName()), kr.READ.eq("COLUMNS"))
             .orderBy(o.COORDINATE)
-            .fetch(rec -> new Row(rec.value1(), rec.value2(), "RECORD_LIST".equals(rec.value3()), true,
-                new Table(rec.value4(), rec.value5(), rec.value6(), rec.value7(), rec.value8()),
-                rec.value9()));
+            .fetch(rec -> {
+                String coordinate = rec.value1();
+                if (rec.value10() == null) {
+                    throw new IllegalStateException("Graphitron generator bug (lift): the store states " + coordinate
+                        + " a lift along a path whose reach it does not state");
+                }
+                var start = rec.value5();
+                var hops = rec.value9();
+                // The path reaches the target's table: the last hop's, or the start's with none.
+                var landing = hops.isEmpty() ? List.of(start.source(), start.schema(), start.table().sqlName())
+                    : List.of(hops.getLast().source(), hops.getLast().schema(), hops.getLast().hop().table().sqlName());
+                if (!landing.equals(List.of(rec.value12(), rec.value13(), rec.value14()))) {
+                    throw new IllegalStateException("Graphitron generator bug (lift): the store states " + coordinate
+                        + " a lift whose path does not reach the table its target binds");
+                }
+                var binding = rec.value8();
+                return new Row(coordinate, rec.value2(), "RECORD_LIST".equals(rec.value3()),
+                    !Boolean.TRUE.equals(rec.value4()), start.table(), rec.value6(),
+                    hops.stream().map(PathHop::hop).toList(), Reach.valueOf(rec.value10()), rec.value11(),
+                    new Binding(rec.value7(), binding.stream().map(BoundColumn::read).toList(),
+                        binding.stream().map(BoundColumn::bound).toList()));
+            });
     }
 
-    /**
-     * The fields re-reading the keys a routine read on the query root captured into the payload it
-     * returns ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS}, under such a read): the
-     * table the fill names, read off by its key, for the list of keys the call handed back. The read is
-     * a root's, so the list is lifted whole, in the order the routine returned its rows.
-     */
-    private static List<Row> routinePayloads(StoreHandle store) {
-        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var po = GRAPHITRON_OCCURRENCE.as("payload_read");
-        var pf = GRAPHITRON_FIELD.as("payload_read_field");
-        var ro = GRAPHQL_ROOT_OPERATION;
-        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-        var o = GRAPHITRON_OCCURRENCE;
-        var f = GRAPHITRON_FIELD;
-        var ft = GRAPHITRON_FIELD_TARGET;
-        var t = SQL_TABLE;
-        var s = SQL_SCHEMA;
-        return store.dsl()
-            .select(o.COORDINATE, ft.TARGET_TYPE_NAME, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
-                t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME))
-            .from(p)
-            .join(po).on(po.GRAPH_NAME.eq(p.GRAPH_NAME), po.COORDINATE.eq(p.COORDINATE))
-            .join(pf).on(pf.GRAPH_NAME.eq(po.GRAPH_NAME), pf.COORDINATE.eq(po.ELEMENT_COORDINATE))
-            .join(ro).on(ro.GRAPH_NAME.eq(pf.GRAPH_NAME), ro.TYPE_NAME.eq(pf.TYPE_NAME), ro.OPERATION.eq("QUERY"))
-            .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.PARENT_COORDINATE.eq(p.COORDINATE), o.KIND.eq("FIELD"))
-            .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE), kr.READ.eq("COLUMNS"))
-            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
-                ft.FIELD_NAME.eq(f.FIELD_NAME))
-            .join(t).on(t.SOURCE_NAME.eq(kr.KEY_SOURCE_NAME), t.TABLE_SCHEMA.eq(kr.KEY_SCHEMA),
-                t.TABLE_NAME.eq(kr.KEY_TABLE))
-            .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("ROUTINE"), p.START.eq("ROOT"))
-            .orderBy(o.COORDINATE)
-            .fetch(rec -> new Row(rec.value1(), rec.value2(), true, true,
-                new Table(rec.value3(), rec.value4(), rec.value5(), rec.value6(), rec.value7()),
-                rec.value8()));
-    }
+    /** A table with the catalog entry and schema it is in. */
+    private record TableAt(String source, String schema, Table table) {}
 
     /** The service producers lifting what their call hands back, by coordinate. */
     private static List<Row> services(StoreHandle store) {
@@ -362,25 +426,78 @@ public final class LiftQuery {
      * table's key, its column pairs as the store orients them and the condition method it filters by.
      */
     private static Field<List<Hop>> hops(no.sikt.graphitron.model.tables.GraphitronJoinPathStep anchor) {
+        return stepsAfter(anchor.GRAPH_NAME, anchor.COORDINATE, anchor.TARGET_TYPE, anchor.POSITION, PathHop::hop);
+    }
+
+    /** A hop with the catalog entry and schema of the table it arrives at. */
+    private record PathHop(String source, String schema, Hop hop) {}
+
+    /**
+     * The steps of a lift's path after the hop it starts at, else every step, toward the need it walks,
+     * in path order.
+     */
+    private static Field<List<PathHop>> hopsAfter(no.sikt.graphitron.model.tables.GraphitronOccurrenceProducerLift lift) {
+        return stepsAfter(lift.GRAPH_NAME, lift.COORDINATE, lift.PATH_TARGET_TYPE,
+            coalesce(lift.START_POSITION, inline(-1)), java.util.function.Function.identity());
+    }
+
+    /**
+     * The steps of the path of {@code coordinate} toward {@code targetType} after {@code after}, in path
+     * order, each with its table and that table's key, its column pairs as the store orients them and
+     * the condition method it filters by, each mapped by {@code as}.
+     */
+    private static <T> Field<List<T>> stepsAfter(Field<String> graph, Field<String> coordinate,
+                                                 Field<String> targetType, Field<Integer> after,
+                                                 java.util.function.Function<PathHop, T> as) {
         var s = GRAPHITRON_JOIN_PATH_STEP.as("hop_step");
         var m = GRAPHITRON_JOIN_PATH_STEP_METHOD;
         var t = SQL_TABLE.as("hop_table");
         var ts = SQL_SCHEMA.as("hop_table_schema");
         return multiset(
             select(s.POSITION, t.TABLE_NAME, t.CLASS_FQN, ts.TABLES_CLASS_FQN, t.JOOQ_NAME, t.RECORD_CLASS_FQN,
-                key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), pairs(s), m.METHOD_CLASS_NAME, m.METHOD_NAME)
+                key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), pairs(s), m.METHOD_CLASS_NAME, m.METHOD_NAME,
+                t.SOURCE_NAME, t.TABLE_SCHEMA)
                 .from(s)
                 .join(t).on(t.SOURCE_NAME.eq(s.TO_SOURCE_NAME), t.TABLE_SCHEMA.eq(s.TO_SCHEMA),
                     t.TABLE_NAME.eq(s.TO_TABLE))
                 .join(ts).on(ts.SOURCE_NAME.eq(t.SOURCE_NAME), ts.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
                 .leftJoin(m).on(m.GRAPH_NAME.eq(s.GRAPH_NAME), m.COORDINATE.eq(s.COORDINATE),
                     m.TARGET_TYPE.eq(s.TARGET_TYPE), m.POSITION.eq(s.POSITION))
-                .where(s.GRAPH_NAME.eq(anchor.GRAPH_NAME), s.COORDINATE.eq(anchor.COORDINATE),
-                    s.TARGET_TYPE.eq(anchor.TARGET_TYPE), s.POSITION.gt(anchor.POSITION))
+                .where(s.GRAPH_NAME.eq(graph), s.COORDINATE.eq(coordinate), s.TARGET_TYPE.eq(targetType),
+                    s.POSITION.gt(after))
                 .orderBy(s.POSITION))
-            .convertFrom(rs -> rs.map(h -> new Hop(h.value1(), "hop" + h.value1(),
-                new Table(h.value2(), h.value3(), h.value4(), h.value5(), h.value6()), h.value7(), h.value8(),
-                h.value9() == null || h.value10() == null ? null : new Condition(h.value9(), h.value10()))));
+            .convertFrom(rs -> rs.map(h -> as.apply(new PathHop(h.value11(), h.value12(), new Hop(h.value1(),
+                "hop" + h.value1(), new Table(h.value2(), h.value3(), h.value4(), h.value5(), h.value6()), h.value7(),
+                h.value8(), h.value9() == null || h.value10() == null ? null : new Condition(h.value9(), h.value10()))))));
+    }
+
+    /** One cell of a lift's key: the record's column it is read off and the start table's column it binds. */
+    private record BoundColumn(KeyColumn read, KeyColumn bound) {}
+
+    /**
+     * The key {@code lift} reads off each record and where it binds it, in key order: the column of the
+     * key's constraint at each position, and the column the lift's column states bound there.
+     */
+    private static Field<List<BoundColumn>> binding(no.sikt.graphitron.model.tables.GraphitronOccurrenceProducerLift lift) {
+        var lc = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+        var kc = SQL_CONSTRAINT_COLUMN.as("lift_key_column");
+        var read = SQL_COLUMN.as("lift_read_column");
+        var bound = SQL_COLUMN.as("lift_bound_column");
+        return multiset(
+            select(read.COLUMN_NAME, read.JOOQ_NAME, read.BINDING_TYPE, read.DATABASE_TYPE,
+                bound.COLUMN_NAME, bound.JOOQ_NAME, bound.BINDING_TYPE, bound.DATABASE_TYPE)
+                .from(lc)
+                .join(kc).on(kc.SOURCE_NAME.eq(lift.KEY_SOURCE_NAME), kc.TABLE_SCHEMA.eq(lift.KEY_SCHEMA),
+                    kc.TABLE_NAME.eq(lift.KEY_TABLE), kc.CONSTRAINT_NAME.eq(lift.KEY_CONSTRAINT),
+                    kc.POSITION.eq(lc.KEY_POSITION))
+                .join(read).on(read.SOURCE_NAME.eq(kc.SOURCE_NAME), read.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
+                    read.TABLE_NAME.eq(kc.TABLE_NAME), read.COLUMN_NAME.eq(kc.COLUMN_NAME))
+                .join(bound).on(bound.SOURCE_NAME.eq(lc.BOUND_SOURCE_NAME), bound.TABLE_SCHEMA.eq(lc.BOUND_SCHEMA),
+                    bound.TABLE_NAME.eq(lc.BOUND_TABLE), bound.COLUMN_NAME.eq(lc.BOUND_COLUMN))
+                .where(lc.GRAPH_NAME.eq(lift.GRAPH_NAME), lc.COORDINATE.eq(lift.COORDINATE))
+                .orderBy(lc.KEY_POSITION))
+            .convertFrom(rs -> rs.map(r -> new BoundColumn(new KeyColumn(r.value1(), r.value2(), r.value3(), r.value4()),
+                new KeyColumn(r.value5(), r.value6(), r.value7(), r.value8()))));
     }
 
     /** A step's column pairs, in the order the step pairs them. */

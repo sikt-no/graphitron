@@ -19,8 +19,9 @@ import java.util.List;
  * for the records its call handed back, in the order it handed them back.
  *
  * <p>The records' keys are a local {@link KeyedValues} table, {@code VALUES (__idx__, key...)}, each
- * record's position its index; the lifted table joins onto it by key and each hop joins forward from
- * there. What a record that reaches no row answers is the row's to decide, once, by
+ * record's position its index; the table the lift starts at joins onto it at the columns its
+ * {@link LiftQuery.Binding} binds the key at, the lifted table's own key unless the lift starts one
+ * step on, and each hop joins forward from there. What a record that reaches no row answers is the row's to decide, once, by
  * {@link LiftQuery.Row#slotted}: a lift whose path is plain to-one hops answers every record in its
  * own slot, placing each row at its index, so a record that is null, or whose row is gone, leaves a
  * null; any other answers the rows it finds, ordered by index.
@@ -230,9 +231,9 @@ public final class LiftEmitter {
             .build();
     }
 
-    /** The lift's keyed derived table: the lifted table's key, bound at the target's columns. */
+    /** The lift's keyed derived table: the records' key, bound at the columns its binding names. */
     private static KeyedValues keyed(LiftQuery.Row row) {
-        return keyed(row.key().stream().map(LiftQuery.KeyColumn::columnRef).toList());
+        return keyed(row.binding().bound().stream().map(LiftQuery.KeyColumn::columnRef).toList());
     }
 
     /** A keyed derived table over {@code key}, bound and joined at the target's columns. */
@@ -240,11 +241,11 @@ public final class LiftEmitter {
         return new KeyedValues(ALIAS, CodeBlock.of("$L", TARGET), key);
     }
 
-    /** The lift's key read off each record: the lifted table's own key columns. */
+    /** The lift's key read off each record: the key columns of the table the records are of. */
     private static CodeBlock declareKeys(LiftQuery.Row row, KeyedValues input, CodeBlock records) {
         var reads = new ArrayList<CodeBlock>();
-        for (var column : row.key()) {
-            reads.add(CodeBlock.of("record.get($L.$L)", constants(row.table()), column.javaName()));
+        for (var column : row.binding().read()) {
+            reads.add(CodeBlock.of("record.get($L.$L)", constants(row.binding().table()), column.javaName()));
         }
         return declareKeys(input, reads, records);
     }

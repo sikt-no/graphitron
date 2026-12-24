@@ -6065,6 +6065,14 @@ type FilmsPayload {
     films: [Film!]
 }
 
+# A payload of a write taking a list, whose field reads each film's original language after the write
+# along film_original_language_id_fkey: one per film written, in the order written, a null where a film
+# has none. Pinned by DmlBulkMutationsExecutionTest's updateFilmsWithOriginalLanguages case.
+type FilmsWithOriginalLanguagesPayload {
+    films: [Film!]
+    originalLanguages: [Language] @reference(path: [{key: "film_original_language_id_fkey"}])
+}
+
 # Execution-tier fixture for the INSERT write target derived from the return (no @table on the
 # input). Structurally identical to FilmsPayload, but consumed by createFilmsReturnDerivedPayload
 # whose write target (film) is derived from this payload's @table-element data field.
@@ -6269,6 +6277,14 @@ type InventoryUnitPayload {
 
 type InventoryUnitsPayload {
     inventoryUnits: [InventoryUnit!]
+}
+
+# A payload field bound to another table than the one written: it reads after the write, along its
+# path from the inventory row written, its film joined over inventory_film_id_fkey. Pinned by
+# DmlBulkMutationsExecutionTest's refileInventoryUnitWithFilm case.
+type InventoryUnitRefiledPayload {
+    inventoryUnit: InventoryUnit
+    film: Film
 }
 
 type DeletedInventoryUnitPayload {
@@ -6846,6 +6862,7 @@ type Mutation {
     # to R145 under R144's cardinality-safety regime.
     createFilmsPayload(in: [FilmCreateInput!]!): FilmsPayload @mutation(typeName: INSERT, table: "film")
     updateFilmsPayload(in: [FilmUpdateInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
+    updateFilmsWithOriginalLanguages(in: [FilmUpdateInput!]!): FilmsWithOriginalLanguagesPayload @mutation(typeName: UPDATE, table: "film")
 
     # INSERT write-target-from-return fixture: same bulk payload shape as createFilmsPayload; the
     # write target (film) is derived from the payload's @table-element data field. Round-tripped by
@@ -6967,6 +6984,7 @@ type Mutation {
     # only in store_id name one key twice.
     updateInventoryUnit(in: InventoryUnitUpdateInput!): InventoryUnitPayload @mutation(typeName: UPDATE, table: "inventory")
     refileInventoryUnit(in: InventoryUnitRefileInput!): InventoryUnitPayload @mutation(typeName: UPDATE, table: "inventory")
+    refileInventoryUnitWithFilm(in: InventoryUnitRefileInput!): InventoryUnitRefiledPayload @mutation(typeName: UPDATE, table: "inventory")
     updateInventoryUnits(in: [InventoryUnitUpdateInput!]!): InventoryUnitsPayload @mutation(typeName: UPDATE, table: "inventory")
     updateInventoryUnitsDirect(in: [InventoryUnitUpdateInput!]!): [InventoryUnit!] @mutation(typeName: UPDATE)
     deleteInventoryUnit(in: InventoryUnitDeleteInput!): DeletedInventoryUnitPayload

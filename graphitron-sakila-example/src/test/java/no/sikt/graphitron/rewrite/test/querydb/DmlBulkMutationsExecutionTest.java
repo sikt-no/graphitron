@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * Execution-tier coverage for bulk DML mutations against PostgreSQL.
@@ -1651,6 +1652,63 @@ class DmlBulkMutationsExecutionTest {
             assertThat(unit.get("id")).isEqualTo(inventoryUnitId(inventoryId, 2));
             assertThat(filmOf(tx, inventoryId)).isEqualTo(otherFilm);
             assertThat(storeOf(tx, inventoryId)).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void refileInventoryUnitWithFilm_answersTheFilmTheWrittenRowNowPointsAt() {
+        // The write's table is inventory, as @mutation(table:) declares; the payload's film field reads
+        // after the write along the written inventory row's film key, so it answers the film the
+        // update just set, not the one the row held before.
+        inRolledBackTransaction(tx -> {
+            String before = randomMarker("refiled");
+            String after = randomMarker("refiled");
+            int filmId = insertFilm(tx, before);
+            int otherFilm = insertFilm(tx, after);
+            int inventoryId = insertInventory(tx, filmId, 2);
+
+            Map<String, Object> data = execute(tx, """
+                mutation { refileInventoryUnitWithFilm(in: { id: "%s", filmId: %d }) {
+                  inventoryUnit { id storeId } film { filmId title } } }
+                """.formatted(inventoryUnitId(inventoryId, 2), otherFilm));
+
+            var payload = (Map<String, Object>) data.get("refileInventoryUnitWithFilm");
+            var unit = (Map<String, Object>) payload.get("inventoryUnit");
+            var film = (Map<String, Object>) payload.get("film");
+            assertThat(unit.get("id")).isEqualTo(inventoryUnitId(inventoryId, 2));
+            assertThat(film.get("filmId")).isEqualTo(otherFilm);
+            assertThat(film.get("title")).isEqualTo(after);
+            assertThat(filmOf(tx, inventoryId)).isEqualTo(otherFilm);
+        });
+    }
+
+    @Test
+    void updateFilmsWithOriginalLanguages_answersEachFilmsLanguageInInputOrderWithANullWhereItHasNone() {
+        // A write taking a list hands its payload the films written in the order they were sent; the
+        // original-language field reads after the write along each film's key to its original
+        // language, one slot per film, and a film with none answers null in its slot.
+        inRolledBackTransaction(tx -> {
+            int withTwo = insertFilm(tx, randomMarker("orig-lang"));
+            int withNone = insertFilm(tx, randomMarker("orig-lang"));
+            int withThree = insertFilm(tx, randomMarker("orig-lang"));
+            tx.update(DSL.table("film")).set(DSL.field("original_language_id"), (short) 2)
+                .where(DSL.field("film_id", Integer.class).eq(withTwo)).execute();
+            tx.update(DSL.table("film")).set(DSL.field("original_language_id"), (short) 3)
+                .where(DSL.field("film_id", Integer.class).eq(withThree)).execute();
+
+            Map<String, Object> data = execute(tx, """
+                mutation { updateFilmsWithOriginalLanguages(in: [
+                  { filmId: %d, title: "c" }, { filmId: %d, title: "b" }, { filmId: %d, title: "a" }
+                ]) { films { filmId title } originalLanguages { languageId } } }
+                """.formatted(withThree, withNone, withTwo));
+
+            var payload = (Map<String, Object>) data.get("updateFilmsWithOriginalLanguages");
+            assertThat((List<Map<String, Object>>) payload.get("films"))
+                .extracting(f -> f.get("filmId"), f -> f.get("title"))
+                .containsExactly(tuple(withThree, "c"), tuple(withNone, "b"), tuple(withTwo, "a"));
+            assertThat((List<Map<String, Object>>) payload.get("originalLanguages"))
+                .extracting(l -> l == null ? null : l.get("languageId"))
+                .containsExactly(3, null, 2);
         });
     }
 

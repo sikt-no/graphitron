@@ -210,7 +210,7 @@ public final class ServiceEmission {
         var routineReads = routineReads(store);
         var payloads = RoutinePayloadQuery.read(store);
         var routinePayloads = payloads.rows().isEmpty() ? payloads
-            : payloads.framed(graphFrames, graphConnections, graphLifts, NodeIdDecodeQuery.read(store),
+            : payloads.framed(graphFrames, graphConnections, LiftQuery.children(store), NodeIdDecodeQuery.read(store),
                 graphSessionProjections, ConnectionQuery.tenantType(store));
         var inserts = InsertQuery.framed(store);
         var deletes = DeleteQuery.framed(store);

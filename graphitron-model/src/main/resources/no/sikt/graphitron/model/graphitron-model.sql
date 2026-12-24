@@ -17592,6 +17592,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A field fetches its own rows in a query of its own, and nothing the parent holds keys those rows: under a parent holding an object, no primary key, the object being no table''s record and no member returning one; under a parent''s table row, a routine none of whose parameters is bound to one of its columns.'),
   ('SERVICE_PAYLOAD_IN_A_LIST', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_PAYLOAD_IN_A_LIST',
    'A @service hands back a list of table records, or of the class a payload''s data field is read off, under a list of payloads whose field taking them is a list too, and each element fills one payload: make the payload''s field a single one, return one payload, or hand back the payloads themselves.'),
+  ('LIFT_THROUGH_ROUTINE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_LIFT_THROUGH_ROUTINE_UNSUPPORTED',
+   'A field read off the rows a root field hands back, a write''s payload field or a routine''s or a service''s, follows a path stepping through a @routine, and such a path is not generated off those rows yet: reach the routine through a field of the rows'' own type instead.'),
   ('ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED',
    'A routine write hands back records of a table along no path out of the function''s result, so it has no key to capture and lift them by, and such a write is not generated yet: write a @reference path from the function''s result to the table.'),
   ('ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED',

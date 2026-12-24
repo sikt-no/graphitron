@@ -1,0 +1,34 @@
+# A write's payload field reads after the write from the rows it hands back, joining along its path by
+# keys. castRecentFilms steps through films_for_actor on the way, and a step calling a function is not
+# generated off those rows yet, so it is deferred at the field, the detail naming the routine. The cast
+# beside it walks through film_actor alone and is no defect.
+
+type Film @table(name: "film") { title: String }
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+
+type RetitledFilm {
+  film: Film
+  cast: [Actor!] @reference(path: [{table: "film_actor"}, {table: "actor"}])
+  castRecentFilms(minLength: Int!): [Film!]
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+}
+
+type Query { films: [Film!]! }
+type Mutation {
+  retitleFilm(in: FilmPatch!): RetitledFilm @mutation(typeName: UPDATE, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                             coordinate
+  LIFT_THROUGH_ROUTINE_UNSUPPORTED, RetitledFilm.castRecentFilms
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'LIFT_THROUGH_ROUTINE_UNSUPPORTED'", rows: """
+  code,                             detail
+  LIFT_THROUGH_ROUTINE_UNSUPPORTED, films_for_actor
+  """)

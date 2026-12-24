@@ -38,7 +38,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * into ({@code graphitron_occurrence_built_class}, read through {@link BuildQuery#writes}), and the answer:
  * the rows written, lifted by their keys ({@code graphitron_occurrence_lift}, read through
  * {@link LiftQuery#writes}); their node ids ({@code graphitron_occurrence_node_id_type}); or a payload,
- * whose fields each read the rows by the keys handed down ({@link LiftQuery#writePayloads}), encode
+ * whose fields each lift off the rows written as the store states each one's lift ({@link LiftQuery#children}), encode
  * their node ids, or carry the errors ({@code graphitron_errors_field}).
  *
  * <p>Admission is those facts being present. Whether the schema is valid is the build's question,
@@ -139,7 +139,7 @@ public final class InsertQuery {
         }
     }
 
-    /** A payload field reading the rows written by their keys. */
+    /** A payload field lifted off the rows written, along its path. */
     public record DataField(String fieldName, LiftQuery.Row lift) {}
 
     /** A payload field encoding the node ids of the rows written, one or a list. */
@@ -299,7 +299,7 @@ public final class InsertQuery {
             var lifts = new HashMap<String, LiftQuery.Row>();
             LiftQuery.writes(store).forEach(l -> lifts.put(l.coordinate(), l));
             var payloadLifts = new HashMap<String, LiftQuery.Row>();
-            LiftQuery.writePayloads(store).forEach(l -> payloadLifts.put(l.coordinate(), l));
+            LiftQuery.children(store).forEach(l -> payloadLifts.put(l.coordinate(), l));
             var nodesByName = new HashMap<String, NodeIdEncoderQuery.Node>();
             NodeIdEncoderQuery.read(store).forEach(n -> nodesByName.put(n.typeName(), n));
             var targets = new HashMap<String, String>();
