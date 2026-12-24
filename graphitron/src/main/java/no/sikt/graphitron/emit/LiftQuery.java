@@ -262,15 +262,13 @@ public final class LiftQuery {
      * hands its payload being a list; its path's reach and whether a condition filters it are
      * {@code graphitron_join_path_reach}'s, so a path reaching one row unfiltered answers every record
      * in its slot and any other the rows it finds, in the records' order and then the terminal
-     * table's key. A child of a root field returning one object lifts the records whole; one under a
-     * root field returning a list lifts per parent.
+     * table's key. Every such lift is batched: it runs once over all the records the producer handed,
+     * whatever the root field's list-ness, and answers each in their order.
      */
     public static List<Row> children(StoreHandle store) {
         var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
         var o = GRAPHITRON_OCCURRENCE;
         var pp = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var po = GRAPHITRON_OCCURRENCE.as("lift_parent");
-        var pf = GRAPHITRON_FIELD.as("lift_parent_field");
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
         var tt = GRAPHITRON_TABLETYPE;
@@ -282,7 +280,7 @@ public final class LiftQuery {
         var bs = SQL_SCHEMA.as("lift_start_schema");
         var r = GRAPHITRON_JOIN_PATH_REACH;
         return store.dsl()
-            .select(o.COORDINATE, ft.TARGET_TYPE_NAME, res.SHAPE, pf.IS_LIST,
+            .select(o.COORDINATE, ft.TARGET_TYPE_NAME, res.SHAPE,
                 row(bt.SOURCE_NAME, bt.TABLE_SCHEMA, bt.TABLE_NAME, bt.CLASS_FQN, bs.TABLES_CLASS_FQN, bt.JOOQ_NAME,
                     bt.RECORD_CLASS_FQN).mapping((source, schema, name, tableClass, constants, field, record) ->
                         new TableAt(source, schema, new Table(name, tableClass, constants, field, record))),
@@ -295,8 +293,6 @@ public final class LiftQuery {
             .join(o).on(o.GRAPH_NAME.eq(kr.GRAPH_NAME), o.COORDINATE.eq(kr.COORDINATE))
             // The parent is a root producer, the object it hands its records being its field's value.
             .join(pp).on(pp.GRAPH_NAME.eq(o.GRAPH_NAME), pp.COORDINATE.eq(o.PARENT_COORDINATE), pp.START.eq("ROOT"))
-            .join(po).on(po.GRAPH_NAME.eq(pp.GRAPH_NAME), po.COORDINATE.eq(pp.COORDINATE))
-            .join(pf).on(pf.GRAPH_NAME.eq(po.GRAPH_NAME), pf.COORDINATE.eq(po.ELEMENT_COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
             // The target binds a table, which its rows are read off.
@@ -316,24 +312,25 @@ public final class LiftQuery {
             .orderBy(o.COORDINATE)
             .fetch(rec -> {
                 String coordinate = rec.value1();
-                if (rec.value10() == null) {
+                if (rec.value9() == null) {
                     throw new IllegalStateException("Graphitron generator bug (lift): the store states " + coordinate
                         + " a lift along a path whose reach it does not state");
                 }
-                var start = rec.value5();
-                var hops = rec.value9();
+                var start = rec.value4();
+                var hops = rec.value8();
                 // The path reaches the target's table: the last hop's, or the start's with none.
                 var landing = hops.isEmpty() ? List.of(start.source(), start.schema(), start.table().sqlName())
                     : List.of(hops.getLast().source(), hops.getLast().schema(), hops.getLast().hop().table().sqlName());
-                if (!landing.equals(List.of(rec.value12(), rec.value13(), rec.value14()))) {
+                if (!landing.equals(List.of(rec.value11(), rec.value12(), rec.value13()))) {
                     throw new IllegalStateException("Graphitron generator bug (lift): the store states " + coordinate
                         + " a lift whose path does not reach the table its target binds");
                 }
-                var binding = rec.value8();
-                return new Row(coordinate, rec.value2(), "RECORD_LIST".equals(rec.value3()),
-                    !Boolean.TRUE.equals(rec.value4()), start.table(), rec.value6(),
-                    hops.stream().map(PathHop::hop).toList(), Reach.valueOf(rec.value10()), rec.value11(),
-                    new Binding(rec.value7(), binding.stream().map(BoundColumn::read).toList(),
+                var binding = rec.value7();
+                // Batched whole: one statement over every record the producer handed.
+                return new Row(coordinate, rec.value2(), "RECORD_LIST".equals(rec.value3()), true,
+                    start.table(), rec.value5(), hops.stream().map(PathHop::hop).toList(),
+                    Reach.valueOf(rec.value9()), rec.value10(),
+                    new Binding(rec.value6(), binding.stream().map(BoundColumn::read).toList(),
                         binding.stream().map(BoundColumn::bound).toList()));
             });
     }
