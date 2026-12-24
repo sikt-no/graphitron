@@ -75,6 +75,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_colum
   Mutation.retitleFilms.originalLanguages, 0,            film,       film_id,      film,        film_id
   """)
 
+# The lift is each payload field's verdict: none is a read the admission decides, along a path or not.
+extend schema @assertEmpty(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Mutation.%.%'")
+
 # How many rows each path reaches per row written: one along a foreign key, an empty path included,
 # several through film_actor. None is filtered.
 extend schema @expectEquals(relation: "graphitron_join_path_reach",

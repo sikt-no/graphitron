@@ -33,6 +33,10 @@ import static org.jooq.impl.DSL.selectOne;
  * The store's own refusal of a voucher-guarded connection it does not load ({@code
  * VOUCHER_GUARD_TARGET_UNSUPPORTED}) reads the same rows, so the two cannot disagree.
  *
+ * <p>A child lifted off the records a root producer hands its object, a write's payload field among
+ * them, is no read this answer decides: its lift ({@link LiftQuery#children}) is its verdict. Bound to
+ * one table it is a lookup and has no verdict here; over participants it has one, never admitted.
+ *
  * <p>The verdicts are the {@code occurrence-read-admissions} stage's; this class maps its rows and
  * decides nothing. Each read excluded stays on the schema walk.
  */
