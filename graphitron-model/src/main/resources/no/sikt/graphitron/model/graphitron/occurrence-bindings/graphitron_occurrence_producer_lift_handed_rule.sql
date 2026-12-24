@@ -6,7 +6,10 @@
 -- Each is keyed on a primary key; a key table with no primary key gives a row with no constraint,
 -- which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field. The query starts at the first hop where
 -- the hop's columns on the key's side, the arrival for the target's key and the departure for the
--- source's, are exactly that key; else at the key's own table.
+-- source's, are exactly that key; else at the key's own table. Not where a root producer, a write, a
+-- service or a routine read, hands the records: its output is given, so the lift starts at the key's
+-- own table, reading the handed rows back by their key before the path's hops, and a handed key whose
+-- row is gone is told apart from a row the path reaches nothing from.
 --
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
@@ -62,7 +65,9 @@ UNION ALL
 -- A selection under a record handed over whose path takes a step, whatever key it rides, or whose
 -- target is a union or an interface: keyed on the record table's primary key, the source's, read
 -- off it, the one key the record is sure to hold. Under a write's payload the write's count says how
--- many rows a parent holds, as for a re-fetch; elsewhere a parent holds one.
+-- many rows a parent holds, as for a re-fetch; elsewhere a parent holds one. Under a root producer
+-- the query starts at the key's own table, never at the first hop: every step of the path is a hop
+-- after the handed rows are read back by their key.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
@@ -72,12 +77,15 @@ SELECT p.graph_name,
        st.table_name AS key_table,
        k.constraint_name AS key_constraint,
        'SOURCE' AS origin,
-       -- The need the query walks: the one its start hop is on, else the producer's one need.
+       -- The need the query walks: the one whose first hop leaves on the key, else the producer's one need.
        COALESCE(ck.target_type,
                 (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
                    FROM graphitron_path_need n
                   WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
-       ck.position AS start_position
+       CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_producer rp
+                          WHERE rp.graph_name = o.graph_name AND rp.coordinate = o.parent_coordinate
+                            AND rp.start = 'ROOT')
+            THEN CAST(NULL AS INT) ELSE ck.position END AS start_position
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_occurrence_source_table st

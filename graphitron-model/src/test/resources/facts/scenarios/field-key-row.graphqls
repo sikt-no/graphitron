@@ -221,7 +221,11 @@ type Mutation {
 # that hop carries no condition and its columns on the key's side are exactly the key (Film.actors,
 # Language.films, Category.children), not where it carries one (Film.conditionedActors) or its columns
 # there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language), and not where the
-# producer has several needs (Query.referredFilm.referrer); else at the key's own table.
+# producer has several needs (Query.referredFilm.referrer); else at the key's own table. A selection
+# under a record a root producer hands over starts at the key's own table whatever its first hop, the
+# producer's output being given: the record is read back by its key before the path's first hop
+# (Query.filmDetailsBatch.inventories, Query.categoryKeys.children under root services, whose first
+# hops leave on that key all the same).
 # Category.children starts at its hop by the key its step states on its own FROM side,
 # category_pkey, though the hop goes from category to category. A routine's re-read starts at its
 # hop from the routine's result into rental, whose arrival columns are rental's key
@@ -229,10 +233,10 @@ type Mutation {
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: """
   coordinate,                              read,     arity, key_table, key_constraint, origin, path_target_type, start_position
   Query.filmDetailsBatch.language,         COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Language,
-  Query.filmDetailsBatch.inventories,      COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Inventory,         0
+  Query.filmDetailsBatch.inventories,      COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Inventory,
   Query.filmDetailsBatch.conditionedActors, COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor,
   Query.categoryKeys.parent,               COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,
-  Query.categoryKeys.children,             COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,          0
+  Query.categoryKeys.children,             COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,
   Query.recentlyCreatedFilmsBatched.films, ACCESSOR, MANY,  film,      film_pkey,      TARGET, Film,
   Query.nestedRecentlyCreatedFilms.films,  ACCESSOR, MANY,  film,      film_pkey,      TARGET, Film,
   Query.serviceFilmById.film,              COLUMNS,  ONE,   film,      film_pkey,      TARGET, Film,

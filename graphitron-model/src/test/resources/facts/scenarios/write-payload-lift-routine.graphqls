@@ -57,12 +57,13 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_parameter_argum
   """)
 
 # Each payload field is lifted off the film written, keyed on its primary key. Both paths leave film
-# on its own key, so the lift binds the film key at film_actor.film_id.
+# on its own key, and the lift still starts at film, the film written read back by its key before the
+# path's first hop to film_actor, so the routine's step is a hop after the lift like any other.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
   coordinate,                            read,    arity, key_table, origin, path_target_type, start_position
-  Mutation.retitleFilm.cast,             COLUMNS, ONE,   film,      SOURCE, Actor,            0
-  Mutation.retitleFilm.castRecentFilms,  COLUMNS, ONE,   film,      SOURCE, Film,             0
+  Mutation.retitleFilm.cast,             COLUMNS, ONE,   film,      SOURCE, Actor,
+  Mutation.retitleFilm.castRecentFilms,  COLUMNS, ONE,   film,      SOURCE, Film,
   Mutation.retitleFilm.film,             COLUMNS, ONE,   film,      TARGET, Film,
   """)
 

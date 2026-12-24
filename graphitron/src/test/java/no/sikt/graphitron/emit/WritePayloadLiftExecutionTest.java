@@ -32,10 +32,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * What a write's payload field answers when its lift is emitted from the store's lift of it and run
  * against PostgreSQL, over the {@code scenarios/write-payload-lift} fact document. The field reads
- * after the write along its path from the rows written, as any lift after a load reads: a path
- * reaching one row unfiltered answers every row written in its own slot, in the order the rows were
- * written, a null where the read finds no row; a path reaching several answers the rows found, in the
- * order the rows were written and then by the terminal table's key.
+ * after the write: the rows written are read back by their key first, a key whose row is gone
+ * throwing, path or no path, and then along its path, as any lift after a load reads: a path reaching
+ * one row unfiltered answers every row written in its own slot, in the order the rows were written, a
+ * null where the path reaches no row; a path reaching several answers the rows found, in the order
+ * the rows were written and then by the terminal table's key. A routine read's payload field, over
+ * {@code scenarios/root-routine-payload}, reads back the same way.
+ *
+ * <p>A gone row is reached by handing the lift a key no row holds, as a row written and then deleted,
+ * or hidden by row-level security, before the payload is read would hand it.
  */
 @ExecutionTier
 class WritePayloadLiftExecutionTest {
@@ -53,6 +58,8 @@ class WritePayloadLiftExecutionTest {
         var rows = new ArrayList<>(FACTS.read("scenarios/write-payload-lift", graph -> LiftQuery.children(graph.handle())));
         // A path stepping through a routine, in a document of its own.
         rows.addAll(FACTS.read("scenarios/write-payload-lift-routine", graph -> LiftQuery.children(graph.handle())));
+        // A routine read's payload field, re-reading the keys its routine's rows name.
+        rows.addAll(FACTS.read("scenarios/root-routine-payload", graph -> LiftQuery.children(graph.handle())));
         var selection = ClassName.get(PACKAGE, "SelectionOccurrences");
         var host = TypeSpec.classBuilder("Lifts").addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
@@ -98,7 +105,8 @@ class WritePayloadLiftExecutionTest {
         assertThat(lifts).containsOnlyKeys("refileInventory_inventory", "refileInventory_film",
             "retitleFilms_films", "retitleFilms_originalLanguages", "retitleFilms_actors",
             "addFilmWithActors_film", "addFilmWithActors_actors", "renameCategory_category",
-            "renameCategory_children", "retitleFilm_film", "retitleFilm_cast", "retitleFilm_castRecentFilms");
+            "renameCategory_children", "retitleFilm_film", "retitleFilm_cast", "retitleFilm_castRecentFilms",
+            "Query_wrapped_films");
     }
 
     @Test
@@ -113,10 +121,10 @@ class WritePayloadLiftExecutionTest {
 
     @Test
     void aPathReachingOneRowAnswersEachRowWrittenInItsSlotInTheWritesOrder() throws Exception {
-        // Film 1's original language is 3, film 4 has none, film 999999 is gone, film 2's is 2.
-        assertThat(lift("retitleFilms_originalLanguages", List.of(film(1), film(4), film(999999), film(2))))
+        // Film 1's original language is 3, film 4 has none, film 2's is 2.
+        assertThat(lift("retitleFilms_originalLanguages", List.of(film(1), film(4), film(2))))
             .extracting(r -> r == null ? null : r.get(Tables.LANGUAGE.LANGUAGE_ID.getName()))
-            .containsExactly(3, null, null, 2);
+            .containsExactly(3, null, 2);
         assertThat(lift("retitleFilms_originalLanguages", List.of(film(2), film(1))))
             .extracting(r -> r.get(Tables.LANGUAGE.LANGUAGE_ID.getName()))
             .containsExactly(2, 3);
@@ -132,7 +140,7 @@ class WritePayloadLiftExecutionTest {
         }
         assertThat(expected).as("film 2's actors and film 1's, which the key alone would order otherwise")
             .hasSizeGreaterThan(2).isNotEqualTo(expected.stream().sorted().toList());
-        assertThat(lift("retitleFilms_actors", List.of(film(2), film(999999), film(1))))
+        assertThat(lift("retitleFilms_actors", List.of(film(2), film(1))))
             .extracting(r -> r.get(Tables.ACTOR.ACTOR_ID.getName()))
             .containsExactlyElementsOf(expected);
     }
@@ -160,14 +168,71 @@ class WritePayloadLiftExecutionTest {
         // films 1 (86 minutes), 2 (48) and 3 (50), actor 2 in 1 and 4 (117), actor 3 in 2 and 5 (169).
         // films_for_actor(actor, 50) leaves film 2 out, so film 2 written reaches 1 and 3 through actor
         // 1 and 5 through actor 3, and film 1 written reaches 1 and 3 through actor 1 and 1 and 4
-        // through actor 2: each record's rows by film_id, film 1 twice where two actors share it, and
-        // the gone film nothing.
-        var env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
-            .arguments(Map.of("minLength", 50)).build();
-        @SuppressWarnings("unchecked")
-        var lifted = (List<Record>) lifts.get("retitleFilm_castRecentFilms")
-            .invoke(null, env, TestDatabase.dsl(), List.of(film(2), film(999999), film(1)));
-        assertThat(lifted).extracting(r -> r.get(Tables.FILM.FILM_ID.getName()))
+        // through actor 2: each record's rows by film_id, film 1 twice where two actors share it.
+        assertThat(castRecentFilms(50, film(2), film(1))).extracting(r -> r.get(Tables.FILM.FILM_ID.getName()))
             .containsExactly(1, 3, 5, 1, 1, 3, 4);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Record> castRecentFilms(int minLength, Record... written) throws Exception {
+        var env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+            .arguments(Map.of("minLength", minLength)).build();
+        return (List<Record>) lifts.get("retitleFilm_castRecentFilms").invoke(null, env, TestDatabase.dsl(),
+            List.of(written));
+    }
+
+    /** The cause the lift threw, unwrapped from reflection's wrapper. */
+    private static Throwable thrown(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        var wrapped = org.assertj.core.api.Assertions.catchThrowable(call);
+        assertThat(wrapped).as("the lift throws").isInstanceOf(java.lang.reflect.InvocationTargetException.class);
+        return wrapped.getCause();
+    }
+
+    @Test
+    void aRowWrittenThatIsGoneThrowsWithAnEmptyPath() {
+        // Film 999999 holds no row: the key a row written hands, gone before the payload is read.
+        assertThat(thrown(() -> lift("retitleFilms_films", List.of(film(1), film(999999)))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("film handed to Mutation.retitleFilms.films as record 1 ");
+        assertThat(thrown(() -> single("addFilmWithActors_film", film(999999))))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("could not be read back by its key");
+    }
+
+    @Test
+    void aRowWrittenThatIsGoneThrowsAlongAPath() {
+        // A path reaching one row, one reaching several, one stepping through a routine: each reads the
+        // row written back before its first hop, so a gone one throws rather than answering nothing.
+        assertThat(thrown(() -> lift("retitleFilms_originalLanguages", List.of(film(1), film(999999)))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("film handed to Mutation.retitleFilms.originalLanguages as record 1 ");
+        assertThat(thrown(() -> lift("retitleFilms_actors", List.of(film(2), film(999999), film(1)))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("film handed to Mutation.retitleFilms.actors as record 1 ");
+        assertThat(thrown(() -> castRecentFilms(50, film(999999))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("film handed to Mutation.retitleFilm.castRecentFilms as record 0 ");
+    }
+
+    @Test
+    void aRowFoundWhosePathReachesNothingIsTheAnswerNotAThrow() throws Exception {
+        // Film 4 has no original language: a null in its slot. Category 3 has no children, and no film
+        // of actor 1's or 2's runs 100000 minutes: no rows, beside the rows another record reaches.
+        assertThat(lift("retitleFilms_originalLanguages", List.of(film(4))))
+            .containsExactly((Record) null);
+        var childless = TestDatabase.dsl().selectFrom(Tables.CATEGORY).where(Tables.CATEGORY.CATEGORY_ID.eq(3))
+            .fetchOne();
+        assertThat(lift("renameCategory_children", List.of(childless))).isEmpty();
+        assertThat(castRecentFilms(100000, film(1))).isEmpty();
+    }
+
+    @Test
+    void aRoutineReadsPayloadFieldReadsItsKeysBackAndThrowsForOneGone() throws Exception {
+        // The routine's rows name films by key; one naming no film is gone at the re-read.
+        assertThat(lift("Query_wrapped_films", List.of(film(2), film(1))))
+            .extracting(r -> r.get(Tables.FILM.FILM_ID.getName()))
+            .containsExactly(2, 1);
+        assertThat(thrown(() -> lift("Query_wrapped_films", List.of(film(2), film(999999)))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("film handed to Query.wrapped.films as record 1 ");
     }
 }

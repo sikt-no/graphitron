@@ -23,8 +23,10 @@ import java.util.List;
  * {@link LiftQuery.Binding} binds the key at, the lifted table's own key unless the lift starts one
  * step on, and each hop joins forward from there. What a record that reaches no row answers is the row's to decide, once, by
  * {@link LiftQuery.Row#slotted}: a lift whose path is plain to-one hops answers every record in its
- * own slot, placing each row at its index, so a record that is null, or whose row is gone, leaves a
- * null; any other answers the rows it finds, ordered by index.
+ * own slot, placing each row at its index, so a record that is null, or whose path reaches nothing,
+ * leaves a null; any other answers the rows it finds, ordered by index. A lift that reads back
+ * ({@link LiftQuery.Row#readsBack}) first reads each record's row by its key and throws for one that
+ * is gone, path or no path.
  *
  * <pre>{@code
  * public static List<Record> filmsByIds(DataFetchingEnvironment env, DSLContext dsl,
@@ -80,8 +82,11 @@ public final class LiftEmitter {
      * <p>A row with hops reads its target off the last hop's table: each hop joins forward from the
      * one before, starting at the lifted table, as {@link LiftQuery.Hop} states it, a hop with a
      * condition carrying it and a hop through a routine calling it per row of the table before it
-     * ({@link RoutineStepEmitter}), as the same path would be joined anywhere else. Every join is an inner join, so a record answers only the rows its path
-     * reaches; where {@link LiftQuery.Row#slotted} holds, each stands at its record's position and a
+     * ({@link RoutineStepEmitter}), as the same path would be joined anywhere else. Every hop is an inner
+     * join among the hops, so a record answers only the rows its path reaches; a lift that reads back
+     * reads each record's row at the table it starts at first, by a left join, and throws for a record
+     * whose row is gone, the hops then left-joined as one nested join so a row found reaching nothing
+     * is told apart from it; where {@link LiftQuery.Row#slotted} holds, each stands at its record's position and a
      * record reaching none leaves a null there, and otherwise the rows stand in the records' order,
      * the rows one record reaches in the order of the terminal table's key where a hop may reach
      * several. One record per parent is always slotted, so each parent keeps its own.
@@ -130,13 +135,20 @@ public final class LiftEmitter {
         var input = keyed(row);
         var statement = CodeBlock.builder().add("dsl.select($L)\n", project).indent();
         typeName.ifPresent(name -> statement.add(".select($T.inline($S).as($S))\n", DSL, name, TYPENAME));
-        statement.add(".select(idx)\n")
-            .add(".from($L)\n", ALIAS)
-            .add(".join($L).on($L)", TARGET, input.on(ALIAS));
-        String previous = TARGET;
-        for (var hop : row.hops()) {
-            statement.add("\n$L", hopJoin(hop, previous));
-            previous = hop.alias();
+        statement.add(".select(idx)\n");
+        if (row.readsBack()) {
+            statement.add(".select($L)\n", FOUND);
+        }
+        statement.add(".from($L)\n", ALIAS);
+        if (row.readsBack()) {
+            statement.add(readBack(row, input, terminal));
+        } else {
+            statement.add(".join($L).on($L)", TARGET, input.on(ALIAS));
+            String previous = TARGET;
+            for (var hop : row.hops()) {
+                statement.add("\n$L", hopJoin(hop, previous));
+                previous = hop.alias();
+            }
         }
         boolean slotted = row.slotted() || !row.list();
         if (!slotted) {
@@ -165,6 +177,12 @@ public final class LiftEmitter {
             }
             departing = hop.alias();
         }
+        if (row.readsBack()) {
+            // Whether the record's key found its row at the table the lift starts at, before any hop.
+            targetDecl.addStatement("$T<$T> $L = $T.field($L.$L.isNotNull()).as($S)", FIELD, Boolean.class, FOUND, DSL,
+                TARGET, row.key().getFirst().javaName(), FOUND_COLUMN);
+        }
+        var gone = gone(row);
 
         if (row.list() && !row.root()) {
             var perParentType = ParameterizedTypeName.get(LIST, ParameterizedTypeName.get(LIST, RECORD));
@@ -193,7 +211,7 @@ public final class LiftEmitter {
                 .addCode(declareKeys(row, input, CodeBlock.of("flat")))
                 .addStatement("$T result = new $T<>(lifted.size())", perParentType, ARRAY_LIST);
             if (slotted) {
-                builder.addCode(scatter("flat.size()", fetch))
+                builder.addCode(scatter("flat.size()", fetch, gone))
                     .addStatement("int next = 0")
                     .beginControlFlow("for ($T records : lifted)", listOfRecords)
                     .beginControlFlow("if (records == null)")
@@ -208,6 +226,7 @@ public final class LiftEmitter {
                     ClassName.get(Integer.class), ParameterizedTypeName.get(LIST, RECORD));
                 builder.addStatement("$T byParent = new $T<>()", byParentType, ClassName.get("java.util", "HashMap"))
                     .addCode(CodeBlock.builder().add("for ($T r : $L) {\n", RECORD, fetch).indent()
+                        .add(gone)
                         .addStatement("byParent.computeIfAbsent(parents.get(r.get(idx)), p -> new $T<>()).add(r)",
                             ARRAY_LIST)
                         .unindent().add("}\n").build())
@@ -227,16 +246,82 @@ public final class LiftEmitter {
                 .addCode(targetDecl.build())
                 .addCode(declareKeys(row, input, CodeBlock.of("lifted")));
             if (slotted) {
-                return builder.addCode(scatter("lifted.size()", fetch))
+                return builder.addCode(scatter("lifted.size()", fetch, gone))
                     .addStatement("return rows").build();
             }
-            return builder.addStatement("return $L", fetch).build();
+            if (!row.readsBack()) {
+                return builder.addStatement("return $L", fetch).build();
+            }
+            return builder.addStatement("$T<$T> rows = new $T<>()", LIST, RECORD, ARRAY_LIST)
+                .addCode(CodeBlock.builder().add("for ($T r : $L) {\n", RECORD, fetch).indent()
+                    .add(gone)
+                    .addStatement("rows.add(r)")
+                    .unindent().add("}\n").build())
+                .addStatement("return rows").build();
         }
-        return builder.returns(RECORD).addParameter(RECORD, "lifted")
+        builder.returns(RECORD).addParameter(RECORD, "lifted")
             .addStatement("if (lifted == null) return null")
             .addCode(targetDecl.build())
-            .addCode(declareKeys(row, input, CodeBlock.of("$T.of(lifted)", LIST)))
-            .addStatement("return $L.orElse(null)", fetchOne)
+            .addCode(declareKeys(row, input, CodeBlock.of("$T.of(lifted)", LIST)));
+        if (!row.readsBack()) {
+            return builder.addStatement("return $L.orElse(null)", fetchOne).build();
+        }
+        return builder.addStatement("$T r = $L.orElse(null)", RECORD, fetchOne)
+            .addStatement("if (r == null) return null")
+            .addCode(gone)
+            .addStatement("return r")
+            .build();
+    }
+
+    /** The local naming whether a record's key found its row, and the column it is selected under. */
+    private static final String FOUND = "found";
+    private static final String FOUND_COLUMN = "__found__";
+
+    /**
+     * The joins of a lift that reads back ({@link LiftQuery.Row#readsBack}), in one statement of two
+     * stages. First the records' rows, by their key: the table the lift starts at left-joined to the
+     * keys, so every key yields a row and one finding none yields it with the table's columns null,
+     * which {@link #FOUND} tells. Then the path: its hops inner-joined among themselves as one nested
+     * join, left-joined to the start by the first hop's columns, so a row found whose path reaches
+     * nothing yields one row with the hops null rather than none, and a row missing part way along
+     * never lets a later hop, a routine's call on its null columns among them, answer for it. The
+     * statement keeps the rows that reach the terminal table and the rows whose key found nothing,
+     * which throw; a row found with no path answer is dropped, the path's answer for it being none.
+     */
+    private static CodeBlock readBack(LiftQuery.Row row, KeyedValues input, String terminal) {
+        var joins = CodeBlock.builder().add(".leftJoin($L).on($L)", TARGET, input.on(ALIAS));
+        if (row.hops().isEmpty()) {
+            return joins.build();
+        }
+        var first = row.hops().getFirst();
+        var nested = CodeBlock.builder().add(first.routine() != null
+            ? CodeBlock.of("$T.lateral($L)", DSL, first.alias()) : CodeBlock.of("$L", first.alias()));
+        String previous = first.alias();
+        for (var hop : row.hops().subList(1, row.hops().size())) {
+            nested.add("$L", hopJoin(hop, previous));
+            previous = hop.alias();
+        }
+        var on = first.routine() != null ? CodeBlock.of("$T.trueCondition()", DSL) : hopCondition(first, TARGET);
+        return joins.add("\n.leftJoin($L).on($L)", nested.build(), on)
+            .add("\n.where($L.$L.isNull().or($L.$L.isNotNull()))", TARGET, row.key().getFirst().javaName(),
+                terminal, row.terminalKey().getFirst().javaName())
+            .build();
+    }
+
+    /**
+     * The throw of a lift that reads back, for a fetched row {@code r} whose record's key found no row:
+     * the row the record was handed for is gone. Empty for a lift that does not read back.
+     */
+    private static CodeBlock gone(LiftQuery.Row row) {
+        if (!row.readsBack()) {
+            return CodeBlock.of("");
+        }
+        return CodeBlock.builder()
+            .beginControlFlow("if (!r.get($L))", FOUND)
+            .addStatement("throw new $T($S + r.get(idx) + $S)", IllegalStateException.class,
+                "The row of " + row.table().sqlName() + " handed to " + row.coordinate() + " as record ",
+                " could not be read back by its key; it is gone")
+            .endControlFlow()
             .build();
     }
 
@@ -282,13 +367,15 @@ public final class LiftEmitter {
     /**
      * {@code rows}, one slot per position up to {@code count}, each row the statement fetches set at its
      * index. A slot holds one row: a second at one index throws jOOQ's {@code TooManyRowsException}, as
-     * the root single's {@code fetchOptional} does, rather than letting the last row win.
+     * the root single's {@code fetchOptional} does, rather than letting the last row win. Each row first
+     * meets {@code gone}, a lift's throw for a record whose row is gone, where it reads back.
      */
-    private static CodeBlock scatter(String count, CodeBlock statement) {
+    private static CodeBlock scatter(String count, CodeBlock statement, CodeBlock gone) {
         return CodeBlock.builder()
             .addStatement("$T<$T> rows = new $T<>($T.<$T>nCopies($L, null))", LIST, RECORD, ARRAY_LIST, COLLECTIONS,
                 RECORD, count)
             .add("for ($T r : $L) {\n", RECORD, statement).indent()
+            .add(gone)
             .beginControlFlow("if (rows.set(r.get(idx), r) != null)")
             .addStatement("throw new $T($S + r.get(idx) + $S)", TOO_MANY_ROWS,
                 "A path promising one row per lifted row reached several for row ", ", so no one of them is its answer")
@@ -311,6 +398,11 @@ public final class LiftEmitter {
         if (hop.routine() != null) {
             return RoutineStepEmitter.join(hop.alias());
         }
+        return CodeBlock.of(".join($L).on($L)", hop.alias(), hopCondition(hop, previous));
+    }
+
+    /** A hop's join condition from {@code previous}: its column pairs, and its condition where it has one. */
+    private static CodeBlock hopCondition(LiftQuery.Hop hop, String previous) {
         var pairs = new ArrayList<CodeBlock>();
         for (var pair : hop.pairs()) {
             pairs.add(ColumnComparison.equality(
@@ -319,7 +411,7 @@ public final class LiftEmitter {
                 CodeBlock.of("$L.$L", hop.alias(), pair.to().javaName()),
                 CatalogRefs.decodeBindingType(pair.to().bindingType())));
         }
-        var on = CodeBlock.of(".join($L).on($L)", hop.alias(), chained(pairs));
+        var on = chained(pairs);
         if (hop.filter() == null) {
             return on;
         }
@@ -463,7 +555,7 @@ public final class LiftEmitter {
             .build();
         if (row.list()) {
             return builder.addCode(declareKeys(row, input, CodeBlock.of("lifted")))
-                .addCode(scatter("lifted.size()", statement))
+                .addCode(scatter("lifted.size()", statement, CodeBlock.of("")))
                 .addStatement("return rows")
                 .build();
         }
@@ -565,7 +657,7 @@ public final class LiftEmitter {
             .unindent()
             .build();
         return builder.addCode(declareKeys(input, reads, CodeBlock.of("page")))
-            .addCode(scatter("page.size()", statement))
+            .addCode(scatter("page.size()", statement, CodeBlock.of("")))
             .addStatement("return rows")
             .build();
     }

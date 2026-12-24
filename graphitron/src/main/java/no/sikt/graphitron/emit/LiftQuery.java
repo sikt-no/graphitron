@@ -129,11 +129,11 @@ public final class LiftQuery {
     public enum Reach { ONE, SEVERAL_BY_KEY, UNJUDGED }
 
     /**
-     * The key each record hands a lift and where the lift binds it, in key order: the table whose key
-     * the record holds, that key's columns, read off the record, and the columns of the table the
-     * lift's statement starts at that each value is bound at. They are the same columns where the
-     * statement starts at the record's own table; where it starts one step on, at the table the step
-     * arrives at, the record's key is bound at the step's arriving columns.
+     * The key each record hands a lift and where the lift binds it, in key order: the table the record's
+     * columns are read off, those columns, and the columns of the table the lift's statement starts at
+     * that each value is bound at. They are the same columns where the record is a row of the table the
+     * statement starts at; a routine's row is read by its own columns and bound at the key of the table
+     * its re-read arrives at.
      */
     public record Binding(Table table, List<KeyColumn> read, List<KeyColumn> bound) {
         public Binding {
@@ -152,10 +152,15 @@ public final class LiftQuery {
      * one record or a list, whether it starts at a root or under an object, the table its statement
      * starts at and that table's primary key, the hops from that table to the one the target is read
      * off, empty for a service, its path's reach and whether a condition filters it, as the store
-     * states them for the path, and how each record's key binds at the table it starts at.
+     * states them for the path, how each record's key binds at the table it starts at, and whether it
+     * reads back: reads every record's row by its key at the table it starts at before any hop, a key
+     * finding no row there naming a row that is gone, which throws, path or no path. A row found there
+     * whose path reaches nothing is the path's answer, a null slot or no rows as {@link #slotted} says;
+     * a lift that does not read back answers a gone row as the path's answer too.
      */
     public record Row(String coordinate, String targetType, boolean list, boolean root, Table table,
-                      List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered, Binding binding) {
+                      List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered, Binding binding,
+                      boolean readsBack) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(targetType, "targetType");
@@ -169,7 +174,8 @@ public final class LiftQuery {
         /** A lift whose records are rows of the table it starts at, keyed by its primary key. */
         public Row(String coordinate, String targetType, boolean list, boolean root, Table table,
                    List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered) {
-            this(coordinate, targetType, list, root, table, key, hops, reach, filtered, new Binding(table, key, key));
+            this(coordinate, targetType, list, root, table, key, hops, reach, filtered, new Binding(table, key, key),
+                false);
         }
 
         /** A lift with no hops: the target is read off the lifted table itself, one row per record. */
@@ -186,15 +192,6 @@ public final class LiftQuery {
         /** The primary key of {@link #terminal()}, in key order. */
         public List<KeyColumn> terminalKey() {
             return hops.isEmpty() ? key : hops.getLast().key();
-        }
-
-        /**
-         * Whether the lift reads the records' own rows back: it starts at the table the records are of,
-         * binds their key at that table's own key and takes no hop. Only then does a record answering
-         * no row say its row is gone; along a path, no row is the answer where the read finds none.
-         */
-        public boolean rereads() {
-            return hops.isEmpty() && binding.table().equals(table) && binding.read().equals(binding.bound());
         }
 
         /**
@@ -260,13 +257,14 @@ public final class LiftQuery {
      * the producer is. A write's payload field reads after the write as any lift reads after a load,
      * and a routine read's payload field likewise.
      *
-     * <p>Each row is the lift as stored. Its statement starts where the lift starts: at the table whose
-     * key the records hold, or, where the lift starts at its path's first hop, at the table that hop
-     * arrives at, the records' key bound at the hop's arriving columns
-     * ({@code graphitron_occurrence_producer_lift_column}). The hops are the path's steps after that
-     * start, toward the need the lift walks. Whether it lifts one record or a list is what the child
-     * produces ({@code graphitron_occurrence_producer_result}), the many records a write taking a list
-     * hands its payload being a list; its path's reach and whether a condition filters it are
+     * <p>Each row is the lift as stored. Its statement starts at the table whose key the records hold,
+     * each record's key read off it and bound as {@code graphitron_occurrence_producer_lift_column}
+     * states, a routine's row by its own columns at the key of the table its re-read arrives at; the
+     * hops are the path's steps after the hop the lift starts at, else every step, toward the need the
+     * lift walks. Every such lift reads the records' rows back by their key before any hop
+     * ({@link Row#readsBack}), so a record whose row is gone throws. Whether it lifts one record or a
+     * list is what the child produces ({@code graphitron_occurrence_producer_result}), the many records
+     * a write taking a list hands its payload being a list; its path's reach and whether a condition filters it are
      * {@code graphitron_join_path_reach}'s, so a path reaching one row unfiltered answers every record
      * in its slot and any other the rows it finds, in the records' order and then the terminal
      * table's key. Every such lift is batched: it runs once over all the records the producer handed,
@@ -281,8 +279,8 @@ public final class LiftQuery {
         var tt = GRAPHITRON_TABLETYPE;
         var res = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
         var lc0 = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN.as("lift_first_key_column");
-        var kt = SQL_TABLE.as("lift_key_table");
-        var ks = SQL_SCHEMA.as("lift_key_schema");
+        var kt = SQL_TABLE.as("lift_read_table");
+        var ks = SQL_SCHEMA.as("lift_read_schema");
         var bt = SQL_TABLE.as("lift_start_table");
         var bs = SQL_SCHEMA.as("lift_start_schema");
         var r = GRAPHITRON_JOIN_PATH_REACH;
@@ -305,11 +303,12 @@ public final class LiftQuery {
             // The target binds a table, which its rows are read off.
             .join(tt).on(tt.GRAPH_NAME.eq(ft.GRAPH_NAME), tt.TYPE_NAME.eq(ft.TARGET_TYPE_NAME))
             .join(res).on(res.GRAPH_NAME.eq(o.GRAPH_NAME), res.COORDINATE.eq(o.COORDINATE))
-            .join(kt).on(kt.SOURCE_NAME.eq(kr.KEY_SOURCE_NAME), kt.TABLE_SCHEMA.eq(kr.KEY_SCHEMA),
-                kt.TABLE_NAME.eq(kr.KEY_TABLE))
-            .join(ks).on(ks.SOURCE_NAME.eq(kt.SOURCE_NAME), ks.TABLE_SCHEMA.eq(kt.TABLE_SCHEMA))
-            // The table the statement starts at: where the key's first column is bound.
+            // The table the statement starts at, where the key's first column is bound, and the one the
+            // records' columns are read off.
             .join(lc0).on(lc0.GRAPH_NAME.eq(kr.GRAPH_NAME), lc0.COORDINATE.eq(kr.COORDINATE), lc0.KEY_POSITION.eq(0))
+            .join(kt).on(kt.SOURCE_NAME.eq(lc0.READ_SOURCE_NAME), kt.TABLE_SCHEMA.eq(lc0.READ_SCHEMA),
+                kt.TABLE_NAME.eq(lc0.READ_TABLE))
+            .join(ks).on(ks.SOURCE_NAME.eq(kt.SOURCE_NAME), ks.TABLE_SCHEMA.eq(kt.TABLE_SCHEMA))
             .join(bt).on(bt.SOURCE_NAME.eq(lc0.BOUND_SOURCE_NAME), bt.TABLE_SCHEMA.eq(lc0.BOUND_SCHEMA),
                 bt.TABLE_NAME.eq(lc0.BOUND_TABLE))
             .join(bs).on(bs.SOURCE_NAME.eq(bt.SOURCE_NAME), bs.TABLE_SCHEMA.eq(bt.TABLE_SCHEMA))
@@ -338,7 +337,7 @@ public final class LiftQuery {
                     start.table(), rec.value5(), hops.stream().map(PathHop::hop).toList(),
                     Reach.valueOf(rec.value9()), rec.value10(),
                     new Binding(rec.value6(), binding.stream().map(BoundColumn::read).toList(),
-                        binding.stream().map(BoundColumn::bound).toList()));
+                        binding.stream().map(BoundColumn::bound).toList()), true);
             });
     }
 
@@ -481,23 +480,19 @@ public final class LiftQuery {
     private record BoundColumn(KeyColumn read, KeyColumn bound) {}
 
     /**
-     * The key {@code lift} reads off each record and where it binds it, in key order: the column of the
-     * key's constraint at each position, and the column the lift's column states bound there.
+     * The key {@code lift} reads off each record and where it binds it, in key order, as the lift's
+     * columns state them: the column each value is read off and the column it is bound at.
      */
     private static Field<List<BoundColumn>> binding(no.sikt.graphitron.model.tables.GraphitronOccurrenceProducerLift lift) {
         var lc = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
-        var kc = SQL_CONSTRAINT_COLUMN.as("lift_key_column");
         var read = SQL_COLUMN.as("lift_read_column");
         var bound = SQL_COLUMN.as("lift_bound_column");
         return multiset(
             select(read.COLUMN_NAME, read.JOOQ_NAME, read.BINDING_TYPE, read.DATABASE_TYPE,
                 bound.COLUMN_NAME, bound.JOOQ_NAME, bound.BINDING_TYPE, bound.DATABASE_TYPE)
                 .from(lc)
-                .join(kc).on(kc.SOURCE_NAME.eq(lift.KEY_SOURCE_NAME), kc.TABLE_SCHEMA.eq(lift.KEY_SCHEMA),
-                    kc.TABLE_NAME.eq(lift.KEY_TABLE), kc.CONSTRAINT_NAME.eq(lift.KEY_CONSTRAINT),
-                    kc.POSITION.eq(lc.KEY_POSITION))
-                .join(read).on(read.SOURCE_NAME.eq(kc.SOURCE_NAME), read.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
-                    read.TABLE_NAME.eq(kc.TABLE_NAME), read.COLUMN_NAME.eq(kc.COLUMN_NAME))
+                .join(read).on(read.SOURCE_NAME.eq(lc.READ_SOURCE_NAME), read.TABLE_SCHEMA.eq(lc.READ_SCHEMA),
+                    read.TABLE_NAME.eq(lc.READ_TABLE), read.COLUMN_NAME.eq(lc.READ_COLUMN))
                 .join(bound).on(bound.SOURCE_NAME.eq(lc.BOUND_SOURCE_NAME), bound.TABLE_SCHEMA.eq(lc.BOUND_SCHEMA),
                     bound.TABLE_NAME.eq(lc.BOUND_TABLE), bound.COLUMN_NAME.eq(lc.BOUND_COLUMN))
                 .where(lc.GRAPH_NAME.eq(lift.GRAPH_NAME), lc.COORDINATE.eq(lift.COORDINATE))

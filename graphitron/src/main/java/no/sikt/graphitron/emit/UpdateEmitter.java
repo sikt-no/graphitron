@@ -352,17 +352,10 @@ public final class UpdateEmitter {
                     if (lift.list()) {
                         field.returns(ParameterizedTypeName.get(LIST, RECORD))
                             .addStatement("$T<$T> lifted = $L(env, dsl, written)", LIST, RECORD, name + "Lift");
-                        if (lift.rereads()) {
-                            // Only a re-read of the rows written finds one gone; along a path no row is the answer.
-                            field.addCode(missingRows(row, "lifted.stream().anyMatch(java.util.Objects::isNull)"));
-                        }
                     } else {
                         field.returns(RECORD)
                             .addStatement("if (written.isEmpty()) return null")
                             .addStatement("$T lifted = $L(env, dsl, written.get(0))", RECORD, name + "Lift");
-                        if (lift.rereads()) {
-                            field.addCode(missingRows(row, "lifted == null"));
-                        }
                     }
                     payloadFields.put(data.fieldName(), field.addStatement("return lifted").build());
                 }

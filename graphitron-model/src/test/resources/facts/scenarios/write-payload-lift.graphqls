@@ -42,21 +42,23 @@ type Mutation {
 }
 
 # Each payload field is lifted off the rows written, keyed on the written table's primary key: the
-# target's own where the path is empty, the source's where it takes a step. The actors' path leaves film
-# on its own key, so their lift starts at that first hop and binds the film key at film_actor.film_id;
-# the film and the original language leave on a foreign key of the written row, so their lift starts
-# at the written table. The category's children leave on category's own key and arrive at the foreign
-# key pointing back, so their lift binds the written category's key at parent_category_id. A write taking a list hands many keys, whatever the field declares.
+# target's own where the path is empty, the source's where it takes a step. Every lift starts at the
+# written table, binding the key read off each row written at that table's own key: the rows written
+# are read back by their key first, so a key whose row is gone is told apart from a path reaching
+# nothing, and every step of a path is a hop after it. That holds where the first hop leaves on the
+# written table's own key too, the actors' through film_actor and the category's children back along
+# the foreign key pointing at the one written, whose key binds at the written table all the same and
+# not at that hop's arrival. A write taking a list hands many keys, whatever the field declares.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
   coordinate,                               read,    arity, key_table, origin, path_target_type, start_position
-  Mutation.addFilmWithActors.actors,        COLUMNS, ONE,   film,      SOURCE, Actor,            0
+  Mutation.addFilmWithActors.actors,        COLUMNS, ONE,   film,      SOURCE, Actor,
   Mutation.addFilmWithActors.film,          COLUMNS, ONE,   film,      TARGET, Film,
   Mutation.refileInventory.film,            COLUMNS, ONE,   inventory, SOURCE, Film,
   Mutation.refileInventory.inventory,       COLUMNS, ONE,   inventory, TARGET, Inventory,
   Mutation.renameCategory.category,         COLUMNS, ONE,   category,  TARGET, Category,
-  Mutation.renameCategory.children,         COLUMNS, ONE,   category,  SOURCE, Category,         0
-  Mutation.retitleFilms.actors,             COLUMNS, MANY,  film,      SOURCE, Actor,            0
+  Mutation.renameCategory.children,         COLUMNS, ONE,   category,  SOURCE, Category,
+  Mutation.retitleFilms.actors,             COLUMNS, MANY,  film,      SOURCE, Actor,
   Mutation.retitleFilms.films,              COLUMNS, MANY,  film,      TARGET, Film,
   Mutation.retitleFilms.originalLanguages,  COLUMNS, MANY,  film,      SOURCE, Language,
   """)
@@ -64,13 +66,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
   coordinate,                              key_position, read_table, read_column,  bound_table, bound_column
-  Mutation.addFilmWithActors.actors,       0,            film,       film_id,      film_actor,  film_id
+  Mutation.addFilmWithActors.actors,       0,            film,       film_id,      film,        film_id
   Mutation.addFilmWithActors.film,         0,            film,       film_id,      film,        film_id
   Mutation.refileInventory.film,           0,            inventory,  inventory_id, inventory,   inventory_id
   Mutation.refileInventory.inventory,      0,            inventory,  inventory_id, inventory,   inventory_id
   Mutation.renameCategory.category,        0,            category,   category_id,  category,    category_id
-  Mutation.renameCategory.children,        0,            category,   category_id,  category,    parent_category_id
-  Mutation.retitleFilms.actors,            0,            film,       film_id,      film_actor,  film_id
+  Mutation.renameCategory.children,        0,            category,   category_id,  category,    category_id
+  Mutation.retitleFilms.actors,            0,            film,       film_id,      film,        film_id
   Mutation.retitleFilms.films,             0,            film,       film_id,      film,        film_id
   Mutation.retitleFilms.originalLanguages, 0,            film,       film_id,      film,        film_id
   """)

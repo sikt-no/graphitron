@@ -167,7 +167,11 @@ type Mutation {
 
 A path may step through a xref:routine.adoc[`@routine`] on the way, as under a field of the written table's own type: the function is called once per row of the table the step departs, its arguments bound as the `argMapping` writes.
 
-The film is the one the updated row points at after the update. Where the path reaches at most one row from each row written, the field answers one value per row written, in the order the rows were written, and `null` where the read finds no row: a film with no original language answers `null` in its place. Where it can reach several, as through a junction table, the field answers the rows it finds, in the order the rows were written and then by the target table's key.
+The read is one statement over every row the write handed the payload, in two stages. First it reads the rows written back from the write-target table by their keys, then it follows the path from them. The film is the one the updated row points at after the update.
+
+A row written that the first stage does not find is gone: it was deleted after the write committed, or row-level security hides it from the read. The field then errors, whether or not it follows a path, and the write stands. It never answers such a row with `null` or by leaving it out, since that would read as the path reaching nothing.
+
+A row the first stage finds but the path reaches nothing from is an ordinary answer. Where the path reaches at most one row from each row written, with no condition filtering it, the field answers one value per row written, in the order the rows were written, and `null` where the path reaches no row: a film with no original language answers `null` in its place. Where it can reach several, as through a junction table, or a condition filters it, the field answers the rows it finds, in the order the rows were written and then by the target table's key, and a row written that reaches none adds nothing.
 
 [[_naming_the_delete_write_target]]
 == Naming the DELETE write target
