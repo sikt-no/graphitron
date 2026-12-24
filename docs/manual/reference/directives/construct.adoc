@@ -1,12 +1,12 @@
 = @construct
-:description: Build a field's object from its parent's row, filling the slots its type's fields read from the parent's columns.
+:description: Build a field's object from its parent, filling the slots its type's fields read from the parent's columns or the accessors of the object a service returns.
 :!toc:
 
-Builds the annotated field's object from its parent's row. The field returns a single object type with no xref:table.adoc[`@table`]; each of that type's fields reads a named value, a _slot_, and the mapping says which column of the parent fills each. One such type serves every parent, whatever each parent calls the column, so a stub for an entity another subgraph owns needs no view or table behind it to be reached from several tables.
+Builds the annotated field's object from its parent's row, or from the object a service returns (see <<under-a-services-object>>). The field returns a single object type with no xref:table.adoc[`@table`]; each of that type's fields reads a named value, a _slot_, and the mapping says what of the parent fills each: a column of its row, or under an object a chain of its accessors. One such type serves every parent, whatever each parent calls the column, so a stub for an entity another subgraph owns needs no view or table behind it to be reached from several tables.
 
-The field runs no query of its own: its values are columns of the row its parent is read from, selected in the parent's query.
+The field runs no query of its own. Under a table row its values are columns of that row, selected in the parent's query; under an object a service returns they are read off the object (see <<under-a-services-object>>).
 
-The slot columns are selected by the parent's query as graphitron renders it from the fact store, which it does for many `@table` types read by root fields, though not yet for all: not where the query reads a session value, nests a nesting field inside another, or is reached other than through such queries. A construct under such a parent is not generated yet, and neither the editor nor `graphitron:validate` reports it; the build stops with a Graphitron error naming the field and why the parent's query is not rendered so. A plain nesting field returning a type a `@construct` builds is generated the same way, each slot filled from the parent's column of the slot's own name.
+Under a table row, the slot columns are selected by the parent's query as graphitron renders it from the fact store, which it does for many `@table` types read by root fields, though not yet for all: not where the query reads a session value, nests a nesting field inside another, or is reached other than through such queries. A construct under such a parent is not generated yet, and neither the editor nor `graphitron:validate` reports it; the build stops with a Graphitron error naming the field and why the parent's query is not rendered so. A plain nesting field returning a type a `@construct` builds is generated the same way, each slot filled from the parent's column of the slot's own name.
 
 == SDL signature
 
@@ -46,7 +46,21 @@ A construct whose every mapping entry is a text reads nothing from its parent, s
 * no source at all, or an object of a class the graph does not know;
 * a table row under one parent and an object under another.
 
-A right-hand side that lands nowhere in the parent is refused at the mapping (xref:../defects.adoc#argmapping-path-unresolved[`ARGMAPPING_PATH_UNRESOLVED`]), the detail the right-hand side as written: under a table row, one naming no column of the parent's table, by its SQL or its jOOQ name, or a path of more than one name, which names nothing in a row; under an object a `@service` hands back, one naming no chain of the object's members, the detail then naming the object's class as well. Every entry is judged, whether or not a field of the built type reads the slot it names.
+A right-hand side that lands nowhere in the parent is refused at the mapping (xref:../defects.adoc#argmapping-path-unresolved[`ARGMAPPING_PATH_UNRESOLVED`]), the detail the right-hand side as written: under a table row, one naming no column of the parent's table, by its SQL or its jOOQ name, or a path of more than one name, which names nothing in a row; under an object a `@service` hands back, one naming no chain of the object's members, the detail then naming the object's class as well, and where a name is answered by several members, which, and on which class. Every entry is judged, whether or not a field of the built type reads the slot it names.
+
+[#under-a-services-object]
+== Under an object a service returns
+
+Where the field's parent is an object a xref:service.adoc[`@service`] hands back, there is no row and no query: the construct is built off the object. Each right-hand side is a chain of names separated by dots, the first a member of the object's class and each further one a member of the class the one before delivers. A record offers its components, any other class its `get` and `is` getters, and a name resolves only where exactly one member answers it: a bean spelling a property as both `getOriginal()` and `isOriginal()` answers `original` twice and resolves it to neither, which is refused as above.
+
+[source,graphql]
+----
+type LanguageHolder {           # backed by a record LanguageHolder(Integer languageId, int languageNumber, String label, LanguageRef ref)
+  stub: LanguageStub @construct(argMapping: "language_id: ref.languageId, number: languageNumber, label: label")
+}
+----
+
+Here `language_id` is filled from `ref().languageId()`, `number` from the primitive `languageNumber()`, boxed, and `label` from `label()`. A member that is `null` midway in a chain reads as `null` rather than failing, and a parent that is itself `null` builds nothing. Where the service's result is wrapped as an outcome, its type declaring an `errors` field, the construct reads the value the outcome holds, and builds nothing where the service failed.
 
 [#a-text-as-a-slots-value]
 == A text as a slot's value
@@ -112,7 +126,7 @@ type Language @table(name: "language") {
 
 == When the object is `null`
 
-The constructed object is `null` where the columns filling its slots say so, decided in the parent's query and never in a fetcher. A foreign `@nodeId` field counts by its key slots, `null` where any of the columns filling them is, as the id it encodes would be. If the type has non-null fields reading slots, the object is `null` where any of them would be; otherwise where all of them would be. In the example below `OwnerStub`, whose one field is a non-null id, is `null` under `Film` where the film's `original_language_id` is, and under `Language` where its `language_id` is: the columns the mappings fill the key slot from, not a column of the slot's own name. On a non-null field a `null` object is GraphQL's non-null error. See xref:../../how-to/map-types-to-tables.adoc#single-object-null[When a single object resolves to `null`].
+The constructed object is `null` where the values filling its slots say so. Under a table row those are columns, and it is decided in the parent's query, never in a fetcher; under an object a service returns they are the values the accessor chains read, and the construct's fetcher decides it by the same rule, there being no query. A foreign `@nodeId` field counts by its key slots, `null` where any of the columns filling them is, as the id it encodes would be. If the type has non-null fields reading slots, the object is `null` where any of them would be; otherwise where all of them would be. In the example below `OwnerStub`, whose one field is a non-null id, is `null` under `Film` where the film's `original_language_id` is, and under `Language` where its `language_id` is: the columns the mappings fill the key slot from, not a column of the slot's own name. On a non-null field a `null` object is GraphQL's non-null error. See xref:../../how-to/map-types-to-tables.adoc#single-object-null[When a single object resolves to `null`].
 
 [source,graphql]
 ----
@@ -136,7 +150,7 @@ Every value filling one slot has the same Java type, under every parent, after a
 == Constraints
 
 * The field returns a single object type bound to no table. A list, a `@table` type, an interface, a union, a scalar or an enum is refused (xref:../defects.adoc#construct-target-invalid[`CONSTRUCT_TARGET_INVALID`]), the detail naming what the field returns.
-* A `@construct` claims how its field binds, as an `@externalField` does, and runs nothing: its field is built from the parent's row and nothing else. Beside a `@service`, a `@routine`, a `@mutation`, a `@lookupKey`, a `@field`, a `@nodeId`, an `@externalField`, a `@reference` or a `@splitQuery` it is refused (xref:../defects.adoc#claims-conflict[`CLAIMS_CONFLICT`]).
+* A `@construct` claims how its field binds, as an `@externalField` does, and runs nothing: its field is built from its parent and nothing else. Beside a `@service`, a `@routine`, a `@mutation`, a `@lookupKey`, a `@field`, a `@nodeId`, an `@externalField`, a `@reference` or a `@splitQuery` it is refused (xref:../defects.adoc#claims-conflict[`CLAIMS_CONFLICT`]).
 
 == See also
 

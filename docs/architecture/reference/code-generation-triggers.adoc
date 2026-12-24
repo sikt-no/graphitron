@@ -156,7 +156,10 @@ by accessor calls on an object, `ACCESSOR`. A path's origin says where it came f
 
 | `EMPTY`
 | The path ends where it starts: a column on its own table, a plain type nested in its parent's
-  table, an argument filtering its own field's table.
+  table, an argument filtering its own field's table. Under an object a service hands back, a
+  `@construct` field's path is an `ACCESSOR` path of this origin with no step, the object passed
+  through to the fields of the type it builds, as a construct under a table parent passes its
+  parent's row through: the fields read the slots the mapping fills, not members of their own name.
 |===
 
 include::examples/_code-generation-triggers.adoc[tag=RunningExample-graphitron_path]
