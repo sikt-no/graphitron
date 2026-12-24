@@ -12,4 +12,9 @@ public final class LanguageFlagsService {
     public static LanguageFlags byId(Integer languageId) {
         return languageId == null ? null : new LanguageFlags(languageId, null, false);
     }
+
+    /** The same flags held one accessor down; {@code null} for a null id. */
+    public static LanguageFlagsHolder held(Integer languageId) {
+        return languageId == null ? null : new LanguageFlagsHolder(byId(languageId));
+    }
 }

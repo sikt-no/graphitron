@@ -132,7 +132,8 @@ public final class ConstructEmission {
             Objects.requireNonNull(slot, "slot");
             chain = List.copyOf(chain);
             if (chain.isEmpty()) {
-                throw new IllegalArgumentException("a value fill of " + slot + " calls no member");
+                throw new IllegalStateException("Graphitron model bug (construct): the store fills the slot " + slot
+                    + " off an object with an accessor landing that calls no member");
             }
         }
     }
@@ -159,8 +160,8 @@ public final class ConstructEmission {
         /** The chain filling {@code slot}. */
         public ValueSlot slot(String slot) {
             return slots.stream().filter(v -> v.slot().equals(slot)).findFirst()
-                .orElseThrow(() -> new IllegalStateException("The store states no value filling the slot " + slot
-                    + " of " + type + " under " + field));
+                .orElseThrow(() -> new IllegalStateException("Graphitron model bug (construct): the store states "
+                    + "no value filling the slot " + slot + " of " + type + " under " + field));
         }
     }
 

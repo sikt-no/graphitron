@@ -4,12 +4,18 @@
 # of code_read_slot_name carrying a reach of two, while label reaches getLabel() alone, a reach of
 # one. LanguageFlags.ambiguous maps label to original, which resolves on no member: the accessor
 # landing resolves a name only where exactly one member answers it, so the pair has no step and no
-# landing, and is ARGMAPPING_PATH_UNRESOLVED at the mapping. The near miss, LanguageFlags.stub, maps
-# every slot to a name one member answers and lands each.
+# landing, and is ARGMAPPING_PATH_UNRESOLVED at the mapping, its detail saying original names
+# several members of LanguageFlags. LanguageFlagsHolder.deep reaches the same name a step down,
+# through flags(), so the detail names the class the step before delivers. The near miss,
+# LanguageFlags.stub, maps every slot to a name one member answers and lands each.
 
 type LanguageFlags {
   ambiguous: LanguageStub @construct(argMapping: "language_id: languageId, number: number, label: original")
   stub: LanguageStub @construct(argMapping: "language_id: languageId, number: number, label: label")
+}
+
+type LanguageFlagsHolder {
+  deep: LanguageStub @construct(argMapping: "language_id: flags.languageId, number: flags.number, label: flags.original")
 }
 
 type LanguageStub {
@@ -21,6 +27,8 @@ type LanguageStub {
 type Query {
   flags(languageId: Int): LanguageFlags
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguageFlagsService", method: "byId"})
+  heldFlags(languageId: Int): LanguageFlagsHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguageFlagsService", method: "held"})
 }
 
 extend schema @assertContains(relation: "code_read_slot_name", where: "class_name = 'no.sikt.graphitron.rewrite.test.services.LanguageFlags'", rows: """
@@ -36,13 +44,30 @@ extend schema @assertAbsent(relation: "code_read_slot_name", where: "class_name 
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "true", rows: """
-  coordinate,              code
-  LanguageFlags.ambiguous, ARGMAPPING_PATH_UNRESOLVED
+  coordinate,               code
+  LanguageFlags.ambiguous,  ARGMAPPING_PATH_UNRESOLVED
+  LanguageFlagsHolder.deep, ARGMAPPING_PATH_UNRESOLVED
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ARGMAPPING_PATH_UNRESOLVED'", rows: """
   code,                       detail
-  ARGMAPPING_PATH_UNRESOLVED, original on no.sikt.graphitron.rewrite.test.services.LanguageFlags
+  ARGMAPPING_PATH_UNRESOLVED, "original on no.sikt.graphitron.rewrite.test.services.LanguageFlags, where original names several members of no.sikt.graphitron.rewrite.test.services.LanguageFlags"
+  ARGMAPPING_PATH_UNRESOLVED, "flags.original on no.sikt.graphitron.rewrite.test.services.LanguageFlagsHolder, where original names several members of no.sikt.graphitron.rewrite.test.services.LanguageFlags"
+  """)
+
+# Each name a path asks for is looked up once, with how many members answer it: the head on the
+# object's class, a later name on the class the call before delivers. A reach of two is where the
+# path stops, and the defect reads its detail off that lookup.
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_accessor_lookup", where: "call_coordinate = 'Query.flags.ambiguous'", rows: """
+  target_name, position, slot_name,  reach
+  label,       0,        original,   2
+  language_id, 0,        languageId, 1
+  number,      0,        number,     1
+  """)
+extend schema @expectEquals(relation: "graphitron_argmapping_landing_accessor_lookup", where: "call_coordinate = 'Query.heldFlags.deep' AND target_name = 'label'", rows: """
+  position, class_name,                                                    slot_name, reach
+  0,        no.sikt.graphitron.rewrite.test.services.LanguageFlagsHolder, flags,     1
+  1,        no.sikt.graphitron.rewrite.test.services.LanguageFlags,       original,  2
   """)
 
 # The ambiguous name takes no step, so the pair has no landing; the near miss lands every pair.

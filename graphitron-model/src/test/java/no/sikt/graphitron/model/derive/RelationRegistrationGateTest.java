@@ -296,6 +296,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_argmapping_landing_occurrence", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing_column", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing_accessor", Arm.DERIVED);
+        registrations.put("graphitron_argmapping_landing_accessor_lookup", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing_accessor_step", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing_deferral", Arm.DERIVED);
         registrations.put("graphitron_call_context_key", Arm.DERIVED);

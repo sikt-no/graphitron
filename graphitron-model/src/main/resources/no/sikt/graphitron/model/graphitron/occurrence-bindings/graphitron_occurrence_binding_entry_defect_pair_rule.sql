@@ -115,9 +115,13 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
   -- are written here, once the depths have said what each parent is. Judged where the parent is one
   -- table's row or an object of a class the graph reads: no source or an unknown class is
   -- CONSTRUCT_SOURCE_UNSUPPORTED's, and a row of several tables is not judged. The detail is the
-  -- right-hand side as written, and under an object the object's class.
+  -- right-hand side as written, and under an object the object's class. Where the path stops at a
+  -- name several members of the class it is looked up on answer, its lookup says so, and the detail
+  -- names the name and that class; a path stops at the first such name, so an entry has at most one.
   SELECT c.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-         'ARGMAPPING_PATH_UNRESOLVED', p.bound_to || COALESCE(' on ' || so.class_name, '')
+         'ARGMAPPING_PATH_UNRESOLVED',
+         p.bound_to || COALESCE(' on ' || so.class_name, '')
+           || COALESCE(', where ' || al.slot_name || ' names several members of ' || al.class_name, '')
     FROM graphitron_argmapping_entry_call c
     JOIN graphitron_argmapping_pair p
       ON p.graph_name = c.graph_name AND p.coordinate = c.coordinate AND p.directive_name = c.directive_name
@@ -127,6 +131,10 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
       ON s.graph_name = c.graph_name AND s.coordinate = c.call_coordinate
     LEFT JOIN graphitron_occurrence_source_object so
       ON so.graph_name = s.graph_name AND so.coordinate = s.coordinate
+    LEFT JOIN graphitron_argmapping_landing_accessor_lookup al
+      ON al.graph_name = c.graph_name AND al.coordinate = c.coordinate AND al.directive_name = c.directive_name
+     AND al.ordinal = c.ordinal AND al.owner = c.owner AND al.target_kind = c.target_kind
+     AND al.target_name = c.target_name AND al.call_coordinate = c.call_coordinate AND al.reach > 1
    WHERE c.graph_name = ?1 AND c.directive_name = 'construct'
      AND (so.class_name IS NOT NULL OR s.tables = 'ONE')
      AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l

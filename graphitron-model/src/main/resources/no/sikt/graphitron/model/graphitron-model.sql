@@ -4372,6 +4372,47 @@ COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_class_source_ref
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor.target_class_name_ref IS 'the name half of the class''s key, equal to target_class_name while the class stands';
 COMMENT ON COLUMN graphitron_argmapping_landing_accessor.last_position IS 'the position of the chain''s last member call, its graphitron_argmapping_landing_accessor_step row: the landing is that step, and the chain is every step of the pair under the occurrence up to it';
 
+CREATE TABLE graphitron_argmapping_landing_accessor_lookup (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  directive_name    VARCHAR   NOT NULL,
+  ordinal           INT       NOT NULL,
+  owner             VARCHAR   NOT NULL,
+  target_kind       VARCHAR   NOT NULL,
+  target_name       VARCHAR   NOT NULL,
+  call_coordinate   VARCHAR   NOT NULL,
+  position          INT       NOT NULL,
+  class_source_name VARCHAR   NOT NULL,
+  class_name        VARCHAR   NOT NULL,
+  slot_name         VARCHAR   NOT NULL,
+  reach             INT       NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate, position),
+  -- The pair, so a lookup cannot outlive what an author wrote.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
+    REFERENCES graphitron_argmapping_pair (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
+    ON DELETE CASCADE,
+  -- The construct occurrence, so a place the corpus no longer reaches takes its rows.
+  FOREIGN KEY (graph_name, call_coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  CHECK (position >= 0),
+  CHECK (reach >= 1)
+);
+COMMENT ON TABLE graphitron_argmapping_landing_accessor_lookup IS 'One name a @construct mapping entry''s path looks up on a class under one occurrence of the construct field, with how many members of that class answer it: one row per entry, construct occurrence and position the path reaches. For example label: original on @construct at LanguageFlags.ambiguous looks up original on LanguageFlags at 0, where getOriginal() and isOriginal() both answer, a reach of two.';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.coordinate IS 'the construct field; with the six columns after it, the pair';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.directive_name IS 'always construct';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.ordinal IS 'its application''s ordinal';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.owner IS 'what the mapping is written under in its application';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.target_kind IS 'what the pair''s left side is';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.target_name IS 'the pair''s left side';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.call_coordinate IS 'the construct occurrence, completing the landing''s key';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.position IS 'the name''s place in the path, 0 for the head, looked up on the parent''s object''s class; a later one is looked up on the class the member called at the position before delivers, completing the key';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.class_source_name IS 'the classpath entry of the class looked on, as the graph''s classpath resolves its name';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.class_name IS 'the class the name is looked up on';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.slot_name IS 'the name looked up, the path''s name at this position; with the two columns before it, a code_read_slot_name row';
+COMMENT ON COLUMN graphitron_argmapping_landing_accessor_lookup.reach IS 'how many members of the class the name reaches, as code_read_slot_name states: at one the path calls that member, its graphitron_argmapping_landing_accessor_step at this position; at more the path stops here, ambiguous';
+
 CREATE TABLE graphitron_argmapping_landing_accessor_step (
   graph_name       VARCHAR   NOT NULL,
   coordinate       VARCHAR   NOT NULL,
@@ -4395,6 +4436,13 @@ CREATE TABLE graphitron_argmapping_landing_accessor_step (
   -- The construct occurrence, so a place the corpus no longer reaches takes its rows.
   FOREIGN KEY (graph_name, call_coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  -- The lookup that found the member, so a call goes with the name it answers.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate, position)
+    REFERENCES graphitron_argmapping_landing_accessor_lookup (graph_name, coordinate, directive_name, ordinal,
+                                                             owner, target_kind, target_name, call_coordinate,
+                                                             position)
+    ON DELETE CASCADE,
   CHECK (position >= 0)
 );
 COMMENT ON TABLE graphitron_argmapping_landing_accessor_step IS 'One member a @construct mapping entry''s path calls on the parent''s object under one occurrence of the construct field, as far as the path resolves: one row per entry, construct occurrence and position. For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() at 0 and languageId() at 1.';
@@ -7630,6 +7678,9 @@ ALTER TABLE graphitron_argmapping_landing_accessor ADD FOREIGN KEY (target_class
   REFERENCES code_class (source_name, class_name) ON DELETE SET NULL;
 ALTER TABLE graphitron_argmapping_landing_accessor_step ADD FOREIGN KEY (slot_source_name, slot_class_name, slot_method_name, slot_descriptor)
   REFERENCES code_read_slot (source_name, class_name, method_name, descriptor) ON DELETE CASCADE;
+-- The name looked up on the class, so a lookup goes with a name the class no longer offers.
+ALTER TABLE graphitron_argmapping_landing_accessor_lookup ADD FOREIGN KEY (class_source_name, class_name, slot_name)
+  REFERENCES code_read_slot_name (source_name, class_name, slot_name) ON DELETE CASCADE;
 -- The landing's last member call, so a landing holds a chain that reaches it and goes with it.
 ALTER TABLE graphitron_argmapping_landing_accessor ADD FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner,
                                                                     target_kind, target_name, call_coordinate, last_position)
@@ -15592,6 +15643,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_argmapping_landing'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_column'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_accessor'),
+  ('occurrence-bindings', 'graphitron_argmapping_landing_accessor_lookup'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_accessor_step'),
   ('occurrence-bindings', 'graphitron_occurrence_slot_fill'),
   ('occurrence-bindings', 'graphitron_field_slot_fill_type'),
@@ -16942,7 +16994,7 @@ INSERT INTO meta_grain VALUES
    'one Java type one field fills one slot of the type it returns with from one kind of source, in one graph',
    'graph_name, coordinate, element_coordinate, position, value_type, kind', 'sdl'),
   ('graph-argmapping-pair-call-position',
-   'one member call at one position of the path one @construct mapping pair names under one occurrence of its field, as far as the path resolves, in one graph',
+   'one position the path one @construct mapping pair names reaches under one occurrence of its field, in one graph',
    'graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate, position', 'sdl'),
   ('construct-parent',
    'one field carrying a @construct, in one graph',
@@ -18967,10 +19019,14 @@ INSERT INTO meta_relation VALUES
    'The chain of members on the parent''s object one @construct mapping entry names under one occurrence of the construct field: one row per entry and construct occurrence whose parent is a service''s object and whose path names one member a name.',
    'For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() on the LanguageHolder, then languageId() on what it delivers, declared java.lang.Integer.',
    'A @construct''s right-hand side under a service''s object, resolved once per pair and construct occurrence, and shaped as graphitron_accessor_path is: the class it starts on, the class it reaches with a reference into code_class, and its member calls in order, graphitron_argmapping_landing_accessor_step. Each name resolves on code_read_slot_name with a reach of one, as a field''s own accessor path resolves its name, the two reading that fact each with its own rule. The value fill of a slot, the slot''s Java type, the absence of a field it fills and the construct''s fetcher read it, and a pair whose path does not resolve to its last name has no row and a defect, whether or not a field reads its slot. Written by occurrence-bindings once the steps are whole, from the step at the path''s last name, with its supertype rows, cascading from them.'),
+  ('graphitron_argmapping_landing_accessor_lookup', 'graph-argmapping-pair-call-position', 'graphitron',
+   'One name a @construct mapping entry''s path looks up on a class under one occurrence of the construct field, with how many members of that class answer it: one row per entry, construct occurrence and position the path reaches.',
+   'For example label: original on @construct at LanguageFlags.ambiguous looks up original on LanguageFlags at 0, where getOriginal() and isOriginal() both answer, a reach of two.',
+   'Which name a path asks for at each position, on which class and how it is answered, stated once so the readers of the answer do not each walk the path to find it: the member call at that position, graphitron_argmapping_landing_accessor_step, reads the lookups answered by one member, and ARGMAPPING_PATH_UNRESOLVED reads the one answered by several to say where the path stopped. Stepped with the calls, a position at a time: the head on the parent''s object''s class, each later name on the class the call before delivers, so a path is looked up as far as it resolves. Written by occurrence-bindings ahead of the calls, cascading from the pair, the construct occurrence and the code_read_slot_name row it reads.'),
   ('graphitron_argmapping_landing_accessor_step', 'graph-argmapping-pair-call-position', 'graphitron',
    'One member a @construct mapping entry''s path calls on the parent''s object under one occurrence of the construct field, as far as the path resolves: one row per entry, construct occurrence and position.',
    'For example languageId: ref.languageId on @construct at LanguageHolder.owner calls ref() at 0 and languageId() at 1.',
-   'The construct''s fetcher calls the chain member by member, null-safely, so the members are stated in order, each keyed to the code_read_slot it calls. Stepped as graphitron_argmapping_step is, a position at a time, each step resolving the next name on the class the one before delivers, so a path is walked as far as it resolves and its landing is the step at its last name: a path that stops short has steps and no landing. Written by occurrence-bindings ahead of the accessor landing, cascading from the pair, the construct occurrence and the member.'),
+   'The construct''s fetcher calls the chain member by member, null-safely, so the members are stated in order, each keyed to the code_read_slot it calls. Stepped as graphitron_argmapping_step is, a position at a time, each call the one member that answers its position''s lookup, graphitron_argmapping_landing_accessor_lookup, where exactly one does, so a path is walked as far as it resolves and its landing is the step at its last name: a path that stops short has steps and no landing. Written by occurrence-bindings after its position''s lookups and ahead of the accessor landing, cascading from the lookup and the member.'),
   ('graphitron_ast_argmapping_pair_entry', 'sdl-argmapping-pair', 'graphitron',
    'One entry of an argMapping as one document wrote it: at this position in this mapping, this parameter is bound to this.',
    'For example argMapping: "customerId: input.customerId, session: $session" gives two rows, customerId bound to input.customerId at position 0 and session to $session at 1.',

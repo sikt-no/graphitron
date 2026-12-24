@@ -11,6 +11,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_ENTRY_CALL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR_LOOKUP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_OCCURRENCE;
@@ -42,8 +43,9 @@ import static org.jooq.impl.DSL.select;
  * right-hand side is looked up in the parent of its field's occurrence, a table row or a service's
  * object, which the depths decide after this stage's first step has run. A column of the row lands
  * from the stage's {@code graphitron_argmapping_landing_column_rule}; a chain of members on the object
- * is stepped one name a position, each name resolved on {@code code_read_slot_name} as a field's own
- * accessor path resolves its name, each with a rule of its own. The levels are filled, pruned leaf to
+ * is stepped one name a position, each name looked up on {@code code_read_slot_name} and stored with
+ * how many members answer it, the call at that position the one member answering where exactly one
+ * does, each with a rule of its own. The levels are filled, pruned leaf to
  * root and merged root to leaf.
  */
 public final class ArgMappingLandings {
@@ -90,11 +92,12 @@ public final class ArgMappingLandings {
      * States where each {@code @construct} mapping entry lands in the parent of each occurrence of its
      * field, a column of the row or a chain of members on the object, with the supertype rows, and
      * prunes the landings of those kinds the reading no longer finds. The column landings come from
-     * {@code graphitron_argmapping_landing_column_rule}. The chain is stepped a position at a time, the
-     * first member from {@code graphitron_argmapping_landing_accessor_step_head_rule} and each next one
-     * from {@code graphitron_argmapping_landing_accessor_step_next_rule} over the steps one position
-     * down, each position pruned and merged before the next reads it; the accessor landing is then the
-     * step at the path's last name, from {@code graphitron_argmapping_landing_accessor_rule}.
+     * {@code graphitron_argmapping_landing_column_rule}. The chain is stepped a position at a time: the
+     * head's lookup from {@code graphitron_argmapping_landing_accessor_lookup_head_rule}, each later one
+     * from {@code graphitron_argmapping_landing_accessor_lookup_next_rule} over the calls one position
+     * down, and each position's call from {@code graphitron_argmapping_landing_accessor_step_rule} over
+     * its lookups, each pruned and merged before the next reads it; the accessor landing is then the
+     * call at the path's last name, from {@code graphitron_argmapping_landing_accessor_rule}.
      */
     public static void constructs(DSLContext dsl, String graph) {
         var l = GRAPHITRON_ARGMAPPING_LANDING;
@@ -125,26 +128,44 @@ public final class ArgMappingLandings {
     }
 
     /**
-     * Stages, prunes and merges each member a {@code @construct} entry's path calls on the parent's
-     * object, a position at a time, until no path resolves a name further; a path stopping short keeps
-     * the steps it took, as an argument path's steps do.
+     * Stages, prunes and merges each name a {@code @construct} entry's path looks up on the parent's
+     * object and each member it calls, a position at a time: the lookups at a position, then the calls
+     * answering them, then the lookups one position on from those calls, until no path looks a name up
+     * further. A path stopping short keeps the lookups and calls it made, as an argument path's steps do.
      */
     private static void accessorSteps(DSLContext dsl, String graph) {
+        var k = GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR_LOOKUP;
+        List<Field<?>> lookupKey = List.of(k.GRAPH_NAME, k.COORDINATE, k.DIRECTIVE_NAME, k.ORDINAL, k.OWNER,
+            k.TARGET_KIND, k.TARGET_NAME, k.CALL_COORDINATE, k.POSITION);
+        List<Field<?>> lookups = concat(lookupKey, k.CLASS_SOURCE_NAME, k.CLASS_NAME, k.SLOT_NAME, k.REACH);
         var s = GRAPHITRON_ARGMAPPING_LANDING_ACCESSOR_STEP;
         List<Field<?>> key = List.of(s.GRAPH_NAME, s.COORDINATE, s.DIRECTIVE_NAME, s.ORDINAL, s.OWNER,
             s.TARGET_KIND, s.TARGET_NAME, s.CALL_COORDINATE, s.POSITION);
         List<Field<?>> columns = concat(key, s.SLOT_SOURCE_NAME, s.SLOT_CLASS_NAME, s.SLOT_METHOD_NAME,
             s.SLOT_DESCRIPTOR);
-        int taken = RuleText.fill(dsl, s, key, columns, "graphitron", "occurrence-bindings",
-            "graphitron_argmapping_landing_accessor_step_head_rule", graph);
+        int looked = RuleText.fill(dsl, k, lookupKey, lookups, "graphitron", "occurrence-bindings",
+            "graphitron_argmapping_landing_accessor_lookup_head_rule", graph);
         for (int position = 0; ; position++) {
-            RuleText.prune(dsl, s, key, taken == 0 ? s.POSITION.ge(position) : s.POSITION.eq(position), graph);
-            if (taken == 0) {
+            RuleText.prune(dsl, k, lookupKey, looked == 0 ? k.POSITION.ge(position) : k.POSITION.eq(position), graph);
+            if (looked == 0) {
+                // No lookup at this position, so no call either: staged all the same, as the prune
+                // keeps what the reading staged and so needs its stage.
+                RuleText.fill(dsl, s, key, columns, "graphitron", "occurrence-bindings",
+                    "graphitron_argmapping_landing_accessor_step_rule", graph, position);
+                RuleText.prune(dsl, s, key, s.POSITION.ge(position), graph);
+                return;
+            }
+            RuleText.merge(dsl, k, lookupKey, lookupKey, lookups, graph);
+            int called = RuleText.fill(dsl, s, key, columns, "graphitron", "occurrence-bindings",
+                "graphitron_argmapping_landing_accessor_step_rule", graph, position);
+            RuleText.prune(dsl, s, key, called == 0 ? s.POSITION.ge(position) : s.POSITION.eq(position), graph);
+            if (called == 0) {
+                RuleText.prune(dsl, k, lookupKey, k.POSITION.gt(position), graph);
                 return;
             }
             RuleText.merge(dsl, s, key, key, columns, graph);
-            taken = RuleText.fill(dsl, s, key, columns, "graphitron", "occurrence-bindings",
-                "graphitron_argmapping_landing_accessor_step_next_rule", graph, position);
+            looked = RuleText.fill(dsl, k, lookupKey, lookups, "graphitron", "occurrence-bindings",
+                "graphitron_argmapping_landing_accessor_lookup_next_rule", graph, position);
         }
     }
 
