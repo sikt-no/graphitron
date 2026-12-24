@@ -7,7 +7,7 @@ priority: 3
 theme: codegen-correctness
 depends-on: []
 created: 2026-10-27
-last-updated: 2026-12-23
+last-updated: 2026-12-24
 ---
 
 # A single-valued field over a to-many path returns an arbitrary row, and @defaultOrder on it is silently ignored
@@ -77,9 +77,11 @@ A field is refused when all of this holds:
 
 * it returns neither a list nor a connection (no `graphitron_field_many` row; a list of scalars holds
   many and is not single);
-* a type it must reach is reached by joins, and a step of that path rides a key that reaches several
-  rows of the table it arrives at, whether the path is written, inferred, or inherited from an
-  interface's field;
+* it reaches several rows: a type it must reach is reached by joins, and a step of that path rides a
+  key that reaches several rows of the table it arrives at, whether the path is written, inferred, or
+  inherited from an interface's field; or it is a field of a root operation type reading a table, which
+  reaches every row of it (`type Query { film(title: String): Film }`), the root read's generated
+  `fetchOne` failing the request today where more than one matches;
 * nothing the author wrote picks among them.
 
 What picks among them:
@@ -90,10 +92,15 @@ What picks among them:
   the whole path. On a scalar it does not count, since neither `ProjectionEmitter.terminal` nor
   `SelectTerm.ScalarSubselect` applies one to the subquery (read in the code, not run);
 * a `@lookupKey` argument: `LOOKUP_KEY_NOT_IDENTIFYING` already holds it to one row;
-* `@pivot`: it aggregates the rows rather than choosing one.
+* `@pivot`: it aggregates the rows rather than choosing one;
+* filter arguments the client must send, non-null down to the bound column (a field of an input
+  object counts only where the argument and every input field above it are non-null), that together
+  cover a key identifying a row of the table the many-reaching step arrives at, or the root's table:
+  its primary key or a unique key whose columns are all NOT NULL (`sql_constraint.identifies_row`).
+  `Store.customer(customerId: Int!): Customer` is picked; see ruling 5.
 
-What does not: a filter argument or a condition on an argument, since a client may leave the argument
-out; the discriminator of an interface, since several rows may share it; and `@defaultOrder`, refused
+What does not: a nullable filter argument, or a condition on an argument, since a client may leave the
+argument out; the discriminator of an interface, since several rows may share it; and `@defaultOrder`, refused
 here by a rule of its own below.
 
 A step joined by a condition method alone stays accepted, and so does a step into a table-valued
@@ -130,6 +137,11 @@ single-record routine write over a key step *with* a condition is accepted.
 at severity `error`, category `GRAPHITRON`:
 
 * It reads `graphitron_join_path_fan_out` for the path and recombines no step facts of its own.
+* At a root field it reads no path: the field's own read of its table reaches every row, and only what
+  picks among them (above) accepts it.
+* Whether the written inputs cover an identifying key is stated once, by occurrence and the key's rank
+  in `occurrence-orderings`, and read by this rule, by `LOOKUP_KEY_NOT_IDENTIFYING` and by the
+  `lookupkey-redundant-on-single-key` lint, whose two copies of the test go (architect, 2026-12-24).
 * It reads field occurrences only (`graphitron_occurrence.kind = 'FIELD'`), since a path under an
   argument or input field lowers to an `EXISTS` and holds nothing.
 * `graphitron_occurrence_condition` and `graphitron_occurrence_lookup_key` are filled in earlier
@@ -232,6 +244,11 @@ gives the same three remedies.
   * `Film.firstMemberViaJunction`, `Film.firstByCondition`, `Category.parentRef`, and the four
     fields over `AddressOccupant` (`firstOccupant` on three carriers, `occupant` on
     `AddressOccupantsRecordPayload`), the single-valued interfaces over several tables.
+* The root arm's fallout: `layouts/anchor.graphqls` declares `anchor: [FactAnchor]`, which clears most
+  of it at once; the defects document gains a root read with no argument, one filtered on a
+  non-identifying column, one by a nullable key argument and one by an input field under a nullable
+  argument (refused), and by a non-null key argument, a non-null input field under a non-null argument
+  and `@lookupKey` (accepted).
 * Fact documents that carry the shape for another reason and need a to-one path or a list:
   `scenarios/field-path-fanout` (`Film.creditOne`), `scenarios/discriminated-service-lift`,
   `scenarios/field-key-row`, `scenarios/path-origin`, `defects/path-inference`,
@@ -273,6 +290,17 @@ both").
    declaration. It rides no key, so it is not a key reaching several, and matches nothing, so it is
    not a condition. The first half extends ruling (R) and is recorded there as (AH). When the function does
    return several rows, ruling 3 applies.
+5. **The rule covers a root field reading a table, and non-null arguments covering an identifying key
+   pick the row** (Alf, 2026-12-24). The same bug had been ruled separately for the root, a single
+   read with nothing identifying its row (Alf, 2026-12-17: "Jeg er enig i at vi avviser formen med
+   unntaket for @condition"), and the two "shouldn't diverge" (Alf, 2026-12-24), so the root is one
+   more way of reaching several rows under this code rather than a code of its own. A filter argument
+   identifies the row only where the client cannot leave it out ("nullable does not identify", Alf,
+   2026-12-24), which keeps the reason filter arguments were left out above, a client omitting one,
+   and admits the case it does not reach. Measured before landing: the root arm draws 184 rows in 150
+   of the store's fact documents, nearly all filler (`Query.anchor` in the `layouts/anchor.graphqls`
+   building block 98 times, `Query.film` 24), one sakila field (`Film.filmContent`, already listed
+   under Tests), and is counted on the FS subgraphs with ruling 1's count.
 
 ## Retired vocabulary
 
