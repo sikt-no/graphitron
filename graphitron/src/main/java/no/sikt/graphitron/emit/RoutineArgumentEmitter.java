@@ -3,6 +3,7 @@ package no.sikt.graphitron.emit;
 import com.palantir.javapoet.ArrayTypeName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
+import com.palantir.javapoet.TypeName;
 import no.sikt.graphitron.emit.RoutineArgumentQuery.Argument;
 import no.sikt.graphitron.render.CatalogRefs;
 
@@ -96,15 +97,8 @@ public final class RoutineArgumentEmitter {
         }
         var type = CatalogRefs.decodeBindingType(argument.javaTypeName());
         return switch (argument.extraction()) {
-            case "AS_SENT" -> List.of(ArgumentReads.value(type, local, path));
-            case "ENUM_VALUE_OF", "ENUM_VALUE_OF_EACH" -> ArgumentReads.enumConstant(type, local, path);
-            case "LIST_TO_ARRAY" -> {
-                if (!(type instanceof ArrayTypeName array)) {
-                    throw bug(argument, coordinate, "takes a list copied into an array, and its class "
-                        + argument.javaTypeName() + " is no array");
-                }
-                yield ArgumentReads.array(array, local, path);
-            }
+            case "AS_SENT", "ENUM_VALUE_OF", "ENUM_VALUE_OF_EACH", "LIST_TO_ARRAY" ->
+                asTaken(argument.extraction(), type, local, path, what -> bug(argument, coordinate, what));
             case "SCALAR_COMPONENT" -> {
                 var component = argument.component().orElseThrow(() -> bug(argument, coordinate,
                     "takes a generated scalar's component the store does not name"));
@@ -132,6 +126,30 @@ public final class RoutineArgumentEmitter {
                 + " the build refuses as PARAMETER_MISMATCH: a routine parameter takes one value");
             default -> throw bug(argument, coordinate, "is read " + argument.extraction()
                 + ", which no routine parameter is");
+        };
+    }
+
+    /**
+     * The statements reading a routine parameter's argument off the request into {@code local} of the
+     * parameter's {@code type}, at {@code path}, for the extractions a value read as it is reaches a
+     * routine parameter by: {@code AS_SENT}, {@code ENUM_VALUE_OF}, {@code ENUM_VALUE_OF_EACH} and
+     * {@code LIST_TO_ARRAY}. A root routine's parameter and a routine step's ({@link RoutineStepEmitter})
+     * are read alike.
+     *
+     * @param bug the generator bug to throw, given what is wrong
+     */
+    static List<CodeBlock> asTaken(String extraction, TypeName type, String local, List<String> path,
+                                   Function<String, IllegalStateException> bug) {
+        return switch (extraction) {
+            case "AS_SENT" -> List.of(ArgumentReads.value(type, local, path));
+            case "ENUM_VALUE_OF", "ENUM_VALUE_OF_EACH" -> ArgumentReads.enumConstant(type, local, path);
+            case "LIST_TO_ARRAY" -> {
+                if (!(type instanceof ArrayTypeName array)) {
+                    throw bug.apply("takes a list copied into an array, and its class " + type + " is no array");
+                }
+                yield ArgumentReads.array(array, local, path);
+            }
+            default -> throw bug.apply("is read " + extraction + ", which is not a value read as it is");
         };
     }
 

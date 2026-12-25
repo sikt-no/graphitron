@@ -9,6 +9,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_MEMBER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_STEP_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_PARAMETER_DEFECT;
 import static org.jooq.impl.DSL.max;
@@ -49,8 +50,9 @@ public final class OccurrenceBuilds {
 
     /**
      * The stage: the conditions' built classes and member bindings and where each of their members' and
-     * parameters' values lands, then where each node id lands and the shape it lands in, then how each
-     * binding's value reaches its parameter, each staged, then the node id parameters no extraction
+     * parameters' values lands, then where each node id lands and the shape it lands in, then the
+     * routine step parameters an argument supplies and how each binding's value reaches its parameter,
+     * each staged, then the node id parameters no extraction
      * reaches and the defects judging them.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime readAt) {
@@ -61,6 +63,7 @@ public final class OccurrenceBuilds {
         OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.PARAMETER, CONDITION);
         OccurrenceNodeIdSlots.write(dsl, graph);
         OccurrenceNodeIdShapes.write(dsl, graph);
+        writeStepParameters(dsl, graph);
         OccurrenceBindingExtractions.write(dsl, graph);
         // A node id's call parameter is refused by its missing extraction, so the extraction is staged
         // first: a row an older reading left would hide the refusal. The build defect rule raises those
@@ -130,6 +133,21 @@ public final class OccurrenceBuilds {
                     .where(other.GRAPH_NAME.eq(b.GRAPH_NAME), other.COORDINATE.eq(b.COORDINATE),
                         other.BOUND.eq(b.BOUND), other.STATED_BY.ne(statedBy))),
             stage(statedBy), rule(statedBy, "binding_member"), graph, depth);
+    }
+
+    /**
+     * Stages the {@code STEP_PARAMETER} bindings of {@code graph} whole, from the routine step
+     * parameters an argument or input field supplies, with the bindings derived from them; this stage
+     * alone writes the kind, so the kind is the bindings' slice.
+     */
+    private static void writeStepParameters(DSLContext dsl, String graph) {
+        var b = GRAPHITRON_OCCURRENCE_BINDING;
+        var p = GRAPHITRON_OCCURRENCE_BINDING_STEP_PARAMETER;
+        OccurrenceBindings.stageSubtype(dsl, graph, p, List.of(p.GRAPH_NAME, p.COORDINATE, p.BOUND),
+            List.of(p.GRAPH_NAME, p.COORDINATE, p.STEP_COORDINATE, p.TARGET_TYPE, p.POSITION, p.PARAMETER_POSITION,
+                p.KIND),
+            noCondition(), b.KIND.eq("STEP_PARAMETER"), BUILDS, "graphitron_occurrence_binding_step_parameter_rule",
+            graph);
     }
 
     /** The stage whose folder holds {@code statedBy}'s rule files. */

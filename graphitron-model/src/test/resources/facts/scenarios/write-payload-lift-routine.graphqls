@@ -56,6 +56,13 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_parameter_argum
   Mutation.retitleFilm.castRecentFilms,  1,        1,                  Mutation.retitleFilm.castRecentFilms(minLength:)
   """)
 
+# The field's minLength binds the step's pMinLength, an Int reaching the routine's integer as sent.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
+    where: "kind = 'STEP_PARAMETER'", rows: """
+  coordinate,                                         bound,                                         kind,           extraction
+  Mutation.retitleFilm.castRecentFilms(minLength:),   Mutation.retitleFilm.castRecentFilms Film 1 1, STEP_PARAMETER, AS_SENT
+  """)
+
 # Each payload field is lifted off the film written, keyed on its primary key. Both paths leave film
 # on its own key, and the lift still starts at film, the film written read back by its key before the
 # path's first hop to film_actor, so the routine's step is a hop after the lift like any other.

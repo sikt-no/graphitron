@@ -9679,6 +9679,8 @@ CREATE TABLE graphitron_join_path_step_parameter_argument (
   kind                VARCHAR   NOT NULL,
   argument_coordinate VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type, position, parameter_position),
+  -- What the binding of the argument at the parameter references, so it binds the argument stated here.
+  UNIQUE (graph_name, coordinate, target_type, position, parameter_position, argument_coordinate),
   FOREIGN KEY (graph_name, coordinate, target_type, position, parameter_position, kind)
     REFERENCES graphitron_join_path_step_parameter (graph_name, coordinate, target_type, position, parameter_position, kind)
     ON DELETE CASCADE,
@@ -10418,13 +10420,13 @@ CREATE TABLE graphitron_occurrence_binding (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (kind IN ('COLUMN', 'TABLE', 'NODE_ID', 'FOREIGN_NODE_ID', 'VALUE', 'MEMBER', 'EXPRESSION', 'RESULT_EXPRESSION',
-                  'VOUCHER', 'PARAMETER', 'TENANT'))
+                  'VOUCHER', 'PARAMETER', 'STEP_PARAMETER', 'TENANT'))
 );
 COMMENT ON TABLE graphitron_occurrence_binding IS 'One place an occurrence binds, and what kind of thing it takes there: one row per occurrence and bound place. For example Film.title binds the column title at public.film, and Query.film(id:), written @nodeId, binds the node identity it unpacks into film_id.';
 COMMENT ON COLUMN graphitron_occurrence_binding.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_binding.coordinate IS 'the binding occurrence, at its nested coordinate';
 COMMENT ON COLUMN graphitron_occurrence_binding.bound IS 'the place bound, spelled from names: the schema-qualified table for TABLE, COLUMN, NODE_ID and FOREIGN_NODE_ID, one row per table a forked end reaches; the table the method takes for EXPRESSION, the method for RESULT_EXPRESSION; the class and member for VALUE. With the coordinate the key, since one occurrence can bind several places';
-COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; FOREIGN_NODE_ID, the identity of a node another subgraph owns, packed from key columns of the parent''s own row, bound at that row''s table; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its vouched-for fields'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; TENANT, the tenant of a call an argument or input field names, bound at the call. The column identifying the binding''s subtype, and the column its writing stages split ownership by, MEMBER and PARAMETER further by their subtype''s stated_by and call_kind';
+COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; FOREIGN_NODE_ID, the identity of a node another subgraph owns, packed from key columns of the parent''s own row, bound at that row''s table; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its vouched-for fields'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; STEP_PARAMETER, a parameter of the routine a step of a join path calls that an argument or input field supplies, bound at the step parameter; TENANT, the tenant of a call an argument or input field names, bound at the call. The column identifying the binding''s subtype, and the column its writing stages split ownership by, MEMBER and PARAMETER further by their subtype''s stated_by and call_kind';
 
 CREATE TABLE graphitron_occurrence_binding_value (
   graph_name       VARCHAR   NOT NULL,
@@ -11455,6 +11457,38 @@ COMMENT ON COLUMN graphitron_occurrence_binding_parameter.fill IS 'ARGUMENT, pin
 COMMENT ON COLUMN graphitron_occurrence_binding_parameter.kind IS 'PARAMETER, pinned so the foreign key holds it to a binding of that kind';
 COMMENT ON COLUMN graphitron_occurrence_binding_parameter.bound IS 'the parameter spelled from its key, the call''s occurrence, the call and the position; with the coordinate the key';
 
+CREATE TABLE graphitron_occurrence_binding_step_parameter (
+  graph_name         VARCHAR   NOT NULL,
+  coordinate         VARCHAR   NOT NULL,
+  step_coordinate    VARCHAR   NOT NULL,
+  target_type        VARCHAR   NOT NULL,
+  position           INT       NOT NULL,
+  parameter_position INT       NOT NULL,
+  kind               VARCHAR   NOT NULL,
+  bound              VARCHAR GENERATED ALWAYS AS (step_coordinate || ' ' || target_type || ' ' || position || ' '
+                                                  || parameter_position) NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, bound),
+  -- A step parameter is bound by one occurrence.
+  UNIQUE (graph_name, step_coordinate, target_type, position, parameter_position),
+  FOREIGN KEY (graph_name, coordinate, bound, kind)
+    REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
+  -- The step parameter it binds, which this occurrence supplies as the step states it.
+  FOREIGN KEY (graph_name, step_coordinate, target_type, position, parameter_position, coordinate)
+    REFERENCES graphitron_join_path_step_parameter_argument
+      (graph_name, coordinate, target_type, position, parameter_position, argument_coordinate)
+    ON DELETE CASCADE,
+  CHECK (kind = 'STEP_PARAMETER')
+);
+COMMENT ON TABLE graphitron_occurrence_binding_step_parameter IS 'The parameter of the routine a step of a join path calls that an argument or input field supplies: one row per occurrence and step parameter it binds. For example Mutation.retitleFilm.ratedFilms(rating:), whose field steps through @routine(name: "films_rated", argMapping: "pRating: rating"), binds films_rated''s pRating at that step.';
+COMMENT ON COLUMN graphitron_occurrence_binding_step_parameter.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_binding_step_parameter.coordinate IS 'the argument or input-field occurrence binding the step parameter';
+COMMENT ON COLUMN graphitron_occurrence_binding_step_parameter.step_coordinate IS 'the occurrence whose path takes the step, as on graphitron_join_path_step_parameter';
+COMMENT ON COLUMN graphitron_occurrence_binding_step_parameter.target_type IS 'the need''s target type, as on the step parameter';
+COMMENT ON COLUMN graphitron_occurrence_binding_step_parameter.position IS 'the routine step''s position, as on the step parameter';
+COMMENT ON COLUMN graphitron_occurrence_binding_step_parameter.parameter_position IS 'the parameter''s position in the routine''s call; with the three columns before it, the step parameter';
+COMMENT ON COLUMN graphitron_occurrence_binding_step_parameter.kind IS 'STEP_PARAMETER, pinned so the foreign key holds it to a binding of that kind';
+COMMENT ON COLUMN graphitron_occurrence_binding_step_parameter.bound IS 'the step parameter spelled from its key, the step''s occurrence, the target type, the step''s position and the parameter''s; with the coordinate the key';
+
 CREATE TABLE graphitron_occurrence_service_record (
   graph_name        VARCHAR   NOT NULL,
   coordinate        VARCHAR   NOT NULL,
@@ -12043,18 +12077,20 @@ CREATE TABLE graphitron_occurrence_binding_extraction (
   -- The binding it says the extraction of, of the kind it is, so the fact goes with it.
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
-  CHECK (kind IN ('PARAMETER', 'MEMBER')),
+  CHECK (kind IN ('PARAMETER', 'STEP_PARAMETER', 'MEMBER')),
   CHECK (extraction IN ('AS_SENT', 'ENUM_VALUE_OF', 'ENUM_VALUE_OF_EACH', 'NODE_ID_RECORD', 'SCALAR_COMPONENT',
                         'LIST_TO_ARRAY', 'BUILT')),
-  CHECK (kind = 'PARAMETER' OR extraction IN ('AS_SENT', 'ENUM_VALUE_OF', 'ENUM_VALUE_OF_EACH', 'BUILT')),
+  CHECK (kind <> 'MEMBER' OR extraction IN ('AS_SENT', 'ENUM_VALUE_OF', 'ENUM_VALUE_OF_EACH', 'BUILT')),
+  -- A routine step's parameter takes one value or an array of them, read off the request.
+  CHECK (kind <> 'STEP_PARAMETER' OR extraction IN ('AS_SENT', 'ENUM_VALUE_OF', 'ENUM_VALUE_OF_EACH', 'LIST_TO_ARRAY')),
   CHECK (extraction = 'NODE_ID_RECORD' OR (component IS NOT NULL) = (extraction = 'SCALAR_COMPONENT'))
 );
-COMMENT ON TABLE graphitron_occurrence_binding_extraction IS 'How the value an argument or input field supplies reaches the call parameter or the built class''s member it binds: one row per occurrence and parameter or member it binds, a node id''s member excepted, which is decoded into its record. For example Query.filmsByService(ids:) reaches its ids parameter as it arrives, AS_SENT, pStart: input.sti.startType is a SCALAR_COMPONENT of the generated scalar input.sti, and an argument of [MpaaRating!] reaching a List<MpaaRating> is ENUM_VALUE_OF_EACH, each element its constant.';
+COMMENT ON TABLE graphitron_occurrence_binding_extraction IS 'How the value an argument or input field supplies reaches the call parameter, the routine step''s parameter or the built class''s member it binds: one row per occurrence and parameter or member it binds, a node id''s member excepted, which is decoded into its record. For example Query.filmsByService(ids:) reaches its ids parameter as it arrives, AS_SENT, pStart: input.sti.startType is a SCALAR_COMPONENT of the generated scalar input.sti, and an argument of [MpaaRating!] reaching a List<MpaaRating> is ENUM_VALUE_OF_EACH, each element its constant.';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.coordinate IS 'the argument or input-field occurrence binding the parameter or the member';
-COMMENT ON COLUMN graphitron_occurrence_binding_extraction.bound IS 'the parameter or the member, spelled as graphitron_occurrence_binding_parameter or graphitron_occurrence_binding_member spells it';
-COMMENT ON COLUMN graphitron_occurrence_binding_extraction.kind IS 'PARAMETER or MEMBER, the binding''s kind, pinned so the foreign key holds the row to a binding of that kind';
-COMMENT ON COLUMN graphitron_occurrence_binding_extraction.extraction IS 'how the value reaches the parameter or the member: SCALAR_COMPONENT, one component of a generated scalar decoded once per call; NODE_ID_RECORD, a node id decoded into its record, the parameter taking the key column component names, or the record or a tuple of its key whole where component is null, as graphitron_occurrence_node_id_shape states at the slot; BUILT, an input object built into its class; LIST_TO_ARRAY, a list copied as it arrives into the array a routine parameter takes; ENUM_VALUE_OF, an enum value as the Java enum''s constant of its name, where the parameter or member takes one value of a Java enum; ENUM_VALUE_OF_EACH, each element of a list of enum values so, where it takes a list, a set or an array of one; both decided from the enum kind of the value''s type and the Java type taking it, an enum reaching a String taking its name AS_SENT; AS_SENT, the value as it arrives, which a node id never is: an argument wanting the id as sent declares no @nodeId';
+COMMENT ON COLUMN graphitron_occurrence_binding_extraction.bound IS 'the parameter or the member, spelled as graphitron_occurrence_binding_parameter, graphitron_occurrence_binding_step_parameter or graphitron_occurrence_binding_member spells it';
+COMMENT ON COLUMN graphitron_occurrence_binding_extraction.kind IS 'PARAMETER, STEP_PARAMETER or MEMBER, the binding''s kind, pinned so the foreign key holds the row to a binding of that kind';
+COMMENT ON COLUMN graphitron_occurrence_binding_extraction.extraction IS 'how the value reaches the parameter or the member: SCALAR_COMPONENT, one component of a generated scalar decoded once per call; NODE_ID_RECORD, a node id decoded into its record, the parameter taking the key column component names, or the record or a tuple of its key whole where component is null, as graphitron_occurrence_node_id_shape states at the slot; BUILT, an input object built into its class; LIST_TO_ARRAY, a list copied as it arrives into the array a routine parameter, a root routine''s or a routine step''s, takes; ENUM_VALUE_OF, an enum value as the Java enum''s constant of its name, where the parameter or member takes one value of a Java enum; ENUM_VALUE_OF_EACH, each element of a list of enum values so, where it takes a list, a set or an array of one; both decided from the enum kind of the value''s type and the Java type taking it, an enum reaching a String taking its name AS_SENT; AS_SENT, the value as it arrives, which a node id never is: an argument wanting the id as sent declares no @nodeId';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.component IS 'the component of the generated scalar the parameter takes, always at SCALAR_COMPONENT; at NODE_ID_RECORD the key column of the decoded record the pair names past the id, null where the record or a tuple of its key is taken whole; null otherwise';
 
 CREATE TABLE graphitron_occurrence_producer_node (
@@ -15566,6 +15602,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-builds', 'graphitron_occurrence_built_class'),
   ('occurrence-builds', 'graphitron_occurrence_node_id_shape'),
   ('occurrence-builds', 'graphitron_occurrence_binding_extraction'),
+  ('occurrence-builds', 'graphitron_occurrence_binding_step_parameter'),
   ('occurrence-builds', 'graphitron_occurrence_node_id_slot'),
   ('occurrence-builds', 'graphitron_occurrence_node_id_slot_member'),
   ('occurrence-builds', 'graphitron_occurrence_node_id_slot_parameter'),
@@ -16269,6 +16306,7 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'PARAMETER'),
   ('occurrence-producers', 'graphitron_occurrence_binding', 'kind', 'MEMBER'),
   ('occurrence-builds', 'graphitron_occurrence_binding', 'kind', 'MEMBER'),
+  ('occurrence-builds', 'graphitron_occurrence_binding', 'kind', 'STEP_PARAMETER'),
   ('occurrence-producers', 'graphitron_occurrence_binding_member', 'stated_by', 'SERVICE'),
   ('occurrence-builds', 'graphitron_occurrence_binding_member', 'stated_by', 'CONDITION'),
   ('occurrence-producers', 'graphitron_occurrence_built_class', 'stated_by', 'SERVICE'),
@@ -18227,9 +18265,9 @@ INSERT INTO meta_relation VALUES
    'For example Query.filmById(film_id:) is CONVERTED at public.film, an ID read through film_id''s data type, Query.films(textRating:) is DIRECT, an enum read onto the text column text_rating, and Query.films(rating:) is ENUM_CONSTANT, rating''s Java type being a generated enum.',
    'Derived from the binding''s column and the argument''s type, and stored because two readers hand a caller''s value to a column, a condition''s terms and a lookup''s keys, and each would otherwise decide the conversion again. Written by the occurrence-bindings stage after the columns, keyed as the column binding it converts for and cascading with it.'),
   ('graphitron_occurrence_binding_extraction', 'graph-occurrence-binding', 'graphitron',
-   'How the value an argument or input field supplies reaches the call parameter or the built class''s member it binds: one row per occurrence and parameter or member it binds, a node id''s member excepted, which is decoded into its record.',
+   'How the value an argument or input field supplies reaches the call parameter, the routine step''s parameter or the built class''s member it binds: one row per occurrence and parameter or member it binds, a node id''s member excepted, which is decoded into its record.',
    'For example Query.filmsByService(ids:) reaches its ids parameter as it arrives, AS_SENT, pStart: input.sti.startType is a SCALAR_COMPONENT of the generated scalar input.sti, and an argument of [MpaaRating!] reaching a List<MpaaRating> is ENUM_VALUE_OF_EACH, each element its constant.',
-   'Worked out once, ruled 2026-11-26, and read by every reader of a call''s parameters or a built class''s members, a service''s fill, a condition''s, a bean''s build, a routine write''s argument and a root routine''s, none deriving it from the binding''s flags or the value''s type: whether an enum value is taken as its constant, one or each element''s, is decided here from the kind of the value''s type and the Java type taking it, so no emitter reads the schema to decide it. Stored beside graphitron_occurrence_binding_parameter rather than on it: that relation is written by occurrence-producers and occurrence-bindings, and whether a node id lands decoded and what an input object is built into are stated only by occurrence-builds, which writes this whole, every input upstream.'),
+   'Worked out once, ruled 2026-11-26, and read by every reader of a call''s parameters or a built class''s members, a service''s fill, a condition''s, a bean''s build, a routine write''s argument, a root routine''s and a routine step''s, none deriving it from the binding''s flags or the value''s type: whether an enum value is taken as its constant, one or each element''s, is decided here from the kind of the value''s type and the Java type taking it, so no emitter reads the schema to decide it. Stored beside graphitron_occurrence_binding_parameter rather than on it: that relation is written by occurrence-producers and occurrence-bindings, and whether a node id lands decoded and what an input object is built into are stated only by occurrence-builds, which writes this whole, every input upstream.'),
   ('graphitron_occurrence_participant', 'graph-occurrence-participant', 'graphitron',
    'One type an occurrence''s rows may be, and how a row is told apart as it: one row per occurrence whose target is polymorphic and per participant.',
    'For example Query.search, returning Searchable, has Film told apart by its table film and Actor by actor, and Query.content, returning Content, has FilmContent told apart by content_type holding FILM.',
@@ -18582,6 +18620,10 @@ INSERT INTO meta_relation VALUES
    'The call parameter an argument or input field supplies: one row per occurrence and parameter it binds.',
    'For example Query.filmsByService(ids:) binds the ids parameter of SampleQueryService.filmsByService.',
    'Every producer is a call, so what an argument does for a call is a binding like any other rather than the absence of one: a reader at an argument asks its bindings what takes it. Written from the ARGUMENT fills by the stage owning the call''s kind, the service calls'' with the producers ahead of the depth loop and the condition calls'' with the bindings after it, each pruning its own call kind''s, the binding derived from the staged rows. The fill does not restate the argument: which occurrence supplies a parameter is stated here alone, the fill and its binding staged from one row set so a later rule reading the binding reads this reading''s.'),
+  ('graphitron_occurrence_binding_step_parameter', 'graph-occurrence-binding', 'graphitron',
+   'The parameter of the routine a step of a join path calls that an argument or input field supplies: one row per occurrence and step parameter it binds.',
+   'For example Mutation.retitleFilm.ratedFilms(rating:), whose field steps through @routine(name: "films_rated", argMapping: "pRating: rating"), binds films_rated''s pRating at that step.',
+   'The STEP_PARAMETER subtype of graphitron_occurrence_binding, so how an argument reaches a routine step''s parameter is one more binding graphitron_occurrence_binding_extraction says the extraction of, at one grain with a call''s and a member''s, rather than a second fact a step''s renderer works out again. Keyed by the step parameter, which graphitron_join_path_step_parameter_argument already states with the argument binding it, and held to that row by its foreign key. Written by occurrence-builds whole per graph ahead of the extractions, from step parameters occurrence-depths wrote upstream; the binding is derived from the staged rows, the kind being the prune''s slice.'),
   ('graphitron_occurrence_binding_value', 'graph-occurrence-binding', 'graphitron',
    'The member an occurrence''s value is read by off the object it reads from: one row per VALUE binding, the class read from, the class of the value and the member''s code_read_slot row, none where the object passes through.',
    'For example Query.filmBlurbHolder.blurb binds FilmBlurbHolder#blurb, a FilmBlurb, and a payload''s data element that its producer''s class backs binds that class itself.',

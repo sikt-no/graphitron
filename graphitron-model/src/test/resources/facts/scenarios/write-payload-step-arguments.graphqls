@@ -1,0 +1,81 @@
+# How an argument reaches the parameter of a routine a path steps through is stated once, as a call's
+# parameter's is: a STEP_PARAMETER binding of the argument at the step's parameter, and its
+# extraction, decided from the kind of the argument's type and the binding type the catalog states at
+# the routine's parameter. retitleFilm updates film; its payload reads on from the film written
+# through a routine called with the field's argument alone and on to film by the film_id it returns.
+# ratedFilms passes an MpaaRating to films_rated's mpaa_rating, the constant of its name;
+# anyRatedFilms a list of them to films_rated_any's mpaa_rating[], each element's constant into the
+# array; filmsByIds a list of ints to films_by_ids's int[], copied into the array.
+# write-payload-lift-routine's minLength, an Int reaching an integer, is taken as sent.
+
+enum MpaaRating { G PG PG_13 R NC_17 }
+
+type Film @table(name: "film") { filmId: Int @field(name: "film_id") }
+
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+
+type RetitledFilm {
+  film: Film
+  ratedFilms(rating: MpaaRating!): [Film!]
+    @routine(name: "films_rated", argMapping: "pRating: rating")
+    @reference(path: [{table: "film"}])
+  anyRatedFilms(ratings: [MpaaRating!]!): [Film!]
+    @routine(name: "films_rated_any", argMapping: "pRatings: ratings")
+    @reference(path: [{table: "film"}])
+  filmsByIds(ids: [Int!]!): [Film!]
+    @routine(name: "films_by_ids", argMapping: "pFilmIds: ids")
+    @reference(path: [{table: "film"}])
+}
+
+type Query { films: [Film!]! }
+type Mutation {
+  retitleFilm(in: FilmPatch!): RetitledFilm @mutation(typeName: UPDATE, table: "film")
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
+
+# Each routine is the path's first step, its one parameter bound from the field's argument.
+extend schema @expectEquals(relation: "graphitron_join_path_step_parameter_argument",
+    where: "coordinate LIKE 'Mutation.retitleFilm.%'", rows: """
+  coordinate,                          position, parameter_position, argument_coordinate
+  Mutation.retitleFilm.ratedFilms,     0,        0,                  Mutation.retitleFilm.ratedFilms(rating:)
+  Mutation.retitleFilm.anyRatedFilms,  0,        0,                  Mutation.retitleFilm.anyRatedFilms(ratings:)
+  Mutation.retitleFilm.filmsByIds,     0,        0,                  Mutation.retitleFilm.filmsByIds(ids:)
+  """)
+
+# The argument binds the step's parameter, a binding of its own kind.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_step_parameter", rows: """
+  coordinate,                                    step_coordinate,                     target_type, position, parameter_position
+  Mutation.retitleFilm.ratedFilms(rating:),      Mutation.retitleFilm.ratedFilms,     Film,        0,        0
+  Mutation.retitleFilm.anyRatedFilms(ratings:),  Mutation.retitleFilm.anyRatedFilms,  Film,        0,        0
+  Mutation.retitleFilm.filmsByIds(ids:),         Mutation.retitleFilm.filmsByIds,     Film,        0,        0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding",
+    where: "kind = 'STEP_PARAMETER'", rows: """
+  coordinate,                                    bound,                                        kind
+  Mutation.retitleFilm.ratedFilms(rating:),      Mutation.retitleFilm.ratedFilms Film 0 0,     STEP_PARAMETER
+  Mutation.retitleFilm.anyRatedFilms(ratings:),  Mutation.retitleFilm.anyRatedFilms Film 0 0,  STEP_PARAMETER
+  Mutation.retitleFilm.filmsByIds(ids:),         Mutation.retitleFilm.filmsByIds Film 0 0,     STEP_PARAMETER
+  """)
+
+# How each value reaches its parameter: an enum value as its constant where the parameter takes one
+# value of the generated MpaaRating, each element so where it takes an array of them, and a list of
+# ints copied into the Integer[] films_by_ids takes.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
+    where: "kind = 'STEP_PARAMETER'", rows: """
+  coordinate,                                    kind,           extraction,         component
+  Mutation.retitleFilm.ratedFilms(rating:),      STEP_PARAMETER, ENUM_VALUE_OF,
+  Mutation.retitleFilm.anyRatedFilms(ratings:),  STEP_PARAMETER, ENUM_VALUE_OF_EACH,
+  Mutation.retitleFilm.filmsByIds(ids:),         STEP_PARAMETER, LIST_TO_ARRAY,
+  """)
+
+# Each payload field is lifted off the film written, starting at film, the routine a hop after it.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                          read,    arity, key_table, origin, path_target_type, start_position
+  Mutation.retitleFilm.anyRatedFilms,  COLUMNS, ONE,   film,      SOURCE, Film,
+  Mutation.retitleFilm.film,           COLUMNS, ONE,   film,      TARGET, Film,
+  Mutation.retitleFilm.filmsByIds,     COLUMNS, ONE,   film,      SOURCE, Film,
+  Mutation.retitleFilm.ratedFilms,     COLUMNS, ONE,   film,      SOURCE, Film,
+  """)

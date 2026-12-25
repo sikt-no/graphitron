@@ -11,6 +11,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETE
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETER_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_STEP_PARAMETER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_ROUTINE;
 import static no.sikt.graphitron.model.Tables.SQL_ROUTINE_PARAMETER;
@@ -44,9 +46,13 @@ public final class RoutineStepQuery {
      * its bound Java type in {@code Class.getName()}'s spelling, and what binds it, a column of the
      * table the step departs ({@code columnJavaName}, the column's generated field name) or an
      * argument of the field ({@code argumentPath}, the names from the argument down to the argument
-     * or input field binding it). Exactly one of the two is stated.
+     * or input field binding it). Exactly one of the two is stated. An argument's value reaches the
+     * parameter as {@code extraction} says, {@code graphitron_occurrence_binding_extraction} at the
+     * argument's {@code STEP_PARAMETER} binding; {@code null} for a column, or where the store states
+     * none.
      */
-    public record Parameter(String name, String bindingType, String columnJavaName, List<String> argumentPath) {
+    public record Parameter(String name, String bindingType, String columnJavaName, List<String> argumentPath,
+                            String extraction) {
         public Parameter {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(bindingType, "bindingType");
@@ -77,7 +83,9 @@ public final class RoutineStepQuery {
                 .where(st.GRAPH_NAME.eq(pa.GRAPH_NAME), st.COORDINATE.eq(pa.ARGUMENT_COORDINATE))
                 .orderBy(st.DEPTH))
             .convertFrom(rs -> rs.map(Records.mapping(name -> name)));
-        var parameters = multiset(select(p.PARAMETER_NAME, rp.BINDING_TYPE, c.JOOQ_NAME, path)
+        var bs = GRAPHITRON_OCCURRENCE_BINDING_STEP_PARAMETER.as("step_parameter_binding");
+        var e = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION.as("step_parameter_extraction");
+        var parameters = multiset(select(p.PARAMETER_NAME, rp.BINDING_TYPE, c.JOOQ_NAME, path, e.EXTRACTION)
                 .from(p)
                 .join(rp).on(rp.SOURCE_NAME.eq(r.ROUTINE_SOURCE_NAME), rp.TABLE_SCHEMA.eq(r.TABLE_SCHEMA),
                     rp.ROUTINE_NAME.eq(r.ROUTINE_NAME), rp.POSITION.eq(p.PARAMETER_POSITION))
@@ -89,6 +97,12 @@ public final class RoutineStepQuery {
                 .leftJoin(pa).on(pa.GRAPH_NAME.eq(p.GRAPH_NAME), pa.COORDINATE.eq(p.COORDINATE),
                     pa.TARGET_TYPE.eq(p.TARGET_TYPE), pa.POSITION.eq(p.POSITION),
                     pa.PARAMETER_POSITION.eq(p.PARAMETER_POSITION))
+                // How the argument's value reaches the parameter, at the binding of the argument there.
+                .leftJoin(bs).on(bs.GRAPH_NAME.eq(pa.GRAPH_NAME), bs.COORDINATE.eq(pa.ARGUMENT_COORDINATE),
+                    bs.STEP_COORDINATE.eq(pa.COORDINATE), bs.TARGET_TYPE.eq(pa.TARGET_TYPE), bs.POSITION.eq(pa.POSITION),
+                    bs.PARAMETER_POSITION.eq(pa.PARAMETER_POSITION))
+                .leftJoin(e).on(e.GRAPH_NAME.eq(bs.GRAPH_NAME), e.COORDINATE.eq(bs.COORDINATE), e.BOUND.eq(bs.BOUND),
+                    e.KIND.eq(bs.KIND))
                 .where(p.GRAPH_NAME.eq(r.GRAPH_NAME), p.COORDINATE.eq(r.COORDINATE), p.TARGET_TYPE.eq(r.TARGET_TYPE),
                     p.POSITION.eq(r.POSITION))
                 .orderBy(p.PARAMETER_POSITION))

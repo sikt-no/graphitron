@@ -10,7 +10,10 @@ import java.util.ArrayList;
  * Emits a step of a join path that calls a table-valued routine, from {@link RoutineStepQuery}'s
  * call: the routine's result read as a table under the step's alias, each parameter bound from a
  * column of the table the step departs, which makes the call once per row of that table, or from an
- * argument of the field, read off the request ahead of the statement. The step is joined laterally,
+ * argument of the field, read off the request ahead of the statement as the store states its value
+ * reaches the parameter ({@code graphitron_occurrence_binding_extraction}), an enum value as its
+ * constant and a list copied into the array the parameter takes, as a root routine's argument is
+ * ({@link RoutineArgumentEmitter#asTaken}). The step is joined laterally,
  * its arguments reading the alias to its left, so a row the call answers nothing for is no row:
  *
  * <pre>{@code
@@ -51,9 +54,18 @@ public final class RoutineStepEmitter {
                     + parameter.name() + " of the routine " + coordinate + " steps through is bound by neither a"
                     + " column nor an argument the store states");
             }
+            if (parameter.extraction() == null) {
+                throw new IllegalStateException("Graphitron generator bug (routine step): parameter "
+                    + parameter.name() + " of the routine " + coordinate + " steps through is bound by an argument"
+                    + " the store states no extraction for");
+            }
             var type = CatalogRefs.decodeBindingType(parameter.bindingType());
             String local = alias + "_" + parameter.name();
-            reads.addStatement(ArgumentReads.value(type, local, parameter.argumentPath()));
+            // Read as the store states the value reaches the parameter, as a root routine's is.
+            RoutineArgumentEmitter.asTaken(parameter.extraction(), type, local, parameter.argumentPath(),
+                    what -> new IllegalStateException("Graphitron generator bug (routine step): parameter "
+                        + parameter.name() + " of the routine " + coordinate + " steps through " + what))
+                .forEach(reads::addStatement);
             // The Field overload, as every other argument of a correlated call is a Field.
             arguments.add(CodeBlock.of("$T.val($L, $T.class)", DSL, local, type.box()));
         }

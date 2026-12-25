@@ -1,9 +1,9 @@
 -- Binding extraction rule: the rows the occurrence-builds stage writes into
 -- graphitron_occurrence_binding_extraction.
--- How the value an argument or input field supplies reaches the call parameter or the built class's
--- member it binds, decided once for every reader of either. At a parameter: one generated scalar's
--- component where the binding's pair names one past it; a node id decoded into its record, the
--- parameter taking the key column the pair names past the id or the record or a tuple of the key
+-- How the value an argument or input field supplies reaches the call parameter, the routine step's
+-- parameter or the built class's member it binds, decided once for every reader of any. At a
+-- parameter: one generated scalar's component where the binding's pair names one past it; a node id
+-- decoded into its record, the parameter taking the key column the pair names past the id or the record or a tuple of the key
 -- whole, as graphitron_occurrence_node_id_shape states at the slot, and never the id as sent (Alf,
 -- 2026-11-26); an input object built into the class graphitron_occurrence_built_class states; an
 -- enum value as the constant of its name where the parameter takes values of a Java enum, as the
@@ -98,3 +98,37 @@ SELECT bm.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = lo.graph_name AND x.coordinate = lo.element_coordinate
                       AND x.kind = 'NODE_ID')
+UNION ALL
+-- At a routine step's parameter: an enum value as the constant of its name where the parameter takes
+-- values of a Java enum, the binding type the catalog states at the step routine's parameter, one
+-- value or an array of a class the graph read that declares enum constants, as a root routine's
+-- parameter is judged, each element so where it takes an array; a list copied into the array the
+-- parameter takes; and as it arrives otherwise. A node id's step parameter has no row: it is decoded
+-- into its record, as graphitron_occurrence_node_id_slot_step_parameter states its slot.
+SELECT bs.graph_name,
+       bs.coordinate,
+       bs.bound,
+       'STEP_PARAMETER',
+       CASE WHEN it.type_kind = 'ENUM'
+             AND EXISTS (SELECT 1 FROM code_classpath_class g
+                           JOIN code_enum_constant k
+                             ON k.source_name = g.source_name AND k.class_name = g.class_name
+                          WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
+                            AND g.class_name = sp.element_class)
+            THEN CASE WHEN sp.delivery = 'MANY' THEN 'ENUM_VALUE_OF_EACH' ELSE 'ENUM_VALUE_OF' END
+            WHEN sp.delivery = 'MANY' THEN 'LIST_TO_ARRAY'
+            ELSE 'AS_SENT' END,
+       CAST(NULL AS VARCHAR)
+  FROM graphitron_occurrence_binding_step_parameter bs
+  JOIN graphitron_join_path_step_routine sr
+    ON sr.graph_name = bs.graph_name AND sr.coordinate = bs.step_coordinate AND sr.target_type = bs.target_type
+   AND sr.position = bs.position
+  JOIN sql_routine_parameter sp
+    ON sp.source_name = sr.routine_source_name AND sp.table_schema = sr.table_schema
+   AND sp.routine_name = sr.routine_name AND sp.position = bs.parameter_position
+  LEFT JOIN graphitron_occurrence_input_type it ON it.graph_name = bs.graph_name AND it.coordinate = bs.coordinate
+ WHERE bs.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_slot_step_parameter ns
+                    WHERE ns.graph_name = bs.graph_name AND ns.step_coordinate = bs.step_coordinate
+                      AND ns.target_type = bs.target_type AND ns.position = bs.position
+                      AND ns.parameter_position = bs.parameter_position)
