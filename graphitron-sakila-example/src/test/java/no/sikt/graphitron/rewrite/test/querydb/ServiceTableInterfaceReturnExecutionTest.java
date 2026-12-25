@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code CONTENT_TYPE} via the {@code Content} {@code TypeResolver}.
  *
  * <p>{@code contentSearchMany} returns content rows 1 ({@code FILM}), 3 ({@code SHORT}) and 999 (no live
- * row) so both the per-row routing and the drop contract are observable; {@code contentSearchOne} covers
+ * row) so both the per-row routing and the miss, null in its place, are observable; {@code contentSearchOne} covers
  * single cardinality; {@code contentSearchManyMutation} pins the mutation-root path. All backed by
  * {@code ContentSearchService}.
  */
@@ -53,7 +53,7 @@ class ServiceTableInterfaceReturnExecutionTest {
     }
 
     @Test
-    void contentSearchMany_routesEachRowByLiveDiscriminatorAndHonoursDropContract() {
+    void contentSearchMany_routesEachRowByLiveDiscriminatorAndAnswersAMissNullInItsPlace() {
         Map<String, Object> data = execute("""
             { contentSearchMany {
                 __typename
@@ -65,12 +65,14 @@ class ServiceTableInterfaceReturnExecutionTest {
             """);
 
         var items = (List<Map<String, Object>>) data.get("contentSearchMany");
-        // The service returned three PKs (content 1, 3, and 999); 999 has no live row and drops, so
-        // the surviving payload is two items (the by-PK re-map never puts a null hole in the list).
-        assertThat(items).hasSize(2);
-
-        var film = items.stream().filter(d -> "FilmContent".equals(d.get("__typename"))).findFirst().orElseThrow();
-        var shortContent = items.stream().filter(d -> "ShortContent".equals(d.get("__typename"))).findFirst().orElseThrow();
+        // The service returned three PKs (content 1, 3, and 999); 999 has no live row and is null in
+        // its place, the list in the service's order.
+        assertThat(items).hasSize(3);
+        assertThat(items.get(2)).isNull();
+        var film = items.get(0);
+        var shortContent = items.get(1);
+        assertThat(film.get("__typename")).isEqualTo("FilmContent");
+        assertThat(shortContent.get("__typename")).isEqualTo("ShortContent");
 
         // Routing is off the LIVE CONTENT_TYPE, not the record class: content 1 is a FILM row, content 3
         // a SHORT row. A record-class dispatch would misroute both to one type (both are ContentRecord).
@@ -120,9 +122,12 @@ class ServiceTableInterfaceReturnExecutionTest {
             """);
 
         var items = (List<Map<String, Object>>) data.get("contentSearchManyMutation");
-        assertThat(items).hasSize(2);
-        var film = items.stream().filter(d -> "FilmContent".equals(d.get("__typename"))).findFirst().orElseThrow();
-        var shortContent = items.stream().filter(d -> "ShortContent".equals(d.get("__typename"))).findFirst().orElseThrow();
+        assertThat(items).as("content 999 has no live row, null in its place").hasSize(3);
+        assertThat(items.get(2)).isNull();
+        var film = items.get(0);
+        var shortContent = items.get(1);
+        assertThat(film.get("__typename")).isEqualTo("FilmContent");
+        assertThat(shortContent.get("__typename")).isEqualTo("ShortContent");
         assertThat(film.get("rating")).isEqualTo("PG");
         assertThat(shortContent.get("description")).isEqualTo("Dawn over a city");
     }

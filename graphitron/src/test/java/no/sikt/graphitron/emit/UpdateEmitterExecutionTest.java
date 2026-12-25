@@ -45,8 +45,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * An update builds each input into the written table's record and writes the columns the input sent
  * among those its statement may set: a list whose inputs all send the same columns in one statement,
  * one whose inputs differ a statement per input; an input sending no column to set writes nothing and
- * reads its row back. A key matching no row answers null for a single input, is left out of a list of
- * the table's type or of ids, and fails a list into a payload, rolling back what was written. A list
+ * reads its row back. A key matching no row answers null for a single input and null in its place in a
+ * list of the table's type or of ids, and fails a list into a payload, rolling back what was written. A list
  * naming one key twice, and two inputs binding one column to different values, fail the call before
  * anything is written. An explicit null for a reference clears what nothing else holds. Each case runs
  * in a transaction it rolls back, setting up the rows it updates there.
@@ -433,20 +433,21 @@ class UpdateEmitterExecutionTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void aListOfTheTablesTypeOrOfIdsLeavesOutTheInputsThatMissed() {
+    void aListOfTheTablesTypeOrOfIdsAnswersAnInputThatMissedWithNullInItsPlace() {
         int[] ids = new int[1];
         var rows = run("patchFilms", tx -> {
             ids[0] = film(tx, "old", "kept");
             return Map.of("in", List.of(patch(MISSING, "title", "x"), patch(ids[0], "title", "new")));
         }, films(ids));
-        assertThat((List<Record>) rows.answered()).extracting(r -> r.get(Tables.FILM.FILM_ID.getName()))
-            .containsExactly(ids[0]);
+        assertThat((List<Record>) rows.answered()).as("the answer in the input's order")
+            .extracting(r -> r == null ? null : r.get(Tables.FILM.FILM_ID.getName()))
+            .containsExactly(null, ids[0]);
         assertThat(rows.after()).containsExactly(List.of("new", "kept"));
         var nodeIds = run("patchFilmIds", tx -> {
             ids[0] = film(tx, "old", "kept");
             return Map.of("in", List.of(patch(ids[0], "title", "new"), patch(MISSING, "title", "x")));
         }, films(ids));
-        assertThat(nodeIds.answered()).isEqualTo(List.of(id("Film", ids[0])));
+        assertThat((List<Object>) nodeIds.answered()).containsExactly(id("Film", ids[0]), null);
     }
 
     /**
@@ -472,7 +473,7 @@ class UpdateEmitterExecutionTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void aRowUpdatedThatTheReadAfterTheCommitDoesNotFindIsLeftOutOfTheList() {
+    void aRowUpdatedThatTheReadAfterTheCommitDoesNotFindIsNullInItsPlace() {
         int[] kept = new int[1];
         int[] gone = new int[1];
         var ran = run("patchFilms", tx -> {
@@ -481,9 +482,9 @@ class UpdateEmitterExecutionTest {
             return Map.of("in", List.of(patch(gone[0], "title", "new"), patch(kept[0], "title", "new")));
         }, films(kept), deleteFilms(gone));
         assertThat(ran.updates()).as("one statement updated both").hasSize(1);
-        assertThat((List<Record>) ran.answered()).as("the row still there, and no null where the other was")
-            .extracting(r -> r.get(Tables.FILM.FILM_ID.getName()))
-            .containsExactly(kept[0]);
+        assertThat((List<Record>) ran.answered()).as("null where the gone row was, in the input's order")
+            .extracting(r -> r == null ? null : r.get(Tables.FILM.FILM_ID.getName()))
+            .containsExactly(null, kept[0]);
         assertThat(ran.after()).containsExactly(List.of("new", "kept"));
     }
 

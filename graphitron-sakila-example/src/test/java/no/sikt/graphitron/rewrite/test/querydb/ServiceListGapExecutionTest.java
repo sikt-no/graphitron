@@ -23,10 +23,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Execution-tier coverage for a service's returned list with gaps: a {@code null} element, or a
- * record whose key has no live row. Every list a service fills keeps the records that exist and
- * leaves the others out, whether the list is the field's own return type, a carrier payload's
- * {@code @table} list field (with or without an {@code errors} channel), a carrier's
- * {@code [ID!]} field, or a class-backed payload's list accessor. The service answers before the
+ * record whose key has no live row. A list that is the field's own return type answers such a
+ * record with {@code null} in its place, in the service's order. A carrier payload's {@code @table}
+ * list field (with or without an {@code errors} channel), a carrier's {@code [ID!]} field, and a
+ * class-backed payload's list accessor still keep the records that exist and leave the others out. The service answers before the
  * fields resolve, so a throw or a {@code null} list here hides rows a mutation already committed.
  *
  * <p>Each case inserts two films, {@code A} and {@code B}, and a third it deletes again at once,
@@ -159,19 +159,17 @@ class ServiceListGapExecutionTest {
     }
 
     @Test
-    void rootService_nullElement_dropsAndKeepsTheKnownFilms() {
+    void rootService_nullElement_isNullInItsPlace() {
         var data = execute("{ filmsByServiceWithNulls(ids: [%d, null, %d]) { title } }"
             .formatted(idB, idA));
         var films = (List<Map<String, Object>>) data.get("filmsByServiceWithNulls");
-        assertThat(films).extracting(f -> f.get("title")).containsExactly(titleB, titleA);
+        assertThat(films).extracting(f -> f == null ? null : f.get("title")).containsExactly(titleB, null, titleA);
     }
 
     @Test
-    void rootService_onlyNullElements_resolvesEmptyList() {
-        // Every element is skipped, so no key reaches the re-select: the empty gate after the
-        // loop answers [] rather than issuing an empty VALUES.
+    void rootService_onlyNullElements_answerNullInEachPlace() {
         var data = execute("{ filmsByServiceWithNulls(ids: [null, null]) { title } }");
-        assertThat((List<Object>) data.get("filmsByServiceWithNulls")).isEmpty();
+        assertThat((List<Object>) data.get("filmsByServiceWithNulls")).containsExactly(null, null);
     }
 
     @Test

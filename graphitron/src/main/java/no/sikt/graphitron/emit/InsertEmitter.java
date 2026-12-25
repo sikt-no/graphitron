@@ -49,7 +49,7 @@ import java.util.function.Function;
  *         List<RowN> rows = ...;        // each record's value, or DEFAULT where it left the column unset
  *         return DSL.using(tx).insertInto(Tables.FILM, columns).valuesOfRows(rows).returning(Tables.FILM.FILM_ID).fetch();
  *     }));
- *     return addFilmsLift(env, dsl, inserted).stream().filter(Objects::nonNull).toList();
+ *     return addFilmsLift(env, dsl, inserted);
  * }
  * }</pre>
  *
@@ -59,8 +59,8 @@ import java.util.function.Function;
  * ({@link LiftEmitter#lift}); their node ids; or, for a payload, the written records themselves, which
  * the payload's fields read: a field reading the rows by their keys is the lift of them all, and a
  * field encoding their node ids encodes each. A row written that a read after the commit does not
- * find, deleted since or hidden by row-level security, is a miss there: null in a slot of its own,
- * left out of a list, and the write stands.
+ * find, deleted since or hidden by row-level security, is a miss there: null in its place, in the
+ * input's order, and the write stands.
  */
 public final class InsertEmitter {
 
@@ -227,15 +227,10 @@ public final class InsertEmitter {
                     : LiftEmitter.lift(lift, liftName, runtime.projectionOf().apply(lift.targetType()),
                         runtime.selectionOccurrences(), Optional.empty(),
                         runtime.projectsWithSession().test(lift.targetType())));
-                if (lift.list()) {
-                    // A row written that the read after the commit does not find, deleted or hidden by
-                    // row-level security, is left out, as a miss is.
-                    body.addStatement("return $L(env, dsl, rows).stream().filter($T::nonNull).toList()", liftName,
-                        ClassName.get("java.util", "Objects"));
-                } else {
-                    // A row written that the read does not find answers null.
-                    body.addStatement("return $L(env, dsl, rows.get(0))", liftName);
-                }
+                // A row written that the read after the commit does not find, deleted or hidden by
+                // row-level security, answers null in its place, in the input's order.
+                body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
+                    liftName);
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
                 ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(row, ids.node(), "r", runtime))

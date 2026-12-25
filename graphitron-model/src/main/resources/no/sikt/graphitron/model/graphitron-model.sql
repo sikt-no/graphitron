@@ -13633,13 +13633,13 @@ CREATE TABLE graphitron_occurrence_identifying_write (
   FOREIGN KEY (graph_name, coordinate, kind)
     REFERENCES graphitron_occurrence_identifying_write_key (graph_name, coordinate, kind) ON DELETE CASCADE,
   CHECK (kind = 'DELETE' AND on_miss IN ('ANSWER_INPUT_KEY', 'FAIL')
-         OR kind = 'UPDATE' AND on_miss IN ('ANSWER_NULL', 'FAIL_COUNTING_MISSES', 'LEAVE_OUT'))
+         OR kind = 'UPDATE' AND on_miss IN ('ANSWER_NULL', 'FAIL_COUNTING_MISSES'))
 );
 COMMENT ON TABLE graphitron_occurrence_identifying_write IS 'What a key matching no row reads as, for an identifying write whose input covers a key: one row per update or delete whose miss has a reading. For example Mutation.deleteFilm(in: FilmDeleteInput!) @mutation(typeName: DELETE, table: "film") answers a film id matching no row with the id it was sent, and Mutation.updateFilm(in: FilmUpdateInput!) answers null.';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write.coordinate IS 'the write''s producing occurrence, the whole key: one reading per write';
 COMMENT ON COLUMN graphitron_occurrence_identifying_write.kind IS 'UPDATE or DELETE, the write''s own, carried so the reading is one its kind gives';
-COMMENT ON COLUMN graphitron_occurrence_identifying_write.on_miss IS 'what a key matching no row reads as. A delete: ANSWER_INPUT_KEY, answered with the key the input sent as if its row had been deleted, which an input keyed by exactly the primary key allows, directly or through a node id, filtering beside it only on columns the row''s own node id encodes, a plain field binding one of them agreeing with the id; FAIL, @mutation(failOnMissing: true), the call failing before anything is deleted. An update: ANSWER_NULL, one row handed, answered null; FAIL_COUNTING_MISSES, many rows handed into a payload, the call failing before anything is committed with a ZeroRowsMatchedException counting every input that missed; LEAVE_OUT, many rows handed into a list of the table''s type or of ids, the inputs that missed left out of the answer';
+COMMENT ON COLUMN graphitron_occurrence_identifying_write.on_miss IS 'what a key matching no row reads as. A delete: ANSWER_INPUT_KEY, answered with the key the input sent as if its row had been deleted, which an input keyed by exactly the primary key allows, directly or through a node id, filtering beside it only on columns the row''s own node id encodes, a plain field binding one of them agreeing with the id; FAIL, @mutation(failOnMissing: true), the call failing before anything is deleted. An update: ANSWER_NULL, the input that missed answered null in its place, whether one row is handed or many into a list of the table''s type or of ids, so a list keeps the input''s order; FAIL_COUNTING_MISSES, many rows handed into a payload, the call failing before anything is committed with a ZeroRowsMatchedException counting every input that missed';
 
 CREATE TABLE graphitron_occurrence_identifying_write_overlap (
   graph_name        VARCHAR NOT NULL,

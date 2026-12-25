@@ -20,6 +20,9 @@ type Query {
         @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PolymorphicSearchService", method: "searchDocuments"})
     searchOne: Searchable
         @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PolymorphicSearchService", method: "searchOne"})
+    "A record whose key names no row among the others, answered null in its place."
+    searchWithGone: [Searchable]!
+        @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PolymorphicSearchService", method: "searchDocumentsWithGone"})
 }
 
 type Mutation {
@@ -37,6 +40,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_participant", rows:
   Query.search, Film,             TABLE,         film
   Query.searchOne, Actor,         TABLE,         actor
   Query.searchOne, Film,          TABLE,         film
+  Query.searchWithGone, Actor,    TABLE,         actor
+  Query.searchWithGone, Film,     TABLE,         film
   Mutation.searchAllNullable, Actor, TABLE,      actor
   Mutation.searchAllNullable, Film,  TABLE,      film
   Mutation.searchAll, Actor,      TABLE,         actor

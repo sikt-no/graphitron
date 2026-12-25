@@ -99,9 +99,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write",
   coordinate,                      kind,   on_miss
   Mutation.updateFilm,             UPDATE, ANSWER_NULL
   Mutation.updateFilmPayload,      UPDATE, ANSWER_NULL
-  Mutation.updateFilms,            UPDATE, LEAVE_OUT
+  Mutation.updateFilms,            UPDATE, ANSWER_NULL
   Mutation.updateFilmsPayload,     UPDATE, FAIL_COUNTING_MISSES
-  Mutation.updateKeyedFilms,       UPDATE, LEAVE_OUT
+  Mutation.updateKeyedFilms,       UPDATE, ANSWER_NULL
   Mutation.updateKeyedFilmPayload, UPDATE, FAIL_COUNTING_MISSES
   Mutation.dropFilm,               DELETE, ANSWER_INPUT_KEY
   Mutation.dropFilms,              DELETE, ANSWER_INPUT_KEY

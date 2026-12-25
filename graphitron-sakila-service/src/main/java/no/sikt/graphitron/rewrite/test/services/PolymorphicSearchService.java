@@ -41,4 +41,18 @@ public final class PolymorphicSearchService {
         actor.setActorId(1);
         return List.of(film, actor);
     }
+
+    /**
+     * As {@link #searchDocuments}, with a {@code FilmRecord} between the two whose key names no row,
+     * so the record's place in the answer is observable.
+     */
+    public static List<Record> searchDocumentsWithGone() {
+        FilmRecord film = new FilmRecord();
+        film.setFilmId(1);
+        FilmRecord gone = new FilmRecord();
+        gone.setFilmId(-1);
+        ActorRecord actor = new ActorRecord();
+        actor.setActorId(1);
+        return List.of(film, gone, actor);
+    }
 }

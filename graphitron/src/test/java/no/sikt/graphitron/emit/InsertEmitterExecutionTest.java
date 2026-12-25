@@ -412,15 +412,15 @@ class InsertEmitterExecutionTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void aRowWrittenThatTheReadAfterTheCommitDoesNotFindIsLeftOutOfTheList() {
+    void aRowWrittenThatTheReadAfterTheCommitDoesNotFindIsNullInItsPlace() {
         var title = title();
         var gone = title + "-gone";
         var ran = run("addFilms", Map.of("in", List.of(film(gone), film(title), film(gone))),
             tx -> tx.select(Tables.FILM.fields()).from(Tables.FILM).where(Tables.FILM.TITLE.eq(title)).fetch(),
             deleteFilms(gone));
         assertThat(ran.inserts()).as("one statement wrote all three").isEqualTo(1);
-        assertThat((List<Record>) ran.answered()).as("the row still there, and no null where the others were")
-            .extracting(r -> r.get(Tables.FILM.TITLE.getName()))
-            .containsExactly(title);
+        assertThat((List<Record>) ran.answered()).as("null where each gone row was, in the input's order")
+            .extracting(r -> r == null ? null : r.get(Tables.FILM.TITLE.getName()))
+            .containsExactly(null, title, null);
     }
 }

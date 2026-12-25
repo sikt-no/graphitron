@@ -148,7 +148,7 @@ class DmlTableInterfaceReturnExecutionTest {
     }
 
     @Test
-    void createContents_aRowTheReadBackDoesNotFindIsLeftOutOfTheList() {
+    void createContents_aRowTheReadBackDoesNotFindIsNullInItsPlace() {
         long before = contentRowsOfType("PODCAST");
         var result = graphql.execute(Graphitron.newExecutionInput(dsl, "{}", "test-user").query("""
             mutation {
@@ -162,11 +162,12 @@ class DmlTableInterfaceReturnExecutionTest {
             }
             """).build());
         assertThat(contentRowsOfType("PODCAST")).as("every row is written").isEqualTo(before + 1);
-        // The podcast row the read-back does not find is left out, the rows around it kept in order.
+        // The podcast row the read-back does not find is null in its place, the answer in the input's
+        // order; the element type is nullable, so that is no error.
         assertThat(result.getErrors()).isEmpty();
         assertThat((java.util.List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("createContents"))
-            .extracting(r -> r.get("title"))
-            .containsExactly("R406 Bulk Short Before Podcast", "R406 Bulk Short After Podcast");
+            .extracting(r -> r == null ? null : r.get("title"))
+            .containsExactly("R406 Bulk Short Before Podcast", null, "R406 Bulk Short After Podcast");
     }
 
     @Test

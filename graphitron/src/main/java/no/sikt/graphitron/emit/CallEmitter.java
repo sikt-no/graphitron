@@ -124,7 +124,7 @@ public final class CallEmitter {
      * {@link #body}, where {@code polymorphic} is present at a root call whose records may be rows of
      * several members' tables: each record is lifted onto its own table's row, told apart by its
      * class, and the rows come back in the call's order, a record no member's class matches or whose
-     * row is gone left out of a list.
+     * row is gone null in its place.
      */
     public static Result body(CallQuery.Row call, FillQuery.Row fills, Map<Integer, BuildQuery.Result> builds,
                               FillEmitter.Runtime runtime, String name, Optional<FrameKey> frameKey,
@@ -234,10 +234,10 @@ public final class CallEmitter {
         method.returns(outcome.<TypeName>map(o -> ParameterizedTypeName.get(o, lifted)).orElse(lifted));
         CodeBlock rows;
         if (lift.list()) {
-            // A record the call handed back as null, or whose row is gone, leaves the list, as the
-            // classified emitters leave it.
-            rows = CodeBlock.of("$T.$L(env, dsl, $L).stream().filter($T::nonNull).toList()", lift.host(),
-                lift.method(), asList(answer, CodeBlock.of("answered")), ClassName.get("java.util", "Objects"));
+            // A record the call handed back as null, or whose row is gone, is null in its place: the
+            // list keeps the call's order, and a non-null element type makes that GraphQL's error.
+            rows = CodeBlock.of("$T.$L(env, dsl, $L)", lift.host(), lift.method(),
+                asList(answer, CodeBlock.of("answered")));
         } else {
             rows = CodeBlock.of("$T.$L(env, dsl, answered)", lift.host(), lift.method());
         }
@@ -340,8 +340,7 @@ public final class CallEmitter {
         }
         if (polymorphic.list()) {
             method.returns(recordList)
-                .addStatement("return $T.stream(placed).filter($T::nonNull).toList()",
-                    ClassName.get("java.util", "Arrays"), ClassName.get("java.util", "Objects"));
+                .addStatement("return $T.asList(placed)", ClassName.get("java.util", "Arrays"));
         } else {
             method.returns(RECORD).addStatement("return placed.length == 0 ? null : placed[0]");
         }

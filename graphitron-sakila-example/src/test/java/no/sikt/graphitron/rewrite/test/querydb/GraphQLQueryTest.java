@@ -6506,17 +6506,17 @@ class GraphQLQueryTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void queryServiceTable_keyWithNoLiveRow_dropsFromTheListResult() {
+    void queryServiceTable_keyWithNoLiveRow_isNullInItsPlace() {
         // The missing-row contract, the plain-shape version of what the discriminated service
-        // return already pins with its record 999: a lifted key the table has no row for drops
-        // from the result rather than surfacing as a null element or an error. film_id 999999 is
-        // unseeded, and the unchecked service hands it over without checking.
+        // return already pins with its record 999: a lifted key the table has no row for is null
+        // in its place, never left out and never an error. film_id 999999 is unseeded, and the
+        // unchecked service hands it over without checking.
         Map<String, Object> data = execute(
             "{ filmsByServiceUnchecked(ids: [1, 999999, 2]) { filmId } }");
         List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("filmsByServiceUnchecked");
-        assertThat(films).extracting(f -> f.get("filmId"))
-            .as("the unmatched key drops; the matched ones keep their order")
-            .containsExactly(1, 2);
+        assertThat(films).extracting(f -> f == null ? null : f.get("filmId"))
+            .as("the unmatched key null in its place, in the service's order")
+            .containsExactly(1, null, 2);
     }
 
     @Test

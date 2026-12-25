@@ -1138,15 +1138,15 @@ type Query {
         })
     # The key carrier taken literally: the service runs no query at all, just hands back one
     # FilmRecord per requested id with the key set. Pins that the re-select needs nothing but the
-    # key, and that a key with no live row drops from the result.
-    filmsByServiceUnchecked(ids: [Int!]!): [Film!]!
+    # key, and that a key with no live row is null in its place.
+    filmsByServiceUnchecked(ids: [Int!]!): [Film]!
         @service(service: {
             className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService",
             method: "filmsByServiceUnchecked"
         })
     # Key carriers with gaps: a null id hands back a null element in its place. The null element
-    # has no row to re-select and drops like a key with no live row; only null elements resolve [].
-    filmsByServiceWithNulls(ids: [Int]!): [Film!]!
+    # has no row to re-select and stays null in its place, as a key with no live row does.
+    filmsByServiceWithNulls(ids: [Int]!): [Film]!
         @service(service: {
             className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService",
             method: "filmsByServiceWithNulls"
@@ -1408,10 +1408,10 @@ type Query {
     # SELECT projecting __discriminator__ (+ the participant field set and the discriminator-gated
     # cross-table subselect for FilmContent.rating), and routes each row off the live discriminator.
     # contentSearchOne is single cardinality (routes to FilmContent); contentSearchMany is list
-    # cardinality exercising both subtypes plus a PK with no live row (drop contract).
+    # cardinality exercising both subtypes plus a PK with no live row, null in its place.
     contentSearchOne: Content @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.ContentSearchService", method: "searchOne"})
-    contentSearchMany: [Content!]! @service(service: {
+    contentSearchMany: [Content]! @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.ContentSearchService", method: "searchContents"})
 
     # stub-interface-union-fetchers.md Track B (B4a): polymorphic connection. Same Searchable
@@ -6417,7 +6417,7 @@ type Mutation {
     # discriminated interface (Content). Pins the single-table-interface @service mutation emit + registration
     # + runtime by-PK re-fetch path end-to-end (the Query fields cannot reach the Mutation coordinate).
     # The service is read-only here; the mutation framing pins the mutation-root path.
-    contentSearchManyMutation: [Content!]! @service(service: {
+    contentSearchManyMutation: [Content]! @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.ContentSearchService", method: "searchContents"})
 
     # R451: the routine write — the routine call IS the write and commits before the follow-up
@@ -6778,7 +6778,7 @@ type Mutation {
     # companion's VALUES (idx, pk) join and must honor the ordering / cardinality contract
     # (one payload row per written row, in RETURNING order) through the discriminator
     # re-projection. Execution-pinned in DmlTableInterfaceReturnExecutionTest.
-    createContents(in: [ContentInput!]!): [Content!]! @mutation(typeName: INSERT, table: "content")
+    createContents(in: [ContentInput!]!): [Content]! @mutation(typeName: INSERT, table: "content")
 
     # R144 execution-tier proof of the multiRow opt-out. Filter column is non-PK
     # (release_year); a single input row can affect many database rows. The

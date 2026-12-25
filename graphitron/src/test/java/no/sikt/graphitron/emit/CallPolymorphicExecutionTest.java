@@ -185,6 +185,15 @@ class CallPolymorphicExecutionTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aRecordWhoseRowIsGoneIsNullInItsPlace() throws Exception {
+        var rows = (List<Record>) bodies.get("searchWithGone").invoke(null, ENV, TestDatabase.dsl());
+        assertThat(rows).as("null where the record names no row, in the service's order")
+            .extracting(r -> r == null ? null : r.get("__typename"))
+            .containsExactly("Film", null, "Actor");
+    }
+
+    @Test
     void oneRecordIsLiftedOntoItsRowWithItsType() throws Exception {
         var row = (Record) bodies.get("searchOne").invoke(null, ENV, TestDatabase.dsl());
         assertThat(row.get("__typename")).isEqualTo("Film");

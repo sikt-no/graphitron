@@ -179,16 +179,16 @@ class DmlBulkMutationsExecutionTest {
     }
 
     @Test
-    void updateFilms_missedRowShrinksPayloadToWrittenRows() {
-        // Cardinality half of the contract: one payload row per *written* row. An input row
-        // whose filmId matches nothing writes nothing and reports nothing through RETURNING,
-        // so the payload shrinks to the written set instead of echoing the input cardinality.
+    void updateFilms_missedRowIsNullInItsPlaceAndTheNonNullElementTypeMakesItAnError() {
+        // Each input answers in its place: one whose filmId matches nothing writes nothing and is
+        // null there. updateFilms declares [Film!]!, so that null is GraphQL's error at the element,
+        // which nulls the field; the row the other input wrote stays written.
         String orig = randomMarker("R489-UPD-MISS");
         Integer id = insertFilm(orig);
         int missingId = 999_901;
         deleteFilmById(missingId);
         String updated = randomMarker("R489-UPD-MISS-NEW");
-        Map<String, Object> data = execute("""
+        graphql.ExecutionResult result = executeRaw("""
             mutation {
                 updateFilms(in: [
                     { filmId: %d, title: "%s" },
@@ -196,8 +196,13 @@ class DmlBulkMutationsExecutionTest {
                 ]) { title }
             }
             """.formatted(id, updated, missingId));
-        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("updateFilms");
-        assertThat(rows).extracting(r -> r.get("title")).containsExactly(updated);
+        assertThat(result.getErrors()).singleElement().satisfies(e -> {
+            assertThat(e).isInstanceOf(graphql.execution.NonNullableFieldWasNullError.class);
+            assertThat(e.getPath()).containsExactly("updateFilms", 1);
+        });
+        assertThat(dsl.select(DSL.field("title", String.class)).from(DSL.table("film"))
+            .where(DSL.field("film_id", Integer.class).eq(id)).fetchOne().value1())
+            .as("the input that matched is written").isEqualTo(updated);
     }
 
     @Test

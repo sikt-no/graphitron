@@ -143,6 +143,56 @@ class CallLiftExecutionTest {
         assertThat(rows).extracting(r -> r.get(Tables.FILM.FILM_ID.getName())).containsExactly(3, 1, 2);
     }
 
+    /** Carries a case's answer out of the transaction it rolls back. */
+    private static final class RolledBack extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        final transient Object answered;
+
+        RolledBack(Object answered) {
+            super(null, null, false, false);
+            this.answered = answered;
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aRecordWhoseRowIsGoneIsNullInItsPlaceInARootList() throws Throwable {
+        Object answered = null;
+        try {
+            TestDatabase.dsl().transaction(configuration -> {
+                var plain = DSL.using(configuration);
+                int gone = plain.insertInto(Tables.FILM, Tables.FILM.TITLE, Tables.FILM.LANGUAGE_ID).values("gone", 1)
+                    .returning(Tables.FILM.FILM_ID).fetchOne(Tables.FILM.FILM_ID);
+                // The service reads the three films and hands them back; the row of the middle one is
+                // deleted between that read and the lift, on the case's own configuration.
+                var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+                org.jooq.ExecuteListener deleting = new org.jooq.ExecuteListener() {
+                    @Override
+                    public void end(org.jooq.ExecuteContext ctx) {
+                        if (deleted.compareAndSet(false, true)) {
+                            plain.deleteFrom(Tables.FILM).where(Tables.FILM.FILM_ID.eq(gone)).execute();
+                        }
+                    }
+                };
+                var tx = DSL.using(configuration.derive(new org.jooq.impl.DefaultExecuteListenerProvider(deleting)));
+                try {
+                    throw new RolledBack(bodies.get("callfilmsByIds").invoke(null, env(Map.of("ids", List.of(3, gone, 1))), tx));
+                } catch (InvocationTargetException e) {
+                    throw new RuntimeException(e.getCause());
+                }
+            });
+            throw new AssertionError("the transaction was not rolled back");
+        } catch (RuntimeException e) {
+            for (Throwable t = e; t != null && answered == null; t = t.getCause()) {
+                if (t instanceof RolledBack rolledBack) answered = rolledBack.answered;
+            }
+            if (answered == null) throw e;
+        }
+        assertThat((List<Record>) answered).as("null where the gone row was, in the service's order")
+            .extracting(r -> r == null ? null : r.get(Tables.FILM.FILM_ID.getName()))
+            .containsExactly(3, null, 1);
+    }
+
     @Test
     void aRootRecordIsLiftedToItsRow() throws Throwable {
         var row = (Record) root("callfilmById", Map.of("id", 1));

@@ -50,9 +50,9 @@ import java.util.function.Function;
  *
  * <p>The rows written are matched back to the inputs by their key, so the answer is in the input's
  * order. A key matching no row reads as {@code graphitron_occurrence_identifying_write} says: a single
- * row answers null; a list into a payload fails the call with a {@code ZeroRowsMatchedException}
- * counting every input that missed, inside the transaction, so nothing is written; a list of the
- * table's type or of ids leaves the inputs that missed out. An empty list runs no statement.
+ * row answers null, and so does each input of a list of the table's type or of ids, in its own place;
+ * a list into a payload fails the call with a {@code ZeroRowsMatchedException} counting every input
+ * that missed, inside the transaction, so nothing is written. An empty list runs no statement.
  *
  * <p>The write commits as soon as the statements are done ({@link OwnedScope#committedWrite}), its
  * {@code @outbox} messages with it, and every read after it runs in a fresh transaction. What the body
@@ -286,8 +286,8 @@ public final class UpdateEmitter {
         }
         body.addCode(CodeBlock.builder().add("$T updated = ", writtenType).add(transaction.transaction()).add(";\n")
             .build());
-        // Each input answered in its own place by the row its key wrote; an input whose key matched no
-        // row is left out, which a single update answers as null.
+        // Each input answered in its own place by the row its key wrote, an input whose key matched no
+        // row by a null there, so the answer keeps the input's order.
         body.addStatement("$T<$T, $T> byKey = new $T<>()", MAP, KEY, record, HASH_MAP);
         if (many) {
             body.addStatement("for ($T r : updated) byKey.put($L, r)", record, keyOf(row, "r", table));
@@ -297,10 +297,10 @@ public final class UpdateEmitter {
         body.addStatement("$T<$T> rows = new $T<>()", LIST, record, ARRAY_LIST)
             .beginControlFlow("for ($T r : records)", record)
             .addStatement("$T found = byKey.get($L)", record, keyOf(row, "r", table))
-            .addStatement("if (found != null) rows.add(found)")
+            .addStatement("rows.add(found)")
             .endControlFlow();
         if (!row.argumentList()) {
-            body.addStatement("if (rows.isEmpty()) return null");
+            body.addStatement("if (rows.get(0) == null) return null");
         }
 
         helpers.add(cellsHelper(cellsName, record));
@@ -315,18 +315,14 @@ public final class UpdateEmitter {
                     : LiftEmitter.lift(lift, liftName, runtime.projectionOf().apply(lift.targetType()),
                         runtime.selectionOccurrences(), Optional.empty(),
                         runtime.projectsWithSession().test(lift.targetType())));
-                if (lift.list()) {
-                    // A row written that the read after the commit does not find, deleted or hidden by
-                    // row-level security, is left out, as a miss is.
-                    body.addStatement("return $L(env, dsl, rows).stream().filter($T::nonNull).toList()", liftName,
-                        ClassName.get("java.util", "Objects"));
-                } else {
-                    // A row written that the read does not find answers null.
-                    body.addStatement("return $L(env, dsl, rows.get(0))", liftName);
-                }
+                // A row written that the read after the commit does not find, deleted or hidden by
+                // row-level security, answers null in its place, in the input's order.
+                body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
+                    liftName);
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
-                ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(row, ids.node(), "r", runtime))
+                ? CodeBlock.of("return rows.stream().map(r -> r == null ? null : $L).toList()",
+                    encode(row, ids.node(), "r", runtime))
                 : CodeBlock.of("return $L", encode(row, ids.node(), "rows.get(0)", runtime)));
             case Answer.Payload payload -> {
                 if (handsOneRecord(row, payload)) {

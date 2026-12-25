@@ -5,7 +5,7 @@
 # - Mutation.patchFilm, one input answered as the table's type: ANSWER_NULL.
 # - Mutation.patchFilmPayload, one input into a payload: ANSWER_NULL, the whole payload null.
 # - Mutation.patchFilms and Mutation.patchFilmIds, a list answered as the table's type or as ids:
-#   LEAVE_OUT, the inputs that missed absent from the answer.
+#   ANSWER_NULL, each input that missed null in its place, the answer in the input's order.
 # - Mutation.patchFilmsPayload, a list into a payload: FAIL_COUNTING_MISSES, the call failing with
 #   every input that missed counted.
 #
@@ -62,8 +62,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write",
   coordinate,                   kind,   on_miss
   Mutation.patchFilm,           UPDATE, ANSWER_NULL
   Mutation.patchFilmPayload,    UPDATE, ANSWER_NULL
-  Mutation.patchFilms,          UPDATE, LEAVE_OUT
-  Mutation.patchFilmIds,        UPDATE, LEAVE_OUT
+  Mutation.patchFilms,          UPDATE, ANSWER_NULL
+  Mutation.patchFilmIds,        UPDATE, ANSWER_NULL
   Mutation.patchFilmsPayload,   UPDATE, FAIL_COUNTING_MISSES
   Mutation.reparentScene,       UPDATE, ANSWER_NULL
   Mutation.refileInventoryUnit, UPDATE, ANSWER_NULL

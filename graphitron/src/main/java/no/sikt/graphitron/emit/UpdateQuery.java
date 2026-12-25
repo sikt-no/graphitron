@@ -127,12 +127,10 @@ public final class UpdateQuery {
 
     /** What a key the input names that matches no row reads as. */
     public enum OnMiss {
-        /** One row handed: the answer is null. */
+        /** The input that missed answers null in its place, one row handed or a list of the table's type or of ids. */
         ANSWER_NULL,
         /** Many rows handed into a payload: the call fails, counting every input that missed, and rolls back. */
-        FAIL_COUNTING_MISSES,
-        /** Many rows handed into a list of the table's type or of ids: the inputs that missed are left out. */
-        LEAVE_OUT
+        FAIL_COUNTING_MISSES
     }
 
     private record Update(String coordinate, String typeName, String fieldName, String namedType, boolean list,
