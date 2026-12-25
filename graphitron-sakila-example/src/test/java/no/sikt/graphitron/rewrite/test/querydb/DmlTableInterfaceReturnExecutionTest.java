@@ -127,7 +127,7 @@ class DmlTableInterfaceReturnExecutionTest {
     }
 
     @Test
-    void insertUnknownDiscriminator_commitsRow_andTheReadBackThatFindsNoRowIsAFieldError() {
+    void insertUnknownDiscriminator_commitsRow_andTheReadBackThatFindsNoRowAnswersNull() {
         long before = contentRowsOfType("PODCAST");
         var result = graphql.execute(Graphitron.newExecutionInput(dsl, "{}", "test-user").query("""
             mutation {
@@ -141,11 +141,32 @@ class DmlTableInterfaceReturnExecutionTest {
         // the follow-up discriminator re-projection runs, so the row exists...
         assertThat(contentRowsOfType("PODCAST")).isEqualTo(before + 1);
         // ...yet the re-projection's discriminator filter drops a row whose CONTENT_TYPE is outside
-        // the known participant set, so the read-back finds no row for the one written: a field
-        // error at the field, which cannot undo the write.
-        assertThat(result.getErrors()).singleElement()
-            .satisfies(e -> assertThat(e.getPath()).isEqualTo(java.util.List.of("createContent")));
+        // the known participant set, so the read-back finds no row for the one written: a miss, as
+        // a row deleted since or hidden by row-level security would be, answering null with no error.
+        assertThat(result.getErrors()).isEmpty();
         assertThat(((Map<String, Object>) result.getData()).get("createContent")).isNull();
+    }
+
+    @Test
+    void createContents_aRowTheReadBackDoesNotFindIsLeftOutOfTheList() {
+        long before = contentRowsOfType("PODCAST");
+        var result = graphql.execute(Graphitron.newExecutionInput(dsl, "{}", "test-user").query("""
+            mutation {
+              createContents(in: [
+                { title: "R406 Bulk Short Before Podcast", contentType: "SHORT", description: "s1" },
+                { title: "R406 Bulk Podcast", contentType: "PODCAST" },
+                { title: "R406 Bulk Short After Podcast", contentType: "SHORT", description: "s2" }
+              ]) {
+                title
+              }
+            }
+            """).build());
+        assertThat(contentRowsOfType("PODCAST")).as("every row is written").isEqualTo(before + 1);
+        // The podcast row the read-back does not find is left out, the rows around it kept in order.
+        assertThat(result.getErrors()).isEmpty();
+        assertThat((java.util.List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("createContents"))
+            .extracting(r -> r.get("title"))
+            .containsExactly("R406 Bulk Short Before Podcast", "R406 Bulk Short After Podcast");
     }
 
     @Test
