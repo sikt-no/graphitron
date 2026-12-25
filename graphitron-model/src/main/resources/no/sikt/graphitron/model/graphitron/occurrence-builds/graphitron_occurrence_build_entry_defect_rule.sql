@@ -142,9 +142,10 @@ SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code,
             COALESCE(da.source_column, el.source_column)
   ) rd
 UNION ALL
--- A polymorphic id whose value reaches no Java parameter, at the @nodeId: a valid id graphitron does
--- not generate yet, the decode per member being only a @service parameter's, and there only where
--- every member node decodes, and anywhere else the value binds a predicate or is encoded. A routine's
+-- A polymorphic id graphitron does not generate yet, at the @nodeId: a valid id, decoded per member
+-- only at a @service parameter, where every member node decodes, and compared only by a filter on
+-- the rows its field reads, where a member is on each of their tables. Anywhere else the value binds
+-- a predicate over a path or a @condition, is a lookup's key, or is encoded. A routine's
 -- parameter, a root's or a child's step, holds one key column's value, which names one node type, so
 -- it is no slot for a polymorphic id either. Quiet where the field runs an @externalField, whose
 -- parameters are not stated here, and where its @service resolved to no method, whose own defect
@@ -177,6 +178,31 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                                                           WHERE nt.graph_name = so.graph_name
                                                             AND nt.coordinate = so.coordinate
                                                             AND nt.node_type_name = m.member_type_name)))
+   -- A filter comparing the id on the rows its field reads: a member on every table the field reads,
+   -- its key compared there, an id of a member elsewhere answering no row. Not where a path or a
+   -- @condition takes the id, nor where it is a lookup's key.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_filter_term st
+                    WHERE st.graph_name = o.graph_name AND st.coordinate = o.coordinate
+                      -- A read's: a write, a routine's or a service's field compares nothing here.
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer fp
+                                       WHERE fp.graph_name = fo.graph_name AND fp.coordinate = fo.coordinate
+                                         AND fp.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE', 'SERVICE'))
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_table rb
+                                       WHERE rb.graph_name = fo.graph_name AND rb.coordinate = fo.coordinate
+                                         AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type nt
+                                                          WHERE nt.graph_name = o.graph_name
+                                                            AND nt.coordinate = o.coordinate
+                                                            AND nt.table_source_name = rb.table_source_name
+                                                            AND nt.table_schema = rb.table_schema
+                                                            AND nt.table_name = rb.table_name))
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
+                                       WHERE p.graph_name = o.graph_name AND p.coordinate = o.element_coordinate
+                                         AND p.directive_name IN ('reference', 'referenceFor', 'condition'))
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence ao
+                                        JOIN graphitron_directive_application p
+                                          ON p.graph_name = ao.graph_name AND p.coordinate = ao.element_coordinate
+                                       WHERE ao.graph_name = o.graph_name AND ao.coordinate = o.argument_coordinate
+                                         AND p.directive_name = 'lookupKey'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = fo.graph_name AND p.coordinate = fo.element_coordinate
                       AND p.directive_name = 'externalField')

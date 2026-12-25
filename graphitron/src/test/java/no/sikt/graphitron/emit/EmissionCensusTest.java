@@ -61,6 +61,7 @@ class EmissionCensusTest {
     private static DeleteQuery.Rows deletes;
     private static UpdateQuery.Rows updates;
     private static List<NodeIdEncoderQuery.Node> nodes;
+    private static List<NodeIdEncoderQuery.Container> containers;
     /** The multi-tenant example's root reads, under the tenant column its build configures. */
     private static Map<String, RootQuery.Result> tenantRoots;
     /** The connection the store states for each of the multi-tenant example's producers. */
@@ -85,6 +86,7 @@ class EmissionCensusTest {
                 deletes = DeleteQuery.framed(handle);
                 updates = UpdateQuery.framed(handle);
                 nodes = NodeIdEncoderQuery.read(handle);
+                containers = NodeIdEncoderQuery.readContainers(handle);
                 return null;
             });
         // Under the tenant column the example's multi-tenant build sets in its pom.
@@ -156,7 +158,8 @@ class EmissionCensusTest {
         }
         var units = new java.util.HashMap<String, TypeSpec>();
         units.put("census.Conditions", type.build());
-        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(List.of(), "census", List.of())) {
+        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, List.of(), containers, "census",
+                List.of())) {
             units.put("census.util." + spec.name(), spec);
         }
         for (TypeSpec spec : GraphitronClientExceptionClassGenerator.generate()) {
@@ -196,7 +199,8 @@ class EmissionCensusTest {
             "Query.customersByAddressDistrictActive customer", "Query.customersByAddresses customer",
             "Query.customersByCityFilter customer", "Query.customersByCityId customer",
             "Query.customersByCityTwiceFilter customer", "Query.customersByConditionDistrict customer", "Query.customersByDistrictBean customer",
-            "Query.customersByMultiFieldFilter customer", "Query.customersByNullableAddressIds customer", "Query.customersByTwoNames customer",
+            "Query.customersByMultiFieldFilter customer", "Query.customersByNullableAddressIds customer", "Query.customersByOccupant customer",
+            "Query.customersByOccupantFilter customer", "Query.customersByOccupants customer", "Query.customersByTwoNames customer",
             "Query.customersInCityTwice customer", "Query.customersOfPrincipal customer", "Query.customersSeenByUser customer",
             "Query.endorsementsByNodeId film_endorsement", "Query.eventsTitled jti_event", "Query.fanItem fan_base",
             "Query.filmActorBySingularCompositeNodeId film_actor", "Query.filmActorsByCompositeNodeIds film_actor",
@@ -236,6 +240,7 @@ class EmissionCensusTest {
             "Query.occupantsByNameConnection customer", "Query.occupantsByNameConnection staff",
             "Query.occupantsByNamePrefix customer", "Query.occupantsByNamePrefix staff",
             "Query.occupantsByNullableIds customer", "Query.occupantsByNullableIds staff",
+            "Query.occupantsByOccupants customer", "Query.occupantsByOccupants staff",
             "Query.occupantsByStoreId customer", "Query.occupantsByStoreId staff",
             "Query.occupantsByTypedNamePrefix customer", "Query.occupantsByTypedNamePrefix staff",
             "Query.occupantsStartingWithM customer", "Query.occupantsStartingWithM staff", "Query.partiesWhere party",
@@ -254,6 +259,7 @@ class EmissionCensusTest {
             "Store.customersByAddressDistrict customer", "Store.customersByAddressDistrictSplit customer",
             "Store.customersByFirstName customer", "Store.customersByFirstNameSplit customer",
             "Store.customersByNodeId customer", "Store.customersByNodeIdSplit customer",
+            "Store.customersByOccupant customer",
             "Store.customersSeenByUser customer");
         // Every condition the example filters by is emitted from the store or has nothing to compare;
         // a shape the store accepted and the emitter does not emit would be a generator bug.
@@ -372,7 +378,7 @@ class EmissionCensusTest {
                 "Film.inlineBundle.actorsByKey", "Film.inlineBundle.actorsByKeyViaJunctionCondition",
                 "Language.filmsByMixedFilter", "SessionStore.customersOfPrincipal",
                 "Store.customersByAddressDistrict", "Store.customersByFirstName", "Store.customersByNodeId",
-                "Store.customersFirstN"))
+                "Store.customersByOccupant", "Store.customersFirstN"))
             .containsEntry("PIVOT", List.of("Film.enumLiteralPivotFirst", "Film.prices", "Film.pricesSplit",
                 "Film.taglineTranslations", "Film.titleTranslations", "Film.titleTranslationsSplit",
                 "FilmActor.noteTranslations", "Language.enumLiteralPivotSecond", "Language.ratingIdsByTitle",
@@ -543,7 +549,7 @@ class EmissionCensusTest {
                 "Query.occupantsByAddress", "Query.occupantsByFilter", "Query.occupantsByIds",
                 "Query.occupantsByIdsConnection", "Query.occupantsByLastName", "Query.occupantsByMixedNamePrefix",
                 "Query.occupantsByName", "Query.occupantsByNameConnection", "Query.occupantsByNamePrefix",
-                "Query.occupantsByNullableIds", "Query.occupantsByStoreId", "Query.occupantsByTypedNamePrefix",
+                "Query.occupantsByNullableIds", "Query.occupantsByOccupants", "Query.occupantsByStoreId", "Query.occupantsByTypedNamePrefix",
                 "Query.occupantsOrdered", "Query.occupantsOrderedByKey", "Query.occupantsOrderedConnection",
                 "Query.occupantsStartingWithM", "Query.pagedItems",
                 "Query.pagedItemsByName", "Query.search", "Query.searchConnection", "Query.stockByLanguage",
@@ -568,7 +574,8 @@ class EmissionCensusTest {
                 "Query.customersByCityFilter", "Query.customersByCityId", "Query.customersByCityTwiceFilter", "Query.customersByConditionDistrict",
                 "Query.customersByDistrict", "Query.customersByDistrictBean", "Query.customersByEmailAndAddress", "Query.customersByIdKey",
                 "Query.customersByMultiFieldFilter",
-                "Query.customersByNullableAddressIds", "Query.customersByTwoNames", "Query.customersInCityTwice", "Query.customersOfPrincipal",
+                "Query.customersByNullableAddressIds", "Query.customersByOccupant", "Query.customersByOccupantFilter",
+                "Query.customersByOccupants", "Query.customersByTwoNames", "Query.customersInCityTwice", "Query.customersOfPrincipal",
                 "Query.customersSeenByUser", "Query.divergedRefChildren", "Query.divergedRefOrgs",
                 "Query.endorsementsByNodeId", "Query.eventStreams", "Query.eventsTitled", "Query.fanItem", "Query.filmActorByNodeId",
                 "Query.filmActorBySingularCompositeNodeId", "Query.filmActorsByCompositeNodeIds",
@@ -685,6 +692,8 @@ class EmissionCensusTest {
                 "public_.CustomerOrders#occupantSort$STORE_THEN_NAME_DESC",
                 "public_.CustomerOrders#query$customersByCityTwiceFilter", "public_.CustomerOrders#query$customersByDistrict",
                 "public_.CustomerOrders#query$customersByDistrictBean",
+                "public_.CustomerOrders#query$customersByOccupant", "public_.CustomerOrders#query$customersByOccupantFilter",
+                "public_.CustomerOrders#query$customersByOccupants",
                 "public_.CustomerOrders#query$customersByTwoNames",
                 "public_.CustomerOrders#query$customersInCityTwice", "public_.CustomerOrders#query$customersOfPrincipal",
                 "public_.CustomerOrders#query$occupantsByLastName", "public_.CustomerOrders#query$occupantsOrdered",
@@ -695,7 +704,8 @@ class EmissionCensusTest {
                 "public_.CustomerOrders#store$customersByFirstName",
                 "public_.CustomerOrders#store$customersByFirstNameSplit",
                 "public_.CustomerOrders#store$customersByNodeId",
-                "public_.CustomerOrders#store$customersByNodeIdSplit", "public_.CustomerOrders#store$customersFirstN",
+                "public_.CustomerOrders#store$customersByNodeIdSplit", "public_.CustomerOrders#store$customersByOccupant",
+                "public_.CustomerOrders#store$customersFirstN",
                 "public_.CustomerOrders#store$customersSeenByUser", "public_.CustomerOrders#tableKey",
                 "public_.DisplayNameAccountOrders#displayNamedSort$DISPLAY_NAME",
                 "public_.DisplayNameAccountOrders#query$displayNamedConnection",
@@ -823,6 +833,9 @@ class EmissionCensusTest {
                 "Query.customersByDistrict query$customersByDistrict",
                 "Query.customersByDistrictBean query$customersByDistrictBean",
                 "Query.customersByMultiFieldFilter tableKey", "Query.customersByNullableAddressIds tableKey",
+                "Query.customersByOccupant query$customersByOccupant",
+                "Query.customersByOccupantFilter query$customersByOccupantFilter",
+                "Query.customersByOccupants query$customersByOccupants",
                 "Query.customersByTwoNames query$customersByTwoNames",
                 "Query.customersInCityTwice query$customersInCityTwice", "Query.customersOfPrincipal query$customersOfPrincipal", "Query.customersSeenByUser tableKey",
                 "Query.divergedRefChildren query$divergedRefChildren", "Query.divergedRefOrgs query$divergedRefOrgs",

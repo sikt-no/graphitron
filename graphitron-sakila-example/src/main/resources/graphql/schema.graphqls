@@ -1467,6 +1467,17 @@ type Query {
     # The list form: mixed Customer and Staff ids must return exactly the named rows of both types,
     # which the single-cardinality form can mask as an order-dependent __typename.
     occupantsByIds(ids: [ID!] @nodeId): [AddressOccupant!]!
+
+    # An id named for the union, filtering customers: a Customer id compares customer's key, a Staff
+    # id is a valid member matching no customer and answers empty, and an id of no member is a
+    # client error naming both. As an argument, as a list and as an input field.
+    customersByOccupant(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
+        @defaultOrder(primaryKey: true)
+    customersByOccupants(occupants: [ID!] @nodeId(typeName: "AddressOccupant")): [Customer!]!
+        @defaultOrder(primaryKey: true)
+    customersByOccupantFilter(filter: CustomerOccupantFilter): [Customer!]! @defaultOrder(primaryKey: true)
+    # The same id over the union itself: each participant table keeps its own member's ids.
+    occupantsByOccupants(occupants: [ID!] @nodeId(typeName: "AddressOccupant")): [AddressOccupant!]!
     # Its nullable-element twin: a null element is no id, so the matches-none guard skips it and
     # each branch's prune drops it. [null] matches nothing rather than failing the field.
     occupantsByNullableIds(ids: [ID] @nodeId): [AddressOccupant!]!
@@ -2571,6 +2582,10 @@ type Address implements Node @table(name: "address") @node {
 # in stage 1's narrow UNION ALL.
 union AddressOccupant = Customer | Staff
 
+input CustomerOccupantFilter {
+    occupant: ID @nodeId(typeName: "AddressOccupant")
+}
+
 # The sort enum the ordered occupant roots dispatch over. Every value resolves per participant
 # against that participant's own table.
 enum OccupantSort {
@@ -2661,6 +2676,9 @@ type Store @table(name: "store") {
     # the classifier infers the one-hop FK customer.store_id → store.store_id from the jOOQ
     # catalog because there is exactly one FK between the two tables.
     customers:  [Customer!]! @defaultOrder(primaryKey: true)
+    # The same union id filtering a child list: the store's customers the id names.
+    customersByOccupant(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
+        @defaultOrder(primaryKey: true)
     # R330: inline child TableField (InlineTableFieldEmitter) whose filter carries an
     # FK-target @nodeId + @condition(override). The child correlation is store -> customer
     # (customer_store_id_fkey); the filter's addressId is itself an FK-target @nodeId(Address)

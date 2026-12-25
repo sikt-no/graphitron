@@ -307,11 +307,12 @@ final class NodeIdLeafResolver {
         if (typeNameInference.error() != null) {
             return new Resolved.Rejected(Rejection.structural(typeNameInference.error()));
         }
-        String refTypeName = typeNameInference.typeName();
+        String refTypeName = memberOnTable(typeNameInference.typeName(), containingTable)
+            .orElse(typeNameInference.typeName());
         if (!(ctx.schema.getType(refTypeName) instanceof GraphQLObjectType targetObj
                 && targetObj.hasAppliedDirective(DIR_TABLE))) {
             // A name no type carries, or a type no table stands for, is NODE_ID_TYPE_NAME_NOT_NODE;
-            // an interface or union named where no @service slot receives the id is
+            // an interface or union with no member alone on this table is deferred by the store as
             // NODE_ID_CONTAINER_NOT_AT_A_SLOT. The store's container rule is silent on an
             // @externalField field, so the walk still meets an interface or union there and refuses
             // it itself.
@@ -424,6 +425,26 @@ final class NodeIdLeafResolver {
     // ===== Helpers =====
 
     private record TypeNameResult(String typeName, String error) {}
+
+    /**
+     * For an interface or union named in {@code typeName:}, the one member on {@code containingTable},
+     * whose own key the id compares there: an id of another member answers no row on it, which the
+     * condition the store renders states, the store judging the id against every member first. Empty
+     * for a type that is no interface or union, or one with no single member on the table.
+     */
+    private Optional<String> memberOnTable(String typeName, TableRef containingTable) {
+        List<? extends graphql.schema.GraphQLNamedOutputType> members = switch (ctx.schema.getType(typeName)) {
+            case graphql.schema.GraphQLUnionType union -> union.getTypes();
+            case graphql.schema.GraphQLInterfaceType iface -> ctx.schema.getImplementations(iface);
+            case null, default -> List.of();
+        };
+        var onTable = members.stream()
+            .filter(m -> m instanceof GraphQLObjectType o && o.hasAppliedDirective(DIR_TABLE)
+                && containingTable.sameTable(argString(o, DIR_TABLE, ARG_NAME).orElse(o.getName().toLowerCase())))
+            .map(graphql.schema.GraphQLNamedType::getName)
+            .toList();
+        return onTable.size() == 1 ? Optional.of(onTable.getFirst()) : Optional.empty();
+    }
 
     /**
      * Resolves the {@code typeName:} for a {@code @nodeId} directive on a leaf, either by reading

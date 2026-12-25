@@ -56,6 +56,9 @@ import java.util.regex.Pattern;
  * key referencing the node, and otherwise on the table its path lands on. A node id each participant
  * of the field decodes as a node of its own is dispatched by the type id: each participant decodes
  * only the ids carrying its own type id, and an id of another participant's type answers no row there.
+ * An id named for an interface or union is dispatched alike, by its member: the container's judgement
+ * refuses an id of no member as the client's error, and a member on no table the row is of answers no
+ * row.
  *
  * <p>A list of input objects compares each element as one row, its fields grouped under the list the
  * store says they are read through: the column, or the row of columns, a member of the elements' rows
@@ -229,9 +232,10 @@ public final class ConditionEmitter {
         var helpers = new java.util.ArrayList<MethodSpec>();
         for (var term : plain) {
             var local = local(term, locals);
-            if (term.nodeIdBindings() > 1) {
+            if (dispatched(term, decodes)) {
                 participant(method, adds, helpers, term, participantDecode(row, term, decodes).orElseThrow(),
-                    name + "_" + local, local, locals, counter, runtime.decode());
+                    decodes.container(term.coordinate()), name + "_" + local, local, locals, counter,
+                    runtime.decode());
                 continue;
             }
             if (term.nodeId()) {
@@ -754,7 +758,7 @@ public final class ConditionEmitter {
     private static Optional<Reason> reasonFor(ConditionQuery.Row row, ConditionQuery.Term term,
                                               NodeIdDecodeQuery decodes) {
         if (term.nodeId()) {
-            if (term.nodeIdBindings() > 1) {
+            if (dispatched(term, decodes)) {
                 return participantDecode(row, term, decodes).isPresent() ? Optional.empty()
                     : Optional.of(Reason.NODE_ID);
             }
@@ -841,16 +845,31 @@ public final class ConditionEmitter {
     }
 
     /**
+     * Whether a node id term is decoded one row table at a time, each keeping the ids of the node on
+     * it: where each participant of the field decodes the id as a node of its own, and wherever the
+     * id is named for an interface or union, its members on tables of their own.
+     */
+    private static boolean dispatched(ConditionQuery.Term term, NodeIdDecodeQuery decodes) {
+        return term.nodeIdBindings() > 1 || decodes.container(term.coordinate()).isPresent();
+    }
+
+    /**
      * A node id term each participant decodes as a node of its own: of the ids on the wire, this
      * participant keeps those carrying its own type id, peeked off each id, and decodes only those onto
      * its table, so an id goes to the participant whose type id it carries and no other decodes it. An
      * id of this participant's type that does not decode is a client error, as any node id's is.
      *
+     * <p>An id named for an interface or union, {@code container}, is judged by its
+     * {@code memberOf<Container>} instead of peeked, every id on the wire before any is decoded: an id
+     * of no member, or a member's that does not decode, is the client error naming every member, and
+     * this table keeps the ids its own member's judgement answers.
+     *
      * <p>Absent, or a list empty on the wire, filters nothing. A list whose ids all name other types,
      * or a single id of another type, answers no row on this participant.
      */
     private static void participant(MethodSpec.Builder method, CodeBlock.Builder adds, List<MethodSpec> helpers,
-                                    ConditionQuery.Term term, NodeIdDecodeQuery.Decode decode, String helper,
+                                    ConditionQuery.Term term, NodeIdDecodeQuery.Decode decode,
+                                    Optional<String> container, String helper,
                                     String local, Set<String> locals, int[] counter,
                                     NodeIdDecodeEmitter.Runtime runtime) {
         var record = SessionIdentityRows.classOf(decode.recordClass());
@@ -864,18 +883,22 @@ public final class ConditionEmitter {
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
             .returns(type)
             .addParameter(Object.class, "wire");
+        // Whether the String local id is this table's: its member, as the container's judgement says,
+        // or its type id, peeked.
+        var ours = container
+            .map(c -> CodeBlock.of("$S.equals($T.$L(id))", decode.nodeTypeName(), runtime.nodeIdEncoder(),
+                NodeIdHelperNames.memberOf(c)))
+            .orElseGet(() -> CodeBlock.of("$S.equals($T.peekTypeId(id))", term.ownTypeId(), runtime.nodeIdEncoder()));
         if (term.list()) {
             own.addStatement("if (!(wire instanceof $T<?> ids) || ids.isEmpty()) return null",
                     ClassName.get("java.util", "Collection"))
                 .addStatement("$T<$T> kept = new $T<>()", LIST, String.class, ARRAY_LIST)
                 .beginControlFlow("for ($T element : ids)", Object.class)
-                .addStatement("if (element instanceof $T id && $S.equals($T.peekTypeId(id))) kept.add(id)",
-                    String.class, term.ownTypeId(), runtime.nodeIdEncoder())
+                .addStatement("if (element instanceof $T id && $L) kept.add(id)", String.class, ours)
                 .endControlFlow()
                 .addStatement("return $L(kept)", decoder);
         } else {
-            own.addStatement("if (!(wire instanceof $T id) || !$S.equals($T.peekTypeId(id))) return null",
-                    String.class, term.ownTypeId(), runtime.nodeIdEncoder())
+            own.addStatement("if (!(wire instanceof $T id) || !$L) return null", String.class, ours)
                 .addStatement("return $L(id)", decoder);
         }
         helpers.add(own.build());

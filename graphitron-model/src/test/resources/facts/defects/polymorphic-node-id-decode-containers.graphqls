@@ -5,8 +5,10 @@
 #
 # Naming a container is valid at every @nodeId, and every participant must be a node: a participant
 # bound to a table without @node (Rental) or to none (Ghost) is NODE_ID_MEMBER_NOT_NODE_TYPE at the
-# @nodeId, wherever it is written, each such participant a member row and a part of the detail. Outside a @service's parameter or member the container is NODE_ID_CONTAINER_NOT_AT_A_SLOT,
-# a deferral: graphitron does not generate that read yet. Query.occupantsWithRental draws both.
+# @nodeId, wherever it is written, each such participant a member row and a part of the detail.
+# Outside a @service's parameter or member, and a filter with a member on every table its field
+# reads, the container is NODE_ID_CONTAINER_NOT_AT_A_SLOT, a deferral: graphitron does not generate
+# that read yet.
 
 type Customer implements Occupant @table(name: "customer") @node {
   firstName: String @field(name: "first_name")
@@ -32,6 +34,11 @@ union KeylessOccupant = Customer | FilmListing
 # Two node types over one table: neither binds, the id's decode not knowing which a key names.
 type CustomerAlias @table(name: "customer") @node { firstName: String @field(name: "first_name") }
 union SharedOccupant = Customer | CustomerAlias
+
+# A child list of customers, filtered by the container as a root list is.
+type Store @table(name: "store") {
+  customers(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
+}
 
 # A single-table interface: the container binds a table itself.
 interface MediaItem @table(name: "film") { title: String }
@@ -109,7 +116,7 @@ type Query {
   # Two participants that are no node, one on a table and one on none.
   mixed(occupant: ID @nodeId(typeName: "MixedOccupant")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService", method: "assignOccupantByArgument"})
-  # A participant that is no node at a filter, where the container is deferred too.
+  # A participant that is no node at a filter, which the filter itself does not defer.
   occupantsWithRental(occupant: ID @nodeId(typeName: "WithRental")): [Customer!]!
   media(occupant: ID @nodeId(typeName: "MediaItem")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService", method: "assignOccupantByArgument"})
@@ -118,13 +125,18 @@ type Query {
   # ... and under a written path that stops short of film.
   inventories(item: ID @nodeId(typeName: "MediaItem") @reference(path: [{key: "inventory_store_id_fkey"}]),
       film: ID @nodeId(typeName: "Film") @reference(path: [{key: "inventory_store_id_fkey"}])): [Inventory!]!
-  # No parameter is fed: the value would bind a table predicate.
+  # A filter on customer: Customer's key compared there, a Staff id answering no row.
   occupants(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
+  # No member is on film, so nothing is compared there: deferred.
+  films(occupant: ID @nodeId(typeName: "AddressOccupant")): [Film!]!
+  # A lookup's key: deferred.
+  customersByKey(occupant: [ID!] @nodeId(typeName: "AddressOccupant") @lookupKey): [Customer]
   # A producer class the classpath census never reached: the verdict stands aside.
   unread(occupant: ID @nodeId(typeName: "AddressOccupant")): String
     @service(service: {className: "no.example.Svc", method: "get"})
-  # An input field under a generated fetch field, beside a node-typed sibling.
+  # An input field under a generated fetch field, beside a node-typed sibling: a filter too.
   filtered(filter: OccupantFilter): [Customer!]!
+  stores: [Store!]!
   # A slot typed as neither a record nor a key column's type.
   greet(userId: ID @nodeId(typeName: "AddressOccupant")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UserGreetingService", method: "greet"})
@@ -141,7 +153,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   coordinate,                   code
   Customer.occupantId,          NODE_ID_CONTAINER_NOT_AT_A_SLOT
   MediaFilter.itemId,           NODE_ID_CONTAINER_NOT_AT_A_SLOT
-  OccupantFilter.occupantId,    NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Query.customersByKey(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Query.films(occupant:),       NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.anything(occupant:),    NODE_ID_MEMBER_NOT_NODE_TYPE
   Query.greet(userId:),         NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
   Query.inventories(item:),     NODE_ID_CONTAINER_NOT_AT_A_SLOT
@@ -149,8 +162,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Query.media(occupant:),       NODE_ID_SINGLE_TABLE_CONTAINER
   Query.mediaItems(item:),      NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.mixed(occupant:),       NODE_ID_MEMBER_NOT_NODE_TYPE
-  Query.occupants(occupant:),   NODE_ID_CONTAINER_NOT_AT_A_SLOT
-  Query.occupantsWithRental(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.occupantsWithRental(occupant:), NODE_ID_MEMBER_NOT_NODE_TYPE
   Query.shared(userId:),        NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.titleTitlecase(films:), NODE_ID_SLOT_SHAPE_MISMATCH
@@ -290,4 +301,15 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id", where: ""
   Query.occupant(occupant:),   public.staff,    0,        EXPLICIT_TYPE_NAME, Staff,          staff_id
   Query.withRental(occupant:), public.customer, 0,        EXPLICIT_TYPE_NAME, Customer,       customer_id
   Query.withRental(occupant:), public.staff,    0,        EXPLICIT_TYPE_NAME, Staff,          staff_id
+  """)
+
+# A filter by a container compares on the table its field reads, its member there the one whose key
+# is compared: a filter term on customer, at a root, a child and an input field.
+extend schema @expectEquals(relation: "graphitron_occurrence_filter_term", where: """
+  coordinate IN ('Query.occupants(occupant:)', 'Store.customers(occupant:)', 'Query.filtered(filter.occupantId:)')
+  """, rows: """
+  coordinate,                          table_name
+  Query.filtered(filter.occupantId:),  customer
+  Query.occupants(occupant:),          customer
+  Store.customers(occupant:),          customer
   """)
