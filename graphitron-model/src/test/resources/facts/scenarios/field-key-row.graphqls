@@ -222,10 +222,11 @@ type Mutation {
 # Language.films, Category.children), not where it carries one (Film.conditionedActors) or its columns
 # there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language), and not where the
 # producer has several needs (Query.referredFilm.referrer); else at the key's own table. A selection
-# under a record a root producer hands over starts at the key's own table whatever its first hop, the
-# producer's output being given: the record is read back by its key before the path's first hop
-# (Query.filmDetailsBatch.inventories, Query.categoryKeys.children under root services, whose first
-# hops leave on that key all the same).
+# under a record handed over starts at the key's own table whatever its first hop and wherever the
+# producer handing it sits, the producer's output being given: the record is read back by its key
+# before the path's first hop (Query.filmDetailsBatch.inventories, Query.categoryKeys.children under
+# root services, whose first hops leave on that key all the same; child-service-lift states it under
+# a service and an @externalField under an object).
 # Category.children starts at its hop by the key its step states on its own FROM side,
 # category_pkey, though the hop goes from category to category. A routine's re-read starts at its
 # hop from the routine's result into rental, whose arrival columns are rental's key

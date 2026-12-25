@@ -1,0 +1,61 @@
+# A selection under records a producer under an object hands over starts where one under a root
+# producer's records does: the records are given, so its lift starts at their table and reads them back
+# by their key before the path's first hop, never at that hop, whatever the hop's columns. The store
+# chooses a fused start only for a load of its own. Language.filmCards is a @service under a language,
+# FilmRatingService.languageFilms handing back each language's films as FilmRecords; Inventory.filmCard
+# is an @externalField, InventoryExtensions.filmRef handing back each inventory's film as a FilmRecord.
+# Under each, actors walks film to film_actor on film's own key and on to actor, the hop a lift under a
+# selected film starts at (Film.actors in field-key-row), and language follows film_language_id_fkey.
+
+type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
+type FilmCard {
+  filmId: Int @field(name: "film_id")
+  actors: [Actor!] @reference(path: [{table: "film_actor"}, {table: "actor"}])
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+}
+type InventoryFilmCard {
+  actors: [Actor!] @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+type Language @table(name: "language") {
+  languageId: Int @field(name: "language_id")
+  name: String
+  filmCards: [FilmCard!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "languageFilms"})
+}
+type Inventory @table(name: "inventory") {
+  inventoryId: Int @field(name: "inventory_id")
+  filmCard: InventoryFilmCard
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmRef"})
+}
+type Query { languages: [Language!]! inventories: [Inventory!]! }
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
+
+# The service runs under an object; the external field answers no producer at all.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer",
+    where: "coordinate LIKE 'Language.%' OR coordinate LIKE 'Inventory.%'", rows: """
+  coordinate,                  kind,    start
+  Language.filmCards,          SERVICE, CHILD
+  Language.filmCards.actors,   LOOKUP,  CHILD
+  Language.filmCards.language, LOOKUP,  CHILD
+  Inventory.filmCard.actors,   LOOKUP,  CHILD
+  """)
+
+# Each child is keyed on film's primary key, read off the records handed over, and starts at film:
+# no start position, the actors' included, whose first hop leaves on that key.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE 'Language.filmCards.%' OR coordinate LIKE 'Inventory.filmCard.%'", rows: """
+  coordinate,                  read,    arity, key_table, key_constraint, origin, path_target_type, start_position
+  Language.filmCards.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor,
+  Language.filmCards.language, COLUMNS, ONE,   film,      film_pkey,      SOURCE, Language,
+  Inventory.filmCard.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor,
+  """)
+
+# The key binds at film's own key, not at film_actor's film_id the actors' first hop arrives on.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column",
+    where: "coordinate LIKE 'Language.filmCards.%' OR coordinate LIKE 'Inventory.filmCard.%'", rows: """
+  coordinate,                  key_position, read_table, read_column, bound_table, bound_column
+  Language.filmCards.actors,   0,            film,       film_id,     film,        film_id
+  Language.filmCards.language, 0,            film,       film_id,     film,        film_id
+  Inventory.filmCard.actors,   0,            film,       film_id,     film,        film_id
+  """)
