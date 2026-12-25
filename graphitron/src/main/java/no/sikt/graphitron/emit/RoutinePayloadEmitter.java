@@ -35,8 +35,9 @@ import java.util.function.Function;
  * <p>The re-reading field's fetcher, {@link #reRead}, sits in the payload type's fetchers class and
  * reads the table's rows for the keys its parent holds, through the lift {@link LiftEmitter#lift}
  * renders, one statement for the whole list, in the keys' order; no loader is needed, a root's payload
- * being one. A key the routine named whose row the re-read does not find throws in the lift
- * ({@link LiftQuery.Row#readsBack}), and the fetcher routes it as any failure. It runs on the connection the store states for it: the key the read handed down where
+ * being one. A key the routine named whose row the re-read does not find, deleted since or hidden by
+ * row-level security, misses there as any lift's record does ({@link LiftQuery.Row#slotted}). It runs
+ * on the connection the store states for it: the key the read handed down where
  * the read is routed, the request's own in a graph with no tenant column.
  */
 public final class RoutinePayloadEmitter {

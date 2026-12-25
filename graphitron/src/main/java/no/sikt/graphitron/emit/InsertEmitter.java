@@ -49,9 +49,7 @@ import java.util.function.Function;
  *         List<RowN> rows = ...;        // each record's value, or DEFAULT where it left the column unset
  *         return DSL.using(tx).insertInto(Tables.FILM, columns).valuesOfRows(rows).returning(Tables.FILM.FILM_ID).fetch();
  *     }));
- *     List<Record> lifted = addFilmsLift(env, dsl, inserted);
- *     if (lifted.stream().anyMatch(Objects::isNull)) throw new IllegalStateException(...);
- *     return lifted;
+ *     return addFilmsLift(env, dsl, inserted).stream().filter(Objects::nonNull).toList();
  * }
  * }</pre>
  *
@@ -60,8 +58,9 @@ import java.util.function.Function;
  * hands back is the field's: the rows written, lifted by their keys onto the field's type
  * ({@link LiftEmitter#lift}); their node ids; or, for a payload, the written records themselves, which
  * the payload's fields read: a field reading the rows by their keys is the lift of them all, and a
- * field encoding their node ids encodes each. A lift that finds a written row gone, as row-level
- * security can hide one, fails the field reading it, and the write stands.
+ * field encoding their node ids encodes each. A row written that a read after the commit does not
+ * find, deleted since or hidden by row-level security, is a miss there: null in a slot of its own,
+ * left out of a list, and the write stands.
  */
 public final class InsertEmitter {
 
@@ -229,13 +228,13 @@ public final class InsertEmitter {
                         runtime.selectionOccurrences(), Optional.empty(),
                         runtime.projectsWithSession().test(lift.targetType())));
                 if (lift.list()) {
-                    body.addStatement("$T<$T> lifted = $L(env, dsl, rows)", LIST, RECORD, liftName)
-                        .addCode(missingRows(row, "lifted.stream().anyMatch(java.util.Objects::isNull)"))
-                        .addStatement("return lifted");
+                    // A row written that the read after the commit does not find, deleted or hidden by
+                    // row-level security, is left out, as a miss is.
+                    body.addStatement("return $L(env, dsl, rows).stream().filter($T::nonNull).toList()", liftName,
+                        ClassName.get("java.util", "Objects"));
                 } else {
-                    body.addStatement("$T lifted = $L(env, dsl, rows.get(0))", RECORD, liftName)
-                        .addCode(missingRows(row, "lifted == null"))
-                        .addStatement("return lifted");
+                    // A row written that the read does not find answers null.
+                    body.addStatement("return $L(env, dsl, rows.get(0))", liftName);
                 }
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
@@ -304,19 +303,6 @@ public final class InsertEmitter {
     private static boolean handsOneRecord(InsertQuery.Row row, Answer.Payload payload) {
         return payload.keysOnly() && !row.argumentList() && payload.data().stream().noneMatch(d -> d.lift().list())
             && payload.ids().stream().noneMatch(InsertQuery.IdField::list);
-    }
-
-    /**
-     * The throw of a read after the write committed that finds a row written gone, as row-level security
-     * can hide it: the field errors and the write stands. {@code missing} is the condition naming it.
-     */
-    private static CodeBlock missingRows(InsertQuery.Row row, String missing) {
-        return CodeBlock.builder()
-            .beginControlFlow("if ($L)", missing)
-            .addStatement("throw new $T($S)", IllegalStateException.class, "A row " + row.coordinate()
-                + " inserted could not be read back after its write committed; the write stands")
-            .endControlFlow()
-            .build();
     }
 
     /** What the body answers for an empty list argument, nothing written. */

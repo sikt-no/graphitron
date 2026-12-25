@@ -164,6 +164,16 @@ class InsertEmitterExecutionTest {
      * each of its payload's fields on what it answered, and reads what {@code read} selects.
      */
     private static Ran run(String field, Map<String, Object> arguments, Function<DSLContext, Result<Record>> read) {
+        return run(field, arguments, read, null);
+    }
+
+    /**
+     * As {@link #run(String, Map, Function)}, {@code afterWrite} running on the case's connection as soon as
+     * the insert statement is done, before anything reads the rows written, as another session's change
+     * committing between the write's commit and the read after it would land.
+     */
+    private static Ran run(String field, Map<String, Object> arguments, Function<DSLContext, Result<Record>> read,
+                           java.util.function.Consumer<DSLContext> afterWrite) {
         DataFetchingEnvironment env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
             .graphQLContext(GraphQLContext.newContext().build())
             .arguments(() -> graphql.collect.ImmutableMapWithNullValues.copyOf(arguments))
@@ -176,6 +186,15 @@ class InsertEmitterExecutionTest {
                     public void executeStart(org.jooq.ExecuteContext ctx) {
                         if (ctx.sql() != null && ctx.sql().stripLeading().toLowerCase(java.util.Locale.ROOT).startsWith("insert")) {
                             inserts.incrementAndGet();
+                        }
+                    }
+
+                    @Override
+                    public void end(org.jooq.ExecuteContext ctx) {
+                        if (afterWrite != null && ctx.sql() != null
+                                && ctx.sql().stripLeading().toLowerCase(java.util.Locale.ROOT).startsWith("insert")) {
+                            // On the case's own configuration, which this listener does not watch.
+                            afterWrite.accept(DSL.using(configuration));
                         }
                     }
                 };
@@ -371,5 +390,37 @@ class InsertEmitterExecutionTest {
         assertThat(lifted.get(Tables.INVENTORY.INVENTORY_ID.getName()))
             .isEqualTo(written.get(Tables.INVENTORY.INVENTORY_ID));
         assertThat(lifted.get(Tables.INVENTORY.FILM_ID.getName())).as("a column only the lift reads").isEqualTo(1);
+    }
+
+    /**
+     * Deletes the films titled {@code title}: a row written gone before the read after the write's
+     * commit, as another session's delete, or a row-level security policy hiding it from the reader, leaves it.
+     */
+    private static java.util.function.Consumer<DSLContext> deleteFilms(String title) {
+        return dsl -> dsl.deleteFrom(Tables.FILM).where(Tables.FILM.TITLE.eq(title)).execute();
+    }
+
+    @Test
+    void aRowWrittenThatTheReadAfterTheCommitDoesNotFindAnswersNull() {
+        var title = title();
+        var ran = run("addFilm", Map.of("in", film(title)), tx -> tx.select(Tables.FILM.fields()).from(Tables.FILM)
+            .where(Tables.FILM.TITLE.eq(title)).fetch(), deleteFilms(title));
+        assertThat(ran.inserts()).as("the insert ran").isEqualTo(1);
+        assertThat(ran.films()).as("its row is gone by the read").isEmpty();
+        assertThat(ran.answered()).as("a miss, not an error").isNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aRowWrittenThatTheReadAfterTheCommitDoesNotFindIsLeftOutOfTheList() {
+        var title = title();
+        var gone = title + "-gone";
+        var ran = run("addFilms", Map.of("in", List.of(film(gone), film(title), film(gone))),
+            tx -> tx.select(Tables.FILM.fields()).from(Tables.FILM).where(Tables.FILM.TITLE.eq(title)).fetch(),
+            deleteFilms(gone));
+        assertThat(ran.inserts()).as("one statement wrote all three").isEqualTo(1);
+        assertThat((List<Record>) ran.answered()).as("the row still there, and no null where the others were")
+            .extracting(r -> r.get(Tables.FILM.TITLE.getName()))
+            .containsExactly(title);
     }
 }

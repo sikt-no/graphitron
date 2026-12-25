@@ -64,7 +64,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction"
   """)
 
 # Each payload field is lifted off the film written, keyed on its primary key. Both paths leave film
-# on its own key, and the lift still starts at film, the film written read back by its key before the
+# on its own key, and the lift still starts at film, the film written found by its key before the
 # path's first hop to film_actor, so the routine's step is a hop after the lift like any other.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """

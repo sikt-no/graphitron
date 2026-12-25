@@ -4,13 +4,13 @@
 -- the target's rows out of a routine's result. A handed table record is sure to hold its primary key
 -- and nothing else, so a path off it is reached as one off a selected row is and keyed on that key.
 -- Each is keyed on a primary key; a key table with no primary key gives a row with no constraint,
--- which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field. The query starts at the first hop where
--- the hop's columns on the key's side, the arrival for the target's key and the departure for the
--- source's, are exactly that key; else at the key's own table. Not for a selection whose path takes a
--- step off records handed over: whatever hands them, a write, a service, a routine read or an
--- @externalField's Field, at a root or under an object, its output is given, so the lift starts at
--- the key's own table, reading the handed rows back by their key before the path's hops, and a handed
--- key whose row is gone is told apart from a row the path reaches nothing from.
+-- which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field. Every lift off records handed over starts
+-- at the key's own table: whatever hands them, a write, a service, a routine read or an
+-- @externalField's Field, at a root or under an object, its output is given, so the handed rows are
+-- found by their key there and every step of the path is a hop after them; a handed key whose row is
+-- gone misses as a row the path reaches nothing from does. The one first-hop start left is the third
+-- arm's: a re-read under a routine starts at the hop whose arrival columns are exactly the target's
+-- primary key, the routine's rows locating the target's key table.
 --
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
@@ -72,7 +72,7 @@ UNION ALL
 -- so the producer's kind is one whose output is given (INSERT, UPDATE, DELETE, SERVICE, ROUTINE), or
 -- no producer answers and an @externalField's Field or the caller hands them, never a load the store
 -- starts where it likes (SELECT, LOOKUP), and every step of the path is a hop after the handed rows
--- are read back by their key.
+-- are found by their key.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,

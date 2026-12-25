@@ -32,12 +32,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * What a write's payload field answers when its lift is emitted from the store's lift of it and run
  * against PostgreSQL, over the {@code scenarios/write-payload-lift} fact document. The field reads
- * after the write: the rows written are read back by their key first, a key whose row is gone
- * throwing, path or no path, and then along its path, as any lift after a load reads: a path reaching
- * one row unfiltered answers every row written in its own slot, in the order the rows were written, a
- * null where the path reaches no row; a path reaching several answers the rows found, in the order
- * the rows were written and then by the terminal table's key. A routine read's payload field, over
- * {@code scenarios/root-routine-payload}, reads back the same way.
+ * after the write: it starts at the rows written, by their key, and follows its path from them, as any
+ * lift after a load reads: a path reaching one row unfiltered answers every row written in its own
+ * slot, in the order the rows were written, a null where the path reaches no row; a path reaching
+ * several answers the rows found, in the order the rows were written and then by the terminal table's
+ * key. A row written that is gone answers as a path reaching nothing does, with no path or along one.
+ * A routine read's payload field, over {@code scenarios/root-routine-payload}, reads the same way.
  *
  * <p>A gone row is reached by handing the lift a key no row holds, as a row written and then deleted,
  * or hidden by row-level security, before the payload is read would hand it.
@@ -181,36 +181,53 @@ class WritePayloadLiftExecutionTest {
             List.of(written));
     }
 
-    /** The cause the lift threw, unwrapped from reflection's wrapper. */
-    private static Throwable thrown(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
-        var wrapped = org.assertj.core.api.Assertions.catchThrowable(call);
-        assertThat(wrapped).as("the lift throws").isInstanceOf(java.lang.reflect.InvocationTargetException.class);
-        return wrapped.getCause();
+    /** Film 999999 holds no row: the key a row written hands, gone before the payload is read. */
+    private static final int GONE = 999999;
+
+    /** What a slot holding no row reads as in {@link #values}, told apart from a row whose column is null. */
+    private static final String NO_ROW = "no row";
+
+    /** Each lifted row's value of {@code column}, a slot holding no row as {@link #NO_ROW}. */
+    private static List<Object> values(List<Record> rows, org.jooq.Field<?> column) {
+        return rows.stream().map(r -> r == null ? NO_ROW : r.get(column.getName())).toList();
     }
 
     @Test
-    void aRowWrittenThatIsGoneThrowsWithAnEmptyPath() {
-        // Film 999999 holds no row: the key a row written hands, gone before the payload is read.
-        assertThat(thrown(() -> lift("retitleFilms_films", List.of(film(1), film(999999)))))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("film handed to Mutation.retitleFilms.films as record 1 ");
-        assertThat(thrown(() -> single("addFilmWithActors_film", film(999999))))
-            .isInstanceOf(IllegalStateException.class).hasMessageContaining("could not be read back by its key");
+    void aRowWrittenThatIsGoneIsAMissWithAnEmptyPath() throws Exception {
+        // In its slot among the rows written, and alone in a field of one row.
+        assertThat(values(lift("retitleFilms_films", List.of(film(1), film(GONE), film(2))), Tables.FILM.FILM_ID))
+            .containsExactly(1, NO_ROW, 2);
+        assertThat(single("addFilmWithActors_film", film(GONE))).isNull();
     }
 
     @Test
-    void aRowWrittenThatIsGoneThrowsAlongAPath() {
-        // A path reaching one row, one reaching several, one stepping through a routine: each reads the
-        // row written back before its first hop, so a gone one throws rather than answering nothing.
-        assertThat(thrown(() -> lift("retitleFilms_originalLanguages", List.of(film(1), film(999999)))))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("film handed to Mutation.retitleFilms.originalLanguages as record 1 ");
-        assertThat(thrown(() -> lift("retitleFilms_actors", List.of(film(2), film(999999), film(1)))))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("film handed to Mutation.retitleFilms.actors as record 1 ");
-        assertThat(thrown(() -> castRecentFilms(50, film(999999))))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("film handed to Mutation.retitleFilm.castRecentFilms as record 0 ");
+    void aRowWrittenThatIsGoneIsAMissAlongAPath() throws Exception {
+        // A path reaching one row: a null in the gone row's slot, and a field of one row null. Inventory
+        // 999999 holds no row either.
+        assertThat(values(lift("retitleFilms_originalLanguages", List.of(film(1), film(GONE), film(2))),
+            Tables.LANGUAGE.LANGUAGE_ID)).containsExactly(3, NO_ROW, 2);
+        var goneInventory = new InventoryRecord();
+        goneInventory.set(Tables.INVENTORY.INVENTORY_ID, GONE);
+        assertThat(single("refileInventory_film", goneInventory)).isNull();
+        // A path reaching several: the gone row adds nothing between the others' rows.
+        var expected = new ArrayList<Integer>();
+        for (int filmId : new int[] {2, 1}) {
+            expected.addAll(TestDatabase.dsl().select(Tables.FILM_ACTOR.ACTOR_ID).from(Tables.FILM_ACTOR)
+                .where(Tables.FILM_ACTOR.FILM_ID.eq(filmId)).orderBy(Tables.FILM_ACTOR.ACTOR_ID)
+                .fetch(Tables.FILM_ACTOR.ACTOR_ID));
+        }
+        assertThat(values(lift("retitleFilms_actors", List.of(film(2), film(GONE), film(1))), Tables.ACTOR.ACTOR_ID))
+            .containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void aRowWrittenThatIsGoneIsAMissThroughARoutineStep() throws Exception {
+        // The routine is called for the rows there and answers nothing for the gone one, alone or
+        // between the others: the same rows as aPathSteppingThroughARoutineCallsItPerRowOfTheTableBeforeIt.
+        assertThat(castRecentFilms(50, film(GONE))).isEmpty();
+        assertThat(castRecentFilms(50, film(2), film(GONE), film(1)))
+            .extracting(r -> r.get(Tables.FILM.FILM_ID.getName()))
+            .containsExactly(1, 3, 5, 1, 1, 3, 4);
     }
 
     @Test
@@ -226,13 +243,12 @@ class WritePayloadLiftExecutionTest {
     }
 
     @Test
-    void aRoutineReadsPayloadFieldReadsItsKeysBackAndThrowsForOneGone() throws Exception {
-        // The routine's rows name films by key; one naming no film is gone at the re-read.
+    void aRoutineReadsPayloadFieldReadsTheKeysItsRoutineNamedAndMissesOneGone() throws Exception {
+        // The routine's rows name films by key; one naming no film is a miss at the re-read.
         assertThat(lift("Query_wrapped_films", List.of(film(2), film(1))))
             .extracting(r -> r.get(Tables.FILM.FILM_ID.getName()))
             .containsExactly(2, 1);
-        assertThat(thrown(() -> lift("Query_wrapped_films", List.of(film(2), film(999999)))))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("film handed to Query.wrapped.films as record 1 ");
+        assertThat(values(lift("Query_wrapped_films", List.of(film(2), film(GONE), film(1))), Tables.FILM.FILM_ID))
+            .containsExactly(2, NO_ROW, 1);
     }
 }

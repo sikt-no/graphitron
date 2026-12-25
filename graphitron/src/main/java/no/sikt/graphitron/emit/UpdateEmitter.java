@@ -316,13 +316,13 @@ public final class UpdateEmitter {
                         runtime.selectionOccurrences(), Optional.empty(),
                         runtime.projectsWithSession().test(lift.targetType())));
                 if (lift.list()) {
-                    body.addStatement("$T<$T> lifted = $L(env, dsl, rows)", LIST, RECORD, liftName)
-                        .addCode(missingRows(row, "lifted.stream().anyMatch(java.util.Objects::isNull)"))
-                        .addStatement("return lifted");
+                    // A row written that the read after the commit does not find, deleted or hidden by
+                    // row-level security, is left out, as a miss is.
+                    body.addStatement("return $L(env, dsl, rows).stream().filter($T::nonNull).toList()", liftName,
+                        ClassName.get("java.util", "Objects"));
                 } else {
-                    body.addStatement("$T lifted = $L(env, dsl, rows.get(0))", RECORD, liftName)
-                        .addCode(missingRows(row, "lifted == null"))
-                        .addStatement("return lifted");
+                    // A row written that the read does not find answers null.
+                    body.addStatement("return $L(env, dsl, rows.get(0))", liftName);
                 }
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
@@ -410,19 +410,6 @@ public final class UpdateEmitter {
     private static boolean handsOneRecord(UpdateQuery.Row row, Answer.Payload payload) {
         return payload.keysOnly() && !row.argumentList() && payload.data().stream().noneMatch(d -> d.lift().list())
             && payload.ids().stream().noneMatch(InsertQuery.IdField::list);
-    }
-
-    /**
-     * The throw of a read after the write committed that finds a row written gone, as row-level security
-     * can hide it: the field errors and the write stands. {@code missing} is the condition naming it.
-     */
-    private static CodeBlock missingRows(UpdateQuery.Row row, String missing) {
-        return CodeBlock.builder()
-            .beginControlFlow("if ($L)", missing)
-            .addStatement("throw new $T($S)", IllegalStateException.class, "A row " + row.coordinate()
-                + " updated could not be read back after its write committed; the write stands")
-            .endControlFlow()
-            .build();
     }
 
     /** {@code Arrays.asList(<r>.get(<key column>), ...)}: the key of the record {@code r}. */

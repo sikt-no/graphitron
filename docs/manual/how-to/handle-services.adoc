@@ -199,7 +199,7 @@ So the example selects `FILM_ID` alone and is a complete answer for any selectio
 Two consequences worth knowing before you rely on this:
 
 * *The returned table needs a primary key.* There is nothing else to key the re-select on, so a `@table` type over a key-less table is rejected at build time, naming the table.
-* *A record with no live row drops out.* If your method hands back a key the table has no row for, or a `null` in place of a record, that element is absent from a list result, whether the list is the field's own return type or a list field on a payload your method fills, and a single result resolves `null`. This is worth a second look on a mutation `@service` that deletes rows and hands the deleted records back: those rows are gone, so there is nothing to re-select. Return the ids, or use the escape hatch below.
+* *A record with no live row drops out.* If your method hands back a key the table has no row for, one row-level security hides from the caller included, or a `null` in place of a record, it is a miss and never an error: that element is absent from a list result, whether the list is the field's own return type or a list field on a payload your method fills, and a single result resolves `null`. This is worth a second look on a mutation `@service` that deletes rows and hands the deleted records back: those rows are gone, so there is nothing to re-select. Return the ids, or use the escape hatch below.
 
 ==== Escape hatch: a type without `@table`
 

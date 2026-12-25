@@ -152,15 +152,12 @@ public final class LiftQuery {
      * one record or a list, whether it starts at a root or under an object, the table its statement
      * starts at and that table's primary key, the hops from that table to the one the target is read
      * off, empty for a service, its path's reach and whether a condition filters it, as the store
-     * states them for the path, how each record's key binds at the table it starts at, and whether it
-     * reads back: reads every record's row by its key at the table it starts at before any hop, a key
-     * finding no row there naming a row that is gone, which throws, path or no path. A row found there
-     * whose path reaches nothing is the path's answer, a null slot or no rows as {@link #slotted} says;
-     * a lift that does not read back answers a gone row as the path's answer too.
+     * states them for the path, and how each record's key binds at the table it starts at. A record whose
+     * row is gone there, deleted or hidden by row-level security, misses as one whose path reaches nothing
+     * does: a null slot or no rows, as {@link #slotted} says.
      */
     public record Row(String coordinate, String targetType, boolean list, boolean root, Table table,
-                      List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered, Binding binding,
-                      boolean readsBack) {
+                      List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered, Binding binding) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(targetType, "targetType");
@@ -174,8 +171,7 @@ public final class LiftQuery {
         /** A lift whose records are rows of the table it starts at, keyed by its primary key. */
         public Row(String coordinate, String targetType, boolean list, boolean root, Table table,
                    List<KeyColumn> key, List<Hop> hops, Reach reach, boolean filtered) {
-            this(coordinate, targetType, list, root, table, key, hops, reach, filtered, new Binding(table, key, key),
-                false);
+            this(coordinate, targetType, list, root, table, key, hops, reach, filtered, new Binding(table, key, key));
         }
 
         /** A lift with no hops: the target is read off the lifted table itself, one row per record. */
@@ -261,8 +257,7 @@ public final class LiftQuery {
      * each record's key read off it and bound as {@code graphitron_occurrence_producer_lift_column}
      * states, a routine's row by its own columns at the key of the table its re-read arrives at; the
      * hops are the path's steps after the hop the lift starts at, else every step, toward the need the
-     * lift walks. Every such lift reads the records' rows back by their key before any hop
-     * ({@link Row#readsBack}), so a record whose row is gone throws. Whether it lifts one record or a
+     * lift walks. A record whose row is gone misses as one whose path reaches nothing does. Whether it lifts one record or a
      * list is what the child produces ({@code graphitron_occurrence_producer_result}), the many records
      * a write taking a list hands its payload being a list; its path's reach and whether a condition filters it are
      * {@code graphitron_join_path_reach}'s, so a path reaching one row unfiltered answers every record
@@ -337,7 +332,7 @@ public final class LiftQuery {
                     start.table(), rec.value5(), hops.stream().map(PathHop::hop).toList(),
                     Reach.valueOf(rec.value9()), rec.value10(),
                     new Binding(rec.value6(), binding.stream().map(BoundColumn::read).toList(),
-                        binding.stream().map(BoundColumn::bound).toList()), true);
+                        binding.stream().map(BoundColumn::bound).toList()));
             });
     }
 

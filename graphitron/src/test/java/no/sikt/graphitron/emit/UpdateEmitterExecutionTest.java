@@ -191,8 +191,18 @@ class UpdateEmitterExecutionTest {
      * what it answered where that is not null, and reads what {@code after} selects. A throw from the update is rethrown, as
      * {@link Failed}, once {@code after} has read what the failed call left.
      */
-    @SuppressWarnings("unchecked")
     private static <T> Ran<T> run(String field, Setup setup, Function<DSLContext, T> after) {
+        return run(field, setup, after, null);
+    }
+
+    /**
+     * As {@link #run(String, Setup, Function)}, {@code afterWrite} running on the case's connection as soon
+     * as an UPDATE statement is done, before anything reads the rows written, as another session's change
+     * committing between the write's commit and the read after it would land.
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> Ran<T> run(String field, Setup setup, Function<DSLContext, T> after,
+                                  java.util.function.Consumer<DSLContext> afterWrite) {
         var thrown = new RuntimeException[1];
         Object[] left = new Object[1];
         var updates = new ArrayList<String>();
@@ -203,6 +213,15 @@ class UpdateEmitterExecutionTest {
                     public void executeStart(org.jooq.ExecuteContext ctx) {
                         if (ctx.sql() != null && ctx.sql().stripLeading().toLowerCase(Locale.ROOT).startsWith("update")) {
                             updates.add(ctx.sql().toLowerCase(Locale.ROOT));
+                        }
+                    }
+
+                    @Override
+                    public void end(org.jooq.ExecuteContext ctx) {
+                        if (afterWrite != null && ctx.sql() != null
+                                && ctx.sql().stripLeading().toLowerCase(Locale.ROOT).startsWith("update")) {
+                            // On the case's own configuration, which this listener does not watch.
+                            afterWrite.accept(DSL.using(configuration));
                         }
                     }
                 };
@@ -428,6 +447,44 @@ class UpdateEmitterExecutionTest {
             return Map.of("in", List.of(patch(ids[0], "title", "new"), patch(MISSING, "title", "x")));
         }, films(ids));
         assertThat(nodeIds.answered()).isEqualTo(List.of(id("Film", ids[0])));
+    }
+
+    /**
+     * Deletes the films of {@code ids}: a row written gone before the read after the write's commit, as
+     * another session's delete, or a row-level security policy hiding it from the reader, leaves it.
+     */
+    private static java.util.function.Consumer<DSLContext> deleteFilms(int[] ids) {
+        return dsl -> dsl.deleteFrom(Tables.FILM).where(Tables.FILM.FILM_ID.in(
+            java.util.Arrays.stream(ids).boxed().toList())).execute();
+    }
+
+    @Test
+    void aRowUpdatedThatTheReadAfterTheCommitDoesNotFindAnswersNull() {
+        int[] ids = new int[1];
+        var ran = run("patchFilm", tx -> {
+            ids[0] = film(tx, "old", "kept");
+            return Map.of("in", patch(ids[0], "title", "new"));
+        }, tx -> tx.fetchCount(Tables.FILM, Tables.FILM.FILM_ID.eq(ids[0])), deleteFilms(ids));
+        assertThat(ran.updates()).as("the update ran").hasSize(1);
+        assertThat(ran.after()).as("its row is gone by the read").isZero();
+        assertThat(ran.answered()).as("a miss, not an error").isNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aRowUpdatedThatTheReadAfterTheCommitDoesNotFindIsLeftOutOfTheList() {
+        int[] kept = new int[1];
+        int[] gone = new int[1];
+        var ran = run("patchFilms", tx -> {
+            gone[0] = film(tx, "old", "kept");
+            kept[0] = film(tx, "old", "kept");
+            return Map.of("in", List.of(patch(gone[0], "title", "new"), patch(kept[0], "title", "new")));
+        }, films(kept), deleteFilms(gone));
+        assertThat(ran.updates()).as("one statement updated both").hasSize(1);
+        assertThat((List<Record>) ran.answered()).as("the row still there, and no null where the other was")
+            .extracting(r -> r.get(Tables.FILM.FILM_ID.getName()))
+            .containsExactly(kept[0]);
+        assertThat(ran.after()).containsExactly(List.of("new", "kept"));
     }
 
     @Test

@@ -278,9 +278,9 @@ read's: no `@error` handler claims it, since an error list would describe a
 write that stands, so it is redacted or surfaced as any unmatched error is, and
 the field's `@outbox(on: ERROR)` messages are not written. A child of the
 payload that fails after the commit leaves the field's value standing, with the
-error at the child's path. A re-read that finds no row, as row-level security
-can hide one, fails the field with an error at its path, and the write stays
-committed.
+error at the child's path. A re-read that does not find a row written, deleted
+since or hidden by row-level security, is a miss rather than an error, answered as any miss of that read is, and the
+write stays committed.
 
 Nested transactions are not flattened (Alf, 2026-12-02). A `transaction(...)` or
 `transactionResult(...)` opened while a transaction is open takes a savepoint, as

@@ -223,7 +223,7 @@ type Mutation {
 # there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language), and not where the
 # producer has several needs (Query.referredFilm.referrer); else at the key's own table. A selection
 # under a record handed over starts at the key's own table whatever its first hop and wherever the
-# producer handing it sits, the producer's output being given: the record is read back by its key
+# producer handing it sits, the producer's output being given: the record is found by its key
 # before the path's first hop (Query.filmDetailsBatch.inventories, Query.categoryKeys.children under
 # root services, whose first hops leave on that key all the same; child-service-lift states it under
 # a service and an @externalField under an object).
@@ -266,6 +266,18 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", row
   Category.parent,                         COLUMNS,  ONE,   category,  category_pkey,  TARGET, Category,          0
   Category.children,                       COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,          0
   Category.grandparent,                    COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,
+  """)
+
+# A child of a row graphitron selected is never a lift off records handed over. Film.details.language
+# sits under the film row a plain FilmSplitDetails passes on, its path taking a step, which is all the
+# handed rule's second arm asks besides records handed over; that arm states no start hop, so were it
+# to admit a selected row, the lift would start at the film table instead of at its hop into language.
+extend schema @assertEmpty(relation: "graphitron_occurrence_producer_lift", where: """
+  coordinate = 'Film.details.language' AND (origin = 'SOURCE' OR start_position IS NULL)
+  """)
+extend schema @assertContains(relation: "graphitron_occurrence_source_table", rows: """
+  coordinate,            basis
+  Film.details.language, SELECTED
   """)
 
 # The key each column step's columns are exactly on each of its sides: on its arrival, as film to
