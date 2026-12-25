@@ -5,12 +5,15 @@ import no.sikt.graphitron.model.read.StoreHandle;
 
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
@@ -18,6 +21,7 @@ import static org.jooq.impl.DSL.listAgg;
 import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
+import static org.jooq.impl.DSL.selectDistinct;
 
 /**
  * The node id encoder's query: one row per node type of the graph, each with what its
@@ -113,6 +117,53 @@ public final class NodeIdEncoderQuery {
                     .where(f2.GRAPH_NAME.eq(f.GRAPH_NAME), o2.ELEMENT_COORDINATE.eq(o.ELEMENT_COORDINATE))))
             .orderBy(o.ELEMENT_COORDINATE)
             .fetch(r -> new Foreign(r.value1(), r.value2(), r.value3()));
+    }
+
+    /**
+     * One interface or union a {@code @nodeId(typeName:)} names: its name and its member nodes, each
+     * the typename a judgement answers and the wire type id that names it, in member name order.
+     */
+    public record Container(String name, List<Member> members) {
+        public Container {
+            members = List.copyOf(members);
+        }
+    }
+
+    /** One member node of a {@link Container}: its typename and wire type id. */
+    public record Member(String typeName, String typeId) {}
+
+    /**
+     * The interfaces and unions some {@code @nodeId(typeName:)} names, each with its member nodes, in
+     * container name order: what each {@code memberOf<Container>} judgement accepts. A member that is
+     * no node is the defect's to refuse, so it is not a candidate here.
+     */
+    public static List<Container> readContainers(StoreHandle store) {
+        var k = GRAPHITRON_BINDING_CLAIM_CONTAINER;
+        var cl = GRAPHITRON_BINDING_CLAIM;
+        var m = GRAPHITRON_TYPE_MEMBER;
+        var n = GRAPHITRON_NODE;
+        var named = selectDistinct(cl.GRAPH_NAME, cl.NAMED)
+            .from(k)
+            .join(cl).on(cl.GRAPH_NAME.eq(k.GRAPH_NAME), cl.COORDINATE.eq(k.COORDINATE), cl.KIND.eq(k.KIND),
+                cl.CLAIMER.eq(k.CLAIMER))
+            .where(k.GRAPH_NAME.eq(store.graphName()))
+            .asTable("named");
+        var graph = named.field(cl.GRAPH_NAME);
+        var container = named.field(cl.NAMED);
+        return store.dsl()
+            .select(container,
+                multiset(select(n.TYPE_NAME, n.TYPE_ID)
+                    .from(m)
+                    .join(n).on(n.GRAPH_NAME.eq(m.GRAPH_NAME), n.TYPE_NAME.eq(m.MEMBER_TYPE_NAME))
+                    .where(m.GRAPH_NAME.eq(graph), m.CONTAINER_NAME.eq(container))
+                    .orderBy(n.TYPE_NAME))
+                    .convertFrom(r -> r.map(r2 -> new Member(r2.value1(), r2.value2()))))
+            .from(named)
+            .orderBy(container)
+            .fetch(r -> new Container(r.value1(), r.value2()))
+            .stream()
+            .filter(c -> !c.members().isEmpty())
+            .toList();
     }
 
     /**

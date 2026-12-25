@@ -128,7 +128,8 @@ type Query {
   # A slot typed as neither a record nor a key column's type.
   greet(userId: ID @nodeId(typeName: "AddressOccupant")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UserGreetingService", method: "greet"})
-  # The same slot over members sharing a table: no member binds, so no member is refused either.
+  # The same slot over members sharing a table: no member binds, so no member is refused either, and
+  # the slot is deferred, the decode not knowing which member a key names.
   shared(userId: ID @nodeId(typeName: "SharedOccupant")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UserGreetingService", method: "greet"})
 }
@@ -151,6 +152,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Query.occupants(occupant:),   NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.occupantsWithRental(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.occupantsWithRental(occupant:), NODE_ID_MEMBER_NOT_NODE_TYPE
+  Query.shared(userId:),        NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.titleTitlecase(films:), NODE_ID_SLOT_SHAPE_MISMATCH
   Query.withRental(occupant:),  NODE_ID_MEMBER_NOT_NODE_TYPE
   OccupantCustomerAssignmentInput.occupant, NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER

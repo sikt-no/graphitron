@@ -143,8 +143,8 @@ SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code,
   ) rd
 UNION ALL
 -- A polymorphic id whose value reaches no Java parameter, at the @nodeId: a valid id graphitron does
--- not generate yet, the decode per member being only a @service parameter's, and anywhere else the
--- value binds a predicate or is encoded. A routine's
+-- not generate yet, the decode per member being only a @service parameter's, and there only where
+-- every member node decodes, and anywhere else the value binds a predicate or is encoded. A routine's
 -- parameter, a root's or a child's step, holds one key column's value, which names one node type, so
 -- it is no slot for a polymorphic id either. Quiet where the field runs an @externalField, whose
 -- parameters are not stated here, and where its @service resolved to no method, whose own defect
@@ -166,7 +166,17 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence so
                      JOIN graphitron_occurrence_node_id_slot_service ss
                        ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate
-                    WHERE so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate)
+                    WHERE so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate
+                      -- Every member node decodes there: one sharing its table with another binds
+                      -- none, the decode not knowing which of them a key names.
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
+                                        JOIN graphitron_node mn
+                                          ON mn.graph_name = m.graph_name AND mn.type_name = m.member_type_name
+                                       WHERE m.graph_name = cl.graph_name AND m.container_name = cl.named
+                                         AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type nt
+                                                          WHERE nt.graph_name = so.graph_name
+                                                            AND nt.coordinate = so.coordinate
+                                                            AND nt.node_type_name = m.member_type_name)))
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = fo.graph_name AND p.coordinate = fo.element_coordinate
                       AND p.directive_name = 'externalField')

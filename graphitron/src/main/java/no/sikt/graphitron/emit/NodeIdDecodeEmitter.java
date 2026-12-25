@@ -129,26 +129,27 @@ public final class NodeIdDecodeEmitter {
 
     /**
      * Decodes the {@code String} local {@code id} into a new record of whichever member's node type it
-     * names, declared as {@code decoded} of {@code type}, a supertype of every member's record; an id
-     * of no member's type, or one its type's decode answers null for, is refused naming every member.
-     * {@code wire} is the {@code Object} local the id was read from, which the refusal peeks.
+     * names, declared as {@code decoded} of {@code type}, a supertype of every member's record. Which
+     * member is the container's {@code memberOf<Container>} judgement's to say, which refuses an id of
+     * none of them; every member it answers has a decode here, the store deferring a slot where one
+     * has none.
      */
     private static void dispatched(MethodSpec.Builder method, TypeName type, java.util.List<NodeIdDecodeQuery.Decode> ds,
-                                   String id, String wire, Runtime runtime) {
-        method.addStatement("$T peeked = $T.peekTypeId($L)", STRING, runtime.nodeIdEncoder(), id)
+                                   String container, String id, Runtime runtime) {
+        method.addStatement("$T member = $T.$L($L)", STRING, runtime.nodeIdEncoder(),
+                NodeIdHelperNames.memberOf(container), id)
             .addStatement("$T decoded = null", type);
         for (int i = 0; i < ds.size(); i++) {
             var d = ds.get(i);
             var record = SessionIdentityRows.classOf(d.recordClass());
-            method.beginControlFlow(i == 0 ? "if ($S.equals(peeked))" : "else if ($S.equals(peeked))", d.typeId())
+            method.beginControlFlow(i == 0 ? "if ($S.equals(member))" : "else if ($S.equals(member))", d.nodeTypeName())
                 .addStatement("decoded = $T.decodeInto(new $T(), $S, $L, $L)",
                     runtime.nodeIdEncoder(), record, d.typeId(), id, columns(d))
                 .endControlFlow();
         }
         method.beginControlFlow("if (decoded == null)")
-            .addCode(NodeIdDecodeFailure.multiCandidateThrowStatement(runtime.outputPackage(), runtime.nodeIdEncoder(),
-                ds.stream().map(NodeIdDecodeQuery.Decode::typeId).toList(),
-                String.join(", ", ds.stream().map(NodeIdDecodeQuery.Decode::nodeTypeName).toList()), wire))
+            .addStatement("throw new $T($S + member + $S)", IllegalStateException.class,
+                "Graphitron generator bug: a " + container + " id judged a ", " has no decode at this slot")
             .endControlFlow();
     }
 
@@ -183,7 +184,7 @@ public final class NodeIdDecodeEmitter {
                 .addStatement("return null")
                 .endControlFlow();
             if (supertype) {
-                dispatched(method, type, decoded.decodes(), "id", "wire", runtime);
+                dispatched(method, type, decoded.decodes(), decoded.container().orElseThrow(), "id", runtime);
             } else {
                 fresh(method, d, "id", runtime);
             }
@@ -202,7 +203,7 @@ public final class NodeIdDecodeEmitter {
             .addStatement("continue")
             .endControlFlow();
         if (supertype) {
-            dispatched(method, element, decoded.decodes(), "id", "element", runtime);
+            dispatched(method, element, decoded.decodes(), decoded.container().orElseThrow(), "id", runtime);
         } else {
             fresh(method, d, "id", runtime);
         }

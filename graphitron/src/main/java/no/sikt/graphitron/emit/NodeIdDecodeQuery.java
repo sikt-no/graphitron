@@ -10,10 +10,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
@@ -80,13 +83,16 @@ public final class NodeIdDecodeQuery {
     private final Map<String, Table> tables;
     private final Map<String, List<List<Step>>> paths;
     private final Map<String, Column> columns;
+    private final Map<String, String> containers;
 
     private NodeIdDecodeQuery(Map<String, List<Binding>> bindings, Map<String, Table> tables,
-                              Map<String, List<List<Step>>> paths, Map<String, Column> columns) {
+                              Map<String, List<List<Step>>> paths, Map<String, Column> columns,
+                              Map<String, String> containers) {
         this.bindings = bindings;
         this.tables = tables;
         this.paths = paths;
         this.columns = columns;
+        this.containers = containers;
     }
 
     /** The graph's node id bindings and the catalog facts a decode reads. */
@@ -153,7 +159,28 @@ public final class NodeIdDecodeQuery {
             .from(c)
             .forEach(r -> columns.put(key(r.value1(), r.value2(), r.value3()) + "." + r.value4(),
                 new Column(r.value5())));
-        return new NodeIdDecodeQuery(bindings, tables, paths, columns);
+        // The interface or union each id named for one is judged against, by the occurrence carrying it.
+        var o = GRAPHITRON_OCCURRENCE;
+        var k = GRAPHITRON_BINDING_CLAIM_CONTAINER;
+        var cl = GRAPHITRON_BINDING_CLAIM;
+        var containers = new HashMap<String, String>();
+        store.dsl().selectDistinct(o.COORDINATE, cl.NAMED)
+            .from(o)
+            .join(k).on(k.GRAPH_NAME.eq(o.GRAPH_NAME), k.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(cl).on(cl.GRAPH_NAME.eq(k.GRAPH_NAME), cl.COORDINATE.eq(k.COORDINATE), cl.KIND.eq(k.KIND),
+                cl.CLAIMER.eq(k.CLAIMER))
+            .where(o.GRAPH_NAME.eq(store.graphName()))
+            .forEach(r -> containers.put(r.value1(), r.value2()));
+        return new NodeIdDecodeQuery(bindings, tables, paths, columns, containers);
+    }
+
+    /**
+     * The interface or union the id at {@code coordinate} is named for, whose
+     * {@code memberOf<Container>} judgement says which member an id is; empty for an id of one node
+     * type.
+     */
+    public Optional<String> container(String coordinate) {
+        return Optional.ofNullable(containers.get(coordinate));
     }
 
     private static String key(String source, String schema, String table) {

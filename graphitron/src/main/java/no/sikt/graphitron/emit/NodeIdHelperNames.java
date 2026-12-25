@@ -32,6 +32,14 @@ public final class NodeIdHelperNames {
     }
 
     /**
+     * The judgement of an id named for an interface or union: the typename of the member node it is
+     * an id of, or the client error for an id of none of them.
+     */
+    public static String memberOf(String containerName) {
+        return "memberOf" + containerName;
+    }
+
+    /**
      * The helper encoding the id of a node another subgraph owns under {@code typeId}, overloaded
      * by the key's column types. The typeId is any string an author writes, so every character but
      * an ASCII letter or digit is spelt {@code $<hex>$}: two typeIds never share a name, and a

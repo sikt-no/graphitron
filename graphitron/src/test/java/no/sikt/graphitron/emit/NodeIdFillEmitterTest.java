@@ -85,7 +85,8 @@ class NodeIdFillEmitterTest {
             type, type, "ARGUMENT", null, null, Optional.of(new FillQuery.Landing(List.of("id"), "SCALAR", true)))),
             true);
         return new Case(name, row, new BuildQuery.Result.Decoded(decodes, shape, column,
-            type.contains("<") ? type.substring(0, type.indexOf('<')) : type));
+            type.contains("<") ? type.substring(0, type.indexOf('<')) : type,
+            shape.equals("SUPERTYPE") ? Optional.of("AddressOccupant") : Optional.empty()));
     }
 
     /** The decode of the id at {@code coordinate} as the node on {@code bound}, into its own record. */
@@ -136,7 +137,12 @@ class NodeIdFillEmitterTest {
         }
         var units = new HashMap<String, TypeSpec>();
         units.put(PACKAGE + ".Probes", host.build());
-        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(List.of(), PACKAGE, List.of())) {
+        // The encoder the containers' judgements are on, with the member nodes they decode through.
+        var nodes = FACTS.read("defects/polymorphic-node-id-decode-containers",
+            graph -> NodeIdEncoderQuery.read(graph.handle()));
+        var containers = FACTS.read("defects/polymorphic-node-id-decode-containers",
+            graph -> NodeIdEncoderQuery.readContainers(graph.handle()));
+        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, List.of(), containers, PACKAGE, List.of())) {
             units.put(PACKAGE + ".util." + spec.name(), spec);
         }
         for (TypeSpec spec : GraphitronClientExceptionClassGenerator.generate()) {

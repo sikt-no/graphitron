@@ -119,8 +119,8 @@ public final class NodeIdDecodeFailure {
      *
      * <p>Here rather than on either host because the two grains that decode a polymorphic node id
      * must fail identically: a lookup argument on a field returning a multitable interface, where the
-     * generator consumes the decode itself, and a {@code @service} slot, where the decode crosses
-     * into author code. One bad id failing two ways would tell a client that one spelling of an id
+     * generator consumes the decode itself, and an id named for an interface or union, which the
+     * encoder's {@code memberOf<Container>} judgement refuses wherever it is read. One bad id failing two ways would tell a client that one spelling of an id
      * validates and another does not, which is this class's whole reason for existing.
      */
     public static CodeBlock multiCandidateMessage(java.util.List<String> candidateTypeIds,

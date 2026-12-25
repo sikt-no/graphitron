@@ -113,6 +113,17 @@ public class NodeIdEncoderClassGenerator {
     public static List<TypeSpec> generate(List<NodeIdEncoderQuery.Node> nodes,
                                           List<NodeIdEncoderQuery.ForeignShape> foreign, String outputPackage,
                                           List<LegacyKeyShape> legacyKeyShapes) {
+        return generate(nodes, foreign, List.of(), outputPackage, legacyKeyShapes);
+    }
+
+    /**
+     * {@link #generate(List, List, String, List)}, with a {@code memberOf<Container>} judgement for
+     * each interface or union in {@code containers} that a {@code @nodeId(typeName:)} names.
+     */
+    public static List<TypeSpec> generate(List<NodeIdEncoderQuery.Node> nodes,
+                                          List<NodeIdEncoderQuery.ForeignShape> foreign,
+                                          List<NodeIdEncoderQuery.Container> containers, String outputPackage,
+                                          List<LegacyKeyShape> legacyKeyShapes) {
         var columnValues = ClassName.get(outputPackage + ".util", ColumnValuesClassGenerator.CLASS_NAME);
         var privateCtor = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PRIVATE)
@@ -375,6 +386,9 @@ public class NodeIdEncoderClassGenerator {
             classBuilder.addMethod(buildPerTypeDecode(node));
             classBuilder.addMethod(buildPerTypeDecodeOrThrow(node, outputPackage, encoderClass));
         }
+        for (NodeIdEncoderQuery.Container container : containers) {
+            classBuilder.addMethod(buildMemberOf(container, outputPackage, encoderClass));
+        }
         for (NodeIdEncoderQuery.ForeignShape shape : foreign) {
             classBuilder.addMethod(buildForeignEncode(shape.typeId(),
                 shape.bindingTypes().stream().map(CatalogRefs::decodeBindingType).toList()));
@@ -579,6 +593,34 @@ public class NodeIdEncoderClassGenerator {
                 node.typeId(), node.typeName(), "base64Id", "base64Id"))
             .endControlFlow()
             .addStatement("return key")
+            .build();
+    }
+
+    /**
+     * Emits {@code static String memberOf<Container>(String base64Id)}: the typename of the member
+     * node the id is an id of, its type prefix that member's and its key decoding against that
+     * member's key columns through {@code decode<Member>}; otherwise the client error naming every
+     * member, {@link NodeIdDecodeFailure#multiCandidateMessage}'s text, so a malformed id, an id of a
+     * type outside the container and a member's id that does not decode all fail alike.
+     */
+    private static MethodSpec buildMemberOf(NodeIdEncoderQuery.Container container, String outputPackage,
+                                            ClassName encoderClass) {
+        var b = MethodSpec.methodBuilder(NodeIdHelperNames.memberOf(container.name()))
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(String.class)
+            .addParameter(String.class, "base64Id")
+            .addStatement("$T typeId = peekTypeId(base64Id)", String.class);
+        for (var member : container.members()) {
+            b.beginControlFlow("if ($S.equals(typeId) && $L(base64Id) != null)", member.typeId(),
+                    NodeIdHelperNames.decode(member.typeName()))
+                .addStatement("return $S", member.typeName())
+                .endControlFlow();
+        }
+        return b.addStatement("throw new $T($L)", NodeIdDecodeFailure.clientException(outputPackage),
+                NodeIdDecodeFailure.multiCandidateMessage(
+                    container.members().stream().map(NodeIdEncoderQuery.Member::typeId).toList(),
+                    String.join(", ", container.members().stream().map(NodeIdEncoderQuery.Member::typeName).toList()),
+                    "base64Id", "typeId"))
             .build();
     }
 

@@ -159,12 +159,21 @@ public final class BuildQuery {
          * order), or into the node type's record and taken from it as the key's {@code RecordN}
          * ({@code RECORD_N}), {@code RowN} ({@code ROW_N}) or the value of the one key column a pair
          * projects ({@code KEY_VALUE}), whose generated name {@code column} is. {@code erasedClass}
-         * is the slot's class, a {@code List} or {@code Set} where it takes one per id.
+         * is the slot's class, a {@code List} or {@code Set} where it takes one per id. {@code container}
+         * is the interface or union a {@code SUPERTYPE} id is named for, whose judgement says which
+         * member it is; empty for an id of one node type.
          */
         record Decoded(List<NodeIdDecodeQuery.Decode> decodes, String shape, Optional<String> column,
-                       String erasedClass) implements Result {
+                       String erasedClass, Optional<String> container) implements Result {
             public Decoded {
                 decodes = List.copyOf(decodes);
+                java.util.Objects.requireNonNull(container, "container");
+            }
+
+            /** An id of one node type, judged by its own decode. */
+            public Decoded(List<NodeIdDecodeQuery.Decode> decodes, String shape, Optional<String> column,
+                           String erasedClass) {
+                this(decodes, shape, column, erasedClass, Optional.empty());
             }
         }
 
@@ -368,7 +377,11 @@ public final class BuildQuery {
             }
         }
         decodes.sort(java.util.Comparator.comparing(NodeIdDecodeQuery.Decode::nodeTypeName));
-        return new Result.Decoded(decodes, shape, shapes.getFirst().projectedColumn(), slot.erasedClass());
+        var container = shape.equals("SUPERTYPE") ? Optional.of(catalog.decodes().container(coordinate)
+            .orElseThrow(() -> new IllegalStateException("Graphitron generator bug (node id decode): " + coordinate
+                + " decodes into a record supertype, and no interface or union is named there")))
+            : Optional.<String>empty();
+        return new Result.Decoded(decodes, shape, shapes.getFirst().projectedColumn(), slot.erasedClass(), container);
     }
 
     /** The class an input object's parameter takes, and whether a {@code @condition}'s call takes it. */
