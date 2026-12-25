@@ -1079,7 +1079,13 @@ consider an sql query a private thing and each emitter should have its own").
     the walk's `ChildField.BatchedTableField` still renders them, joining the handed keys straight to
     the first hop's table and honouring neither the stored start nor the lift's answer. They move onto
     `LiftQuery`'s population and `LiftEmitter`, and `ChildServiceLiftExecutionTest`, green under both
-    rules today, then tells them apart.
+    rules today, then tells them apart. The walk's `LOAD_MANY` (`DataLoaderFetcherEmitter.dispatchCall`, keyed by
+    `buildProducedRecordsKeyMany` and `buildAccessorKeyMany`) also still leaves a miss out of a list a
+    service fills on a payload and of a class-backed accessor list, against the 2026-12-25 ruling that
+    every handed record answers in its own place; `handle-services.adoc` and `service.adoc` state the
+    exception and `ServiceListGapExecutionTest` (`carrier_*`, `nullableElementCarrier_*`,
+    `errorsCarrier_*`, `accessorMany_*`, `idCarrier_*`) pins it. It goes when these lists move onto the
+    store's lift, and the caveat with it.
   * Not tested by the spike, each owed by the node it lands in: tenant fan-out and handed-down
     connection keys, a `@condition` or a `@routine` as the first hop, composite, converter-bound and
     enum keys, nested loads, `BatchSizeLimit` splitting, cursors from the `LATERAL`'s columns, a
