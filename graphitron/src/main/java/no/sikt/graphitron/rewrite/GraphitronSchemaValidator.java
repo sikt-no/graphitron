@@ -1271,8 +1271,9 @@ public class GraphitronSchemaValidator {
                         ));
                     }
                 }
-            } else if (!(rf instanceof ChildField.NestingField)) {
-                // The catch-all. A leaf lands here when an address it mints under a nested type is
+            } else if (!(rf instanceof ChildField.NestingField) && !storeEmits.test(nestedTypeName + "." + name)) {
+                // The catch-all, but for a field the store emits: it loads every occurrence of the
+                // field through one fetcher choosing the occurrence by the execution path. A leaf lands here when an address it mints under a nested type is
                 // keyed on the nested type while the fact behind it is per-anchor, so no comparison
                 // of the two sides can make them agree.
                 //

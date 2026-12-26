@@ -1,0 +1,5 @@
+Reported at the list or connection field, the detail naming an occurrence held back. Valid: a type with no table of its own may be nested under several table-bound types, and a list or connection on it reads the rows each parent's key reaches.
+
+Each table the type is reached from is an occurrence of the field with its own key, its own hop and its own batch, while the field has one generated fetcher, which chooses the occurrence a fetch serves by its execution path and so loads every occurrence or none. One occurrence can be held back by something only its table has, most often no primary key a batch of its rows could be keyed by.
+
+*Instead.* Give the table the detail names a primary key, or reach the type from tables a batch can be keyed on alike, for example by giving the table held back a nesting type of its own. See xref:directives/splitQuery.adoc[`@splitQuery`].

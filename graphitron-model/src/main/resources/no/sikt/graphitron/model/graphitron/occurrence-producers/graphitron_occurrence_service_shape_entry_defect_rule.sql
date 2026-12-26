@@ -76,25 +76,6 @@ SELECT DISTINCT p.graph_name,
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_service v
                 WHERE v.graph_name = p.graph_name AND v.coordinate = p.coordinate AND v.validates)
 UNION ALL
--- A @service of a nesting type reached from more than one place, at the field: the field has one
--- fetcher, and each place it is reached from is a producer of its own, so it is refused until a
--- fetcher serving several occurrences is generated.
-SELECT DISTINCT p.graph_name,
-       el.source_name,
-       el.source_line,
-       el.source_column,
-       'SERVICE_SEVERAL_OCCURRENCES_UNSUPPORTED',
-       CAST(NULL AS VARCHAR),
-       'occurrence-producers'
-  FROM graphitron_occurrence_producer p
-  JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
-  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE p.graph_name = ?1 AND p.kind = 'SERVICE'
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer p2
-                 JOIN graphitron_occurrence o2 ON o2.graph_name = p2.graph_name AND o2.coordinate = p2.coordinate
-                WHERE p2.graph_name = p.graph_name AND p2.kind = 'SERVICE'
-                  AND o2.element_coordinate = o.element_coordinate AND o2.coordinate <> o.coordinate)
-UNION ALL
 -- A child @service whose batch the frame cannot hand keys to or read an answer from, at the field:
 -- its keys taken in no container delivering many, or as a jOOQ Result of the key's own records or
 -- rows rather than the parent's table records; its answer neither a Map by key nor a List or Result

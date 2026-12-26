@@ -88,16 +88,7 @@ public final class ReadAdmission {
          * columns the parent is batched by, so no key the page is handed names the tenant: a path of
          * several hops off a global table whose first hop carries the tenant.
          */
-        TENANT_SLOT,
-        /**
-         * A field read at several occurrences, under a type with no table reached from several places.
-         * Its fetcher is wired once per field, and which occurrence a fetch serves is its coordinate
-         * down from the nearest table-bound type, which graphql-java hands the fetcher only as the
-         * execution path; each occurrence's key, hop and page are their own, so the fetcher would have to
-         * pick one by reading the path back into a coordinate before it could name a loader. It is
-         * loaded only where it is read at one.
-         */
-        SHARED_FIELD
+        TENANT_SLOT
     }
 
     /**

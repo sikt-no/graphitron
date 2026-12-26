@@ -2715,6 +2715,8 @@ type NestedFilmsPayload {
 
 type Store @table(name: "store") {
     storeId:    Int!     @field(name: "STORE_ID")
+    # The stock a store holds, on a type with no table of its own that Film reaches too (StockSheet).
+    stock: StockSheet
     # G5 + implicit-reference-inference: single-hop inline TableField list with no @reference —
     # the classifier infers the one-hop FK customer.store_id → store.store_id from the jOOQ
     # catalog because there is exactly one FK between the two tables.
@@ -3097,6 +3099,15 @@ type DivergedCampusRef implements DivergedRef @table(name: "converter_campus") {
 # FilmRecord (or a custom record wrapping one). Only the PK is set on the lifted
 # FilmRecord; the framework batch-fetches non-PK columns on demand via the standard
 # @record-parent paths.
+# A child list the store loads at several occurrences: StockSheet has no table of its own and is
+# reached from Store and from Film, so StockSheet.items is read at Store.stock.items and at
+# Film.stock.items, each keyed by its own parent's key and stepping to inventory over the one key
+# joining its parent's table to it. The field's one fetcher chooses the occurrence by the execution
+# path (NestedChildLoadOccurrencesExecutionTest).
+type StockSheet {
+    items: [Inventory!]! @splitQuery @reference(path: [{table: "inventory"}]) @defaultOrder(primaryKey: true)
+}
+
 type Inventory @table(name: "inventory") {
     inventoryId:  Int!     @field(name: "INVENTORY_ID")
     # The id another subgraph issues for the store-and-film pair this row holds, encoded from the
@@ -3319,6 +3330,8 @@ type TranslationSummary {
 type Film implements Node & Searchable @table(name: "film") @node {
     id:          ID!          @nodeId
     filmId:      Int!         @field(name: "FILM_ID")
+    # The copies of the film in stock, on a type with no table of its own that Store reaches too.
+    stock:       StockSheet
     # Another subgraph's id for the language a film was translated from, encoded off a nullable
     # column of the film row: no id where the film has no original language.
     originalLanguageOwnerId: ID @nodeId(typeId: "LangOwner", keyColumns: ["original_language_id"])

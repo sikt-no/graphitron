@@ -411,10 +411,11 @@ class EmissionCensusTest {
         census.values().forEach(java.util.Collections::sort);
         assertThat(census)
             // A non-null column-mapped field: FilmDetails's title, the non-null keyed lists of FilmInfo,
-            // FilmInlineBundle and PresenceHoldings, and ConstructedLanguage's non-null own id.
+            // FilmInlineBundle and PresenceHoldings, ConstructedLanguage's non-null own id, and StockSheet's
+            // under Film and under Store.
             .containsEntry("ANY", List.of("ConstructFilm.originalLanguageNode", "Film.filmDetails", "Film.info",
-                "Film.inlineBundle",
-                "PresenceHost.holdings", "PresenceHost.holdingsSplit"))
+                "Film.inlineBundle", "Film.stock",
+                "PresenceHost.holdings", "PresenceHost.holdingsSplit", "Store.stock"))
             // Only nullable ones, each provable: columns, keyed references and scalars down a keyed path.
             .containsEntry("ALL", List.of("ConstructFilm.originalLanguage", "ConstructFilm.rated", "ConstructLanguage.stub",
                 "FanAlpha.alphaPlacement", "FanBeta.betaPlacement", "Film.blurb", "Film.detailsForMethod",
@@ -457,7 +458,7 @@ class EmissionCensusTest {
                 "FanBetaPlacement", "FilmBlurb", "FilmDetails", "FilmDetailsForMethod", "FilmInfo",
                 "FilmInlineBundle", "FilmOriginalLanguage", "FilmProjectedLeaves", "FilmSameRowNest",
                 "FilmSpokenLanguage", "FilmSummary", "HostLabels", "HostLabelsComputed", "HostLabelsMixed",
-                "HostOrigin", "OccupantLocation", "TranslatedTexts"))
+                "HostOrigin", "OccupantLocation", "StockSheet", "TranslatedTexts"))
             // PresenceHost's unit is emitted, but the single children it reads inline are read by the
             // walk's readers, so it stays the walk's.
             .containsEntry("UNIT_NOT_FLIPPED", List.of("PresenceDetailRefs", "PresenceHoldings",
@@ -498,7 +499,8 @@ class EmissionCensusTest {
                 "Language.filmsListByOriginalLanguage", "Language.filmsListByOriginalLanguageDesc",
                 "Language.filmsSplitByOriginalLanguageList", "PartyCircle.members", "PresenceHost.holdingsSplit.items",
                 "RoleHolder.roles", "SplitParent.tags", "Store.customersByAddressDistrictSplit",
-                "Store.customersByFirstNameSplit", "Store.customersByNodeIdSplit", "Store.customersSeenByUser");
+                "Store.customersByFirstNameSplit", "Store.customersByNodeIdSplit", "Store.customersSeenByUser",
+                "Film.stock.items", "Store.stock.items");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
             excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate)));
@@ -776,7 +778,8 @@ class EmissionCensusTest {
                 "public_.FilmsForActorOrders#actorFilmSort$FILM_ID", "public_.FilmsForActorOrders#actorFilmSort$TITLE",
                 "public_.FilmsForActorOrders#film$castFilms", "public_.FilmsForActorOrders#query$actorFilmsFiltered",
                 "public_.FilmsForActorOrders#query$filmsForActorByRentalRate", "public_.InventoryOrders#film$Length",
-                "public_.InventoryOrders#filmDetailsCarrier$inventories", "public_.InventoryOrders#tableKey",
+                "public_.InventoryOrders#filmDetailsCarrier$inventories", "public_.InventoryOrders#stockSheet$items",
+                "public_.InventoryOrders#tableKey",
                 "public_.JtiEventOrders#tableKey",
                 "public_.JtiEventStreamOrders#tableKey",
                 "public_.JtiSubjectOrders#tableKey",

@@ -24,11 +24,7 @@ import java.util.function.Function;
  * records it was handed, and its fetcher is one per field, whatever producers return its type.
  *
  * <p>The fetcher graphql-java calls, {@code <field>(env)}, finds the occurrence it was reached
- * through and calls that occurrence's method. The occurrence is read off the execution path, as the
- * store spells its coordinate: the root type, then each field from the root down by its declared
- * name, list positions dropped; an alias names a response key and not a field, and a fragment or an
- * interface changes neither, so every way of selecting the field reaches the same coordinate. A
- * coordinate the store stated no occurrence for is a generator bug.
+ * through and calls that occurrence's method ({@link OccurrenceDispatch}).
  *
  * <p>An occurrence's method reads the records off its parent: the parent is what the producer
  * handed back, a single record, a list of them, or either as an outcome's success, and an outcome's
@@ -49,7 +45,6 @@ public final class HandedChildEmitter {
     private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
     private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
-    private static final ClassName STEP = ClassName.get("graphql.execution", "ExecutionStepInfo");
     private static final ClassName RESULT = ClassName.get("graphql.execution", "DataFetcherResult");
     private static final ClassName FUTURE = ClassName.get("java.util.concurrent", "CompletableFuture");
     private static final ClassName LOADER = ClassName.get("org.dataloader", "DataLoader");
@@ -58,8 +53,6 @@ public final class HandedChildEmitter {
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
     private static final ClassName COLLECTIONS = ClassName.get("java.util", "Collections");
 
-    /** The helper reading the execution path into an occurrence coordinate. */
-    static final String OCCURRENCE = "occurrence$";
     /** The helper reading the records a parent was handed. */
     static final String HANDED = "handed$";
 
@@ -105,7 +98,8 @@ public final class HandedChildEmitter {
             }
             dispatches = true;
             reads = true;
-            methods.add(dispatch(typeName, fieldName, list));
+            methods.add(OccurrenceDispatch.dispatch(typeName, fieldName, list.stream()
+                .map(o -> new OccurrenceDispatch.Arm(o.coordinate(), methodName(o))).toList()));
             for (var occurrence : list) {
                 switch (occurrence.read()) {
                     case Read.Lift lift -> {
@@ -121,7 +115,7 @@ public final class HandedChildEmitter {
         }
         methods.addAll(occurrences);
         if (dispatches) {
-            methods.add(occurrenceHelper());
+            methods.add(OccurrenceDispatch.helper());
         }
         if (reads) {
             methods.add(handedHelper(runtime));
@@ -131,35 +125,12 @@ public final class HandedChildEmitter {
 
     /** The name of {@code occurrence}'s method: its field's, then each segment of its parent's coordinate. */
     public static String methodName(Occurrence occurrence) {
-        var segments = occurrence.coordinate().split("\\.");
-        var name = new StringBuilder(occurrence.fieldName());
-        for (int i = 0; i < segments.length - 1; i++) {
-            name.append('$').append(segments[i]);
-        }
-        return name.toString();
+        return OccurrenceDispatch.methodName(occurrence.fieldName(), occurrence.coordinate());
     }
 
     /** The name of {@code occurrence}'s lift. */
     public static String liftName(Occurrence occurrence) {
         return methodName(occurrence) + "$lift";
-    }
-
-    /** The field's fetcher: the method of the occurrence the execution path names. */
-    private static MethodSpec dispatch(String typeName, String fieldName, List<Occurrence> occurrences) {
-        var body = CodeBlock.builder().add("return switch ($L(env)) {\n", OCCURRENCE).indent();
-        for (var occurrence : occurrences) {
-            body.add("case $S -> $L(env);\n", occurrence.coordinate(), methodName(occurrence));
-        }
-        body.add("default -> throw new $T($S + $L(env));\n", IllegalStateException.class,
-            "Graphitron generator bug: the store states no occurrence of " + typeName + "." + fieldName + " at ",
-            OCCURRENCE);
-        body.unindent().add("};\n");
-        return MethodSpec.methodBuilder(fieldName)
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(Object.class)
-            .addParameter(ENV, "env")
-            .addCode(body.build())
-            .build();
     }
 
     /** An errors field: the outcome's error list where the producer claimed any, and null otherwise. */
@@ -319,28 +290,6 @@ public final class HandedChildEmitter {
                 + " connection): the store states " + stated.outcome() + " for " + occurrence.coordinate()
                 + ", a child of a root, which inherits its producer's key or reads no tenant's rows");
         };
-    }
-
-    /**
-     * {@code occurrence$(env)}: the coordinate of the occurrence the field was reached through, the
-     * root type and then each field down from the root by its declared name, list positions dropped.
-     */
-    private static MethodSpec occurrenceHelper() {
-        return MethodSpec.methodBuilder(OCCURRENCE)
-            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
-            .returns(String.class)
-            .addParameter(ENV, "env")
-            .addStatement("$T<$T> fields = new $T<>()", LIST, String.class, ARRAY_LIST)
-            .addStatement("$T type = null", String.class)
-            .beginControlFlow("for ($T step = env.getExecutionStepInfo(); step != null && step.getFieldDefinition() != null;"
-                + " step = step.getParent())", STEP)
-            .addStatement("if (step.getPath().isListSegment()) continue")
-            .addStatement("fields.add(step.getFieldDefinition().getName())")
-            .addStatement("type = step.getObjectType().getName()")
-            .endControlFlow()
-            .addStatement("$T.reverse(fields)", COLLECTIONS)
-            .addStatement("return type + $S + $T.join($S, fields)", ".", String.class, ".")
-            .build();
     }
 
     /**

@@ -1,0 +1,37 @@
+# A field of a type with no table of its own, reached from several table-bound types, is read at one
+# occurrence per type it is reached from, each starting at that type's table with a key, a hop and a
+# page of its own. The store loads every occurrence of such a field or none: its fetcher is wired once,
+# and chooses the occurrence a fetch serves by reading the execution path back into a coordinate. One
+# it would load at some occurrences and not others is defects/child-read-partly-loaded.
+#
+# Residence.addresses is read at Customer.residence.addresses and Staff.residence.addresses: one step
+# to address, joined by the condition homeAddress, whose overload each departing table takes. A hop
+# with a condition starts at the key's own table, so each occurrence's batch is keyed by its own
+# parent's primary key, customer_pkey or staff_pkey. Neither is held back, so both are loaded.
+#
+type Address @table(name: "address") { addressId: Int @field(name: "address_id") }
+type Customer @table(name: "customer") { residence: Residence }
+type Staff @table(name: "staff") { residence: Residence }
+type Residence {
+  addresses: [Address!]! @splitQuery
+    @reference(path: [{table: "address", condition: {className: "no.sikt.graphitron.rewrite.test.conditions.PathRulesFixtures", method: "homeAddress"}}])
+}
+
+type Query {
+  customers: [Customer!]!
+  staff: [Staff!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coordinate LIKE '%.residence.addresses'", rows: """
+  coordinate
+  Customer.residence.addresses
+  Staff.residence.addresses
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", where: "coordinate LIKE '%.residence.addresses'", rows: """
+  coordinate,                   read,    arity, key_table, key_constraint, origin, path_target_type, start
+  Customer.residence.addresses, COLUMNS, ONE,   customer,  customer_pkey,  SOURCE, Address,          KEY_TABLE
+  Staff.residence.addresses,    COLUMNS, ONE,   staff,     staff_pkey,     SOURCE, Address,          KEY_TABLE
+  """)

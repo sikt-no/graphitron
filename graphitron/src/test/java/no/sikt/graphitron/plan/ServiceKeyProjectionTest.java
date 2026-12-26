@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The key a {@code @service} under an object batches on reaches the projection from the store's
  * frames, into the unit selecting its parent row. A nesting type is projected once per table-bound
  * type it is reached from, so each of those units takes the key of its own occurrence's parent and
- * no other's. Read over the {@code defects/service-several-occurrences} fact document, whose
+ * no other's. Read over the {@code scenarios/service-several-occurrences} fact document, whose
  * FilmStats nests under Film and under FilmAlias.
  */
 @PipelineTier
@@ -51,7 +51,7 @@ class ServiceKeyProjectionTest {
 
     private static final class Frames {
         static final List<FrameQuery.Row> STATED = FACTS
-            .read("defects/service-several-occurrences", graph -> FrameQuery.read(graph.handle()));
+            .read("scenarios/service-several-occurrences", graph -> FrameQuery.read(graph.handle()));
     }
 
     @Test

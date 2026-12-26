@@ -406,7 +406,9 @@ public class GraphQLRewriteGenerator {
                 }
             }
         }
-        var walkErrors = new GraphitronSchemaValidator(services::owns).validate(schema).stream()
+        // A child connection the store loads is the store's too, at every occurrence of its field.
+        var walkErrors = new GraphitronSchemaValidator(coordinate -> services.owns(coordinate)
+                || childLoadAt(childLoads, coordinate)).validate(schema).stream()
             .filter(error -> !storeOwned.contains(error.coordinate()))
             .filter(error -> error.coordinate() == null || !silenced.contains(error.coordinate()))
             .filter(error -> error.coordinate() == null || !pageOnly.contains(error.coordinate()))
@@ -1105,5 +1107,11 @@ public class GraphQLRewriteGenerator {
         Path abs = src.normalize();
         if (!abs.startsWith(base)) return sourceName;
         return base.relativize(abs).toString();
+    }
+
+    /** Whether the store loads the child connection or list at {@code coordinate}, a type's field. */
+    private static boolean childLoadAt(no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads, String coordinate) {
+        int dot = coordinate.indexOf('.');
+        return dot > 0 && childLoads.loadFor(coordinate.substring(0, dot), coordinate.substring(dot + 1)).isPresent();
     }
 }

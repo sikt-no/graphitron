@@ -28,7 +28,12 @@ final class TypeFetcherEmissionContext {
          */
         WITHOUT_GENERATOR,
         /** {@code static Field<?> outboxJsonValue(Object value)}, see {@code OutboxEmitter.jsonValueHelper()}. */
-        OUTBOX_JSON_VALUE
+        OUTBOX_JSON_VALUE,
+        /**
+         * {@code private static String occurrence$(DataFetchingEnvironment env, Set<String> coordinates)},
+         * see {@link no.sikt.graphitron.emit.OccurrenceDispatch#helper()}.
+         */
+        OCCURRENCE
     }
 
     private final EnumSet<HelperKind> requested = EnumSet.noneOf(HelperKind.class);
@@ -146,6 +151,14 @@ final class TypeFetcherEmissionContext {
      */
     void requestOutboxJsonValue() {
         requested.add(HelperKind.OUTBOX_JSON_VALUE);
+    }
+
+    /**
+     * Records that a fetcher of this class dispatches on the occurrence its execution path names, which
+     * class assembly then emits the helper for once.
+     */
+    void requestOccurrence() {
+        requested.add(HelperKind.OCCURRENCE);
     }
 
     /** Installs the store's record accessors for this class's emission. */

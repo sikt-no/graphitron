@@ -73,6 +73,15 @@ include::examples/_code-generation-triggers.adoc[tag=RunningExample-graphitron_o
 Everything below is stated per occurrence, not per declaration. A plain type reached under two
 fields is two sets of facts, because what its fields read can differ at each place.
 
+GraphQL wires one fetcher per declared field, so a field read at several occurrences has one fetcher
+choosing among them. The generated fetcher walks the execution path up from the field and takes the
+first step whose type and remaining path spell an occurrence the store states; that step is the
+chain's start, the nearest table-bound type or a root. Each occurrence keeps everything it states of
+its own, a load batched on its own parents' keys or a frame calling its own service, and the
+dispatching fetcher only picks which runs (`OccurrenceDispatch`). A read the store loads at some
+occurrences of a field and holds back at others has no fetcher serving all of them, and is refused
+(`CHILD_READ_PARTLY_LOADED`).
+
 A developer who knows GraphQL's error `path` can read a chain as one: an occurrence is the response
 path from the chain's start with its list indices left out, `["films", 0, "details", "length"]`
 read from `Film` being `Film.details.length`. It is not an instance: an occurrence is a static place

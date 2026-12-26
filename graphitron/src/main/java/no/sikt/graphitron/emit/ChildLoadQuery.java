@@ -106,9 +106,8 @@ public final class ChildLoadQuery {
 
     /**
      * The graph's child loads by occurrence, and the child reads the store does not load, by
-     * occurrence, with every reason that holds. A field read at several occurrences is none
-     * of the loads ({@link ReadAdmission.Exclusion#SHARED_FIELD}), so a field names at most
-     * one load.
+     * occurrence, with every reason that holds. A field read at several occurrences names a load
+     * for each, its fetcher choosing one by the execution path ({@link OccurrenceDispatch}).
      */
     public record Loads(Map<String, Load> byOccurrence, Map<String, java.util.Set<ReadAdmission.Exclusion>> excluded) {
         public Loads {
@@ -121,11 +120,26 @@ public final class ChildLoadQuery {
             return new Loads(Map.of(), Map.of());
         }
 
-        /** The load of {@code parentType.fieldName}, where the store loads it. */
+        /**
+         * A load of {@code parentType.fieldName}, where the store loads it: the field's one where it is
+         * read at one occurrence, the first by coordinate where at several, every one of which the store
+         * then loads ({@link #loadsFor}).
+         */
         public Optional<Load> loadFor(String parentType, String fieldName) {
+            return loadsFor(parentType, fieldName).stream().findFirst();
+        }
+
+        /**
+         * Every load of {@code parentType.fieldName}, by coordinate: one per occurrence the field is read
+         * at, or none where the store loads it at none. A field's fetcher is one, so the store loads every
+         * occurrence of it or none, and refuses a field it would load at some and not others
+         * ({@code CHILD_READ_PARTLY_LOADED}).
+         */
+        public List<Load> loadsFor(String parentType, String fieldName) {
             return byOccurrence.values().stream()
                 .filter(load -> load.page().parentType().equals(parentType) && load.page().fieldName().equals(fieldName))
-                .findFirst();
+                .sorted(java.util.Comparator.comparing(Load::coordinate))
+                .toList();
         }
 
         /** The occurrences loaded. */

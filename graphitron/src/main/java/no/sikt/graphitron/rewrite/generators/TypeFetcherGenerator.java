@@ -349,14 +349,15 @@ public class TypeFetcherGenerator {
      * leaves the type's fields out (its schema walk visits flat coordinates only), so the rows
      * are minted from the fields themselves, while the carrier-routing fact is the run's own: the
      * nested class's connection carriers and scatter helper then route exactly as a class of a
-     * {@code @table} type does in the same build.
+     * {@code @table} type does in the same build, and so are the child connections the store loads,
+     * at every occurrence of a field the type is reached through.
      */
     static no.sikt.graphitron.plan.LauncherRelation nestingReachedLaunchers(
             List<GraphitronField> nestedFields, String outputPackage,
             no.sikt.graphitron.plan.LauncherRelation runLaunchers, GraphitronSchema schema) {
         return no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(nestedFields, outputPackage,
             runLaunchers.carrierDsl(), schema, runLaunchers.connections(), runLaunchers.batchedGlue(),
-            runLaunchers.facets());
+            runLaunchers.facets()).withChildLoads(runLaunchers.childLoads());
     }
 
     /** First-occurrence-wins index of the {@code NestingField} embedding each nesting-reached type. */
@@ -1116,6 +1117,9 @@ public class TypeFetcherGenerator {
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.OUTBOX_JSON_VALUE)) {
             builder.addMethod(no.sikt.graphitron.emit.OutboxEmitter.jsonValueHelper());
         }
+        if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.OCCURRENCE)) {
+            builder.addMethod(no.sikt.graphitron.emit.OccurrenceDispatch.helper());
+        }
 
         // Emit orderBy helper methods for fields with a dynamic @orderBy argument. Covers
         // QueryTableField (root connection + list fetchers) and every list-payload
@@ -1389,17 +1393,37 @@ public class TypeFetcherGenerator {
      * Renders the child connection or list at {@code field}'s coordinate where the store loads it: the
      * batched frame around a call to the keyed read {@link no.sikt.graphitron.emit.ChildLoadEmitter}
      * renders, a connection on the connection class the store states for it and a list as its records,
-     * and beside it the read's participant helpers. Whether it renders is the store's answer, so no leaf
-     * the walk gave the field is consulted.
+     * and beside it the read's participant helpers. A field read at several occurrences has a frame and
+     * a read per occurrence, and its fetcher chooses one by the execution path
+     * ({@link no.sikt.graphitron.emit.OccurrenceDispatch}). Whether it renders is the store's answer, so
+     * no leaf the walk gave the field is consulted.
      */
     private static boolean emitChildLoad(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
             no.sikt.graphitron.plan.LauncherRelation launchers, Optional<String> tenantType, GraphitronField field,
             String outputPackage) {
-        var found = launchers.childLoadFor(field.parentTypeName(), field.name());
-        if (found.isEmpty()) {
+        var loads = launchers.childLoadsFor(field.parentTypeName(), field.name());
+        if (loads.isEmpty()) {
             return false;
         }
-        var load = found.get();
+        if (loads.size() == 1) {
+            emitChildLoad(ctx, builder, tenantType, field, loads.getFirst(), field.name(), outputPackage);
+            return true;
+        }
+        var arms = new ArrayList<no.sikt.graphitron.emit.OccurrenceDispatch.Arm>();
+        for (var load : loads) {
+            String frameName = no.sikt.graphitron.emit.OccurrenceDispatch.methodName(field.name(), load.coordinate());
+            emitChildLoad(ctx, builder, tenantType, field, load, frameName, outputPackage);
+            arms.add(new no.sikt.graphitron.emit.OccurrenceDispatch.Arm(load.coordinate(), frameName));
+        }
+        builder.addMethod(no.sikt.graphitron.emit.OccurrenceDispatch.dispatch(field.parentTypeName(), field.name(), arms));
+        ctx.requestOccurrence();
+        return true;
+    }
+
+    /** One occurrence's frame, named {@code frameName}, and the keyed read it calls. */
+    private static void emitChildLoad(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
+            Optional<String> tenantType, GraphitronField field, no.sikt.graphitron.emit.ChildLoadQuery.Load load,
+            String frameName, String outputPackage) {
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var names = rootReadNames(units, outputPackage);
         var connection = load.list() ? null : ctx.connections().at(field.parentTypeName(), field.name());
@@ -1409,16 +1433,15 @@ public class TypeFetcherGenerator {
             : no.sikt.graphitron.emit.ConnectionConstruction.classOf(names.connectionHelper(), connection);
         var empty = load.list() ? CodeBlock.of("$T.of()", List.class)
             : no.sikt.graphitron.emit.ConnectionConstruction.empty(names.connectionHelper(), connection);
-        builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(load.frame(), field.name(), valueType,
-            new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers,
-                no.sikt.graphitron.emit.ChildLoadEmitter.bodyName(load)),
+        String bodyName = no.sikt.graphitron.emit.ChildLoadEmitter.bodyName(frameName);
+        builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(load.frame(), frameName, valueType,
+            new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers, bodyName),
             frameRuntime(ctx, units), true, false,
             no.sikt.graphitron.emit.FrameConnections.of(load.frame(), load.connection(), false,
                 tenantType, routing(outputPackage), load.coordinate(), Optional.of(empty))));
-        var rendered = no.sikt.graphitron.emit.ChildLoadEmitter.render(load, names, connection);
+        var rendered = no.sikt.graphitron.emit.ChildLoadEmitter.render(load, names, connection, bodyName);
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
-        return true;
     }
 
     /**
@@ -2123,6 +2146,9 @@ public class TypeFetcherGenerator {
         }
         if (outbox.isPresent()) {
             ctx.requestOutboxJsonValue();
+        }
+        if (emitted.get().dispatches()) {
+            ctx.requestOccurrence();
         }
         emitted.get().methods().forEach(builder::addMethod);
         emitted.get().constants().forEach(builder::addField);

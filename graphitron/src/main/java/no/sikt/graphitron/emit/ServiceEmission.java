@@ -42,7 +42,9 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
  *
  * <p>Every field the store states a service producer occurrence of is {@link #owns owned} here and
  * emitted here, whatever the classified model made of it: the store states every part of it, at a
- * root or under an object whose field has one occurrence, and refuses the graph where it cannot. An
+ * root or under an object, and refuses the graph where it cannot. A field read at several occurrences,
+ * under a type with no table reached from several places, has a fetcher per occurrence and one
+ * choosing among them by the execution path ({@link OccurrenceDispatch}). An
  * owned field whose parts do not hold is a generator bug, and {@link #emit} throws naming what
  * failed rather than leave the field to the classified model's emitters. A discriminated
  * interface's rows are told apart by its column where {@link DiscriminatedQuery} states every
@@ -76,10 +78,15 @@ public final class ServiceEmission {
      * What a field's fetcher is made of: the methods for its fetchers class, the frame first, and the
      * constants its validation pass names.
      */
-    public record Emitted(List<MethodSpec> methods, List<FieldSpec> constants) {
+    public record Emitted(List<MethodSpec> methods, List<FieldSpec> constants, boolean dispatches) {
         public Emitted {
             methods = List.copyOf(methods);
             constants = List.copyOf(constants);
+        }
+
+        /** A field's fetcher read at one occurrence, so dispatching on none. */
+        public Emitted(List<MethodSpec> methods, List<FieldSpec> constants) {
+            this(methods, constants, false);
         }
     }
 
@@ -454,8 +461,6 @@ public final class ServiceEmission {
     private String statedVerdict(String coordinate) {
         var frame = frames.get(coordinate);
         if (frame == null) return "NO_FRAME";
-        // A field with several service occurrences is not judged here: the store refuses it as
-        // SERVICE_SEVERAL_OCCURRENCES_UNSUPPORTED, and emit throws on it.
         // A discriminated service's rows are lifted participant by participant off the shared table's
         // records, at a root only; the store refuses every other shape, so meeting one is a bug.
         if (toldApart.contains(coordinate) && !lifts.containsKey(coordinate)) {
@@ -621,16 +626,46 @@ public final class ServiceEmission {
             return Optional.empty();
         }
         var occurrences = occurrencesOf(fieldCoordinate);
-        if (occurrences.size() > 1) {
-            throw new IllegalStateException("Graphitron generator bug: @service " + fieldCoordinate
-                + " has " + occurrences.size() + " service occurrences; the store refuses this shape as"
-                + " SERVICE_SEVERAL_OCCURRENCES_UNSUPPORTED, so reaching it is a generator bug");
+        if (occurrences.isEmpty()) {
+            throw notEmitted(fieldCoordinate, "NO_FRAME", null);
         }
-        String verdict = occurrences.isEmpty() ? "NO_FRAME" : statedVerdict(occurrences.getFirst());
+        if (occurrences.size() == 1) {
+            return Optional.of(emitOccurrence(fieldCoordinate, occurrences.getFirst(), fieldName, runtime, outbox));
+        }
+        // A field read at several occurrences, under a type with no table reached from several places:
+        // a frame, a call and a lift per occurrence, and the field's fetcher choosing one by the
+        // execution path.
+        if (outbox.isPresent()) {
+            throw new IllegalStateException(fieldCoordinate + " carries an @outbox and is read at several"
+                + " occurrences; the store admits one on a mutation field only");
+        }
+        var methods = new ArrayList<MethodSpec>();
+        var constants = new ArrayList<FieldSpec>();
+        var arms = new ArrayList<OccurrenceDispatch.Arm>();
+        for (var coordinate : occurrences) {
+            String name = OccurrenceDispatch.methodName(fieldName, coordinate);
+            var emitted = emitOccurrence(fieldCoordinate, coordinate, name, runtime, outbox);
+            methods.addAll(emitted.methods());
+            emitted.constants().stream().filter(c -> constants.stream().noneMatch(k -> k.name().equals(c.name())))
+                .forEach(constants::add);
+            arms.add(new OccurrenceDispatch.Arm(coordinate, name));
+        }
+        int dot = fieldCoordinate.indexOf('.');
+        methods.addFirst(OccurrenceDispatch.dispatch(fieldCoordinate.substring(0, dot), fieldName, arms));
+        return Optional.of(new Emitted(methods, constants, true));
+    }
+
+    /**
+     * The fetcher of the occurrence at {@code coordinate} of the field at {@code fieldCoordinate}, named
+     * {@code fieldName}, and the methods beside it. An occurrence whose parts do not hold throws, naming
+     * which.
+     */
+    private Emitted emitOccurrence(String fieldCoordinate, String coordinate, String fieldName, Runtime runtime,
+                                   Optional<Outbox> outbox) {
+        String verdict = statedVerdict(coordinate);
         if (!EMITTED.equals(verdict)) {
             throw notEmitted(fieldCoordinate, verdict, null);
         }
-        String coordinate = occurrences.getFirst();
         var frameRow = frames.get(coordinate);
         Optional<CallEmitter.FrameKey> frameKey = frameRow.parent().map(ServiceEmission::frameKey);
         var call = calls.get(coordinate);
@@ -744,7 +779,7 @@ public final class ServiceEmission {
         all.add(emitted.body());
         all.addAll(emitted.helpers());
         all.addAll(methods);
-        return Optional.of(new Emitted(all, emitted.constants()));
+        return new Emitted(all, emitted.constants());
     }
 
     /**

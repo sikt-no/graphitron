@@ -24,3 +24,21 @@ SELECT DISTINCT s.graph_name, s.source_name, s.source_line, s.source_column,
                   AND x.recognized_by = 'DISCRIMINATOR')
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_read_exclusion e
                 WHERE e.graph_name = p.graph_name AND e.coordinate = p.coordinate)
+UNION ALL
+-- A child read the store loads at some occurrences of its field and not at others, at the field, the
+-- detail naming an occurrence held back: the field has one fetcher, which chooses the occurrence a fetch
+-- serves by its execution path, so it loads every occurrence or none. Only a reason an occurrence has
+-- alone, such as its table's key, holds one back and not the others.
+SELECT DISTINCT r.graph_name, el.source_name, el.source_line, el.source_column,
+       'CHILD_READ_PARTLY_LOADED', held.coordinate, 'occurrence-read-admissions'
+  FROM graphitron_occurrence_read r
+  JOIN graphitron_occurrence o ON o.graph_name = r.graph_name AND o.coordinate = r.coordinate
+  JOIN graphitron_occurrence held
+    ON held.graph_name = o.graph_name AND held.element_coordinate = o.element_coordinate
+   AND held.coordinate <> o.coordinate
+  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
+ WHERE r.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_read_exclusion e
+                    WHERE e.graph_name = r.graph_name AND e.coordinate = r.coordinate)
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_read_exclusion e
+                WHERE e.graph_name = held.graph_name AND e.coordinate = held.coordinate)

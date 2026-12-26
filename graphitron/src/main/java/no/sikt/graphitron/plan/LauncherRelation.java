@@ -164,6 +164,21 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
         return childLoads.loadFor(parentTypeName, fieldName);
     }
 
+    /** This relation with {@code childLoads} as the child connections the store loads. */
+    public LauncherRelation withChildLoads(no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
+        return new LauncherRelation(index, carrierDsl, connections, roots, nodeFetchers, multiTables, batchedGlue,
+            facets, childLoads);
+    }
+
+    /**
+     * Every occurrence of the child connection at this coordinate the store loads, by coordinate: one
+     * where the field is read at one occurrence, and its fetcher then chooses by the execution path
+     * where at several.
+     */
+    public List<no.sikt.graphitron.emit.ChildLoadQuery.Load> childLoadsFor(String parentTypeName, String fieldName) {
+        return childLoads.loadsFor(parentTypeName, fieldName);
+    }
+
     /** The root read at this coordinate whose body the store's root read emitter renders, if it is one. */
     public Optional<no.sikt.graphitron.emit.RootQuery.Emitted> rootReadFor(String parentTypeName, String fieldName) {
         return Optional.ofNullable(roots.get(FieldCoordinates.coordinates(parentTypeName, fieldName)))

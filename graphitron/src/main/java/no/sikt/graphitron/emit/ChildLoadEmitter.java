@@ -38,7 +38,7 @@ import java.util.List;
  *
  * <p>Every parent of a batch is read with one set of arguments, the first fetch's: the loader is
  * registered per response path and declaring type ({@link FrameEmitter}), so its fetches are of one
- * field selection, and the store loads a field only where it is read at one occurrence.
+ * field selection at one occurrence.
  *
  * <pre>{@code
  * public static Map<Record1<Integer>, Connections.EventStreamEvents> eventsLoad(
@@ -90,7 +90,12 @@ public final class ChildLoadEmitter {
 
     /** The body's name: the field's, then {@code Load}. */
     public static String bodyName(ChildLoadQuery.Load load) {
-        return load.page().fieldName() + "Load";
+        return bodyName(load.page().fieldName());
+    }
+
+    /** The body's name where the frame calling it is {@code frameName}: the frame's, then {@code Load}. */
+    public static String bodyName(String frameName) {
+        return frameName + "Load";
     }
 
     /**
@@ -106,6 +111,12 @@ public final class ChildLoadEmitter {
     /** The body and the participants' helpers beside it. */
     public static RootReadEmitter.Rendered render(ChildLoadQuery.Load load, RootReadEmitter.Names names,
                                                   ConnectionsQuery.FieldConnection connection) {
+        return render(load, names, connection, bodyName(load));
+    }
+
+    /** The body, named {@code bodyName}, and the participants' helpers beside it. */
+    public static RootReadEmitter.Rendered render(ChildLoadQuery.Load load, RootReadEmitter.Names names,
+                                                  ConnectionsQuery.FieldConnection connection, String bodyName) {
         var root = load.page();
         boolean list = load.list();
         if (load.correlation().isEmpty() || list != (connection == null)) {
@@ -125,7 +136,6 @@ public final class ChildLoadEmitter {
         var helper = names.connectionHelper();
         TypeName valueType = list ? LIST_OF_RECORD : ConnectionConstruction.classOf(helper, connection);
         var keyType = keyType(load);
-        String bodyName = bodyName(load);
         String participantsName = bodyName + "Participants";
         var method = MethodSpec.methodBuilder(bodyName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)

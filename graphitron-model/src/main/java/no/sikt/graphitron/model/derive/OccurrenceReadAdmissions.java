@@ -14,7 +14,7 @@ import static org.jooq.impl.DSL.noCondition;
  * The {@code occurrence-read-admissions} stage: the reads of rows whose loading the store decides, into
  * {@code graphitron_occurrence_read}, and why it does not load one, one row per exclusion that holds,
  * into {@code graphitron_occurrence_read_exclusion}; then the refusal of a connection a voucher guards
- * that it does not load. A read is loaded where no exclusion names it, so every site deciding one, in
+ * that it does not load, and of a child read it loads at some occurrences of its field and not others. A read is loaded where no exclusion names it, so every site deciding one, in
  * the generator and in the store, reads these rows.
  *
  * <p>Runs after {@link OccurrenceRoutes}, off the connections it states and their parts, the lifts and
