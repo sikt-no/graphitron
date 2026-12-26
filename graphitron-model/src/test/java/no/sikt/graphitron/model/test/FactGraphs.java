@@ -655,7 +655,7 @@ public final class FactGraphs implements AutoCloseable {
         /** Checks {@code claim} against the store {@code dsl} writes, as the last capture left it. */
         void check(DSLContext dsl, Scenario.Claim claim) {
             var claimed = CorpusExpectations.declaredBlocks(
-                org.jooq.impl.DSL.using(org.jooq.SQLDialect.H2), scenario, claim.sdl());
+                org.jooq.impl.DSL.using(org.jooq.SQLDialect.SQLITE), scenario, claim.sdl());
             blocks.addAll(claimed);
             CorpusExpectations.divergences(dsl, claimed).stream()
                 .map(divergence -> "line " + claim.line() + " " + divergence)

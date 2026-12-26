@@ -63,7 +63,7 @@ public final class StoreReaper {
     private static final String STORE_PREFIX = GraphitronModelStore.DATABASE;
 
     /** The file whose presence a candidate is recognised by: H2's own MVStore file. */
-    private static final String DATABASE_FILE = STORE_PREFIX + ".mv.db";
+    private static final String DATABASE_FILE = STORE_PREFIX + ".db";
 
     /**
      * What one sweep released: the number of stamped directories and the bytes their files held.

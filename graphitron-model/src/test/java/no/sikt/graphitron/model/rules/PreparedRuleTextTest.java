@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PreparedRuleTextTest {
 
-    private static final DSLContext DSL_H2 = DSL.using(SQLDialect.H2);
+    private static final DSLContext DSL_H2 = DSL.using(SQLDialect.SQLITE);
 
     @ParameterizedTest
     @ValueSource(strings = {

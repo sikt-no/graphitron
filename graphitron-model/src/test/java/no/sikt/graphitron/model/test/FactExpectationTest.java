@@ -221,7 +221,7 @@ class FactExpectationTest {
             .from(defect)
             .leftJoin(supertype).on(supertype.GRAPH_NAME.eq(defect.GRAPH_NAME), supertype.PLACE.eq(defect.PLACE),
                 supertype.CODE.eq(defect.CODE), supertype.STAGE.eq(defect.STAGE))
-            .leftJoin(site).on(site.GRAPH_NAME.eq(defect.GRAPH_NAME),
+            .leftJoin(site).on(site.GRAPH_NAME.eq(graph),
                 site.SOURCE_NAME.eq(defect.SOURCE_NAME), site.SOURCE_LINE.eq(defect.SOURCE_LINE),
                 site.SOURCE_COLUMN.eq(defect.SOURCE_COLUMN), site.CODE.eq(defect.CODE))
             .where(defect.GRAPH_NAME.eq(graph))

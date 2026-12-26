@@ -322,7 +322,7 @@ class GraphQLAstEntriesTest {
                     .values(graph, file.toString(), 99, 1, EntryKind.TYPE_DIRECTIVE, 98, 1)
                     .execute())
                 .as("no declaration was written at that position, so the row is about nothing")
-                .hasMessageContaining("Referential integrity");
+                .hasMessageContaining("FOREIGN KEY constraint failed");
         });
     }
 
