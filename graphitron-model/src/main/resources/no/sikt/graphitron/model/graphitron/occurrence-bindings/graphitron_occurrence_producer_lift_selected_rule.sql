@@ -22,7 +22,7 @@ SELECT p.graph_name,
                 (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
                    FROM graphitron_path_need n
                   WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
-       ck.position AS start_position
+       CASE WHEN ck.position IS NULL THEN 'KEY_TABLE' ELSE 'FIRST_HOP' END AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_occurrence_source_table src

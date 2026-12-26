@@ -42,13 +42,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer",
   """)
 
 # Each child is keyed on film's primary key, read off the records handed over, and starts at film:
-# no start position, the actors' included, whose first hop leaves on that key.
+# the key's own table, the actors' included, whose first hop leaves on that key.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
     where: "coordinate LIKE 'Language.filmCards.%' OR coordinate LIKE 'Inventory.filmCard.%'", rows: """
-  coordinate,                  read,    arity, key_table, key_constraint, origin, path_target_type, start_position
-  Language.filmCards.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor,
-  Language.filmCards.language, COLUMNS, ONE,   film,      film_pkey,      SOURCE, Language,
-  Inventory.filmCard.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor,
+  coordinate,                  read,    arity, key_table, key_constraint, origin, path_target_type, start
+  Language.filmCards.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor, KEY_TABLE
+  Language.filmCards.language, COLUMNS, ONE,   film,      film_pkey,      SOURCE, Language, KEY_TABLE
+  Inventory.filmCard.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor, KEY_TABLE
   """)
 
 # The key binds at film's own key, not at film_actor's film_id the actors' first hop arrives on.

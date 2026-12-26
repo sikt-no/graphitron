@@ -28,8 +28,6 @@ import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
-import static org.jooq.impl.DSL.coalesce;
-import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.select;
@@ -425,7 +423,8 @@ public final class LiftQuery {
      * table's key, its column pairs as the store orients them and the condition method it filters by.
      */
     private static Field<List<Hop>> hops(no.sikt.graphitron.model.tables.GraphitronJoinPathStep anchor) {
-        return stepsAfter(anchor.GRAPH_NAME, anchor.COORDINATE, anchor.TARGET_TYPE, anchor.POSITION, PathHop::hop);
+        return stepsAfter(anchor.GRAPH_NAME, anchor.COORDINATE, anchor.TARGET_TYPE,
+            position -> position.gt(anchor.POSITION), PathHop::hop);
     }
 
     /** A hop with the catalog entry and schema of the table it arrives at. */
@@ -437,17 +436,19 @@ public final class LiftQuery {
      */
     private static Field<List<PathHop>> hopsAfter(no.sikt.graphitron.model.tables.GraphitronOccurrenceProducerLift lift) {
         return stepsAfter(lift.GRAPH_NAME, lift.COORDINATE, lift.PATH_TARGET_TYPE,
-            coalesce(lift.START_POSITION, inline(-1)), java.util.function.Function.identity());
+            position -> lift.START.eq("KEY_TABLE").or(position.gt(lift.START_POSITION)),
+            java.util.function.Function.identity());
     }
 
     /**
-     * The steps of the path of {@code coordinate} toward {@code targetType} after {@code after}, in path
-     * order, each with its table and that table's key, its column pairs as the store orients them, the
+     * The steps of the path of {@code coordinate} toward {@code targetType} whose position {@code after}
+     * admits, in path order, each with its table and that table's key, its column pairs as the store orients them, the
      * condition method it filters by and the routine it calls ({@link RoutineStepQuery#at}), each
      * mapped by {@code as}.
      */
     private static <T> Field<List<T>> stepsAfter(Field<String> graph, Field<String> coordinate,
-                                                 Field<String> targetType, Field<Integer> after,
+                                                 Field<String> targetType,
+                                                 java.util.function.Function<Field<Integer>, org.jooq.Condition> after,
                                                  java.util.function.Function<PathHop, T> as) {
         var s = GRAPHITRON_JOIN_PATH_STEP.as("hop_step");
         var m = GRAPHITRON_JOIN_PATH_STEP_METHOD;
@@ -464,7 +465,7 @@ public final class LiftQuery {
                 .leftJoin(m).on(m.GRAPH_NAME.eq(s.GRAPH_NAME), m.COORDINATE.eq(s.COORDINATE),
                     m.TARGET_TYPE.eq(s.TARGET_TYPE), m.POSITION.eq(s.POSITION))
                 .where(s.GRAPH_NAME.eq(graph), s.COORDINATE.eq(coordinate), s.TARGET_TYPE.eq(targetType),
-                    s.POSITION.gt(after))
+                    after.apply(s.POSITION))
                 .orderBy(s.POSITION))
             .convertFrom(rs -> rs.map(h -> as.apply(new PathHop(h.value11(), h.value12(), new Hop(h.value1(),
                 "hop" + h.value1(), new Table(h.value2(), h.value3(), h.value4(), h.value5(), h.value6()), h.value7(),

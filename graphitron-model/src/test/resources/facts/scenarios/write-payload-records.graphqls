@@ -99,11 +99,11 @@ extend schema @expectEquals(relation: "graphitron_path_need_table",
 # decides none of them, each being a child lookup over no discriminator.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
-  coordinate,                  read,    arity, key_table, origin, path_target_type, start_position
-  Mutation.addFilm.film,       COLUMNS, ONE,   film,      TARGET, Film,
-  Mutation.addFilms.films,     COLUMNS, MANY,  film,      TARGET, Film,
-  Mutation.retitleFilm.film,   COLUMNS, ONE,   film,      TARGET, Film,
-  Mutation.retitleFilms.films, COLUMNS, MANY,  film,      TARGET, Film,
+  coordinate,                  read,    arity, key_table, origin, path_target_type, start
+  Mutation.addFilm.film,       COLUMNS, ONE,   film,      TARGET, Film, KEY_TABLE
+  Mutation.addFilms.films,     COLUMNS, MANY,  film,      TARGET, Film, KEY_TABLE
+  Mutation.retitleFilm.film,   COLUMNS, ONE,   film,      TARGET, Film, KEY_TABLE
+  Mutation.retitleFilms.films, COLUMNS, MANY,  film,      TARGET, Film, KEY_TABLE
   """)
 
 extend schema @assertEmpty(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Mutation.%.%'")

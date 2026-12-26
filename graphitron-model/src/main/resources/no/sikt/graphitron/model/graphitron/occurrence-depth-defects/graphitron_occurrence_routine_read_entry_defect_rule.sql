@@ -55,6 +55,9 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
  WHERE p.graph_name = ?1 AND p.kind = 'ROUTINE' AND p.start = 'ROOT' AND res.shape = 'OBJECT'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift k
                     WHERE k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS')
+   -- A field whose path takes a second step re-reads along it, which the arm below refuses.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step s
+                    WHERE s.graph_name = c.graph_name AND s.coordinate = c.coordinate AND s.position = 1)
    AND NOT EXISTS (SELECT 1 FROM graphitron_errors_field e
                     WHERE e.graph_name = cf.graph_name AND e.type_name = cf.type_name
                       AND e.field_name = cf.field_name)
@@ -62,6 +65,7 @@ UNION ALL
 -- A field re-reading the result along a path of more than one step, at that field: the read captures
 -- the keys of the table its first step reaches by name out of the routine's rows, and a re-read
 -- walking on from there is not generated yet. The detail is the table the second step arrives at.
+-- Decided by the path alone: such a field has no lift, its re-read finding no start on its first hop.
 SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
        'ROUTINE_READ_RE_READ_PATH_UNSUPPORTED', s.to_table, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
@@ -72,8 +76,6 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence_producer_result res ON res.graph_name = p.graph_name AND res.coordinate = p.coordinate
   JOIN graphitron_occurrence c
     ON c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD'
-  JOIN graphitron_occurrence_producer_lift k
-    ON k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS'
   JOIN graphitron_join_path_step s
     ON s.graph_name = c.graph_name AND s.coordinate = c.coordinate AND s.position = 1
   JOIN graphitron_field cf ON cf.graph_name = c.graph_name AND cf.coordinate = c.element_coordinate

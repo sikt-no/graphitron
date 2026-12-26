@@ -13,14 +13,15 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The two ends a routine write's carrier reaches the hop behind {@code sql_name_matched_key_column}
  * from, at a coordinate no author wrote a path at: where the routine field's own path lands, and the
- * table its payload data field's key row names. How the pairing itself keys a function's result to
+ * table its payload data field's target binds. How the pairing itself keys a function's result to
  * a table is claimed in {@code scenarios/name-matched-key-pairing}.
  *
  * <p>The carrier is the reason the pairing is its own relation rather than an arm of the authored
@@ -51,8 +52,8 @@ class NameMatchedKeyPairTest {
 
     /**
      * The population the authored hop view cannot reach: the data field carries no {@code @reference},
-     * so the hop runs from where the routine field's path lands to the table the data field's key row
-     * names; and a payload two routines return is two hops, one per producing field, each departing
+     * so the hop runs from where the routine field's path lands to the table the data field's target
+     * binds; and a payload two routines return is two hops, one per producing field, each departing
      * from its own routine's result, so neither is a candidate for the other's coordinate.
      */
     @Test
@@ -99,8 +100,9 @@ class NameMatchedKeyPairTest {
 
     /**
      * Every carrier hop the fixture graph holds, one string per row: the producing field, the data
-     * field, where the producing field's routine path lands and the table the data field's fill
-     * names. Asserted whole so a payload that should name no hop cannot hide behind a filter.
+     * field, where the producing field's routine path lands and the table the data field's target
+     * binds, the table its re-read keys on whether or not it finds a start there. Asserted whole so a
+     * payload that should name no hop cannot hide behind a filter.
      */
     private static List<String> carrierHops(DSLContext dsl, String graph) {
         var j = GRAPHITRON_JOIN_PATH;
@@ -109,9 +111,10 @@ class NameMatchedKeyPairTest {
         var pr = GRAPHITRON_PRODUCER;
         var co = GRAPHITRON_OCCURRENCE.as("data_occurrence");
         var cf = GRAPHITRON_FIELD.as("data_field");
-        var k = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var ft = GRAPHITRON_FIELD_TARGET;
+        var tt = GRAPHITRON_TABLETYPE;
         return dsl.selectDistinct(f.TYPE_NAME, f.FIELD_NAME, cf.TYPE_NAME, cf.FIELD_NAME, j.TARGET_TABLE,
-                k.KEY_TABLE)
+                tt.TABLE_NAME)
             .from(j)
             .join(o).on(o.GRAPH_NAME.eq(j.GRAPH_NAME), o.COORDINATE.eq(j.COORDINATE),
                 o.KIND.eq("FIELD"))
@@ -120,8 +123,9 @@ class NameMatchedKeyPairTest {
                 pr.FIELD_NAME.eq(f.FIELD_NAME), pr.KIND.eq("ROUTINE"))
             .join(co).on(co.GRAPH_NAME.eq(o.GRAPH_NAME), co.PARENT_COORDINATE.eq(o.COORDINATE))
             .join(cf).on(cf.GRAPH_NAME.eq(co.GRAPH_NAME), cf.COORDINATE.eq(co.ELEMENT_COORDINATE))
-            .join(k).on(k.GRAPH_NAME.eq(co.GRAPH_NAME), k.COORDINATE.eq(co.COORDINATE),
-                k.READ.eq("COLUMNS"))
+            .join(ft).on(ft.GRAPH_NAME.eq(cf.GRAPH_NAME), ft.TYPE_NAME.eq(cf.TYPE_NAME),
+                ft.FIELD_NAME.eq(cf.FIELD_NAME))
+            .join(tt).on(tt.GRAPH_NAME.eq(ft.GRAPH_NAME), tt.TYPE_NAME.eq(ft.TARGET_TYPE_NAME))
             .where(j.GRAPH_NAME.eq(graph))
             .orderBy(f.TYPE_NAME, f.FIELD_NAME)
             .fetch()

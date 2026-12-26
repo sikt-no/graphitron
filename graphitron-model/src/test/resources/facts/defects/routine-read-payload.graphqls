@@ -15,7 +15,9 @@
 # - Conn.films re-reads the rows as a connection, which a handed result cannot page:
 #   CONNECTION_UNDER_HANDED_RESULT.
 # - LangPayload.languages walks on from film to language: ROUTINE_READ_RE_READ_PATH_UNSUPPORTED, the
-#   detail the table the second step reaches.
+#   detail the table the second step reaches. Its re-read finds no start, no first hop arriving on
+#   language's key, so it has no lift: a start the rule cannot find writes no row, rather than one read
+#   as starting at the key table.
 # The near misses draw nothing: Query.wrapped's [Film], Query.nonNullList's [Film!]!, Query.refd's
 # data field writing its one step as a @reference, and Mutation.rent, whose payload's single field
 # re-reads what a write returned, as many as it declares.
@@ -112,3 +114,5 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
   Query.singleNonNull.film, MANY
   Mutation.rent.rental,     ONE
   """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_producer_lift", where: "coordinate = 'Query.langs.languages'")

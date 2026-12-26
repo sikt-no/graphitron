@@ -4,7 +4,8 @@
 -- field above it reads off, never the table the service's own result is of; under a record handed
 -- over, the record's. Its key parameter takes that table's records or, under a row graphitron
 -- selected, its key columns. The batch holds the parent's keys, so the origin is the source's even
--- where the service returns rows of the same table; a service starts no query and states no hop.
+-- where the service returns rows of the same table; a service starts no query and states no hop, its
+-- keys bound at the key's own table.
 -- A key table with no primary key gives a row with no constraint, which
 -- KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field.
 SELECT p.graph_name,
@@ -17,7 +18,7 @@ SELECT p.graph_name,
        k.constraint_name AS key_constraint,
        'SOURCE' AS origin,
        CAST(NULL AS VARCHAR) AS path_target_type,
-       CAST(NULL AS INT) AS start_position
+       'KEY_TABLE' AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

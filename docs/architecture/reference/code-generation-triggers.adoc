@@ -455,8 +455,13 @@ what fills each parameter of a call: an argument, which fills that parameter, as
 `Query.filmsByService(ids:)` fills the second parameter of `filmsByService`, or a value graphitron
 supplies, such as the jOOQ context. `graphitron_occurrence_producer_lift` states how a child
 producer under an object is filled from it: the key constraint whose values the object supplies,
-read as columns or through a member (`graphitron_occurrence_producer_lift_accessor`), and how many
-per parent.
+read as columns or through a member (`graphitron_occurrence_producer_lift_accessor`), how many
+per parent, and where the keys are bound. Its grain is a child taking keys off its parent's value; a
+query and a call are two uses of those keys, told apart by the producer's kind, and the rules writing
+the rows are arms of one owner whose rows do not say which arm wrote them. Reading the values as
+columns or through a member is the one difference between two lifts: either way
+`graphitron_occurrence_producer_lift_column` states the column each value is read off, the parent's
+or the member's records', and the column it is bound at.
 
 An output occurrence's source is the value its parent holds, as the parent's producer read it: a
 row of a table-bound parent's table, a table record as rows of its table, any other class as an
@@ -496,7 +501,11 @@ at the key's own table, the source's for source origin, and walks the whole path
 read the source's table, so a conditioned first hop starts the query at the source's table, as does
 a first hop whose columns on the source's side are a foreign key rather than the key. On a
 self-referencing key both sides of the hop are one table, so it is the side the columns are on that
-decides, never the key's name.
+decides, never the key's name. A lift off records handed over always starts at the key's own table,
+whatever hands them, the output being given, except a re-read out of a routine's rows, which starts
+at the first hop whose arrival is the target's key. Every rule states the start it chose, at the key's
+own table or at the first hop; one that cannot find the start it needs writes no row, so a missing
+start hop is never read as a start at the key's table.
 
 The key a lift states is always a primary or unique key, never a foreign key: where a foreign key
 is followed, the key it references (Alf, 2026-11-14). For a list whose target's foreign key

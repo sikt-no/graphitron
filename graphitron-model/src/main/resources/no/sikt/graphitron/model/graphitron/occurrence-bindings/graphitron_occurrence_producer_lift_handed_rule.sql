@@ -8,9 +8,10 @@
 -- at the key's own table: whatever hands them, a write, a service, a routine read or an
 -- @externalField's Field, at a root or under an object, its output is given, so the handed rows are
 -- found by their key there and every step of the path is a hop after them; a handed key whose row is
--- gone misses as a row the path reaches nothing from does. The one first-hop start left is the third
--- arm's: a re-read under a routine starts at the hop whose arrival columns are exactly the target's
--- primary key, the routine's rows locating the target's key table.
+-- gone misses as a row the path reaches nothing from does. The one first-hop start is the third
+-- arm's, and it is given too: a re-read under a routine starts at the hop whose arrival columns are
+-- exactly the target's primary key, the routine's rows locating the target's key table; where no such
+-- hop is found the arm writes no row, rather than a start it did not find.
 --
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
@@ -31,7 +32,7 @@ SELECT p.graph_name,
        (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
           FROM graphitron_path_need n
          WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) AS path_target_type,
-       CAST(NULL AS INT) AS start_position
+       'KEY_TABLE' AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -87,7 +88,7 @@ SELECT p.graph_name,
                 (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
                    FROM graphitron_path_need n
                   WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
-       CAST(NULL AS INT) AS start_position
+       'KEY_TABLE' AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_occurrence_source_table st
@@ -155,7 +156,8 @@ SELECT p.graph_name,
 UNION ALL
 -- A re-read under a routine: the routine's result rows are its function's, not the target's, so the
 -- target's own key is matched out of them by name and the field re-reads its table; keyed on the
--- target's primary key, which ck holds as the key on the hop's arrival where it is a primary key.
+-- target's primary key, which ck holds as the key on the hop's arrival where it is a primary key, the
+-- query starting at that hop. A path with no such first hop has no start and writes no row here.
 -- Under a routine read on the query root the call's rows are as many as the function returns, which
 -- nothing bounds, so it hands many keys whatever the field declares; under a write as many as the
 -- field declares.
@@ -179,19 +181,16 @@ SELECT p.graph_name,
          WHERE k.source_name = b.table_source_name AND k.table_schema = b.table_schema
            AND k.table_name = b.table_name AND k.constraint_type = 'PRIMARY KEY') AS key_constraint,
        'TARGET' AS origin,
-       -- The need the query walks: the one its start hop is on, else the producer's one need.
-       COALESCE(ck.target_type,
-                (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
-                   FROM graphitron_path_need n
-                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
-       ck.position AS start_position
+       -- The need the query walks: the one its start hop is on.
+       ck.target_type AS path_target_type,
+       'FIRST_HOP' AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
   JOIN graphitron_tabletype b ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
-  LEFT JOIN graphitron_join_path_step_column_key ck
+  JOIN graphitron_join_path_step_column_key ck
     ON ck.graph_name = p.graph_name AND ck.coordinate = p.coordinate AND ck.side = 'TO'
    AND ck.key_source_name = b.table_source_name AND ck.key_schema = b.table_schema
    AND ck.key_table = b.table_name

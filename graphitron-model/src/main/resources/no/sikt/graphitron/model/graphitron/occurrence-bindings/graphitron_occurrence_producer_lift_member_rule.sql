@@ -5,7 +5,7 @@
 -- KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field; no reader takes a key off it.
 -- The query starts at the first hop where the hop's columns on the key's side, the arrival for the
 -- target's key and the departure for the source's, are exactly that key; else at the key's own
--- table. A service starts no query and states none.
+-- table. A service starts no query, so its keys are bound at the key's own table.
 SELECT p.graph_name,
        p.coordinate,
        'ACCESSOR' AS read,
@@ -20,7 +20,7 @@ SELECT p.graph_name,
                 (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
                    FROM graphitron_path_need n
                   WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
-       ck.position AS start_position
+       CASE WHEN ck.position IS NULL THEN 'KEY_TABLE' ELSE 'FIRST_HOP' END AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_lift_candidate c
     ON c.graph_name = p.graph_name AND c.coordinate = p.coordinate

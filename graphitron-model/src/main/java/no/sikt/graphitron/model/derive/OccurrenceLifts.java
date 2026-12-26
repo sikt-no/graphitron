@@ -52,7 +52,7 @@ public final class OccurrenceLifts {
         var l = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
         var liftKey = List.of(l.GRAPH_NAME, l.COORDINATE);
         var liftColumns = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ, l.ARITY, l.KEY_SOURCE_NAME, l.KEY_SCHEMA,
-            l.KEY_TABLE, l.KEY_CONSTRAINT, l.ORIGIN, l.PATH_TARGET_TYPE, l.START_POSITION);
+            l.KEY_TABLE, l.KEY_CONSTRAINT, l.ORIGIN, l.PATH_TARGET_TYPE, l.START);
         var liftIdentity = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ);
         // A rule file per way of taking the keys: through a member, off rows handed over, by a
         // service, or off a row graphitron selected.

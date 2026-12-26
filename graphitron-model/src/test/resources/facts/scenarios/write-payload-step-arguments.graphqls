@@ -73,9 +73,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction"
 # Each payload field is lifted off the film written, starting at film, the routine a hop after it.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
-  coordinate,                          read,    arity, key_table, origin, path_target_type, start_position
-  Mutation.retitleFilm.anyRatedFilms,  COLUMNS, ONE,   film,      SOURCE, Film,
-  Mutation.retitleFilm.film,           COLUMNS, ONE,   film,      TARGET, Film,
-  Mutation.retitleFilm.filmsByIds,     COLUMNS, ONE,   film,      SOURCE, Film,
-  Mutation.retitleFilm.ratedFilms,     COLUMNS, ONE,   film,      SOURCE, Film,
+  coordinate,                          read,    arity, key_table, origin, path_target_type, start
+  Mutation.retitleFilm.anyRatedFilms,  COLUMNS, ONE,   film,      SOURCE, Film, KEY_TABLE
+  Mutation.retitleFilm.film,           COLUMNS, ONE,   film,      TARGET, Film, KEY_TABLE
+  Mutation.retitleFilm.filmsByIds,     COLUMNS, ONE,   film,      SOURCE, Film, KEY_TABLE
+  Mutation.retitleFilm.ratedFilms,     COLUMNS, ONE,   film,      SOURCE, Film, KEY_TABLE
   """)

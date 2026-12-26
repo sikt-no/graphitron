@@ -34,9 +34,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
 import static org.jooq.impl.DSL.exists;
-import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.select;
@@ -231,7 +229,8 @@ public final class ChildLoadQuery {
                         .convertFrom(rs -> rs.map(r -> new RootQuery.JoinMethod(r.value1(), r.value2()))))
                 .from(js)
                 .where(js.GRAPH_NAME.eq(kr.GRAPH_NAME), js.COORDINATE.eq(kr.COORDINATE),
-                    js.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE), js.POSITION.gt(coalesce(kr.START_POSITION, inline(-1))))
+                    js.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE),
+                    kr.START.eq("KEY_TABLE").or(js.POSITION.gt(kr.START_POSITION)))
                 .orderBy(js.POSITION))
             .convertFrom(rs -> rs.map(r -> new Step(r.value1(), r.value2(), r.value3(), r.value4(), r.value5())));
         // The type each row is read as: the field's target, unwrapped from a connection where it returns one.

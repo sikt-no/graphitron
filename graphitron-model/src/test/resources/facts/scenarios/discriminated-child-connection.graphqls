@@ -126,19 +126,19 @@ type Query {
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: """
-  coordinate, read, arity, key_table, key_constraint, origin, path_target_type, start_position
-  EventRow.sameStream, COLUMNS, ONE, jti_event, jti_event_pkey, SOURCE, EventRow,
-  EventRow.streams, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, TARGET, Stream, 0
-  EventRow.stream, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, TARGET, Stream, 0
-  Film.contentList, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
-  Film.contents, COLUMNS, ONE, film, film_pkey, SOURCE, Content, 0
-  Stream.events, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
-  Stream.eventsOfBatch, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
-  Stream.eventsFaceted, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
-  Stream.eventsWhere, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
-  Stream.rows, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, EventRow, 0
-  Stream.eventsList, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, 0
-  Stream.rowsList, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, EventRow, 0
+  coordinate, read, arity, key_table, key_constraint, origin, path_target_type, start
+  EventRow.sameStream, COLUMNS, ONE, jti_event, jti_event_pkey, SOURCE, EventRow, KEY_TABLE
+  EventRow.streams, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, TARGET, Stream, FIRST_HOP
+  EventRow.stream, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, TARGET, Stream, FIRST_HOP
+  Film.contentList, COLUMNS, ONE, film, film_pkey, SOURCE, Content, FIRST_HOP
+  Film.contents, COLUMNS, ONE, film, film_pkey, SOURCE, Content, FIRST_HOP
+  Stream.events, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, FIRST_HOP
+  Stream.eventsOfBatch, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, FIRST_HOP
+  Stream.eventsFaceted, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, FIRST_HOP
+  Stream.eventsWhere, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, FIRST_HOP
+  Stream.rows, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, EventRow, FIRST_HOP
+  Stream.eventsList, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, Event, FIRST_HOP
+  Stream.rowsList, COLUMNS, ONE, jti_event_stream, jti_event_stream_pkey, SOURCE, EventRow, FIRST_HOP
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column", where: "coordinate IN ('EventRow.sameStream', 'EventRow.streams', 'Stream.rows')", rows: """

@@ -1,16 +1,22 @@
--- Lift column rule: where a COLUMNS lift's key is read and what it binds, per position in its key.
--- Where the query starts at the lift's first hop, each of the hop's column pairs: its departure read
--- off the parent's row, its arrival bound, at the position in the key the pair's key side fills, the
--- arrival for a target-origin key and the departure for a source-origin one. Where the query starts
--- at the key's own table, each key column, read off the parent and bound at that same column.
+-- Lift column rule: where a lift's key is read and what it binds, per position in its key, whichever
+-- way its values are read. Where the query starts at the lift's first hop, each of the hop's column
+-- pairs: its arrival bound, at the position in the key the pair's key side fills, the arrival for a
+-- target-origin key and the departure for a source-origin one; read off the parent's row or record,
+-- its departure, for a COLUMNS lift, and off each record a member returns, the pair's key side, for an
+-- ACCESSOR lift, those records being the key's table's. Where the query starts at the key's own
+-- table, each key column, read and bound at that same column.
 SELECT l.graph_name,
        l.coordinate,
        l.read,
        kc.position AS key_position,
-       sc.from_source_name AS read_source_name,
-       sc.from_schema AS read_schema,
-       sc.from_table AS read_table,
-       sc.from_column AS read_column,
+       CASE WHEN l.read = 'ACCESSOR' AND l.origin = 'TARGET' THEN sc.to_source_name ELSE sc.from_source_name END
+         AS read_source_name,
+       CASE WHEN l.read = 'ACCESSOR' AND l.origin = 'TARGET' THEN sc.to_schema ELSE sc.from_schema END
+         AS read_schema,
+       CASE WHEN l.read = 'ACCESSOR' AND l.origin = 'TARGET' THEN sc.to_table ELSE sc.from_table END
+         AS read_table,
+       CASE WHEN l.read = 'ACCESSOR' AND l.origin = 'TARGET' THEN sc.to_column ELSE sc.from_column END
+         AS read_column,
        sc.to_source_name AS bound_source_name,
        sc.to_schema AS bound_schema,
        sc.to_table AS bound_table,
@@ -23,7 +29,7 @@ SELECT l.graph_name,
     ON kc.source_name = l.key_source_name AND kc.table_schema = l.key_schema
    AND kc.table_name = l.key_table AND kc.constraint_name = l.key_constraint
    AND kc.column_name = CASE WHEN l.origin = 'TARGET' THEN sc.to_column ELSE sc.from_column END
- WHERE l.graph_name = ?1 AND l.read = 'COLUMNS'
+ WHERE l.graph_name = ?1 AND l.start = 'FIRST_HOP'
 UNION ALL
 SELECT l.graph_name,
        l.coordinate,
@@ -35,4 +41,4 @@ SELECT l.graph_name,
   JOIN sql_constraint_column kc
     ON kc.source_name = l.key_source_name AND kc.table_schema = l.key_schema
    AND kc.table_name = l.key_table AND kc.constraint_name = l.key_constraint
- WHERE l.graph_name = ?1 AND l.read = 'COLUMNS' AND l.start_position IS NULL
+ WHERE l.graph_name = ?1 AND l.start = 'KEY_TABLE'
