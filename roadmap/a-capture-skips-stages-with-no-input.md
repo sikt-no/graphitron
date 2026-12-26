@@ -20,33 +20,51 @@ holds, so a schema of a few types pays for every directive graphitron knows. Whe
 of the capture whose input is absent costs one check instead of its statements, on a first capture
 and on a recapture alike, and every build and `graphitron:dev` round gets the difference.
 
-## What is known
+## Finding: the saving does not pay for the mechanism
 
-Counted on 2026-12-26 from `store_graph_write` (step 12 of R1131 has the table): a cold capture sends
-2,543 statements that write, the same at 4 units of `ScaledSchemaFixture` as at 40, and 1,483 of them
-are for the 310 of 441 relations that took no row. Those account for 1.1 to 1.4 s of 3.5 to 4.1 s,
-measured on a busy machine. That is a ceiling, not a saving: finding out that an input is absent
-costs a statement too, and a relation that took no row may still have had old rows to sweep.
+Spiked and measured on 2026-12-26, on a 4-core sandbox. The recommendation is to discard this item;
+that is Alf's and Filip's to decide.
 
-A trial of PostgreSQL as the store the same day put the count in another light. A small capture there
-sent about 3,700 statements, reads included, and each paid a round trip, which is part of why it ran
-two to three times slower than H2. Fewer statements would leave the choice of engine freer; it is not
-a reason to change engine.
+**The cost is planning, not the number of statements.** In a first capture of `ScaledSchemaFixture` at
+4 units in a warm JVM, about 1,900 ms, preparing rules that then yield no row takes about 1,300 ms.
+The two thousand housekeeping statements, emptying, pruning and merging stage tables, take about
+60 ms together, and skipping those as well gained nothing measurable.
 
-## Plan, to be specified
+**What the spike did.** A rule file's text says which relations it needs rows in: an arm needs every
+relation it joins inwardly or tests with a conjoined `EXISTS` or `IN`, and a rule needs one arm. A
+scanner read that from each of the 503 rule files, a memo fed by the capture's own writes said which
+relations hold rows of the graph, and a rule that could yield nothing was not run. Prunes and merges
+still ran, so deletion on a recapture needed no care of its own. No family declared anything.
 
-1. Take one family whose input is plainly absent, a directive the schema never applies, and skip it
-   on one check for the whole family.
-2. Price it cold and on a recapture, on an idle machine, before widening it. If one family gives
-   nothing measurable, close the item.
-3. Widen it to the families the first one shows are worth it.
+**It is correct.** With every rule that would be skipped run anyway and refused if it yielded a row,
+all 815 tests over the fact documents passed. With the skip on, `graphitron-model`'s 1,498 tests
+passed and sakila generated the same files.
 
-## What the spec has to settle
+**It saves little where anyone waits:**
 
-- **Deletion.** A stage also sweeps: it removes the rows an earlier reading left. The recapture that
-  removes the last use of a directive must still clear them, so the check asks whether the input is
-  absent *and* no rows are held.
-- **Where the input is stated.** Whether `meta_stage` can say what a stage's input is, so that a gate
-  can hold the skip to it, or each family states its own.
-- **What counts as absent.** Only an input with no rows. A stage skipped because its input did not
-  *change* is R1131's tier 2, parked on what a mark means, and is not this item.
+| | off | on |
+|---|---|---|
+| `ScaledSchemaFixture`, 4 units, no jOOQ catalog, warm JVM, fresh store | 1,890 ms | 1,107 ms |
+| the `occurrence` document with a catalog, warm JVM, fresh store | 2.8 to 3.4 s | 2.5 to 2.6 s |
+| three documents, cold JVM: a consumer's build | 8.8 to 10.3 s | 8.7 to 9.8 s, 0 to 3% less |
+| the same, dev rounds after the first two | 0.3 to 0.7 s | 0.3 to 0.7 s |
+| sakila's generation, two runs each | 103 s, 103 s | 99 s, 98 s |
+| `FactExpectationTest` with `FirstReadingInsertTest` | 467 s | 471 s |
+| `graphitron`'s test compile with `generate-test-schemas`, two runs each | 155 s, 156 s | 158 s, 163 s |
+| `graphitron-model`'s suite, one run each | 421 s | 397 s |
+
+The first row is the only large saving, and its fixture reads no catalog, so most rules have no input.
+
+**Why so little.** Half of a cold capture, 4.5 s of 9.1 s, is spent outside statements. Planning the
+rules that yield nothing is 1.45 s of it, and the skip recovers about 0.5 s of that, since over half
+of those rules do have rows in every relation they need and still match none. A long-lived store keeps its
+statements, so its later rounds plan nothing anyway.
+
+**What it would cost.** A scanner whose misreading silently drops facts, and for a defect rule that
+means accepting an invalid schema. The architect, consulted, called the design sound but asked for a
+permanent run-everything mode, a cross-check of the scanner against jOOQ's parser, a memo of its own
+class, and a change to the plan gate in `RulePlanGateTest`, which plans only the statements a capture
+ran and would lose the skipped ones silently.
+
+**What is worth looking at instead** is the 4.5 s a cold capture spends outside statements, with the
+1.9 s its store takes to open before it. Neither has been broken down.
