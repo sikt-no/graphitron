@@ -40,7 +40,7 @@ class DevQueryExecutorTest {
         import javax.sql.DataSource;
 
         public final class GraphitronDevExecutor {
-            public static String execute(Connection connection, String dialect, String query,
+            public static Map<String, Object> execute(Connection connection, String dialect, String query,
                     Map<String, Object> variables, Function<DataSource, Object> session,
                     Map<String, Object> contextArgs) {
                 if ("{ boom }".equals(query)) {
@@ -48,13 +48,35 @@ class DevQueryExecutorTest {
                 }
                 boolean tccl = Thread.currentThread().getContextClassLoader()
                     == GraphitronDevExecutor.class.getClassLoader();
-                return "dialect=" + dialect
+                if ("{ values }".equals(query)) {
+                    var values = new java.util.LinkedHashMap<String, Object>();
+                    values.put("own", new Money());
+                    values.put("ownNumber", new Cents());
+                    values.put("date", java.time.LocalDate.of(2026, 1, 2));
+                    values.put("nan", Double.NaN);
+                    values.put("none", null);
+                    values.put("list", java.util.Arrays.asList(1, new Money(), null));
+                    return Map.of("data", values);
+                }
+                return Map.of("data", "dialect=" + dialect
                     + ";query=" + query
                     + ";session=" + (session != null)
                     + ";vars=" + (variables == null ? 0 : variables.size())
                     + ";userId=" + (contextArgs == null ? null : contextArgs.get("userId"))
                     + ";tccl=" + tccl
-                    + ";conn=" + (connection != null);
+                    + ";conn=" + (connection != null));
+            }
+
+            static final class Money {
+                @Override public String toString() { return "NOK 5"; }
+            }
+
+            static final class Cents extends Number {
+                @Override public int intValue() { return 500; }
+                @Override public long longValue() { return 500; }
+                @Override public float floatValue() { return 500; }
+                @Override public double doubleValue() { return 500; }
+                @Override public String toString() { return "500"; }
             }
         }
         """;
@@ -73,14 +95,14 @@ class DevQueryExecutorTest {
         import javax.sql.DataSource;
 
         public final class GraphitronDevExecutor {
-            public static String execute(Connection connection, String dialect, String query,
+            public static Map<String, Object> execute(Connection connection, String dialect, String query,
                     Map<String, Object> variables, Function<DataSource, Object> session,
                     Map<String, Object> contextArgs) {
                 if (session == null) {
                     throw new IllegalStateException("This schema configures <sessionState>, so name the method"
                         + " in <devDatabase><session> (or GRAPHITRON_DEV_SESSION)");
                 }
-                return "session=" + ((ConnectionSource) session.apply(null)).claims();
+                return Map.of("data", "session=" + ((ConnectionSource) session.apply(null)).claims());
             }
         }
         """;
@@ -223,11 +245,11 @@ class DevQueryExecutorTest {
     }
 
     @Test
-    void execute_passesEveryValueThroughTheJdkOnlyBoundaryAndReturnsTheExecutorString()
+    void execute_passesEveryValueThroughTheJdkOnlyBoundaryAndReturnsTheResult()
             throws Exception {
-        String result = DevQueryExecutor.execute(wiring(), db("{\"sub\":\"u1\"}"),
+        Map<String, Object> result = DevQueryExecutor.execute(wiring(), db("{\"sub\":\"u1\"}"),
             "{ films { title } }", Map.of("first", 10), Map.of("userId", "u1"));
-        assertThat(result)
+        assertThat((String) result.get("data"))
             .contains("dialect=POSTGRES")
             .contains("query={ films { title } }")
             .contains("session=false")
@@ -236,6 +258,39 @@ class DevQueryExecutorTest {
             .contains("conn=true")
             // The thread context classloader points at the generated world during the call.
             .contains("tccl=true");
+    }
+
+    @Test
+    void resultValues_arePlainOnceTheConsumersClassloaderHasClosed() throws Exception {
+        var expected = new java.util.LinkedHashMap<String, Object>();
+        expected.put("own", "NOK 5");
+        expected.put("ownNumber", new java.math.BigDecimal("500"));
+        expected.put("date", "2026-01-02");
+        expected.put("nan", null);
+        expected.put("none", null);
+        expected.put("list", java.util.Arrays.asList(1, "NOK 5", null));
+        assertThat(DevQueryExecutor.execute(wiring(), db("c"), "{ values }", null, null))
+            .isEqualTo(Map.of("data", expected));
+    }
+
+    @Test
+    void anExecutorOfAnotherShape_isRefusedAsStaleBeforeConnecting() throws Exception {
+        compile("""
+            package com.example.stale;
+            public final class GraphitronDevExecutor {
+                public static String execute(java.sql.Connection connection, String dialect, String query,
+                        java.util.Map<String, Object> variables,
+                        java.util.function.Function<javax.sql.DataSource, Object> session,
+                        java.util.Map<String, Object> contextArgs) {
+                    return "{}";
+                }
+            }
+            """, "com/example/stale/GraphitronDevExecutor.java", classesDir);
+        var stale = new DevQueryExecutor.Wiring("com.example.stale", classesDir, List.of(libDir));
+        assertThatThrownBy(() -> DevQueryExecutor.execute(stale, db("c"), "{ ping }", null, null))
+            .isInstanceOf(DevQueryExecutor.DevExecutionException.class)
+            .hasMessageContaining("likely stale");
+        assertThat(System.getProperty(CLOSED)).as("no connection was opened").isNull();
     }
 
     @Test
@@ -313,9 +368,9 @@ class DevQueryExecutorTest {
 
     @Test
     void sessionMethod_isResolvedOnTheProjectClassesAndRunBeforeTheExecutor() throws Exception {
-        String result = DevQueryExecutor.execute(sessionWiring(),
+        Map<String, Object> result = DevQueryExecutor.execute(sessionWiring(),
             sessionDb("{\"sub\":\"u1\"}", "com.example.sess.DevSession#of"), "{ ping }", null, null);
-        assertThat(result).isEqualTo("session={\"sub\":\"u1\"}");
+        assertThat(result).isEqualTo(Map.of("data", "session={\"sub\":\"u1\"}"));
     }
 
     @Test

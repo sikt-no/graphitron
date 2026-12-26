@@ -66,7 +66,6 @@ public final class GraphitronDevExecutorGenerator {
         var graphQL = ClassName.get("graphql", "GraphQL");
         var executionInput = ClassName.get("graphql", "ExecutionInput");
         var executionResult = ClassName.get("graphql", "ExecutionResult");
-        var jsonValue = ClassName.get("org.jooq.tools.json", "JSONValue");
         var mapStringObject = ParameterizedTypeName.get(
             ClassName.get(Map.class), ClassName.get(String.class), ClassName.get(Object.class));
 
@@ -90,7 +89,7 @@ public final class GraphitronDevExecutorGenerator {
 
         var execute = MethodSpec.methodBuilder(EXECUTE_METHOD)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(ClassName.get(String.class))
+            .returns(mapStringObject)
             .addParameter(connection, "connection")
             .addParameter(ClassName.get(String.class), "dialect")
             .addParameter(ClassName.get(String.class), "query")
@@ -176,7 +175,7 @@ public final class GraphitronDevExecutorGenerator {
             .addComment("A rejected dev payload is the caller's to fix: surface the source's own exception.")
             .addStatement("throw failed.getCause() instanceof Exception cause ? cause : failed")
             .endControlFlow()
-            .addStatement("return $T.toJSONString(result.toSpecification())", jsonValue);
+            .addStatement("return result.toSpecification()");
 
         var classBuilder = TypeSpec.classBuilder(CLASS_NAME)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
@@ -320,7 +319,7 @@ public final class GraphitronDevExecutorGenerator {
     private static String classJavadoc() {
         return "Dev-loop query execution entry point: runs a GraphQL operation against this\n"
             + "schema's generated resolvers in-process, on a caller-supplied JDBC connection, and\n"
-            + "returns the {@code ExecutionResult.toSpecification()} JSON. Driven reflectively by the\n"
+            + "returns the {@code ExecutionResult.toSpecification()} map. Driven reflectively by the\n"
             + "{@code graphitron:dev} MCP {@code execute} tool; not part of the application runtime\n"
             + "surface, and not intended to be called from application code.\n"
             + "\n"
@@ -339,7 +338,7 @@ public final class GraphitronDevExecutorGenerator {
                                          List<ResolvedContextArg> contextArgs) {
         var sb = new StringBuilder();
         sb.append("Executes one GraphQL operation against the generated schema on {@code connection}\n");
-        sb.append("and returns the JSON-serialized {@code ExecutionResult.toSpecification()} (data plus\n");
+        sb.append("and returns its {@code ExecutionResult.toSpecification()} (data plus\n");
         sb.append("GraphQL errors; execution failures surface as GraphQL errors in the payload rather\n");
         sb.append("than exceptions).\n");
         sb.append("\n");
@@ -376,7 +375,7 @@ public final class GraphitronDevExecutorGenerator {
                 .map(arg -> "{@code " + arg.name() + "} (" + arg.javaType() + ")").toList()));
             sb.append("; all required\n");
         }
-        sb.append("@return the execution result as a JSON string\n");
+        sb.append("@return the execution result as the map the GraphQL specification describes\n");
         return sb.toString();
     }
 }

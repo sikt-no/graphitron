@@ -40,7 +40,7 @@
              property, so -Dgraphitron.test.stallMinutes=0 on the command line turns the guard off. -->
         <graphitron.test.stallMinutes>10</graphitron.test.stallMinutes>
 
-        <version.org.jooq>3.20.11</version.org.jooq>
+        <version.org.jooq>3.21.10</version.org.jooq>
         <!--
           The graphql line graphitron is built and tested against. graphitron-bom publishes these
           three to consumers, reading the properties rather than repeating the numbers, so the BOM

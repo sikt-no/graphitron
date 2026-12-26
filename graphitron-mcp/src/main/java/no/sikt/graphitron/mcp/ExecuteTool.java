@@ -16,7 +16,7 @@ import java.util.Objects;
  * The {@code execute} MCP tool: runs a GraphQL query or mutation against the generated
  * resolvers in-process (through {@link DevQueryExecutor} and the generated
  * {@code GraphitronDevExecutor}) on the configured dev database, and returns the
- * {@code ExecutionResult.toSpecification()} JSON. Mutations always roll back (the executor pins
+ * {@code ExecutionResult.toSpecification()} as JSON. Mutations always roll back (the executor pins
  * the {@code ROLLBACK_ONLY} commit policy), so exploration never persists a write.
  *
  * <p>The tool exists only when a dev database is configured: {@link GraphitronMcpServer} registers
@@ -50,7 +50,7 @@ public final class ExecuteTool {
      */
     @FunctionalInterface
     interface Invoker {
-        String execute(DevQueryExecutor.Wiring wiring, DevQueryExecutor.DbConfig db, String query,
+        Map<String, Object> execute(DevQueryExecutor.Wiring wiring, DevQueryExecutor.DbConfig db, String query,
                 Map<String, Object> variables, Map<String, Object> contextArgs)
                 throws DevQueryExecutor.DevExecutionException;
     }
@@ -125,8 +125,7 @@ public final class ExecuteTool {
             config.db().url(), config.db().user(), config.db().password(), config.db().dialect(), claims,
             config.db().session());
         try {
-            String resultJson = invoker.execute(config.wiring(), db, query.get(), variables, contextArgs);
-            return success(resultJson);
+            return success(invoker.execute(config.wiring(), db, query.get(), variables, contextArgs));
         } catch (DevQueryExecutor.DevExecutionException e) {
             // The hook is the validator and its errors are the feedback loop: the executor-side
             // message (connect-hook rejection, fail-loud missing claims, SQL failure) is the tool
@@ -157,19 +156,16 @@ public final class ExecuteTool {
         return value instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
     }
 
-    private static McpSchema.CallToolResult success(String resultJson) {
-        var builder = McpSchema.CallToolResult.builder().addTextContent(resultJson);
+    private static McpSchema.CallToolResult success(Map<String, Object> result) {
         try {
-            // The executor's JSON string, re-projected as structured content through the MCP
-            // SDK's own mapper abstraction (no JSON dependency of this module's own).
-            builder.structuredContent(Map.of(
-                "status", "ok",
-                "result", McpJsonDefaults.getMapper().readValue(resultJson, Map.class)));
+            // Written by the MCP SDK's own mapper: no JSON dependency of this module's own.
+            return McpSchema.CallToolResult.builder()
+                .addTextContent(McpJsonDefaults.getMapper().writeValueAsString(result))
+                .structuredContent(Map.of("status", "ok", "result", result))
+                .build();
         } catch (IOException e) {
-            // The text content already carries the payload; structured content is best-effort.
-            builder.structuredContent(Map.of("status", "ok"));
+            return error("Could not write the execution result as JSON: " + e.getMessage());
         }
-        return builder.build();
     }
 
     private static McpSchema.CallToolResult error(String message) {

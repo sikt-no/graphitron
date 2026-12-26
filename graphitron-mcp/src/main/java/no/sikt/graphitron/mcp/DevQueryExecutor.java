@@ -1,11 +1,17 @@
 package no.sikt.graphitron.mcp;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -15,10 +21,11 @@ import java.util.ServiceLoader;
 /**
  * The host half of the in-process query execution: opens the dev database connection, loads
  * the generated {@code GraphitronDevExecutor} from the dev-loop-compiled classes, reflects its one
- * JDK-typed {@code execute} entry point, and hands back the JSON result string.
+ * JDK-typed {@code execute} entry point, and hands back the result as a map of plain values.
  *
  * <p>The reflection boundary is JDK types only ({@code java.sql.Connection}, {@code String},
- * {@code java.util.Map}), so no jOOQ or graphql-java type crosses between this host and the
+ * {@code java.util.Map}) and the result's values are copied to JDK ones before the generated
+ * classloader closes, so no jOOQ or graphql-java type crosses between this host and the
  * generated classloader, and this class needs no generated classpath to unit-test against a
  * synthetic executor.
  *
@@ -94,13 +101,13 @@ public final class DevQueryExecutor {
     private DevQueryExecutor() {}
 
     /**
-     * Executes one GraphQL operation through the generated executor and returns the JSON result
-     * string ({@code ExecutionResult.toSpecification()} serialized by the executor). GraphQL-level
-     * errors come back inside that JSON; a thrown {@link DevExecutionException} means the
+     * Executes one GraphQL operation through the generated executor and returns the result
+     * ({@code ExecutionResult.toSpecification()}, its values made plain). GraphQL-level
+     * errors come back inside it; a thrown {@link DevExecutionException} means the
      * execution machinery itself failed (no executor class, no accepting driver, a connect-hook
      * rejection), with the underlying message preserved verbatim so the caller can act on it.
      */
-    public static String execute(Wiring wiring, DbConfig db, String query,
+    public static Map<String, Object> execute(Wiring wiring, DbConfig db, String query,
             Map<String, Object> variables, Map<String, Object> contextArgs)
             throws DevExecutionException {
         try (URLClassLoader loader = newLoader(wiring)) {
@@ -142,6 +149,7 @@ public final class DevQueryExecutor {
             // generated type.
             return java.util.Arrays.stream(executor.getMethods())
                 .filter(m -> m.getName().equals(EXECUTE_METHOD) && m.getParameterCount() == 6
+                    && m.getReturnType() == Map.class
                     && java.lang.reflect.Modifier.isStatic(m.getModifiers()))
                 .findFirst()
                 .orElseThrow(() -> new NoSuchMethodException(EXECUTE_METHOD));
@@ -191,7 +199,7 @@ public final class DevQueryExecutor {
                 + "already be a project dependency.");
     }
 
-    private static String invoke(java.lang.reflect.Method executeMethod, ClassLoader loader,
+    private static Map<String, Object> invoke(java.lang.reflect.Method executeMethod, ClassLoader loader,
             Connection connection, DbConfig db, String query,
             Map<String, Object> variables, Map<String, Object> contextArgs)
             throws DevExecutionException {
@@ -201,9 +209,9 @@ public final class DevQueryExecutor {
         ClassLoader previous = thread.getContextClassLoader();
         thread.setContextClassLoader(loader);
         try {
-            return (String) executeMethod.invoke(null,
+            return plainMap((Map<?, ?>) executeMethod.invoke(null,
                 connection, db.dialect(), query, variables, fifthArgument(executeMethod, loader, db),
-                contextArgs);
+                contextArgs));
         } catch (IllegalAccessException e) {
             throw new DevExecutionException("Could not invoke the generated executor: " + e.getMessage(), e);
         } catch (java.lang.reflect.InvocationTargetException e) {
@@ -216,6 +224,48 @@ public final class DevQueryExecutor {
                 : cause.getClass().getName(), cause);
         } finally {
             thread.setContextClassLoader(previous);
+        }
+    }
+
+    private static Map<String, Object> plainMap(Map<?, ?> map) {
+        var plain = new LinkedHashMap<String, Object>();
+        map.forEach((key, value) -> plain.put(String.valueOf(key), plain(value)));
+        return plain;
+    }
+
+    /**
+     * A result value as JSON has it. A custom scalar may serialize to a consumer's own class, whose
+     * loader closes with the call, so such a value is read here: a number by its digits, anything
+     * else by its {@code toString}. JSON has no NaN or infinity, and both become {@code null}.
+     */
+    private static Object plain(Object value) {
+        return switch (value) {
+            case null -> null;
+            case String text -> text;
+            case Boolean bool -> bool;
+            case Double number -> Double.isFinite(number) ? number : null;
+            case Float number -> Float.isFinite(number) ? number : null;
+            case Number number -> plainNumber(number);
+            case Map<?, ?> map -> plainMap(map);
+            case Collection<?> values -> {
+                var plain = new ArrayList<Object>();
+                values.forEach(element -> plain.add(plain(element)));
+                yield plain;
+            }
+            case Object[] values -> plain(Arrays.asList(values));
+            default -> value.toString();
+        };
+    }
+
+    private static Object plainNumber(Number number) {
+        if (number.getClass().getName().startsWith("java.lang.")
+                || number.getClass() == BigDecimal.class || number.getClass() == BigInteger.class) {
+            return number;
+        }
+        try {
+            return new BigDecimal(number.toString());
+        } catch (NumberFormatException e) {
+            return number.toString();
         }
     }
 

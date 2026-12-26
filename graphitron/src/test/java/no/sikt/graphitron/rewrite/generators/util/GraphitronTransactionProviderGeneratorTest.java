@@ -656,6 +656,9 @@ class GraphitronTransactionProviderGeneratorTest {
     void inTransaction_onAForeignProvider_delegatesToTheContextsTransaction() throws Throwable {
         var foreign = (TransactionProvider) Proxy.newProxyInstance(
             harness.classLoader(), new Class<?>[]{TransactionProvider.class}, (proxy, method, args) -> {
+                if (method.isDefault()) {
+                    return java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, args);
+                }
                 events.add("foreign:" + method.getName());
                 return objectMethodOrDefault(proxy, method, args, "foreign");
             });
@@ -684,7 +687,9 @@ class GraphitronTransactionProviderGeneratorTest {
     private static TransactionProvider noOpProvider() {
         return (TransactionProvider) Proxy.newProxyInstance(
             harness.classLoader(), new Class<?>[]{TransactionProvider.class},
-            (proxy, method, args) -> objectMethodOrDefault(proxy, method, args, "noop"));
+            (proxy, method, args) -> method.isDefault()
+                ? java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, args)
+                : objectMethodOrDefault(proxy, method, args, "noop"));
     }
 
     // --- after-commit actions --------------------------------------------------------------------

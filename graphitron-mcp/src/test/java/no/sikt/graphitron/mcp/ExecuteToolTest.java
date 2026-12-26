@@ -41,9 +41,9 @@ class ExecuteToolTest {
     }
 
     @Test
-    void happyPath_returnsTheExecutorJsonAsTextAndParsedStructuredContent() {
+    void happyPath_returnsTheResultAsJsonTextAndAsStructuredContent() {
         var tool = new ExecuteTool(config("{\"sub\":\"u1\"}", false),
-            (wiring, db, query, variables, contextArgs) -> "{\"data\":{\"ping\":1}}");
+            (wiring, db, query, variables, contextArgs) -> Map.of("data", Map.of("ping", 1)));
         var result = tool.executeResult(Map.of("query", "{ ping }"));
 
         assertThat(result.isError()).isNotEqualTo(Boolean.TRUE);
@@ -59,7 +59,7 @@ class ExecuteToolTest {
         var tool = new ExecuteTool(config("configured-claims", false),
             (wiring, db, query, variables, contextArgs) -> {
                 seen.set(new Object[] {db.claims(), query, variables, contextArgs});
-                return "{}";
+                return Map.of();
             });
         tool.executeResult(Map.of(
             "query", "mutation { x }",
@@ -93,7 +93,7 @@ class ExecuteToolTest {
         var tool = new ExecuteTool(config("@" + claimsFile, false),
             (wiring, db, query, variables, contextArgs) -> {
                 seen.set(db.claims());
-                return "{}";
+                return Map.of();
             });
 
         tool.executeResult(Map.of("query", "{ ping }"));
@@ -107,7 +107,7 @@ class ExecuteToolTest {
     @Test
     void missingClaimsFile_isAnErrorNamingTheProblem() {
         var tool = new ExecuteTool(config("@" + tempDir.resolve("absent.json"), false),
-            (wiring, db, query, variables, contextArgs) -> "{}");
+            (wiring, db, query, variables, contextArgs) -> Map.of());
         var result = tool.executeResult(Map.of("query", "{ ping }"));
 
         assertThat(result.isError()).isTrue();
@@ -132,7 +132,7 @@ class ExecuteToolTest {
         var tool = new ExecuteTool(config("pinned", true),
             (wiring, db, query, variables, contextArgs) -> {
                 seen.set(db.claims());
-                return "{}";
+                return Map.of();
             });
         var result = tool.executeResult(Map.of("query", "{ ping }", "claims", "other-identity"));
 
@@ -156,17 +156,5 @@ class ExecuteToolTest {
         assertThat(structured(result))
             .containsEntry("status", "error")
             .containsEntry("message", "mount method rejected the payload: missing claim 'sub'");
-    }
-
-    @Test
-    void unparseableResultJson_stillReturnsTheTextPayload() {
-        // Structured content is best-effort; the text content is the contract.
-        var tool = new ExecuteTool(config(null, false),
-            (wiring, db, query, variables, contextArgs) -> "not-json");
-        var result = tool.executeResult(Map.of("query", "{ ping }"));
-
-        assertThat(result.isError()).isNotEqualTo(Boolean.TRUE);
-        assertThat(text(result)).isEqualTo("not-json");
-        assertThat(structured(result)).containsEntry("status", "ok");
     }
 }
