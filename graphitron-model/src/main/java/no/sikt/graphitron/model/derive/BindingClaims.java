@@ -12,6 +12,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_SLOT_FILL_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_NODE_ID;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_OWN_ID_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
@@ -89,6 +91,21 @@ public final class BindingClaims {
         var containerKey = List.of(k.GRAPH_NAME, k.COORDINATE, k.KIND, k.CLAIMER);
         RuleText.stage(dsl, k, containerKey, containerKey, noCondition(), "graphitron", STAGE,
             "graphitron_binding_claim_container_rule", graph);
+        // Which fields are their node's own id by convention, after the claims that keep a field from it.
+        var oi = GRAPHITRON_NODE_OWN_ID_FIELD;
+        RuleText.stage(dsl, oi, oi.getPrimaryKey().getFields(), List.of(oi.fields()), noCondition(),
+            "graphitron", STAGE, "graphitron_node_own_id_field_rule", graph);
+        // Which fields are a constructed node's own id, after the NODE_ID claims it reads and before
+        // the element slots that give such a field its node's key slots.
+        // A written @nodeId and an implicit id: ID are two rules, one fill.
+        var ci = GRAPHITRON_CONSTRUCTED_NODE_ID;
+        var idKey = ci.getPrimaryKey().getFields();
+        List<Field<?>> idColumns = List.of(ci.GRAPH_NAME, ci.COORDINATE, ci.TYPE_NAME);
+        RuleText.fill(dsl, ci, idKey, idColumns, "graphitron", STAGE,
+            List.of("graphitron_constructed_node_id_rule", "graphitron_constructed_node_id_implicit_rule"),
+            List.of(new Object[] {graph}, new Object[] {graph}));
+        RuleText.prune(dsl, ci, idKey, noCondition(), graph);
+        RuleText.merge(dsl, ci, idKey, idKey, idColumns, graph);
         // What each element reads by, after the COLUMN claims whose names it reads.
         var s = GRAPHITRON_ELEMENT_SLOT;
         RuleText.stage(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.POSITION),

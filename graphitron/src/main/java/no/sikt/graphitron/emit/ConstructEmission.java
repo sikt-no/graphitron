@@ -15,12 +15,14 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_LITERAL_ENTRY;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_COMPONENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_PARENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_ENUM_LITERAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
@@ -81,7 +83,11 @@ public final class ConstructEmission {
         }
     }
 
-    /** A foreign node id field, which encodes the components its key slots name, in key order, as {@code typeId}'s id. */
+    /**
+     * A node id field, which encodes the components its key slots name, in key order, as {@code typeId}'s
+     * id: a foreign {@code @nodeId(typeId:)} under the typeId written, or a constructed node's own id
+     * under the node's type id.
+     */
     public record ForeignNodeIdRead(String field, String typeId, List<String> slots) implements FieldRead {
         public ForeignNodeIdRead {
             Objects.requireNonNull(field, "field");
@@ -296,18 +302,24 @@ public final class ConstructEmission {
             .forEach(r -> components.computeIfAbsent(r.value1(), k -> new ArrayList<>())
                 .add(new Component(r.value2(), r.value3(), r.value4())));
 
-        // Each field of a built type with the slots it reads, in key order, and its foreign owner's
-        // typeId where it is a foreign node id.
+        // Each field of a built type with the slots it reads, in key order, and the typeId it encodes
+        // under where it is a node id: a foreign one's written typeId, a constructed node's own id's
+        // node type id.
         var s = GRAPHITRON_ELEMENT_SLOT;
         var fn = GRAPHITRON_BINDING_CLAIM.as("foreign");
+        var ci = GRAPHITRON_CONSTRUCTED_NODE_ID;
+        var nd = GRAPHITRON_NODE;
         record Slotted(String type, String field, int ordinal, String typeId, String scalar, List<String> slots) {}
         var slotted = new LinkedHashMap<String, Slotted>();
         store.dsl()
-            .select(f.TYPE_NAME, f.FIELD_NAME, f.ORDINAL, fn.NAMED, s.SPELLING, f.NAMED_TYPE)
+            .select(f.TYPE_NAME, f.FIELD_NAME, f.ORDINAL, org.jooq.impl.DSL.coalesce(fn.NAMED, nd.TYPE_ID), s.SPELLING,
+                f.NAMED_TYPE)
             .from(f)
             .join(s).on(s.GRAPH_NAME.eq(f.GRAPH_NAME), s.COORDINATE.eq(f.COORDINATE))
             .leftJoin(fn).on(fn.GRAPH_NAME.eq(f.GRAPH_NAME), fn.COORDINATE.eq(f.COORDINATE),
                 fn.KIND.eq("FOREIGN_NODE_ID"))
+            .leftJoin(ci).on(ci.GRAPH_NAME.eq(f.GRAPH_NAME), ci.COORDINATE.eq(f.COORDINATE))
+            .leftJoin(nd).on(nd.GRAPH_NAME.eq(ci.GRAPH_NAME), nd.TYPE_NAME.eq(ci.TYPE_NAME))
             .where(f.GRAPH_NAME.eq(store.graphName()), f.TYPE_NAME.in(built))
             .orderBy(f.TYPE_NAME, f.ORDINAL, s.POSITION)
             .forEach(r -> slotted.computeIfAbsent(r.value1() + "." + r.value2(),

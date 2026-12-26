@@ -1,0 +1,5 @@
+Reported at the `@node`, once for the type, whatever constructs return it.
+
+A node a xref:directives/construct.adoc[`@construct`] builds is no row of a table, so it has no primary key and no published node metadata to take a key from. Its id encodes the values its `@node(keyColumns:)` names, and a `@node` without `keyColumns` gives it nothing to encode.
+
+*Next step.* Name the key slots on the `@node`, `@node(keyColumns: ["<slot>", ...])`, each a slot the `@construct` mapping fills. See xref:directives/node.adoc[`@node`].

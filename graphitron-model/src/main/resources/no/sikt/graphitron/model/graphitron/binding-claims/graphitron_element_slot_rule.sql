@@ -4,7 +4,7 @@
 -- on which table, stays theirs to judge.
 -- A scalar or enum element reads one column, at position 0: its @field(name:) where a COLUMN claim
 -- names one, and its own name otherwise. An output field encoding another subgraph's node id reads
--- its key columns instead, the arm below.
+-- its key columns instead, and a constructed node's own id its node's key slots, the arms below.
 SELECT e.graph_name, e.coordinate, CAST(0 AS INTEGER) AS position,
        COALESCE(cl.named, f.field_name, a.argument_name) AS spelling
   FROM graphitron_element e
@@ -21,7 +21,9 @@ SELECT e.graph_name, e.coordinate, CAST(0 AS INTEGER) AS position,
    AND NOT (e.element_kind = 'FIELD'
             AND EXISTS (SELECT 1 FROM graphitron_binding_claim x
                          WHERE x.graph_name = e.graph_name AND x.coordinate = e.coordinate
-                           AND x.kind = 'FOREIGN_NODE_ID')))
+                           AND x.kind = 'FOREIGN_NODE_ID'))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_constructed_node_id ci
+                    WHERE ci.graph_name = e.graph_name AND ci.coordinate = e.coordinate))
 UNION ALL
 -- An output field claiming @nodeId(typeId:, keyColumns:) reads one slot per key column, at its
 -- keyColumns position, spelled as written. The directive does not repeat, so its one application is
@@ -37,3 +39,10 @@ SELECT e.graph_name, e.coordinate, k.position, k.column_ref
     ON k.graph_name = da.graph_name AND k.source_name = da.source_name
    AND k.application_line = da.source_line AND k.application_column = da.source_column
  WHERE e.graph_name = ?1 AND (e.element_kind = 'FIELD')
+UNION ALL
+-- A constructed node's own id reads its node's key slots, at their key positions, as keyColumns
+-- writes them: the construct building the node fills them as it fills any slot.
+SELECT ci.graph_name, ci.coordinate, ks.position, ks.slot
+  FROM graphitron_constructed_node_id ci
+  JOIN graphitron_node_key_slot ks ON ks.graph_name = ci.graph_name AND ks.type_name = ci.type_name
+ WHERE ci.graph_name = ?1

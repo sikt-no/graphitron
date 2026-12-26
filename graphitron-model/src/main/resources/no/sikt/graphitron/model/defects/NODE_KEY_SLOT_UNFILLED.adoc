@@ -1,0 +1,5 @@
+Reported at the `@node`, the detail naming the first key slot, in key order, that no construct fills.
+
+A node a xref:directives/construct.adoc[`@construct`] builds is keyed by the slots its `@node(keyColumns:)` names, and its id encodes the values the construct fills those slots with. A key slot that no construct returning the type fills has no value and no Java type, so no id can be encoded from it or decoded into it.
+
+*Next step.* Fill the slot in the `@construct` mapping, `argMapping: "<slot>: <column or path>"`, or correct `keyColumns` to name a slot the mapping fills. See xref:directives/node.adoc[`@node`].

@@ -39,10 +39,14 @@ public final class SakilaExampleSchema {
         return file("multitenant.graphqls");
     }
 
-    /** The classification walk's model of {@link #sdl()}, built once. */
+    /**
+     * The classification walk's model of {@link #sdl()}, built once, leaving to the store the types a
+     * {@code @construct} builds as a run does, their constructs read off the example's graph.
+     */
     public static synchronized GraphitronSchema walked() {
         if (walked == null) {
-            walked = TestSchemaHelper.buildSchema(sdl());
+            var constructs = read(graph -> no.sikt.graphitron.emit.ConstructEmission.read(graph.handle()));
+            walked = TestSchemaHelper.buildSchema(sdl(), testContext(), constructs);
         }
         return walked;
     }

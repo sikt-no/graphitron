@@ -1,0 +1,121 @@
+# A node a @construct builds. LanguageNode carries @node and no @table: it is no row of any table, and a
+# node because a @construct returns it, Film.originalLanguage building it from the film's row and
+# LanguageHolder.node from the object a service hands back. It is a CONSTRUCTED node, keyed by the slot
+# its @node(keyColumns:) names, language_id, which resolves against no table. Its own id,
+# id: ID! @nodeId, reads that key slot as any field of a constructed type reads a slot, so each construct
+# fills it: from film.original_language_id under the row and from ref().languageId() under the object.
+# The record's component for the slot is an Integer under both, the int the chain ends on boxed, so the
+# id encodes one Integer under the node's type id. A constructed node is never resolvable, and its id
+# is served by no one here. The near miss, ImplicitLanguageNode, writes its own id as a table node may,
+# id: ID! with no @nodeId: it is the node's own id all the same, reading the key slot, and draws no
+# PARAMETER_UNFILLED. The graph draws no defect.
+
+interface Node { id: ID! }
+
+type Film @table(name: "film") {
+  title: String
+  originalLanguage: LanguageNode @construct(argMapping: "language_id: original_language_id, name: title")
+  implicitLanguage: ImplicitLanguageNode @construct(argMapping: "language_id: language_id, name: title")
+}
+
+type LanguageHolder {
+  label: String
+  node: LanguageNode @construct(argMapping: "language_id: ref.languageId, name: label")
+}
+
+"A language as the subgraph that owns it identifies it, built from a film's row or a holder."
+type LanguageNode implements Node @node(typeId: "Language", keyColumns: ["language_id"]) {
+  id: ID! @nodeId
+  name: String
+}
+
+"The near miss: a constructed node's own id written as a table node's may be, id: ID! with no @nodeId."
+type ImplicitLanguageNode implements Node @node(typeId: "ImplicitLanguage", keyColumns: ["language_id"]) {
+  id: ID!
+  name: String
+}
+
+type Query {
+  films: [Film!]!
+  holder(languageId: Int): LanguageHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService", method: "byId"})
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_constructed_type", rows: """
+  type_name
+  ImplicitLanguageNode
+  LanguageNode
+  """)
+
+extend schema @expectEquals(relation: "graphitron_node", where: "type_name = 'LanguageNode'", rows: """
+  type_name,    type_id,  type_id_origin, resolvable, backing
+  LanguageNode, Language, SDL_DECLARED,   FALSE,      CONSTRUCTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_node_constructed", rows: """
+  type_name
+  ImplicitLanguageNode
+  LanguageNode
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_node_over_table", where: "type_name = 'LanguageNode'")
+
+extend schema @expectEquals(relation: "graphitron_node_key", where: "type_name = 'LanguageNode'", rows: """
+  type_name,    position, source
+  LanguageNode, 0,        SLOT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_node_key_slot", rows: """
+  type_name,            position, slot
+  ImplicitLanguageNode, 0,        language_id
+  LanguageNode,         0,        language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_constructed_node_id", rows: """
+  coordinate,              type_name
+  ImplicitLanguageNode.id, ImplicitLanguageNode
+  LanguageNode.id,         LanguageNode
+  """)
+
+# The near miss's id: ID! with no @nodeId is its node's own id as a table node's is, reading the key
+# slot like the written one; it binds as no column field and draws no PARAMETER_UNFILLED.
+extend schema @expectEquals(relation: "graphitron_element_slot", where: "coordinate = 'ImplicitLanguageNode.id'", rows: """
+  coordinate,              position, spelling
+  ImplicitLanguageNode.id, 0,        language_id
+  """)
+
+# The id reads the key slot, not a column of its own name.
+extend schema @expectEquals(relation: "graphitron_element_slot", where: "coordinate = 'LanguageNode.id'", rows: """
+  coordinate,      position, spelling
+  LanguageNode.id, 0,        language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_construct_slot", where: "element_coordinate = 'LanguageNode.id'", rows: """
+  coordinate,               element_coordinate, position, target_name
+  Film.originalLanguage,    LanguageNode.id,    0,        language_id
+  LanguageHolder.node,      LanguageNode.id,    0,        language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_construct_component", where: "type_name = 'LanguageNode'", rows: """
+  type_name,    slot,        position, java_type
+  LanguageNode, language_id, 0,        java.lang.Integer
+  LanguageNode, name,        1,        java.lang.String
+  """)
+
+extend schema @expectEquals(relation: "graphitron_construct_parent", where: "coordinate IN ('Film.originalLanguage', 'LanguageHolder.node')", rows: """
+  coordinate,            parent_kind
+  Film.originalLanguage, ROW
+  LanguageHolder.node,   OBJECT
+  """)
+
+# A constructed node is served by no one here and mints no key.
+extend schema @assertEmpty(relation: "graphitron_node_served_by_id", where: "type_name = 'LanguageNode'")
+
+# The near miss's id is its node's own id by convention, the fact a table node's own id is read from
+# too; LanguageNode.id carries @nodeId, so it is a constructed node's own id by its claim instead.
+extend schema @expectEquals(relation: "graphitron_node_own_id_field", rows: """
+  coordinate
+  ImplicitLanguageNode.id
+  """)

@@ -10,7 +10,8 @@ SELECT a.graph_name,
        'SDL_PINNED' AS column_origin,
        b.table_source_name,
        b.table_schema,
-       b.table_name
+       b.table_name,
+       'COLUMN' AS source
   FROM graphitron_directive_application_authored a
   JOIN graphitron_ast_node_keycolumn_entry e
     ON e.graph_name = a.graph_name AND e.source_name = a.source_name

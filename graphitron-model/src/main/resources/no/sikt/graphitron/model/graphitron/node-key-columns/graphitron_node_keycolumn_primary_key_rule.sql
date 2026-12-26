@@ -8,7 +8,8 @@ SELECT n.graph_name,
        'CATALOG_PRIMARY_KEY' AS column_origin,
        b.table_source_name,
        b.table_schema,
-       b.table_name
+       b.table_name,
+       'COLUMN' AS source
   FROM graphitron_node_key_tier n
   JOIN graphitron_tabletype b ON b.graph_name = n.graph_name AND b.type_name = n.type_name
   JOIN sql_primary_key pk

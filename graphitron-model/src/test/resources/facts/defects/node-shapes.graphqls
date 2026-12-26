@@ -5,14 +5,21 @@
 # identity from the catalog. film_actor's class publishes it, so InferredNode is a node with nothing
 # written. @node asks for a node and cannot make one where either half is missing: without the
 # interface there is no contract to publish, and without a table there is no row for the id to
-# encode. Each missing half is its own error at the @node, so a @node with neither is both.
+# encode. Each missing half is its own error at the @node, so a @node with neither is both. The one
+# way to a node with no table is a @construct returning the type: BuiltNode, which ExplicitNode.built
+# builds from the film's row, is a node a construct builds rather than NODE_WITHOUT_TABLE.
 # Without the interface the id is no node's identity either, and is read as a column, which actor
 # does not have. A @node over a bare table name two schemas declare binds no table, event being
 # such a name, so AmbiguousNode is no node either.
 
 interface Node { id: ID! }
 
-type ExplicitNode implements Node @table(name: "film") @node { id: ID! }
+type ExplicitNode implements Node @table(name: "film") @node {
+  id: ID!
+  built: BuiltNode @construct(argMapping: "film_id: film_id")
+}
+
+type BuiltNode implements Node @node(keyColumns: ["film_id"]) { id: ID! @nodeId }
 
 type InferredNode implements Node @table(name: "film_actor") { id: ID! }
 
@@ -27,7 +34,7 @@ type AmbiguousNode implements Node @table(name: "event") @node { id: ID! }
 type Query { e: ExplicitNode, i: InferredNode, a: NoInterface, t: NoTable, b: Bare, ev: AmbiguousNode }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
-  type_name IN ('ExplicitNode', 'InferredNode', 'NoInterface', 'NoTable', 'Bare')
+  type_name IN ('ExplicitNode', 'InferredNode', 'NoInterface', 'NoTable', 'Bare', 'BuiltNode')
   """, rows: """
   type_name,   code
   NoInterface, NODE_WITHOUT_NODE_INTERFACE
@@ -36,11 +43,13 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Bare,        NODE_WITHOUT_TABLE
   """)
 
-# Both ways of being a node are nodes, and a type with no table is not one, whatever it carries.
+# Both ways of being a node over a table are nodes, and so is a type a @construct returns; a type with
+# no table that no construct returns is not one, whatever it carries.
 extend schema @assertContains(relation: "graphitron_node", rows: """
-  type_name
-  ExplicitNode
-  InferredNode
+  type_name,    backing
+  ExplicitNode, TABLE
+  InferredNode, TABLE
+  BuiltNode,    CONSTRUCTED
   """)
 
 extend schema @assertEmpty(relation: "graphitron_node", where: """

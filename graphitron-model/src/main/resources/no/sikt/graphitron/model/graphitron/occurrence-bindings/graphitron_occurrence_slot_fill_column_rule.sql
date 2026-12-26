@@ -1,7 +1,9 @@
 -- The column of the parent's row filling each slot a field of a nesting type reads, under each nesting
 -- occurrence: a column field's column at its slot 0, and each key column a foreign node id field packs at
 -- its position, as the field's binding resolved them, under a @construct the one its mapping names. A
--- column reached through a join is no column of the parent's row and fills no slot.
+-- constructed node's own id binds no column, and its key slots' columns are
+-- graphitron_occurrence_slot_fill_constructed_id_rule's. A column reached through a join is no column of
+-- the parent's row and fills no slot.
 SELECT m.graph_name, m.coordinate, 0 AS position, 'COLUMN' AS kind,
        oc.table_source_name, oc.table_schema, oc.table_name, oc.column_name
   FROM graphitron_occurrence_nesting n

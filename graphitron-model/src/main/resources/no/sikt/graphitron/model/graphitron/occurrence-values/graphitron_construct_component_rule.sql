@@ -13,11 +13,8 @@ SELECT c.graph_name, c.type_name, c.slot,
           JOIN graphitron_field f ON f.graph_name = ft.graph_name AND f.coordinate = ft.element_coordinate
           JOIN graphitron_element_slot s
             ON s.graph_name = ft.graph_name AND s.coordinate = ft.element_coordinate AND s.position = ft.position
-         WHERE ft.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_binding_claim bc
-                                                 JOIN graphitron_field rf
-                                                   ON rf.graph_name = bc.graph_name AND rf.coordinate = bc.coordinate
-                                                WHERE bc.graph_name = ft.graph_name AND bc.kind = 'CONSTRUCT'
-                                                  AND rf.named_type = f.type_name))
+         WHERE ft.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_constructed_type ct
+                                                WHERE ct.graph_name = ft.graph_name AND ct.type_name = f.type_name))
          GROUP BY f.graph_name, f.type_name, s.spelling
         HAVING COUNT(DISTINCT ft.value_type) = 1) c
  WHERE c.graph_name = ?1 AND (TRUE)

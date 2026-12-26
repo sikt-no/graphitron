@@ -87,12 +87,14 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
                     WHERE nd.graph_name = f.graph_name AND nd.coordinate = f.type_name
                       AND nd.directive_name = 'node')))
 UNION ALL
--- A node type's own id: ID with neither @nodeId nor @field, over a table with a column of that name:
+-- A node type's own id by convention (graphitron_node_own_id_field), over a table with a column of that name:
 -- the encoded id and the raw column are different values and the SDL has not said which is meant.
 -- Reported at the field, the detail the column.
 SELECT f.graph_name, f.source_name, f.source_line, f.source_column,
        'NODE_ID_SHADOWS_COLUMN' AS code, MIN(c.column_name) AS detail, 'binding-claims' AS stage
   FROM graphql_field f
+  JOIN graphitron_node_own_id_field oi
+    ON oi.graph_name = f.graph_name AND oi.coordinate = f.type_name || '.' || f.field_name
   JOIN graphitron_node n
     ON n.graph_name = f.graph_name AND n.type_name = f.type_name
   JOIN graphitron_tabletype bt
@@ -101,11 +103,7 @@ SELECT f.graph_name, f.source_name, f.source_line, f.source_column,
     ON c.source_name = bt.table_source_name AND c.table_schema = bt.table_schema
    AND c.table_name = bt.table_name
    AND (c.column_name_upper = 'ID' OR c.jooq_name_upper = 'ID')
- WHERE f.graph_name = ?1 AND (f.field_name = 'id' AND f.named_type = 'ID' AND f.source_line IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
-                    WHERE x.graph_name = f.graph_name
-                      AND x.coordinate = f.type_name || '.' || f.field_name
-                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'COLUMN')))
+ WHERE f.graph_name = ?1 AND (f.source_line IS NOT NULL)
  GROUP BY f.graph_name, f.source_name, f.source_line, f.source_column
 UNION ALL
 -- A @field(name:) beside a @nodeId on an argument or an input field, at the @field: the id decodes

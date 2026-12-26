@@ -215,6 +215,14 @@ public final class EntryDefects {
     public static final Rule FOREIGN_NODE_IDS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_foreign_node_id_entry_defect_rule");
 
+    /** A node a {@code @construct} builds whose {@code @node} names no key slot, judged once its key slots are stated. */
+    public static final Rule NODE_CONSTRUCTED_KEYS =
+        Rule.file("graphitron", "node-key-columns", "graphitron_node_constructed_key_missing_entry_defect_rule");
+
+    /** A constructed node's key slot no construct fills, judged once the record's components are stated. */
+    public static final Rule NODE_KEY_SLOTS =
+        Rule.file("graphitron", "occurrence-values", "graphitron_node_key_slot_entry_defect_rule");
+
     /** The occurrence-values stage's rule: a nesting type's slot its fills give values of more than one type. */
     public static final Rule NESTING_SLOTS =
         Rule.file("graphitron", "occurrence-values", "graphitron_occurrence_nesting_slot_entry_defect_rule");

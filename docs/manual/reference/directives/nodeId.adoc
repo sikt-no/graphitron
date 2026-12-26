@@ -419,7 +419,7 @@ type BrukerSlettet @table(name: "sakshendelse") {
 
 `slettetId` is the id the owning subgraph issues for the key held in `aktor_subjekt_id`: the same encoding as every node id, under the owner's `typeId`, over the columns in the order written. It is `null` where any key column is `null`. The columns are read off the parent's own select, so the field costs no join and no query of its own, in a list as at a single row.
 
-This is for a subgraph that must name an entity it does not own, where a xref:node.adoc#federation-stubs[federation stub] does not serve: an event log naming an entity the owner has since deleted, say, which federation can no longer resolve, since the owner has no row left. A stub needs a table behind it and resolves its id through the owner; this needs neither.
+This is for a subgraph that must name an entity it does not own, where a xref:node.adoc#federation-stubs[federation stub] does not serve: an event log naming an entity the owner has since deleted, say, which federation can no longer resolve, since the owner has no row left. A stub needs a table, or a xref:construct.adoc[`@construct`] building it (xref:node.adoc#constructed-nodes[nodes a construct builds]), behind it, and resolves its id through the owner; this needs neither.
 
 The id matches the owner's only when the columns hold the owner's key values in the same representation. A `bigint` here against an `integer` there encodes alike, since both print the same digits; a `numeric` with a scale does not, nor a padded `char`. Graphitron does not see the owner's catalog and cannot check this for you.
 

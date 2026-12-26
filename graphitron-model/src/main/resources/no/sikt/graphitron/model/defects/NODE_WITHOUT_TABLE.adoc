@@ -1,5 +1,5 @@
 Reported at the `@node`.
 
-A node is a row of a table and its id encodes that row's key, so a type bound to no table has no key to encode and no table for `Query.node` to fetch from.
+A node is a row of a table, or a value a xref:directives/construct.adoc[`@construct`] builds, and its id encodes that row's or that value's key. A type bound to no table that no `@construct` returns has neither, so it has no key to encode.
 
-*Next step.* Bind the type to its table with xref:directives/table.adoc[`@table`], or remove `@node`.
+*Next step.* Bind the type to its table with xref:directives/table.adoc[`@table`], return it from a field carrying `@construct`, or remove `@node`.

@@ -37,7 +37,8 @@ public final class OccurrenceSlotFills {
     private static final org.jooq.Table<?> VALUES = RuleText.source(GRAPHITRON_OCCURRENCE_SLOT_FILL, "value");
 
     /**
-     * States the column fills from the rule file {@code graphitron_occurrence_slot_fill_column_rule},
+     * States the column fills from the rule files {@code graphitron_occurrence_slot_fill_column_rule} and
+     * {@code graphitron_occurrence_slot_fill_constructed_id_rule},
      * the value fills from the accessor landings under the construct occurrences, and the fills they
      * detail, and prunes what the reading no longer finds.
      */
@@ -51,7 +52,8 @@ public final class OccurrenceSlotFills {
         List<Field<?>> fillColumns = List.of(f.GRAPH_NAME, f.COORDINATE, f.POSITION, f.KIND);
 
         RuleText.fill(dsl, c, columnKey, columns, "graphitron", "occurrence-bindings",
-            "graphitron_occurrence_slot_fill_column_rule", graph);
+            List.of("graphitron_occurrence_slot_fill_column_rule", "graphitron_occurrence_slot_fill_constructed_id_rule"),
+            List.of(new Object[] {graph}, new Object[] {graph}));
 
         // A field under a construct occurrence whose parent is a service's object reads each slot off
         // the accessor landing of the pair filling it: a source of the fill with no subtype, staged on

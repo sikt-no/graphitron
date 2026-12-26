@@ -95,6 +95,20 @@ public final class TestSchemaHelper {
     }
 
     /**
+     * {@link #buildSchema(String, RunContext)} leaving to the store the fields of every type
+     * {@code constructs} says a {@code @construct} builds, as a run does: the walk classifies none of a
+     * constructed type's fields, the store reading them whole.
+     */
+    public static GraphitronSchema buildSchema(String schemaText, RunContext ctx,
+            no.sikt.graphitron.emit.ConstructEmission constructs) {
+        TypeDefinitionRegistry registry = new SchemaParser().parse(prelude(schemaText) + schemaText);
+        return GraphitronSchemaBuilder.buildBundle(AttributedRegistry.from(registry),
+            GraphitronSchemaBuilder.assembleOrFail(no.sikt.graphitron.model.schema.SchemaAssembly.of(registry)),
+            ctx, java.util.Set.of(), java.util.Map.of(), java.util.Map.of(), java.util.List.of(), java.util.Set.of(),
+            java.util.List.of(), java.util.Set.of(), constructs).model();
+    }
+
+    /**
      * The build-time diagnostics rendered one per line as {@code coordinate: message}, for assertions
      * about a cause that is reported at the coordinate carrying it rather than on the consuming
      * field. Input-field failures are minted there, one located diagnostic per failure, while the

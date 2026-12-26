@@ -202,6 +202,11 @@ class SupertypeSignatureGateTest {
         // the binding under a construct is taken from the landing, two grains, one per pair and
         // construct occurrence and one per field occurrence, not one fact under two keys.
         Set.of("graphitron_argmapping_landing_column", "graphitron_occurrence_column"),
+        // A constructed node's own id field and the type an occurrence projects, each naming a type by
+        // a coordinate: the first a field's, the node it is the id of, the second an occurrence's, the
+        // type whose projection reads it. Two facts at two grains that share only the shape of a
+        // pointer to a type; no supertype would say anything either does not.
+        Set.of("graphitron_constructed_node_id", "graphitron_occurrence_projection"),
         // Three payloads named version that are three things: the federation specification version a
         // link's URL names, the count of writes an entry's code rows have had, and that count as a
         // classpath's class derivation last read it. The last two are one fact at two grains, the reading

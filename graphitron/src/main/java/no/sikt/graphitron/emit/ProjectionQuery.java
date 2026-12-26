@@ -31,6 +31,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
@@ -291,11 +292,27 @@ public final class ProjectionQuery {
         var oc = GRAPHITRON_OCCURRENCE_COLUMN;
         var on = GRAPHITRON_OCCURRENCE_NODE_ID;
         var fk = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
+        var sf = GRAPHITRON_OCCURRENCE_SLOT_FILL_COLUMN;
+        var ci = GRAPHITRON_CONSTRUCTED_NODE_ID;
         var ns = GRAPHITRON_OCCURRENCE_NESTING;
         var p = GRAPHITRON_PATH;
         var c = SQL_COLUMN;
         var ex = GRAPHITRON_OCCURRENCE_EXPRESSION;
         var cm = GRAPHITRON_OCCURRENCE_CALL_METHOD;
+        // A constructed node's own id packs its key slots' columns as a foreign id does, each the column
+        // of the parent's row filling the slot, by occurrence.
+        var constructedKeys = new LinkedHashMap<String, List<Column>>();
+        store.dsl()
+            .select(sf.COORDINATE, sf.TABLE_SOURCE_NAME, sf.TABLE_SCHEMA, sf.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME)
+            .from(sf)
+            .join(o).on(o.GRAPH_NAME.eq(sf.GRAPH_NAME), o.COORDINATE.eq(sf.COORDINATE))
+            .join(ci).on(ci.GRAPH_NAME.eq(o.GRAPH_NAME), ci.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(c).on(c.SOURCE_NAME.eq(sf.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(sf.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(sf.TABLE_NAME), c.COLUMN_NAME.eq(sf.COLUMN_NAME))
+            .where(sf.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(sf.COORDINATE, sf.POSITION)
+            .forEach(r -> constructedKeys.computeIfAbsent(r.value1(), k -> new ArrayList<>())
+                .add(column(r.value2(), r.value3(), r.value4(), r.value5(), r.value6())));
         var facts = new LinkedHashMap<String, Fact>();
         store.dsl()
             .select(o.COORDINATE, o.PARENT_COORDINATE, o.NAME, f.TYPE_NAME, f.NON_NULL, f.LIST_DEPTH, f.ORDINAL,
@@ -352,7 +369,8 @@ public final class ProjectionQuery {
             .forEach(r -> facts.put(r.value1(), new Fact(r.value1(), r.value2(), r.value3(), r.value4(),
                 Boolean.TRUE.equals(r.value5()), r.value6() == null ? 0 : r.value6(),
                 r.value7() == null ? 0 : r.value7(), r.value8(),
-                r.value9().isEmpty() ? r.value21() : r.value9(), r.value10(), r.value11(),
+                !r.value9().isEmpty() ? r.value9() : !r.value21().isEmpty() ? r.value21()
+                    : constructedKeys.getOrDefault(r.value1(), List.of()), r.value10(), r.value11(),
                 r.value12(), r.value13(), r.value14(), r.value15() != null, Boolean.TRUE.equals(r.value16()),
                 Boolean.TRUE.equals(r.value17()), r.value18(), r.value19().name(), r.value19().participant(),
                 r.value20(), r.value22())));

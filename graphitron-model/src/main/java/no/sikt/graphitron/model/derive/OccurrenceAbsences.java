@@ -59,8 +59,9 @@ public final class OccurrenceAbsences {
         }
         var c = GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN;
         List<Field<?>> columnKey = List.of(c.fields());
-        RuleText.fill(dsl, c, columnKey, columnKey, "graphitron", STAGE, "graphitron_occurrence_absence_column_rule",
-            graph);
+        RuleText.fill(dsl, c, columnKey, columnKey, "graphitron", STAGE,
+            List.of("graphitron_occurrence_absence_column_rule", "graphitron_occurrence_absence_constructed_id_rule"),
+            List.of(new Object[] {graph}, new Object[] {graph}));
         var v = GRAPHITRON_OCCURRENCE_ABSENCE_VALUE;
         List<Field<?>> valueKey = List.of(v.fields());
         RuleText.fill(dsl, v, valueKey, valueKey, "graphitron", STAGE, "graphitron_occurrence_absence_value_rule",

@@ -1,4 +1,5 @@
--- Which of a graph's types are nodes, and the wire type id each answers to. A node is a table-bound
+-- Which of a graph's table-bound types are nodes, and the wire type id each answers to; a node a
+-- @construct builds is graphitron_node_constructed_rule's. A node over a table is a table-bound
 -- type that says so with @node, or that implements the Relay Node interface over a table whose
 -- generated class publishes node metadata. The type id is tried in three tiers, in order: the id the
 -- type's first @node declares, the id the backing class publishes, and the type's own name, which
@@ -13,7 +14,8 @@ SELECT tt.graph_name,
        CASE WHEN ne.type_id IS NOT NULL THEN 'SDL_DECLARED'
             WHEN m.type_id IS NOT NULL THEN 'JOOQ_METADATA'
             ELSE 'TYPE_NAME' END AS type_id_origin,
-       CASE WHEN ne.resolvable = FALSE THEN FALSE ELSE TRUE END AS resolvable
+       CASE WHEN ne.resolvable = FALSE THEN FALSE ELSE TRUE END AS resolvable,
+       'TABLE' AS backing
   FROM graphitron_tabletype tt
   JOIN graphql_directive_application a
     ON a.graph_name = tt.graph_name AND a.coordinate = tt.type_name
@@ -31,7 +33,8 @@ SELECT tt.graph_name,
        tt.type_name,
        COALESCE(m.type_id, tt.type_name) AS type_id,
        CASE WHEN m.type_id IS NOT NULL THEN 'JOOQ_METADATA' ELSE 'TYPE_NAME' END AS type_id_origin,
-       TRUE AS resolvable
+       TRUE AS resolvable,
+       'TABLE' AS backing
   FROM graphitron_tabletype tt
   JOIN sql_node_metadata m
     ON m.source_name = tt.table_source_name AND m.table_schema = tt.table_schema

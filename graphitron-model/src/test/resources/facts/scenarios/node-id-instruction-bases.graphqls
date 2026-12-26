@@ -99,3 +99,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type", rows
   Query.inventories(filmId:),        public.film,  EXPLICIT_TYPE_NAME,      Film,           film
   Query.inventories(where.filmId:),  public.film,  EXPLICIT_TYPE_NAME,      Film,           film
   """)
+
+# A node's own id by convention is stated once for every reader: Actor.id, id: ID! with nothing
+# written on a table node, is one; Film.id carries @nodeId and Holder.id is on no node, so neither is.
+extend schema @expectEquals(relation: "graphitron_node_own_id_field", rows: """
+  coordinate
+  Actor.id
+  """)

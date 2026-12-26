@@ -1843,6 +1843,7 @@ type ConstructFilm @table(name: "film") {
     title: String
     originalLanguage: LanguageStub @construct(argMapping: "language_id: original_language_id")
     rated: FilmRatingStub @construct(argMapping: "rating: rating")
+    originalLanguageNode: ConstructedLanguage @construct(argMapping: "language_id: original_language_id")
 }
 
 # A language built into the same stub from its own key, language_id.
@@ -1856,6 +1857,14 @@ type ConstructLanguage @table(name: "language") {
 type ConstructHolder {
     label: String
     held: HeldLanguage @construct(argMapping: "language_id: ref.languageId, number: languageNumber, label: label")
+    node: ConstructedLanguage @construct(argMapping: "language_id: ref.languageId")
+}
+
+# A node a @construct builds rather than a row of a table: the language another subgraph owns, keyed
+# by the language_id slot each construct reaching it fills, from a film's row under ConstructFilm and
+# off the holder's accessors under ConstructHolder. Never resolvable here.
+type ConstructedLanguage implements Node @node(typeId: "ConstructedLanguage", keyColumns: ["language_id"]) {
+    id: ID! @nodeId
 }
 
 # Bound to no table, its slots filled from the holder's accessors. It is not LanguageStub, whose

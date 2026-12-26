@@ -69,7 +69,9 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                       AND tt.directive_name = 'table')
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim c
                     WHERE c.graph_name = tf.graph_name AND c.coordinate = tf.coordinate
-                      AND c.kind NOT IN ('COLUMN', 'FOREIGN_NODE_ID'))
+                      AND c.kind NOT IN ('COLUMN', 'FOREIGN_NODE_ID')
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_constructed_node_id ci
+                                       WHERE ci.graph_name = c.graph_name AND ci.coordinate = c.coordinate))
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application d
                     WHERE d.graph_name = tf.graph_name AND d.coordinate = tf.coordinate
                       AND d.directive_name IN ('reference', 'splitQuery', 'externalField', 'service', 'routine', 'mutation'))
@@ -80,9 +82,11 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
 UNION ALL
 -- A field of the type a @construct builds that reads no slot the mapping could fill: one reading no
 -- column, an inner nesting field or another object among them; one carrying a claim other than its
--- column or a foreign @nodeId's, a local @nodeId among them; or one carrying @reference, @splitQuery,
--- @externalField, @service, @routine or @mutation. Not generated yet. At the @construct, once per construct, the detail
--- the first such field.
+-- column or a foreign @nodeId's, a local @nodeId among them unless it is the own id of a node the
+-- construct builds (graphitron_constructed_node_id), which reads the node's key slots, and whose node
+-- naming none is NODE_CONSTRUCTED_KEY_MISSING at its @node instead; or one carrying @reference,
+-- @splitQuery, @externalField, @service, @routine or @mutation. Not generated yet. At the @construct,
+-- once per construct, the detail the first such field.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'CONSTRUCT_FIELD_UNSUPPORTED', MIN(tf.coordinate), 'binding-claims'
   FROM graphitron_directive_application_authored da
@@ -97,11 +101,15 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application tt
                     WHERE tt.graph_name = t.graph_name AND tt.coordinate = t.type_name
                       AND tt.directive_name = 'table')
-   AND (NOT EXISTS (SELECT 1 FROM graphitron_element_slot s
-                     WHERE s.graph_name = tf.graph_name AND s.coordinate = tf.coordinate)
+   AND ((NOT EXISTS (SELECT 1 FROM graphitron_element_slot s
+                      WHERE s.graph_name = tf.graph_name AND s.coordinate = tf.coordinate)
+         AND NOT EXISTS (SELECT 1 FROM graphitron_constructed_node_id ki
+                          WHERE ki.graph_name = tf.graph_name AND ki.coordinate = tf.coordinate))
         OR EXISTS (SELECT 1 FROM graphitron_binding_claim c
                     WHERE c.graph_name = tf.graph_name AND c.coordinate = tf.coordinate
-                      AND c.kind NOT IN ('COLUMN', 'FOREIGN_NODE_ID'))
+                      AND c.kind NOT IN ('COLUMN', 'FOREIGN_NODE_ID')
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_constructed_node_id ci
+                                       WHERE ci.graph_name = c.graph_name AND ci.coordinate = c.coordinate))
         OR EXISTS (SELECT 1 FROM graphitron_directive_application d
                     WHERE d.graph_name = tf.graph_name AND d.coordinate = tf.coordinate
                       AND d.directive_name IN ('reference', 'splitQuery', 'externalField', 'service', 'routine', 'mutation'))))

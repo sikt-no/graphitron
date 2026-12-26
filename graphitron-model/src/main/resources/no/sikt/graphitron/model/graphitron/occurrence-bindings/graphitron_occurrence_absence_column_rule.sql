@@ -9,7 +9,8 @@
 -- key column: a foreign @nodeId's key columns, and a local one's, the last two arms, each keeping
 -- only the columns of the row being read, the table of the type whose projection reads the field,
 -- never a key carried from another table. Under a @construct each is the column its mapping fills
--- the slot from, as the bindings state it.
+-- the slot from, as the bindings state it. A constructed node's own id binds no column: its columns are
+-- graphitron_occurrence_absence_constructed_id_rule's.
 SELECT m.graph_name,
        m.coordinate,
        oc.table_source_name,

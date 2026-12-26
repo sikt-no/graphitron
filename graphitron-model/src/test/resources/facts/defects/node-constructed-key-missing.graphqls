@@ -1,0 +1,41 @@
+# A node a @construct builds must name its key in @node(keyColumns:): it is no row of a table, so there
+# is no primary key or published key to fall back on, and its id encodes only what keyColumns names.
+# KeylessNode carries a bare @node and two constructs return it, Film.keyless and Film.again: the node is
+# NODE_CONSTRUCTED_KEY_MISSING once, at its @node, where the author writes the key, and neither
+# @construct draws CONSTRUCT_FIELD_UNSUPPORTED for the id, which is the node's own and reads its key
+# slots, of which there are none. KeyedNode, the near miss, names its key slot and draws nothing.
+
+interface Node { id: ID! }
+
+type Film @table(name: "film") {
+  title: String
+  keyless: KeylessNode @construct(argMapping: "language_id: language_id")
+  again: KeylessNode @construct(argMapping: "language_id: original_language_id")
+  keyed: KeyedNode @construct(argMapping: "language_id: language_id")
+}
+
+type KeylessNode implements Node @node {
+  id: ID! @nodeId
+  languageId: Int @field(name: "language_id")
+}
+
+type KeyedNode implements Node @node(keyColumns: ["language_id"]) {
+  id: ID!
+}
+
+type Query {
+  films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,  code
+  KeylessNode, NODE_CONSTRUCTED_KEY_MISSING
+  """)
+
+extend schema @expectEquals(relation: "graphitron_constructed_node_id", rows: """
+  coordinate,     type_name
+  KeyedNode.id,   KeyedNode
+  KeylessNode.id, KeylessNode
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_node_key_slot", where: "type_name = 'KeylessNode'")

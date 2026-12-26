@@ -86,11 +86,8 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
   FROM graphql_ast_type_declaration_entry d
  WHERE d.graph_name = ?1 AND (((SELECT COUNT(*) FROM graphitron_result r
           WHERE r.graph_name = d.graph_name AND r.type_name = d.name) > 1
-        AND NOT (EXISTS (SELECT 1 FROM graphitron_field cf
-                          JOIN graphitron_binding_claim cc
-                            ON cc.graph_name = cf.graph_name AND cc.coordinate = cf.coordinate
-                           AND cc.kind = 'CONSTRUCT'
-                         WHERE cf.graph_name = d.graph_name AND cf.named_type = d.name)
+        AND NOT (EXISTS (SELECT 1 FROM graphitron_constructed_type ct
+                         WHERE ct.graph_name = d.graph_name AND ct.type_name = d.name)
                  AND NOT EXISTS (SELECT 1 FROM graphitron_field nf
                                   WHERE nf.graph_name = d.graph_name AND nf.named_type = d.name
                                     AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim oc

@@ -3967,6 +3967,42 @@ class GraphQLQueryTest {
         assertThat(((String) held.get("label")).trim()).isEqualTo("Italian");
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void constructedNode_underARow_encodesItsIdFromTheKeySlotItsConstructFills() {
+        // ConstructedLanguage carries @node and no @table: ConstructFilm builds it from the film's
+        // original_language_id, and its own id encodes that key under its type id. Film 4 has no
+        // original language, so its node, whose id is non-null, is null.
+        QUERY_COUNT.set(0);
+        Map<String, Object> films = execute("{ constructFilms { title originalLanguageNode { id } } }");
+        assertThat(QUERY_COUNT.get()).as("the node is read off the films' own rows").isEqualTo(1);
+        assertThat(films).extractingByKey("constructFilms", as(list(Map.class)))
+            .filteredOn(f -> SEEDED_FILM_TITLES.contains(f.get("title")))
+            .extracting(f -> f.get("title"), f -> f.get("originalLanguageNode"))
+            .containsExactly(
+                tuple("ACADEMY DINOSAUR", Map.of("id", constructedLanguageId(3))),
+                tuple("ACE GOLDFINGER", Map.of("id", constructedLanguageId(2))),
+                tuple("ADAPTATION HOLES", Map.of("id", constructedLanguageId(2))),
+                tuple("AFFAIR PREJUDICE", null),
+                tuple("AGENT TRUMAN", Map.of("id", constructedLanguageId(1))));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void constructedNode_underAServicesObject_encodesItsIdFromTheAccessorItsConstructNames() {
+        // The same node built off the holder LanguageHolderService hands back for language 2: its key
+        // slot is filled through ref().languageId(), and its id encodes it as under a row.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("{ constructHolder(languageId: 2) { node { id } } }");
+        assertThat(QUERY_COUNT.get()).as("the node is read off the holder, not the database").isEqualTo(1);
+        var node = (Map<String, Object>) ((Map<String, Object>) data.get("constructHolder")).get("node");
+        assertThat(node).containsEntry("id", constructedLanguageId(2));
+    }
+
+    private static String constructedLanguageId(int languageId) {
+        return no.sikt.graphitron.generated.util.NodeIdEncoder.encode("ConstructedLanguage", languageId);
+    }
+
     private static String ownerId(int languageId) {
         return no.sikt.graphitron.generated.util.NodeIdEncoder.encode("LangOwner", languageId);
     }

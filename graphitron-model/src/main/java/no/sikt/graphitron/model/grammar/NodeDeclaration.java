@@ -16,8 +16,9 @@ import static no.sikt.graphitron.model.grammar.DirectiveArgs.argString;
  * {@code graphitron_node} states: an object type is a node when its {@code @table} binds exactly one
  * table of the catalog, and it declares {@code @node} or publishes the Relay {@code Node} contract
  * over a table whose backing jOOQ class carries {@code __NODE_TYPE_ID} / {@code __NODE_KEY_COLUMNS}
- * (see {@code docs/manual/reference/directives/node.adoc}). A {@code @node} with no table to take
- * effect on is no node, and the store refuses it as {@code NODE_WITHOUT_TABLE}.
+ * (see {@code docs/manual/reference/directives/node.adoc}). A {@code @node} with no table is a node
+ * only where a {@code @construct} builds it, which is never resolvable and so is not this predicate's;
+ * the store refuses any other as {@code NODE_WITHOUT_TABLE}.
  *
  * <h3>Why this is a named predicate rather than a directive read</h3>
  * Before inference, {@code @node} presence and

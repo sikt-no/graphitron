@@ -3,7 +3,7 @@ package no.sikt.graphitron.lsp.facts;
 import org.jooq.Condition;
 import org.jooq.Field;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_OVER_TABLE;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.selectOne;
 
@@ -18,12 +18,12 @@ public final class NodeContainerMember {
     private NodeContainerMember() {}
 
     /**
-     * The member, in the caller's graph, is a node: a type in {@code graphitron_node}, which binds a
-     * table by construction.
+     * The member, in the caller's graph, is a node over a table: a type in
+     * {@code graphitron_node_over_table}, a node a {@code @construct} builds being no table-bound member.
      */
     public static Condition tableBoundNodeType(Field<String> graphName, Field<String> memberTypeName) {
-        return exists(selectOne().from(GRAPHITRON_NODE)
-            .where(GRAPHITRON_NODE.GRAPH_NAME.eq(graphName),
-                GRAPHITRON_NODE.TYPE_NAME.eq(memberTypeName)));
+        return exists(selectOne().from(GRAPHITRON_NODE_OVER_TABLE)
+            .where(GRAPHITRON_NODE_OVER_TABLE.GRAPH_NAME.eq(graphName),
+                GRAPHITRON_NODE_OVER_TABLE.TYPE_NAME.eq(memberTypeName)));
     }
 }

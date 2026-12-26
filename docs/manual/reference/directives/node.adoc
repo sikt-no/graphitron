@@ -206,14 +206,34 @@ type StudyLevel implements Node @table(name: "study_level")
 
 The build refuses a xref:nodeId.adoc[`@nodeId(typeName:)`] naming a `@table` type over a table that publishes node metadata without `@node` on it.
 
+[#constructed-nodes]
+=== Nodes a `@construct` builds
+
+A node need not be a row of a table here. A type carrying `@node` and no xref:table.adoc[`@table`] is a node when a field's xref:construct.adoc[`@construct`] returns it: its value is the record the construct builds, from the parent's row or from an object a service hands back, and its key is the slots its `keyColumns` names, which the construct's mapping fills.
+
+[source,graphql]
+----
+type Film @table(name: "film") {
+    originalLanguage: LanguageNode @construct(argMapping: "language_id: original_language_id")
+}
+
+type LanguageNode implements Node @node(typeId: "Language", keyColumns: ["language_id"]) {
+    id: ID! @nodeId
+}
+----
+
+`LanguageNode.id` reads the key slot `language_id` as any field of a constructed type reads a slot, so it encodes the value `original_language_id` fills it with under the type id `Language`, under a table row or a service's object alike, and the node is absent where the film has no original language, its non-null id having no key to encode. A `keyColumns` entry names a slot, never a column: it resolves against no table. Every slot it names must be filled by the constructs returning the type, and all of them with one Java type; a key slot no construct fills is refused (`NODE_KEY_SLOT_UNFILLED`), as an unfilled slot is at any construct (`PARAMETER_UNFILLED`). A constructed node has no table to take a key from, so `keyColumns` is required: a `@node` without it is refused at the `@node` (`NODE_CONSTRUCTED_KEY_MISSING`).
+
+Such a node is never resolvable here, having no table to fetch it from by id: it answers to `Query.node` and federation as a node another subgraph owns, and `resolvable: true` on one is refused (`NODE_CONSTRUCTED_RESOLVABLE`). This is how a subgraph names an entity it does not own when it holds the key but no table of that entity.
+
 == Constraints
 
-* The decorated type must also carry xref:table.adoc[`@table`]; the bound table supplies the columns to embed.
+* The decorated type must also carry xref:table.adoc[`@table`], the bound table supplying the columns to embed, or be returned by a field's xref:construct.adoc[`@construct`], the record it builds supplying the key slots (<<constructed-nodes>>); a `@node` on a type with neither is refused (`NODE_WITHOUT_TABLE`).
 * A root operation type cannot carry `@node` (`ROOT_OPERATION_TYPE_TABLE_BOUND`), as it cannot carry `@table`: the root has no row whose key an id could encode. The roots are what the schema states, not what a type is called; see the constraints of xref:table.adoc[`@table`]. The rulings (Alf, 2026-12-01): "@table or @node on a root operation type is a refusal. Note that we can't check on the type names here. We must check on what the schema says are the root types." and "If we specify the root operation type name for Query then we must specify all root operation types."
 * The type must implement the `Node` interface (`type X implements Node ...`). Without the interface, `Query.node(id:)` cannot return the type, and `@node` alone is rejected, `@node(resolvable: false)` included; see <<federation-stubs>>.
 * `@node` itself is *optional* when the bound jOOQ class publishes node metadata. `implements Node @table(name: "x")` is then a complete node declaration and takes both values from the catalog; see <<Inferring the identity parameters>>. Write `@node` when the generator has published nothing, or to override either value.
-* The node's own `id: ID!` field does not need xref:nodeId.adoc[`@nodeId`]. The `id` field satisfying the `Node` interface on a node type is a node ID by construction. Elsewhere an `ID` slot needs the directive, except an input field or argument named for the target's own `id`, which reads as that node's ID; see the constraints of xref:nodeId.adoc[`@nodeId`]. The one exception is a bound table that also has a column named `id`: there the field is ambiguous and the build fails until you write `@nodeId` or `@field`; see <<When the table has its own `id` column>>.
-* `keyColumns` must form a primary key or another unique key on the bound table. The build fails if the columns don't form a unique constraint.
+* The node's own `id: ID!` field does not need xref:nodeId.adoc[`@nodeId`]. The `id` field satisfying the `Node` interface on a node type is a node ID by construction. Elsewhere an `ID` slot needs the directive, except an input field or argument named for the target's own `id`, which reads as that node's ID; see the constraints of xref:nodeId.adoc[`@nodeId`]. This holds for a node a `@construct` builds too, whose `id: ID!` reads its key slots with or without `@nodeId`. The one exception is a bound table that also has a column named `id`: there the field is ambiguous and the build fails until you write `@nodeId` or `@field`; see <<When the table has its own `id` column>>.
+* On a node over a table, `keyColumns` must form a primary key or another unique key on the bound table. The build fails if the columns don't form a unique constraint. On a node a `@construct` builds, `keyColumns` names slots, not columns, and is required: there is no table to check uniqueness against, so the key's uniqueness is the author's to guarantee (<<constructed-nodes>>).
 * `keyColumns` ordering matters and is part of the ID's wire format; reordering breaks already-issued IDs.
 * `typeId` collisions across types are rejected at build time, whether the `typeId` is written, defaulted, or taken from catalog metadata, and whether the types are stubs or not. If two types share a `typeId`, an id carrying it names either.
 

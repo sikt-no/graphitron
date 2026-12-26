@@ -1,0 +1,46 @@
+# A node a @construct builds is keyed by the slots its @node(keyColumns:) names, and its id encodes the
+# values the construct fills them with. PairNode names two key slots, language_id and film_id, and
+# Film.pair fills only language_id: film_id has no value and no Java type, so the record has no
+# component for it. The node is NODE_KEY_SLOT_UNFILLED at its @node, the detail the slot; its id reads
+# both key slots, so the @construct is PARAMETER_UNFILLED for the same slot beside it. SingleNode, the
+# near miss, names one key slot its construct fills, and draws none. A node naming no key slot at all is
+# defects/node-constructed-key-missing.
+
+interface Node { id: ID! }
+
+type Film @table(name: "film") {
+  title: String
+  pair: PairNode @construct(argMapping: "language_id: language_id")
+  single: SingleNode @construct(argMapping: "language_id: language_id")
+}
+
+type PairNode implements Node @node(keyColumns: ["language_id", "film_id"]) {
+  id: ID! @nodeId
+}
+
+type SingleNode implements Node @node(keyColumns: ["language_id"]) {
+  id: ID! @nodeId
+}
+
+type Query {
+  films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,   code
+  Film.pair,    PARAMETER_UNFILLED
+  PairNode,     NODE_KEY_SLOT_UNFILLED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_KEY_SLOT_UNFILLED', 'PARAMETER_UNFILLED')", rows: """
+  code,                   detail
+  NODE_KEY_SLOT_UNFILLED, film_id
+  PARAMETER_UNFILLED,     film_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_node_key_slot", rows: """
+  type_name,  position, slot
+  PairNode,   0,        language_id
+  PairNode,   1,        film_id
+  SingleNode, 0,        language_id
+  """)

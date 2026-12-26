@@ -1,0 +1,5 @@
+Reported at the `@node`.
+
+A type carrying `@node` and no `@table` is a node whose value a xref:directives/construct.adoc[`@construct`] builds. It has no table this subgraph could fetch it from by id, so it is never resolvable here: the supergraph resolves it from the subgraph that owns it. Writing `resolvable: true` on one asks for something graphitron cannot do.
+
+*Next step.* Remove `resolvable: true`, or write `resolvable: false`. See xref:directives/node.adoc[`@node`].

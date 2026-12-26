@@ -2,7 +2,7 @@
 -- element's slot (graphitron_element_slot) at position 0, folded by case, the SQL
 -- name before the generated one, and exactly one column answering. An occurrence claiming a node id
 -- or an expression, or running a call or a pivot of its own, reads no column here, and neither does
--- an id: ID with no @field on a node or a type implementing Node, nor at an argument or input field
+-- a field that is its node's own id by convention (graphitron_node_own_id_field), nor at an argument or input field
 -- whose need reaches a node: such an id is the node's identity, and where its table also has a column
 -- of the name the manual makes the collision an error rather than either reading. Nor does an
 -- occurrence the node id rule already bound, which the stage writes first. Where a path lands is the
@@ -54,12 +54,9 @@ SELECT DISTINCT o.graph_name,
                        ON d.graph_name = po.graph_name AND d.coordinate = po.element_coordinate
                       AND d.directive_name = 'construct'
                     WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)
-   AND NOT (cl.named IS NULL AND o.kind = 'FIELD' AND o.name = 'id' AND f.named_type = 'ID'
-            AND (EXISTS (SELECT 1 FROM graphql_implements_interface ii
-                          WHERE ii.graph_name = f.graph_name AND ii.type_name = f.type_name
-                            AND ii.interface_name = 'Node')
-                 OR EXISTS (SELECT 1 FROM graphitron_node nd
-                             WHERE nd.graph_name = f.graph_name AND nd.type_name = f.type_name)))
+   AND NOT (o.kind = 'FIELD'
+            AND EXISTS (SELECT 1 FROM graphitron_node_own_id_field oi
+                         WHERE oi.graph_name = o.graph_name AND oi.coordinate = o.element_coordinate))
    AND NOT (cl.named IS NULL AND o.kind IN ('INPUT_FIELD', 'FIELD_ARGUMENT') AND o.name = 'id'
             AND COALESCE(f.named_type, a.named_type) = 'ID'
             AND EXISTS (SELECT 1 FROM graphitron_path_need_table pn
@@ -82,7 +79,8 @@ UNION ALL
 -- the row the construct occurrence is read from, as graphitron_construct_slot pairs them and
 -- graphitron_argmapping_landing_column states, on the table its need lands on. A field writing a path
 -- of its own reads no slot and has no pairing; a foreign node id's key slots are the foreign node id
--- rules'.
+-- rules', and a constructed node's own id binds no column, its key slots filled straight from the
+-- pairs (graphitron_occurrence_slot_fill_column).
 SELECT DISTINCT o.graph_name,
        o.coordinate,
        lc.table_schema || '.' || lc.table_name,
@@ -110,4 +108,6 @@ SELECT DISTINCT o.graph_name,
  WHERE o.graph_name = ?1 AND (o.kind = 'FIELD'
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
-                      AND x.kind = 'FOREIGN_NODE_ID'))
+                      AND x.kind = 'FOREIGN_NODE_ID')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_constructed_node_id ci
+                    WHERE ci.graph_name = o.graph_name AND ci.coordinate = o.element_coordinate))

@@ -1,0 +1,41 @@
+# A node a @construct builds has no table this subgraph could fetch it from by id, so it is never
+# resolvable here. ResolvableNode writes resolvable: true and is NODE_CONSTRUCTED_RESOLVABLE at its @node.
+# StubNode, the near miss, writes resolvable: false, and QuietNode writes nothing: both are constructed
+# nodes, not resolvable, and draw no defect.
+
+interface Node { id: ID! }
+
+type Film @table(name: "film") {
+  title: String
+  resolvable: ResolvableNode @construct(argMapping: "language_id: language_id")
+  stub: StubNode @construct(argMapping: "language_id: language_id")
+  quiet: QuietNode @construct(argMapping: "language_id: language_id")
+}
+
+type ResolvableNode implements Node @node(keyColumns: ["language_id"], resolvable: true) {
+  id: ID! @nodeId
+}
+
+type StubNode implements Node @node(keyColumns: ["language_id"], resolvable: false) {
+  id: ID! @nodeId
+}
+
+type QuietNode implements Node @node(keyColumns: ["language_id"]) {
+  id: ID! @nodeId
+}
+
+type Query {
+  films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  type_name,      code
+  ResolvableNode, NODE_CONSTRUCTED_RESOLVABLE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_node", where: "backing = 'CONSTRUCTED'", rows: """
+  type_name,      resolvable
+  QuietNode,      FALSE
+  ResolvableNode, FALSE
+  StubNode,       FALSE
+  """)

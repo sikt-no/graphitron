@@ -5,8 +5,9 @@
 -- A foreign typeId: on an output field an occurrence of which reads no table row: the key columns are
 -- read from the row the field's occurrence reads, and an object a service hands back, or no source
 -- at all, has none. A nesting field's occurrence reads its parent's row, so a foreign @nodeId on a
--- nesting type under a @table parent is admitted. Reported at the @nodeId, once however many
--- occurrences read no row.
+-- nesting type under a @table parent is admitted, and so is one on a type a @construct builds, whose
+-- key slots the construct fills under a table row and a service's object alike. Reported at the
+-- @nodeId, once however many occurrences read no row.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_FOREIGN_NOT_ROW_FIELD' AS code, 'not read from a table row' AS detail,
        'occurrence-bindings' AS stage
@@ -21,7 +22,11 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                     WHERE r.graph_name = cl.graph_name AND r.coordinate = cl.coordinate
                       AND r.directive_name = 'reference')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
-                    WHERE st.graph_name = o.graph_name AND st.coordinate = o.coordinate))
+                    WHERE st.graph_name = o.graph_name AND st.coordinate = o.coordinate)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_field df
+                     JOIN graphitron_constructed_type ct
+                       ON ct.graph_name = df.graph_name AND ct.type_name = df.type_name
+                    WHERE df.graph_name = cl.graph_name AND df.coordinate = cl.coordinate))
 UNION ALL
 -- A foreign typeId: on a field an occurrence of which is under a nesting occurrence of a type no
 -- @construct builds: the walk's encoder query reads one parent table per declaration, which holds for a
@@ -44,7 +49,5 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application r
                     WHERE r.graph_name = cl.graph_name AND r.coordinate = cl.coordinate
                       AND r.directive_name = 'reference')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim bc
-                     JOIN graphitron_field rf ON rf.graph_name = bc.graph_name AND rf.coordinate = bc.coordinate
-                    WHERE bc.graph_name = n.graph_name AND bc.kind = 'CONSTRUCT'
-                      AND rf.named_type = n.target_type))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_constructed_type ct
+                    WHERE ct.graph_name = n.graph_name AND ct.type_name = n.target_type))

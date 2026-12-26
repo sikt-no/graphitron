@@ -42,6 +42,7 @@ public final class OccurrenceValues {
         ConstructComponents.write(dsl, graph);
         // Last, the stage's defects: the fills of a nesting type's slots that disagree in type, and a
         // construct field the store states no parent for.
-        EntryDefects.derive(dsl, graph, EntryDefects.NESTING_SLOTS, EntryDefects.CONSTRUCTS);
+        EntryDefects.derive(dsl, graph, EntryDefects.NESTING_SLOTS, EntryDefects.CONSTRUCTS,
+            EntryDefects.NODE_KEY_SLOTS);
     }
 }

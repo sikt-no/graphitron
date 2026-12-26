@@ -402,8 +402,9 @@ class EmissionCensusTest {
         census.values().forEach(java.util.Collections::sort);
         assertThat(census)
             // A non-null column-mapped field: FilmDetails's title, the non-null keyed lists of FilmInfo,
-            // FilmInlineBundle and PresenceHoldings.
-            .containsEntry("ANY", List.of("Film.filmDetails", "Film.info", "Film.inlineBundle",
+            // FilmInlineBundle and PresenceHoldings, and ConstructedLanguage's non-null own id.
+            .containsEntry("ANY", List.of("ConstructFilm.originalLanguageNode", "Film.filmDetails", "Film.info",
+                "Film.inlineBundle",
                 "PresenceHost.holdings", "PresenceHost.holdingsSplit"))
             // Only nullable ones, each provable: columns, keyed references and scalars down a keyed path.
             .containsEntry("ALL", List.of("ConstructFilm.originalLanguage", "ConstructFilm.rated", "ConstructLanguage.stub",
@@ -432,7 +433,7 @@ class EmissionCensusTest {
         var flip = ProjectionFlip.of(projections, ProjectionEmitter.emitAll(projections, "census"), roots,
             sessionTypes, reaches, ConstructEmission.none());
         assertThat(flip.nestingTypes()).as("the nesting types the store emits")
-            .containsExactly("CityNames", "FilmRatingStub", "LanguageStub");
+            .containsExactly("CityNames", "ConstructedLanguage", "FilmRatingStub", "LanguageStub");
         assertThat(flip.units().keySet()).as("the units the store emits in place of the walk's")
             .containsExactly("ConstructFilm", "ConstructLanguage", "NamedCity");
         var held = new TreeMap<String, List<String>>();
