@@ -1,9 +1,11 @@
-# Participants told apart by their tables must be on tables of their own. FilmPoster and FilmStill
-# are both rows of film, so Query.filmImages, returning their union, is PARTICIPANTS_SHARE_A_TABLE,
-# named at the participant after the first; the interface FilmPicture over the same two types is
-# refused alike, and so is Actor.images, the union below the root. Query.cast, a union of Film and
-# Actor, is the near miss: one table each. So is
-# Query.node, whose fetcher tells FilmPoster and FilmStill apart by the id's type id, not the table.
+# A union or interface whose members are bound to one table, with nothing telling them apart, is
+# PARTICIPANTS_SHARE_A_TABLE at its declaration, whether or not a field returns it. FilmPoster and
+# FilmStill are both rows of film, so their union FilmImage and the interface FilmPicture over them are
+# refused, each with one part naming film and both members; so is OrphanImage, which no field returns,
+# and ServiceImage, which only a @service returns. Cast, a union of Film and Actor, is the near miss:
+# one table each. So is Content, an interface with @table and @discriminate whose members a
+# @discriminator each tells apart, and so is Node, whose members an id's type id tells apart: every
+# field returning it is a node fetcher, Query.nodes as much as Query.node, and draws nothing.
 
 interface Node { id: ID! }
 
@@ -32,27 +34,68 @@ interface FilmPicture {
 
 union FilmImage = FilmPoster | FilmStill
 
+union OrphanImage = FilmStill | FilmPoster
+
+union ServiceImage = FilmPoster | FilmStill
+
 union Cast = Film | Actor
+
+interface Content @table(name: "film") @discriminate(on: "rating") { title: String }
+type GeneralContent implements Content @table(name: "film") @discriminator(value: "G") { title: String }
+type RestrictedContent implements Content @table(name: "film") @discriminator(value: "R") { title: String }
 
 type Query {
     filmImages: [FilmImage!]!
     filmPictures: [FilmPicture!]!
+    serviceImages: [ServiceImage!]!
+        @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleTitlecase"})
     cast: [Cast!]!
+    contents: [Content!]!
     node(id: ID!): Node
+    nodes: [Node!]!
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'PARTICIPANTS_SHARE_A_TABLE'", rows: """
   code,                       coordinate
-  PARTICIPANTS_SHARE_A_TABLE, Actor.images
-  PARTICIPANTS_SHARE_A_TABLE, Query.filmImages
-  PARTICIPANTS_SHARE_A_TABLE, Query.filmPictures
+  PARTICIPANTS_SHARE_A_TABLE, FilmImage
+  PARTICIPANTS_SHARE_A_TABLE, FilmPicture
+  PARTICIPANTS_SHARE_A_TABLE, OrphanImage
+  PARTICIPANTS_SHARE_A_TABLE, ServiceImage
   """)
 
+# The decision, stated once: each member on a shared table under each container nothing tells apart,
+# and not Cast, Content or Node.
+extend schema @expectEquals(relation: "graphitron_shared_table_member", rows: """
+  container_name, member_type_name, table_schema, table_name
+  FilmImage,      FilmPoster,       public,       film
+  FilmImage,      FilmStill,        public,       film
+  FilmPicture,    FilmPoster,       public,       film
+  FilmPicture,    FilmStill,        public,       film
+  OrphanImage,    FilmPoster,       public,       film
+  OrphanImage,    FilmStill,        public,       film
+  ServiceImage,   FilmPoster,       public,       film
+  ServiceImage,   FilmStill,        public,       film
+  """)
+
+# One part per member on a shared table, naming the table and the member, in member order.
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('PARTICIPANTS_SHARE_A_TABLE')",
     rows: """
-  code,                       detail
-  PARTICIPANTS_SHARE_A_TABLE, FilmStill
+  code,                       part, detail
+  PARTICIPANTS_SHARE_A_TABLE, 0,    public.film FilmPoster
+  PARTICIPANTS_SHARE_A_TABLE, 1,    public.film FilmStill
+  PARTICIPANTS_SHARE_A_TABLE, 0,    public.film FilmPoster
+  PARTICIPANTS_SHARE_A_TABLE, 1,    public.film FilmStill
+  PARTICIPANTS_SHARE_A_TABLE, 0,    public.film FilmPoster
+  PARTICIPANTS_SHARE_A_TABLE, 1,    public.film FilmStill
+  PARTICIPANTS_SHARE_A_TABLE, 0,    public.film FilmPoster
+  PARTICIPANTS_SHARE_A_TABLE, 1,    public.film FilmStill
+  """)
+
+# The author error is the defect's basis.
+extend schema @assertContains(relation: "graphitron_defect_type", rows: """
+  code,                       basis
+  PARTICIPANTS_SHARE_A_TABLE, GRAPHITRON
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_participant",
@@ -62,4 +105,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_participant",
   Query.cast, Film,             TABLE,         film
   Query.node, FilmPoster,       TABLE,         film
   Query.node, FilmStill,        TABLE,         film
+  """)
+
+# A field returning Node, an argument or none, reads its rows as a node fetcher does.
+extend schema @expectEquals(relation: "graphitron_producer", where: "type_name = 'Query' AND field_name IN ('node', 'nodes')", rows: """
+  type_name, field_name, kind
+  Query,     node,       LOOKUP
+  Query,     nodes,      LOOKUP
   """)

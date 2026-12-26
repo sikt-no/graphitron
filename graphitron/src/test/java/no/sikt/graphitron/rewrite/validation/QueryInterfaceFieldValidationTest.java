@@ -23,7 +23,8 @@ import no.sikt.graphitron.rewrite.TestFixtures;
 /**
  * Validates {@link QueryInterfaceField} (the multi-table polymorphic root case).
  * Tests cover the well-formed path; two participants on one table, a participant without a
- * primary key and keys of different arity are the store's {@code PARTICIPANTS_SHARE_A_TABLE},
+ * primary key and keys of different arity are the store's {@code PARTICIPANTS_SHARE_A_TABLE} (at the
+ * interface or union),
  * {@code PARTICIPANT_WITHOUT_PRIMARY_KEY} and {@code PARTICIPANT_KEYS_DIFFER_IN_ARITY}.
  */
 @UnitTier

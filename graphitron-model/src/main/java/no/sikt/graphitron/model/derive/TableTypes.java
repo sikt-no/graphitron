@@ -11,6 +11,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATED_PARTICIPA
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_INTERFACE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_PARTICIPANT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_SHARED_TABLE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLE_SHAPED_TYPE;
@@ -54,9 +55,11 @@ import static org.jooq.impl.DSL.upper;
  * discriminated interface bound to a table of its own and the base table it specialises, which the
  * participant join and its defects read further on; and off those, {@code graphitron_joined_interface}:
  * each discriminated interface bound to a table one of whose members is such a participant, whose
- * page read looks those participants up after the page. Last, {@code graphitron_discriminate_column}:
+ * page read looks those participants up after the page. Then {@code graphitron_discriminate_column}:
  * the column each discriminated container tells its rows apart by, and
- * {@code graphitron_discriminated_participant}: the value that says each of its members.
+ * {@code graphitron_discriminated_participant}: the value that says each of its members. Last,
+ * {@code graphitron_shared_table_member}: the members of a container sharing a table nothing tells
+ * apart, which the stage refuses at the container's declaration.
  */
 public final class TableTypes {
 
@@ -190,5 +193,22 @@ public final class TableTypes {
             graphName);
         RuleText.prune(dsl, p, columns, noCondition(), graphName);
         RuleText.merge(dsl, p, key, columns, columns, graphName);
+        sharedTableMembers(dsl, graphName);
+    }
+
+    /**
+     * The members of a union or interface sharing a table nothing tells apart, staged from their rule
+     * off the bindings and memberships; a member that moves table, or a declaration that moves, is
+     * deleted and written again.
+     */
+    private static void sharedTableMembers(DSLContext dsl, String graphName) {
+        var s = GRAPHITRON_SHARED_TABLE_MEMBER;
+        List<Field<?>> key = List.of(s.GRAPH_NAME, s.CONTAINER_NAME, s.MEMBER_TYPE_NAME);
+        List<Field<?>> columns = List.of(s.GRAPH_NAME, s.CONTAINER_NAME, s.MEMBER_TYPE_NAME,
+            s.TABLE_SOURCE_NAME, s.TABLE_SCHEMA, s.TABLE_NAME, s.SOURCE_NAME, s.SOURCE_LINE, s.SOURCE_COLUMN);
+        RuleText.fill(dsl, s, key, columns, "graphitron", "table-types", "graphitron_shared_table_member_rule",
+            graphName);
+        RuleText.prune(dsl, s, columns, noCondition(), graphName);
+        RuleText.merge(dsl, s, key, columns, columns, graphName);
     }
 }

@@ -388,8 +388,8 @@ public final class ConditionQuery {
         var rp = GRAPHITRON_OCCURRENCE_PRODUCER.as("rp");
         // The field the occurrence is of, and the participant the row's table is the rows of where the
         // field's rows are told apart by their tables: what names the condition's method. One at most,
-        // as PARTICIPANTS_SHARE_A_TABLE refuses two on one table, over the same fields: a node fetcher
-        // and a @service tell their rows apart otherwise, and name no participant's method.
+        // as PARTICIPANTS_SHARE_A_TABLE refuses two on one table at any union or interface but Node: a
+        // node fetcher and a @service tell their rows apart otherwise, and name no participant's method.
         var gf = GRAPHITRON_FIELD.as("gf");
         var gp = GRAPHITRON_PRODUCER.as("gp");
         var pt = GRAPHITRON_OCCURRENCE_PARTICIPANT;

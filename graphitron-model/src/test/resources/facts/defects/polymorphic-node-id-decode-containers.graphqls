@@ -31,9 +31,9 @@ union WithRental = Customer | Staff | Rental
 union MixedOccupant = Customer | Staff | Rental | Ghost
 union Anything = Ghost
 union KeylessOccupant = Customer | FilmListing
-# Two node types over one table that no discriminator tells apart: neither binds, the id's decode not
-# knowing which a key names. Members a discriminator tells apart each bind, node-id-discriminated-members
-# shows.
+# Two node types over one table that nothing tells apart: the union is refused at its declaration, and
+# neither member binds, the id's decode not knowing which a key names. Members a discriminator tells
+# apart each bind, node-id-discriminated-members shows.
 type CustomerAlias @table(name: "customer") @node { firstName: String @field(name: "first_name") }
 union SharedOccupant = Customer | CustomerAlias
 
@@ -142,16 +142,16 @@ type Query {
   # A slot typed as neither a record nor a key column's type.
   greet(userId: ID @nodeId(typeName: "AddressOccupant")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UserGreetingService", method: "greet"})
-  # The same slot over members sharing a table with nothing to tell them apart: no member binds, so no
-  # member is refused either, and the slot is deferred, the decode not knowing which member a key names.
+  # The same slot over members sharing a table with nothing to tell them apart: the union is refused,
+  # and that one finding stands for the slot too, which draws no deferral and no member refusal.
   shared(userId: ID @nodeId(typeName: "SharedOccupant")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.UserGreetingService", method: "greet"})
-  # A filter by the same id on the table they share: nothing tells a key's member apart, so nothing is
-  # compared there and the filter is deferred.
+  # A filter by the same id on the table they share: the union's refusal is the one finding here too.
   sharedCustomers(occupant: ID @nodeId(typeName: "SharedOccupant")): [Customer!]!
 }
 
-# Each refusal is one defect at the @nodeId, an input field's at its declaration.
+# Each refusal is one defect at the @nodeId, an input field's at its declaration. SharedOccupant's
+# slots draw none, the union being refused at its declaration.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code IN ('NODE_ID_CONTAINER_NOT_AT_A_SLOT', 'NODE_ID_SINGLE_TABLE_CONTAINER', 'NODE_ID_MEMBER_NOT_NODE_TYPE', 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', 'NODE_ID_SLOT_SHAPE_MISMATCH')
   """, rows: """
@@ -168,8 +168,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Query.mediaItems(item:),      NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.mixed(occupant:),       NODE_ID_MEMBER_NOT_NODE_TYPE
   Query.occupantsWithRental(occupant:), NODE_ID_MEMBER_NOT_NODE_TYPE
-  Query.shared(userId:),        NODE_ID_CONTAINER_NOT_AT_A_SLOT
-  Query.sharedCustomers(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.titleTitlecase(films:), NODE_ID_SLOT_SHAPE_MISMATCH
   Query.withRental(occupant:),  NODE_ID_MEMBER_NOT_NODE_TYPE
   OccupantCustomerAssignmentInput.occupant, NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
@@ -318,4 +316,15 @@ extend schema @expectEquals(relation: "graphitron_occurrence_filter_term", where
   Query.filtered(filter.occupantId:),  customer
   Query.occupants(occupant:),          customer
   Store.customers(occupant:),          customer
+  """)
+
+# A union of two node types over one table that nothing tells apart is the author's error, at the union.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'PARTICIPANTS_SHARE_A_TABLE'", rows: """
+  coordinate,     code
+  SharedOccupant, PARTICIPANTS_SHARE_A_TABLE
+  """)
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'PARTICIPANTS_SHARE_A_TABLE'", rows: """
+  code,                       part, detail
+  PARTICIPANTS_SHARE_A_TABLE, 0,    public.customer Customer
+  PARTICIPANTS_SHARE_A_TABLE, 1,    public.customer CustomerAlias
   """)

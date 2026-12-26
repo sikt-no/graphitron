@@ -300,8 +300,7 @@ public static Boolean deactivate(DeactivateOccupantInput in) {
 
 The same works at a producer parameter named for the argument, and at a list slot (`[ID!]` into
 `List<UpdatableRecord<?>>`). Typing the slot as one implementation's record is refused: that is the single-type spelling, so
-name the type instead of the interface. Two participants on one table are deferred at a slot: a key
-alone does not say which of them it is.
+name the type instead of the interface.
 
 [#polymorphic-filter]
 === Filtering by an id of any implementation
@@ -337,9 +336,10 @@ type Query {
 }
 ----
 
-A `FilmContent` id finds its row only where `content_type` is `FILM`. Participants sharing a table
-that nothing tells apart, and a field reading a table no participant is on, are deferred
-(`NODE_ID_CONTAINER_NOT_AT_A_SLOT`).
+A `FilmContent` id finds its row only where `content_type` is `FILM`. A field reading a table no
+participant is on is deferred (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`). Participants sharing a table that
+nothing tells apart never reach a slot: the union or interface itself is refused
+(`PARTICIPANTS_SHARE_A_TABLE`), a key alone not saying which of them it is.
 
 == Where the ID resolves
 

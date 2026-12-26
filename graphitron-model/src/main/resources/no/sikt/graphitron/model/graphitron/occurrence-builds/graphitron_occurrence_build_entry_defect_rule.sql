@@ -151,7 +151,10 @@ UNION ALL
 -- parameters are not stated here, and where its @service resolved to no method, whose own defect
 -- says why. Quiet too where a @routine's argMapping projects a key column out of the id, as a
 -- @service's projecting pair is: the pair is ARGMAPPING_KEY_COLUMN_UNRESOLVED where it is written, the
--- id having a key per member, so the one mistake draws one finding.
+-- id having a key per member, so the one mistake draws one finding. Quiet as well where the container
+-- has members sharing a table nothing tells apart, graphitron_shared_table_member's rows, which the
+-- table-types stage refuses at its declaration as PARTICIPANTS_SHARE_A_TABLE and is the author's to
+-- fix before any slot is.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_CONTAINER_NOT_AT_A_SLOT', cl.named, 'occurrence-builds'
   FROM graphitron_binding_claim_container k
@@ -164,6 +167,8 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
     ON da.graph_name = k.graph_name AND da.coordinate = k.coordinate
    AND da.directive_name = 'nodeId'
  WHERE k.graph_name = ?1 AND da.source_line IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM graphitron_shared_table_member sm
+                    WHERE sm.graph_name = cl.graph_name AND sm.container_name = cl.named)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence so
                      JOIN graphitron_occurrence_node_id_slot_service ss
                        ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate

@@ -227,14 +227,16 @@ class SupertypeSignatureGateTest {
         // table spelled and as the nullable copy the anchor rule asks for, so no one foreign key covers
         // the payload and the gate sees them.
         Set.of("graphitron_join_path_step_matched_key", "graphitron_join_path_step_primary_key"),
-        // A table named at three grains: the one an outbox block configures, one per graph, the
-        // table a write's RETURNING column belongs to, one per write and column, and the base a
-        // joined-table interface reads its page off, one per interface. The write's copy is the
-        // written table its write states, carried so the column can reference the catalog's, and the
-        // interface's is its own binding, carried so the row can reference graphitron_tabletype's;
-        // neither is a fact of its own, nothing any says is another's, so no supertype is owed.
+        // A table named at four grains: the one an outbox block configures, one per graph, the
+        // table a write's RETURNING column belongs to, one per write and column, the base a
+        // joined-table interface reads its page off, one per interface, and the table a container's
+        // members share with nothing telling them apart, one per container and member. The write's
+        // copy is the written table its write states, carried so the column can reference the
+        // catalog's, and the interface's and the shared member's are the type's own binding, carried
+        // so the row can reference graphitron_tabletype's; none is a fact of its own, nothing any says
+        // is another's, so no supertype is owed.
         Set.of("graphitron_joined_interface", "graphitron_occurrence_producer_write_returning",
-            "graphitron_outbox_named_table"),
+            "graphitron_outbox_named_table", "graphitron_shared_table_member"),
         // A discriminator value at two grains: as a @discriminator application writes it, one per
         // application, and as a discriminated container's member holds it, one per container and
         // member whose value the container's column tells apart. The second is derived from the

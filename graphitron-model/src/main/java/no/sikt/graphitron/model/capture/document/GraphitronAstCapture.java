@@ -180,7 +180,7 @@ public final class GraphitronAstCapture {
             TableTypes.derive(dsl, graph);
             EntryDefectMembers.derive(dsl, graph, EntryDefectMembers.GRAPHITRON,
                 EntryDefects.TABLE_TYPES.stage());
-            EntryDefects.derive(dsl, graph, EntryDefects.TABLE_TYPES);
+            EntryDefects.derive(dsl, graph, EntryDefects.TABLE_TYPE_PARTS, EntryDefects.TABLE_TYPES);
         }),
         new AnchorStage("nodes", Nodes.class, (dsl, graph, readAt) -> {
             Nodes.derive(dsl, graph);

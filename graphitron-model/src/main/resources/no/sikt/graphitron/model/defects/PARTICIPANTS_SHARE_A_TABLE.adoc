@@ -1,5 +1,5 @@
-Reported at the field returning the interface or union, once for each participant after the first by name on the shared table.
+Reported at the union's or interface's declaration, with a part for each member bound to a shared table, naming the table and the member.
 
-A field returning an interface or union with no discriminator tells each row apart by the table it is a row of. Two participants on one table give rows of one record class, which neither the generated dispatch nor the combined read can assign to one of them. A node fetcher, a query field returning `Node`, tells its rows apart by the id's type id, and a `@service` by the records it returns, so neither is reported.
+A union or interface tells its rows apart by the table each is a row of, so the type a row is follows from its table. Two members bound to one table give rows of one record class, which no read, id decode or dispatch can assign to one of them. Only a discriminating column tells such rows apart, and only an interface carrying `@table` and `@discriminate` names one. The `Node` interface is not reported: an id's type id says which of its types a row is.
 
-*Next step.* Model the types as a single-table discriminated interface, a `@table` with `@discriminate` and a `@discriminator` on each type, or split the types so each is on a table of its own. See xref:directives/discriminate.adoc[`@discriminate`] and xref:../how-to/polymorphic-types.adoc[How-to: Polymorphic types].
+*Instead.* Put each member on a table of its own, or make the container an interface with `@table` and `@discriminate`, writing `@discriminator(value:)` on each member. See xref:directives/discriminate.adoc[`@discriminate`] and xref:../how-to/polymorphic-types.adoc[How-to: Polymorphic types].

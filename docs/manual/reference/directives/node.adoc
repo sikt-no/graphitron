@@ -112,7 +112,7 @@ type Customer implements Node @table(name: "customer") @node(typeId: "46") @key(
 }
 ----
 
-Only the `typeId` values have to differ; the two types may embed the same `keyColumns`. Once a second `@node` covers the table, `@nodeId` can no longer infer which of them a leaf means from the table alone, so every leaf that is not the node's own `id:` field names its type with xref:nodeId.adoc[`@nodeId(typeName:)`]. A named leaf reads `typeId` and `keyColumns` off the type it names, so the two node types stay independent regardless of how many share the table.
+Only the `typeId` values have to differ; the two types may embed the same `keyColumns`. Once a second `@node` covers the table, `@nodeId` can no longer infer which of them a leaf means from the table alone, so every leaf that is not the node's own `id:` field names its type with xref:nodeId.adoc[`@nodeId(typeName:)`]. A named leaf reads `typeId` and `keyColumns` off the type it names, so the two node types stay independent regardless of how many share the table. `Node` is the one interface they may both implement without `@discriminate`, its id's type id telling them apart; another union or interface over both is refused (`PARTICIPANTS_SHARE_A_TABLE`).
 
 == Inferring the identity parameters
 

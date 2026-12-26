@@ -118,6 +118,13 @@ public final class EntryDefects {
     public static final Parts BINDING_CLAIM_MEMBER_PARTS =
         new Parts("binding-claims", "graphitron", "graphitron_binding_claim_member_entry_defect_part_rule");
 
+    /**
+     * The table-types stage's parts: a union or interface whose members share a table nothing tells
+     * apart, a part per member on a shared table.
+     */
+    public static final Parts TABLE_TYPE_PARTS =
+        new Parts("table-types", "graphitron", "graphitron_table_type_entry_defect_part_rule");
+
     /** The path-elements stage's parts: a participant's candidate joins to its base, where several are. */
     public static final Parts PATH_ELEMENT_PARTS =
         new Parts("path-elements", "graphitron", "graphitron_participant_join_entry_defect_part_rule");

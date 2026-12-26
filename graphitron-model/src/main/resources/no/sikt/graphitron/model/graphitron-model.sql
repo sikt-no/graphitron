@@ -7916,6 +7916,41 @@ COMMENT ON COLUMN graphitron_discriminated_participant.container_name IS 'the co
 COMMENT ON COLUMN graphitron_discriminated_participant.member_type_name IS 'the member; with the graph and the container, the key';
 COMMENT ON COLUMN graphitron_discriminated_participant.discriminator_value IS 'the value its @discriminator says the column holds for a row of this member, as written: the database''s own spelling, an enum column''s literal. A member with none, a value a sibling shares and a value outside an enum column''s literals state no row, each a defect at the application';
 
+-- Which members of a union or interface share a table that nothing tells apart, decided once for the
+-- refusal at the container's declaration and for every rule that stays quiet beside it.
+CREATE TABLE graphitron_shared_table_member (
+  graph_name        VARCHAR NOT NULL,
+  container_name    VARCHAR NOT NULL,
+  member_type_name  VARCHAR NOT NULL,
+  table_source_name VARCHAR NOT NULL,
+  table_schema      VARCHAR NOT NULL,
+  table_name        VARCHAR NOT NULL,
+  source_name       VARCHAR NOT NULL,
+  source_line       INT     NOT NULL,
+  source_column     INT     NOT NULL,
+  PRIMARY KEY (graph_name, container_name, member_type_name),
+  -- The membership, the member's binding and the container's declaration, so a member that leaves,
+  -- moves table or a declaration the document stops writing takes its row.
+  FOREIGN KEY (graph_name, container_name, member_type_name)
+    REFERENCES graphitron_type_member (graph_name, container_name, member_type_name) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, member_type_name, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_tabletype (graph_name, type_name, table_source_name, table_schema, table_name)
+    ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_type_declaration_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_shared_table_member IS 'A member of a union or interface bound to a table another of its members is bound to, with nothing telling them apart: one row per container and member on such a table. For example union SharedOccupant = Customer | CustomerAlias, both on customer, draws Customer and CustomerAlias under SharedOccupant.';
+COMMENT ON COLUMN graphitron_shared_table_member.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_shared_table_member.container_name IS 'the union or interface, which writes no @discriminate and is not Node, whose members an id''s type id tells apart';
+COMMENT ON COLUMN graphitron_shared_table_member.member_type_name IS 'the object member; with the graph and the container, the key';
+COMMENT ON COLUMN graphitron_shared_table_member.table_source_name IS 'the catalog partition of the table the member shares';
+COMMENT ON COLUMN graphitron_shared_table_member.table_schema IS 'the SQL schema of the same';
+COMMENT ON COLUMN graphitron_shared_table_member.table_name IS 'the table the member is bound to, graphitron_tabletype''s binding of it, which another member of the container is bound to as well';
+COMMENT ON COLUMN graphitron_shared_table_member.source_name IS 'the file of the container''s declaration, the one written without extend, where the refusal is reported';
+COMMENT ON COLUMN graphitron_shared_table_member.source_line IS 'the declaration''s line, 1-based';
+COMMENT ON COLUMN graphitron_shared_table_member.source_column IS 'the declaration''s column, 1-based';
+
 -- A type the schema leads to, whatever runs on it (Alf, 2026-11-19): a field nothing reaches is one
 -- nothing in the schema leads to, its type no root and returned by no field of a reached type, itself
 -- or as a member of a union or interface the field returns. A fact of the types, stated before the
@@ -15723,6 +15758,7 @@ INSERT INTO meta_stage_write VALUES
   ('table-types', 'graphitron_joined_interface'),
   ('table-types', 'graphitron_discriminate_column'),
   ('table-types', 'graphitron_discriminated_participant'),
+  ('table-types', 'graphitron_shared_table_member'),
   ('table-types', 'graphitron_entry_defect'),
   ('table-types', 'graphitron_defect'),
   ('table-types', 'graphitron_defect_detail'),
@@ -17595,6 +17631,9 @@ INSERT INTO meta_grain VALUES
   ('discriminated-participant',
    'one member of one discriminated interface or union, told apart by its value, in one graph',
    'graph_name, container_name, member_type_name', 'sdl'),
+  ('shared-table-member',
+   'one member of one union or interface on a table another of its members shares, nothing telling them apart, in one graph',
+   'graph_name, container_name, member_type_name', 'catalog'),
   ('node-type',
    'one graph type that is a node, in one graph',
    'graph_name, type_name', 'catalog'),
@@ -18144,7 +18183,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SERVICE_DISCRIMINATED_OWN_TABLE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SERVICE_DISCRIMINATED_OWN_TABLE_UNSUPPORTED',
    'A @service returns an interface or union whose participants a discriminator tells apart on one shared table, and one of them is told apart by a table of its own, which the service''s lift does not read yet: keep every participant on the shared table, or read the rows with a field graphitron fetches.'),
   ('PARTICIPANTS_SHARE_A_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANTS_SHARE_A_TABLE',
-   'An interface or union field has two participants on one table, neither told apart by a discriminator, so a row of the table cannot say which of them it is: model them as a single-table discriminated interface, @table with @discriminate, or split the types.'),
+   'A union or interface has two or more members bound to one table, and nothing tells them apart, so a row of the table cannot say which of them it is: put each member on a table of its own, or make the container an interface with @table and @discriminate, and a @discriminator on each member.'),
   ('PARTICIPANT_WITHOUT_PRIMARY_KEY', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_WITHOUT_PRIMARY_KEY',
    'An interface or union field has a participant on a table with no primary key, and the read over its participants keys each row by its table''s primary key to order it and hand it to its type: give the table a primary key, or leave the type out of the interface or union.'),
   ('PARTICIPANT_KEYS_DIFFER_IN_ARITY', 'error', 'GRAPHITRON', 'GRAPHITRON_PARTICIPANT_KEYS_DIFFER_IN_ARITY',
@@ -20091,6 +20130,10 @@ INSERT INTO meta_relation VALUES
    'A member of a discriminated interface or union and the value of its discriminating column that says a row is this member: one row per container and member its column tells apart.',
    'For example FilmContent under Content is FILM, and ShortContent SHORT.',
    'Which value says which member is decided once per container and member: a member with none, a value a sibling shares and a value outside an enum column''s literals state no row. The occurrence participants read it at every occurrence of the container, and a node id named for the container reads it to compare a member''s key and value together where members share a table, so neither decides it again. Written by the table-types stage after graphitron_discriminate_column, staged on its key.'),
+  ('graphitron_shared_table_member', 'shared-table-member', 'graphitron',
+   'A member of a union or interface bound to a table another of its members is bound to, with nothing telling them apart: one row per container and member on such a table.',
+   'For example union SharedOccupant = Customer | CustomerAlias, both on customer, draws Customer and CustomerAlias under SharedOccupant.',
+   'Whether a container''s members share a table nothing tells apart is decided once: the container writes no @discriminate, is not Node, and has a declaration written without extend. PARTICIPANTS_SHARE_A_TABLE is raised at that declaration from these rows, a part per row, and the node id slot deferral stays quiet at a container with rows here, so one mistake draws one finding. Written by the table-types stage off the bindings and memberships, staged on its key.'),
   ('graphitron_node', 'node-type', 'graphitron',
    'Which of a graph''s types are nodes, with the wire type id each answers to and what backs each: one row per node type, from the authored population and the published one alike.',
    'For example a Customer with @node over @table draws a TABLE row, as does a type implementing Node over a table whose class publishes __NODE_TYPE_ID; a Personbruker with @node and no @table that a @construct returns draws a CONSTRUCTED row; a @node with neither draws none.',

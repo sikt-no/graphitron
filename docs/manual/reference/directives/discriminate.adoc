@@ -62,6 +62,7 @@ A connection returning the interface under a parent reads the same way for a who
 * Every implementing object must carry xref:table.adoc[`@table`] and declare xref:discriminator.adoc[`@discriminator(value:)`]. The build fails at `@discriminate` naming each implementer that lacks either, since no value could tell its rows apart.
 * No two implementers may declare the same value. The build fails at each of them, since the value would tell neither apart.
 * An implementer sits on the interface's `@table`, or on a table of its own joined to it, as <<participants-on-a-table-of-their-own>> describes. For polymorphism across unrelated tables, with no shared table holding a discriminator, omit `@discriminate` and use the multi-table fetcher instead.
+* `@discriminate` is the only way to put two implementers on one table: an interface or union without it, two of whose types are bound to one table, is refused at its declaration, nothing telling their rows apart.
 * A field returning an interface one of whose implementers is on a detail table of its own filters its rows on the interface's table, at the root and in a connection or a list under a parent: its own `@condition`, a `@condition` on an argument or an input field, and a column-compared argument are applied there; see xref:condition.adoc[`@condition`].
 * `@discriminate` cannot be combined with disjoint-table union members. The same single-table requirement applies.
 

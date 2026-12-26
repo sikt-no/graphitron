@@ -1,8 +1,10 @@
 -- Participant defect rule: the rows the occurrence-participants stage writes into
 -- graphitron_entry_defect.
 -- The occurrence-participants stage's own defects: a @service whose participants are told apart other
--- than by one column of one shared table, and two participants told apart by one table, at the field.
--- The detail names the participant.
+-- than by one column of one shared table, and participants told apart by their tables whose tables the
+-- combined read cannot key alike, at the field. The detail names the participant. Two participants on
+-- one table nothing tells apart are the table-types stage's PARTICIPANTS_SHARE_A_TABLE, at the union or
+-- interface; Node, the one container it does not refuse, is read only by node fetchers.
 -- A participant of a @service's target that a discriminator does not tell apart on the shared table,
 -- beside one it does: told apart by its own table, or on a table of its own. The service's lift reads
 -- every participant off the one shared row, so it is refused until a lift reading several tables is
@@ -22,34 +24,11 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
                 WHERE dp.graph_name = p.graph_name AND dp.coordinate = p.coordinate
                   AND dp.recognized_by = 'DISCRIMINATOR')
 UNION ALL
--- A participant told apart by its table, beside another of the same occurrence on the same table:
--- their rows are records of one class, so neither the record a row is nor the union of the
--- participants' reads tells them apart. At the field, naming each participant after the first by
--- name; the remedy is a discriminated interface on the one table, or types split apart. A node
--- fetcher, a LOOKUP returning Node, tells its rows apart by the id's type id instead, and a
--- @service by the records it returns, so neither is read once per participant table.
-SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
-       'PARTICIPANTS_SHARE_A_TABLE', p.participant_type, 'occurrence-participants'
-  FROM graphitron_occurrence_participant p
-  JOIN graphitron_occurrence_participant q
-    ON q.graph_name = p.graph_name AND q.coordinate = p.coordinate
-   AND q.recognized_by = 'TABLE' AND q.participant_type < p.participant_type
-   AND q.table_source_name = p.table_source_name AND q.table_schema = p.table_schema
-   AND q.table_name = p.table_name
-  JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
-  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-  JOIN graphql_ast_field_definition_entry d
-    ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
-  LEFT JOIN graphitron_producer pr
-    ON pr.graph_name = f.graph_name AND pr.type_name = f.type_name AND pr.field_name = f.field_name
- WHERE p.graph_name = ?1 AND p.recognized_by = 'TABLE'
-   AND NOT (pr.kind = 'LOOKUP' AND f.named_type = 'Node')
-   AND (pr.kind IS NULL OR pr.kind <> 'SERVICE')
-UNION ALL
 -- A participant told apart by its table, on a table with no primary key: the combined read keys each
 -- participant's rows by their table's primary key, ordering and handing each row to its type by it,
--- so a row of a table without one is not identified. At the field, naming the participant, on the
--- fields PARTICIPANTS_SHARE_A_TABLE judges, at the root and below, and not where a discriminator tells
+-- so a row of a table without one is not identified. At the field, naming the participant, at the root
+-- and below, not at a node fetcher, which tells its rows apart by the id's type id, nor at a @service,
+-- which tells them apart by the records it returns, and not where a discriminator tells
 -- the participants apart on a shared table, which keys them by that table.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        'PARTICIPANT_WITHOUT_PRIMARY_KEY', p.participant_type, 'occurrence-participants'
