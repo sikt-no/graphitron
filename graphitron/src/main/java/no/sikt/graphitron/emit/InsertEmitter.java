@@ -12,7 +12,6 @@ import no.sikt.graphitron.render.CatalogRefs;
 
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -57,8 +56,7 @@ import java.util.function.Function;
  * {@code @outbox} messages with it, and every read after it runs in a fresh transaction. What the body
  * hands back is the field's: the rows written, lifted by their keys onto the field's type
  * ({@link LiftEmitter#lift}); their node ids; or, for a payload, the written records themselves, which
- * the payload's fields read: a field reading the rows by their keys is the lift of them all, and a
- * field encoding their node ids encodes each. A row written that a read after the commit does not
+ * the payload's fields read as children of them ({@link HandedChildEmitter}). A row written that a read after the commit does not
  * find, deleted since or hidden by row-level security, is a miss there: null in its place, in the
  * input's order, and the write stands.
  */
@@ -104,26 +102,16 @@ public final class InsertEmitter {
     }
 
     /**
-     * The insert rendered, into the class {@code host}: its body; the methods the body and the payload's
-     * fields call, the record build and the lifts; each payload field's method by the field's name,
-     * {@code (DataFetchingEnvironment env, DSLContext dsl, List<? extends Record> written)}; the outbox
-     * companions; and whether they read {@link OutboxEmitter#JSON_VALUE_HELPER}.
+     * The insert rendered, into the class {@code host}: its body; the methods the body calls, the
+     * record build and the lifts; the outbox companions; and whether they read
+     * {@link OutboxEmitter#JSON_VALUE_HELPER}.
      */
-    public record Rendered(MethodSpec body, List<MethodSpec> helpers, Map<String, MethodSpec> payloadFields,
-                           List<MethodSpec> companions, boolean readsJsonValue) {
+    public record Rendered(MethodSpec body, List<MethodSpec> helpers, List<MethodSpec> companions,
+                           boolean readsJsonValue) {
         public Rendered {
             helpers = List.copyOf(helpers);
-            payloadFields = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(payloadFields));
             companions = List.copyOf(companions);
         }
-    }
-
-    /**
-     * The name of the method reading the payload field {@code fieldName} off what {@code row} wrote,
-     * {@code (DataFetchingEnvironment env, DSLContext dsl, List<? extends Record> written)}.
-     */
-    public static String payloadFieldMethod(InsertQuery.Row row, String fieldName) {
-        return row.name() + capitalized(fieldName);
     }
 
     /** The type the body answers for {@code row}. */
@@ -131,8 +119,7 @@ public final class InsertEmitter {
         return switch (row.answer()) {
             case Answer.Records records -> records.lift().list() ? ParameterizedTypeName.get(LIST, RECORD) : RECORD;
             case Answer.Ids ids -> ids.list() ? ParameterizedTypeName.get(LIST, STRING) : STRING;
-            case Answer.Payload payload -> handsOneRecord(row, payload) ? recordClass(row)
-                : ParameterizedTypeName.get(RESULT, recordClass(row));
+            case Answer.Payload payload -> ParameterizedTypeName.get(RESULT, recordClass(row));
         };
     }
 
@@ -144,7 +131,6 @@ public final class InsertEmitter {
                                   Runtime runtime) {
         var columns = row.build();
         var helpers = new ArrayList<MethodSpec>();
-        var payloadFields = new LinkedHashMap<String, MethodSpec>();
         String recordHelper = row.name() + "Record";
         helpers.add(BuildEmitter.recordHelper(columns.build(), recordHelper, runtime.decode()));
 
@@ -235,69 +221,13 @@ public final class InsertEmitter {
             case Answer.Ids ids -> body.addStatement(ids.list()
                 ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(row, ids.node(), "r", runtime))
                 : CodeBlock.of("return $L", encode(row, ids.node(), "rows.get(0)", runtime)));
-            case Answer.Payload payload -> {
-                if (handsOneRecord(row, payload)) {
-                    // A payload the classified model's fetchers also read, as the one record of a single write.
-                    body.addStatement("return rows.isEmpty() ? null : rows.get(0)");
-                } else {
-                    body.addStatement("$T out = $T.using(dsl.configuration()).newResult($L)", valueType(row), DSL, table)
-                        .addStatement("out.addAll(rows)")
-                        .addStatement("return out");
-                }
-                // A payload the classified model's fetchers read renders no field of its own here.
-                for (var data : payload.keysOnly() ? List.<InsertQuery.DataField>of() : payload.data()) {
-                    var lift = data.lift();
-                    String name = payloadFieldMethod(row, data.fieldName());
-                    var projection = runtime.projectionOf().apply(lift.targetType());
-                    boolean session = runtime.projectsWithSession().test(lift.targetType());
-                    helpers.add(LiftEmitter.lift(lift, name + "Lift", projection, runtime.selectionOccurrences(),
-                        Optional.empty(), session));
-                    var field = MethodSpec.methodBuilder(name)
-                        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                        .addParameter(ENV, "env")
-                        .addParameter(DSL_CONTEXT, "dsl")
-                        .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "written");
-                    if (lift.list()) {
-                        field.returns(ParameterizedTypeName.get(LIST, RECORD))
-                            .addStatement("$T<$T> lifted = $L(env, dsl, written)", LIST, RECORD, name + "Lift");
-                    } else {
-                        // A field of one row reads the first the insert handed down.
-                        field.returns(RECORD)
-                            .addStatement("if (written.isEmpty()) return null")
-                            .addStatement("$T lifted = $L(env, dsl, written.get(0))", RECORD, name + "Lift");
-                    }
-                    payloadFields.put(data.fieldName(), field.addStatement("return lifted").build());
-                }
-                for (var id : payload.keysOnly() ? List.<InsertQuery.IdField>of() : payload.ids()) {
-                    String name = payloadFieldMethod(row, id.fieldName());
-                    var method = MethodSpec.methodBuilder(name)
-                        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                        .addParameter(ENV, "env")
-                        .addParameter(DSL_CONTEXT, "dsl")
-                        .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "written");
-                    if (id.list()) {
-                        method.returns(ParameterizedTypeName.get(LIST, STRING))
-                            .addStatement("return written.stream().map(r -> $L).toList()", encode(row, id.node(), "r", runtime));
-                    } else {
-                        method.returns(STRING)
-                            .addStatement("return written.isEmpty() ? null : $L", encode(row, id.node(), "written.get(0)", runtime));
-                    }
-                    payloadFields.put(id.fieldName(), method.build());
-                }
-            }
+            // The payload holds the records written, which its fields read as children of them.
+            case Answer.Payload payload -> body
+                .addStatement("$T out = $T.using(dsl.configuration()).newResult($L)", valueType(row), DSL, table)
+                .addStatement("out.addAll(rows)")
+                .addStatement("return out");
         }
-        return new Rendered(body.build(), helpers, payloadFields,
-            transaction.companions(), transaction.readsJsonValue());
-    }
-
-    /**
-     * Whether the body hands {@code payload} the one record it wrote rather than a result of them: a
-     * payload whose fields the classified model's fetchers read ({@link Answer.Payload#keysOnly()}),
-     * holding no list, reads its parent as one record.
-     */
-    private static boolean handsOneRecord(InsertQuery.Row row, Answer.Payload payload) {
-        return payload.keysOnly() && !row.argumentList() && payload.data().stream().noneMatch(d -> d.lift().list())
-            && payload.ids().stream().noneMatch(InsertQuery.IdField::list);
+        return new Rendered(body.build(), helpers, transaction.companions(), transaction.readsJsonValue());
     }
 
     /** What the body answers for an empty list argument, nothing written. */
@@ -337,9 +267,5 @@ public final class InsertEmitter {
             .toList();
         return CodeBlock.of("$T.$L($L)", runtime.decode().nodeIdEncoder(),
             NodeIdHelperNames.encode(node.typeName()), CodeBlock.join(values, ", "));
-    }
-
-    private static String capitalized(String name) {
-        return Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 }

@@ -32,8 +32,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * What a write's payload field answers when its lift is emitted from the store's lift of it and run
  * against PostgreSQL, over the {@code scenarios/write-payload-lift} fact document. The field reads
- * after the write: it starts at the rows written, by their key, and follows its path from them, as any
- * lift after a load reads: a path reaching one row unfiltered answers every row written in its own
+ * after the write, as a child of the rows written, each row its own parent's one record as the field's
+ * fetcher hands them to its loader ({@link HandedChildEmitter}): it starts at the rows written, by their
+ * key, and follows its path from them, as any lift after a load reads: a path reaching one row unfiltered answers every row written in its own
  * slot, in the order the rows were written, a null where the path reaches no row; a path reaching
  * several answers the rows found, in the order the rows were written and then by the terminal table's
  * key. A row written that is gone answers as a path reaching nothing does, with no path or along one.
@@ -91,13 +92,28 @@ class WritePayloadLiftExecutionTest {
         return r;
     }
 
-    @SuppressWarnings("unchecked")
+    /**
+     * A list field's lift over {@code written}, each row written its own parent's one record, as the
+     * field's fetcher hands them to its loader, the parents' answers in their order.
+     */
     private static List<Record> lift(String name, List<? extends Record> written) throws Exception {
-        return (List<Record>) lifts.get(name).invoke(null, ENV, TestDatabase.dsl(), written);
+        return lift(name, ENV, written);
     }
 
+    @SuppressWarnings("unchecked")
+    private static List<Record> lift(String name, DataFetchingEnvironment env, List<? extends Record> written)
+            throws Exception {
+        var answers = (List<List<Record>>) lifts.get(name).invoke(null, env, TestDatabase.dsl(),
+            written.stream().map(List::of).toList());
+        var flat = new ArrayList<Record>();
+        answers.forEach(flat::addAll);
+        return flat;
+    }
+
+    /** A single field's lift over the one row written, its parent's. */
+    @SuppressWarnings("unchecked")
     private static Record single(String name, Record written) throws Exception {
-        return (Record) lifts.get(name).invoke(null, ENV, TestDatabase.dsl(), written);
+        return ((List<Record>) lifts.get(name).invoke(null, ENV, TestDatabase.dsl(), List.of(written))).get(0);
     }
 
     @Test
@@ -173,12 +189,10 @@ class WritePayloadLiftExecutionTest {
             .containsExactly(1, 3, 5, 1, 1, 3, 4);
     }
 
-    @SuppressWarnings("unchecked")
     private static List<Record> castRecentFilms(int minLength, Record... written) throws Exception {
         var env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
             .arguments(Map.of("minLength", minLength)).build();
-        return (List<Record>) lifts.get("retitleFilm_castRecentFilms").invoke(null, env, TestDatabase.dsl(),
-            List.of(written));
+        return lift("retitleFilm_castRecentFilms", env, List.of(written));
     }
 
     /** Film 999999 holds no row: the key a row written hands, gone before the payload is read. */

@@ -211,6 +211,7 @@ public final class PlanCompileGraph {
             addInsertEdges();
             addDeleteEdges();
             addUpdateEdges();
+            addHandedChildEdges();
             addFetcherEdgeRows();
             addEncoderLeafEdges();
             addEnumHelperLeafEdges();
@@ -787,10 +788,9 @@ public final class PlanCompileGraph {
         /**
          * The inserts the store renders, which launch through no row: the parent's fetchers class
          * projects the rows written through the projection unit of each type it lifts them onto, and
-         * encodes a node id through the encoder, which also decodes one an input carries; a payload only
-         * inserts return gets a fetchers class of its own, which calls the insert's parent class for
-         * every field it reads the rows written through. The selection occurrences are a frozen
-         * scaffold every fetchers class already reaches.
+         * encodes a node id through the encoder, which also decodes one an input carries; a payload's
+         * fields are its own fetchers class's ({@link #addHandedChildEdges}). The selection occurrences
+         * are a frozen scaffold every fetchers class already reaches.
          */
         private void addInsertEdges() {
             for (var row : no.sikt.graphitron.emit.InsertQuery.read(store)) {
@@ -812,18 +812,8 @@ public final class PlanCompileGraph {
                     }
                     case no.sikt.graphitron.emit.InsertQuery.Answer.Ids ids ->
                         precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
-                    case no.sikt.graphitron.emit.InsertQuery.Answer.Payload payload -> {
-                        if (!payload.keysOnly()) {
-                            payload.data().forEach(d -> precise(owner, units.typeClass(d.lift().targetType())));
-                            if (!payload.ids().isEmpty()) {
-                                precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
-                            }
-                            UnitRef payloadFetchers = fetchersByTypeName.get(payload.typeName());
-                            if (payloadFetchers != null) {
-                                precise(payloadFetchers, owner);
-                            }
-                        }
-                    }
+                    // The payload's fields read the records written in the payload's own fetchers class.
+                    case no.sikt.graphitron.emit.InsertQuery.Answer.Payload payload -> { }
                 }
             }
         }
@@ -831,9 +821,8 @@ public final class PlanCompileGraph {
         /**
          * The deletes the store renders, which launch through no row: the parent's fetchers class
          * encodes the node ids of the rows deleted through the encoder, which also decodes one an input
-         * carries, and throws the miss exception under failOnMissing; a payload only deletes return gets
-         * a fetchers class of its own, which calls the delete's parent class for every id field it
-         * encodes.
+         * carries, and throws the miss exception under failOnMissing; a payload's fields are its own
+         * fetchers class's ({@link #addHandedChildEdges}).
          */
         private void addDeleteEdges() {
             for (var row : no.sikt.graphitron.emit.DeleteQuery.read(store)) {
@@ -847,12 +836,6 @@ public final class PlanCompileGraph {
                 if (row.onMiss().filter(m -> m == no.sikt.graphitron.emit.DeleteQuery.OnMiss.FAIL).isPresent()) {
                     precise(owner, require(GlobalUnitKind.ZERO_ROWS_MATCHED_EXCEPTION));
                 }
-                if (row.answer() instanceof no.sikt.graphitron.emit.DeleteQuery.Answer.Payload payload) {
-                    UnitRef payloadFetchers = fetchersByTypeName.get(payload.typeName());
-                    if (payloadFetchers != null) {
-                        precise(payloadFetchers, owner);
-                    }
-                }
             }
         }
 
@@ -860,9 +843,8 @@ public final class PlanCompileGraph {
          * The updates the store renders, which launch through no row, read as the inserts are: the
          * parent's fetchers class projects the rows written through the projection unit of each type it
          * lifts them onto, encodes a node id through the encoder, which also decodes one an input
-         * carries, and throws the miss exception where a list into a payload fails on a miss; a payload
-         * only updates return gets a fetchers class of its own, which calls the update's parent class
-         * for every field it reads the rows written through.
+         * carries, and throws the miss exception where a list into a payload fails on a miss; a payload's
+         * fields are its own fetchers class's ({@link #addHandedChildEdges}).
          */
         private void addUpdateEdges() {
             for (var row : no.sikt.graphitron.emit.UpdateQuery.read(store)) {
@@ -886,18 +868,36 @@ public final class PlanCompileGraph {
                     }
                     case no.sikt.graphitron.emit.InsertQuery.Answer.Ids ids ->
                         precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
-                    case no.sikt.graphitron.emit.InsertQuery.Answer.Payload payload -> {
-                        if (!payload.keysOnly()) {
-                            payload.data().forEach(d -> precise(owner, units.typeClass(d.lift().targetType())));
-                            if (!payload.ids().isEmpty()) {
-                                precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
-                            }
-                            UnitRef payloadFetchers = fetchersByTypeName.get(payload.typeName());
-                            if (payloadFetchers != null) {
-                                precise(payloadFetchers, owner);
-                            }
-                        }
+                    // The payload's fields read the records written in the payload's own fetchers class.
+                    case no.sikt.graphitron.emit.InsertQuery.Answer.Payload payload -> { }
+                }
+            }
+        }
+
+        /**
+         * The objects a root write or routine hands its records to, whose fields the store renders in
+         * the object's own fetchers class: each lift projects through the projection unit of the type
+         * it lifts onto, and an id field encodes through the encoder. The selection occurrences and the
+         * connection runtime are scaffolds every fetchers class already reaches.
+         */
+        private void addHandedChildEdges() {
+            var rows = no.sikt.graphitron.emit.HandedChildQuery.read(store);
+            for (var occurrence : rows.occurrences()) {
+                UnitRef owner = fetchersByTypeName.get(occurrence.typeName());
+                if (owner == null || !owner.packageName().endsWith("." + GeneratedUnits.SUB_FETCHERS)) {
+                    throw new IllegalStateException("the handed child " + occurrence.coordinate()
+                        + " has no fetchers class for its type " + occurrence.typeName());
+                }
+                var units = new GeneratedUnits(owner.packageName().substring(0,
+                    owner.packageName().length() - GeneratedUnits.SUB_FETCHERS.length() - 1));
+                switch (occurrence.read()) {
+                    case no.sikt.graphitron.emit.HandedChildQuery.Read.Lift lift -> {
+                        precise(owner, units.typeClass(lift.lift().targetType()));
+                        declared(owner, require(GlobalUnitKind.SELECTION_OCCURRENCES));
                     }
+                    case no.sikt.graphitron.emit.HandedChildQuery.Read.Id id ->
+                        precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
+                    case no.sikt.graphitron.emit.HandedChildQuery.Read.Errors errors -> { }
                 }
             }
         }

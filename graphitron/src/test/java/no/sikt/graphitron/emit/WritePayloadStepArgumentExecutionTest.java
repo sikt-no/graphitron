@@ -77,13 +77,18 @@ class WritePayloadStepArgumentExecutionTest {
         return r;
     }
 
-    /** The film ids the lift {@code name} answers for film 1 written, the field's arguments {@code arguments}. */
+    /**
+     * The film ids the lift {@code name} answers for film 1 written, the field's arguments
+     * {@code arguments}: the one parent's answer, the row written its one record, as the field's
+     * fetcher hands it to its loader.
+     */
     @SuppressWarnings("unchecked")
     private static List<Object> filmIds(String name, Map<String, Object> arguments) throws Exception {
         DataFetchingEnvironment env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
             .arguments(arguments).build();
-        var rows = (List<Record>) lifts.get(name).invoke(null, env, TestDatabase.dsl(), List.of(film(1)));
-        return rows.stream().map(r -> r.get(Tables.FILM.FILM_ID.getName())).toList();
+        var answers = (List<List<Record>>) lifts.get(name).invoke(null, env, TestDatabase.dsl(),
+            List.of(List.of(film(1))));
+        return answers.get(0).stream().map(r -> r.get(Tables.FILM.FILM_ID.getName())).toList();
     }
 
     private static List<Integer> rated(MpaaRating... ratings) {

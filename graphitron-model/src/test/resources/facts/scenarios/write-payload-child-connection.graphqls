@@ -1,0 +1,61 @@
+# Each field of a write's payload runs on its own occurrence's connection, never the write's, under a
+# database-per-tenant build whose tenant column is film_id. Mutation.retitleFilms and
+# Mutation.renameFilms update films, each routed by the tenant its input's ids name. Their payload's
+# films are film's own rows, a tenant's, so each field inherits the key its write handed down; its
+# languages follow film_language_id_fkey to language, which holds no tenant column, so each field runs
+# on the key with an empty tenant part though the write was routed. Its ids encode each film's node id
+# off the rows written and read no table. One payload type, two writes returning it: every field has
+# an occurrence under each.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type Language @table(name: "language") { name: String }
+
+input FilmRetitle { id: ID! @nodeId(typeName: "Film") title: String }
+
+type FilmsPayload {
+  films: [Film]
+  languages: [Language] @reference(path: [{key: "film_language_id_fkey"}])
+  ids: [ID!]! @nodeId(typeName: "Film")
+}
+
+type Query { languages: [Language!]! }
+
+type Mutation {
+  retitleFilms(in: [FilmRetitle!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
+  renameFilms(in: [FilmRetitle!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+# The writes are routed; the films inherit the key handed down, and the languages run on the key with
+# an empty tenant part. The ids read no table, so the store states them no connection.
+extend schema @expectEquals(relation: "graphitron_occurrence_connection",
+    where: "coordinate LIKE 'Mutation.%'", rows: """
+  coordinate,                      outcome
+  Mutation.renameFilms,            ROUTED
+  Mutation.renameFilms.films,      INHERIT
+  Mutation.renameFilms.languages,  UNSCOPED
+  Mutation.retitleFilms,           ROUTED
+  Mutation.retitleFilms.films,     INHERIT
+  Mutation.retitleFilms.languages, UNSCOPED
+  """)
+
+# Every field is lifted off the rows written, or encodes their node ids.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                      read,    arity, key_table, origin, path_target_type, start_position
+  Mutation.renameFilms.films,      COLUMNS, MANY,  film,      TARGET, Film,
+  Mutation.renameFilms.languages,  COLUMNS, MANY,  film,      SOURCE, Language,
+  Mutation.retitleFilms.films,     COLUMNS, MANY,  film,      TARGET, Film,
+  Mutation.retitleFilms.languages, COLUMNS, MANY,  film,      SOURCE, Language,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type",
+    where: "coordinate LIKE 'Mutation.%.ids'", rows: """
+  coordinate,                node_type_name
+  Mutation.renameFilms.ids,  Film
+  Mutation.retitleFilms.ids, Film
+  """)

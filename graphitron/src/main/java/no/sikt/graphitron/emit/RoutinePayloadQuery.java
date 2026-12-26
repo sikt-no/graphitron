@@ -74,13 +74,14 @@ public final class RoutinePayloadQuery {
 
     /**
      * Every admitted read, keyed by its coordinate, and beside each its frame from {@link FrameQuery},
-     * its connection and the re-reading field's from {@link ConnectionQuery} where the store states
-     * them, the re-reading field's lift from {@link LiftQuery}, the graph's node id decodes, which an
-     * argument's decode is resolved against, the types whose projection reads the session, and the
-     * Java type the graph's tenant columns agree on, where a routed key is built.
+     * its connection from {@link ConnectionQuery} where the store states one, the graph's node id
+     * decodes, which an argument's decode is resolved against, the types whose projection reads the
+     * session, and the Java type the graph's tenant columns agree on, where a routed key is built. The
+     * re-reading field is a child of the records the read hands it, which {@link HandedChildEmitter}
+     * renders.
      */
     public record Rows(List<Row> rows, Map<String, FrameQuery.Row> frames,
-                       Map<String, ConnectionQuery.Row> connections, Map<String, LiftQuery.Row> lifts,
+                       Map<String, ConnectionQuery.Row> connections,
                        Optional<NodeIdDecodeQuery> decodes, Set<String> sessionProjections,
                        Optional<String> tenantType) {
 
@@ -88,7 +89,6 @@ public final class RoutinePayloadQuery {
             rows = List.copyOf(rows);
             frames = Map.copyOf(frames);
             connections = Map.copyOf(connections);
-            lifts = Map.copyOf(lifts);
             Objects.requireNonNull(decodes, "decodes");
             sessionProjections = Set.copyOf(sessionProjections);
             Objects.requireNonNull(tenantType, "tenantType");
@@ -96,25 +96,21 @@ public final class RoutinePayloadQuery {
 
         /** No rows: a graph with no such read, or a run with no store. */
         public static Rows empty() {
-            return new Rows(List.of(), Map.of(), Map.of(), Map.of(), Optional.empty(), Set.of(), Optional.empty());
+            return new Rows(List.of(), Map.of(), Map.of(), Optional.empty(), Set.of(), Optional.empty());
         }
 
         /**
-         * These rows with each one's frame, connections and lift out of the graph's, the rest dropped.
-         * A read is a root occurrence, which {@link FrameQuery} frames by construction, and its
-         * re-reading field is a {@link LiftQuery} row by the same facts admission reads, so a row with
-         * either missing is drift between the queries.
+         * These rows with each one's frame and connection out of the graph's, the rest dropped. A read
+         * is a root occurrence, which {@link FrameQuery} frames by construction, so a row with none is
+         * drift between the queries.
          */
         public Rows framed(List<FrameQuery.Row> graphFrames, Map<String, ConnectionQuery.Row> graphConnections,
-                           List<LiftQuery.Row> graphLifts, NodeIdDecodeQuery graphDecodes,
-                           Set<String> graphSessionProjections, Optional<String> graphTenantType) {
+                           NodeIdDecodeQuery graphDecodes, Set<String> graphSessionProjections,
+                           Optional<String> graphTenantType) {
             var byFrame = new LinkedHashMap<String, FrameQuery.Row>();
             graphFrames.forEach(f -> byFrame.put(f.coordinate(), f));
-            var byLift = new LinkedHashMap<String, LiftQuery.Row>();
-            graphLifts.forEach(l -> byLift.put(l.coordinate(), l));
             var ownFrames = new LinkedHashMap<String, FrameQuery.Row>();
             var ownConnections = new LinkedHashMap<String, ConnectionQuery.Row>();
-            var ownLifts = new LinkedHashMap<String, LiftQuery.Row>();
             for (var r : rows) {
                 var frame = byFrame.get(r.coordinate());
                 if (frame == null) {
@@ -122,21 +118,12 @@ public final class RoutinePayloadQuery {
                         + r.coordinate() + " has a routine payload row and no frame; the two queries have drifted");
                 }
                 ownFrames.put(r.coordinate(), frame);
-                var lift = byLift.get(r.reReadCoordinate());
-                if (lift == null) {
-                    throw new IllegalStateException("Graphitron generator bug (routine payload lift): "
-                        + r.reReadCoordinate() + " re-reads a routine payload and has no lift; the two"
-                        + " queries have drifted");
-                }
-                ownLifts.put(r.reReadCoordinate(), lift);
-                for (var coordinate : List.of(r.coordinate(), r.reReadCoordinate())) {
-                    var connection = graphConnections.get(coordinate);
-                    if (connection != null) {
-                        ownConnections.put(coordinate, connection);
-                    }
+                var connection = graphConnections.get(r.coordinate());
+                if (connection != null) {
+                    ownConnections.put(r.coordinate(), connection);
                 }
             }
-            return new Rows(rows, ownFrames, ownConnections, ownLifts, Optional.of(graphDecodes),
+            return new Rows(rows, ownFrames, ownConnections, Optional.of(graphDecodes),
                 graphSessionProjections, graphTenantType);
         }
 
@@ -147,54 +134,15 @@ public final class RoutinePayloadQuery {
                 .findFirst();
         }
 
-        /**
-         * The rows whose re-reading field is {@code typeName.fieldName}, a field of a payload type: one
-         * per read returning it.
-         */
-        public List<Row> reReadsAt(String typeName, String fieldName) {
-            return rows.stream()
-                .filter(r -> r.payloadType().equals(typeName) && r.reRead().fieldName().equals(fieldName))
-                .toList();
-        }
-
-        /**
-         * The payload types a read returns, each with its re-reading fields, in name order: the fields
-         * these rows' fetchers are.
-         */
-        public Map<String, List<String>> payloadFields() {
-            var out = new java.util.TreeMap<String, java.util.TreeSet<String>>();
-            rows.forEach(r -> out.computeIfAbsent(r.payloadType(), k -> new java.util.TreeSet<>())
-                .add(r.reRead().fieldName()));
-            var copy = new LinkedHashMap<String, List<String>>();
-            out.forEach((type, fields) -> copy.put(type, List.copyOf(fields)));
-            return copy;
-        }
-
         public FrameQuery.Row frameFor(Row row) {
             return Optional.ofNullable(frames.get(row.coordinate())).orElseThrow(() -> new IllegalStateException(
                 "Graphitron generator bug (routine payload frame): " + row.coordinate()
                 + "'s rows were read with no frame beside them"));
         }
 
-        public LiftQuery.Row liftFor(Row row) {
-            return Optional.ofNullable(lifts.get(row.reReadCoordinate())).orElseThrow(() -> new IllegalStateException(
-                "Graphitron generator bug (routine payload lift): " + row.reReadCoordinate()
-                + "'s rows were read with no lift beside them"));
-        }
-
         /** The read's connection, empty where the store states none. */
         public Optional<ConnectionQuery.Row> connectionFor(Row row) {
             return Optional.ofNullable(connections.get(row.coordinate()));
-        }
-
-        /** The re-reading field's connection, empty where the store states none. */
-        public Optional<ConnectionQuery.Row> reReadConnectionFor(Row row) {
-            return Optional.ofNullable(connections.get(row.reReadCoordinate()));
-        }
-
-        /** Whether {@code typeName}'s projection reads the session, so a lift onto it hands over the connection. */
-        public boolean projectsWithSession(String typeName) {
-            return sessionProjections.contains(typeName);
         }
 
         /** The decode of {@code argument}'s node id, as {@link RoutineArgumentQuery#decodeFor} resolves it. */
@@ -233,7 +181,7 @@ public final class RoutinePayloadQuery {
                 r.reReadCoordinate(),
                 new ReRead(r.reReadField(), r.reReadTable(), r.reReadList(), captured)));
         }
-        return new Rows(rows, Map.of(), Map.of(), Map.of(), Optional.empty(), Set.of(), Optional.empty());
+        return new Rows(rows, Map.of(), Map.of(), Optional.empty(), Set.of(), Optional.empty());
     }
 
     /**

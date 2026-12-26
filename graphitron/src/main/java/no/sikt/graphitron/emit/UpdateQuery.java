@@ -180,29 +180,6 @@ public final class UpdateQuery {
         public Optional<ConnectionQuery.Row> connectionFor(String coordinate) {
             return Optional.ofNullable(connections.get(coordinate));
         }
-
-        /**
-         * The payload types whose fields the store renders off an update, each with its fields in
-         * declaration order, read off the first update returning each; a payload returned by a field
-         * other than an insert or an update is read by that field's fetchers instead.
-         */
-        public Map<String, List<String>> payloadFields() {
-            var out = new java.util.TreeMap<String, List<String>>();
-            for (var row : rows) {
-                if (row.answer() instanceof InsertQuery.Answer.Payload payload && !payload.keysOnly()) {
-                    out.computeIfAbsent(payload.typeName(), k -> payload.fieldNames());
-                }
-            }
-            return out;
-        }
-
-        /** The first update returning the payload {@code typeName} whose fields the store renders. */
-        public Optional<Row> payloadRenderedBy(String typeName) {
-            return rows.stream()
-                .filter(r -> r.answer() instanceof InsertQuery.Answer.Payload p && !p.keysOnly()
-                    && p.typeName().equals(typeName))
-                .findFirst();
-        }
     }
 
     /** Every update, with what its fetchers are rendered from. */

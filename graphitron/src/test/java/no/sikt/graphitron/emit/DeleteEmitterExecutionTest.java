@@ -64,14 +64,15 @@ class DeleteEmitterExecutionTest {
     private static Map<String, Method> methods;
     private static Method encode;
     private static Class<?> zeroRowsMatched;
-    /** Each delete's payload field methods, by the delete's field name, then the payload field's. */
-    private static Map<String, Map<String, String>> payloadFields;
+    /** The fetchers of the payloads' fields, as the store renders them. */
+    private static HandedChildHarness payloads;
 
     @BeforeAll
     static void emit() throws Exception {
-        record Read(List<DeleteQuery.Row> deletes, List<NodeIdEncoderQuery.Node> nodes) {}
+        record Read(List<DeleteQuery.Row> deletes, List<NodeIdEncoderQuery.Node> nodes, HandedChildQuery.Rows handed) {}
         var read = FACTS.read("scenarios/delete-write",
-            graph -> new Read(DeleteQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle())));
+            graph -> new Read(DeleteQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle()),
+                HandedChildQuery.read(graph.handle())));
         assertThat(read.deletes()).extracting(DeleteQuery.Row::fieldName).containsExactlyInAnyOrder(
             "dropFilm", "dropFilms", "dropFilmsStrict", "dropBinByCode", "dropFilmPayload", "dropFilmsPayload",
             "dropFilmsWithErrors", "dropFilmsOfTitle", "dropFilmsTitled", "dropFilmsTitledPayload",
@@ -95,17 +96,10 @@ class DeleteEmitterExecutionTest {
         var runtime = new DeleteEmitter.Runtime(PACKAGE, new NodeIdDecodeEmitter.Runtime(ENCODER, PACKAGE), outbox);
         var host = TypeSpec.classBuilder(HOST).addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
-        payloadFields = new HashMap<>();
         for (var row : read.deletes()) {
             var rendered = DeleteEmitter.render(row, OutboxQuery.FieldOutbox.none(), runtime);
             host.addMethod(rendered.body());
             rendered.helpers().forEach(host::addMethod);
-            var fields = new LinkedHashMap<String, String>();
-            rendered.payloadFields().forEach((field, method) -> {
-                host.addMethod(method);
-                fields.put(field, method.name());
-            });
-            payloadFields.put(row.fieldName(), fields);
         }
         units.put(HOST.canonicalName(), host.build());
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(read.nodes(), PACKAGE, List.of())) {
@@ -124,7 +118,11 @@ class DeleteEmitterExecutionTest {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         units.put(PACKAGE + ".schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        payloads = new HandedChildHarness(PACKAGE, read.handed());
+        payloads.addUnits(units, ClassName.get(PACKAGE, "SelectionOccurrences"),
+            ClassName.get(PACKAGE + ".schema", "OwnedConnections"), ENCODER);
         harness = EmittedCodeHarness.compileStrictly(units);
+        payloads.load(harness);
         methods = new HashMap<>();
         for (var m : harness.load(HOST.canonicalName()).getDeclaredMethods()) {
             m.setAccessible(true);
@@ -193,10 +191,7 @@ class DeleteEmitterExecutionTest {
                     throw new RolledBack(null);
                 }
                 int ran = deletes.get();
-                var fields = new LinkedHashMap<String, Object>();
-                for (var entry : payloadFields.get(field).entrySet()) {
-                    fields.put(entry.getKey(), invoke(entry.getValue(), env, tx, answered));
-                }
+                var fields = new LinkedHashMap<String, Object>(payloads.read("Mutation." + field, answered, tx));
                 throw new RolledBack(new Ran<>(answered, fields, after.apply(tx), ran));
             });
         } catch (RuntimeException e) {

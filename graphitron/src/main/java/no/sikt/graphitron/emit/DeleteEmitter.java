@@ -11,7 +11,6 @@ import no.sikt.graphitron.render.CatalogRefs;
 
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -58,7 +57,6 @@ public final class DeleteEmitter {
     private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
     private static final ClassName ROW_N = ClassName.get("org.jooq", "RowN");
     private static final ClassName ARRAYS = ClassName.get("java.util", "Arrays");
-    private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
     private static final ClassName RESULT = ClassName.get("org.jooq", "Result");
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName MAP = ClassName.get("java.util", "Map");
@@ -84,25 +82,15 @@ public final class DeleteEmitter {
     }
 
     /**
-     * The delete rendered: its body; the methods the body calls, the record build; each payload field's
-     * method by the field's name, {@code (DataFetchingEnvironment env, DSLContext dsl, List<? extends Record>
-     * written)}; the outbox companions; and whether they read {@link OutboxEmitter#JSON_VALUE_HELPER}.
+     * The delete rendered: its body; the methods the body calls, the record build; the outbox
+     * companions; and whether they read {@link OutboxEmitter#JSON_VALUE_HELPER}.
      */
-    public record Rendered(MethodSpec body, List<MethodSpec> helpers, Map<String, MethodSpec> payloadFields,
-                           List<MethodSpec> companions, boolean readsJsonValue) {
+    public record Rendered(MethodSpec body, List<MethodSpec> helpers, List<MethodSpec> companions,
+                           boolean readsJsonValue) {
         public Rendered {
             helpers = List.copyOf(helpers);
-            payloadFields = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(payloadFields));
             companions = List.copyOf(companions);
         }
-    }
-
-    /**
-     * The name of the method reading the payload field {@code fieldName} off what {@code row} deleted,
-     * {@code (DataFetchingEnvironment env, DSLContext dsl, List<? extends Record> written)}.
-     */
-    public static String payloadFieldMethod(DeleteQuery.Row row, String fieldName) {
-        return row.name() + Character.toUpperCase(fieldName.charAt(0)) + fieldName.substring(1);
     }
 
     /** The type the body answers for {@code row}. */
@@ -119,7 +107,6 @@ public final class DeleteEmitter {
      */
     public static Rendered render(DeleteQuery.Row row, OutboxQuery.FieldOutbox outbox, Runtime runtime) {
         var helpers = new ArrayList<MethodSpec>();
-        var payloadFields = new LinkedHashMap<String, MethodSpec>();
         String recordHelper = row.name() + "Record";
         helpers.add(BuildEmitter.identifyingRecordHelper(row.build().build(), recordHelper, runtime.decode(),
             row.agree().stream().map(LiftQuery.KeyColumn::javaName).collect(java.util.stream.Collectors.toSet())));
@@ -217,29 +204,13 @@ public final class DeleteEmitter {
             case Answer.Ids ids -> body.addStatement(ids.list()
                 ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(row, ids.node(), "r", runtime))
                 : CodeBlock.of("return rows.isEmpty() ? null : $L", encode(row, ids.node(), "rows.get(0)", runtime)));
-            case Answer.Payload payload -> {
-                body.addStatement("$T out = $T.using(dsl.configuration()).newResult($L)", valueType(row), DSL, table)
-                    .addStatement("out.addAll(rows)")
-                    .addStatement("return out");
-                for (var id : payload.ids()) {
-                    String name = payloadFieldMethod(row, id.fieldName());
-                    var method = MethodSpec.methodBuilder(name)
-                        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                        .addParameter(ENV, "env")
-                        .addParameter(DSL_CONTEXT, "dsl")
-                        .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD)), "written");
-                    if (id.list()) {
-                        method.returns(ParameterizedTypeName.get(LIST, STRING))
-                            .addStatement("return written.stream().map(r -> $L).toList()", encode(row, id.node(), "r", runtime));
-                    } else {
-                        method.returns(STRING)
-                            .addStatement("return written.isEmpty() ? null : $L", encode(row, id.node(), "written.get(0)", runtime));
-                    }
-                    payloadFields.put(id.fieldName(), method.build());
-                }
-            }
+            // The payload holds the records answered, whose node ids its fields encode as children of them.
+            case Answer.Payload payload -> body
+                .addStatement("$T out = $T.using(dsl.configuration()).newResult($L)", valueType(row), DSL, table)
+                .addStatement("out.addAll(rows)")
+                .addStatement("return out");
         }
-        return new Rendered(body.build(), helpers, payloadFields, transaction.companions(), transaction.readsJsonValue());
+        return new Rendered(body.build(), helpers, transaction.companions(), transaction.readsJsonValue());
     }
 
     /** {@code Arrays.asList(<r>.get(<key column>), ...)}: the key of the record {@code r}. */

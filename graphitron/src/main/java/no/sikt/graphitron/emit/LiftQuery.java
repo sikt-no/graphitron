@@ -262,8 +262,9 @@ public final class LiftQuery {
      * a write taking a list hands its payload being a list; its path's reach and whether a condition filters it are
      * {@code graphitron_join_path_reach}'s, so a path reaching one row unfiltered answers every record
      * in its slot and any other the rows it finds, in the records' order and then the terminal
-     * table's key. Every such lift is batched: it runs once over all the records the producer handed,
-     * whatever the root field's list-ness, and answers each in their order.
+     * table's key. Every such lift is a child's: its occurrence's loader batches the records every
+     * object of the occurrence hands it, and the lift answers each record in its place
+     * ({@link HandedChildEmitter}).
      */
     public static List<Row> children(StoreHandle store) {
         var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
@@ -327,8 +328,8 @@ public final class LiftQuery {
                         + " a lift whose path does not reach the table its target binds");
                 }
                 var binding = rec.value7();
-                // Batched whole: one statement over every record the producer handed.
-                return new Row(coordinate, rec.value2(), "RECORD_LIST".equals(rec.value3()), true,
+                // A child's lift: one statement over the records of a batch, each answered in its place.
+                return new Row(coordinate, rec.value2(), "RECORD_LIST".equals(rec.value3()), false,
                     start.table(), rec.value5(), hops.stream().map(PathHop::hop).toList(),
                     Reach.valueOf(rec.value9()), rec.value10(),
                     new Binding(rec.value6(), binding.stream().map(BoundColumn::read).toList(),

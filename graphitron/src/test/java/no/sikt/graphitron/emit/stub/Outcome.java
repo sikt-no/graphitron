@@ -29,6 +29,10 @@ public interface Outcome<T> {
             this.errors = errors;
         }
 
+        public List<Throwable> errors() {
+            return errors;
+        }
+
         @Override
         public String toString() {
             return "ErrorList(" + errors + ")";

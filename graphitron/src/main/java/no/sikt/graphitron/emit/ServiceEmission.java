@@ -108,6 +108,8 @@ public final class ServiceEmission {
     private final DeleteQuery.Rows deletes;
     /** The mutation root updates, which {@link UpdateEmitter} renders. */
     private final UpdateQuery.Rows updates;
+    /** The fields of the objects a root write or routine hands its records to, which {@link HandedChildEmitter} renders. */
+    private final HandedChildQuery.Rows handedChildren;
     /** The coordinates whose walk errors are the store's to judge; see {@link #walkSilenced()}. */
     private final Set<String> silenced;
     private final Map<String, FrameQuery.Row> frames;
@@ -141,7 +143,7 @@ public final class ServiceEmission {
     private ServiceEmission(boolean stored, Set<String> owned, Set<String> fetched,
                             Set<String> routineReads, RoutinePayloadQuery.Rows routinePayloads,
                             InsertQuery.Rows inserts, Set<String> insertFields, DeleteQuery.Rows deletes,
-                            UpdateQuery.Rows updates, Set<String> silenced,
+                            UpdateQuery.Rows updates, HandedChildQuery.Rows handedChildren, Set<String> silenced,
                             Map<String, FrameQuery.Row> frames, Map<String, CallQuery.Row> calls,
                             Map<String, FillQuery.Row> fills, Map<String, Map<Integer, BuildQuery.Result>> builds,
                             Map<String, LiftQuery.Row> lifts, Map<String, PolymorphicLiftQuery.Row> polymorphic,
@@ -159,6 +161,7 @@ public final class ServiceEmission {
         this.insertFields = insertFields;
         this.deletes = deletes;
         this.updates = updates;
+        this.handedChildren = handedChildren;
         this.silenced = silenced;
         this.frames = frames;
         this.calls = calls;
@@ -183,7 +186,8 @@ public final class ServiceEmission {
      */
     public static ServiceEmission none() {
         return new ServiceEmission(false, Set.of(), Set.of(), Set.of(), RoutinePayloadQuery.Rows.empty(),
-            InsertQuery.Rows.empty(), Set.of(), DeleteQuery.Rows.empty(), UpdateQuery.Rows.empty(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(),
+            InsertQuery.Rows.empty(), Set.of(), DeleteQuery.Rows.empty(), UpdateQuery.Rows.empty(),
+            HandedChildQuery.Rows.empty(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(),
             Set.of(), Map.of(),
             Set.of(), Map.of(), Optional.empty(), Set.of(), Set.of());
     }
@@ -200,8 +204,7 @@ public final class ServiceEmission {
         var graphLifts = LiftQuery.read(store);
         var graphConnections = ConnectionQuery.read(store);
         var graphSessionProjections = ProjectionSessionQuery.read(store);
-        // The services' lifts: a routine write's is rendered beside its own body, and a routine
-        // payload's re-read beside its fetcher.
+        // The services' lifts: a routine write's is rendered beside its own body.
         var lifts = byCoordinate(graphLifts.stream().filter(l -> services.contains(l.coordinate())).toList(),
             LiftQuery.Row::coordinate);
         var targets = new HashMap<String, String>();
@@ -210,12 +213,13 @@ public final class ServiceEmission {
         var routineReads = routineReads(store);
         var payloads = RoutinePayloadQuery.read(store);
         var routinePayloads = payloads.rows().isEmpty() ? payloads
-            : payloads.framed(graphFrames, graphConnections, LiftQuery.children(store), NodeIdDecodeQuery.read(store),
+            : payloads.framed(graphFrames, graphConnections, NodeIdDecodeQuery.read(store),
                 graphSessionProjections, ConnectionQuery.tenantType(store));
         var inserts = InsertQuery.framed(store);
         var deletes = DeleteQuery.framed(store);
         var updates = UpdateQuery.framed(store);
-        var insertFields = insertFields(inserts, deletes, updates);
+        var handedChildren = HandedChildQuery.read(store);
+        var insertFields = insertFields(inserts, deletes, updates, handedChildren);
         var callers = new HashSet<String>(services);
         callers.addAll(rootRoutines(store));
         callers.addAll(inserts.fields());
@@ -234,6 +238,7 @@ public final class ServiceEmission {
             insertFields,
             deletes,
             updates,
+            handedChildren,
             walkSilenced(store, callers, silencedFields),
             // The services' frames: a routine write's is framed by its own emitter.
             byCoordinate(graphFrames.stream().filter(f -> services.contains(f.coordinate())).toList(),
@@ -343,19 +348,16 @@ public final class ServiceEmission {
 
     /**
      * The fields the store renders an insert, an update or a delete through, by declared coordinate:
-     * each write's own field, and every field of a payload the store renders for them, whose fetchers
-     * read the rows the write wrote or deleted. A payload another field also returns keeps the
-     * classified model's fetchers, the write handing them the envelope they read.
+     * each write's own field, and every field of an object a root write or routine hands its records
+     * to, whose fetchers read the records it was handed.
      */
     private static Set<String> insertFields(InsertQuery.Rows inserts, DeleteQuery.Rows deletes,
-                                            UpdateQuery.Rows updates) {
+                                            UpdateQuery.Rows updates, HandedChildQuery.Rows handedChildren) {
         var out = new HashSet<String>();
         out.addAll(inserts.fields());
-        inserts.payloadFields().forEach((type, fields) -> fields.forEach(field -> out.add(type + "." + field)));
         out.addAll(deletes.fields());
-        deletes.payloadFields().forEach((type, fields) -> fields.forEach(field -> out.add(type + "." + field)));
         out.addAll(updates.fields());
-        updates.payloadFields().forEach((type, fields) -> fields.forEach(field -> out.add(type + "." + field)));
+        handedChildren.fields().forEach((type, fields) -> fields.forEach(field -> out.add(type + "." + field)));
         return Set.copyOf(out);
     }
 
@@ -499,8 +501,8 @@ public final class ServiceEmission {
 
     /**
      * Whether the field at {@code fieldCoordinate} is a mutation root insert's, update's or delete's, or a field
-     * of a payload the store renders for them: the store renders it whole, though not here, so it gets
-     * a fetcher whatever the classified model made of it.
+     * of an object a root write or routine hands its records to: the store renders it whole, though not
+     * here, so it gets a fetcher whatever the classified model made of it.
      */
     public boolean rendersWrite(String fieldCoordinate) {
         return insertFields.contains(fieldCoordinate);
@@ -519,6 +521,11 @@ public final class ServiceEmission {
     /** The mutation root updates, with what each is rendered from. */
     public UpdateQuery.Rows updates() {
         return updates;
+    }
+
+    /** The fields of the objects a root write or routine hands its records to, by occurrence. */
+    public HandedChildQuery.Rows handedChildren() {
+        return handedChildren;
     }
 
     /**

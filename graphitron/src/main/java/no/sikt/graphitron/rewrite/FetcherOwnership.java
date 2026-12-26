@@ -53,10 +53,7 @@ public final class FetcherOwnership {
      * fields of the types {@code constructs} builds, and which fields its store states a fetcher for.
      */
     public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs) {
-        var payloads = new java.util.TreeMap<String, java.util.List<String>>(services.routinePayloads().payloadFields());
-        services.inserts().payloadFields().forEach(payloads::putIfAbsent);
-        services.deletes().payloadFields().forEach(payloads::putIfAbsent);
-        services.updates().payloadFields().forEach(payloads::putIfAbsent);
+        var payloads = new java.util.TreeMap<String, java.util.List<String>>(services.handedChildren().fields());
         constructs.typeFields().forEach(payloads::putIfAbsent);
         return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c)
                 || services.rendersWrite(c) || constructs.owns(c) || constructs.objectConstructs().containsKey(c),
@@ -64,9 +61,9 @@ public final class FetcherOwnership {
     }
 
     /**
-     * The types the store renders whole, each with the fields whose fetchers it renders: the payload
-     * types a query root routine read returns, each with its re-reading fields, the payload types only
-     * inserts, updates or deletes return, and the types a {@code @construct} builds, each with all its fields:
+     * The types the store renders whole, each with the fields whose fetchers it renders: the objects a
+     * root write or routine hands its records to, each with the fields reading them, and the types a
+     * {@code @construct} builds, each with all its fields:
      * each such type gets a fetchers class and a registrations body registering those fields,
      * whatever the classified model made of it.
      */

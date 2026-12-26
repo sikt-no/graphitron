@@ -114,13 +114,10 @@ public final class InsertQuery {
 
         /**
          * A payload, holding the rows written: its fields reading the rows by their keys, its fields
-         * encoding their node ids, and its errors fields, each by name in declaration order.
-         * {@code keysOnly} says the payload type is also returned by a field the store does not render,
-         * whose fetchers read the parent as the primary key's record: the insert then holds the
-         * written rows' keys as those records, and those fetchers read the payload's fields.
+         * encoding their node ids, and its errors fields, each by name in declaration order. The body
+         * hands it the records written; its fields are children of them ({@link HandedChildEmitter}).
          */
-        record Payload(String typeName, List<DataField> data, List<IdField> ids, List<String> errors,
-                       boolean keysOnly)
+        record Payload(String typeName, List<DataField> data, List<IdField> ids, List<String> errors)
                 implements Answer {
             public Payload {
                 data = List.copyOf(data);
@@ -196,27 +193,6 @@ public final class InsertQuery {
         public Optional<ConnectionQuery.Row> connectionFor(String coordinate) {
             return Optional.ofNullable(connections.get(coordinate));
         }
-
-        /**
-         * The payload types whose fields the store renders, each with its fields in declaration order: the
-         * payloads only inserts return, read off the first insert returning each.
-         */
-        public Map<String, List<String>> payloadFields() {
-            var out = new java.util.TreeMap<String, List<String>>();
-            for (var row : rows) {
-                if (row.answer() instanceof Answer.Payload payload && !payload.keysOnly()) {
-                    out.computeIfAbsent(payload.typeName(), k -> payload.fieldNames());
-                }
-            }
-            return out;
-        }
-
-        /** The first insert returning the payload {@code typeName} whose fields the store renders. */
-        public Optional<Row> payloadRenderedBy(String typeName) {
-            return rows.stream()
-                .filter(r -> r.answer() instanceof Answer.Payload p && !p.keysOnly() && p.typeName().equals(typeName))
-                .findFirst();
-        }
     }
 
     /** Every insert, with what its fetchers are rendered from. */
@@ -276,20 +252,18 @@ public final class InsertQuery {
         private final Map<String, NodeIdEncoderQuery.Node> nodesByName;
         private final Map<String, String> nodes;
         private final Map<String, List<PayloadField>> fields;
-        private final Set<String> sharedPayloads;
         private final Map<String, DiscriminatedQuery.Row> discriminated;
         private final String kind;
 
         private Answers(Map<String, LiftQuery.Row> lifts, Map<String, LiftQuery.Row> payloadLifts,
                         Map<String, NodeIdEncoderQuery.Node> nodesByName, Map<String, String> nodes,
-                        Map<String, List<PayloadField>> fields, Set<String> sharedPayloads,
+                        Map<String, List<PayloadField>> fields,
                         Map<String, DiscriminatedQuery.Row> discriminated, String kind) {
             this.lifts = lifts;
             this.payloadLifts = payloadLifts;
             this.nodesByName = nodesByName;
             this.nodes = nodes;
             this.fields = fields;
-            this.sharedPayloads = sharedPayloads;
             this.discriminated = discriminated;
             this.kind = kind;
         }
@@ -305,7 +279,7 @@ public final class InsertQuery {
             var targets = new HashMap<String, String>();
             lifts.forEach((coordinate, lift) -> targets.put(coordinate, lift.targetType()));
             return new Answers(lifts, payloadLifts, nodesByName, nodeTypes(store), payloadFields(store, kind),
-                sharedPayloads(store), DiscriminatedQuery.read(store, targets), kind);
+                DiscriminatedQuery.read(store, targets), kind);
         }
 
         /**
@@ -341,8 +315,7 @@ public final class InsertQuery {
                             unread = true;
                         }
                     }
-                    yield unread ? null : new Answer.Payload(namedType, data, ids, errors,
-                        sharedPayloads.contains(namedType));
+                    yield unread ? null : new Answer.Payload(namedType, data, ids, errors);
                 }
                 default -> throw new IllegalStateException("Graphitron generator bug (" + kind.toLowerCase(java.util.Locale.ROOT)
                     + "): " + coordinate + " states the result " + shape + ", which a write does not hand back");
@@ -527,30 +500,5 @@ public final class InsertQuery {
                 eh.HANDLER.eq("VALIDATION"))
             .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.eq(kind))
             .fetch(w.COORDINATE));
-    }
-
-    /**
-     * The payload types an insert or an update returns that a field other than a write also returns, by
-     * name: a field no occurrence of an insert, an update or a delete is of. A delete hands its payload
-     * the rows it answered as an insert and an update do, so a payload it shares with them reads alike.
-     */
-    private static java.util.Set<String> sharedPayloads(StoreHandle store) {
-        var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
-        var o = GRAPHITRON_OCCURRENCE;
-        var f = GRAPHITRON_FIELD;
-        var other = GRAPHITRON_FIELD.as("other");
-        var oo = GRAPHITRON_OCCURRENCE.as("other_occurrence");
-        var ow = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE.as("other_write");
-        return java.util.Set.copyOf(store.dsl().selectDistinct(f.NAMED_TYPE)
-            .from(w)
-            .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
-            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(other).on(other.GRAPH_NAME.eq(f.GRAPH_NAME), other.NAMED_TYPE.eq(f.NAMED_TYPE))
-            .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.in("INSERT", "UPDATE"),
-                org.jooq.impl.DSL.notExists(org.jooq.impl.DSL.selectOne().from(oo)
-                    .join(ow).on(ow.GRAPH_NAME.eq(oo.GRAPH_NAME), ow.COORDINATE.eq(oo.COORDINATE),
-                        ow.KIND.in("INSERT", "UPDATE", "DELETE"))
-                    .where(oo.GRAPH_NAME.eq(other.GRAPH_NAME), oo.ELEMENT_COORDINATE.eq(other.COORDINATE))))
-            .fetch(f.NAMED_TYPE));
     }
 }

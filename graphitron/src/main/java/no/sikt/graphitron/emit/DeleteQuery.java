@@ -186,27 +186,6 @@ public final class DeleteQuery {
             }
             return frame;
         }
-
-        /**
-         * The payload types whose fields the store renders, each with its fields in declaration order,
-         * read off the first delete returning each.
-         */
-        public Map<String, List<String>> payloadFields() {
-            var out = new java.util.TreeMap<String, List<String>>();
-            for (var row : rows) {
-                if (row.answer() instanceof Answer.Payload payload) {
-                    out.computeIfAbsent(payload.typeName(), k -> payload.fieldNames());
-                }
-            }
-            return out;
-        }
-
-        /** The first delete returning the payload {@code typeName}. */
-        public Optional<Row> payloadRenderedBy(String typeName) {
-            return rows.stream()
-                .filter(r -> r.answer() instanceof Answer.Payload p && p.typeName().equals(typeName))
-                .findFirst();
-        }
     }
 
     /** Every delete, with what its fetchers are rendered from. */

@@ -9,4 +9,9 @@ public record ConnectionKey(String names) {
     public static ConnectionKey forTenant(Integer tenant) {
         return new ConnectionKey("tenant " + tenant);
     }
+
+    /** The key with an empty tenant part, for rows no tenant's scope holds. */
+    public static ConnectionKey defaultSource() {
+        return new ConnectionKey("default source");
+    }
 }

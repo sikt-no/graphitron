@@ -60,14 +60,15 @@ class InsertEmitterExecutionTest {
     private static EmittedCodeHarness harness;
     private static Map<String, Method> methods;
     private static Method encode;
-    /** Each insert's payload field methods, by the insert's field name, then the payload field's. */
-    private static Map<String, Map<String, String>> payloadFields;
+    /** The fetchers of the payloads' fields, as the store renders them. */
+    private static HandedChildHarness payloads;
 
     @BeforeAll
     static void emit() throws Exception {
-        record Read(List<InsertQuery.Row> inserts, List<NodeIdEncoderQuery.Node> nodes) {}
+        record Read(List<InsertQuery.Row> inserts, List<NodeIdEncoderQuery.Node> nodes, HandedChildQuery.Rows handed) {}
         var read = FACTS.read("scenarios/insert-write",
-            graph -> new Read(InsertQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle())));
+            graph -> new Read(InsertQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle()),
+                HandedChildQuery.read(graph.handle())));
         var outbox = new OutboxEmitter.Runtime(ClassName.get(OutboxFailureRuntime.class).nestedClass("EmitException"),
             (member, coordinate) -> {
                 throw new AssertionError("the document's inserts carry no @outbox");
@@ -88,24 +89,13 @@ class InsertEmitterExecutionTest {
             new NodeIdDecodeEmitter.Runtime(ENCODER, PACKAGE), outbox);
         var host = TypeSpec.classBuilder(HOST).addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
-        payloadFields = new HashMap<>();
         for (var row : read.inserts()) {
             var rendered = InsertEmitter.render(row, HOST, OutboxQuery.FieldOutbox.none(), runtime);
             host.addMethod(rendered.body());
             rendered.helpers().forEach(host::addMethod);
-            var fields = new HashMap<String, String>();
-            rendered.payloadFields().forEach((field, method) -> {
-                host.addMethod(method);
-                fields.put(field, method.name());
-            });
-            payloadFields.put(row.fieldName(), fields);
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
                 units.putIfAbsent(PACKAGE + "." + records.lift().targetType(),
                     LiftEmitterPipelineTest.projectionStub(records.lift().targetType()));
-            }
-            if (row.answer() instanceof InsertQuery.Answer.Payload payload) {
-                payload.data().forEach(d -> units.putIfAbsent(PACKAGE + "." + d.lift().targetType(),
-                    LiftEmitterPipelineTest.projectionStub(d.lift().targetType())));
             }
         }
         units.put(HOST.canonicalName(), host.build());
@@ -123,7 +113,11 @@ class InsertEmitterExecutionTest {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         units.put(PACKAGE + ".schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        payloads = new HandedChildHarness(PACKAGE, read.handed());
+        payloads.addUnits(units, ClassName.get(PACKAGE, "SelectionOccurrences"),
+            ClassName.get(PACKAGE + ".schema", "OwnedConnections"), ENCODER);
         harness = EmittedCodeHarness.compileStrictly(units);
+        payloads.load(harness);
         methods = new HashMap<>();
         for (var m : harness.load(HOST.canonicalName()).getDeclaredMethods()) {
             m.setAccessible(true);
@@ -201,10 +195,7 @@ class InsertEmitterExecutionTest {
                 DSLContext tx = DSL.using(configuration.derive(new org.jooq.impl.DefaultExecuteListenerProvider(counting)));
                 Object answered = invoke(field + "Call", env, tx);
                 int written = inserts.get();
-                var fields = new LinkedHashMap<String, Object>();
-                for (var entry : payloadFields.get(field).entrySet()) {
-                    fields.put(entry.getKey(), invoke(entry.getValue(), env, tx, answered));
-                }
+                var fields = new LinkedHashMap<String, Object>(payloads.read("Mutation." + field, answered, tx));
                 var films = read.apply(tx);
                 throw new RolledBack(new Ran(answered, fields, films, written));
             });

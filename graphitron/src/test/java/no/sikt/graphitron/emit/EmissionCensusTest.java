@@ -1026,7 +1026,6 @@ class EmissionCensusTest {
             census.computeIfAbsent(EMITTED, k -> new ArrayList<>()).add(row.coordinate());
             type.addMethod(rendered.body());
             rendered.helpers().forEach(type::addMethod);
-            rendered.payloadFields().values().forEach(type::addMethod);
             var targets = new ArrayList<String>();
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
                 targets.add(records.lift().targetType());
@@ -1102,7 +1101,6 @@ class EmissionCensusTest {
             emitted.add(row.coordinate());
             type.addMethod(rendered.body());
             rendered.helpers().forEach(type::addMethod);
-            rendered.payloadFields().values().forEach(type::addMethod);
         }
         units.put(host.canonicalName(), type.build());
         units.put("census.schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
@@ -1157,7 +1155,6 @@ class EmissionCensusTest {
             emitted.add(row.coordinate());
             type.addMethod(rendered.body());
             rendered.helpers().forEach(type::addMethod);
-            rendered.payloadFields().values().forEach(type::addMethod);
             var targets = new ArrayList<String>();
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
                 targets.add(records.lift().targetType());

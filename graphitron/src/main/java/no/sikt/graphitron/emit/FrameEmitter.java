@@ -673,25 +673,30 @@ public final class FrameEmitter {
      * batch runs on one key.
      */
     private static CodeBlock loaderName(FrameQuery.Row row, Connection connection) {
+        return loaderName(row.declaringType(), connection);
+    }
+
+    /** {@link #loaderName(FrameQuery.Row, Connection)}, for a field declared on {@code declaringType}. */
+    static CodeBlock loaderName(String declaringType, Connection connection) {
         return switch (connection) {
             case Connection.Inherited inherited ->
-                CodeBlock.of("$T.handedDownLoaderName(env, $S)", inherited.ownedConnections(), row.declaringType());
+                CodeBlock.of("$T.handedDownLoaderName(env, $S)", inherited.ownedConnections(), declaringType);
             case Connection.ParentRowRouted routed ->
-                CodeBlock.of("$T.tenantLoaderName(env, $S, $L)", routed.ownedConnections(), row.declaringType(),
+                CodeBlock.of("$T.tenantLoaderName(env, $S, $L)", routed.ownedConnections(), declaringType,
                     TENANT_LOCAL);
             case Connection.VoucherRouted vouched ->
-                CodeBlock.of("$T.vouchedLoaderName(env, $S, $L)", vouched.ownedConnections(), row.declaringType(),
+                CodeBlock.of("$T.vouchedLoaderName(env, $S, $L)", vouched.ownedConnections(), declaringType,
                     VOUCHED_SET_LOCAL);
-            case Connection.Request ignored -> pathName(row);
-            case Connection.Unscoped ignored -> pathName(row);
-            case Connection.Routed ignored -> pathName(row);
+            case Connection.Request ignored -> pathName(declaringType);
+            case Connection.Unscoped ignored -> pathName(declaringType);
+            case Connection.Routed ignored -> pathName(declaringType);
         };
     }
 
     /** The response path's keys and the declaring type: the name of a loader one key serves whole. */
-    private static CodeBlock pathName(FrameQuery.Row row) {
+    private static CodeBlock pathName(String declaringType) {
         return CodeBlock.of("$T.join($S, env.getExecutionStepInfo().getPath().getKeysOnly()) + $S",
-            String.class, "/", "@" + row.declaringType());
+            String.class, "/", "@" + declaringType);
     }
 
     /**
@@ -699,7 +704,7 @@ public final class FrameEmitter {
      * key its parent handed down, the key with an empty tenant part, or the key the frame routed the
      * batch to.
      */
-    private static CodeBlock childDsl(Connection connection, Runtime runtime) {
+    static CodeBlock childDsl(Connection connection, Runtime runtime) {
         return switch (connection) {
             case Connection.Request ignored -> runtime.dslContext().apply("first");
             case Connection.Inherited inherited -> CodeBlock.of("$T.dslHandedDown(first)",

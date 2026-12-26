@@ -148,31 +148,15 @@ public class TypeFetcherGenerator {
         // wiring. The @error rows are their own arm, rendered from the row's own refs below.
         var reach = schema.nestingReach();
         var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs());
+        var handedTypes = services.handedChildren().byType();
         var result = new ArrayList<TypeSpec>(rows.size() + errorRows.size());
         for (var row : rows) {
             var type = schema.type(row.typeName());
-            // A payload only inserts return hosts its fields, which the store renders, reading what
-            // the insert wrote, whatever the classified model made of the type.
-            if (services.inserts().payloadFields().containsKey(row.typeName())) {
-                result.add(generateInsertPayloadType(row.typeName(), services.inserts(), assembled, outputPackage));
-                continue;
-            }
-            // A payload only deletes return hosts its fields in the same way, reading what the delete
-            // answered.
-            if (services.deletes().payloadFields().containsKey(row.typeName())) {
-                result.add(generateDeletePayloadType(row.typeName(), services.deletes(), assembled, outputPackage));
-                continue;
-            }
-            // A payload only updates return, or an update and an insert both, hosts its fields in the
-            // same way, reading what the update wrote; one an insert also returns is the insert's above.
-            if (services.updates().payloadFields().containsKey(row.typeName())) {
-                result.add(generateUpdatePayloadType(row.typeName(), services.updates(), assembled, outputPackage));
-                continue;
-            }
-            // A payload a query root routine read returns hosts only its re-reading fields, which the
-            // store renders whatever the classified model made of the type.
-            if (services.routinePayloads().payloadFields().containsKey(row.typeName())) {
-                result.add(generatePayloadType(row.typeName(), services.routinePayloads(), outputPackage));
+            // An object a root write or routine hands its records to hosts its fields, which the store
+            // renders as children of those records, whatever the classified model made of the type.
+            var handed = handedTypes.get(row.typeName());
+            if (handed != null) {
+                result.add(generateHandedType(row.typeName(), handed, services.handedChildren(), outputPackage));
                 continue;
             }
             // A type a @construct builds hosts only the reads of its record's components, which the
@@ -1515,7 +1499,6 @@ public class TypeFetcherGenerator {
             CodeBlock.of(""), steps));
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
-        rendered.payloadFields().values().forEach(builder::addMethod);
         return true;
     }
 
@@ -1562,7 +1545,6 @@ public class TypeFetcherGenerator {
             CodeBlock.of(""), steps));
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
-        rendered.payloadFields().values().forEach(builder::addMethod);
         return true;
     }
 
@@ -1613,85 +1595,7 @@ public class TypeFetcherGenerator {
             CodeBlock.of(""), steps));
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
-        rendered.payloadFields().values().forEach(builder::addMethod);
         return true;
-    }
-
-    /**
-     * The fetchers class of a payload only deletes return: each id field encodes the rows the delete
-     * answered, which its parent holds, through the method {@link no.sikt.graphitron.emit.DeleteEmitter}
-     * renders beside the delete, or carries the delete's errors. Where the delete claims its errors into
-     * the payload the parent is the outcome: an id field reads the rows off its success, and answers
-     * nothing on its error arm, the empty list for a non-null list; the errors field answers the error
-     * list there and null on success. A payload several deletes return is read the same way under each,
-     * so the first delete's methods read it.
-     */
-    private static TypeSpec generateDeletePayloadType(String typeName, no.sikt.graphitron.emit.DeleteQuery.Rows rows,
-            graphql.schema.GraphQLSchema assembled, String outputPackage) {
-        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        var fetchersRef = units.fetchers(typeName);
-        var builder = TypeSpec.classBuilder(fetchersRef.simpleName()).addModifiers(Modifier.PUBLIC);
-        var ctx = new TypeFetcherEmissionContext(typeName, null);
-        var frameRuntime = frameRuntime(ctx, units);
-        var row = rows.payloadRenderedBy(typeName).orElseThrow(() -> new IllegalStateException(
-            "Graphitron generator bug (delete payload): no delete renders the payload " + typeName));
-        var payload = (no.sikt.graphitron.emit.DeleteQuery.Answer.Payload) row.answer();
-        var owner = className(units.fetchers(row.typeName()));
-        var outcome = className(units.outcome());
-        boolean held = rows.frameFor(row).outcome().isPresent();
-        var schemaType = assembled.getObjectType(typeName);
-        var written = ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD));
-        for (String fieldName : rows.payloadFields().get(typeName)) {
-            if (payload.errors().contains(fieldName)) {
-                builder.addMethod(MethodSpec.methodBuilder(fieldName)
-                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                    .returns(Object.class)
-                    .addParameter(ENV, "env")
-                    .addComment("The delete's errors where it claimed any, and null where it deleted.")
-                    .addStatement("return env.getSource() instanceof $T.ErrorList<?> errorList ? errorList.errors() : null",
-                        outcome)
-                    .build());
-                continue;
-            }
-            boolean list = payload.ids().stream().filter(i -> i.fieldName().equals(fieldName)).findFirst()
-                .orElseThrow().list();
-            TypeName element = ClassName.get(String.class);
-            TypeName value = list ? ParameterizedTypeName.get(LIST, element) : element;
-            var definition = schemaType.getFieldDefinition(fieldName);
-            boolean nonNullList = definition.getType() instanceof graphql.schema.GraphQLNonNull nonNull
-                && nonNull.getWrappedType() instanceof graphql.schema.GraphQLList;
-            var nothing = nonNullList
-                ? CodeBlock.of("$T.<$T>newResult().data($T.of()).build()", DATA_FETCHER_RESULT, value, LIST)
-                : CodeBlock.of("null");
-            var method = MethodSpec.methodBuilder(fieldName)
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(ParameterizedTypeName.get(DATA_FETCHER_RESULT, value))
-                .addParameter(ENV, "env")
-                .addStatement("$T source = env.getSource()", Object.class);
-            if (held) {
-                method.addComment("The parent is the delete's outcome: the rows answered on its success, nothing on its errors.")
-                    .beginControlFlow("if (source instanceof $T.ErrorList<?>)", outcome)
-                    .addStatement("return $L", nothing)
-                    .endControlFlow()
-                    .beginControlFlow("if (source instanceof $T.Success<?> success)", outcome)
-                    .addStatement("source = success.value()")
-                    .endControlFlow();
-            }
-            // An id is encoded off the rows answered and reads no table, so it takes no connection.
-            method.beginControlFlow("if (!(source instanceof $T<?> rows))", LIST)
-                .addStatement("return $L", nothing)
-                .endControlFlow()
-                .beginControlFlow("try")
-                .addStatement("@$T($S) $T writtenRows = ($T) rows", SuppressWarnings.class, "unchecked", written, written)
-                .addStatement("$T value = $T.$L(env, null, writtenRows)", value, owner,
-                    no.sikt.graphitron.emit.DeleteEmitter.payloadFieldMethod(row, fieldName))
-                .addStatement("return $T.<$T>newResult().data(value).build()", DATA_FETCHER_RESULT, value)
-                .nextControlFlow("catch ($T thrown)", Exception.class)
-                .addStatement("return $T.surfaceClientErrorOrRedact(thrown, env)", frameRuntime.errorRouter())
-                .endControlFlow();
-            builder.addMethod(method.build());
-        }
-        return builder.build();
     }
 
     /**
@@ -1776,152 +1680,6 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * The fetchers class of a payload only inserts return: each field reads what the insert wrote, which
-     * its parent holds, through the method {@link no.sikt.graphitron.emit.InsertEmitter} renders beside the
-     * insert, or carries the insert's errors. Where the insert claims its errors into the payload the
-     * parent is the outcome: a data field reads the rows off its success, and answers nothing on its
-     * error arm, the empty list for a non-null list, which null would bubble past to the errors; the
-     * errors field answers the error list there and null on success. A payload several inserts return is
-     * read the same way under each, so the first insert's methods read it.
-     */
-    private static TypeSpec generateInsertPayloadType(String typeName, no.sikt.graphitron.emit.InsertQuery.Rows rows,
-            graphql.schema.GraphQLSchema assembled, String outputPackage) {
-        var row = rows.payloadRenderedBy(typeName).orElseThrow(() -> new IllegalStateException(
-            "Graphitron generator bug (insert payload): no insert renders the payload " + typeName));
-        return generateWritePayloadType(typeName, rows.payloadFields().get(typeName),
-            (no.sikt.graphitron.emit.InsertQuery.Answer.Payload) row.answer(), row.typeName(),
-            rows.frameFor(row).outcome().isPresent(), row.coordinate(), rows.connectionFor(row.coordinate()),
-            fieldName -> no.sikt.graphitron.emit.InsertEmitter.payloadFieldMethod(row, fieldName), "insert",
-            assembled, outputPackage);
-    }
-
-    /**
-     * The fetchers class of a payload only updates return, read as {@link #generateInsertPayloadType}
-     * reads an insert's: each field reads what the update wrote, which its parent holds, through the
-     * method {@link no.sikt.graphitron.emit.UpdateEmitter} renders beside the update, or carries the
-     * update's errors.
-     */
-    private static TypeSpec generateUpdatePayloadType(String typeName, no.sikt.graphitron.emit.UpdateQuery.Rows rows,
-            graphql.schema.GraphQLSchema assembled, String outputPackage) {
-        var row = rows.payloadRenderedBy(typeName).orElseThrow(() -> new IllegalStateException(
-            "Graphitron generator bug (update payload): no update renders the payload " + typeName));
-        return generateWritePayloadType(typeName, rows.payloadFields().get(typeName),
-            (no.sikt.graphitron.emit.InsertQuery.Answer.Payload) row.answer(), row.typeName(),
-            rows.frameFor(row).outcome().isPresent(), row.coordinate(), rows.connectionFor(row.coordinate()),
-            fieldName -> no.sikt.graphitron.emit.UpdateEmitter.payloadFieldMethod(row, fieldName), "update",
-            assembled, outputPackage);
-    }
-
-    /**
-     * The fetchers class of a payload a write returns: {@code fieldNames} in declaration order, read
-     * through the methods {@code methodName} names on the fetchers class of {@code writeParentType}, the
-     * write's own; {@code held} where the write claims its errors into the payload, and
-     * {@code connection} the one the store states for the write at {@code writeCoordinate}.
-     */
-    private static TypeSpec generateWritePayloadType(String typeName, List<String> fieldNames,
-            no.sikt.graphitron.emit.InsertQuery.Answer.Payload payload, String writeParentType, boolean held,
-            String writeCoordinate, Optional<no.sikt.graphitron.emit.ConnectionQuery.Row> connection,
-            java.util.function.Function<String, String> methodName, String verb,
-            graphql.schema.GraphQLSchema assembled, String outputPackage) {
-        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        var fetchersRef = units.fetchers(typeName);
-        var builder = TypeSpec.classBuilder(fetchersRef.simpleName()).addModifiers(Modifier.PUBLIC);
-        var ctx = new TypeFetcherEmissionContext(typeName, null);
-        var frameRuntime = frameRuntime(ctx, units);
-        var owner = className(units.fetchers(writeParentType));
-        var outcome = className(units.outcome());
-        var schemaType = assembled.getObjectType(typeName);
-        var written = ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD));
-        for (String fieldName : fieldNames) {
-            if (payload.errors().contains(fieldName)) {
-                builder.addMethod(MethodSpec.methodBuilder(fieldName)
-                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                    .returns(Object.class)
-                    .addParameter(ENV, "env")
-                    .addComment("The $L's errors where it claimed any, and null where it wrote.", verb)
-                    .addStatement("return env.getSource() instanceof $T.ErrorList<?> errorList ? errorList.errors() : null",
-                        outcome)
-                    .build());
-                continue;
-            }
-            var data = payload.data().stream().filter(d -> d.fieldName().equals(fieldName)).findFirst();
-            boolean list = data.map(d -> d.lift().list()).orElseGet(() -> payload.ids().stream()
-                .filter(i -> i.fieldName().equals(fieldName)).findFirst().orElseThrow().list());
-            TypeName element = data.isPresent() ? RECORD : ClassName.get(String.class);
-            TypeName value = list ? ParameterizedTypeName.get(LIST, element) : element;
-            var definition = schemaType.getFieldDefinition(fieldName);
-            boolean nonNullList = definition.getType() instanceof graphql.schema.GraphQLNonNull nonNull
-                && nonNull.getWrappedType() instanceof graphql.schema.GraphQLList;
-            var nothing = nonNullList
-                ? CodeBlock.of("$T.<$T>newResult().data($T.of()).build()", DATA_FETCHER_RESULT, value, LIST)
-                : CodeBlock.of("null");
-            var method = MethodSpec.methodBuilder(fieldName)
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(ParameterizedTypeName.get(DATA_FETCHER_RESULT, value))
-                .addParameter(ENV, "env")
-                .addStatement("$T source = env.getSource()", Object.class);
-            if (held) {
-                method.addComment("The parent is the $L's outcome: the rows written on its success, nothing on its errors.", verb)
-                    .beginControlFlow("if (source instanceof $T.ErrorList<?>)", outcome)
-                    .addStatement("return $L", nothing)
-                    .endControlFlow()
-                    .beginControlFlow("if (source instanceof $T.Success<?> success)", outcome)
-                    .addStatement("source = success.value()")
-                    .endControlFlow();
-            }
-            method.beginControlFlow("if (!(source instanceof $T<?> rows))", LIST)
-                .addStatement("return $L", nothing)
-                .endControlFlow();
-            if (data.isPresent()) {
-                // Nothing written, nothing to read back: an empty write, which may have taken no
-                // connection to hand down, answers without one.
-                method.beginControlFlow("if (rows.isEmpty())")
-                    .addStatement(list
-                        ? CodeBlock.of("return $T.<$T>newResult().data($T.of()).build()", DATA_FETCHER_RESULT, value, LIST)
-                        : CodeBlock.of("return $T.<$T>newResult().data(null).build()", DATA_FETCHER_RESULT, value))
-                    .endControlFlow();
-            }
-            method.beginControlFlow("try")
-                .addStatement("@$T($S) $T writtenRows = ($T) rows", SuppressWarnings.class, "unchecked", written, written);
-            // An id is encoded off the rows written and reads no table, so it takes no connection.
-            var dsl = data.isPresent() ? payloadConnection(writeCoordinate, connection, frameRuntime, outputPackage)
-                : CodeBlock.of("null");
-            method.addStatement("$T value = $T.$L(env, $L, writtenRows)", value, owner, methodName.apply(fieldName), dsl)
-                .addStatement("return $T.<$T>newResult().data(value).build()", DATA_FETCHER_RESULT, value)
-                .nextControlFlow("catch ($T thrown)", Exception.class)
-                .addStatement("return $T.surfaceClientErrorOrRedact(thrown, env)", frameRuntime.errorRouter())
-                .endControlFlow();
-            builder.addMethod(method.build());
-        }
-        if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.GRAPHITRON_CONTEXT)) {
-            builder.addMethod(buildGraphitronContextHelper(outputPackage));
-        }
-        return builder.build();
-    }
-
-    /**
-     * The connection a field of a write's payload reads the written rows back on, off the one the store
-     * states for the write at {@code writeCoordinate}: the key the write handed down where it is routed, the key with an empty
-     * tenant part where its table lies in no tenant's scope, the request's own where the store states none.
-     */
-    private static CodeBlock payloadConnection(String writeCoordinate,
-            Optional<no.sikt.graphitron.emit.ConnectionQuery.Row> stated, no.sikt.graphitron.emit.FrameEmitter.Runtime frame,
-            String outputPackage) {
-        if (stated.isEmpty()) {
-            return frame.dslContext().apply("env");
-        }
-        var ownedConnections = TenantDslEmitter.ownedConnectionsClass(outputPackage);
-        return switch (stated.get().outcome()) {
-            case ROUTED -> CodeBlock.of("$T.dslHandedDown(env)", ownedConnections);
-            case UNSCOPED -> CodeBlock.of("$T.dslFor(env, $T.defaultSource())", ownedConnections,
-                no.sikt.graphitron.emit.ConnectionKeyShape.className(outputPackage));
-            case INHERIT, SCATTER -> throw new IllegalStateException("Graphitron generator bug (write payload"
-                + " connection): the store states " + stated.get().outcome() + " for the write " + writeCoordinate
-                + ", a root that inherits no key and is not fanned");
-        };
-    }
-
-    /**
      * The fetchers class of a type a {@code @construct} builds, under whatever parents: each field's
      * fetcher reads its component off the record the construct built, as
      * {@link no.sikt.graphitron.emit.ProjectionEmitter#componentFetcher} renders it.
@@ -1937,29 +1695,25 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * The fetchers class of a payload a query root routine read returns: each re-reading field's
-     * fetcher RoutinePayloadEmitter renders and its lift. A payload several reads return is re-read
-     * the same way under each, off the keys its parent holds, so the first read's row renders the
-     * field.
+     * The fetchers class of an object a root write or routine hands its records to: each field's
+     * fetcher, picking the occurrence it is reached through, each occurrence's method and lift, as
+     * {@link no.sikt.graphitron.emit.HandedChildEmitter} renders them.
      */
-    private static TypeSpec generatePayloadType(String typeName, no.sikt.graphitron.emit.RoutinePayloadQuery.Rows rows,
-            String outputPackage) {
+    private static TypeSpec generateHandedType(String typeName,
+            Map<String, List<no.sikt.graphitron.emit.HandedChildQuery.Occurrence>> fields,
+            no.sikt.graphitron.emit.HandedChildQuery.Rows rows, String outputPackage) {
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var fetchersRef = units.fetchers(typeName);
-        var fetchers = className(fetchersRef);
         var builder = TypeSpec.classBuilder(fetchersRef.simpleName()).addModifiers(Modifier.PUBLIC);
         var ctx = new TypeFetcherEmissionContext(typeName, null);
-        var frame = frameRuntime(ctx, units);
-        for (var field : rows.payloadFields().get(typeName)) {
-            var row = rows.reReadsAt(typeName, field).getFirst();
-            var reRead = no.sikt.graphitron.emit.RoutinePayloadEmitter.reRead(row, rows, fetchers,
-                className(units.typeClass(rows.liftFor(row).targetType())),
-                no.sikt.graphitron.render.ProjectionCall.selectionOccurrencesClass(outputPackage), frame,
-                TenantDslEmitter.ownedConnectionsClass(outputPackage),
-                no.sikt.graphitron.emit.ConnectionKeyShape.className(outputPackage));
-            builder.addMethod(reRead.fetcher());
-            builder.addMethod(reRead.lift());
-        }
+        var runtime = new no.sikt.graphitron.emit.HandedChildEmitter.Runtime(frameRuntime(ctx, units),
+            TenantDslEmitter.ownedConnectionsClass(outputPackage),
+            no.sikt.graphitron.emit.ConnectionKeyShape.className(outputPackage),
+            no.sikt.graphitron.render.ProjectionCall.selectionOccurrencesClass(outputPackage),
+            type -> className(units.typeClass(type)),
+            no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage));
+        no.sikt.graphitron.emit.HandedChildEmitter.render(typeName, fields, className(fetchersRef), rows, runtime)
+            .forEach(builder::addMethod);
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.GRAPHITRON_CONTEXT)) {
             builder.addMethod(buildGraphitronContextHelper(outputPackage));
         }

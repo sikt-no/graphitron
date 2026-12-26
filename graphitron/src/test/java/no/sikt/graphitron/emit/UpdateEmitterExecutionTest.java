@@ -66,14 +66,15 @@ class UpdateEmitterExecutionTest {
     private static Method encode;
     private static Class<?> zeroRowsMatched;
     private static Class<?> clientError;
-    /** Each update's payload field methods, by the update's field name, then the payload field's. */
-    private static Map<String, Map<String, String>> payloadFields;
+    /** The fetchers of the payloads' fields, as the store renders them. */
+    private static HandedChildHarness payloads;
 
     @BeforeAll
     static void emit() throws Exception {
-        record Read(List<UpdateQuery.Row> updates, List<NodeIdEncoderQuery.Node> nodes) {}
+        record Read(List<UpdateQuery.Row> updates, List<NodeIdEncoderQuery.Node> nodes, HandedChildQuery.Rows handed) {}
         var read = FACTS.read("scenarios/update-run",
-            graph -> new Read(UpdateQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle())));
+            graph -> new Read(UpdateQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle()),
+                HandedChildQuery.read(graph.handle())));
         assertThat(read.updates()).extracting(UpdateQuery.Row::fieldName).containsExactlyInAnyOrder(
             "patchFilm", "patchFilmPayload", "patchFilms", "patchFilmIds", "patchFilmsPayload", "reparentScene",
             "refileInventoryUnit");
@@ -97,24 +98,13 @@ class UpdateEmitterExecutionTest {
             new NodeIdDecodeEmitter.Runtime(ENCODER, PACKAGE), outbox, type -> false);
         var host = TypeSpec.classBuilder(HOST).addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
-        payloadFields = new HashMap<>();
         for (var row : read.updates()) {
             var rendered = UpdateEmitter.render(row, OutboxQuery.FieldOutbox.none(), runtime);
             host.addMethod(rendered.body());
             rendered.helpers().forEach(host::addMethod);
-            var fields = new LinkedHashMap<String, String>();
-            rendered.payloadFields().forEach((field, method) -> {
-                host.addMethod(method);
-                fields.put(field, method.name());
-            });
-            payloadFields.put(row.fieldName(), fields);
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
                 units.putIfAbsent(PACKAGE + "." + records.lift().targetType(),
                     LiftEmitterPipelineTest.projectionStub(records.lift().targetType()));
-            }
-            if (row.answer() instanceof InsertQuery.Answer.Payload payload) {
-                payload.data().forEach(d -> units.putIfAbsent(PACKAGE + "." + d.lift().targetType(),
-                    LiftEmitterPipelineTest.projectionStub(d.lift().targetType())));
             }
         }
         units.put(HOST.canonicalName(), host.build());
@@ -135,7 +125,11 @@ class UpdateEmitterExecutionTest {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         units.put(PACKAGE + ".schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        payloads = new HandedChildHarness(PACKAGE, read.handed());
+        payloads.addUnits(units, ClassName.get(PACKAGE, "SelectionOccurrences"),
+            ClassName.get(PACKAGE + ".schema", "OwnedConnections"), ENCODER);
         harness = EmittedCodeHarness.compileStrictly(units);
+        payloads.load(harness);
         methods = new HashMap<>();
         for (var m : harness.load(HOST.canonicalName()).getDeclaredMethods()) {
             m.setAccessible(true);
@@ -242,9 +236,8 @@ class UpdateEmitterExecutionTest {
                 var ran = List.copyOf(updates);
                 var fields = new LinkedHashMap<String, Object>();
                 // A null payload has no fields to read: GraphQL stops at the null.
-                for (var entry : answered == null ? Map.<String, String>of().entrySet()
-                        : payloadFields.get(field).entrySet()) {
-                    fields.put(entry.getKey(), invoke(entry.getValue(), env, tx, answered));
+                if (answered != null) {
+                    fields.putAll(payloads.read("Mutation." + field, answered, tx));
                 }
                 throw new RolledBack(new Ran<>(answered, fields, after.apply(tx), ran));
             });

@@ -40,6 +40,16 @@ public final class OwnedConnections {
             + " vouched:" + set.index();
     }
 
+    public static String handedDownLoaderName(DataFetchingEnvironment env, String declaringType) {
+        return String.join("/", env.getExecutionStepInfo().getPath().getKeysOnly()) + "@" + declaringType
+            + " handed down";
+    }
+
+    /** The context on the key the parent's producer handed down: here one holding a key saying so. */
+    public static DSLContext dslHandedDown(DataFetchingEnvironment env) {
+        return dslFor(env, new ConnectionKey("handed down"));
+    }
+
     /** The voucher the parent was handed: here its local context. */
     public static Object voucherHandedDown(DataFetchingEnvironment env) {
         return env.getLocalContext();
