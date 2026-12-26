@@ -4,7 +4,11 @@
 # a member with no table is no row of the shared table, two members write one value, and one writes
 # a value the content_kind enum has no literal for. Loose writes a value for an interface that
 # discriminates nothing. Of Kinds' members only Good is a participant: the others' rows could not be
-# told apart, so a row standing for them would tell rows apart wrongly.
+# told apart, so a row standing for them would tell rows apart wrongly. On case_twins, whose "Code" and
+# code differ only by case, Twins writes code, which reaches both, so it resolves no column and is
+# COLUMN_AMBIGUOUS; CapitalTwins names "Code" by its jOOQ name, CAPITAL_CODE, which reaches one, the
+# near miss. The column is resolved in graphitron_discriminate_column alone, and a @discriminate on a
+# bound container with no row there is refused.
 
 interface NoTable @discriminate(on: "CONTENT_TYPE") {
     contentId: Int!
@@ -54,6 +58,14 @@ type Loose @table(name: "film") @discriminator(value: "X") {
     title: String @field(name: "TITLE")
 }
 
+interface Twins @table(name: "nodeidfixture.case_twins") @discriminate(on: "code") { id: String! }
+type TwinMember implements Twins @table(name: "nodeidfixture.case_twins") @discriminator(value: "A") { id: String! }
+
+interface CapitalTwins @table(name: "nodeidfixture.case_twins") @discriminate(on: "CAPITAL_CODE") { id: String! }
+type CapitalTwinMember implements CapitalTwins @table(name: "nodeidfixture.case_twins") @discriminator(value: "A") {
+    id: String!
+}
+
 type Query {
     noTable: [NoTable!]!
     badColumn: [BadColumn!]!
@@ -62,10 +74,11 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
-  code LIKE 'DISCRIMINAT%' OR code = 'TABLE_INTERFACE_PARTICIPANT_UNBOUND'
+  code LIKE 'DISCRIMINAT%' OR code IN ('TABLE_INTERFACE_PARTICIPANT_UNBOUND', 'COLUMN_AMBIGUOUS')
   """, rows: """
   coordinate, code
   BadColumn,  DISCRIMINATE_UNKNOWN_COLUMN
+  Twins,      COLUMN_AMBIGUOUS
   DupA,       DISCRIMINATOR_DUPLICATE
   DupB,       DISCRIMINATOR_DUPLICATE
   Kinds,      DISCRIMINATOR_MISSING
@@ -75,9 +88,10 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Outside,    DISCRIMINATOR_NOT_IN_DOMAIN
   """)
 
-extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('DISCRIMINATE_UNKNOWN_COLUMN', 'DISCRIMINATOR_DUPLICATE', 'DISCRIMINATOR_NOT_IN_DOMAIN')",
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('DISCRIMINATE_UNKNOWN_COLUMN', 'DISCRIMINATOR_DUPLICATE', 'DISCRIMINATOR_NOT_IN_DOMAIN', 'COLUMN_AMBIGUOUS')",
     rows: """
   code,                        detail
+  COLUMN_AMBIGUOUS,            code
   DISCRIMINATE_UNKNOWN_COLUMN, NOPE
   DISCRIMINATOR_DUPLICATE,     Kinds
   DISCRIMINATOR_NOT_IN_DOMAIN, content_kind
@@ -95,4 +109,11 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_member", where: "
 extend schema @expectEquals(relation: "graphitron_occurrence_participant", rows: """
   coordinate,  participant_type, recognized_by, discriminator_value
   Query.kinds, Good,             DISCRIMINATOR, SHORT
+  """)
+
+# The one place the column is resolved: a name reaching one column states it, one reaching two states
+# none.
+extend schema @expectEquals(relation: "graphitron_discriminate_column", where: "table_name = 'case_twins'", rows: """
+  type_name,    column_name
+  CapitalTwins, Code
   """)

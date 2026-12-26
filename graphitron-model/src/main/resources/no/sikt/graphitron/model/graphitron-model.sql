@@ -18491,7 +18491,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('MEMBER_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_MEMBER_UNRESOLVED',
    'A field read off an object names a member its class does not offer, under its own name or the one @field(name:) gives it: a record offers its components and any other class its get and is getters, so a bare accessor or a public field is no member, and there is nothing to read. Name a member the class offers, or give the class one.'),
   ('COLUMN_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_COLUMN_AMBIGUOUS',
-   'A field reads a column, or an input field writes one of the jOOQ record its input object is built into, by a name that several columns of its table fold onto, by SQL name or generated name regardless of case, so there is no one column to select or write.'),
+   'A field reads a column, an input field writes one of the jOOQ record its input object is built into, or a @discriminate(on:) names the column its interface''s rows are told apart by, by a name that several columns of its table fold onto, by SQL name or generated name regardless of case, so there is no one column to select, write or compare.'),
   ('ORDERING_ACROSS_PARTICIPANTS', 'error', 'UNSUPPORTED', 'GRAPHITRON_ORDERING_ACROSS_PARTICIPANTS',
    'A field returning a union or an interface with no table of its own is read as one statement per participant, combined on their primary keys, so an ordering declared on it is not applied and rows arrive in participant primary-key order: remove the declaration, or return a single @table type.'),
   ('CONNECTION_FACETS_FIELD_DECLARED', 'error', 'GRAPHITRON', 'GRAPHITRON_CONNECTION_FACETS_FIELD_DECLARED',

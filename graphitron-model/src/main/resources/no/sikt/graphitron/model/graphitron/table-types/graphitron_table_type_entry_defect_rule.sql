@@ -58,11 +58,19 @@ SELECT DISTINCT m.graph_name, m.source_name, m.source_line, m.source_column, m.c
   FROM graphitron_entry_defect_member m
  WHERE m.graph_name = ?1 AND m.stage = 'table-types'
 UNION ALL
--- A @discriminate on a container carrying no @table, which has no shared table to branch on, and
--- one whose resolved table has no column of the name written, by its SQL name or its jOOQ name; the
--- detail is the name written. A container whose @table did not resolve is that defect instead.
+-- A @discriminate on a container carrying no @table, which has no shared table to branch on, and one
+-- bound to a table that resolved it to no column, the container having no row of
+-- graphitron_discriminate_column, the one place the column is resolved: COLUMN_AMBIGUOUS where the
+-- name written reaches several columns of the table, as a field's name does that two columns fold
+-- onto, else DISCRIMINATE_UNKNOWN_COLUMN; the detail is the name written. A container whose @table
+-- did not resolve is that defect instead.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       CASE WHEN ts.type_name IS NULL THEN 'DISCRIMINATE_WITHOUT_TABLE' ELSE 'DISCRIMINATE_UNKNOWN_COLUMN' END AS code,
+       CASE WHEN ts.type_name IS NULL THEN 'DISCRIMINATE_WITHOUT_TABLE'
+            WHEN EXISTS (SELECT 1 FROM sql_column_spelling sp
+                          WHERE sp.source_name = tt.table_source_name AND sp.table_schema = tt.table_schema
+                            AND sp.table_name = tt.table_name AND sp.spelling_upper = UPPER(d.on_column)
+                            AND sp.reach > 1) THEN 'COLUMN_AMBIGUOUS'
+            ELSE 'DISCRIMINATE_UNKNOWN_COLUMN' END AS code,
        CASE WHEN ts.type_name IS NULL THEN CAST(NULL AS VARCHAR) ELSE d.on_column END AS detail, 'table-types' AS stage
   FROM graphitron_ast_discriminate_entry d
   JOIN graphql_directive_application da
@@ -71,13 +79,12 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
   LEFT JOIN graphitron_table_shaped_type ts ON ts.graph_name = da.graph_name AND ts.type_name = da.coordinate
   LEFT JOIN graphitron_tabletype tt ON tt.graph_name = da.graph_name AND tt.type_name = da.coordinate
  WHERE d.graph_name = ?1 AND (ts.type_name IS NULL
-    OR tt.type_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sql_column c
-                    WHERE c.source_name = tt.table_source_name AND c.table_schema = tt.table_schema
-                      AND c.table_name = tt.table_name
-                      AND (c.column_name_upper = UPPER(d.on_column) OR c.jooq_name_upper = UPPER(d.on_column))))
+    OR tt.type_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM graphitron_discriminate_column dc
+                    WHERE dc.graph_name = da.graph_name AND dc.type_name = da.coordinate))
 UNION ALL
 -- A @discriminator value that is not among the literals of the enum its container's column binds,
--- the detail being the database enum type, whose literals are sql_enum_binding_literal's.
+-- the column being the container's graphitron_discriminate_column, and the detail the database enum
+-- type, whose literals are sql_enum_binding_literal's.
 SELECT DISTINCT v.graph_name, v.source_name, v.source_line, v.source_column, 'DISCRIMINATOR_NOT_IN_DOMAIN' AS code,
        eb.type_name AS detail, 'table-types' AS stage
   FROM graphitron_ast_discriminator_entry v
@@ -85,16 +92,10 @@ SELECT DISTINCT v.graph_name, v.source_name, v.source_line, v.source_column, 'DI
     ON va.graph_name = v.graph_name AND va.source_name = v.source_name
    AND va.source_line = v.source_line AND va.source_column = v.source_column
   JOIN graphitron_type_member m ON m.graph_name = va.graph_name AND m.member_type_name = va.coordinate
-  JOIN graphql_directive_application ca
-    ON ca.graph_name = m.graph_name AND ca.coordinate = m.container_name AND ca.directive_name = 'discriminate'
-  JOIN graphitron_ast_discriminate_entry d
-    ON d.graph_name = ca.graph_name AND d.source_name = ca.source_name
-   AND d.source_line = ca.source_line AND d.source_column = ca.source_column
-  JOIN graphitron_tabletype tt ON tt.graph_name = ca.graph_name AND tt.type_name = ca.coordinate
+  JOIN graphitron_discriminate_column dc ON dc.graph_name = m.graph_name AND dc.type_name = m.container_name
   JOIN sql_column c
-    ON c.source_name = tt.table_source_name AND c.table_schema = tt.table_schema
-   AND c.table_name = tt.table_name
-   AND (c.column_name_upper = UPPER(d.on_column) OR c.jooq_name_upper = UPPER(d.on_column))
+    ON c.source_name = dc.table_source_name AND c.table_schema = dc.table_schema
+   AND c.table_name = dc.table_name AND c.column_name = dc.column_name
   JOIN sql_enum_binding eb ON eb.source_name = c.source_name AND eb.class_fqn = c.binding_type
  WHERE v.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM sql_enum_binding_literal el
                     WHERE el.source_name = eb.source_name AND el.class_fqn = eb.class_fqn

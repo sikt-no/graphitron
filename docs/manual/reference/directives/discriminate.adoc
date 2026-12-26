@@ -56,7 +56,7 @@ A connection returning the interface under a parent reads the same way for a who
 == Constraints
 
 * The interface must carry xref:table.adoc[`@table`]; without it there is no shared table to branch on, and the build fails. A union cannot carry `@table`, so a union with `@discriminate` always fails this way.
-* The `on` column must exist on that table, named by its SQL name or its jOOQ name. The build fails if it does not resolve, naming what was written.
+* The `on` column must exist on that table, named by its SQL name or its jOOQ name, and the name must reach one column: a table whose columns differ only by case, such as `"Code"` and `code`, gives `code` two, and the build fails on either, naming what was written (`DISCRIMINATE_UNKNOWN_COLUMN`, `COLUMN_AMBIGUOUS`). Where jOOQ generated a name for the column no other column folds onto, name it by that.
 * The column may be of any type the catalog resolves, a PostgreSQL `enum` included. Values are bound through the column's own type, so an enum-typed discriminator compares correctly without any cast of your own.
 * When the column is a PostgreSQL `enum`, each xref:discriminator.adoc[`@discriminator(value:)`] must be one of that enum's literals. The build fails otherwise, naming the enum type and its literal set; a value outside the enum would otherwise bind as `NULL` and silently match no rows. A `varchar` column's values are not checked, because there is nothing to check them against.
 * Every implementing object must carry xref:table.adoc[`@table`] and declare xref:discriminator.adoc[`@discriminator(value:)`]. The build fails at `@discriminate` naming each implementer that lacks either, since no value could tell its rows apart.
