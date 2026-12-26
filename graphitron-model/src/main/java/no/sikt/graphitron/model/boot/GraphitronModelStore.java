@@ -878,24 +878,6 @@ public final class GraphitronModelStore implements AutoCloseable {
         }
     }
 
-
-    /**
-     * States statistics for the rows a created store holds, the {@code meta_} rows the DDL seeds and
-     * the stamp, one {@code ANALYZE TABLE} per base table holding any. A capture analyses only the
-     * tables it changes, so a table only creation writes would otherwise never be analysed; an empty
-     * table is left alone, since analysing it would replace the partition column's declared
-     * selectivity with H2's default.
-     */
-    private static void analyzeSeeded(Connection connection) {
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("ANALYZE");
-        } catch (SQLException e) {
-            closeQuietly(connection);
-            throw new IllegalStateException("could not analyse the created store: " + e.getMessage(), e);
-        }
-    }
-
-
     /**
      * Splits the DDL on its top-level semicolons, tracking single-quote string state (with the
      * doubled-quote escape, whose adjacent quotes just toggle through) and {@code --} line
@@ -951,7 +933,6 @@ public final class GraphitronModelStore implements AutoCloseable {
                         Connection connection = connect(scratch.resolve(DATABASE_FILE).toString());
                         create(connection);
                         stamp(connection);
-                        analyzeSeeded(connection);
                         try (Statement statement = connection.createStatement()) {
                             statement.execute("PRAGMA wal_checkpoint(TRUNCATE)");
                         }
