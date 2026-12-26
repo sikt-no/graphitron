@@ -312,6 +312,7 @@ parallelises a module's tests is priced against that before it is tried.
    to sweep, and finding out that a stage has no input costs a statement too. Next is one family
    whose input is plainly absent, a directive the schema never applies, skipped on one check for the
    whole family and priced both cold and on a recapture that removes the last use of it.
+   R1305 (`a-capture-skips-stages-with-no-input`) takes it from here.
 13. **A plan check replaces the growth gate.** Done 2026-11-18 (1d1597c077).
     `GraphKeyedScanGateTest` plans every statement the documents' captures ran with `EXPLAIN ANALYZE`
     and the binds it first ran with, each rolled back, and reads each table reference within its own
