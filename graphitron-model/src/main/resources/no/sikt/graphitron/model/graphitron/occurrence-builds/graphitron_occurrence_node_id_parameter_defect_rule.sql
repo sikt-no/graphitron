@@ -16,10 +16,10 @@ SELECT sp.graph_name, sp.call_coordinate, sp.call, sp.position,
             WHEN s.slot_shape = 'MISMATCH' THEN 'NODE_ID_SLOT_SHAPE_MISMATCH'
             WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
                           WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                            AND x.bound = k.bound AND x.position = tc.degree - 1)
+                            AND x.node_type_name = k.node_type_name AND x.position = tc.degree - 1)
              AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
                               WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                                AND x.bound = k.bound AND x.position >= tc.degree)
+                                AND x.node_type_name = k.node_type_name AND x.position >= tc.degree)
             THEN 'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT'
             ELSE 'NODE_ID_KEY_ARITY_EXCEEDS_SLOT' END AS code,
        CASE WHEN pj.position IS NOT NULL
@@ -44,7 +44,7 @@ SELECT sp.graph_name, sp.call_coordinate, sp.call, sp.position,
     ON k.graph_name = s.graph_name AND k.coordinate = s.coordinate AND k.position = 0
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
                     WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
-                      AND k2.bound <> k.bound)
+                      AND k2.node_type_name <> k.node_type_name)
   LEFT JOIN graphitron_occurrence_call_parameter_pair pp
     ON pp.graph_name = cp.graph_name AND pp.coordinate = cp.coordinate AND pp.call = cp.call
    AND pp.position = cp.position
@@ -57,7 +57,7 @@ SELECT sp.graph_name, sp.call_coordinate, sp.call, sp.position,
     ON pj.graph_name = sp.graph_name AND pj.call_coordinate = sp.call_coordinate AND pj.call = sp.call
    AND pj.position = sp.position
   LEFT JOIN graphitron_occurrence_node_id n
-    ON n.graph_name = pj.graph_name AND n.coordinate = pj.coordinate AND n.bound = pj.bound
+    ON n.graph_name = pj.graph_name AND n.coordinate = pj.coordinate AND n.node_type_name = pj.node_type_name
    AND n.position = pj.key_position
   LEFT JOIN sql_column c
     ON c.source_name = n.table_source_name AND c.table_schema = n.table_schema

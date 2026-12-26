@@ -42,14 +42,14 @@ SELECT c.graph_name, c.coordinate, c.input_coordinate, c.column_name,
          WHERE w.graph_name = ?1 AND w.kind IN ('UPDATE', 'DELETE')
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried x
                             WHERE x.graph_name = n.graph_name AND x.coordinate = n.coordinate
-                              AND x.bound = n.bound AND x.position = n.position)
+                              AND x.node_type_name = n.node_type_name AND x.position = n.position)
         UNION ALL
         -- A node id carried back to a column of the written table through one foreign key, a reference to
         -- a row of the written table itself where the node is the written table's.
         SELECT w.graph_name, w.coordinate, w.kind, x.coordinate, x.column_name, x.position,
                CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_node_id xn
                                   WHERE xn.graph_name = x.graph_name AND xn.coordinate = x.coordinate
-                                    AND xn.bound = x.bound AND xn.position = x.position
+                                    AND xn.node_type_name = x.node_type_name AND xn.position = x.position
                                     AND xn.table_source_name = w.table_source_name
                                     AND xn.table_schema = w.table_schema AND xn.table_name = w.table_name)
                     THEN 'SELF_REFERENCE' ELSE 'REFERENCE' END,

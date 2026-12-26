@@ -27,9 +27,9 @@ public final class LandingKeyColumns {
         var t = GRAPHITRON_ARGMAPPING_LANDING_KEY_COLUMN;
         RuleText.stage(dsl, t,
             List.of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.TARGET_KIND, t.TARGET_NAME,
-                t.CALL_COORDINATE, t.BOUND),
+                t.CALL_COORDINATE, t.NODE_TYPE_NAME),
             List.of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.TARGET_KIND, t.TARGET_NAME,
-                t.CALL_COORDINATE, t.LANDING_COORDINATE, t.BOUND, t.POSITION),
+                t.CALL_COORDINATE, t.LANDING_COORDINATE, t.NODE_TYPE_NAME, t.BOUND, t.POSITION),
             noCondition(), "graphitron", "occurrence-bindings", "graphitron_argmapping_landing_key_column_rule", graph);
     }
 }

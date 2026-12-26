@@ -474,7 +474,7 @@ public final class ConditionQuery {
                 .leftJoin(npj).on(npj.GRAPH_NAME.eq(nsp.GRAPH_NAME), npj.CALL_COORDINATE.eq(nsp.CALL_COORDINATE),
                     npj.CALL.eq(nsp.CALL), npj.POSITION.eq(nsp.POSITION), npj.BOUND.eq(nsh.BOUND))
                 .leftJoin(nkp).on(nkp.GRAPH_NAME.eq(npj.GRAPH_NAME), nkp.COORDINATE.eq(npj.COORDINATE),
-                    nkp.BOUND.eq(npj.BOUND), nkp.POSITION.eq(npj.KEY_POSITION))
+                    nkp.NODE_TYPE_NAME.eq(npj.NODE_TYPE_NAME), nkp.POSITION.eq(npj.KEY_POSITION))
                 .leftJoin(nkc).on(nkc.SOURCE_NAME.eq(nkp.TABLE_SOURCE_NAME), nkc.TABLE_SCHEMA.eq(nkp.TABLE_SCHEMA),
                     nkc.TABLE_NAME.eq(nkp.TABLE_NAME), nkc.COLUMN_NAME.eq(nkp.COLUMN_NAME))
                 .where(nsp.GRAPH_NAME.eq(cp.GRAPH_NAME), nsp.CALL_COORDINATE.eq(cp.COORDINATE),

@@ -90,13 +90,13 @@ public final class OccurrenceNodeIdSlots {
 
         // Read off the parameters and records just merged.
         var pj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
-        RuleText.stage(dsl, pj, List.of(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.BOUND),
-            List.of(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.COORDINATE, pj.BOUND,
+        RuleText.stage(dsl, pj, List.of(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.NODE_TYPE_NAME),
+            List.of(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.COORDINATE, pj.NODE_TYPE_NAME, pj.BOUND,
                 pj.KEY_POSITION),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_node_id_slot_projection_rule", graph);
         var rc = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_COLUMN;
-        RuleText.stage(dsl, rc, List.of(rc.GRAPH_NAME, rc.COORDINATE, rc.CLASS_NAME, rc.BOUND, rc.KEY_POSITION),
-            List.of(rc.GRAPH_NAME, rc.COORDINATE, rc.CLASS_NAME, rc.BOUND, rc.KEY_POSITION,
+        RuleText.stage(dsl, rc, List.of(rc.GRAPH_NAME, rc.COORDINATE, rc.CLASS_NAME, rc.NODE_TYPE_NAME, rc.KEY_POSITION),
+            List.of(rc.GRAPH_NAME, rc.COORDINATE, rc.CLASS_NAME, rc.NODE_TYPE_NAME, rc.BOUND, rc.KEY_POSITION,
                 rc.COLUMN_SOURCE_NAME, rc.COLUMN_SCHEMA, rc.COLUMN_TABLE, rc.COLUMN_NAME),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_node_id_slot_record_column_rule", graph);
         // Read off the slots and parameters just merged, for the build defects judging them.

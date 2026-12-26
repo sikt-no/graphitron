@@ -106,7 +106,7 @@ public final class OccurrenceTenants {
                 "graphitron_occurrence_tenant_slot_authored_rule"),
             new Subtype(k, List.of(k.GRAPH_NAME, k.PRODUCER_COORDINATE, k.SLOT),
                 List.of(k.GRAPH_NAME, k.PRODUCER_COORDINATE, k.SLOT, k.KIND),
-                List.of(k.GRAPH_NAME, k.PRODUCER_COORDINATE, k.SLOT, k.KIND, k.COORDINATE, k.BOUND, k.POSITION),
+                List.of(k.GRAPH_NAME, k.PRODUCER_COORDINATE, k.SLOT, k.KIND, k.COORDINATE, k.NODE_TYPE_NAME, k.BOUND, k.POSITION),
                 "graphitron_occurrence_tenant_slot_node_id_key_rule"));
         for (var subtype : subtypes) {
             RuleText.fill(dsl, subtype.table(), subtype.key(), subtype.columns(), "graphitron", STAGE, subtype.rule(),

@@ -37,10 +37,10 @@ SELECT v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
                                     AND d.slot = s.slot) THEN NULL
                     WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
                                   WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                                    AND x.bound = k.bound AND x.position = tc.degree - 1)
+                                    AND x.node_type_name = k.node_type_name AND x.position = tc.degree - 1)
                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
                                       WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                                        AND x.bound = k.bound AND x.position >= tc.degree)
+                                        AND x.node_type_name = k.node_type_name AND x.position >= tc.degree)
                     THEN 'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT'
                     ELSE 'NODE_ID_KEY_ARITY_EXCEEDS_SLOT' END AS code
           FROM graphitron_occurrence_node_id_slot s
@@ -52,7 +52,7 @@ SELECT v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
             ON k.graph_name = s.graph_name AND k.coordinate = s.coordinate AND k.position = 0
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
                             WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
-                              AND k2.bound <> k.bound)
+                              AND k2.node_type_name <> k.node_type_name)
           LEFT JOIN code_tuple_class tc ON tc.class_name = s.landing_class
          -- A member of a built class taking the whole key; a call parameter is the stored verdict's, below.
          WHERE s.graph_name = ?1
@@ -316,7 +316,7 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
      AND lk.target_kind = spp.target_kind AND lk.target_name = spp.target_name
      AND lk.call_coordinate = spp.coordinate
     JOIN graphitron_occurrence_node_id n
-      ON n.graph_name = s.graph_name AND n.coordinate = s.coordinate AND n.bound = lk.bound
+      ON n.graph_name = s.graph_name AND n.coordinate = s.coordinate AND n.node_type_name = lk.node_type_name
      AND n.position = lk.position
     JOIN sql_column c
       ON c.source_name = n.table_source_name AND c.table_schema = n.table_schema

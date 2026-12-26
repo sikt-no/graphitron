@@ -8,6 +8,7 @@ SELECT sp.graph_name,
        sp.call,
        sp.position,
        sp.coordinate,
+       kc.node_type_name,
        kc.bound,
        kc.position AS key_position
   FROM graphitron_occurrence_node_id_slot_parameter sp

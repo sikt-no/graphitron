@@ -204,7 +204,7 @@ SELECT u.graph_name,
        MIN(u.detail) AS detail,
        'occurrence-bindings' AS stage
   FROM (SELECT k.graph_name, k.source_name, k.source_line, k.source_column, k.code,
-               CASE WHEN COUNT(DISTINCT k.bound) > 1
+               CASE WHEN COUNT(DISTINCT k.node_type_name) > 1
                     THEN 'the id has a key per member of the interface or union it names'
                     WHEN MIN(l.trailing_name) IS NOT NULL
                     THEN '''' || MIN(l.trailing_name) || ''', which is not a key column of '''
@@ -213,8 +213,8 @@ SELECT u.graph_name,
           -- The key columns each unresolved projection could have meant, as the stage stored them.
           FROM graphitron_entry_defect_key_column k
           JOIN graphitron_occurrence_node_id n
-            ON n.graph_name = k.graph_name AND n.coordinate = k.landing_coordinate AND n.bound = k.bound
-           AND n.position = k.position
+            ON n.graph_name = k.graph_name AND n.coordinate = k.landing_coordinate
+           AND n.node_type_name = k.node_type_name AND n.position = k.position
           -- The landing of the pair written where the defect is.
           JOIN graphitron_argmapping_landing_occurrence l
             ON l.graph_name = k.graph_name AND l.landing_coordinate = k.landing_coordinate
@@ -268,7 +268,7 @@ SELECT da.graph_name,
    AND lc.binding_type <> nc.binding_type
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
                     WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
-                      AND k2.bound = k.bound
+                      AND k2.node_type_name = k.node_type_name
                       AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_column s2
                                        WHERE s2.graph_name = sc.graph_name
                                          AND s2.coordinate = sc.coordinate

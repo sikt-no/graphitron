@@ -37,7 +37,7 @@ SELECT w.graph_name, w.coordinate, w.kind, k.constraint_name AS key_constraint, 
                            AND bn.table_schema = w.table_schema AND bn.table_name = w.table_name
                            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried bx
                                             WHERE bx.graph_name = bn.graph_name AND bx.coordinate = bn.coordinate
-                                              AND bx.bound = bn.bound AND bx.position = bn.position)
+                                              AND bx.node_type_name = bn.node_type_name AND bx.position = bn.position)
                         UNION
                         SELECT bx.column_name FROM graphitron_occurrence bo
                           JOIN graphitron_occurrence_node_id_carried bx
@@ -48,7 +48,7 @@ SELECT w.graph_name, w.coordinate, w.kind, k.constraint_name AS key_constraint, 
                            AND (w.kind = 'DELETE'
                                 OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id sn
                                                 WHERE sn.graph_name = bx.graph_name AND sn.coordinate = bx.coordinate
-                                                  AND sn.bound = bx.bound AND sn.position = bx.position
+                                                  AND sn.node_type_name = bx.node_type_name AND sn.position = bx.position
                                                   AND sn.table_source_name = w.table_source_name
                                                   AND sn.table_schema = w.table_schema
                                                   AND sn.table_name = w.table_name))))

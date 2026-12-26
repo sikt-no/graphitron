@@ -5,6 +5,7 @@
 -- paths to several types pairing it with different columns, carry nothing back, and state no row.
 SELECT n.graph_name,
        n.coordinate,
+       n.node_type_name,
        n.bound,
        n.position,
        MIN(sc.from_source_name) AS table_source_name,
@@ -19,6 +20,6 @@ SELECT n.graph_name,
  WHERE n.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_join_path_step s
                     WHERE s.graph_name = sc.graph_name AND s.coordinate = sc.coordinate
                       AND s.target_type = sc.target_type AND s.position > 0))
- GROUP BY n.graph_name, n.coordinate, n.bound, n.position
+ GROUP BY n.graph_name, n.coordinate, n.node_type_name, n.bound, n.position
 HAVING COUNT(DISTINCT sc.from_source_name || '.' || sc.from_schema || '.' || sc.from_table || '.'
                       || sc.from_column) = 1

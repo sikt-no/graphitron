@@ -10845,7 +10845,7 @@ CREATE TABLE graphitron_occurrence_node_id_type (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, bound),
+  PRIMARY KEY (graph_name, coordinate, node_type_name),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   -- The node and its own table, on the key graphitron_node_keycolumn references, so the decision
@@ -10856,12 +10856,12 @@ CREATE TABLE graphitron_occurrence_node_id_type (
   CHECK (basis IN ('EXPLICIT_TYPE_NAME', 'CONTAINING_NODE_TYPE', 'TARGET_TABLE_NODE_TYPE',
                    'RECORD_TABLE_NODE_TYPE', 'OWN_ID_FIELD', 'TARGET_ID_NAME', 'WRITTEN_TABLE_NODE_TYPE'))
 );
-COMMENT ON TABLE graphitron_occurrence_node_id_type IS 'Which node a node id at an occurrence belongs to at one table, and the rule that decided it: one row per occurrence and node table. For example Film.id, a node''s own id, is Film at public.film by OWN_ID_FIELD, and Query.films(filmId:), a bare @nodeId, is Film at public.film by TARGET_TABLE_NODE_TYPE.';
+COMMENT ON TABLE graphitron_occurrence_node_id_type IS 'Which node a node id at an occurrence may be, at its table, and the rule that decided it: one row per occurrence and node type. For example Film.id, a node''s own id, is Film at public.film by OWN_ID_FIELD, and Query.films(filmId:), a bare @nodeId, is Film at public.film by TARGET_TABLE_NODE_TYPE.';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.coordinate IS 'the occurrence carrying the id, at its nested coordinate; with the graph, a reference into graphitron_occurrence, so the decision goes with the occurrence';
-COMMENT ON COLUMN graphitron_occurrence_node_id_type.bound IS 'the node''s table, schema-qualified, as the NODE_ID binding spells it, the rule writing it from table_schema and table_name; one per member table where the written type is an interface or union whose members are nodes, and one per table a bare @nodeId argument''s needs reach. With the two columns before it, the key';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.bound IS 'the node''s table, schema-qualified, as the NODE_ID binding spells it, the rule writing it from table_schema and table_name; one per member where the written type is an interface or union whose members are nodes, two members on one table sharing it, and one per table a bare @nodeId argument''s needs reach';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.basis IS 'which rule decided the node type: EXPLICIT_TYPE_NAME, @nodeId(typeName:) naming a node or an interface or union over nodes; CONTAINING_NODE_TYPE, a bare @nodeId on a field with no @reference whose declaring type is a node; TARGET_TABLE_NODE_TYPE, a bare @nodeId on a @reference field, an argument or an input field, the node each of its needs reaches; RECORD_TABLE_NODE_TYPE, a bare @nodeId on an argument or input field a @service takes as a table''s generated record, as a parameter or a bean member: the one node over the record''s table; OWN_ID_FIELD, a node type''s id: ID with neither @nodeId nor @field; TARGET_ID_NAME, an argument''s or input field''s id: ID with neither, the node each of its needs reaches; neither of those two where the node''s table has a column named id, which the manual makes an error; WRITTEN_TABLE_NODE_TYPE, a write''s ID return with neither, or such an ID field of the payload it returns, the one node over the table it mutates';
-COMMENT ON COLUMN graphitron_occurrence_node_id_type.node_type_name IS 'the node type the id belongs to, whose typeId the id carries and whose key columns graphitron_occurrence_node_id lists';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.node_type_name IS 'the node type the id belongs to, whose typeId the id carries and whose key columns graphitron_occurrence_node_id lists. With the two columns before it, the key';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_source_name IS 'the catalog source of the node''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_schema IS 'the node table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_name IS 'the node''s own table, graphitron_tabletype''s for the node type';
@@ -10878,7 +10878,7 @@ CREATE TABLE graphitron_occurrence_node_id (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, bound, position),
+  PRIMARY KEY (graph_name, coordinate, node_type_name, position),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
   -- A derivation goes with what it was derived from: a node whose key changes takes the binding
@@ -10891,17 +10891,20 @@ CREATE TABLE graphitron_occurrence_node_id (
   CHECK (kind = 'NODE_ID'),
   CHECK (basis IN ('EXPLICIT_TYPE_NAME', 'CONTAINING_NODE_TYPE', 'TARGET_TABLE_NODE_TYPE',
                    'RECORD_TABLE_NODE_TYPE', 'OWN_ID_FIELD', 'TARGET_ID_NAME', 'WRITTEN_TABLE_NODE_TYPE')),
+  -- What a relation naming a key column references, so the table it copies beside the node type
+  -- cannot disagree with it: free, the primary key already implying it.
+  UNIQUE (graph_name, coordinate, node_type_name, bound, position),
   CHECK (bound = table_schema || '.' || table_name),
   CHECK (position >= 0)
 );
-COMMENT ON TABLE graphitron_occurrence_node_id IS 'One key column a node id at an occurrence packs or unpacks: one row per occurrence, node table and key position. For example Film.id packs film_id at public.film under Film, and Query.filmsByNodeIdArg(ids:), written @nodeId(typeName: "Film"), unpacks into the same column.';
+COMMENT ON TABLE graphitron_occurrence_node_id IS 'One key column a node id at an occurrence packs or unpacks: one row per occurrence, node type and key position. For example Film.id packs film_id at public.film under Film, and Query.filmsByNodeIdArg(ids:), written @nodeId(typeName: "Film"), unpacks into the same column.';
 COMMENT ON COLUMN graphitron_occurrence_node_id.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_node_id.coordinate IS 'the occurrence carrying the id, at its nested coordinate';
-COMMENT ON COLUMN graphitron_occurrence_node_id.bound IS 'the node''s table, schema-qualified, as the binding spells it; one per member table where the written type is an interface or union whose members are nodes';
+COMMENT ON COLUMN graphitron_occurrence_node_id.bound IS 'the node''s table, schema-qualified, as the binding spells it, with the kind the binding the key column hangs under; one per member where the written type is an interface or union whose members are nodes, two members on one table hanging under one binding';
 COMMENT ON COLUMN graphitron_occurrence_node_id.position IS 'the column''s place in the key tuple, numbered from zero, graphitron_node_keycolumn''s order, which is the order ids are built and read';
 COMMENT ON COLUMN graphitron_occurrence_node_id.kind IS 'always NODE_ID, carried so the foreign key into graphitron_occurrence_binding holds the kind as well as the place';
 COMMENT ON COLUMN graphitron_occurrence_node_id.basis IS 'which rule decided the node type: EXPLICIT_TYPE_NAME, @nodeId(typeName:) naming a node or an interface or union over nodes; CONTAINING_NODE_TYPE, a bare @nodeId on a field with no @reference whose declaring type is a node; TARGET_TABLE_NODE_TYPE, a bare @nodeId on a @reference field, an argument or an input field, the node each of its needs reaches; RECORD_TABLE_NODE_TYPE, a bare @nodeId on an argument or input field a @service takes as a table''s generated record, as a parameter or a bean member, itself or as a list''s element: the one node over the record''s table, whatever the field returns; OWN_ID_FIELD, a node type''s id: ID with neither @nodeId nor @field; TARGET_ID_NAME, an argument''s or input field''s id: ID with neither, the node each of its needs reaches; neither of those two where the node''s table has a column named id, which the manual makes an error; WRITTEN_TABLE_NODE_TYPE, a write''s ID return with neither, or such an ID field of the payload it returns, the one node over the table it mutates. The same on every position of one binding, carried so a defect can say which form the author wrote';
-COMMENT ON COLUMN graphitron_occurrence_node_id.node_type_name IS 'the node type the id belongs to, whose typeId the id carries';
+COMMENT ON COLUMN graphitron_occurrence_node_id.node_type_name IS 'the node type the id belongs to, whose typeId the id carries; with the coordinate and the position, the key';
 COMMENT ON COLUMN graphitron_occurrence_node_id.table_source_name IS 'the catalog source of the node''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id.table_schema IS 'the node table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_node_id.table_name IS 'the node''s table';
@@ -10921,21 +10924,23 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_several_types.coordinate IS 'the
 CREATE TABLE graphitron_occurrence_node_id_carried (
   graph_name        VARCHAR   NOT NULL,
   coordinate        VARCHAR   NOT NULL,
+  node_type_name    VARCHAR   NOT NULL,
   bound             VARCHAR   NOT NULL,
   position          INT       NOT NULL,
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, bound, position),
-  FOREIGN KEY (graph_name, coordinate, bound, position)
-    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE
+  PRIMARY KEY (graph_name, coordinate, node_type_name, position),
+  FOREIGN KEY (graph_name, coordinate, node_type_name, bound, position)
+    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, node_type_name, bound, position) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_occurrence_node_id_carried IS 'The column a node id''s key position is carried back to on the table its path departs: one row per node id occurrence, node table and key position whose one foreign-key step pairs it. For example Query.customersByKey(key.store:), a Store id under a customer list, carries the store key at position 0 back to the customer table''s own foreign-key column.';
+COMMENT ON TABLE graphitron_occurrence_node_id_carried IS 'The column a node id''s key position is carried back to on the table its path departs: one row per node id occurrence, node type and key position whose one foreign-key step pairs it. For example Query.customersByKey(key.store:), a Store id under a customer list, carries the store key at position 0 back to the customer table''s own foreign-key column.';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.coordinate IS 'the occurrence carrying the id';
-COMMENT ON COLUMN graphitron_occurrence_node_id_carried.bound IS 'the node''s table, as the node id binding spells it';
-COMMENT ON COLUMN graphitron_occurrence_node_id_carried.position IS 'the key position, graphitron_occurrence_node_id''s; with the three columns above a reference into it, so the carried column goes with the key column it was paired with';
+COMMENT ON COLUMN graphitron_occurrence_node_id_carried.node_type_name IS 'the node type whose key column it is, as on graphitron_occurrence_node_id';
+COMMENT ON COLUMN graphitron_occurrence_node_id_carried.bound IS 'the node''s table, as the node id binding spells it, held to the node type''s by the reference';
+COMMENT ON COLUMN graphitron_occurrence_node_id_carried.position IS 'the key position, graphitron_occurrence_node_id''s; with the coordinate and the node type the key, and with the four columns above a reference into it, so the carried column goes with the key column it was paired with';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.table_source_name IS 'the catalog source of the departing table';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.table_schema IS 'the departing table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.table_name IS 'the table the path departs, whose foreign key reaches the node''s table';
@@ -11005,20 +11010,21 @@ CREATE TABLE graphitron_argmapping_landing_key_column (
   target_name        VARCHAR   NOT NULL,
   call_coordinate    VARCHAR   NOT NULL,
   landing_coordinate VARCHAR   NOT NULL,
+  node_type_name     VARCHAR   NOT NULL,
   bound              VARCHAR   NOT NULL,
   position           INT       NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate,
-               bound),
+               node_type_name),
   -- The landing it projects, so a projection cannot outlive the path that wrote it.
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate)
     REFERENCES graphitron_argmapping_landing_occurrence
       (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate)
     ON DELETE CASCADE,
   -- The key column of the node binding at the landing, so a binding that changes takes it.
-  FOREIGN KEY (graph_name, landing_coordinate, bound, position)
-    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE
+  FOREIGN KEY (graph_name, landing_coordinate, node_type_name, bound, position)
+    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, node_type_name, bound, position) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_argmapping_landing_key_column IS 'The key column a written argMapping path projects out of the node id it lands on: one row per landing and node binding it projects from. For example filmId: pick.languageRef.language_id under Query.filmsByOptionalLanguage takes position 0 of the language node''s key, language_id.';
+COMMENT ON TABLE graphitron_argmapping_landing_key_column IS 'The key column a written argMapping path projects out of the node id it lands on: one row per landing and node type it projects from. For example filmId: pick.languageRef.language_id under Query.filmsByOptionalLanguage takes position 0 of the language node''s key, language_id.';
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.coordinate IS 'the element the mapping is written on; with the four columns after it and call_coordinate, the landing';
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.directive_name IS 'the mapping''s directive';
@@ -11028,7 +11034,8 @@ COMMENT ON COLUMN graphitron_argmapping_landing_key_column.target_kind IS 'what 
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.target_name IS 'the pair''s left side';
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.call_coordinate IS 'the occurrence of the call the path is resolved under';
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.landing_coordinate IS 'the node id occurrence the path lands on, as the landing names it';
-COMMENT ON COLUMN graphitron_argmapping_landing_key_column.bound IS 'the node binding at the landing it reads, completing the key';
+COMMENT ON COLUMN graphitron_argmapping_landing_key_column.node_type_name IS 'the node type at the landing whose key it reads, completing the key';
+COMMENT ON COLUMN graphitron_argmapping_landing_key_column.bound IS 'that node''s table, the node binding at the landing it reads, held to the node type''s by the reference';
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.position IS 'the key column''s position in that binding''s key';
 
 CREATE TABLE graphitron_entry_defect_key_column (
@@ -11039,22 +11046,23 @@ CREATE TABLE graphitron_entry_defect_key_column (
   code               VARCHAR   NOT NULL,
   stage              VARCHAR   NOT NULL,
   landing_coordinate VARCHAR   NOT NULL,
+  node_type_name     VARCHAR   NOT NULL,
   bound              VARCHAR   NOT NULL,
   position           INT       NOT NULL,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage, landing_coordinate, bound,
-               position),
+  PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage, landing_coordinate,
+               node_type_name, position),
   -- The argMapping string it is about, so a string the reading no longer writes takes its rows with
   -- it. The defect is raised from these rows, so it names none of them.
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphql_ast_value_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
   -- The key column it names, of the node binding at the landing.
-  FOREIGN KEY (graph_name, landing_coordinate, bound, position)
-    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, landing_coordinate, node_type_name, bound, position)
+    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, node_type_name, bound, position) ON DELETE CASCADE,
   -- The code the stage names key columns under, which its defect rule raises at the string.
   CHECK (stage = 'occurrence-bindings' AND code = 'ARGMAPPING_KEY_COLUMN_UNRESOLVED')
 );
-COMMENT ON TABLE graphitron_entry_defect_key_column IS 'One key column an unresolved projection could have meant: one row per defect, landing, node binding and key position, the defect raised from these rows. For example filmId: pick.filmActor onto a FilmActor id names nothing past it, and draws a row for each of the two key columns, actor_id and film_id, from which its ARGMAPPING_KEY_COLUMN_UNRESOLVED defect is raised.';
+COMMENT ON TABLE graphitron_entry_defect_key_column IS 'One key column an unresolved projection could have meant: one row per defect, landing, node type and key position, the defect raised from these rows. For example filmId: pick.filmActor onto a FilmActor id names nothing past it, and draws a row for each of the two key columns, actor_id and film_id, from which its ARGMAPPING_KEY_COLUMN_UNRESOLVED defect is raised.';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.graph_name IS 'the owning graph''s partition, carried from the argMapping string';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.source_name IS 'the file of the argMapping string, the first of the four columns that are its key in graphql_ast_value_entry';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.source_line IS 'the string''s line, 1-based';
@@ -11062,7 +11070,8 @@ COMMENT ON COLUMN graphitron_entry_defect_key_column.source_column IS 'the strin
 COMMENT ON COLUMN graphitron_entry_defect_key_column.code IS 'the defect''s code, ARGMAPPING_KEY_COLUMN_UNRESOLVED; with the four columns before it and the stage, the defect''s key';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.stage IS 'the stage that names the key column, which stages this row and prunes its own and raises the defect from it; with the position and the code, that defect''s key. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.landing_coordinate IS 'the node id occurrence the projecting path lands on';
-COMMENT ON COLUMN graphitron_entry_defect_key_column.bound IS 'the node binding at the landing whose key the column is of';
+COMMENT ON COLUMN graphitron_entry_defect_key_column.node_type_name IS 'the node type at the landing whose key the column is of';
+COMMENT ON COLUMN graphitron_entry_defect_key_column.bound IS 'that node''s table, the node binding at the landing, held to the node type''s by the reference';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.position IS 'the key column''s position in that binding''s key, completing the key';
 
 -- The column a scalar occurrence reads where its path lands: the COLUMN subtype of the binding,
@@ -12120,22 +12129,24 @@ CREATE TABLE graphitron_occurrence_node_id_slot_projection (
   call            VARCHAR   NOT NULL,
   position        INT       NOT NULL,
   coordinate      VARCHAR   NOT NULL,
+  node_type_name  VARCHAR   NOT NULL,
   bound           VARCHAR   NOT NULL,
   key_position    INT       NOT NULL,
-  PRIMARY KEY (graph_name, call_coordinate, call, position, bound),
+  PRIMARY KEY (graph_name, call_coordinate, call, position, node_type_name),
   FOREIGN KEY (graph_name, call_coordinate, call, position)
     REFERENCES graphitron_occurrence_node_id_slot_parameter (graph_name, call_coordinate, call, position)
     ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, coordinate, bound, key_position)
-    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE
+  FOREIGN KEY (graph_name, coordinate, node_type_name, bound, key_position)
+    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, node_type_name, bound, position) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_occurrence_node_id_slot_projection IS 'The key column a written argMapping pair projects out of a node id into the parameter it fills: one row per parameter and node table. For example Query.languagesByPrimitive(ref:)''s pair languageId: ref.language_id hands its condition''s languageId parameter key position 0 of Language''s key, at public.language; a parameter with no row takes the whole key.';
+COMMENT ON TABLE graphitron_occurrence_node_id_slot_projection IS 'The key column a written argMapping pair projects out of a node id into the parameter it fills: one row per parameter and node type. For example Query.languagesByPrimitive(ref:)''s pair languageId: ref.language_id hands its condition''s languageId parameter key position 0 of Language''s key, at public.language; a parameter with no row takes the whole key.';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.call_coordinate IS 'the occurrence making the call; with call and position, the parameter';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.call IS 'which of its calls';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.position IS 'the parameter''s position';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.coordinate IS 'the node id occurrence projected out of';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.bound IS 'the node table whose key column it takes, as on graphitron_occurrence_node_id';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.node_type_name IS 'the node type whose key column it takes, as on graphitron_occurrence_node_id';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.bound IS 'that node''s table, as on graphitron_occurrence_node_id';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.key_position IS 'that column''s position in the node''s key';
 
 -- The column of a built jOOQ record each key position of a node id lands in: one path step from the
@@ -12145,26 +12156,28 @@ CREATE TABLE graphitron_occurrence_node_id_slot_record_column (
   graph_name         VARCHAR   NOT NULL,
   coordinate         VARCHAR   NOT NULL,
   class_name         VARCHAR   NOT NULL,
+  node_type_name     VARCHAR   NOT NULL,
   bound              VARCHAR   NOT NULL,
   key_position       INT       NOT NULL,
   column_source_name VARCHAR   NOT NULL,
   column_schema      VARCHAR   NOT NULL,
   column_table       VARCHAR   NOT NULL,
   column_name        VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, class_name, bound, key_position),
+  PRIMARY KEY (graph_name, coordinate, class_name, node_type_name, key_position),
   FOREIGN KEY (graph_name, coordinate, class_name)
     REFERENCES graphitron_occurrence_node_id_slot_record (graph_name, coordinate, class_name)
     ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, coordinate, bound, key_position)
-    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, coordinate, node_type_name, bound, key_position)
+    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, node_type_name, bound, position) ON DELETE CASCADE,
   FOREIGN KEY (column_source_name, column_schema, column_table, column_name)
     REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_occurrence_node_id_slot_record_column IS 'The column of a built jOOQ record a key position of a node id lands in: one row per record landing, node table and key position. For example Query.countFilmRecordDatedDrafts(in.filmId:) lands film_id in the FilmRecord its input object is built into, and an actor id inside an input built into a FilmActorRecord lands in film_actor.actor_id, which film_actor_actor_id_fkey carries back from actor.actor_id.';
+COMMENT ON TABLE graphitron_occurrence_node_id_slot_record_column IS 'The column of a built jOOQ record a key position of a node id lands in: one row per record landing, node type and key position. For example Query.countFilmRecordDatedDrafts(in.filmId:) lands film_id in the FilmRecord its input object is built into, and an actor id inside an input built into a FilmActorRecord lands in film_actor.actor_id, which film_actor_actor_id_fkey carries back from actor.actor_id.';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.coordinate IS 'the node id occurrence';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.class_name IS 'the record class its parent is built into; with the coordinate, the record slot';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.bound IS 'the node table whose key it is, as on graphitron_occurrence_node_id';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.node_type_name IS 'the node type whose key it is, as on graphitron_occurrence_node_id';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.bound IS 'that node''s table, as on graphitron_occurrence_node_id';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.key_position IS 'the key column''s position in the node''s key';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_source_name IS 'the record table''s source; with the schema, table and name, the column the position lands in';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_schema IS 'the record table''s schema';
@@ -13124,14 +13137,15 @@ CREATE TABLE graphitron_occurrence_tenant_slot_node_id_key (
   slot                VARCHAR   NOT NULL,
   kind            VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
+  node_type_name  VARCHAR   NOT NULL,
   bound           VARCHAR   NOT NULL,
   position        INT       NOT NULL,
   PRIMARY KEY (graph_name, producer_coordinate, slot),
   FOREIGN KEY (graph_name, producer_coordinate, slot, kind)
     REFERENCES graphitron_occurrence_tenant_slot (graph_name, producer_coordinate, slot, kind)
     ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, coordinate, bound, position)
-    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, coordinate, node_type_name, bound, position)
+    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, node_type_name, bound, position) ON DELETE CASCADE,
   CHECK (kind = 'NODE_ID_KEY')
 );
 COMMENT ON TABLE graphitron_occurrence_tenant_slot_node_id_key IS 'A tenant slot a node id carries: one row per node id under the producer whose key holds the tenant column, at that key position. For example Mutation.rateFilmsAsRecords(input.film:), a Film id whose key is film_id, the tenant column.';
@@ -13140,6 +13154,7 @@ COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.producer_coordin
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.slot IS 'the slot, as on the supertype';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.kind IS 'NODE_ID_KEY, pinned so the foreign key holds it to a slot of that kind';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.coordinate IS 'the node id occurrence; with bound and position, the key column the slot rests on';
+COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.node_type_name IS 'the node type whose key holds the tenant column; of two node types on one table, which share the slot, the first by name';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.bound IS 'the node''s table, as graphitron_occurrence_node_id spells the bound';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.position IS 'the tenant column''s position in the node''s key';
 
@@ -17116,7 +17131,7 @@ INSERT INTO meta_grain VALUES
    'graph_name, source_name, source_line, source_column, code, stage, member_type_name', 'sdl'),
   ('entry-defect-key-column',
    'one key column one defect names at one node id, in one graph',
-   'graph_name, source_name, source_line, source_column, code, stage, landing_coordinate, bound, position', 'sdl'),
+   'graph_name, source_name, source_line, source_column, code, stage, landing_coordinate, node_type_name, position', 'sdl'),
   ('occurrence-list-element-defect',
    'one rule an input-field occurrence read per element of a list breaks there, in one graph',
    'graph_name, coordinate, code', 'sdl'),
@@ -17183,6 +17198,12 @@ INSERT INTO meta_grain VALUES
   ('occurrence-node-id-key',
    'one key column one occurrence''s node id carries at one node table, in one graph',
    'graph_name, coordinate, bound, position', 'sdl'),
+  ('occurrence-node-type',
+   'one node type one occurrence''s node id may be, in one graph',
+   'graph_name, coordinate, node_type_name', 'sdl'),
+  ('occurrence-node-type-key',
+   'one key column one occurrence''s node id carries as one node type, in one graph',
+   'graph_name, coordinate, node_type_name, position', 'sdl'),
   ('occurrence-built-class',
    'one class one input object occurrence is built into, in one graph',
    'graph_name, coordinate, class_name', 'sdl'),
@@ -17214,11 +17235,11 @@ INSERT INTO meta_grain VALUES
    'one record a node id''s parent is built into, in one graph',
    'graph_name, coordinate, class_name', 'sdl'),
   ('occurrence-node-id-slot-projection',
-   'one node table''s key column a pair projects into one parameter, in one graph',
-   'graph_name, call_coordinate, call, position, bound', 'sdl'),
+   'one node type''s key column a pair projects into one parameter, in one graph',
+   'graph_name, call_coordinate, call, position, node_type_name', 'sdl'),
   ('occurrence-node-id-slot-record-column',
-   'one key position of one node table a node id lands in a built record''s column at, in one graph',
-   'graph_name, coordinate, class_name, bound, key_position', 'sdl'),
+   'one key position of one node type a node id lands in a built record''s column at, in one graph',
+   'graph_name, coordinate, class_name, node_type_name, key_position', 'sdl'),
   ('occurrence-node-id-slot-service',
    'one @service parameter one node id''s place is reached through, in one graph',
    'graph_name, coordinate, slot, call_coordinate, call, position', 'sdl'),
@@ -17425,8 +17446,8 @@ INSERT INTO meta_grain VALUES
    'one pair of one written argMapping under one occurrence of its call, in one graph',
    'graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate', 'sdl'),
   ('graph-argmapping-pair-call-node',
-   'one node binding one written argMapping pair projects a key column out of under one occurrence of its call, in one graph',
-   'graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate, bound', 'sdl'),
+   'one node type one written argMapping pair projects a key column out of under one occurrence of its call, in one graph',
+   'graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate, node_type_name', 'sdl'),
   ('graph-argmapping-pair-call-step',
    'one name of one argMapping pair''s path, consumed under one occurrence of its call, in one graph',
    'graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate, consumed', 'sdl'),
@@ -18593,12 +18614,12 @@ INSERT INTO meta_relation VALUES
    'An occurrence that is a nesting field, its fields read off its parent''s row or, under a @construct, its parent''s object: one row per such occurrence.',
    'For example Film.details, a single FilmDetails with no table of its own reached by an empty path, whose length and lastUpdate are columns of the film row, and LanguageHolder.stub, a @construct whose slots the holder''s accessors fill.',
    'Stated at the occurrence, not the field: whether a field''s fields are read off its parent''s row is its path''s, and one field reached from two places can be a nesting field at one and read down a path at the other. Stored once for every reader that projects a row, the projection unit and the discriminated lift, rather than each deriving it from the reader, target, list and path facts it rests on.'),
-  ('graphitron_occurrence_node_id_type', 'graph-occurrence-binding', 'graphitron',
-   'Which node a node id at an occurrence belongs to at one table, and the rule that decided it: one row per occurrence and node table.',
+  ('graphitron_occurrence_node_id_type', 'occurrence-node-type', 'graphitron',
+   'Which node a node id at an occurrence may be, at its table, and the rule that decided it: one row per occurrence and node type.',
    'For example Film.id, a node''s own id, is Film at public.film by OWN_ID_FIELD, and Query.films(filmId:), a bare @nodeId, is Film at public.film by TARGET_TABLE_NODE_TYPE.',
-   'The decision every node id rule shares, stored once at the binding''s grain rather than repeated on every key position of graphitron_occurrence_node_id: the key columns are a join of it with graphitron_node_keycolumn and the NODE_ID binding is derived from the staged key columns. Not a subtype of graphitron_occurrence_binding, which is written from it and so cannot be referenced before the decision exists. Written by occurrence-bindings ahead of the binding and the key columns from one rule file per deciding rule, staged on its key, no two rules deciding the same occurrence and table.'),
-  ('graphitron_occurrence_node_id', 'occurrence-node-id-key', 'graphitron',
-   'One key column a node id at an occurrence packs or unpacks: one row per occurrence, node table and key position.',
+   'The decision every node id rule shares, stored once at the binding''s grain rather than repeated on every key position of graphitron_occurrence_node_id: the key columns are a join of it with graphitron_node_keycolumn and the NODE_ID binding is derived from the staged key columns. Not a subtype of graphitron_occurrence_binding, which is written from it and so cannot be referenced before the decision exists. Written by occurrence-bindings ahead of the binding and the key columns from one rule file per deciding rule, staged on its key, no two rules deciding the same occurrence and node type.'),
+  ('graphitron_occurrence_node_id', 'occurrence-node-type-key', 'graphitron',
+   'One key column a node id at an occurrence packs or unpacks: one row per occurrence, node type and key position.',
    'For example Film.id packs film_id at public.film under Film, and Query.filmsByNodeIdArg(ids:), written @nodeId(typeName: "Film"), unpacks into the same column.',
    'The NODE_ID subtype of graphitron_occurrence_binding, on its key with the key position added and pinned to its kind by the unique key beside it. The key columns are the node type''s own, on its own table, whatever the occurrence reads: a written typeName takes them from the named node, and only an inference that reads where a need lands lets a table decide which node it is. Stored because the encode and the decode, the argMapping key projection and the defects all ask which columns an id at this occurrence carries, and a foreign key into graphitron_node_keycolumn holds the answer to the node''s key as it stands, the binding cascading with it as a derivation goes with what it was derived from.'),
   ('graphitron_occurrence_node_id_several_types', 'graph-occurrence', 'graphitron',
@@ -18646,11 +18667,11 @@ INSERT INTO meta_relation VALUES
    'For example Query.filmsByTitleBean(by.title:), a String, fills the title member of the FilmTitleFilter its @condition builds.',
    'The member subtype of graphitron_occurrence_value_slot, keyed by the value''s own MEMBER binding, whose bound is the slot, so the member arm reads whether a member''s value fits as a parameter''s does.'),
   ('graphitron_occurrence_node_id_slot_projection', 'occurrence-node-id-slot-projection', 'graphitron',
-   'The key column a written argMapping pair projects out of a node id into the parameter it fills: one row per parameter and node table.',
+   'The key column a written argMapping pair projects out of a node id into the parameter it fills: one row per parameter and node type.',
    'For example Query.languagesByPrimitive(ref:)''s pair languageId: ref.language_id hands its condition''s languageId parameter key position 0 of Language''s key, at public.language; a parameter with no row takes the whole key.',
    'What a parameter receives of the id where it is not the whole key, a fact of the landing rather than of the shape (Alf, 2026-11-12): the decode shape and the key column defect both read it, where each would otherwise join the pair to its landing''s key column again.'),
   ('graphitron_occurrence_node_id_slot_record_column', 'occurrence-node-id-slot-record-column', 'graphitron',
-   'The column of a built jOOQ record a key position of a node id lands in: one row per record landing, node table and key position.',
+   'The column of a built jOOQ record a key position of a node id lands in: one row per record landing, node type and key position.',
    'For example Query.countFilmRecordDatedDrafts(in.filmId:) lands film_id in the FilmRecord its input object is built into, and an actor id inside an input built into a FilmActorRecord lands in film_actor.actor_id, which film_actor_actor_id_fkey carries back from actor.actor_id.',
    'What a record landing receives of the id, position by position, a fact of the landing as a projection is (Alf, 2026-11-12): the decode shape and the record''s defect read it, where each would otherwise follow the path again. One step only, none of FS-plattform''s record landings writing a longer one (Alf, 2026-11-13).'),
   ('graphitron_occurrence_node_id_slot_service', 'occurrence-node-id-slot-service', 'graphitron',
@@ -19323,7 +19344,7 @@ INSERT INTO meta_relation VALUES
    'For example filter.minLength on @routine at Actor.filmsNested reaches Actor.filmsNested(filter:) at 1 and Actor.filmsNested(filter.minLength:) at 2.',
    'The path taken a name at a time over the occurrences, one keyed join per name on their parent and name, which is what lets the landing and the defect telling a misspelt name from a cycle read the same steps. Stored rather than a recursive view, because H2 evaluates a recursive view whole, every graph''s paths with it, before a reader''s graph reaches it; written a count at a time, so each statement is over one graph''s rows, and it ends because each step consumes a name, whatever the input types do.'),
   ('graphitron_argmapping_landing_key_column', 'graph-argmapping-pair-call-node', 'graphitron',
-   'The key column a written argMapping path projects out of the node id it lands on: one row per landing and node binding it projects from.',
+   'The key column a written argMapping path projects out of the node id it lands on: one row per landing and node type it projects from.',
    'For example filmId: pick.languageRef.language_id under Query.filmsByOptionalLanguage takes position 0 of the language node''s key, language_id.',
    'A fact of the landing, not of the fills that take it: which column is decided by the written pair, the call occurrence and the node binding there, never by the method or by which of a condition''s per-table calls takes it. Keyed by the landing and the use-site node binding, with foreign keys to both, so a binding that changes takes it. Written by occurrence-bindings after the node ids.'),
   ('graphitron_occurrence_call_parameter_pair', 'graph-occurrence-call-parameter', 'graphitron',
@@ -19411,7 +19432,7 @@ INSERT INTO meta_relation VALUES
    'For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws an Actor row reading NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, and the NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect at the @nodeId is raised from it.',
    'One defect per directive, its members a relation of their own: a verdict about each member of a container is one defect at the @nodeId the author edits, and the members it names are a set. Keyed by the defect''s key and the member. The stage writes these rows first and raises the defect from them, so the defect and its members are one statement of the rule rather than two kept equal; the foreign key is to the directive application the rows are about, so an application the reading no longer writes takes them with it, and the stage prunes its own.'),
   ('graphitron_entry_defect_key_column', 'entry-defect-key-column', 'graphitron',
-   'One key column an unresolved projection could have meant: one row per defect, landing, node binding and key position, the defect raised from these rows.',
+   'One key column an unresolved projection could have meant: one row per defect, landing, node type and key position, the defect raised from these rows.',
    'For example filmId: pick.filmActor onto a FilmActor id names nothing past it, and draws a row for each of the two key columns, actor_id and film_id, from which its ARGMAPPING_KEY_COLUMN_UNRESOLVED defect is raised.',
    'One defect per written argMapping string, the key columns it could have meant a relation of their own rather than a detail string, keyed to the node binding at the landing so a reader names them without parsing. The stage writes these rows first and raises the defect from them, so the defect and its key columns are one statement of the rule rather than two kept equal; the foreign key is to the argMapping string the rows are about, so a string the reading no longer writes takes them with it, and the stage prunes its own.'),
   ('graphitron_occurrence_list_element_defect', 'occurrence-list-element-defect', 'graphitron',
@@ -19622,8 +19643,8 @@ INSERT INTO meta_relation VALUES
    'One key the default order written on a plural routine write sorts the routine''s result by: one row per WRITE_SHAPE input order and position of a written fields element that names a column of that result.',
    'For example Mutation.rentFilmsInOrder written @defaultOrder(fields: [{name: "input_index"}]) sorts rent_films_in_order by input_index at 0.',
    'A plural identifying mutation answers in its input''s order unless one is stated, which behind a routine returning a table is the @defaultOrder written on the routine''s result: the result''s own columns say which element of the input a row answers. That order is no list''s choice, so it hangs under the write''s input order rather than the ordering relations, which cover reads. Only column names: a path is refused on a write. Written by the occurrence-orderings stage, staged.'),
-  ('graphitron_occurrence_node_id_carried', 'occurrence-node-id-key', 'graphitron',
-   'The column a node id''s key position is carried back to on the table its path departs: one row per node id occurrence, node table and key position whose one foreign-key step pairs it.',
+  ('graphitron_occurrence_node_id_carried', 'occurrence-node-type-key', 'graphitron',
+   'The column a node id''s key position is carried back to on the table its path departs: one row per node id occurrence, node type and key position whose one foreign-key step pairs it.',
    'For example Query.customersByKey(key.store:), a Store id under a customer list, carries the store key at position 0 back to the customer table''s own foreign-key column.',
    'The walk keys a lookup, and filters, on the departing table''s own foreign-key columns for a node id of another table''s node; stated once here, so a reader joins the carried column rather than pairing the path''s step columns with the key columns again, and a key position that does not carry back is a missing row a rule can refuse. Read by graphitron_occurrence_lookup_key''s rule. Written by the occurrence-bindings stage after the node ids, staged.'),
   ('graphitron_occurrence_foreign_node_id', 'graph-occurrence-binding', 'graphitron',

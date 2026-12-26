@@ -51,7 +51,8 @@ SELECT b.graph_name,
    AND lk.target_kind = pp.target_kind AND lk.target_name = pp.target_name
    AND lk.call_coordinate = pp.coordinate AND lk.landing_coordinate = ns.coordinate
   LEFT JOIN graphitron_occurrence_node_id kn
-    ON kn.graph_name = lk.graph_name AND kn.coordinate = lk.landing_coordinate AND kn.bound = lk.bound
+    ON kn.graph_name = lk.graph_name AND kn.coordinate = lk.landing_coordinate
+   AND kn.node_type_name = lk.node_type_name
    AND kn.position = lk.position
   -- How the call parameter takes its argument, as the call declares it.
   LEFT JOIN graphitron_occurrence_call_declared_parameter dp

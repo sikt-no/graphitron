@@ -217,7 +217,7 @@ public final class EntryDefectVerdict {
         var columns = dsl.selectDistinct(n.BOUND, n.POSITION, n.COLUMN_NAME)
             .from(k)
             .join(n).on(n.GRAPH_NAME.eq(k.GRAPH_NAME), n.COORDINATE.eq(k.LANDING_COORDINATE),
-                n.BOUND.eq(k.BOUND), n.POSITION.eq(k.POSITION))
+                n.NODE_TYPE_NAME.eq(k.NODE_TYPE_NAME), n.POSITION.eq(k.POSITION))
             .where(k.GRAPH_NAME.eq(graphName), k.CODE.eq(row.code()),
                 k.SOURCE_NAME.eq(row.location().getSourceName()), k.SOURCE_LINE.eq(row.location().getLine()),
                 k.SOURCE_COLUMN.eq(row.location().getColumn()))

@@ -59,7 +59,7 @@ SELECT r.graph_name,
                FROM graphitron_argmapping_landing_key_column kc
                JOIN graphitron_occurrence_node_id n
                  ON n.graph_name = kc.graph_name AND n.coordinate = kc.landing_coordinate
-                AND n.bound = kc.bound AND n.position = kc.position
+                AND n.node_type_name = kc.node_type_name AND n.position = kc.position
               WHERE kc.graph_name = ?1 AND kc.directive_name = 'outbox')
             dc (graph_name, coordinate, ordinal, key_name, landing_coordinate, node_type_name,
                 column_name, key_position)
@@ -177,7 +177,7 @@ SELECT r.graph_name,
                FROM graphitron_argmapping_landing_key_column kc
                JOIN graphitron_occurrence_node_id n
                  ON n.graph_name = kc.graph_name AND n.coordinate = kc.landing_coordinate
-                AND n.bound = kc.bound AND n.position = kc.position
+                AND n.node_type_name = kc.node_type_name AND n.position = kc.position
               WHERE kc.graph_name = ?1 AND kc.directive_name = 'outbox')
             rk (graph_name, coordinate, ordinal, key_name, landing_coordinate, node_type_name,
                 column_name, key_position)

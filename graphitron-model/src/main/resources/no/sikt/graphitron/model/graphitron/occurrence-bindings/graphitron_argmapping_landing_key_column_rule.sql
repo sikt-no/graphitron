@@ -10,6 +10,7 @@ SELECT l.graph_name,
        l.target_name,
        l.call_coordinate,
        l.landing_coordinate,
+       n.node_type_name,
        n.bound,
        n.position
   FROM graphitron_argmapping_landing_occurrence l
@@ -22,4 +23,4 @@ SELECT l.graph_name,
  WHERE l.graph_name = ?1 AND (l.receives = 'COLUMN'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id m
                     WHERE m.graph_name = n.graph_name AND m.coordinate = n.coordinate
-                      AND m.bound <> n.bound))
+                      AND m.node_type_name <> n.node_type_name))

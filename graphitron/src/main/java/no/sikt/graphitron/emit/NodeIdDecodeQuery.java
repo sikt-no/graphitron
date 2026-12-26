@@ -65,7 +65,8 @@ public final class NodeIdDecodeQuery {
 
     /**
      * One node id binding: the node's table, by its bound name and its parts, its type and type id,
-     * and the key columns in key order.
+     * and the key columns in key order. One per node type the id may be, two node types on one table
+     * each a binding of its own.
      */
     private record Binding(String bound, String source, String schema, String table, String nodeTypeName,
                            String typeId, List<String> columns) {}
@@ -105,14 +106,14 @@ public final class NodeIdDecodeQuery {
             .from(n)
             .leftJoin(gn).on(gn.GRAPH_NAME.eq(n.GRAPH_NAME), gn.TYPE_NAME.eq(n.NODE_TYPE_NAME))
             .where(n.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(n.COORDINATE, n.TABLE_SCHEMA, n.TABLE_NAME, n.POSITION)
+            .orderBy(n.COORDINATE, n.NODE_TYPE_NAME, n.POSITION)
             .forEach(r -> bindingRows.computeIfAbsent(r.value1(), k -> new LinkedHashMap<>())
-                .computeIfAbsent(key(r.value2(), r.value3(), r.value4()),
+                .computeIfAbsent(r.value7(),
                     k -> new Binding(r.value3() + "." + r.value4(), r.value2(), r.value3(), r.value4(), r.value7(),
                         r.value5(), new ArrayList<>()))
                 .columns().add(r.value6()));
         var bindings = new HashMap<String, List<Binding>>();
-        bindingRows.forEach((coordinate, byTable) -> bindings.put(coordinate, byTable.values().stream()
+        bindingRows.forEach((coordinate, byType) -> bindings.put(coordinate, byType.values().stream()
             .sorted(java.util.Comparator.comparing(Binding::nodeTypeName)).toList()));
 
         var t = SQL_TABLE;

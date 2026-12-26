@@ -46,7 +46,7 @@ SELECT graph_name, coordinate, bound, key_coordinate, key_bound, key_kind, argum
                                    AND n.bound = b.bound
                                    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried c
                                                     WHERE c.graph_name = n.graph_name AND c.coordinate = n.coordinate
-                                                      AND c.bound = n.bound AND c.position = n.position
+                                                      AND c.node_type_name = n.node_type_name AND c.position = n.position
                                                       AND c.table_source_name = t.table_source_name
                                                       AND c.table_schema = t.table_schema
                                                       AND c.table_name = t.table_name))))

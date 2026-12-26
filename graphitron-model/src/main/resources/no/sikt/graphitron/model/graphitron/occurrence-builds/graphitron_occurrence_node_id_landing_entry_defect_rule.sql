@@ -249,7 +249,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
                   AND s.slot_shape <> 'MISMATCH')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
                     WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
-                      AND k2.bound <> k.bound)
+                      AND k2.node_type_name <> k.node_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
                     WHERE d.graph_name = sr.graph_name AND d.coordinate = sr.coordinate AND d.slot = sr.class_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_path p
@@ -280,5 +280,6 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
    AND (f.list_depth > 0
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k
                      JOIN graphitron_occurrence_node_id k2
-                       ON k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate AND k2.bound <> k.bound
+                       ON k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
+                      AND k2.node_type_name <> k.node_type_name
                     WHERE k.graph_name = o.graph_name AND k.coordinate = o.coordinate))

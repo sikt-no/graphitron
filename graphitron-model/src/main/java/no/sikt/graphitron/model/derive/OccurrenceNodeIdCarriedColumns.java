@@ -23,8 +23,8 @@ public final class OccurrenceNodeIdCarriedColumns {
     /** States the graph's carried key columns. */
     public static void write(DSLContext dsl, String graph) {
         var c = GRAPHITRON_OCCURRENCE_NODE_ID_CARRIED;
-        RuleText.stage(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.BOUND, c.POSITION),
-            List.of(c.GRAPH_NAME, c.COORDINATE, c.BOUND, c.POSITION, c.TABLE_SOURCE_NAME, c.TABLE_SCHEMA,
+        RuleText.stage(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.NODE_TYPE_NAME, c.POSITION),
+            List.of(c.GRAPH_NAME, c.COORDINATE, c.NODE_TYPE_NAME, c.BOUND, c.POSITION, c.TABLE_SOURCE_NAME, c.TABLE_SCHEMA,
                 c.TABLE_NAME, c.COLUMN_NAME),
             noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_node_id_carried_rule", graph);
     }

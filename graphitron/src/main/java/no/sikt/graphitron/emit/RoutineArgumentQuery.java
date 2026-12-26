@@ -149,7 +149,7 @@ public final class RoutineArgumentQuery {
             .leftJoin(pj).on(pj.GRAPH_NAME.eq(sp.GRAPH_NAME), pj.CALL_COORDINATE.eq(sp.CALL_COORDINATE),
                 pj.CALL.eq(sp.CALL), pj.POSITION.eq(sp.POSITION), pj.BOUND.eq(sh.BOUND))
             .leftJoin(kp).on(kp.GRAPH_NAME.eq(pj.GRAPH_NAME), kp.COORDINATE.eq(pj.COORDINATE),
-                kp.BOUND.eq(pj.BOUND), kp.POSITION.eq(pj.KEY_POSITION))
+                kp.NODE_TYPE_NAME.eq(pj.NODE_TYPE_NAME), kp.POSITION.eq(pj.KEY_POSITION))
             .leftJoin(col).on(col.SOURCE_NAME.eq(kp.TABLE_SOURCE_NAME), col.TABLE_SCHEMA.eq(kp.TABLE_SCHEMA),
                 col.TABLE_NAME.eq(kp.TABLE_NAME), col.COLUMN_NAME.eq(kp.COLUMN_NAME))
             .where(pr.GRAPH_NAME.eq(store.graphName()), pr.COORDINATE.in(coordinates))

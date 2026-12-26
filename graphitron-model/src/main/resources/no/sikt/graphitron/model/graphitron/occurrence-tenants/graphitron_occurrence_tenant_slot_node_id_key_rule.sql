@@ -9,6 +9,7 @@ SELECT n.graph_name,
        n.coordinate || ' ' || n.bound || ' ' || n.position AS slot,
        'NODE_ID_KEY' AS kind,
        n.coordinate,
+       n.node_type_name,
        n.bound,
        n.position
   FROM graphitron_occurrence_node_id n
@@ -20,6 +21,11 @@ SELECT n.graph_name,
    AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
   JOIN graphitron_occurrence_producer p ON p.graph_name = o.graph_name AND p.coordinate = o.field_coordinate
  WHERE n.graph_name = ?1
+   -- One slot per key position of the table: two node types on one table, told apart by a
+   -- discriminator, share it, the first by name naming it.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n2
+                    WHERE n2.graph_name = n.graph_name AND n2.coordinate = n.coordinate AND n2.bound = n.bound
+                      AND n2.position = n.position AND n2.node_type_name < n.node_type_name)
    AND (EXISTS (SELECT 1 FROM graphitron_occurrence_call c
                  WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate AND c.call_kind = 'SERVICE'
                    AND c.call = 'producer')

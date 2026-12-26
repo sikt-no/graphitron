@@ -10,6 +10,7 @@ SELECT DISTINCT pr.graph_name,
        'ARGMAPPING_KEY_COLUMN_UNRESOLVED' AS code,
        CAST(?2 AS VARCHAR) AS stage,
        l.landing_coordinate,
+       n.node_type_name,
        n.bound,
        n.position
   FROM graphitron_argmapping_landing_occurrence l

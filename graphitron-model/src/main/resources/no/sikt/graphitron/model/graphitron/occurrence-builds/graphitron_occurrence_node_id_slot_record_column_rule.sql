@@ -8,6 +8,7 @@
 SELECT sr.graph_name,
        sr.coordinate,
        sr.class_name,
+       c.node_type_name,
        c.bound,
        c.position AS key_position,
        bc.record_source_name AS column_source_name,
@@ -25,7 +26,7 @@ SELECT sr.graph_name,
  WHERE sr.graph_name = ?1
 UNION ALL
 -- A record of the node's own table, with no path from it: the key's own columns.
-SELECT sr.graph_name, sr.coordinate, sr.class_name, n.bound, n.position,
+SELECT sr.graph_name, sr.coordinate, sr.class_name, n.node_type_name, n.bound, n.position,
        bc.record_source_name, bc.record_schema, bc.record_table, n.column_name
   FROM graphitron_occurrence_node_id_slot_record sr
   JOIN graphitron_occurrence_built_class bc

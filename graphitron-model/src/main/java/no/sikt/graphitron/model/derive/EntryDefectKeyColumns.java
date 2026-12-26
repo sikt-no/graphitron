@@ -27,8 +27,10 @@ public final class EntryDefectKeyColumns {
     public static void derive(DSLContext dsl, String graph, String stage) {
         var t = GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN;
         var key = List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CODE, t.STAGE,
-            t.LANDING_COORDINATE, t.BOUND, t.POSITION);
-        RuleText.stage(dsl, t, key, key, t.STAGE.eq(stage), "graphitron", stage,
+            t.LANDING_COORDINATE, t.NODE_TYPE_NAME, t.POSITION);
+        var columns = List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CODE, t.STAGE,
+            t.LANDING_COORDINATE, t.NODE_TYPE_NAME, t.BOUND, t.POSITION);
+        RuleText.stage(dsl, t, key, columns, t.STAGE.eq(stage), "graphitron", stage,
             "graphitron_entry_defect_key_column_rule", graph, stage);
     }
 }

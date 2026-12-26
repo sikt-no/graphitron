@@ -14,9 +14,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * Writes {@code graphitron_occurrence_node_id_type}: which node each node id at an occurrence belongs
- * to at each table, by the rule that decided it; then {@code graphitron_occurrence_node_id}: the key
- * columns each such id packs or unpacks, under a {@code NODE_ID} row of
+ * Writes {@code graphitron_occurrence_node_id_type}: which nodes each node id at an occurrence may be,
+ * one row per node type at its table, by the rule that decided it; then
+ * {@code graphitron_occurrence_node_id}: the key columns each such id packs or unpacks, under a
+ * {@code NODE_ID} row of
  * {@code graphitron_occurrence_binding}; then {@code graphitron_occurrence_node_id_several_types}: the
  * ids whose key columns name more than one node type. All from the stage's rule files, the decisions
  * staged, the key columns staged and the bindings derived from them, the several-types ids staged
@@ -29,8 +30,8 @@ import static org.jooq.impl.DSL.noCondition;
  * reaches, as {@code graphitron_path_need_table} states it: the need's target where that is a node,
  * else the one node over the table the need reaches. A slot whose needs reach several nodes decides
  * only for a bare {@code @nodeId} on an argument, one node per table; anywhere else which node the
- * id names is the defect's. No two files decide the same occurrence and table, which the stage's
- * key holds them to, so their order decides nothing: a write's {@code ID} return on a node's own id
+ * id names is the defect's. No two files decide the same occurrence and node type, which the
+ * stage's key holds them to, so their order decides nothing: a write's {@code ID} return on a node's own id
  * field is the write's.
  *
  * <p>A step of {@link OccurrenceBindings}, after {@link OccurrenceDepths} has written the needs and
@@ -58,7 +59,7 @@ public final class OccurrenceNodeIds {
      */
     public static void write(DSLContext dsl, String graph) {
         var t = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
-        var key = List.of(t.GRAPH_NAME, t.COORDINATE, t.BOUND);
+        var key = List.of(t.GRAPH_NAME, t.COORDINATE, t.NODE_TYPE_NAME);
         var columns = List.of(t.GRAPH_NAME, t.COORDINATE, t.BOUND, t.BASIS, t.NODE_TYPE_NAME, t.TABLE_SOURCE_NAME,
             t.TABLE_SCHEMA, t.TABLE_NAME);
         RuleText.fill(dsl, t, key, columns, "graphitron", "occurrence-bindings", DECISIONS,
@@ -66,7 +67,7 @@ public final class OccurrenceNodeIds {
         RuleText.prune(dsl, t, key, noCondition(), graph);
         RuleText.merge(dsl, t, key, key, columns, graph);
         var n = GRAPHITRON_OCCURRENCE_NODE_ID;
-        OccurrenceBindings.stageSubtype(dsl, graph, n, List.of(n.GRAPH_NAME, n.COORDINATE, n.BOUND, n.POSITION),
+        OccurrenceBindings.stageSubtype(dsl, graph, n, List.of(n.GRAPH_NAME, n.COORDINATE, n.NODE_TYPE_NAME, n.POSITION),
             List.of(n.GRAPH_NAME, n.COORDINATE, n.BOUND, n.POSITION, n.KIND, n.BASIS, n.NODE_TYPE_NAME,
                 n.TABLE_SOURCE_NAME, n.TABLE_SCHEMA, n.TABLE_NAME, n.COLUMN_NAME),
             noCondition(), GRAPHITRON_OCCURRENCE_BINDING.KIND.eq("NODE_ID"),

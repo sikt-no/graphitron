@@ -10,13 +10,14 @@
 -- record, a record supertype for an id of several node types, or a jOOQ tuple whose degree is the
 -- key's and whose type arguments are its columns' types in key order. An id of several node types
 -- lands only on a record: a column value or a tuple names one node's key.
-SELECT graph_name, coordinate, slot, bound, decode_shape
+-- One row per node table: two node types on one table land in one record and share its shape.
+SELECT DISTINCT graph_name, coordinate, slot, bound, decode_shape
   FROM (SELECT s.graph_name, s.coordinate, s.slot, k.bound,
-               CASE WHEN COALESCE(pj.bound, lk.bound) IS NOT NULL
+               CASE WHEN COALESCE(pj.node_type_name, lk.node_type_name) IS NOT NULL
                     THEN CASE WHEN s.landing_class = pc.binding_type
                                AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
                                                 WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
-                                                  AND k2.bound <> k.bound)
+                                                  AND k2.node_type_name <> k.node_type_name)
                               THEN 'KEY_VALUE' END
                     WHEN s.landing_class = NULLIF(t.record_class_fqn, 'org.jooq.Record') THEN 'OWN_RECORD'
                     WHEN EXISTS (SELECT 1 FROM graphitron_binding_claim_container kc
@@ -27,19 +28,19 @@ SELECT graph_name, coordinate, slot, bound, decode_shape
                     THEN 'SUPERTYPE'
                     WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
                                   WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                                    AND x.bound = k.bound AND x.position = tc.degree - 1)
+                                    AND x.node_type_name = k.node_type_name AND x.position = tc.degree - 1)
                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
                                       WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
-                                        AND k2.bound <> k.bound)
+                                        AND k2.node_type_name <> k.node_type_name)
                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
                                       WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                                        AND x.bound = k.bound AND x.position >= tc.degree)
+                                        AND x.node_type_name = k.node_type_name AND x.position >= tc.degree)
                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
                                        JOIN sql_column xc
                                          ON xc.source_name = x.table_source_name AND xc.table_schema = x.table_schema
                                         AND xc.table_name = x.table_name AND xc.column_name = x.column_name
                                       WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                                        AND x.bound = k.bound
+                                        AND x.node_type_name = k.node_type_name
                                         AND NOT EXISTS (SELECT 1 FROM code_type_element_argument a
                                                          WHERE a.source_name = s.type_source_name
                                                            AND a.type_name = s.declared_type
@@ -58,7 +59,7 @@ SELECT graph_name, coordinate, slot, bound, decode_shape
            AND t.table_name = k.table_name
           LEFT JOIN graphitron_occurrence_node_id_slot_projection pj
             ON pj.graph_name = sp.graph_name AND pj.call_coordinate = sp.call_coordinate
-           AND pj.call = sp.call AND pj.position = sp.position AND pj.bound = k.bound
+           AND pj.call = sp.call AND pj.position = sp.position AND pj.node_type_name = k.node_type_name
           -- A routine step's parameter projects the key column its pair's landing states.
           LEFT JOIN graphitron_occurrence_node_id_slot_step_parameter ss
             ON ss.graph_name = s.graph_name AND ss.coordinate = s.coordinate AND ss.slot = s.slot
@@ -70,10 +71,10 @@ SELECT graph_name, coordinate, slot, bound, decode_shape
             ON lk.graph_name = spp.graph_name AND lk.coordinate = spp.pair_coordinate
            AND lk.directive_name = spp.directive_name AND lk.ordinal = spp.ordinal AND lk.owner = spp.owner
            AND lk.target_kind = spp.target_kind AND lk.target_name = spp.target_name
-           AND lk.call_coordinate = spp.coordinate AND lk.bound = k.bound
+           AND lk.call_coordinate = spp.coordinate AND lk.node_type_name = k.node_type_name
           LEFT JOIN graphitron_occurrence_node_id kp
             ON kp.graph_name = s.graph_name AND kp.coordinate = s.coordinate
-           AND kp.bound = COALESCE(pj.bound, lk.bound) AND kp.position = COALESCE(pj.key_position, lk.position)
+           AND kp.node_type_name = COALESCE(pj.node_type_name, lk.node_type_name) AND kp.position = COALESCE(pj.key_position, lk.position)
           LEFT JOIN sql_column pc
             ON pc.source_name = kp.table_source_name AND pc.table_schema = kp.table_schema
            AND pc.table_name = kp.table_name AND pc.column_name = kp.column_name
@@ -100,11 +101,11 @@ SELECT s.graph_name, s.coordinate, s.slot, k.bound,
  WHERE s.graph_name = ?1 AND s.slot_shape <> 'MISMATCH'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
                     WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
-                      AND k2.bound <> k.bound)
+                      AND k2.node_type_name <> k.node_type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
                     WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                      AND x.bound = k.bound
+                      AND x.node_type_name = k.node_type_name
                       AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_slot_record_column rc
                                        WHERE rc.graph_name = sr.graph_name AND rc.coordinate = sr.coordinate
-                                         AND rc.class_name = sr.class_name AND rc.bound = x.bound
+                                         AND rc.class_name = sr.class_name AND rc.node_type_name = x.node_type_name
                                          AND rc.key_position = x.position))

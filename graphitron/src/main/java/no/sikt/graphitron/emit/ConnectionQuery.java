@@ -191,7 +191,7 @@ public final class ConnectionQuery {
                 .from(s)
                 .leftJoin(k).on(k.GRAPH_NAME.eq(s.GRAPH_NAME), k.PRODUCER_COORDINATE.eq(s.PRODUCER_COORDINATE),
                     k.SLOT.eq(s.SLOT))
-                .leftJoin(n).on(n.GRAPH_NAME.eq(k.GRAPH_NAME), n.COORDINATE.eq(k.COORDINATE), n.BOUND.eq(k.BOUND),
+                .leftJoin(n).on(n.GRAPH_NAME.eq(k.GRAPH_NAME), n.COORDINATE.eq(k.COORDINATE), n.NODE_TYPE_NAME.eq(k.NODE_TYPE_NAME),
                     n.POSITION.eq(k.POSITION))
                 .where(s.GRAPH_NAME.eq(c.GRAPH_NAME), s.PRODUCER_COORDINATE.eq(c.COORDINATE),
                     s.KIND.ne("PARENT_ROW"))
