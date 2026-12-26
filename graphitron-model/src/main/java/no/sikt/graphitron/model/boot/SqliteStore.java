@@ -20,7 +20,6 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -47,7 +46,7 @@ public final class SqliteStore {
     // ---- connections --------------------------------------------------------------------------
 
     static Connection connect(Path file, boolean reader) throws SQLException {
-        Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file.toAbsolutePath());
+        Connection connection = org.sqlite.JDBC.createConnection("jdbc:sqlite:" + file.toAbsolutePath(), new java.util.Properties());
         functions(connection);
         try (Statement s = connection.createStatement()) {
             s.execute("PRAGMA journal_mode=WAL");
@@ -248,8 +247,37 @@ public final class SqliteStore {
             }
             SqliteCatalog.fill(connection, schema);
             connection.commit();
+            statistics(connection, s);
+            connection.commit();
             connection.setAutoCommit(true);
             s.execute("PRAGMA foreign_keys=ON");
+        }
+    }
+
+    /**
+     * Seeds the planner's statistics with a populated store's, so a store plans the same from its
+     * first statement to its last and nothing analyses at run time, which would recompile every
+     * cached statement.
+     */
+    private static void statistics(Connection connection, Statement s) throws SQLException {
+        try (var in = SqliteStore.class.getResourceAsStream("/no/sikt/graphitron/model/sqlite-statistics.tsv")) {
+            if (in == null || Boolean.getBoolean("graphitron.sqlite.noStatistics")) {
+                return;
+            }
+            s.execute("ANALYZE sqlite_schema");
+            s.execute("DELETE FROM sqlite_stat1");
+            try (var insert = connection.prepareStatement("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES (?, ?, ?)")) {
+                for (String line : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+                    String[] cells = line.split("\t", -1);
+                    insert.setString(1, cells[0]);
+                    insert.setString(2, cells[1].isEmpty() ? null : cells[1]);
+                    insert.setString(3, cells[2]);
+                    insert.addBatch();
+                }
+                insert.executeBatch();
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 

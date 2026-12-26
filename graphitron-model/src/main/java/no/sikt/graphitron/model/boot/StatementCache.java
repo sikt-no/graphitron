@@ -18,6 +18,9 @@ import java.util.Set;
  */
 final class StatementCache {
 
+    /** Statements slower than this many milliseconds are reported. */
+    private static final long SLOW = Long.getLong("graphitron.sqlite.slow", Long.MAX_VALUE);
+
     private final Connection connection;
     private final int size;
     private final Set<PreparedStatement> busy = new HashSet<>();
@@ -69,10 +72,10 @@ final class StatementCache {
             kept.put(sql, statement);
         }
         busy.add(statement);
-        return lend(statement);
+        return lend(statement, sql);
     }
 
-    private PreparedStatement lend(PreparedStatement statement) {
+    private PreparedStatement lend(PreparedStatement statement, String sql) {
         var rows = new ResultSet[1];
         return (PreparedStatement) Proxy.newProxyInstance(StatementCache.class.getClassLoader(),
             new Class<?>[] {PreparedStatement.class}, (self, method, args) -> {
@@ -89,7 +92,12 @@ final class StatementCache {
                     }
                     return null;
                 }
+                long started = System.nanoTime();
                 Object answer = call(statement, method, args);
+                long millis = (System.nanoTime() - started) / 1_000_000;
+                if (millis > SLOW) {
+                    System.err.println("SLOW " + millis + " ms " + sql.replaceAll("\\s+", " "));
+                }
                 if (answer instanceof ResultSet r) {
                     rows[0] = r;
                 }
