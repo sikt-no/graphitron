@@ -34,3 +34,10 @@ a non-deprecated coercion path (e.g. `rec.fromArray(values)` on the freshly
 deprecation-for-removal must be fixed at the source, never suppressed. Verify the
 `NodeIdDecodeKeys` consumers (`ArgCallEmitter`, R260's `CompositeDecodeHelperRegistry`)
 still compile and that the encoder round-trips against PostgreSQL.
+
+## Other places that suppress it, found 2026-12-26
+
+- `ColumnValuesClassGenerator` emits the same suppression on the class holding the cursor decode's `DataType.convert(Object)`.
+- `JooqCatalog.embeddableFactsOf` in `graphitron-model` suppresses it for another call, `Internal.fieldsRow`, whose javadoc says jOOQ offers no other public way to an embeddable's columns.
+
+The rule above covers both. jOOQ 3.21.10 still has `DataType.convert(Object)`, still deprecated for removal.
