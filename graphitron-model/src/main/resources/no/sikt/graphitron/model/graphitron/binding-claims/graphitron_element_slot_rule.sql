@@ -42,7 +42,9 @@ SELECT e.graph_name, e.coordinate, k.position, k.column_ref
 UNION ALL
 -- A constructed node's own id reads its node's key slots, at their key positions, as keyColumns
 -- writes them: the construct building the node fills them as it fills any slot.
-SELECT ci.graph_name, ci.coordinate, ks.position, ks.slot
+SELECT ci.graph_name, ci.coordinate, ks.position, kw.spelling
   FROM graphitron_constructed_node_id ci
   JOIN graphitron_node_key_slot ks ON ks.graph_name = ci.graph_name AND ks.type_name = ci.type_name
+  JOIN graphitron_node_key_written kw
+    ON kw.graph_name = ks.graph_name AND kw.type_name = ks.type_name AND kw.position = ks.position
  WHERE ci.graph_name = ?1

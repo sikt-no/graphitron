@@ -8,11 +8,10 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_ID_TYPE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_OVER_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_NODE_ID;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_COMPONENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
@@ -23,7 +22,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
-import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.listAgg;
 import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.multiset;
@@ -210,25 +208,18 @@ public final class NodeIdEncoderQuery {
         var typeId = perBinding.field(f.TYPE_ID);
         var types = perBinding.field(shape);
         var fd = GRAPHITRON_FIELD;
-        var ct = GRAPHITRON_CONSTRUCTED_TYPE;
         var sl = GRAPHITRON_ELEMENT_SLOT;
         var cc = GRAPHITRON_CONSTRUCT_COMPONENT;
-        var fn = GRAPHITRON_BINDING_CLAIM;
-        var ci = GRAPHITRON_CONSTRUCTED_NODE_ID;
-        var nd = GRAPHITRON_NODE;
-        var builtTypeId = coalesce(fn.NAMED, nd.TYPE_ID).as("type_id");
+        var ti = GRAPHITRON_CONSTRUCTED_ID_TYPE_ID;
+        var builtTypeId = ti.TYPE_ID.as("type_id");
         var builtShape = listAgg(cc.JAVA_TYPE, " ").withinGroupOrderBy(sl.POSITION).as("shape");
         var perBuilt = select(builtTypeId, builtShape)
-            .from(fd)
-            .join(ct).on(ct.GRAPH_NAME.eq(fd.GRAPH_NAME), ct.TYPE_NAME.eq(fd.TYPE_NAME))
+            .from(ti)
+            .join(fd).on(fd.GRAPH_NAME.eq(ti.GRAPH_NAME), fd.COORDINATE.eq(ti.COORDINATE))
             .join(sl).on(sl.GRAPH_NAME.eq(fd.GRAPH_NAME), sl.COORDINATE.eq(fd.COORDINATE))
             .join(cc).on(cc.GRAPH_NAME.eq(fd.GRAPH_NAME), cc.TYPE_NAME.eq(fd.TYPE_NAME), cc.SLOT.eq(sl.SPELLING))
-            .leftJoin(fn).on(fn.GRAPH_NAME.eq(fd.GRAPH_NAME), fn.COORDINATE.eq(fd.COORDINATE),
-                fn.KIND.eq("FOREIGN_NODE_ID"))
-            .leftJoin(ci).on(ci.GRAPH_NAME.eq(fd.GRAPH_NAME), ci.COORDINATE.eq(fd.COORDINATE))
-            .leftJoin(nd).on(nd.GRAPH_NAME.eq(ci.GRAPH_NAME), nd.TYPE_NAME.eq(ci.TYPE_NAME))
-            .where(fd.GRAPH_NAME.eq(store.graphName()), fn.NAMED.isNotNull().or(nd.TYPE_ID.isNotNull()))
-            .groupBy(fd.COORDINATE, fn.NAMED, nd.TYPE_ID)
+            .where(ti.GRAPH_NAME.eq(store.graphName()))
+            .groupBy(ti.COORDINATE, ti.TYPE_ID)
             .asTable("per_built");
         var builtId = perBuilt.field(builtTypeId.getName(), String.class);
         var builtTypes = perBuilt.field(builtShape.getName(), String.class);

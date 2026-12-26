@@ -39,8 +39,8 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   """)
 
 extend schema @expectEquals(relation: "graphitron_node_key_slot", rows: """
-  type_name,  position, slot
-  PairNode,   0,        language_id
-  PairNode,   1,        film_id
-  SingleNode, 0,        language_id
+  type_name,  position
+  PairNode,   0
+  PairNode,   1
+  SingleNode, 0
   """)

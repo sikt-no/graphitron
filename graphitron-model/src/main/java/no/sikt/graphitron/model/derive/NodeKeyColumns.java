@@ -7,6 +7,8 @@ import org.jooq.Field;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEY_WRITTEN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEY_WRITTEN_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEY_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEY_IS_PRIMARY;
@@ -30,8 +32,10 @@ import static org.jooq.impl.DSL.noCondition;
  * <p>A tier that applies and fails to resolve yields nothing rather than falling through, which is
  * the one rule here worth stating twice. An author who pinned columns and misspelled one has made
  * an error, and quietly encoding ids against the primary key instead would publish a wire format
- * they never asked for and would do it silently. The anti-join against
- * {@code graphitron_ast_node_keycolumn_entry} is where that author is told. The same all-or-nothing
+ * they never asked for and would do it silently. The written entries are stated first,
+ * {@code graphitron_node_key_written}, with the column each one over a table resolves to,
+ * {@code graphitron_node_key_written_column}; an entry with none is where that author is told,
+ * {@code NODE_KEY_COLUMN_UNRESOLVED}. The same all-or-nothing
  * applies within a tier: a key list with a hole would decode values into the wrong positions, so a
  * single unresolved position drops the whole tuple.
  *
@@ -78,6 +82,25 @@ public final class NodeKeyColumns {
      * javadoc.
      */
     public static void derive(DSLContext dsl, String graphName) {
+        // The written entries first, then the columns those over a table resolve to: the tier, the
+        // pinned rule, the key slots and NODE_KEY_COLUMN_UNRESOLVED all read the one resolution. Each
+        // is merged before what reads it, an entry whose backing changed deleted and inserted again,
+        // its resolution and slot with it.
+        var ke = GRAPHITRON_NODE_KEY_WRITTEN;
+        var entryKey = ke.getPrimaryKey().getFields();
+        List<Field<?>> entryColumns = List.of(ke.GRAPH_NAME, ke.TYPE_NAME, ke.POSITION, ke.SPELLING, ke.BACKING);
+        RuleText.fill(dsl, ke, entryKey, entryColumns, "graphitron", "node-key-columns",
+            "graphitron_node_key_written_rule", graphName);
+        RuleText.prune(dsl, ke, List.of(ke.GRAPH_NAME, ke.TYPE_NAME, ke.POSITION, ke.BACKING), noCondition(),
+            graphName);
+        RuleText.merge(dsl, ke, entryKey, List.of(ke.GRAPH_NAME, ke.TYPE_NAME, ke.POSITION, ke.BACKING),
+            entryColumns, graphName);
+        var ec = GRAPHITRON_NODE_KEY_WRITTEN_COLUMN;
+        var resolvedKey = ec.getPrimaryKey().getFields();
+        List<Field<?>> resolvedColumns = List.of(ec.GRAPH_NAME, ec.TYPE_NAME, ec.POSITION, ec.BACKING,
+            ec.TABLE_SOURCE_NAME, ec.TABLE_SCHEMA, ec.TABLE_NAME, ec.COLUMN_NAME);
+        RuleText.stage(dsl, ec, resolvedKey, resolvedColumns, noCondition(), "graphitron", "node-key-columns",
+            "graphitron_node_key_written_column_rule", graphName);
         var t = GRAPHITRON_NODE_KEY_TIER;
         var tierKey = t.getPrimaryKey().getFields();
         var tierColumns = List.of(t.GRAPH_NAME, t.TYPE_NAME, t.COLUMN_ORIGIN);
@@ -96,7 +119,7 @@ public final class NodeKeyColumns {
         // A constructed node's key: the slots its keyColumns name.
         var ks = GRAPHITRON_NODE_KEY_SLOT;
         var slotKey = ks.getPrimaryKey().getFields();
-        List<Field<?>> slotColumns = List.of(ks.GRAPH_NAME, ks.TYPE_NAME, ks.POSITION, ks.SOURCE, ks.SLOT);
+        List<Field<?>> slotColumns = List.of(ks.GRAPH_NAME, ks.TYPE_NAME, ks.POSITION, ks.SOURCE);
         RuleText.fill(dsl, ks, slotKey, slotColumns, "graphitron", "node-key-columns",
             "graphitron_node_key_slot_rule", graphName);
         // The key's positions whatever backs the node, a projection of the two staged subtypes.
@@ -124,7 +147,7 @@ public final class NodeKeyColumns {
             noCondition(), "graphitron", "node-key-columns", "graphitron_node_key_is_primary_rule",
             graphName);
         EntryDefects.derive(dsl, graphName, EntryDefects.NODE_KEY_COLUMN_PARTS,
-            EntryDefects.NODE_CONSTRUCTED_KEYS);
+            EntryDefects.NODE_KEY_COLUMNS_UNRESOLVED, EntryDefects.NODE_CONSTRUCTED_KEYS);
     }
 
     private static Field<?> at(String alias, Field<?> column) {

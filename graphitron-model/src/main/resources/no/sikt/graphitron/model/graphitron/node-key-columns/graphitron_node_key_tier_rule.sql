@@ -6,14 +6,8 @@
 -- name's reach: its SQL name before its generated field name. Else CATALOG_PRIMARY_KEY, which a table with no primary key answers with nothing.
 SELECT n.graph_name,
        n.type_name,
-       CASE WHEN EXISTS (SELECT 1
-                           FROM graphitron_directive_application_authored pa
-                           JOIN graphitron_ast_node_keycolumn_entry pe
-                             ON pe.graph_name = pa.graph_name AND pe.source_name = pa.source_name
-                            AND pe.application_line = pa.source_line
-                            AND pe.application_column = pa.source_column
-                          WHERE pa.graph_name = n.graph_name AND pa.coordinate = n.type_name
-                            AND pa.directive_name = 'node' AND pa.ordinal = 0)
+       CASE WHEN EXISTS (SELECT 1 FROM graphitron_node_key_written pe
+                          WHERE pe.graph_name = n.graph_name AND pe.type_name = n.type_name)
             THEN 'SDL_PINNED'
             WHEN EXISTS (SELECT 1 FROM sql_node_metadata m
                           WHERE m.source_name = b.table_source_name AND m.table_schema = b.table_schema

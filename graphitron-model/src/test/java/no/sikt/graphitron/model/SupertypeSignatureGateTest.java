@@ -207,6 +207,10 @@ class SupertypeSignatureGateTest {
         // type whose projection reads it. Two facts at two grains that share only the shape of a
         // pointer to a type; no supertype would say anything either does not.
         Set.of("graphitron_constructed_node_id", "graphitron_occurrence_projection"),
+        // A node key position and its slot subtype: the subtype carries only the pinned source and its
+        // references, to the keyColumns entry it is and to the constructed node, its name being the
+        // entry's spelling rather than a copy of it. A supertype and its subtype, not two facts.
+        Set.of("graphitron_node_key", "graphitron_node_key_slot"),
         // Three payloads named version that are three things: the federation specification version a
         // link's URL names, the count of writes an entry's code rows have had, and that count as a
         // classpath's class derivation last read it. The last two are one fact at two grains, the reading

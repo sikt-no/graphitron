@@ -68,9 +68,9 @@ extend schema @expectEquals(relation: "graphitron_node_key", where: "type_name =
   """)
 
 extend schema @expectEquals(relation: "graphitron_node_key_slot", rows: """
-  type_name,            position, slot
-  ImplicitLanguageNode, 0,        language_id
-  LanguageNode,         0,        language_id
+  type_name,            position
+  ImplicitLanguageNode, 0
+  LanguageNode,         0
   """)
 
 extend schema @expectEquals(relation: "graphitron_constructed_node_id", rows: """
@@ -112,6 +112,32 @@ extend schema @expectEquals(relation: "graphitron_construct_parent", where: "coo
 
 # A constructed node is served by no one here and mints no key.
 extend schema @assertEmpty(relation: "graphitron_node_served_by_id", where: "type_name = 'LanguageNode'")
+
+# A constructed node's keyColumns entry is a slot as written: the entry, and its slot, which
+# graphitron_node_key_slot is.
+extend schema @expectEquals(relation: "graphitron_node_key_written", where: "type_name IN ('LanguageNode', 'ImplicitLanguageNode')", rows: """
+  type_name,            position, spelling,    backing
+  ImplicitLanguageNode, 0,        language_id, CONSTRUCTED
+  LanguageNode,         0,        language_id, CONSTRUCTED
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_node_key_written_column", where: "type_name IN ('LanguageNode', 'ImplicitLanguageNode')")
+
+# The column filling each of the id's key slots under each construct occurrence over a row, stated once
+# for the column and foreign id bindings and the id's fills to read; the service's object fills its slot
+# off an accessor instead, and has no row here.
+extend schema @expectEquals(relation: "graphitron_construct_slot_column", where: "element_coordinate IN ('LanguageNode.id', 'ImplicitLanguageNode.id')", rows: """
+  call_coordinate,       element_coordinate,      position, table_name, column_name
+  Film.implicitLanguage, ImplicitLanguageNode.id, 0,        film,       language_id
+  Film.originalLanguage, LanguageNode.id,         0,        film,       original_language_id
+  """)
+
+# The type id each node id of a built type encodes under: both own ids, under their node's type id.
+extend schema @expectEquals(relation: "graphitron_constructed_id_type_id", rows: """
+  coordinate,              type_id,          origin
+  ImplicitLanguageNode.id, ImplicitLanguage, OWN
+  LanguageNode.id,         Language,         OWN
+  """)
 
 # The near miss's id is its node's own id by convention, the fact a table node's own id is read from
 # too; LanguageNode.id carries @nodeId, so it is a constructed node's own id by its claim instead.

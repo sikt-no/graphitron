@@ -9,6 +9,7 @@ import org.jooq.Table;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONDITION_PARENT_KEYS_FILL;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
@@ -47,6 +48,12 @@ public final class OccurrenceBindings {
         // of members on its object, now that the depths have said which: the column and foreign node
         // id bindings under a construct and the value fills read them.
         ArgMappingLandings.constructs(dsl, graph);
+        // Which column fills each construct slot under each construct occurrence, off those landings:
+        // the column and foreign node id bindings and a constructed node's id fills each join it.
+        var sc = GRAPHITRON_CONSTRUCT_SLOT_COLUMN;
+        var scKey = sc.getPrimaryKey().getFields();
+        RuleText.stage(dsl, sc, scKey, List.of(sc.fields()), noCondition(), "graphitron", "occurrence-bindings",
+            "graphitron_construct_slot_column_rule", graph);
         // The nesting fields first: a producer beneath one is lifted off the row it reads.
         OccurrenceNestings.write(dsl, graph);
         OccurrenceLifts.write(dsl, graph);

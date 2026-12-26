@@ -121,3 +121,9 @@ extend schema @expectEquals(relation: "graphitron_construct_component", rows: ""
   LanguageStub, label,       1,        java.lang.String
   OwnerStub,    language_id, 0,        java.lang.Integer
   """)
+
+# The type id a built type's foreign node id encodes under: its written typeId.
+extend schema @expectEquals(relation: "graphitron_constructed_id_type_id", rows: """
+  coordinate,     type_id, origin
+  OwnerStub.owner, 70001,  FOREIGN
+  """)

@@ -157,3 +157,22 @@ extend schema @assertContains(relation: "graphitron_node_keycolumn", rows: """
   ReorderedPinned, 0,        pk_b,        SDL_PINNED
   NarrowedPinned,  0,        pk_a,        SDL_PINNED
   """)
+
+# Each keyColumns entry a @node writes, and the column it resolves to where the bound table answers to
+# it with one column alone: the pinned tier and NODE_KEY_COLUMN_UNRESOLVED both read this one
+# resolution. GeneratedName's CAPITAL_CODE resolves by its generated name, Folded's code is two
+# columns of case_twins and resolves to none, and Missing's and HalfMissing's second entry name none.
+extend schema @expectEquals(relation: "graphitron_node_key_written", where: "type_name IN ('GeneratedName', 'Folded', 'Missing', 'HalfMissing', 'Lang')", rows: """
+  type_name,     position, spelling,       backing
+  Folded,        0,        code,           TABLE
+  GeneratedName, 0,        CAPITAL_CODE,   TABLE
+  HalfMissing,   0,        language_id,    TABLE
+  HalfMissing,   1,        no_such_column, TABLE
+  Missing,       0,        no_such_column, TABLE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_node_key_written_column", where: "type_name IN ('GeneratedName', 'Folded', 'Missing', 'HalfMissing')", rows: """
+  type_name,     position, table_name, column_name
+  GeneratedName, 0,        case_twins, Code
+  HalfMissing,   0,        language,   language_id
+  """)

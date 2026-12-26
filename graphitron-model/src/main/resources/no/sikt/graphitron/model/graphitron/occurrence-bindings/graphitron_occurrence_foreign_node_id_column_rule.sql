@@ -30,14 +30,13 @@ SELECT DISTINCT f.graph_name,
                       AND d.directive_name = 'construct'
                     WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)
 UNION ALL
--- Under a @construct: each key slot's column is the one the pair filling it lands on in the row the
--- construct occurrence is read from, as graphitron_construct_slot pairs them and
--- graphitron_argmapping_landing_column states, on the bound table, which the binding already required
--- every slot to land on.
+-- Under a @construct: each key slot's column is the one filling it in the row the construct occurrence
+-- is read from, as graphitron_construct_slot_column states it, on the bound table, which the binding
+-- already required every slot to land on.
 SELECT DISTINCT o.graph_name,
        o.coordinate,
        lc.table_schema || '.' || lc.table_name,
-       cs.position,
+       lc.position,
        lc.table_source_name,
        lc.table_schema,
        lc.table_name,
@@ -45,14 +44,9 @@ SELECT DISTINCT o.graph_name,
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence po
     ON po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
-  JOIN graphitron_construct_slot cs
-    ON cs.graph_name = po.graph_name AND cs.coordinate = po.element_coordinate
-   AND cs.element_coordinate = o.element_coordinate
-  JOIN graphitron_argmapping_landing_column lc
-    ON lc.graph_name = cs.graph_name AND lc.coordinate = cs.coordinate
-   AND lc.directive_name = cs.directive_name AND lc.ordinal = cs.ordinal AND lc.owner = cs.owner
-   AND lc.target_kind = cs.target_kind AND lc.target_name = cs.target_name
-   AND lc.call_coordinate = po.coordinate
+  JOIN graphitron_construct_slot_column lc
+    ON lc.graph_name = po.graph_name AND lc.call_coordinate = po.coordinate
+   AND lc.element_coordinate = o.element_coordinate
  WHERE o.graph_name = ?1
    -- the table the occurrence's need lands on
    AND EXISTS (SELECT 1 FROM graphitron_path_need_table n

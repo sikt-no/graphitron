@@ -75,9 +75,9 @@ SELECT DISTINCT o.graph_name,
                                               AND nt.table_name = COALESCE(jp.target_table, pn.landing_table)
                                               AND nt.node_count = 1)))))
 UNION ALL
--- A field under a @construct reading a column slot: the column the pair filling its slot lands on in
--- the row the construct occurrence is read from, as graphitron_construct_slot pairs them and
--- graphitron_argmapping_landing_column states, on the table its need lands on. A field writing a path
+-- A field under a @construct reading a column slot: the column filling its slot in the row the
+-- construct occurrence is read from, as graphitron_construct_slot_column states it, on the table its
+-- need lands on. A field writing a path
 -- of its own reads no slot and has no pairing; a foreign node id's key slots are the foreign node id
 -- rules', and a constructed node's own id binds no column, its key slots filled straight from the
 -- pairs (graphitron_occurrence_slot_fill_column).
@@ -93,14 +93,9 @@ SELECT DISTINCT o.graph_name,
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence po
     ON po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
-  JOIN graphitron_construct_slot cs
-    ON cs.graph_name = po.graph_name AND cs.coordinate = po.element_coordinate
-   AND cs.element_coordinate = o.element_coordinate AND cs.position = 0
-  JOIN graphitron_argmapping_landing_column lc
-    ON lc.graph_name = cs.graph_name AND lc.coordinate = cs.coordinate
-   AND lc.directive_name = cs.directive_name AND lc.ordinal = cs.ordinal AND lc.owner = cs.owner
-   AND lc.target_kind = cs.target_kind AND lc.target_name = cs.target_name
-   AND lc.call_coordinate = po.coordinate
+  JOIN graphitron_construct_slot_column lc
+    ON lc.graph_name = po.graph_name AND lc.call_coordinate = po.coordinate
+   AND lc.element_coordinate = o.element_coordinate AND lc.position = 0
   JOIN graphitron_path_need_table n
     ON n.graph_name = o.graph_name AND n.coordinate = o.coordinate
    AND n.landing_source_name = lc.table_source_name AND n.landing_schema = lc.table_schema

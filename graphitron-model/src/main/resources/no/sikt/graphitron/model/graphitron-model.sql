@@ -5593,6 +5593,22 @@ COMMENT ON COLUMN graphitron_constructed_node_id.graph_name IS 'the owning graph
 COMMENT ON COLUMN graphitron_constructed_node_id.coordinate IS 'the id field. It reads the node''s key slots (graphitron_element_slot), so the construct''s pairing, fills and components apply to it as to a column field, and CONSTRUCT_FIELD_UNSUPPORTED, which refuses any other local @nodeId on a constructed type, admits it';
 COMMENT ON COLUMN graphitron_constructed_node_id.type_name IS 'the constructed node the field is the id of, the type declaring it, whose type id the id encodes under';
 
+CREATE TABLE graphitron_constructed_id_type_id (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  type_id    VARCHAR NOT NULL,
+  origin     VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_element (graph_name, coordinate)
+    ON DELETE CASCADE,
+  CHECK (origin IN ('FOREIGN', 'OWN'))
+);
+COMMENT ON TABLE graphitron_constructed_id_type_id IS 'The type id a node id field of a type a @construct builds encodes under: one row per such field. For example LanguageStub.owner, @nodeId(typeId: "70001", keyColumns: ["language_id"]), encodes under 70001, and Personbruker.id, the own id of a Personbruker carrying @node(typeId: "Personbruker"), under Personbruker.';
+COMMENT ON COLUMN graphitron_constructed_id_type_id.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_constructed_id_type_id.coordinate IS 'the node id field, a field of a type a @construct builds';
+COMMENT ON COLUMN graphitron_constructed_id_type_id.type_id IS 'the type id the field''s encoder writes: a foreign @nodeId''s written typeId, or a constructed node''s own type id, graphitron_node.type_id';
+COMMENT ON COLUMN graphitron_constructed_id_type_id.origin IS 'FOREIGN, an id of another subgraph''s node its @nodeId(typeId:, keyColumns:) names; OWN, a constructed node''s own id, graphitron_constructed_node_id';
+
 CREATE TABLE graphitron_element_slot (
   graph_name VARCHAR NOT NULL,
   coordinate VARCHAR NOT NULL,
@@ -5644,6 +5660,98 @@ COMMENT ON COLUMN graphitron_construct_slot.ordinal IS 'the @construct applicati
 COMMENT ON COLUMN graphitron_construct_slot.owner IS 'always argMapping, the mapping''s owner at a @construct';
 COMMENT ON COLUMN graphitron_construct_slot.target_kind IS 'always NAME: a left-hand side naming a slot';
 COMMENT ON COLUMN graphitron_construct_slot.target_name IS 'the left-hand side as written, which is the slot''s spelling; the right-hand side is the pair''s, read where it is resolved';
+
+CREATE TABLE graphitron_construct_slot_column (
+  graph_name         VARCHAR NOT NULL,
+  call_coordinate    VARCHAR NOT NULL,
+  element_coordinate VARCHAR NOT NULL,
+  position           INT     NOT NULL,
+  coordinate         VARCHAR NOT NULL,
+  directive_name     VARCHAR NOT NULL,
+  ordinal            INT     NOT NULL,
+  owner              VARCHAR NOT NULL,
+  target_kind        VARCHAR NOT NULL,
+  target_name        VARCHAR NOT NULL,
+  table_source_name  VARCHAR NOT NULL,
+  table_schema       VARCHAR NOT NULL,
+  table_name         VARCHAR NOT NULL,
+  column_name        VARCHAR NOT NULL,
+  matched_by         VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, call_coordinate, element_coordinate, position),
+  -- The slot the pair fills, so a pairing no longer made takes its column with it.
+  FOREIGN KEY (graph_name, coordinate, element_coordinate, position)
+    REFERENCES graphitron_construct_slot (graph_name, coordinate, element_coordinate, position) ON DELETE CASCADE,
+  -- Where the pair lands under the occurrence, so a landing no longer made takes it too.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate)
+    REFERENCES graphitron_argmapping_landing_column (graph_name, coordinate, directive_name, ordinal, owner,
+                                                     target_kind, target_name, call_coordinate)
+    ON DELETE CASCADE,
+  CHECK (position >= 0)
+);
+COMMENT ON TABLE graphitron_construct_slot_column IS 'The column of the parent''s row filling one slot a field of the type a @construct builds reads, under one occurrence of the construct field: one row per construct occurrence, slot element and position whose pair lands on a column. For example Film.originalLanguage''s languageId: original_language_id fills LanguageStub.languageId''s slot 0 with film.original_language_id under each occurrence of Film.originalLanguage.';
+COMMENT ON COLUMN graphitron_construct_slot_column.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_construct_slot_column.call_coordinate IS 'the construct field''s occurrence, the row it is read under';
+COMMENT ON COLUMN graphitron_construct_slot_column.element_coordinate IS 'the field of the built type reading the slot';
+COMMENT ON COLUMN graphitron_construct_slot_column.position IS 'the slot''s position among those the field reads';
+COMMENT ON COLUMN graphitron_construct_slot_column.coordinate IS 'the construct field; with the slot element and position, the graphitron_construct_slot pairing it';
+COMMENT ON COLUMN graphitron_construct_slot_column.directive_name IS 'always construct, the pair''s key part';
+COMMENT ON COLUMN graphitron_construct_slot_column.ordinal IS 'the pair''s application ordinal, a key part';
+COMMENT ON COLUMN graphitron_construct_slot_column.owner IS 'the pair''s owner, a key part';
+COMMENT ON COLUMN graphitron_construct_slot_column.target_kind IS 'the pair''s target kind, a key part';
+COMMENT ON COLUMN graphitron_construct_slot_column.target_name IS 'the pair''s left-hand name, the slot''s spelling';
+COMMENT ON COLUMN graphitron_construct_slot_column.table_source_name IS 'the landed column''s catalog source';
+COMMENT ON COLUMN graphitron_construct_slot_column.table_schema IS 'the landed column''s schema';
+COMMENT ON COLUMN graphitron_construct_slot_column.table_name IS 'the landed column''s table, the row the occurrence is read from';
+COMMENT ON COLUMN graphitron_construct_slot_column.column_name IS 'the column the pair lands on';
+COMMENT ON COLUMN graphitron_construct_slot_column.matched_by IS 'how the pair''s path met the column, carried from graphitron_argmapping_landing_column';
+
+CREATE TABLE graphitron_node_key_written (
+  graph_name VARCHAR NOT NULL,
+  type_name  VARCHAR NOT NULL,
+  position   INT     NOT NULL,
+  spelling   VARCHAR NOT NULL,
+  backing    VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name, position),
+  -- What a subtype references, so a resolution hangs only under an entry of a node of its backing.
+  UNIQUE (graph_name, type_name, position, backing),
+  FOREIGN KEY (graph_name, type_name, backing) REFERENCES graphitron_node (graph_name, type_name, backing)
+    ON DELETE CASCADE,
+  CHECK (position >= 0),
+  CHECK (backing IN ('TABLE', 'CONSTRUCTED'))
+);
+COMMENT ON TABLE graphitron_node_key_written IS 'One entry a node''s @node(keyColumns:) writes, at its position: one row per node type and position written. For example a Customer pinning keyColumns: ["email"] draws email at 0 over a table, and a Personbruker a @construct builds, with keyColumns: ["personbruker_id"], draws personbruker_id at 0 constructed.';
+COMMENT ON COLUMN graphitron_node_key_written.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_node_key_written.type_name IS 'the node type whose @node writes the entry';
+COMMENT ON COLUMN graphitron_node_key_written.position IS 'the entry''s place in keyColumns, from 0';
+COMMENT ON COLUMN graphitron_node_key_written.spelling IS 'the entry as written';
+COMMENT ON COLUMN graphitron_node_key_written.backing IS 'what backs the node, carried from graphitron_node so a resolution hangs only under its kind: TABLE, whose entry resolves to a column of the bound table where one answers to it alone, graphitron_node_key_written_column; CONSTRUCTED, whose entry is a slot as written, graphitron_node_key_slot';
+
+CREATE TABLE graphitron_node_key_written_column (
+  graph_name        VARCHAR NOT NULL,
+  type_name         VARCHAR NOT NULL,
+  position          INT     NOT NULL,
+  backing           VARCHAR NOT NULL,
+  table_source_name VARCHAR NOT NULL,
+  table_schema      VARCHAR NOT NULL,
+  table_name        VARCHAR NOT NULL,
+  column_name       VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name, position),
+  FOREIGN KEY (graph_name, type_name, position, backing)
+    REFERENCES graphitron_node_key_written (graph_name, type_name, position, backing) ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  CHECK (position >= 0),
+  CHECK (backing = 'TABLE')
+);
+COMMENT ON TABLE graphitron_node_key_written_column IS 'The column a keyColumns entry of a node over a table resolves to: one row per entry the bound table answers to with exactly one column. For example a Customer pinning keyColumns: ["email"] draws customer.email at 0, and an entry naming no column, or two, draws no row.';
+COMMENT ON COLUMN graphitron_node_key_written_column.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_node_key_written_column.type_name IS 'the node type over a table whose entry this resolves';
+COMMENT ON COLUMN graphitron_node_key_written_column.position IS 'the entry''s place in keyColumns, from 0';
+COMMENT ON COLUMN graphitron_node_key_written_column.backing IS 'always TABLE, pinned so the reference into graphitron_node_key_written holds the row to an entry of a node over a table';
+COMMENT ON COLUMN graphitron_node_key_written_column.table_source_name IS 'the bound table''s catalog source';
+COMMENT ON COLUMN graphitron_node_key_written_column.table_schema IS 'the bound table''s schema';
+COMMENT ON COLUMN graphitron_node_key_written_column.table_name IS 'the bound table';
+COMMENT ON COLUMN graphitron_node_key_written_column.column_name IS 'the column the entry names, as sql_column_spelling states a name''s reach, its SQL name before its generated field name, where its reach is one';
 
 CREATE TABLE graphitron_node_key (
   graph_name VARCHAR NOT NULL,
@@ -5733,21 +5841,22 @@ CREATE TABLE graphitron_node_key_slot (
   type_name  VARCHAR NOT NULL,
   position   INT     NOT NULL,
   source     VARCHAR NOT NULL,
-  slot       VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, type_name, position),
   FOREIGN KEY (graph_name, type_name, position, source)
     REFERENCES graphitron_node_key (graph_name, type_name, position, source) ON DELETE CASCADE,
   FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_node_constructed (graph_name, type_name)
     ON DELETE CASCADE,
+  -- The keyColumns entry it is: a constructed node's entry resolves to the slot as written.
+  FOREIGN KEY (graph_name, type_name, position) REFERENCES graphitron_node_key_written (graph_name, type_name, position)
+    ON DELETE CASCADE,
   CHECK (position >= 0),
   CHECK (source = 'SLOT')
 );
-COMMENT ON TABLE graphitron_node_key_slot IS 'A constructed node''s key slots, in key order: one row per position. For example a Personbruker with @node(keyColumns: ["personbruker_id"]) draws personbruker_id at 0.';
+COMMENT ON TABLE graphitron_node_key_slot IS 'A constructed node''s key slots, in key order: one row per position. For example a Personbruker with @node(keyColumns: ["personbruker_id"]) draws a row at 0, its slot the entry personbruker_id.';
 COMMENT ON COLUMN graphitron_node_key_slot.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_node_key_slot.type_name IS 'the constructed node type; the reference into graphitron_node_constructed is why a slot and not a column: the key resolves against the record a construct builds and against no table';
-COMMENT ON COLUMN graphitron_node_key_slot.position IS 'the slot''s place in the key, its keyColumns position, from 0';
+COMMENT ON COLUMN graphitron_node_key_slot.position IS 'the slot''s place in the key, its keyColumns position, from 0; with the type, the keyColumns entry (graphitron_node_key_written) it is. A slot resolves to itself, so the row carries no copy of the entry''s spelling: a reader wanting the slot''s name joins the entry. Its Java type is the constructed record''s component for that name, graphitron_construct_component, on which every construct use agrees; components are stated later, so the row carries no reference to its component, the decode side joins the two, and a key slot no construct fills is NODE_KEY_SLOT_UNFILLED';
 COMMENT ON COLUMN graphitron_node_key_slot.source IS 'always SLOT, pinned so the reference into graphitron_node_key holds the row to a key position of that source';
-COMMENT ON COLUMN graphitron_node_key_slot.slot IS 'the slot name as keyColumns writes it. Its Java type is the constructed record''s component for the slot, graphitron_construct_component, on which every construct use agrees; components are stated later, so the slot carries no reference to its component, the decode side joins the two, and a key slot no construct fills is NODE_KEY_SLOT_UNFILLED';
 
 -- The nodes a node id is encoded for straight from the table's primary key, read by the outbox key
 -- rule, which encodes a written row's id from it without another read.
@@ -15621,6 +15730,8 @@ INSERT INTO meta_stage_write VALUES
   ('federation-vocabulary', 'graphitron_defect'),
   ('federation-vocabulary', 'graphitron_defect_detail'),
   ('argmapping-candidates', 'graphitron_argmapping_candidate'),
+  ('node-key-columns', 'graphitron_node_key_written'),
+  ('node-key-columns', 'graphitron_node_key_written_column'),
   ('node-key-columns', 'graphitron_node_key'),
   ('node-key-columns', 'graphitron_node_keycolumn'),
   ('node-key-columns', 'graphitron_node_key_slot'),
@@ -15644,6 +15755,7 @@ INSERT INTO meta_stage_write VALUES
   ('binding-claims', 'graphitron_binding_claim_container'),
   ('binding-claims', 'graphitron_node_own_id_field'),
   ('binding-claims', 'graphitron_constructed_node_id'),
+  ('binding-claims', 'graphitron_constructed_id_type_id'),
   ('binding-claims', 'graphitron_element_slot'),
   ('binding-claims', 'graphitron_construct_slot'),
   ('binding-claims', 'graphitron_field_slot_fill_type'),
@@ -15837,6 +15949,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_column'),
   ('occurrence-bindings', 'graphitron_argmapping_landing'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_column'),
+  ('occurrence-bindings', 'graphitron_construct_slot_column'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_accessor'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_accessor_lookup'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_accessor_step'),
@@ -17199,12 +17312,18 @@ INSERT INTO meta_grain VALUES
   ('construct-parent',
    'one field carrying a @construct, in one graph',
    'graph_name, coordinate', 'sdl'),
+  ('constructed-id-type-id',
+   'one node id field of a type a @construct builds, in one graph',
+   'graph_name, coordinate', 'sdl'),
   ('node-own-id-field',
    'one field a node type declares as its own id by convention, in one graph',
    'graph_name, coordinate', 'sdl'),
   ('constructed-node-id',
    'one id field of a node a @construct builds, in one graph',
    'graph_name, coordinate', 'sdl'),
+  ('construct-slot-column',
+   'one slot a field of a type a @construct builds reads, under one occurrence of the construct field, in one graph',
+   'graph_name, call_coordinate, element_coordinate, position', 'sdl'),
   ('construct-component',
    'one value one type a @construct builds holds, by its slot, in one graph',
    'graph_name, type_name, slot', 'sdl'),
@@ -19227,6 +19346,10 @@ INSERT INTO meta_relation VALUES
    'The occurrence one written argMapping entry''s argument path lands on under one occurrence of its call: one row per entry and call occurrence whose argument path resolves.',
    'For example input.ids on @service at Query.filmsByPath lands on Query.filmsByPath(input.ids:).',
    'Where an author''s argument path goes, stated once per place its call is reached and nothing more: what the landing is, a column, a table or a node identity, is its occurrence''s own binding, so a reader joins the occurrence rather than finding a copy here. It replaces the candidate set, which enumerated every path an author might write at every coordinate to serve the few written. Every reader at or before the depths reads this subtype rather than the supertype, whose other kinds are written later. Written by argmapping-landings with its supertype rows, cascading from them.'),
+  ('graphitron_construct_slot_column', 'construct-slot-column', 'graphitron',
+   'The column of the parent''s row filling one slot a field of the type a @construct builds reads, under one occurrence of the construct field: one row per construct occurrence, slot element and position whose pair lands on a column.',
+   'For example Film.originalLanguage''s languageId: original_language_id fills LanguageStub.languageId''s slot 0 with film.original_language_id under each occurrence of Film.originalLanguage.',
+   'Which column fills a construct''s slot was spelled by four rules, the column binding, the foreign node id''s key columns and its binding''s check, and a constructed node''s own id''s fills, each joining graphitron_construct_slot to graphitron_argmapping_landing_column again; stated once, at occurrence-bindings right after the landings, each reader joining it.'),
   ('graphitron_argmapping_landing_column', 'graph-argmapping-pair-call', 'graphitron',
    'The column of the parent''s row one @construct mapping entry names under one occurrence of the construct field: one row per entry and construct occurrence whose row is read from one table and whose one-name path names exactly one of its columns.',
    'For example languageId: original_language_id on @construct at Film.originalLanguage lands on public.film.original_language_id under each occurrence of Film.originalLanguage.',
@@ -19924,14 +20047,22 @@ INSERT INTO meta_relation VALUES
    'Which tier answers a node''s key columns: one row per node type over a table.',
    'For example a Customer pinning keyColumns: ["email"] is SDL_PINNED, a node whose table''s class publishes a key resolving in full is JOOQ_METADATA, and a Film with neither is CATALOG_PRIMARY_KEY.',
    'The three tiers of graphitron_node_keycolumn are tried in a fixed order and one answers, so each lower tier depends on whether the ones above it answered. Each tier''s rule used to restate those conditions from the same facts, a rule being unable to read what another staged, and two spellings of one verdict agree only until one changes. Stated once, here, every tier joins the verdict naming it. Written by the node-key-columns stage first, before the tiers it decides, from the node''s binding, the authored keyColumns and the catalog''s published node key, all upstream of it.'),
+  ('graphitron_node_key_written', 'node-key-position', 'graphitron',
+   'One entry a node''s @node(keyColumns:) writes, at its position: one row per node type and position written.',
+   'For example a Customer pinning keyColumns: ["email"] draws email at 0 over a table, and a Personbruker a @construct builds, with keyColumns: ["personbruker_id"], draws personbruker_id at 0 constructed.',
+   'Whether a written key entry resolves was asked by the pinned key column rule, twice inside it, and by NODE_KEY_COLUMN_UNRESOLVED, each joining the authored entry to the catalog spelling again; and a constructed node''s key slots are the same entries read as slots. A supertype by what backs the node, an entry over a table resolving to a column (graphitron_node_key_written_column) and a constructed one to a slot (graphitron_node_key_slot), so the readers join one resolution. Written first at node-key-columns, from graphitron_node and the authored @node.'),
+  ('graphitron_node_key_written_column', 'node-key-position', 'graphitron',
+   'The column a keyColumns entry of a node over a table resolves to: one row per entry the bound table answers to with exactly one column.',
+   'For example a Customer pinning keyColumns: ["email"] draws customer.email at 0, and an entry naming no column, or two, draws no row.',
+   'The column subtype of graphitron_node_key_written: an entry resolves as sql_column_spelling states a name''s reach, its SQL name before its generated field name, where the reach is one. The pinned key columns are these where every entry of the node resolves, and an entry with no row here is NODE_KEY_COLUMN_UNRESOLVED, so the pinned rule is a filter and the refusal an anti-join. Written at node-key-columns after the entries.'),
   ('graphitron_node_key', 'node-key-position', 'graphitron',
    'One position of a node type''s key, whatever backs the node: one row per node type and position.',
    'For example a Customer over the customer table draws a COLUMN position per primary key column, and a Personbruker a @construct builds, with @node(keyColumns: ["personbruker_id"]), draws one SLOT position.',
    'A node''s key comes from two sources, the catalog columns of the table a node over a table is bound to and the slots a constructed node''s @node(keyColumns:) names, so it is a supertype with a subtype per source: a reader asking for a node''s key positions whatever backs it reads this, and one needing the column or the slot joins its subtype. Written by the node-key-columns stage, a projection of its staged subtypes.'),
   ('graphitron_node_key_slot', 'node-key-position', 'graphitron',
    'A constructed node''s key slots, in key order: one row per position.',
-   'For example a Personbruker with @node(keyColumns: ["personbruker_id"]) draws personbruker_id at 0.',
-   'The slot subtype of graphitron_node_key: a constructed node''s key names slots of the record its construct builds, which resolve against no table, as written. The id field''s slots are these (graphitron_element_slot), so the construct''s pairing, fills and components apply to the id unchanged. Written by the node-key-columns stage from the authored keyColumns.'),
+   'For example a Personbruker with @node(keyColumns: ["personbruker_id"]) draws a row at 0, its slot the entry personbruker_id.',
+   'The slot subtype of graphitron_node_key, holding no copy of the entry''s spelling, which a reader joins from graphitron_node_key_written: a constructed node''s key names slots of the record its construct builds, which resolve against no table, as written. The id field''s slots are these (graphitron_element_slot), so the construct''s pairing, fills and components apply to the id unchanged. Written by the node-key-columns stage from the authored keyColumns.'),
   ('graphitron_node_keycolumn', 'node-key-position', 'graphitron',
    'A node type''s key columns, in key order and resolved against the table it is bound to: one row per position, naming a column the catalog has.',
    'For example a Customer over the customer table draws its primary key columns, an author pinning keyColumns: ["email"] draws that column instead, and a pinned name the table does not have draws nothing at all.',
@@ -20104,6 +20235,10 @@ INSERT INTO meta_relation VALUES
    'A @nodeId naming an interface or union that is no node type itself: one row per NODE_ID binding claim naming one, the claim naming the type.',
    'For example an argument carrying @nodeId(typeName: "AddressOccupant"), a union of Customer and Staff, has a row, and one naming Film has none.',
    'Whether an id is of one node type or of several is asked by the decode shape, the container defects and the member rule, each of which joined the claim, the type and the node again and spelled it slightly differently; stated once here, at the claim it details, cascading with it.'),
+  ('graphitron_constructed_id_type_id', 'constructed-id-type-id', 'graphitron',
+   'The type id a node id field of a type a @construct builds encodes under: one row per such field.',
+   'For example LanguageStub.owner, @nodeId(typeId: "70001", keyColumns: ["language_id"]), encodes under 70001, and Personbruker.id, the own id of a Personbruker carrying @node(typeId: "Personbruker"), under Personbruker.',
+   'Which type id a built type''s node id encodes under was decided by the record emitter and the encoder each, the same two sources coalesced in two queries; stated once, at binding-claims after the own ids, so both read it.'),
   ('graphitron_node_own_id_field', 'node-own-id-field', 'graphitron',
    'A field that is its node''s own id by convention: one row per field named id of type ID, with no @nodeId, @field or foreign @nodeId written on it, on a node type of either backing or a type that implements Node.',
    'For example Film.id on Film @table @node draws a row, and so does Personbruker.id on a Personbruker a @construct builds; an id: ID @field(name: "film_id") draws none.',

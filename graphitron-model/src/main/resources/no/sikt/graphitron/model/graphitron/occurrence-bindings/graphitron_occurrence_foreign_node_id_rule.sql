@@ -43,8 +43,7 @@ SELECT DISTINCT o.graph_name,
                     WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)
 UNION ALL
 -- A foreign node id field under a @construct: bound at the table its parent's row is read from where
--- every key slot is filled by a pair of the construct's mapping, as graphitron_construct_slot pairs
--- them, that lands on a column of that table, as graphitron_argmapping_landing_column states.
+-- every key slot is filled by a column of that table, as graphitron_construct_slot_column states.
 SELECT DISTINCT o.graph_name,
        o.coordinate,
        n.landing_schema || '.' || n.landing_table,
@@ -69,14 +68,9 @@ SELECT DISTINCT o.graph_name,
                 WHERE s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_element_slot s
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate
-                      AND NOT EXISTS (SELECT 1 FROM graphitron_construct_slot cs
-                                        JOIN graphitron_argmapping_landing_column lc
-                                          ON lc.graph_name = cs.graph_name AND lc.coordinate = cs.coordinate
-                                         AND lc.directive_name = cs.directive_name AND lc.ordinal = cs.ordinal
-                                         AND lc.owner = cs.owner AND lc.target_kind = cs.target_kind
-                                         AND lc.target_name = cs.target_name AND lc.call_coordinate = po.coordinate
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_construct_slot_column lc
+                                       WHERE lc.graph_name = s.graph_name AND lc.call_coordinate = po.coordinate
+                                         AND lc.element_coordinate = s.coordinate AND lc.position = s.position
                                          AND lc.table_source_name = n.landing_source_name
                                          AND lc.table_schema = n.landing_schema
-                                         AND lc.table_name = n.landing_table
-                                       WHERE cs.graph_name = s.graph_name AND cs.coordinate = po.element_coordinate
-                                         AND cs.element_coordinate = s.coordinate AND cs.position = s.position)))
+                                         AND lc.table_name = n.landing_table)))

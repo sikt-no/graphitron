@@ -285,10 +285,14 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_node_key_tier", Arm.DERIVED);
         registrations.put("graphitron_node_own_id_field", Arm.DERIVED);
         registrations.put("graphitron_constructed_node_id", Arm.DERIVED);
+        registrations.put("graphitron_constructed_id_type_id", Arm.DERIVED);
         registrations.put("graphitron_constructed_type", Arm.DERIVED);
         registrations.put("graphitron_node_constructed", Arm.DERIVED);
         registrations.put("graphitron_node_key", Arm.DERIVED);
         registrations.put("graphitron_node_key_slot", Arm.DERIVED);
+        registrations.put("graphitron_node_key_written", Arm.DERIVED);
+        registrations.put("graphitron_node_key_written_column", Arm.DERIVED);
+        registrations.put("graphitron_construct_slot_column", Arm.DERIVED);
         registrations.put("graphitron_node_over_table", Arm.DERIVED);
         // The legacy key shape each type id answers to and the rules a stated one breaks, both
         // written by one stage; GraphitronSchema has no word for either, and the node-legacy-key

@@ -12,6 +12,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_SLOT_FILL_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_ID_TYPE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_OWN_ID_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
@@ -106,6 +107,10 @@ public final class BindingClaims {
             List.of(new Object[] {graph}, new Object[] {graph}));
         RuleText.prune(dsl, ci, idKey, noCondition(), graph);
         RuleText.merge(dsl, ci, idKey, idKey, idColumns, graph);
+        // The type id each node id field of a built type encodes under, after the own ids it reads.
+        var ti = GRAPHITRON_CONSTRUCTED_ID_TYPE_ID;
+        RuleText.stage(dsl, ti, ti.getPrimaryKey().getFields(), List.of(ti.fields()), noCondition(),
+            "graphitron", STAGE, "graphitron_constructed_id_type_id_rule", graph);
         // What each element reads by, after the COLUMN claims whose names it reads.
         var s = GRAPHITRON_ELEMENT_SLOT;
         RuleText.stage(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.POSITION),
