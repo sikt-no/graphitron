@@ -51,7 +51,7 @@ class TypeReferencesTest {
                 "KeylessOccupant", "SharedOccupant")
             .map(union -> doc.at(doc.lineOf("union " + union + " ="), "Customer"));
         var fields = Stream.of("customers(occupant:", "occupants(occupant:", "occupantsWithRental(occupant:",
-                "customersByKey(occupant:", "filtered(filter:")
+                "customersByKey(occupant:", "filtered(filter:", "sharedCustomers(occupant:")
             .map(field -> doc.at(doc.lineOf(field), field));
         assertThat(uses).extracting(startLine(), startColumn())
             .containsExactlyElementsOf(sorted(Stream.concat(members, fields)));

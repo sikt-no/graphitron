@@ -61,7 +61,7 @@ public final class OccurrenceNodeIds {
         var t = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
         var key = List.of(t.GRAPH_NAME, t.COORDINATE, t.NODE_TYPE_NAME);
         var columns = List.of(t.GRAPH_NAME, t.COORDINATE, t.BOUND, t.BASIS, t.NODE_TYPE_NAME, t.TABLE_SOURCE_NAME,
-            t.TABLE_SCHEMA, t.TABLE_NAME);
+            t.TABLE_SCHEMA, t.TABLE_NAME, t.DISCRIMINATING_CONTAINER);
         RuleText.fill(dsl, t, key, columns, "graphitron", "occurrence-bindings", DECISIONS,
             Collections.nCopies(DECISIONS.size(), new Object[] {graph}));
         RuleText.prune(dsl, t, key, noCondition(), graph);

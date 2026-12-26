@@ -7,6 +7,8 @@ import org.jooq.Field;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_TABLE_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATED_PARTICIPANT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_INTERFACE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
@@ -52,7 +54,9 @@ import static org.jooq.impl.DSL.upper;
  * discriminated interface bound to a table of its own and the base table it specialises, which the
  * participant join and its defects read further on; and off those, {@code graphitron_joined_interface}:
  * each discriminated interface bound to a table one of whose members is such a participant, whose
- * page read looks those participants up after the page.
+ * page read looks those participants up after the page. Last, {@code graphitron_discriminate_column}:
+ * the column each discriminated container tells its rows apart by, and
+ * {@code graphitron_discriminated_participant}: the value that says each of its members.
  */
 public final class TableTypes {
 
@@ -161,5 +165,30 @@ public final class TableTypes {
             graphName);
         RuleText.prune(dsl, j, columns, noCondition(), graphName);
         RuleText.merge(dsl, j, key, columns, columns, graphName);
+        discriminators(dsl, graphName);
+    }
+
+    /**
+     * The column each discriminated container tells its rows apart by, then the value that says each of
+     * its members, staged from their rules off the bindings just merged; a container whose column
+     * changes is deleted and written again, its members' values with it.
+     */
+    private static void discriminators(DSLContext dsl, String graphName) {
+        var c = GRAPHITRON_DISCRIMINATE_COLUMN;
+        List<Field<?>> columnKey = List.of(c.GRAPH_NAME, c.TYPE_NAME);
+        List<Field<?>> columnColumns = List.of(c.GRAPH_NAME, c.TYPE_NAME, c.TABLE_SOURCE_NAME, c.TABLE_SCHEMA,
+            c.TABLE_NAME, c.COLUMN_NAME);
+        RuleText.fill(dsl, c, columnKey, columnColumns, "graphitron", "table-types",
+            "graphitron_discriminate_column_rule", graphName);
+        RuleText.prune(dsl, c, columnColumns, noCondition(), graphName);
+        RuleText.merge(dsl, c, columnKey, columnColumns, columnColumns, graphName);
+        var p = GRAPHITRON_DISCRIMINATED_PARTICIPANT;
+        List<Field<?>> key = List.of(p.GRAPH_NAME, p.CONTAINER_NAME, p.MEMBER_TYPE_NAME);
+        List<Field<?>> columns = List.of(p.GRAPH_NAME, p.CONTAINER_NAME, p.MEMBER_TYPE_NAME,
+            p.DISCRIMINATOR_VALUE);
+        RuleText.fill(dsl, p, key, columns, "graphitron", "table-types", "graphitron_discriminated_participant_rule",
+            graphName);
+        RuleText.prune(dsl, p, columns, noCondition(), graphName);
+        RuleText.merge(dsl, p, key, columns, columns, graphName);
     }
 }

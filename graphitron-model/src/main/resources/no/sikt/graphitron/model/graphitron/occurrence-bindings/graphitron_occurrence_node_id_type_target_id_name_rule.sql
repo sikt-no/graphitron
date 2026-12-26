@@ -11,7 +11,8 @@ SELECT DISTINCT o.graph_name,
        bt.type_name AS node_type_name,
        bt.table_source_name,
        bt.table_schema,
-       bt.table_name
+       bt.table_name,
+       CAST(NULL AS VARCHAR) AS discriminating_container
   FROM graphitron_occurrence o
   LEFT JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

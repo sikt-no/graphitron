@@ -7871,6 +7871,51 @@ COMMENT ON COLUMN graphitron_type_member.position IS 'the member''s place as its
 CREATE INDEX graphitron_type_member_member_ix ON graphitron_type_member (graph_name, member_type_name);
 COMMENT ON INDEX graphitron_type_member_member_ix IS 'A reader holding a type asks which unions and interfaces admit it, and the primary key, which leads with the container, serves none of that: graphitron_producer_candidate''s rule lands a bound member on each polymorphic type it belongs to.';
 
+-- Which column tells a discriminated container's rows apart, and the value that says each of its
+-- members: stated once per container and member, for every reader asking how a row of the container's
+-- table is told apart as one member, rather than each resolving @discriminate and @discriminator again.
+CREATE TABLE graphitron_discriminate_column (
+  graph_name        VARCHAR NOT NULL,
+  type_name         VARCHAR NOT NULL,
+  table_source_name VARCHAR NOT NULL,
+  table_schema      VARCHAR NOT NULL,
+  table_name        VARCHAR NOT NULL,
+  column_name       VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  -- The container and its own table, so a container that stops being bound there takes its row.
+  FOREIGN KEY (graph_name, type_name, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_tabletype (graph_name, type_name, table_source_name, table_schema, table_name)
+    ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_discriminate_column IS 'The column a discriminated interface or union tells its rows apart by: one row per container whose @discriminate names one column of its table. For example Content on content, written @discriminate(on: "CONTENT_TYPE"), is content_type.';
+COMMENT ON COLUMN graphitron_discriminate_column.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_discriminate_column.type_name IS 'the interface or union carrying @discriminate; with the graph, the key';
+COMMENT ON COLUMN graphitron_discriminate_column.table_source_name IS 'the catalog partition of the container''s table';
+COMMENT ON COLUMN graphitron_discriminate_column.table_schema IS 'the SQL schema of the container''s table';
+COMMENT ON COLUMN graphitron_discriminate_column.table_name IS 'the container''s own table, graphitron_tabletype''s binding of it';
+COMMENT ON COLUMN graphitron_discriminate_column.column_name IS 'the column on: names, by its SQL name or, where no column carries that, its generated jOOQ name, as sql_column_spelling resolves it to one column';
+
+CREATE TABLE graphitron_discriminated_participant (
+  graph_name          VARCHAR NOT NULL,
+  container_name      VARCHAR NOT NULL,
+  member_type_name    VARCHAR NOT NULL,
+  discriminator_value VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, container_name, member_type_name),
+  -- Two members one value tells apart would make the value name neither.
+  UNIQUE (graph_name, container_name, discriminator_value),
+  FOREIGN KEY (graph_name, container_name)
+    REFERENCES graphitron_discriminate_column (graph_name, type_name) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, container_name, member_type_name)
+    REFERENCES graphitron_type_member (graph_name, container_name, member_type_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_discriminated_participant IS 'A member of a discriminated interface or union and the value of its discriminating column that says a row is this member: one row per container and member its column tells apart. For example FilmContent under Content is FILM, and ShortContent SHORT.';
+COMMENT ON COLUMN graphitron_discriminated_participant.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_discriminated_participant.container_name IS 'the container, a row of graphitron_discriminate_column, whose column the value is of';
+COMMENT ON COLUMN graphitron_discriminated_participant.member_type_name IS 'the member; with the graph and the container, the key';
+COMMENT ON COLUMN graphitron_discriminated_participant.discriminator_value IS 'the value its @discriminator says the column holds for a row of this member, as written: the database''s own spelling, an enum column''s literal. A member with none, a value a sibling shares and a value outside an enum column''s literals state no row, each a defect at the application';
+
 -- A type the schema leads to, whatever runs on it (Alf, 2026-11-19): a field nothing reaches is one
 -- nothing in the schema leads to, its type no root and returned by no field of a reached type, itself
 -- or as a member of a union or interface the field returns. A fact of the types, stated before the
@@ -10845,9 +10890,15 @@ CREATE TABLE graphitron_occurrence_node_id_type (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
+  discriminating_container VARCHAR,
   PRIMARY KEY (graph_name, coordinate, node_type_name),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  -- The container whose discriminator tells this node's rows apart on its table, so a member whose
+  -- value stops being stated takes the decision with it, and the next reading decides again.
+  FOREIGN KEY (graph_name, discriminating_container, node_type_name)
+    REFERENCES graphitron_discriminated_participant (graph_name, container_name, member_type_name)
+    ON DELETE CASCADE,
   -- The node and its own table, on the key graphitron_node_keycolumn references, so the decision
   -- goes with a type that stops being bound to that table, and the next reading decides again.
   FOREIGN KEY (graph_name, node_type_name, table_source_name, table_schema, table_name)
@@ -10865,6 +10916,7 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_type.node_type_name IS 'the node
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_source_name IS 'the catalog source of the node''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_schema IS 'the node table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_name IS 'the node''s own table, graphitron_tabletype''s for the node type';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.discriminating_container IS 'on EXPLICIT_TYPE_NAME naming a discriminated interface or union, the container, whose discriminating column holds the node''s value on a row of it: an id of the node names a row of its table only where the column holds that value. Null where the node''s table alone tells its rows apart';
 
 CREATE TABLE graphitron_occurrence_node_id (
   graph_name        VARCHAR   NOT NULL,
@@ -10881,6 +10933,9 @@ CREATE TABLE graphitron_occurrence_node_id (
   PRIMARY KEY (graph_name, coordinate, node_type_name, position),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
+  -- The decision the key columns are derived from, so a decision that goes takes its key columns.
+  FOREIGN KEY (graph_name, coordinate, node_type_name)
+    REFERENCES graphitron_occurrence_node_id_type (graph_name, coordinate, node_type_name) ON DELETE CASCADE,
   -- A derivation goes with what it was derived from: a node whose key changes takes the binding
   -- with its key column, and the next reading writes it again. The table and column are the key
   -- column's own, which the catalog holds, so a node id never unpacks a column the catalog lacks.
@@ -15666,6 +15721,8 @@ INSERT INTO meta_stage_write VALUES
   ('table-types', 'graphitron_tabletype'),
   ('table-types', 'graphitron_joined_participant'),
   ('table-types', 'graphitron_joined_interface'),
+  ('table-types', 'graphitron_discriminate_column'),
+  ('table-types', 'graphitron_discriminated_participant'),
   ('table-types', 'graphitron_entry_defect'),
   ('table-types', 'graphitron_defect'),
   ('table-types', 'graphitron_defect_detail'),
@@ -17532,6 +17589,12 @@ INSERT INTO meta_grain VALUES
   ('joined-interface',
    'one discriminated interface whose base table a member specialises on a table of its own, in one graph',
    'graph_name, type_name', 'catalog'),
+  ('discriminate-column',
+   'one discriminated interface or union and the column of its table that tells its rows apart, in one graph',
+   'graph_name, type_name', 'catalog'),
+  ('discriminated-participant',
+   'one member of one discriminated interface or union, told apart by its value, in one graph',
+   'graph_name, container_name, member_type_name', 'sdl'),
   ('node-type',
    'one graph type that is a node, in one graph',
    'graph_name, type_name', 'catalog'),
@@ -20020,6 +20083,14 @@ INSERT INTO meta_relation VALUES
    'A discriminated interface bound to a table with a member specialising that table on a table of its own: one row per interface type.',
    'For example Event on jti_event, whose member Note sits on jti_event_note, is one row naming jti_event, while Content, every member of which sits on content itself, is none.',
    'Which interfaces are joined-table decides whether a page of the base is followed by participant lookups on detail tables. The discriminated page read reads it, so it is stored once rather than spelled from the @discriminate application, the membership and graphitron_joined_participant by each. Where a field returning a discriminated interface lands its path and arguments, on the base, holds for every such interface with a table, joined or not, so the need rules read the @discriminate application rather than this. Written in the table-types stage right after the participants it reads, and cascading from the interface''s binding.'),
+  ('graphitron_discriminate_column', 'discriminate-column', 'graphitron',
+   'The column a discriminated interface or union tells its rows apart by: one row per container whose @discriminate names one column of its table.',
+   'For example Content on content, written @discriminate(on: "CONTENT_TYPE"), is content_type.',
+   'The column is a fact of the container, which every reader asking how a row of its table is told apart as one member reads: the occurrence participants, and the node ids a discriminated container''s members decode, compared with their value. Stated once here rather than each resolving the written name against the catalog again. Written by the table-types stage from its rule off the bindings just merged, staged on its key.'),
+  ('graphitron_discriminated_participant', 'discriminated-participant', 'graphitron',
+   'A member of a discriminated interface or union and the value of its discriminating column that says a row is this member: one row per container and member its column tells apart.',
+   'For example FilmContent under Content is FILM, and ShortContent SHORT.',
+   'Which value says which member is decided once per container and member: a member with none, a value a sibling shares and a value outside an enum column''s literals state no row. The occurrence participants read it at every occurrence of the container, and a node id named for the container reads it to compare a member''s key and value together where members share a table, so neither decides it again. Written by the table-types stage after graphitron_discriminate_column, staged on its key.'),
   ('graphitron_node', 'node-type', 'graphitron',
    'Which of a graph''s types are nodes, with the wire type id each answers to and what backs each: one row per node type, from the authored population and the published one alike.',
    'For example a Customer with @node over @table draws a TABLE row, as does a type implementing Node over a table whose class publishes __NODE_TYPE_ID; a Personbruker with @node and no @table that a @construct returns draws a CONSTRUCTED row; a @node with neither draws none.',

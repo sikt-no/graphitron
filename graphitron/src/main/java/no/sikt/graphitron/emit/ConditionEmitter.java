@@ -232,6 +232,12 @@ public final class ConditionEmitter {
         var helpers = new java.util.ArrayList<MethodSpec>();
         for (var term : plain) {
             var local = local(term, locals);
+            if (dispatched(term, decodes) && term.ownTypeId() == null && !term.members().isEmpty()) {
+                sharedParticipants(method, adds, helpers, term, memberDecodes(row, term, decodes).orElseThrow(),
+                    decodes.container(term.coordinate()), name + "_" + local, local, locals, counter,
+                    runtime.decode());
+                continue;
+            }
             if (dispatched(term, decodes)) {
                 participant(method, adds, helpers, term, participantDecode(row, term, decodes).orElseThrow(),
                     decodes.container(term.coordinate()), name + "_" + local, local, locals, counter,
@@ -758,6 +764,10 @@ public final class ConditionEmitter {
     private static Optional<Reason> reasonFor(ConditionQuery.Row row, ConditionQuery.Term term,
                                               NodeIdDecodeQuery decodes) {
         if (term.nodeId()) {
+            if (dispatched(term, decodes) && term.ownTypeId() == null && !term.members().isEmpty()) {
+                return memberDecodes(row, term, decodes).isPresent() ? Optional.empty()
+                    : Optional.of(Reason.NODE_ID);
+            }
             if (dispatched(term, decodes)) {
                 return participantDecode(row, term, decodes).isPresent() ? Optional.empty()
                     : Optional.of(Reason.NODE_ID);
@@ -844,6 +854,27 @@ public final class ConditionEmitter {
             instanceof NodeIdDecodeQuery.Resolution.Resolved own ? Optional.of(own.decode()) : Optional.empty();
     }
 
+    /** A node the id may be on the row's table, its decode there, and what says a row is it. */
+    private record MemberDecode(ConditionQuery.Member member, NodeIdDecodeQuery.Decode decode) {}
+
+    /**
+     * Where a node id the row's table holds several nodes of, or one a discriminator tells apart,
+     * decodes on that table: onto the table itself, as each of those nodes. Empty where any of their
+     * decodes is not stated.
+     */
+    private static Optional<List<MemberDecode>> memberDecodes(ConditionQuery.Row row, ConditionQuery.Term term,
+                                                              NodeIdDecodeQuery decodes) {
+        var out = new ArrayList<MemberDecode>();
+        for (var member : term.members()) {
+            if (!(decodes.resolveNode(term.coordinate(), member.nodeTypeName(),
+                    Optional.of(row.table().recordClassName())) instanceof NodeIdDecodeQuery.Resolution.Resolved own)) {
+                return Optional.empty();
+            }
+            out.add(new MemberDecode(member, own.decode()));
+        }
+        return Optional.of(out);
+    }
+
     /**
      * Whether a node id term is decoded one row table at a time, each keeping the ids of the node on
      * it: where each participant of the field decodes the id as a node of its own, and wherever the
@@ -917,6 +948,80 @@ public final class ConditionEmitter {
         var predicate = CodeBlock.of("$L == null ? $T.falseCondition() : $L", local, DSL, compare);
         adds.addStatement(term.present() ? CodeBlock.of("conditions.add($L)", predicate)
             : CodeBlock.of("if ($L != null) conditions.add($L)", wire, predicate));
+    }
+
+    /**
+     * A node id term named for an interface or union whose members on the row's table a discriminator
+     * tells apart: each member keeps the ids its {@code memberOf<Container>} judgement answers, decodes
+     * them onto the table, and compares its key there together with its discriminator column holding
+     * its value, so an id whose row is another member's matches nothing. A row matches where any
+     * member's comparison holds; every id on the wire is judged before any is decoded, as
+     * {@link #participant} judges one member's.
+     *
+     * <p>Absent, or a list empty on the wire, filters nothing. A list whose ids are all other members',
+     * or a single id of another member, answers no row on this table.
+     */
+    private static void sharedParticipants(MethodSpec.Builder method, CodeBlock.Builder adds,
+                                           List<MethodSpec> helpers, ConditionQuery.Term term,
+                                           List<MemberDecode> members, Optional<String> container, String helper,
+                                           String local, Set<String> locals, int[] counter,
+                                           NodeIdDecodeEmitter.Runtime runtime) {
+        var wire = fresh(local + "Wire", locals);
+        method.addStatement("$T $L = $L", Object.class, wire, read(term.names(), counter));
+        var each = new ArrayList<CodeBlock>();
+        String first = null;
+        for (var member : members) {
+            var decode = member.decode();
+            var record = SessionIdentityRows.classOf(decode.recordClass());
+            var type = term.list() ? ParameterizedTypeName.get(LIST, record) : record;
+            var own = helper + "_" + decode.nodeTypeName();
+            var decoder = own + "Decode";
+            helpers.add(NodeIdDecodeEmitter.parameterHelper(decoder, type,
+                new BuildQuery.Result.Decoded(List.of(decode), "RECORD", Optional.empty(),
+                    term.list() ? "java.util.List" : decode.recordClass()),
+                runtime));
+            var ours = container
+                .map(c -> CodeBlock.of("$S.equals($T.$L(id))", decode.nodeTypeName(), runtime.nodeIdEncoder(),
+                    NodeIdHelperNames.memberOf(c)))
+                .orElseGet(() -> CodeBlock.of("$S.equals($T.peekTypeId(id))", member.member().typeId(),
+                    runtime.nodeIdEncoder()));
+            var keeps = MethodSpec.methodBuilder(own)
+                .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+                .returns(type)
+                .addParameter(Object.class, "wire");
+            if (term.list()) {
+                keeps.addStatement("if (!(wire instanceof $T<?> ids) || ids.isEmpty()) return null",
+                        ClassName.get("java.util", "Collection"))
+                    .addStatement("$T<$T> kept = new $T<>()", LIST, String.class, ARRAY_LIST)
+                    .beginControlFlow("for ($T element : ids)", Object.class)
+                    .addStatement("if (element instanceof $T id && $L) kept.add(id)", String.class, ours)
+                    .endControlFlow()
+                    .addStatement("return $L(kept)", decoder);
+            } else {
+                keeps.addStatement("if (!(wire instanceof $T id) || !$L) return null", String.class, ours)
+                    .addStatement("return $L(id)", decoder);
+            }
+            helpers.add(keeps.build());
+            var mine = fresh(local + decode.nodeTypeName(), locals);
+            if (first == null) first = mine;
+            method.addStatement("$T $L = $L($L)", type, mine, own, wire);
+            var compare = keyCompare(term, decode, mine, "table", counter);
+            var told = member.member().discriminator()
+                .map(d -> CodeBlock.of("$L.and(table.$L.eq($T.val($S, table.$L.getDataType())))", compare,
+                    d.javaName(), DSL, d.value(), d.javaName()))
+                .orElse(compare);
+            each.add(term.list()
+                ? CodeBlock.of("$L.isEmpty() ? $T.falseCondition() : $L", mine, DSL, told)
+                : CodeBlock.of("$L == null ? $T.falseCondition() : $L", mine, DSL, told));
+        }
+        var any = CodeBlock.of("$T.or($L)", DSL, CodeBlock.join(each.stream().map(c -> CodeBlock.of("($L)", c)).toList(), ", "));
+        if (term.list()) {
+            // Null on every member where the wire list is absent or empty.
+            adds.addStatement("if ($L != null) conditions.add($L)", first, any);
+            return;
+        }
+        adds.addStatement(term.present() ? CodeBlock.of("conditions.add($L)", any)
+            : CodeBlock.of("if ($L != null) conditions.add($L)", wire, any));
     }
 
     /**

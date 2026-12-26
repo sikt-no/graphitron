@@ -427,10 +427,13 @@ final class NodeIdLeafResolver {
     private record TypeNameResult(String typeName, String error) {}
 
     /**
-     * For an interface or union named in {@code typeName:}, the one member on {@code containingTable},
+     * For an interface or union named in {@code typeName:}, a member on {@code containingTable},
      * whose own key the id compares there: an id of another member answers no row on it, which the
-     * condition the store renders states, the store judging the id against every member first. Empty
-     * for a type that is no interface or union, or one with no single member on the table.
+     * condition the store renders states, the store judging the id against every member first.
+     * Members sharing the table, which a discriminator tells apart, each compare their key and value
+     * in that condition, and the first by name stands for them here, the key a node id is decoded by
+     * being the table's. Members sharing it that nothing tells apart the store defers before this
+     * reads them. Empty for a type that is no interface or union, or one with no member on the table.
      */
     private Optional<String> memberOnTable(String typeName, TableRef containingTable) {
         List<? extends graphql.schema.GraphQLNamedOutputType> members = switch (ctx.schema.getType(typeName)) {
@@ -443,7 +446,7 @@ final class NodeIdLeafResolver {
                 && containingTable.sameTable(argString(o, DIR_TABLE, ARG_NAME).orElse(o.getName().toLowerCase())))
             .map(graphql.schema.GraphQLNamedType::getName)
             .toList();
-        return onTable.size() == 1 ? Optional.of(onTable.getFirst()) : Optional.empty();
+        return onTable.stream().sorted().findFirst();
     }
 
     /**

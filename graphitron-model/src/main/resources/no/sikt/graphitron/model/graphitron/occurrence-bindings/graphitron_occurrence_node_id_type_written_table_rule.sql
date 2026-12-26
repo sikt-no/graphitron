@@ -9,7 +9,8 @@ SELECT o.graph_name,
        nt.node_type_name,
        nt.table_source_name,
        nt.table_schema,
-       nt.table_name
+       nt.table_name,
+       CAST(NULL AS VARCHAR) AS discriminating_container
   FROM (SELECT graph_name, coordinate, element_coordinate, kind, coordinate AS write_coordinate
           FROM graphitron_occurrence WHERE graph_name = ?1
         UNION ALL

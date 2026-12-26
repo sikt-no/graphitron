@@ -321,9 +321,25 @@ type Query {
 ----
 
 A `Customer` id finds its customer, a `Staff` id answers `[]`, and a `Film` id fails the field. The
-filter is generated where some participant is on every table the field reads, each on a table of
-its own; participants sharing one table, and a field reading a table no participant is on, are
-deferred (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`).
+filter is generated where some participant is on every table the field reads. Participants sharing
+one table are told apart there by a xref:discriminate.adoc[`@discriminate`] interface's column: an id
+of one compares its key together with the column holding its xref:discriminator.adoc[`@discriminator`]
+value, so an id whose row is another participant's matches nothing.
+
+[source,graphql]
+----
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") { title: String! }
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") @node { title: String! }
+type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") @node { title: String! }
+
+type Query {
+    contents(ids: [ID!] @nodeId(typeName: "Content")): [Content!]!
+}
+----
+
+A `FilmContent` id finds its row only where `content_type` is `FILM`. Participants sharing a table
+that nothing tells apart, and a field reading a table no participant is on, are deferred
+(`NODE_ID_CONTAINER_NOT_AT_A_SLOT`).
 
 == Where the ID resolves
 

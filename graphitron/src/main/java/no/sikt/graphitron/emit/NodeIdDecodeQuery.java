@@ -213,12 +213,30 @@ public final class NodeIdDecodeQuery {
         return resolve(coordinate, bound, Optional.empty(), false);
     }
 
+    /**
+     * The decode of the node id at {@code coordinate}, as node type {@code nodeTypeName}'s, into a
+     * record of {@code recordClass}: what tells apart two node types an id may be on one table.
+     */
+    public Resolution resolveNode(String coordinate, String nodeTypeName, Optional<String> recordClass) {
+        var binding = bindings.getOrDefault(coordinate, List.of()).stream()
+            .filter(b -> b.nodeTypeName().equals(nodeTypeName)).findFirst().orElse(null);
+        if (binding == null) {
+            return new Resolution.Refused("the id is no " + nodeTypeName + " id");
+        }
+        return resolve(coordinate, binding, recordClass, true);
+    }
+
     private Resolution resolve(String coordinate, String bound, Optional<String> recordClass, boolean followPaths) {
         var binding = bindings.getOrDefault(coordinate, List.of()).stream()
             .filter(b -> b.bound().equals(bound)).findFirst().orElse(null);
         if (binding == null) {
             return new Resolution.Refused("the id binds no node on " + bound);
         }
+        return resolve(coordinate, binding, recordClass, followPaths);
+    }
+
+    private Resolution resolve(String coordinate, Binding binding, Optional<String> recordClass,
+                               boolean followPaths) {
         var nodeKey = key(binding.source(), binding.schema(), binding.table());
         var className = recordClass.or(() -> tables.entrySet().stream()
             .filter(e -> key(e.getValue().source(), e.getValue().schema(), e.getValue().name()).equals(nodeKey))

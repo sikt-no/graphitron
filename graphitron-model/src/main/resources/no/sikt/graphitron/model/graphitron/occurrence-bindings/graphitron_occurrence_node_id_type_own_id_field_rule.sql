@@ -10,7 +10,8 @@ SELECT o.graph_name,
        f.type_name AS node_type_name,
        bt.table_source_name,
        bt.table_schema,
-       bt.table_name
+       bt.table_name,
+       CAST(NULL AS VARCHAR) AS discriminating_container
   FROM graphitron_occurrence o
   JOIN graphitron_node_own_id_field oi
     ON oi.graph_name = o.graph_name AND oi.coordinate = o.element_coordinate

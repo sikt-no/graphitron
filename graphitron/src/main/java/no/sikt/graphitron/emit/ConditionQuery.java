@@ -17,6 +17,8 @@ import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_WRITTEN_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATED_PARTICIPANT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
@@ -41,6 +43,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_CONVERSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIST_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
@@ -65,7 +68,6 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.notExists;
-import static org.jooq.impl.DSL.selectDistinct;
 import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.countDistinct;
@@ -104,15 +106,16 @@ public final class ConditionQuery {
      * path's origin, the steps the path takes from the field's table
      * to the column's, none on an empty path, the record class of the table the path lands on,
      * which a node id decodes into, the list occurrences above it it is read once per element of,
-     * and for a node id binding the row's own table, the type id of the node it binds there, which an
-     * id must carry to be decoded on that table; and the facet whose filter value it is, {@code null}
+     * and for a node id binding the row's own table, the nodes it may be there, by type name, each with
+     * the type id an id must carry to be decoded as it on that table and, where a discriminated
+     * container's members share the table, the column and value that say a row is it; and the facet whose filter value it is, {@code null}
      * where it is no facet's; and the occurrence's own {@code @condition} where it is applied over the
      * same need's steps, which the term and the call then share one {@code EXISTS} over, so both hold
      * on the same row the path reaches.
      */
     public record Term(String coordinate, ArgumentPath path, Column column, String conversion,
                        int nodeIdBindings, boolean lookupKey, String origin, List<Step> steps,
-                       String landingRecordClass, List<ListAbove> lists, String ownTypeId, String facet,
+                       String landingRecordClass, List<ListAbove> lists, List<Member> members, String facet,
                        Optional<Call> call) {
         public Term {
             Objects.requireNonNull(coordinate, "coordinate");
@@ -120,6 +123,20 @@ public final class ConditionQuery {
             Objects.requireNonNull(call, "call");
             steps = List.copyOf(steps);
             lists = List.copyOf(lists);
+            members = List.copyOf(members);
+        }
+
+        /**
+         * The type id of the one node the id binds on the row's own table, where its table alone tells
+         * its rows apart; {@code null} where it binds none there, or several a discriminator tells apart.
+         */
+        public String ownTypeId() {
+            return members.size() == 1 && !discriminated() ? members.getFirst().typeId() : null;
+        }
+
+        /** Whether a discriminator tells the nodes the id binds on the row's own table apart. */
+        public boolean discriminated() {
+            return members.stream().anyMatch(m -> m.discriminator().isPresent());
         }
 
         /** Whether the term is a node id. */
@@ -166,6 +183,20 @@ public final class ConditionQuery {
      * term's path of names, how many steps it sits below the argument.
      */
     public record ListAbove(String coordinate, int position) {}
+
+    /**
+     * One node a node id may be on the row's own table: its type name, the type id an id must carry to
+     * be decoded as it, and where a discriminated container's members share the table, what says a row
+     * is this node; empty where the table alone tells its rows apart.
+     */
+    public record Member(String nodeTypeName, String typeId, Optional<Discriminator> discriminator) {
+        public Member {
+            Objects.requireNonNull(discriminator, "discriminator");
+        }
+    }
+
+    /** The discriminating column, by its generated name, and the value it holds on a row of a member. */
+    public record Discriminator(String javaName, String value) {}
 
     /** A column pair a step joins on: the column on the table it departs and on the one it reaches. */
     public record Pair(String fromJavaName, String toJavaName) {}
@@ -304,7 +335,7 @@ public final class ConditionQuery {
 
     private record Raw(String coordinate, Column column, String conversion, int nodeIdBindings, boolean lookupKey,
                        String origin, String targetType, String landingRecordClass, List<ListAbove> lists,
-                       String ownTypeId) {}
+                       List<Member> members) {}
 
     /** A call as read, with the need it is reached over, {@code null} for the field's own. */
     private record Applied(Call call, boolean override, String targetType) {}
@@ -391,14 +422,30 @@ public final class ConditionQuery {
         // where each decodes the id as a node of its own.
         var nodeIdBindings = field(select(countDistinct(n.BOUND)).from(n)
             .where(n.GRAPH_NAME.eq(o.GRAPH_NAME), n.COORDINATE.eq(o.COORDINATE)));
-        // The type id of the node a node id binds on the row's own table, which an id must carry to be
-        // decoded there; none where it binds no node on that table.
-        var nt = GRAPHITRON_OCCURRENCE_NODE_ID.as("nt");
+        // The nodes a node id binds on the row's own table, each with the type id an id must carry to be
+        // decoded as it there, and where a discriminated container's members share the table, the
+        // column and value that say a row is it; none where it binds no node on that table.
+        var nk = GRAPHITRON_OCCURRENCE_NODE_ID.as("nk");
+        var nt = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE.as("nt");
         var gn = GRAPHITRON_NODE;
-        var ownTypeId = field(selectDistinct(gn.TYPE_ID).from(nt)
-            .join(gn).on(gn.GRAPH_NAME.eq(nt.GRAPH_NAME), gn.TYPE_NAME.eq(nt.NODE_TYPE_NAME))
-            .where(nt.GRAPH_NAME.eq(o.GRAPH_NAME), nt.COORDINATE.eq(o.COORDINATE),
-                nt.TABLE_SOURCE_NAME.eq(rbSource), nt.TABLE_SCHEMA.eq(rbSchema), nt.TABLE_NAME.eq(rbTable)));
+        var dp = GRAPHITRON_DISCRIMINATED_PARTICIPANT;
+        var dc = GRAPHITRON_DISCRIMINATE_COLUMN;
+        var dcol = SQL_COLUMN.as("dcol");
+        var members = multiset(select(nt.NODE_TYPE_NAME, gn.TYPE_ID, dcol.JOOQ_NAME, dp.DISCRIMINATOR_VALUE)
+                .from(nk)
+                .join(nt).on(nt.GRAPH_NAME.eq(nk.GRAPH_NAME), nt.COORDINATE.eq(nk.COORDINATE),
+                    nt.NODE_TYPE_NAME.eq(nk.NODE_TYPE_NAME))
+                .join(gn).on(gn.GRAPH_NAME.eq(nt.GRAPH_NAME), gn.TYPE_NAME.eq(nt.NODE_TYPE_NAME))
+                .leftJoin(dp).on(dp.GRAPH_NAME.eq(nt.GRAPH_NAME), dp.CONTAINER_NAME.eq(nt.DISCRIMINATING_CONTAINER),
+                    dp.MEMBER_TYPE_NAME.eq(nt.NODE_TYPE_NAME))
+                .leftJoin(dc).on(dc.GRAPH_NAME.eq(dp.GRAPH_NAME), dc.TYPE_NAME.eq(dp.CONTAINER_NAME))
+                .leftJoin(dcol).on(dcol.SOURCE_NAME.eq(dc.TABLE_SOURCE_NAME), dcol.TABLE_SCHEMA.eq(dc.TABLE_SCHEMA),
+                    dcol.TABLE_NAME.eq(dc.TABLE_NAME), dcol.COLUMN_NAME.eq(dc.COLUMN_NAME))
+                .where(nk.GRAPH_NAME.eq(o.GRAPH_NAME), nk.COORDINATE.eq(o.COORDINATE), nk.POSITION.eq(0),
+                    nk.TABLE_SOURCE_NAME.eq(rbSource), nk.TABLE_SCHEMA.eq(rbSchema), nk.TABLE_NAME.eq(rbTable))
+                .orderBy(nt.NODE_TYPE_NAME))
+            .convertFrom(r -> r.map(m -> new Member(m.value1(), m.value2(), m.value3() == null ? Optional.empty()
+                : Optional.of(new Discriminator(m.value3(), m.value4())))));
         // A term is a lookup's key where the argument it is read from carries @lookupKey: the argument
         // itself, or every input field under it.
         var ao = GRAPHITRON_OCCURRENCE.as("ao");
@@ -419,7 +466,7 @@ public final class ConditionQuery {
                 field(exists(selectOne().from(ao).join(d).on(d.GRAPH_NAME.eq(ao.GRAPH_NAME),
                         d.COORDINATE.eq(ao.ELEMENT_COORDINATE), d.DIRECTIVE_NAME.eq("lookupKey"))
                     .where(ao.GRAPH_NAME.eq(o.GRAPH_NAME), ao.COORDINATE.eq(o.ARGUMENT_COORDINATE)))),
-                p.ORIGIN, oc.TABLE_NAME, pn.TARGET_TYPE, lt.RECORD_CLASS_FQN, lists, ownTypeId)
+                p.ORIGIN, oc.TABLE_NAME, pn.TARGET_TYPE, lt.RECORD_CLASS_FQN, lists, members)
                 .from(o)
                 .join(st).on(st.GRAPH_NAME.eq(o.GRAPH_NAME), st.COORDINATE.eq(o.COORDINATE))
                 .leftJoin(pn).on(pn.GRAPH_NAME.eq(o.GRAPH_NAME), pn.COORDINATE.eq(o.COORDINATE),
@@ -611,7 +658,7 @@ public final class ConditionQuery {
                     .map(raw -> new Term(raw.coordinate(), paths.get(raw.coordinate()), raw.column(), raw.conversion(),
                         raw.nodeIdBindings(), raw.lookupKey(), raw.origin(),
                         steps.getOrDefault(List.of(raw.coordinate(), String.valueOf(raw.targetType())), List.of()),
-                        raw.landingRecordClass(), raw.lists(), raw.ownTypeId(), facets.get(raw.coordinate()),
+                        raw.landingRecordClass(), raw.lists(), raw.members(), facets.get(raw.coordinate()),
                         Optional.ofNullable(paired.get(raw.coordinate())).map(Applied::call)))
                     .toList();
                 var made = applied.stream().filter(a -> !paired.containsValue(a)).map(Applied::call).toList();

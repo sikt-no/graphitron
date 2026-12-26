@@ -1,0 +1,76 @@
+# A node id named for a discriminated interface whose node members share its table: each member is a
+# node id decision of its own on that table, naming the container whose discriminator tells its rows
+# apart, so a filter compares a member's key together with its value and an id whose row is another
+# member's matches nothing. The column and each member's value are stated once, per container and
+# member, and the participants of every occurrence of the container read them.
+
+interface Node { id: ID! }
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  title: String! @field(name: "TITLE")
+}
+type FilmContent implements Content & Node @table(name: "content") @discriminator(value: "FILM") @node {
+  id: ID!
+  title: String! @field(name: "TITLE")
+}
+type ShortContent implements Content & Node @table(name: "content") @discriminator(value: "SHORT") @node {
+  id: ID!
+  title: String! @field(name: "TITLE")
+}
+
+input ContentFilter {
+  content: ID @nodeId(typeName: "Content")
+}
+
+type Query {
+  # A filter on content by an id of either member, as an argument, a list and an input field.
+  contents(content: ID @nodeId(typeName: "Content")): [Content!]!
+  contentsByIds(contents: [ID!] @nodeId(typeName: "Content")): [Content!]!
+  filteredContents(filter: ContentFilter): [Content!]!
+  # The same id over one member's rows: the other member's ids answer none.
+  filmContents(content: ID @nodeId(typeName: "Content")): [FilmContent!]!
+  # One member named: its table alone is no longer enough, but nothing else is on it to tell apart.
+  filmContent(content: ID @nodeId(typeName: "FilmContent")): [FilmContent!]!
+}
+
+# The column the container tells its rows apart by, and each member's value, stated once.
+extend schema @expectEquals(relation: "graphitron_discriminate_column", where: "type_name = 'Content'", rows: """
+  type_name, table_name, column_name
+  Content,   content,    content_type
+  """)
+extend schema @expectEquals(relation: "graphitron_discriminated_participant", where: "container_name = 'Content'", rows: """
+  container_name, member_type_name, discriminator_value
+  Content,        FilmContent,      FILM
+  Content,        ShortContent,     SHORT
+  """)
+
+# Each member on the shared table is a decision of its own, naming the container; the single node
+# type names none.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type", where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                               bound,          node_type_name, discriminating_container
+  Query.contents(content:),                 public.content, FilmContent,    Content
+  Query.contents(content:),                 public.content, ShortContent,   Content
+  Query.contentsByIds(contents:),           public.content, FilmContent,    Content
+  Query.contentsByIds(contents:),           public.content, ShortContent,   Content
+  Query.filmContent(content:),              public.content, FilmContent,
+  Query.filmContents(content:),             public.content, FilmContent,    Content
+  Query.filmContents(content:),             public.content, ShortContent,   Content
+  Query.filteredContents(filter.content:),  public.content, FilmContent,    Content
+  Query.filteredContents(filter.content:),  public.content, ShortContent,   Content
+  """)
+
+# Both hang under the one NODE_ID binding at the table.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "coordinate = 'Query.contents(content:)'", rows: """
+  coordinate,               bound,          kind
+  Query.contents(content:), public.content, NODE_ID
+  """)
+
+# The participants of an occurrence of the container read the same values.
+extend schema @assertContains(relation: "graphitron_occurrence_participant", rows: """
+  coordinate,     participant_type, recognized_by, discriminator_column, discriminator_value
+  Query.contents, FilmContent,      DISCRIMINATOR, content_type,         FILM
+  Query.contents, ShortContent,     DISCRIMINATOR, content_type,         SHORT
+  """)
+
+# A filter on content: no deferral, the members being told apart there.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "code LIKE 'NODE_ID_%'")

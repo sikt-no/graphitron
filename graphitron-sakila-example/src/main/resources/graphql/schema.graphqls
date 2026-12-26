@@ -1321,6 +1321,16 @@ type Query {
     # no participant names is in no bucket, as it is on no page.
     allContentFaceted(filter: ContentFacetFilter, last: Int, before: String): [Content!]! @asConnection
 
+    # A filter by an id named for ContentEntry, whose node members FilmEntry and ShortEntry share
+    # content and are told apart by content_type: a FilmEntry id finds its row only where the row is
+    # a FILM, a ShortEntry id only a SHORT, and an id of neither is a client error. As an argument,
+    # a list and an input field.
+    contentEntriesByEntry(entry: ID @nodeId(typeName: "ContentEntry")): [ContentEntry!]!
+        @defaultOrder(primaryKey: true)
+    contentEntriesByEntries(entries: [ID!] @nodeId(typeName: "ContentEntry")): [ContentEntry!]!
+        @defaultOrder(primaryKey: true)
+    contentEntriesByFilter(filter: ContentEntryFilter): [ContentEntry!]! @defaultOrder(primaryKey: true)
+
     # Connection twin of allParties: the page is party's rows alone, each participant looked up on
     # its detail table after it, so the page's seek and limit see one row per entity. party_id 3 is
     # a base row with no detail row, and it appears mid-walk.
@@ -5550,6 +5560,30 @@ type ShortContent implements Content @table(name: "content") @discriminator(valu
     contentId:   Int!    @field(name: "CONTENT_ID")
     title:       String! @field(name: "TITLE")
     description: String  @field(name: "SHORT_DESCRIPTION")
+}
+
+# Node twins of Content's participants: a discriminated interface over content whose members are node
+# types, so an id named for the interface is either member's and compares its key together with its
+# content_type value.
+interface ContentEntry @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+    contentId: Int!    @field(name: "CONTENT_ID")
+    title:     String! @field(name: "TITLE")
+}
+
+type FilmEntry implements ContentEntry & Node @table(name: "content") @discriminator(value: "FILM") @node {
+    id:        ID!
+    contentId: Int!    @field(name: "CONTENT_ID")
+    title:     String! @field(name: "TITLE")
+}
+
+type ShortEntry implements ContentEntry & Node @table(name: "content") @discriminator(value: "SHORT") @node {
+    id:        ID!
+    contentId: Int!    @field(name: "CONTENT_ID")
+    title:     String! @field(name: "TITLE")
+}
+
+input ContentEntryFilter {
+    entry: ID @nodeId(typeName: "ContentEntry")
 }
 
 # R406: DML write surface for the single-table discriminated Content interface. Every writable

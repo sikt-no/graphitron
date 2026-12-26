@@ -235,6 +235,11 @@ class SupertypeSignatureGateTest {
         // neither is a fact of its own, nothing any says is another's, so no supertype is owed.
         Set.of("graphitron_joined_interface", "graphitron_occurrence_producer_write_returning",
             "graphitron_outbox_named_table"),
+        // A discriminator value at two grains: as a @discriminator application writes it, one per
+        // application, and as a discriminated container's member holds it, one per container and
+        // member whose value the container's column tells apart. The second is derived from the
+        // first, admitted per container, and says nothing the first does not; no supertype is owed.
+        Set.of("graphitron_ast_discriminator_entry", "graphitron_discriminated_participant"),
         // Two members where there were six. The five that left were the argument relations of the
         // five application sites, and they shared a payload because they were one fact keyed five
         // ways; they are one relation now, keyed at the coordinate, so the sharing they were

@@ -8,7 +8,8 @@ SELECT o.graph_name,
        cl.named AS node_type_name,
        bt.table_source_name,
        bt.table_schema,
-       bt.table_name
+       bt.table_name,
+       CAST(NULL AS VARCHAR) AS discriminating_container
   FROM graphitron_occurrence o
   JOIN graphitron_binding_claim cl
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate
