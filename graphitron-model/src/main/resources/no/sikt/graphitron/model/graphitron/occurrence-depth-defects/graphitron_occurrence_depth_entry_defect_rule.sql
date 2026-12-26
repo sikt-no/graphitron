@@ -157,7 +157,7 @@ UNION ALL
 -- A fill on a table with no primary key, at the field's definition: a batch is keyed by the
 -- table's primary key, so there is nothing to key it by. The detail is the table.
 -- One row per field however many occurrences fill it, the detail the first such table by name.
-SELECT l.graph_name, d.source_name, d.source_line, d.source_column,
+SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
        'KEY_TABLE_WITHOUT_PRIMARY_KEY', MIN(l.key_table), 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer_lift l
   JOIN graphitron_occurrence o ON o.graph_name = l.graph_name AND o.coordinate = l.coordinate

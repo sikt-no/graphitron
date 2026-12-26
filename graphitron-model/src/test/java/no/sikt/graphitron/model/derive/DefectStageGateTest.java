@@ -132,7 +132,7 @@ class DefectStageGateTest {
                 handles.put(subtype.table().getName().toUpperCase(java.util.Locale.ROOT), subtype.name());
             }
             handles.forEach((table, kind) -> assertThat(dsl.fetchOptional("""
-                    SELECT generation_expression FROM information_schema.columns
+                    SELECT generation_expression FROM store_info.columns
                      WHERE table_schema = 'PUBLIC' AND table_name = ? AND column_name = 'KIND'""", table)
                     .map(row -> row.get(0, String.class)).orElse(null))
                 .as(table + "'s kind generates " + kind)

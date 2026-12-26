@@ -102,7 +102,7 @@ class StoreReaperTest {
             Reaped whileHeld = StoreReaper.sweep(home, LIVE, 1);
 
             assertThat(held).as("a database somebody holds is never released").exists();
-            assertThat(held.resolve("store.mv.db")).exists();
+            assertThat(held.resolve("store.lock")).exists();
             assertThat(whileHeld.directories()).as("the two unheld candidates went").isEqualTo(2);
         }
 
@@ -155,7 +155,7 @@ class StoreReaperTest {
 
     /**
      * The total form of the property the unlink order protects: the reaper never leaves a residue its
-     * own recognition rule would reject. {@code store.mv.db} is unlinked last, so a deletion that
+     * own recognition rule would reject. {@code store.lock} is unlinked last, so a deletion that
      * fails part way leaves a directory the next sweep still recognises and retries, rather than the
      * marker-only residue recognition has declared inert.
      *
@@ -179,7 +179,7 @@ class StoreReaperTest {
 
             assertThat(reaped).as("nothing was freed, so nothing is reported")
                 .isEqualTo(Reaped.none());
-            assertThat(stuck.resolve("store.mv.db"))
+            assertThat(stuck.resolve("store.lock"))
                 .as("the database is unlinked last, so a failed sweep leaves the directory a "
                     + "candidate the next sweep retries")
                 .exists();
@@ -215,7 +215,7 @@ class StoreReaperTest {
     private static Path storeDirectory(Path home, String segment, int databaseBytes, Instant lastUsed)
         throws IOException {
         Path directory = Files.createDirectories(home.resolve(segment));
-        Files.write(directory.resolve("store.mv.db"), new byte[databaseBytes]);
+        Files.write(directory.resolve("store.lock"), new byte[databaseBytes]);
         Path marker = directory.resolve("store.last-used");
         Files.writeString(marker, MARKER_TEXT);
         Files.setLastModifiedTime(marker, FileTime.from(lastUsed));

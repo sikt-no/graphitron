@@ -80,7 +80,7 @@ class GraphitronModelStoreTest {
         // A file at the stamped path that H2 cannot open at all: the arm that refuses and leaves
         // the file strictly alone, which a hand-moved or hand-damaged store is the real cause of.
         byte[] damage = {1, 2, 3, 4, 5, 6, 7, 8};
-        Files.write(live.resolve("store.mv.db"), damage);
+        Files.write(live.resolve("store.lock"), damage);
         // Three surplus stamps, so the retention has one to give up: the live directory occupies a
         // retained slot whether or not this run could open it.
         surplusStoreDirectory(home, "a", Instant.now().minusSeconds(300));
@@ -93,7 +93,7 @@ class GraphitronModelStoreTest {
         assertThat(home.resolve("c"))
             .as("the oldest surplus stamp went anyway, the sweep running ahead of the open")
             .doesNotExist();
-        assertThat(Files.readAllBytes(live.resolve("store.mv.db")))
+        assertThat(Files.readAllBytes(live.resolve("store.lock")))
             .as("the live stamp is spared by name, damaged or not, its file left byte-identical for"
                 + " whoever can repair it")
             .isEqualTo(damage);
@@ -116,7 +116,7 @@ class GraphitronModelStoreTest {
         String liveSegment = liveSegment(tmp.resolve("probe"));
         Path bad = Files.createDirectories(tmp.resolve("bad"));
         Path live = Files.createDirectories(bad.resolve(liveSegment));
-        Files.write(live.resolve("store.mv.db"), new byte[] {1, 2, 3, 4, 5, 6, 7, 8});
+        Files.write(live.resolve("store.lock"), new byte[] {1, 2, 3, 4, 5, 6, 7, 8});
 
         assertThatThrownBy(() -> GraphitronModelStore.openAt(bad))
             .isInstanceOf(StoreUnavailableException.class);
@@ -202,7 +202,7 @@ class GraphitronModelStoreTest {
     private static void surplusStoreDirectory(Path home, String segment, Instant lastUsed)
         throws IOException {
         Path directory = Files.createDirectories(home.resolve(segment));
-        Files.write(directory.resolve("store.mv.db"), new byte[64]);
+        Files.write(directory.resolve("store.lock"), new byte[64]);
         Path marker = directory.resolve("store.last-used");
         Files.writeString(marker, lastUsed.toString());
         Files.setLastModifiedTime(marker, FileTime.from(lastUsed));

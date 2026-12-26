@@ -9,7 +9,7 @@ assert storeHome.isDirectory() :
     "Expected the capture run to create its store home: ${storeHome}"
 
 def databases = []
-storeHome.eachFileRecurse { if (it.name == "store.mv.db") databases << it }
+storeHome.eachFileRecurse { if (it.name == "PG_VERSION" && it.parentFile.name == "store") databases << it }
 assert databases.size() == 1 :
     "Expected exactly one store database under ${storeHome}, found ${databases}"
 assert databases[0].length() > 0 :

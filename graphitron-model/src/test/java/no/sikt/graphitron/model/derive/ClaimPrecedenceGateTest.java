@@ -45,7 +45,7 @@ class ClaimPrecedenceGateTest {
      */
     private static List<String> views(DSLContext dsl, String prefix) {
         var rules = new java.util.ArrayList<>(dsl.select(field(name("TABLE_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "VIEWS")))
+            .from(table(name("STORE_INFO", "VIEWS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("TABLE_NAME"), String.class).like(prefix.toUpperCase(Locale.ROOT) + "%\\_RULE"))
             .fetch(0, String.class));

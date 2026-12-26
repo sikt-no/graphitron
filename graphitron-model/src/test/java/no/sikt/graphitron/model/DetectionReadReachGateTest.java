@@ -59,7 +59,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * asserts a set of names over a booted schema with no captured rows in it, and takes no timing.
  * Structural in that sense, and on the funnel rather than a store of its own because the funnel's
  * cleared store <em>is</em> a booted schema with no captured rows: what the walk reads is
- * {@code INFORMATION_SCHEMA} and the stored view definitions, neither of which a capture writes.
+ * {@code STORE_INFO} and the stored view definitions, neither of which a capture writes.
  */
 class DetectionReadReachGateTest {
 

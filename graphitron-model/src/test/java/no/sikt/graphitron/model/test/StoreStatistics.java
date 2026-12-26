@@ -84,7 +84,7 @@ public final class StoreStatistics {
      * {@code ANALYZE} it was nearly the reset's whole cost, ten times what the {@code ALTER}s took.
      */
     public static void reset(DSLContext dsl) {
-        restate(dsl, " AND ROW_COUNT_ESTIMATE = 0");
+        restate(dsl, " and c.reltuples = 0");
     }
 
     /**
@@ -94,30 +94,15 @@ public final class StoreStatistics {
      * the rows creation seeded and analysed; a plan claim about a cold store wants them cold too.
      */
     public static void unanalyse(DSLContext dsl) {
-        restate(dsl, "");
+        restate(dsl, " and true");
     }
 
     /** {@link #reset} and {@link #unanalyse}, over the base tables {@code tables} narrows to. */
     private static void restate(DSLContext dsl, String tables) {
-        Set<String> baseTables = Set.copyOf(dsl.fetch("""
-            SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
-            WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_TYPE = 'BASE TABLE'""" + tables)
-            .getValues(0, String.class));
-        dsl.fetch("""
-            SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-            WHERE TABLE_SCHEMA = 'PUBLIC'
-              AND SELECTIVITY <> CASE WHEN COLUMN_NAME IN (%s) THEN ? ELSE ? END
-            ORDER BY TABLE_NAME, ORDINAL_POSITION
-            """.formatted(PARTITION_MARKERS), partitionedThen(GraphPartition.DECLARED_SELECTIVITY, UNANALYSED))
-            .stream()
-            .filter(row -> baseTables.contains(row.get(0, String.class)))
-            .forEach(row -> {
-                String column = row.get(1, String.class);
-                int selectivity = GraphPartition.COLUMNS.contains(column)
-                    ? GraphPartition.DECLARED_SELECTIVITY : 0;
-                dsl.execute("ALTER TABLE \"" + row.get(0) + "\" ALTER COLUMN \"" + column
-                    + "\" SELECTIVITY " + selectivity);
-            });
+        dsl.execute("delete from pg_catalog.pg_statistic s using pg_catalog.pg_class c where c.oid = s.starelid"
+            + " and c.relnamespace = 'public'::regnamespace" + tables);
+        dsl.execute("update pg_catalog.pg_class c set reltuples = -1, relpages = 0 where c.relkind = 'r'"
+            + " and c.relnamespace = 'public'::regnamespace and c.reltuples > 0" + tables);
     }
 
     /**
@@ -138,11 +123,8 @@ public final class StoreStatistics {
      * genuinely analyses to fifty, which would fail loudly rather than pass wrongly.
      */
     public static boolean analysed(DSLContext dsl, String relation) {
-        return dsl.fetch("""
-            SELECT SELECTIVITY FROM INFORMATION_SCHEMA.COLUMNS
-            WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ? AND COLUMN_NAME NOT IN (%s)
-            """.formatted(PARTITION_MARKERS), partitionedAfter(relation.toUpperCase()))
-            .stream()
-            .anyMatch(row -> row.get(0, Integer.class) != UNANALYSED);
+        return dsl.fetchExists(org.jooq.impl.DSL.table("pg_catalog.pg_class"),
+            org.jooq.impl.DSL.condition("relnamespace = 'public'::regnamespace and relname = lower(?) and reltuples >= 0",
+                relation));
     }
 }

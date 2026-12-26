@@ -92,7 +92,7 @@ class ExpandedPopulationReaderGateTest {
     /** The schema's views, lowercased, from the engine's own catalog. */
     private static List<String> views(DSLContext dsl) {
         return dsl.select(field(name("TABLE_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "VIEWS")))
+            .from(table(name("STORE_INFO", "VIEWS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .fetch(r -> r.value1().toLowerCase(Locale.ROOT));
     }

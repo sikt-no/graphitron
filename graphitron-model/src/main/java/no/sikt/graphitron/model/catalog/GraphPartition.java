@@ -110,12 +110,12 @@ public final class GraphPartition {
      */
     public static List<Declared> declared(DSLContext dsl) {
         Set<String> baseTables = Set.copyOf(dsl.select(field(name("TABLE_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+            .from(table(name("STORE_INFO", "TABLES")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("TABLE_TYPE"), String.class).eq("BASE TABLE"))
             .fetch(0, String.class));
         return dsl.select(field(name("TABLE_NAME"), String.class), field(name("COLUMN_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
+            .from(table(name("STORE_INFO", "COLUMNS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("COLUMN_NAME"), String.class).in(COLUMNS))
             .orderBy(field(name("TABLE_NAME")), field(name("COLUMN_NAME")))

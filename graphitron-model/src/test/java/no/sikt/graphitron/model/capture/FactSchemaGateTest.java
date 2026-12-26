@@ -196,7 +196,7 @@ class FactSchemaGateTest {
         var store = STORE.handle();
         var tables = store.dsl()
             .select(field(name("TABLE_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+            .from(table(name("STORE_INFO", "TABLES")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("REMARKS"), String.class).isNull())
             .fetch(0, String.class);
@@ -207,11 +207,11 @@ class FactSchemaGateTest {
         var columns = store.dsl()
             .select(field(name("TABLE_NAME"), String.class)
                 .concat(".").concat(field(name("COLUMN_NAME"), String.class)))
-            .from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
+            .from(table(name("STORE_INFO", "COLUMNS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("TABLE_NAME"), String.class).notIn(
                 select(field(name("TABLE_NAME"), String.class))
-                    .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+                    .from(table(name("STORE_INFO", "TABLES")))
                     .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
                     .and(field(name("TABLE_TYPE"), String.class).eq("VIEW"))))
             .and(field(name("REMARKS"), String.class).isNull())
@@ -394,10 +394,10 @@ class FactSchemaGateTest {
         var rules = new java.util.HashMap<String, String>();
         store.dsl().resultQuery("""
                 select fk.table_name, pk.table_name, rc.delete_rule, rc.constraint_name
-                from information_schema.referential_constraints rc
-                join information_schema.table_constraints fk
+                from store_info.referential_constraints rc
+                join store_info.table_constraints fk
                   on fk.constraint_name = rc.constraint_name
-                join information_schema.table_constraints pk
+                join store_info.table_constraints pk
                   on pk.constraint_name = rc.unique_constraint_name
                 """)
             .fetch()
@@ -833,7 +833,7 @@ class FactSchemaGateTest {
 
     private static List<String> columnNames(DSLContext dsl, String relationName) {
         return dsl.select(field(name("COLUMN_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
+            .from(table(name("STORE_INFO", "COLUMNS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("TABLE_NAME"), String.class).eq(relationName.toUpperCase(Locale.ROOT)))
             .orderBy(field(name("ORDINAL_POSITION")))
@@ -949,8 +949,8 @@ class FactSchemaGateTest {
         store.dsl()
             .select(field(name("TC", "TABLE_NAME"), String.class),
                 field(name("KCU", "COLUMN_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLE_CONSTRAINTS")).as("TC"))
-            .join(table(name("INFORMATION_SCHEMA", "KEY_COLUMN_USAGE")).as("KCU"))
+            .from(table(name("STORE_INFO", "TABLE_CONSTRAINTS")).as("TC"))
+            .join(table(name("STORE_INFO", "KEY_COLUMN_USAGE")).as("KCU"))
             .on(field(name("KCU", "CONSTRAINT_NAME"), String.class)
                 .eq(field(name("TC", "CONSTRAINT_NAME"), String.class)))
             .where(field(name("TC", "CONSTRAINT_TYPE"), String.class).eq("PRIMARY KEY"))

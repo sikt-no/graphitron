@@ -93,7 +93,7 @@ class PersistentStoreTest {
             .isInstanceOf(StoreUnavailableException.class)
             .hasMessageContaining("moved or damaged by hand")
             .hasMessageContaining("nothing is lost");
-        assertThat(Files.isRegularFile(location.resolve("store.mv.db")))
+        assertThat(Files.isRegularFile(location.resolve("store.lock")))
             .as("the observable consequence of a failed open deleting nothing: the damaged file is "
                 + "still on disk, and the sweep spares the live stamp by name whatever state it is in")
             .isTrue();
@@ -417,7 +417,7 @@ class PersistentStoreTest {
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path held = Files.createDirectories(home.resolve("held-stamp"));
         Path unheld = Files.createDirectories(home.resolve("unheld-stamp"));
-        Files.write(unheld.resolve("store.mv.db"), new byte[0]);
+        Files.write(unheld.resolve("store.lock"), new byte[0]);
 
         Process holder = new ProcessBuilder(
             Path.of(System.getProperty("java.home"), "bin", "java").toString(),
@@ -435,7 +435,7 @@ class PersistentStoreTest {
 
             var whileHeld = StoreReaper.sweep(home, "live-stamp", 1);
 
-            assertThat(held.resolve("store.mv.db"))
+            assertThat(held.resolve("store.lock"))
                 .as("a directory another process holds is never touched, whatever recency says")
                 .exists();
             assertThat(unheld)

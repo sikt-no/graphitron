@@ -41,7 +41,7 @@ import static no.sikt.graphitron.model.Tables.META_STATED_RELATION;
  * a property of the schema rather than of a list kept here. A booted store holds rows in exactly
  * three relations: the {@code meta_} registry family, whose rows the DDL seeds and the bootstrap
  * derives, and {@code store_stamp}. Every other base table is empty. So the partition is derived
- * from {@code INFORMATION_SCHEMA} when the thread boots, the clear takes the empty half, and
+ * from {@code STORE_INFO} when the thread boots, the clear takes the empty half, and
  * {@link #verifyBootState} asserts at boot that the half really was empty, which is the claim the
  * whole mechanism stands on and the one thing a schema edit could break.
  *
@@ -355,8 +355,7 @@ public final class ThreadConfinedStore {
                     .filter(relation -> !done.contains(relation)).toList());
             }
             for (String relation : ready) {
-                statements.add((referencedBy.get(relation).isEmpty() ? "TRUNCATE TABLE \"" : "DELETE FROM \"")
-                    + relation + "\"");
+                statements.add("DELETE FROM " + relation);
                 done.add(relation);
             }
         }
@@ -369,7 +368,7 @@ public final class ThreadConfinedStore {
      * it shares across cases and checks the snapshot still holds when the cases are done.
      */
     public static List<String> baseTables(DSLContext dsl) {
-        return dsl.fetch("SELECT table_name FROM information_schema.tables "
+        return dsl.fetch("SELECT table_name FROM store_info.tables "
                 + "WHERE table_schema = 'PUBLIC' AND table_type = 'BASE TABLE' ORDER BY table_name")
             .getValues(0, String.class);
     }
@@ -380,7 +379,7 @@ public final class ThreadConfinedStore {
     public static String census(List<String> baseTables) {
         List<String> terms = new ArrayList<>(baseTables.size());
         for (String relation : baseTables) {
-            terms.add("SELECT '%s' AS relation, count(*) AS row_count FROM \"%s\""
+            terms.add("SELECT '%s' AS relation, count(*) AS row_count FROM %s"
                 .formatted(relation, relation));
         }
         return String.join(" UNION ALL ", terms);

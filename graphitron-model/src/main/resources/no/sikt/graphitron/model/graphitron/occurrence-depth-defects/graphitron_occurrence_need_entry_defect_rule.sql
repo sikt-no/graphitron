@@ -31,7 +31,7 @@ UNION ALL
 -- the interface's, unless the interface carries @discriminate and its arguments land on its own
 -- table, and no path is inferred for an argument. A term an override suppresses, or the key
 -- of a @lookupKey, is no filter's. The detail names the two tables.
-SELECT DISTINCT ft.graph_name, el.source_name, el.source_line, el.source_column, 'NO_ROUTE_TO_TARGET',
+SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column, 'NO_ROUTE_TO_TARGET',
        MIN(pn.start_schema || '.' || pn.start_table || ' to ' || pn.landing_schema || '.' || pn.landing_table),
        'occurrence-depth-defects'
   FROM graphitron_occurrence_filter_term ft

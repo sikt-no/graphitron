@@ -307,7 +307,7 @@ public final class ViewReferences {
     private static Reach walk(DSLContext dsl, Collection<String> relations) {
         Map<String, String> kinds = new HashMap<>();
         dsl.select(field(name("TABLE_NAME"), String.class), field(name("TABLE_TYPE"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+            .from(table(name("STORE_INFO", "TABLES")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .fetch()
             .forEach(row -> kinds.put(row.value1().toLowerCase(Locale.ROOT), row.value2()));
@@ -372,7 +372,7 @@ public final class ViewReferences {
         innermostLevel(ancestors).ifPresent(level ->
             boundAt.computeIfAbsent(level, l -> new TreeSet<>()).add(unqualified));
 
-        if (qualified.parts().length == 2 && "PUBLIC".equals(qualified.first())) {
+        if (qualified.parts().length == 2 && "PUBLIC".equalsIgnoreCase(qualified.first())) {
             visits.add(new Visit(qualified.last().toLowerCase(Locale.ROOT), true, ancestors));
             return;
         }
@@ -565,7 +565,7 @@ public final class ViewReferences {
     /** The stored definition of one view, as the catalog keeps it after H2's normalization. */
     private static String definitionOf(DSLContext dsl, String viewName) {
         String definition = dsl.select(field(name("VIEW_DEFINITION"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "VIEWS")))
+            .from(table(name("STORE_INFO", "VIEWS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("TABLE_NAME"), String.class).eq(viewName.toUpperCase(Locale.ROOT)))
             .fetchOne(0, String.class);

@@ -5,11 +5,8 @@ import no.sikt.graphitron.model.catalog.GraphPartition;
 import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.sink.WriteTimes;
-import org.h2.jdbcx.JdbcDataSource;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
-import org.jooq.impl.DefaultConfiguration;
 import org.jooq.impl.DefaultExecuteListenerProvider;
 
 import java.io.IOException;
@@ -73,7 +70,7 @@ import java.util.function.Consumer;
  * shares it: a dev session's writer and the language-server, query-tool and console readers it
  * mints. A <em>second process</em>, another module's dev session among them, that meets a held
  * file learns so from the operating system in well under a second and fails, saying so. Sharing
- * one file across processes is deliberately not offered: {@link #fileUrl} says why the flag that
+ * one file across processes is deliberately not offered: the url says why the flag that
  * offered it is refused.
  *
  * <p>The build does not call this. Codegen executes the same DDL resource through H2 directly,
@@ -164,6 +161,8 @@ public final class GraphitronModelStore implements AutoCloseable {
      * makes "nobody else holds this file" still true while the shutdown runs: an opener reserving the
      * same location blocks until it finishes and then connects to the file it left.
      */
+    private static final Map<Path, PgServer> SERVERS = new ConcurrentHashMap<>();
+
     private static final Map<Path, Integer> OPEN_HANDLES = new ConcurrentHashMap<>();
 
     /**
@@ -225,17 +224,23 @@ public final class GraphitronModelStore implements AutoCloseable {
     private final boolean keepsFile;
     private final String url;
     private final Reaped reaped;
+    private final PgServer server;
+    private final String database;
     /** The session {@link #analyzeApart} runs in, opened on first use. */
     private Connection analyzer;
+
+    /** The pages each table held when it was last analysed here. */
+    private final java.util.Map<String, Long> analyzed = new java.util.HashMap<>();
     private boolean closed;
     private Compaction compaction;
 
     private GraphitronModelStore(Connection connection, Path location, boolean dropOnClose,
-                                 boolean keepsFile, String url, Reaped reaped) {
+                                 boolean keepsFile, String url, Reaped reaped, PgServer server, String database) {
+        this.server = server;
+        this.database = database;
         this.connection = connection;
-        // The writer times its own writes; readers mint connections of their own and are not timed.
-        this.dsl = DSL.using(StatementObserver.observed(new DefaultConfiguration().set(connection)
-            .set(SQLDialect.H2).set(new DefaultExecuteListenerProvider(new WriteTimes()))));
+        this.dsl = DSL.using(StatementObserver.observed(PgSql.configuration(connection)
+            .set(new DefaultExecuteListenerProvider(new WriteTimes()))));
         this.dsl.configuration().data(ANALYZER, (Consumer<String>) this::analyzeApart);
         this.location = location;
         this.dropOnClose = dropOnClose;
@@ -315,13 +320,10 @@ public final class GraphitronModelStore implements AutoCloseable {
      *         which are build-time defects in this module rather than anything an author caused
      */
     public static GraphitronModelStore open(StoreUse use) {
-        String url = "jdbc:h2:mem:graphitron-model-" + UUID.randomUUID()
-            + ";DB_CLOSE_DELAY=-1;ANALYZE_AUTO=0;QUERY_CACHE_SIZE=" + use.cacheSize() + NO_RESULT_REUSE;
-        Connection connection = connect(url);
-        create(connection);
-        stamp(connection);
-        analyzeSeeded(connection);
-        return new GraphitronModelStore(connection, null, true, use.keepsFile(), url, Reaped.none());
+        var server = PgServer.shared(stampSegment(), GraphitronModelStore::prepare);
+        String database = server.create();
+        String url = server.url(database);
+        return new GraphitronModelStore(connect(url), null, true, use.keepsFile(), url, Reaped.none(), server, database);
     }
 
     /**
@@ -344,7 +346,7 @@ public final class GraphitronModelStore implements AutoCloseable {
      * <p>Openers in one JVM share the file: H2 gives one process one database per file and hands
      * every further connection off it, so a dev session's writer and the readers it mints all open
      * in milliseconds onto the rows the writer committed. A second <em>process</em> is refused
-     * instead, and fails rather than waiting; {@link #fileUrl} carries the reason that is the
+     * instead, and fails rather than waiting; the url carries the reason that is the
      * better trade.
      *
      * <p>An existing file is kept only when it opens and its
@@ -381,10 +383,6 @@ public final class GraphitronModelStore implements AutoCloseable {
      */
     public static GraphitronModelStore openAt(Path storeDirectory, StoreUse use) {
         String segment = stampSegment();
-        // Before the open rather than after it, so every arm below carries the same report without
-        // each one asking for it. Releasing a directory is a handful of unlinks whatever the file's
-        // size, and the live segment is spared by name, so nothing here depends on the open having
-        // happened first.
         Reaped reaped = sweepOnce(storeDirectory, segment);
         Path directory = storeDirectory.resolve(segment);
         try {
@@ -394,23 +392,18 @@ public final class GraphitronModelStore implements AutoCloseable {
                 "graphitron: could not create the fact store directory " + directory
                     + ". Make that path writable, or point <storeDirectory> somewhere that is.", e);
         }
-        boolean existing = Files.isRegularFile(directory.resolve(DATABASE + ".mv.db"));
-        String url = fileUrl(directory, use);
-        // Reserved before the connection exists, for the reason OPEN_HANDLES states. Every exit
-        // below that does not hand back a file-backed store releases it again.
-        reserve(directory);
+                reserve(directory);
         try {
+            var server = SERVERS.computeIfAbsent(handleKey(directory),
+                k -> PgServer.on(directory, stampSegment(), GraphitronModelStore::prepare));
+            String url = server.url(PgServer.DATABASE);
             Connection connection = connect(url);
             if (stampMatches(connection)) {
                 markInterrupted(directory, connection);
                 markUsed(directory);
-                return new GraphitronModelStore(connection, directory, false, use.keepsFile(), url, reaped);
+                return new GraphitronModelStore(connection, directory, false, use.keepsFile(), url, reaped, server, null);
             }
-            if (existing) {
-                // A file at the stamped path whose stamp still mismatches was moved or damaged by
-                // hand: the path names this DDL and this version, so nothing that got here
-                // honestly can fail this check. Not this run's to repair, and never its to
-                // delete, the sweep above sparing the live segment by name.
+            {
                 closeQuietly(connection);
                 release(directory);
                 throw new StoreUnavailableException(
@@ -419,22 +412,10 @@ public final class GraphitronModelStore implements AutoCloseable {
                         + "directory and run again; nothing is lost, the store being rebuilt from "
                         + "your own sources.");
             }
-            create(connection);
-            stamp(connection);
-            analyzeSeeded(connection);
-            markUsed(directory);
-            return new GraphitronModelStore(connection, directory, false, use.keepsFile(), url, reaped);
         } catch (StoreUnavailableException e) {
             throw e;
         } catch (RuntimeException e) {
             release(directory);
-            // Whatever went wrong is about the file rather than the schema: a DDL this module
-            // cannot execute fails identically on an in-memory store and says so itself. The
-            // ordinary cause is a file another process holds, which H2 refuses in well under a
-            // second. This also catches the cold-start race, two processes creating the store at
-            // once, where whichever executes the DDL first stamps it and the other fails on the
-            // first CREATE. Running again is the answer to both, which is why neither is worth
-            // its own message.
             throw new StoreUnavailableException(
                 "graphitron: could not open the fact store at " + directory + ". The usual cause "
                     + "is another graphitron process holding it, a `mvn graphitron:dev` session in "
@@ -480,7 +461,6 @@ public final class GraphitronModelStore implements AutoCloseable {
         try {
             Files.writeString(directory.resolve(MARKER), Instant.now().toString());
         } catch (IOException | RuntimeException e) {
-            // Nothing a caller could do, and nothing correctness depends on.
         }
     }
 
@@ -553,10 +533,8 @@ public final class GraphitronModelStore implements AutoCloseable {
      * has no use for.
      */
     private static Connection connectAsReader(String url) {
-        JdbcDataSource source = new JdbcDataSource();
-        source.setURL(readerUrl(url));
         try {
-            return source.getConnection(READER_USER, "");
+            return PgServer.open(readerUrl(url), PgSql.READER);
         } catch (SQLException e) {
             throw new IllegalStateException("could not open a reader onto the model store at " + url, e);
         }
@@ -646,8 +624,19 @@ public final class GraphitronModelStore implements AutoCloseable {
             if (analyzer == null) {
                 analyzer = connect(readerUrl(url));
             }
+            // Analysing a table throws away every session's plans over it, so only one that has at
+            // least doubled since it last was is worth it.
             try (Statement analyze = analyzer.createStatement()) {
-                analyze.execute(statement);
+                String table = statement.substring("ANALYZE ".length());
+                long pages;
+                try (var size = analyze.executeQuery("select pg_relation_size('" + table + "') / 8192")) {
+                    size.next();
+                    pages = size.getLong(1);
+                }
+                if (pages >= 2 * analyzed.getOrDefault(table, 0L)) {
+                    analyze.execute(statement);
+                    analyzed.put(table, Math.max(1, pages));
+                }
             }
         } catch (SQLException e) {
             throw new IllegalStateException("could not analyse the model store at " + url + ": "
@@ -676,9 +665,6 @@ public final class GraphitronModelStore implements AutoCloseable {
      */
     @Override
     public void close() {
-        // Idempotent, because the handle count behind a file-backed store cannot survive a double
-        // decrement: a second close would release a slot this store never held and let the next
-        // compaction run under a live holder.
         if (closed) {
             return;
         }
@@ -689,24 +675,11 @@ public final class GraphitronModelStore implements AutoCloseable {
                 analyzer = null;
             }
         }
-        // SHUTDOWN only where the point is to drop the database. An in-memory store is held open by
-        // DB_CLOSE_DELAY and needs it; a file-backed one does not, and issuing it there would close
-        // the database for every other handle in the JVM, since H2 gives one process one database
-        // per file however many connections reach for it.
+        closeQuietly(connection);
         if (dropOnClose) {
-            shutdown(connection);
+            server.drop(database);
         } else if (location != null) {
             releaseLast();
-        }
-        closeQuietly(connection);
-    }
-
-    /** Shuts the database down for every connection on it, without compacting. */
-    private static void shutdown(Connection connection) {
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("SHUTDOWN");
-        } catch (SQLException e) {
-            // Nothing of record to lose, and nothing a caller could do about it either.
         }
     }
 
@@ -733,7 +706,7 @@ public final class GraphitronModelStore implements AutoCloseable {
     private static void markInterrupted(Path location, Connection connection) {
         OPEN_HANDLES.computeIfPresent(handleKey(location), (key, held) -> {
             if (held == 1) {
-                Progress.interrupted(DSL.using(connection, SQLDialect.H2));
+                Progress.interrupted(DSL.using(PgSql.configuration(connection)));
             }
             return held;
         });
@@ -746,7 +719,16 @@ public final class GraphitronModelStore implements AutoCloseable {
 
     /** Gives back a handle reserved by {@link #reserve}, compacting nothing. */
     private static void release(Path location) {
-        OPEN_HANDLES.computeIfPresent(handleKey(location), (key, held) -> held <= 1 ? null : held - 1);
+        OPEN_HANDLES.computeIfPresent(handleKey(location), (key, held) -> {
+            if (held > 1) {
+                return held - 1;
+            }
+            var server = SERVERS.remove(key);
+            if (server != null) {
+                server.stop();
+            }
+            return null;
+        });
     }
 
     /**
@@ -772,40 +754,9 @@ public final class GraphitronModelStore implements AutoCloseable {
             if (held != null && held > 1) {
                 return held - 1;
             }
-            if (!keepsFile) {
-                shutdown(connection);
-                return null;
-            }
-            long before = fileBytes();
-            long startedAt = System.nanoTime();
-            String failure = shutdownCompact(connection);
-            compaction = new Compaction(
-                (System.nanoTime() - startedAt) / 1_000_000L, before, fileBytes(), failure);
+            SERVERS.remove(key).stop();
             return null;
         });
-    }
-
-    /**
-     * Shuts the database down compacting it, answering what H2 said if it refused, or {@code null}.
-     * A store that will not compact is a store that keeps its dead pages: never worth failing a
-     * build that has already produced its output, and always worth saying.
-     */
-    private static String shutdownCompact(Connection connection) {
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("SHUTDOWN COMPACT");
-            return null;
-        } catch (SQLException e) {
-            return e.getErrorCode() + " " + e.getMessage();
-        }
-    }
-
-    /** The database file's size right now, or {@code -1} where it cannot be read. */
-    private long fileBytes() {
-        try {
-            return Files.size(location.resolve(DATABASE + ".mv.db"));
-        } catch (IOException | RuntimeException e) {
-            return -1L;
-        }
     }
 
     /**
@@ -833,65 +784,11 @@ public final class GraphitronModelStore implements AutoCloseable {
      * under. Naming the implementation removes the question.
      */
     private static Connection connect(String url) {
-        JdbcDataSource source = new JdbcDataSource();
-        source.setURL(url);
         try {
-            return source.getConnection();
+            return PgServer.open(url, PgServer.OWNER);
         } catch (SQLException e) {
             throw new IllegalStateException("could not open the model store at " + url, e);
         }
-    }
-
-    /**
-     * A file system that survives an interrupt, a lock budget, and deliberately nothing else.
-     *
-     * <p>The file is opened through H2's {@code retry:} file system rather than plain
-     * {@code file:}. A plain file is a {@code FileChannel}, and an interrupt that reaches any thread
-     * inside its I/O closes it for every user of the in-process store: the session then answers from
-     * H2's page cache until a read misses it and fails with a {@code ClosedChannelException}, and
-     * stays dead until it is reopened. {@code retry:} keeps the same channel and reopens it when an
-     * interrupt closed it, so it costs nothing until one arrives. The store's own threads do not
-     * interrupt each other, but a dev session's shutdown and the libraries it hosts may.
-     *
-     * <p>{@code DB_CLOSE_ON_EXIT=FALSE} is absent because it suppressed H2's shutdown hook, and the
-     * only store that needs its database to outlive a handle is the in-memory one, held open by
-     * {@code DB_CLOSE_DELAY=-1} on a different URL. A file-backed store is meant to be left on disk,
-     * so H2 closing it at JVM exit is what it wanted anyway.
-     *
-     * <p>{@code AUTO_SERVER=TRUE} is absent for a stronger reason than preference: in mixed mode
-     * the holding process records the port of an embedded server in a {@code store.lock.db} beside
-     * the database, and every later opener decides whether that holder is still alive by connecting
-     * to the port and reading a handshake off the socket. H2 gives that read no timeout, so an
-     * opener that reaches something which accepts and never answers blocks forever, under a
-     * JVM-wide monitor, with no property reaching it. Two ordinary accidents are that something: a
-     * holder suspended by a Ctrl-Z or a debugger breakpoint, and a lock file outliving a
-     * {@code kill -9}'d holder whose ephemeral port some unrelated process later listens on, which
-     * wedges every opener in the workspace until somebody deletes the cache directory by hand. An
-     * open that cannot time out is not a cost a cache may impose on a build, and {@link #openAt}'s
-     * promise that a store it cannot open fails the run and says why is defeated by exactly one
-     * outcome: a block, which is not a failure. Without the flag H2 writes no lock file at all
-     * and takes the MVStore's own operating-system lock, which is released with the process and
-     * reports a held file as {@code 90020} in well under a second, straight into the failure that
-     * names the holder.
-     *
-     * <p>What that gives up is one file shared by two <em>processes</em>. Nothing inside a process
-     * changes, which is where the sharing that matters lives: see {@link #openAt}.
-     *
-     * <p>The lock timeout is zero, so a writer meeting a held row fails rather than waiting. One
-     * budget and no narrowing: a capture used to carry two, a short one for the anchor row and a
-     * generous one for everything after it, and the difference between them was an argument about
-     * which rows are worth waiting out. None of them are.
-     *
-     * <p>The statement cache is the opener's {@link StoreUse}, stated on this URL because it is a
-     * database-level setting H2 reads once, when the first connection opens the database: a reader
-     * inherits it, and a later connection that stated another size would be ignored. So is
-     * {@code MAX_COMPACT_TIME}, zero where the use does not keep the file: H2 otherwise spends up to
-     * that long compacting even a plain {@code SHUTDOWN}, in rounds it checks the time only after.
-     */
-    private static String fileUrl(Path directory, StoreUse use) {
-        return "jdbc:h2:retry:" + directory.toAbsolutePath().resolve(DATABASE)
-            + ";LOCK_TIMEOUT=" + LOCK_TIMEOUT_MILLIS + ";ANALYZE_AUTO=0;QUERY_CACHE_SIZE=" + use.cacheSize()
-            + NO_RESULT_REUSE + (use.keepsFile() ? "" : ";MAX_COMPACT_TIME=0");
     }
 
     /**
@@ -930,19 +827,60 @@ public final class GraphitronModelStore implements AutoCloseable {
      * property of the schema rather than of any population, so it belongs where the schema is
      * created and with the same lifetime.
      */
+    private static void prepare(Connection connection) throws SQLException {
+        connection.setAutoCommit(false);
+        create(connection);
+        stamp(connection);
+        try (var statement = connection.createStatement()) {
+            statement.execute(PgSql.GRANTS);
+        }
+        connection.commit();
+        connection.setAutoCommit(true);
+        try (var statement = connection.createStatement()) {
+            // The seeded tables alone: one analysed while empty is planned as holding nothing, and one
+            // never analysed as holding ten pages.
+            statement.execute("""
+                do $$ declare t text; begin
+                  for t in select oid::regclass::text from pg_class where relkind = 'r'
+                      and relnamespace = 'public'::regnamespace and pg_relation_size(oid) > 0 loop
+                    execute 'analyze ' || t;
+                  end loop; end $$""");
+            // ANALYZE leaves a column with no target alone, so what is declared below stays declared.
+            statement.execute("""
+                do $$ declare c record; begin
+                  for c in select a.attrelid::regclass::text t, quote_ident(a.attname) a from pg_attribute a
+                      join pg_class r on r.oid = a.attrelid where r.relkind = 'r'
+                      and r.relnamespace = 'public'::regnamespace and upper(a.attname) in ('%s') loop
+                    execute 'alter table ' || c.t || ' alter column ' || c.a || ' set statistics 0';
+                  end loop; end $$""".formatted(String.join("', '", GraphPartition.COLUMNS)));
+            // What GraphPartition declares: one graph's rows are most of a table, not one in two hundred.
+            statement.execute("""
+                insert into pg_statistic (starelid, staattnum, stainherit, stanullfrac, stawidth, stadistinct,
+                    stakind1, stakind2, stakind3, stakind4, stakind5, staop1, staop2, staop3, staop4, staop5,
+                    stacoll1, stacoll2, stacoll3, stacoll4, stacoll5)
+                select a.attrelid, a.attnum, false, 0, 16, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                  from pg_attribute a join pg_class c on c.oid = a.attrelid
+                 where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace
+                   and upper(a.attname) in ('%s')
+                   and not exists (select 1 from pg_statistic s where s.starelid = a.attrelid and s.staattnum = a.attnum)
+                """.formatted(String.join("', '", GraphPartition.COLUMNS)));
+        }
+    }
+
     private static void create(Connection connection) {
         String current = null;
         try (Statement statement = connection.createStatement()) {
-            for (String sql : splitStatements(readDdl())) {
+            statement.execute(PgSql.FUNCTIONS);
+            statement.execute(PgSql.CATALOG);
+            for (String h2 : splitStatements(readDdl())) {
+                String sql = PgSql.ddl(h2);
                 current = sql;
-                statement.execute(sql);
+                if (!sql.isEmpty()) {
+                    statement.execute(sql);
+                }
             }
             current = "the defect guidance fragments under " + DefectGuidance.DIRECTORY;
             DefectGuidance.write(connection);
-            for (String sql : partitionSelectivity(connection)) {
-                current = sql;
-                statement.execute(sql);
-            }
             if (!connection.getAutoCommit()) {
                 connection.commit();
             }
@@ -951,65 +889,6 @@ public final class GraphitronModelStore implements AutoCloseable {
             throw new IllegalStateException("the fact schema DDL did not execute: " + e.getMessage()
                 + (current == null ? "" : " (statement: " + current + ")"), e);
         }
-    }
-
-    /**
-     * The statements that state the partition dimensions' selectivity, one per base table the DDL
-     * just created and partition column it carries ({@link GraphPartition#COLUMNS}).
-     * {@link GraphPartition#DECLARED_SELECTIVITY} carries what the value is and why it is declared
-     * rather than measured; what belongs here is where it is stated and in what form.
-     *
-     * <p><b>A sweep over the column rather than a line per table.</b> The schema declares
-     * {@code graph_name} on most of its relations, and the argument for deriving the set from the
-     * column is construction rather than convenience: over the whole class of graph-keyed tables a
-     * sweep makes the declaration true of every one of them, where an explicit line per table leaves
-     * an invariant that then needs a gate of its own to stop the next relation from silently lacking
-     * it.
-     *
-     * <p><b>Where the schema is created, and nowhere else.</b> Creation runs once per store and never
-     * on reopen, so the sweep costs what a DDL line would and runs when one would; a warm store
-     * carries the declaration its own creation stated, the file living under a stamp that names this
-     * DDL. A per-open sweep would be a write on the read path, which is not what this is.
-     *
-     * <p>The rule itself is stated in the DDL's header beside the partition conventions, a reader of
-     * {@code CREATE TABLE ... graph_name} having no reason to meet a fact stated only here.
-     */
-    private static java.util.List<String> partitionSelectivity(Connection connection) {
-        return GraphPartition.declared(DSL.using(connection, SQLDialect.H2)).stream()
-            .map(declared -> "ALTER TABLE \"" + declared.table() + "\" ALTER COLUMN \"" + declared.column()
-                + "\" SELECTIVITY " + GraphPartition.DECLARED_SELECTIVITY)
-            .toList();
-    }
-
-    /**
-     * States statistics for the rows a created store holds, the {@code meta_} rows the DDL seeds and
-     * the stamp, one {@code ANALYZE TABLE} per base table holding any. A capture analyses only the
-     * tables it changes, so a table only creation writes would otherwise never be analysed; an empty
-     * table is left alone, since analysing it would replace the partition column's declared
-     * selectivity with H2's default.
-     */
-    private static void analyzeSeeded(Connection connection) {
-        try (Statement statement = connection.createStatement()) {
-            for (String sql : seededStatistics(connection)) {
-                statement.execute(sql);
-            }
-        } catch (SQLException e) {
-            closeQuietly(connection);
-            throw new IllegalStateException("could not analyse the created store: " + e.getMessage(), e);
-        }
-    }
-
-    private static java.util.List<String> seededStatistics(Connection connection) throws SQLException {
-        var analyze = new java.util.ArrayList<String>();
-        try (Statement statement = connection.createStatement();
-             var tables = statement.executeQuery("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES"
-                 + " WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_TYPE = 'BASE TABLE'"
-                 + " AND ROW_COUNT_ESTIMATE > 0 ORDER BY TABLE_NAME")) {
-            while (tables.next()) {
-                analyze.add("ANALYZE TABLE \"" + tables.getString(1) + "\"");
-            }
-        }
-        return analyze;
     }
 
     /**
@@ -1089,8 +968,6 @@ public final class GraphitronModelStore implements AutoCloseable {
         try {
             connection.close();
         } catch (SQLException e) {
-            // Same reasoning as in close(): nothing survives the connection, so a failure here
-            // has no consequence worth propagating over whatever the caller is already handling.
         }
     }
 

@@ -16,5 +16,5 @@ SELECT d.graph_name,
               CASE WHEN POSITION('.' IN d.coordinate) > 0
                    THEN SUBSTRING(d.coordinate, 1, POSITION('.' IN d.coordinate) - 1)
                    ELSE d.coordinate END,
-              '^\Q' || REPLACE(REPLACE(REPLACE(x.type_pattern, '\E', '\E\\E\Q'), '*', '\E.*\Q'), '?', '\E.\Q')
-                || '\E$'))
+              '^' || REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(x.type_pattern, '\', '\\'), '.', '\.'), '+', '\+'), '(', '\('), ')', '\)'), '[', '\['), '{', '\{'), '|', '\|'), '^', '\^'), '$', '\$'), '*', '.*'), '?', '.')
+                || '$'))

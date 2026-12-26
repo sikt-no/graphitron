@@ -64,7 +64,7 @@ class StoreConsoleTest {
             assertThat(console.relationCount())
                 .as("every relation of the store's PUBLIC schema is linked")
                 .isEqualTo(relationCount(store.connection()));
-            assertThat(count(console, "SELECT count(*) FROM information_schema.tables "
+            assertThat(count(console, "SELECT count(*) FROM store_info.tables "
                 + "WHERE table_schema = 'PUBLIC'"))
                 .as("and the console's own catalog holds exactly those")
                 .isEqualTo(console.relationCount());
@@ -176,7 +176,7 @@ class StoreConsoleTest {
     void theLinksReachTheStoreAsItsSelectOnlyReader() throws SQLException {
         var store = STORE.handle();
         // The name as the DDL's "Store access" section spells it.
-        String readers = "SELECT count(*) FROM information_schema.sessions "
+        String readers = "SELECT count(*) FROM store_info.sessions "
             + "WHERE user_name = 'GRAPHITRON_READER'";
         long before = count(store.connection(), readers);
         try (var console = store.console(0)) {
@@ -190,9 +190,9 @@ class StoreConsoleTest {
     @Test
     void linkingEveryRelationCostsTheStoreOneConnection() throws SQLException {
         var store = STORE.handle();
-        long before = count(store.connection(), "SELECT count(*) FROM information_schema.sessions");
+        long before = count(store.connection(), "SELECT count(*) FROM store_info.sessions");
         try (var console = store.console(0)) {
-            assertThat(count(store.connection(), "SELECT count(*) FROM information_schema.sessions"))
+            assertThat(count(store.connection(), "SELECT count(*) FROM store_info.sessions"))
                 .as("H2 pools link connections per url and user, so %d links cost one connection "
                     + "rather than %d", console.relationCount(), console.relationCount())
                 .isEqualTo(before + 1);
@@ -207,7 +207,7 @@ class StoreConsoleTest {
     @Test
     void theStoresOwnModeIsUntouched() throws SQLException {
         var store = STORE.handle();
-        String mode = "SELECT setting_value FROM information_schema.settings WHERE setting_name = 'MODE'";
+        String mode = "SELECT setting_value FROM store_info.settings WHERE setting_name = 'MODE'";
         assertThat(string(store.connection(), mode)).isEqualTo("REGULAR");
         try (var console = store.console(0)) {
             assertThat(string(store.connection(), mode))
@@ -244,7 +244,7 @@ class StoreConsoleTest {
     @Test
     void closingFreesThePortAndDropsTheConsoleDatabase() throws Exception {
         var store = STORE.handle();
-        String sessions = "SELECT count(*) FROM information_schema.sessions";
+        String sessions = "SELECT count(*) FROM store_info.sessions";
         long before = count(store.connection(), sessions);
         int port = PINNED_PORT;
         StoreConsole closed;
@@ -437,7 +437,7 @@ class StoreConsoleTest {
     }
 
     private static long relationCount(Connection storeConnection) throws SQLException {
-        return count(storeConnection, "SELECT count(*) FROM information_schema.tables "
+        return count(storeConnection, "SELECT count(*) FROM store_info.tables "
             + "WHERE table_schema = 'PUBLIC'");
     }
 

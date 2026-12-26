@@ -97,7 +97,7 @@ class PartitionSelectivityTest {
 
     private static void check(DSLContext dsl, String relation, String column, Map<String, Integer> offenders) {
         Integer selectivity = dsl.fetch("""
-            SELECT SELECTIVITY FROM INFORMATION_SCHEMA.COLUMNS
+            SELECT SELECTIVITY FROM STORE_INFO.COLUMNS
             WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ? AND COLUMN_NAME = ?
             """, relation, column)
             .stream().map(row -> row.get(0, Integer.class)).findFirst().orElse(null);

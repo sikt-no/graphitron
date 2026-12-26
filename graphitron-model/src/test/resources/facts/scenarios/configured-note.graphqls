@@ -45,7 +45,7 @@ extend schema @expectEquals(relation: "graphitron_type", where: """
 # After a blank line where the type has a description of its own. The text spans lines, which a CSV
 # cell cannot, so it is stated in the predicate: a wrong text drops the row.
 extend schema @expectEquals(relation: "graphitron_type", where: """
-  description LIKE CONCAT('%', CHAR(10), CHAR(10), 'Part of cinema.')
+  description LIKE CONCAT('%', CHR(10), CHR(10), 'Part of cinema.')
   """, rows: """
   coordinate
   Film
@@ -53,7 +53,7 @@ extend schema @expectEquals(relation: "graphitron_type", where: """
   """)
 
 extend schema @assertContains(relation: "graphitron_type", where: """
-  description = CONCAT('A film.', CHAR(10), CHAR(10), 'Part of cinema.')
+  description = CONCAT('A film.', CHR(10), CHR(10), 'Part of cinema.')
   """, rows: """
   coordinate
   Film
@@ -71,7 +71,7 @@ extend schema @expectEquals(relation: "graphitron_field", where: """
   """)
 
 extend schema @expectEquals(relation: "graphitron_field", where: """
-  description = CONCAT('Its title.', CHAR(10), CHAR(10), 'Part of cinema.')
+  description = CONCAT('Its title.', CHR(10), CHR(10), 'Part of cinema.')
   """, rows: """
   coordinate
   Film.title
@@ -85,7 +85,7 @@ extend schema @assertContains(relation: "graphitron_argument", rows: """
 
 extend schema @expectEquals(relation: "graphitron_enum_value", where: """
   coordinate LIKE 'MpaaRating.%'
-  AND description <> CONCAT('Parental.', CHAR(10), CHAR(10), 'Part of cinema.')
+  AND description <> CONCAT('Parental.', CHR(10), CHR(10), 'Part of cinema.')
   """, rows: """
   coordinate,       description
   MpaaRating.G,     Part of cinema.
@@ -95,7 +95,7 @@ extend schema @expectEquals(relation: "graphitron_enum_value", where: """
   """)
 
 extend schema @expectEquals(relation: "graphitron_enum_value", where: """
-  description = CONCAT('Parental.', CHAR(10), CHAR(10), 'Part of cinema.')
+  description = CONCAT('Parental.', CHR(10), CHR(10), 'Part of cinema.')
   """, rows: """
   coordinate
   MpaaRating.PG

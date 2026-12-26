@@ -66,12 +66,12 @@ class ViewCensusReport {
 
     private static void report(DSLContext dsl, Path census) throws IOException {
         var length = new TreeMap<String, Integer>();
-        dsl.fetch("SELECT LOWER(TABLE_NAME), LENGTH(VIEW_DEFINITION) FROM INFORMATION_SCHEMA.VIEWS"
+        dsl.fetch("SELECT LOWER(TABLE_NAME), LENGTH(VIEW_DEFINITION) FROM STORE_INFO.VIEWS"
                 + " WHERE TABLE_SCHEMA = 'PUBLIC'")
             .forEach(row -> length.put(row.get(0, String.class), row.get(1, Integer.class)));
         var views = length.keySet();
         var relations = new TreeSet<String>();
-        dsl.fetch("SELECT LOWER(TABLE_NAME) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'")
+        dsl.fetch("SELECT LOWER(TABLE_NAME) FROM STORE_INFO.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'")
             .forEach(row -> relations.add(row.get(0, String.class)));
 
         // What the run executed, by origin and module.

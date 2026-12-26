@@ -273,8 +273,8 @@ class RulePlanGateTest {
         String column = no.sikt.graphitron.model.catalog.GraphPartition.CLASSPATH_COLUMN;
         // Read off the catalog rather than the declaration, which is what this case checks.
         var classpathKeyed = Set.copyOf(dsl.fetch("""
-            SELECT C.TABLE_NAME FROM INFORMATION_SCHEMA.COLUMNS C
-            JOIN INFORMATION_SCHEMA.TABLES T ON T.TABLE_SCHEMA = C.TABLE_SCHEMA AND T.TABLE_NAME = C.TABLE_NAME
+            SELECT C.TABLE_NAME FROM STORE_INFO.COLUMNS C
+            JOIN STORE_INFO.TABLES T ON T.TABLE_SCHEMA = C.TABLE_SCHEMA AND T.TABLE_NAME = C.TABLE_NAME
             WHERE C.TABLE_SCHEMA = 'PUBLIC' AND C.COLUMN_NAME = ? AND T.TABLE_TYPE = 'BASE TABLE'
             """, column).getValues(0, String.class));
         var reading = new LinkedHashMap<String, String>();

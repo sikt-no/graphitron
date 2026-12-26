@@ -198,7 +198,8 @@ public final class GraphitronStore {
      */
     public static boolean contendedLock(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SQLTimeoutException) {
+            if (cause instanceof SQLTimeoutException
+                    || cause instanceof java.sql.SQLException sql && "55P03".equals(sql.getSQLState())) {
                 return true;
             }
         }

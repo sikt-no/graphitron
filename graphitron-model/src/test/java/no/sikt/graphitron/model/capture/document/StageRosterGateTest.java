@@ -250,7 +250,7 @@ class StageRosterGateTest {
     void everyDeclaredWriteIsATable() {
         ThreadConfinedStore.run(dsl -> {
             var tables = new TreeSet<String>(dsl.select(field(name("TABLE_NAME"), String.class))
-                .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+                .from(table(name("STORE_INFO", "TABLES")))
                 .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
                 .and(field(name("TABLE_TYPE"), String.class).eq("BASE TABLE"))
                 .fetch(r -> r.value1().toLowerCase(Locale.ROOT)));

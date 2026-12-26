@@ -63,7 +63,7 @@ public final class StoreReaper {
     private static final String STORE_PREFIX = GraphitronModelStore.DATABASE;
 
     /** The file whose presence a candidate is recognised by: H2's own MVStore file. */
-    private static final String DATABASE_FILE = STORE_PREFIX + ".mv.db";
+    static final String DATABASE_FILE = STORE_PREFIX + ".lock";
 
     /**
      * What one sweep released: the number of stamped directories and the bytes their files held.
@@ -192,7 +192,7 @@ public final class StoreReaper {
         try (var contents = Files.newDirectoryStream(child)) {
             for (Path entry : contents) {
                 if (!entry.getFileName().toString().startsWith(STORE_PREFIX)
-                    || !Files.isRegularFile(entry)) {
+                    || !Files.isRegularFile(entry) && !entry.getFileName().toString().equals(STORE_PREFIX)) {
                     return Optional.empty();
                 }
             }
@@ -300,6 +300,14 @@ public final class StoreReaper {
     /** Removes one file, reporting the bytes it held, or zero when it survived. */
     private static long unlink(Path file) {
         try {
+            if (Files.isDirectory(file)) {
+                long held;
+                try (var files = Files.walk(file)) {
+                    held = files.filter(Files::isRegularFile).mapToLong(f -> f.toFile().length()).sum();
+                }
+                PgServer.delete(file);
+                return held;
+            }
             long size = Files.size(file);
             return Files.deleteIfExists(file) ? size : 0L;
         } catch (IOException | RuntimeException e) {

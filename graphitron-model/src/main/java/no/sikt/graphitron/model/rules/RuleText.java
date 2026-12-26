@@ -9,15 +9,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -178,10 +175,20 @@ public final class RuleText {
         }
         String head = head(new Shape(Rendering.of(dsl), "write", target, names(key, false), List.of(),
                 names(columns, false), null),
-            () -> (key.isEmpty() ? "insert into " : "merge into ") + dsl.render(target)
-                + " (" + quoted(dsl, columns) + ")"
-                + (key.isEmpty() ? "" : " key (" + quoted(dsl, key) + ")") + "\n");
-        return dsl.query(text.template(), text.parts(head, "", values)).execute();
+            () -> "insert into " + dsl.render(target) + " (" + quoted(dsl, columns) + ")\n");
+        if (!key.isEmpty() && !insertable(target, columns)) {
+            // Only rows already held: an insert is checked for the columns it lacks before its conflict is.
+            var keyed = names(key);
+            var update = "update " + dsl.render(target) + " as t set " + columns.stream()
+                .filter(c -> !keyed.contains(c.getName().toUpperCase(Locale.ROOT)))
+                .map(c -> dsl.render(DSL.name(c.getName())) + " = r." + dsl.render(DSL.name(c.getName())))
+                .collect(Collectors.joining(", ")) + " from (\n";
+            var on = "\n) as r where " + key.stream()
+                .map(k -> "t." + dsl.render(DSL.name(k.getName())) + " = r." + dsl.render(DSL.name(k.getName())))
+                .collect(Collectors.joining(" and "));
+            return dsl.query(text.template(), text.parts(update, on, values)).execute();
+        }
+        return dsl.query(text.template(), text.parts(head, upsert(dsl, key, columns), values)).execute();
     }
 
     /**
@@ -401,10 +408,10 @@ public final class RuleText {
         String staged = open(dsl, target, key, columns);
         String head = head(new Shape(Rendering.of(dsl), "fill merging", target, names(key, false), List.of(),
                 names(columns, false), null),
-            () -> "merge into " + staged + " (" + quoted(dsl, columns) + ") key (" + quoted(dsl, key) + ")\n");
+            () -> "insert into " + staged + " (" + quoted(dsl, columns) + ")\n");
         int rows = 0;
         for (String rule : rules) {
-            rows += insert(dsl, head, columns, gatherer, stage, rule, parameters);
+            rows += insert(dsl, head, upsert(dsl, key, columns), columns, gatherer, stage, rule, parameters);
         }
         return rows;
     }
@@ -415,6 +422,31 @@ public final class RuleText {
      */
     private static int insert(DSLContext dsl, String head, List<? extends Field<?>> columns, String gatherer,
                               String stage, String rule, Object... parameters) {
+        return insert(dsl, head, "", columns, gatherer, stage, rule, parameters);
+    }
+
+    /** Whether a row of {@code columns} alone is one {@code target} takes. */
+    private static boolean insertable(org.jooq.Table<?> target, List<? extends Field<?>> columns) {
+        var given = names(columns);
+        return java.util.Arrays.stream(target.fields()).allMatch(f -> f.getDataType().nullable()
+            || f.getDataType().defaulted() || f.getDataType().computed() || f.getDataType().readonly()
+            || given.contains(f.getName().toUpperCase(Locale.ROOT)));
+    }
+
+    /** What follows a rule selected into a keyed insert: the update of a row its key already holds. */
+    private static String upsert(DSLContext dsl, List<? extends Field<?>> key, List<? extends Field<?>> columns) {
+        if (key.isEmpty()) {
+            return "";
+        }
+        var keyed = names(key);
+        String set = columns.stream().filter(c -> !keyed.contains(c.getName().toUpperCase(Locale.ROOT)))
+            .map(c -> dsl.render(DSL.name(c.getName())) + " = excluded." + dsl.render(DSL.name(c.getName())))
+            .collect(Collectors.joining(", "));
+        return "\non conflict (" + quoted(dsl, key) + ") do " + (set.isEmpty() ? "nothing" : "update set " + set);
+    }
+
+    private static int insert(DSLContext dsl, String head, String tail, List<? extends Field<?>> columns,
+                              String gatherer, String stage, String rule, Object... parameters) {
         String path = gatherer + "/" + stage + "/" + rule;
         var text = prepared(gatherer, stage, rule);
         QueryPart[] values = new QueryPart[parameters.length];
@@ -425,7 +457,7 @@ public final class RuleText {
                 && VERIFIED.add(path + " " + names(columns))) {
             verify(dsl, path, text.templated(), columns, values);
         }
-        return dsl.query(text.template(), text.parts(head, "", values)).execute();
+        return dsl.query(text.template(), text.parts(head, tail, values)).execute();
     }
 
     /**
@@ -766,14 +798,6 @@ public final class RuleText {
      */
     private static final ConcurrentHashMap<String, Declaration> DECLARED = new ConcurrentHashMap<>();
 
-    /**
-     * The stage tables each connection's session holds, so a stage table is created once in a
-     * session rather than asked for at every open. A session's local temporary tables outlive a
-     * rollback and are never dropped, so the set only grows. Weak on the connection, so a closed
-     * one's set goes with it.
-     */
-    private static final Map<Connection, Set<String>> CREATED =
-        Collections.synchronizedMap(new WeakHashMap<>());
 
     /** What a stage table's statement is made from: each column's name and type, then the key's names. */
     private static List<Object> signature(List<? extends Field<?>> key, List<? extends Field<?>> columns) {
@@ -802,15 +826,14 @@ public final class RuleText {
             if (!names(columns).contains(k.getName().toUpperCase(Locale.ROOT))) {
                 declared.add(dsl.render(DSL.name(k.getName())) + " "
                     + k.getDataType().getCastTypeName(dsl.configuration())
-                    + " generated always as (" + generation(dsl, target, k) + ")");
+                    + " generated always as (" + generation(dsl, target, k) + ") stored");
             }
         }
         // The key named, since a name the database picks may be one a store relation's key holds.
-        return "create local temporary table if not exists " + staged + " ("
+        return "create temporary table if not exists " + staged + " ("
             + String.join(", ", declared)
-            + (key.isEmpty() ? "" : ", constraint " + dsl.render(DSL.name(name + "_PK"))
-                + " primary key (" + quoted(dsl, key) + ")")
-            + ") not persistent transactional";
+            + (key.isEmpty() ? "" : ", primary key (" + quoted(dsl, key) + ")")
+            + ")";
     }
 
     /**
@@ -822,37 +845,25 @@ public final class RuleText {
      * empties the caches once.
      */
     private static void create(DSLContext dsl, String name, String ddl) {
-        Connection connection = connection(dsl);
-        if (connection == null) {
-            dsl.execute(ddl);
-            return;
-        }
-        Set<String> created;
-        synchronized (CREATED) {
-            created = CREATED.computeIfAbsent(connection, c -> new HashSet<>());
-        }
-        synchronized (created) {
-            if (created.contains(name)) {
-                return;
-            }
-            dsl.execute(ddl);
-            created.add(name);
-            for (var declared : DECLARED.entrySet()) {
-                if (!created.contains(declared.getKey())) {
-                    dsl.execute(declared.getValue().ddl());
-                    created.add(declared.getKey());
+        // Asked each time, since a rollback takes the tables its transaction created with it. The
+        // driver forgets every statement it has prepared once it has run a CREATE, so they go together.
+        if (missing(dsl, name)) {
+            var all = new ArrayList<>(List.of(ddl));
+            DECLARED.forEach((other, declared) -> {
+                if (!other.equals(name) && missing(dsl, other)) {
+                    all.add(declared.ddl());
                 }
-            }
+            });
+            dsl.connection(c -> {
+                try (var statement = c.createStatement()) {
+                    statement.execute(String.join(";\n", all));
+                }
+            });
         }
     }
 
-    /** The JDBC connection behind {@code dsl}, unwrapped, or null where it cannot be had. */
-    private static Connection connection(DSLContext dsl) {
-        try {
-            return dsl.connectionResult(c -> c.unwrap(Connection.class));
-        } catch (RuntimeException e) {
-            return null;
-        }
+    private static boolean missing(DSLContext dsl, String name) {
+        return dsl.fetchValue("select to_regclass(?) is null", "pg_temp." + name.toLowerCase(Locale.ROOT)).equals(true);
     }
 
     /** {@code column}'s generation expression on {@code target}, as the store's DDL declares it. */
@@ -861,7 +872,7 @@ public final class RuleText {
         String name = column.getName().toUpperCase(Locale.ROOT);
         return GENERATED.computeIfAbsent(table + "." + name, k -> {
             String expression = dsl.select(DSL.field(DSL.name("GENERATION_EXPRESSION"), String.class))
-                .from(DSL.table(DSL.name("INFORMATION_SCHEMA", "COLUMNS")))
+                .from(DSL.table(DSL.name("STORE_INFO", "COLUMNS")))
                 .where(DSL.field(DSL.name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
                 .and(DSL.field(DSL.name("TABLE_NAME"), String.class).eq(table))
                 .and(DSL.field(DSL.name("COLUMN_NAME"), String.class).eq(name))

@@ -43,7 +43,7 @@ public final class StoreProse {
     public static List<Entry> read(DSLContext dsl) {
         var entries = new ArrayList<Entry>();
         dsl.select(field(name("TABLE_NAME"), String.class), field(name("REMARKS"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+            .from(table(name("STORE_INFO", "TABLES")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .orderBy(field(name("TABLE_NAME")))
             .forEach(row -> entries.add(
@@ -51,7 +51,7 @@ public final class StoreProse {
         dsl.select(field(name("TABLE_NAME"), String.class),
                 field(name("COLUMN_NAME"), String.class),
                 field(name("REMARKS"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
+            .from(table(name("STORE_INFO", "COLUMNS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .orderBy(field(name("TABLE_NAME")), field(name("ORDINAL_POSITION")))
             .forEach(row -> entries.add(new Entry(Kind.COLUMN_COMMENT,

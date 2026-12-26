@@ -70,7 +70,7 @@ extend schema @expectEquals(relation: "graphitron_configured_tag", where: """
 # where they have one and alone where they have none, and the file both tags and notes takes the note
 # alone on the enum and on every value. Multi-line text is stated in the predicate.
 extend schema @expectEquals(relation: "graphitron_type", where: """
-  description = CONCAT('Moving pictures.', CHAR(10), CHAR(10), 'Part of cinema feature.')
+  description = CONCAT('Moving pictures.', CHR(10), CHR(10), 'Part of cinema feature.')
   """, rows: """
   coordinate
   Film

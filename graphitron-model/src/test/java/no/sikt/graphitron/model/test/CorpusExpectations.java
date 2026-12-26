@@ -351,7 +351,7 @@ public final class CorpusExpectations {
      */
     public static boolean partitioned(DSLContext dsl, String relation) {
         return PARTITIONED.computeIfAbsent(relation.toUpperCase(Locale.ROOT), ignored -> dsl.fetchCount(
-            DSL.table(id("INFORMATION_SCHEMA", "COLUMNS")),
+            DSL.table(id("STORE_INFO", "COLUMNS")),
             DSL.field(id("TABLE_NAME"), String.class).equalIgnoreCase(relation)
                 .and(DSL.field(id("COLUMN_NAME"), String.class).equalIgnoreCase(GRAPH_COLUMN))) > 0
             || throughClasspath(relation));
@@ -428,7 +428,7 @@ public final class CorpusExpectations {
         List<Field<String>> producedFields = allColumns.stream()
             .map(column -> instants.contains(column.toUpperCase(java.util.Locale.ROOT))
                 ? epochSeconds(DSL.field(id("produced", column)))
-                : DSL.field(id("produced", column)).cast(String.class))
+                : text(dsl, relation, column))
             .toList();
 
         var divergences = new ArrayList<Divergence>();
@@ -496,7 +496,7 @@ public final class CorpusExpectations {
         List<Field<String>> producedFields = allColumns.stream()
             .map(column -> instants.contains(column.toUpperCase(java.util.Locale.ROOT))
                 ? epochSeconds(DSL.field(id("produced", column)))
-                : DSL.field(id("produced", column)).cast(String.class))
+                : text(dsl, block.relation(), column))
             .toList();
         Table<Record> expected = DSL.values(block.rows().stream()
                 .map(row -> {
@@ -591,15 +591,29 @@ public final class CorpusExpectations {
     private static Set<String> timestampColumns(DSLContext dsl, String relation) {
         return TIMESTAMP_COLUMNS.computeIfAbsent(relation.toUpperCase(Locale.ROOT), ignored ->
             Set.copyOf(dsl.select(DSL.field(id("COLUMN_NAME"), String.class))
-                .from(DSL.table(id("INFORMATION_SCHEMA", "COLUMNS")))
+                .from(DSL.table(id("STORE_INFO", "COLUMNS")))
                 .where(DSL.field(id("TABLE_NAME"), String.class).equalIgnoreCase(relation))
                 .and(DSL.field(id("DATA_TYPE"), String.class).eq("TIMESTAMP"))
                 .fetch(DSL.field(id("COLUMN_NAME"), String.class))));
     }
 
+    private static final Map<String, Set<String>> BOOLEAN_COLUMNS = new ConcurrentHashMap<>();
+
+    /** A column's value as text, a boolean in the capitals the documents spell it in. */
+    private static Field<String> text(DSLContext dsl, String relation, String column) {
+        var booleans = BOOLEAN_COLUMNS.computeIfAbsent(relation.toUpperCase(Locale.ROOT), ignored ->
+            Set.copyOf(dsl.select(DSL.field(id("COLUMN_NAME"), String.class))
+                .from(DSL.table(id("STORE_INFO", "COLUMNS")))
+                .where(DSL.field(id("TABLE_NAME"), String.class).equalIgnoreCase(relation))
+                .and(DSL.field(id("DATA_TYPE"), String.class).eq("BOOLEAN"))
+                .fetch(DSL.field(id("COLUMN_NAME"), String.class))));
+        var text = DSL.field(id("produced", column)).cast(String.class);
+        return booleans.contains(column.toUpperCase(Locale.ROOT)) ? DSL.upper(text) : text;
+    }
+
     /** An instant as whole epoch seconds, its wall time read as UTC, which is how a step writes one. */
     private static Field<String> epochSeconds(Field<?> instant) {
-        return DSL.field("DATEDIFF(SECOND, TIMESTAMP '1970-01-01 00:00:00', {0})", Long.class, instant)
+        return DSL.field("cast(extract(epoch from {0}) as bigint)", Long.class, instant)
             .cast(String.class);
     }
 

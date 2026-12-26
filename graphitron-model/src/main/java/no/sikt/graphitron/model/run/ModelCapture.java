@@ -174,7 +174,7 @@ public final class ModelCapture {
         Consumer<String> apart = dsl.configuration().data(GraphitronModelStore.ANALYZER) instanceof Consumer<?> c
             ? (Consumer<String>) c : dsl::execute;
         for (var table : changed.get()) {
-            apart.accept("ANALYZE TABLE \"" + table + "\" SAMPLE_SIZE " + ANALYZE_SAMPLE);
+            apart.accept("ANALYZE " + table);
         }
     }
 

@@ -59,7 +59,7 @@ public final class GraphitronAnchor {
      * The same expression the walk this replaces applies, and it is applied here rather than at a
      * reader because finding it is a decode and a decode belongs at capture.
      */
-    private static final String DEPRECATED_TOKEN = "(?<![A-Za-z0-9])@deprecated\\b";
+    private static final String DEPRECATED_TOKEN = "(?<![A-Za-z0-9])@deprecated\\y";
 
     /**
      * Makes {@code graph}'s graphitron anchors be what its rows now say: the three deprecations

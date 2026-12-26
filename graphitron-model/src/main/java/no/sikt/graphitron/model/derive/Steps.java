@@ -357,14 +357,14 @@ public final class Steps {
         dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_claimed_rule", graph, depth))
             .fetch()
             .forEach(r -> {
-                var key = new NeedKey(r.get("COORDINATE", String.class), r.get("TARGET_TYPE", String.class));
-                String landingTable = r.get("LANDING_TABLE", String.class);
-                var landing = landingTable == null ? null : new Tbl(r.get("LANDING_SOURCE_NAME", String.class),
-                    r.get("LANDING_SCHEMA", String.class), landingTable);
-                out.put(key, new Walk(key, new Tbl(r.get("START_SOURCE_NAME", String.class),
-                        r.get("START_SCHEMA", String.class), r.get("START_TABLE", String.class)), landing,
-                    r.get("CLAIM_COORDINATE", String.class), r.get("CLAIM_TARGET_TYPE", String.class),
-                    r.get("ORIGIN", String.class)));
+                var key = new NeedKey(r.get("coordinate", String.class), r.get("target_type", String.class));
+                String landingTable = r.get("landing_table", String.class);
+                var landing = landingTable == null ? null : new Tbl(r.get("landing_source_name", String.class),
+                    r.get("landing_schema", String.class), landingTable);
+                out.put(key, new Walk(key, new Tbl(r.get("start_source_name", String.class),
+                        r.get("start_schema", String.class), r.get("start_table", String.class)), landing,
+                    r.get("claim_coordinate", String.class), r.get("claim_target_type", String.class),
+                    r.get("origin", String.class)));
             });
         return out;
     }
@@ -390,8 +390,8 @@ public final class Steps {
                              List<WrittenStep> written, List<RoutineStep> routines, Taken taken) {
         var byNeed = new LinkedHashMap<NeedKey, List<Record>>();
         for (var row : rows) {
-            byNeed.computeIfAbsent(new NeedKey(row.get("NEED_COORDINATE", String.class),
-                row.get("NEED_TARGET_TYPE", String.class)), k -> new ArrayList<>()).add(row);
+            byNeed.computeIfAbsent(new NeedKey(row.get("need_coordinate", String.class),
+                row.get("need_target_type", String.class)), k -> new ArrayList<>()).add(row);
         }
         var steps = new ArrayList<Object[]>();
         for (var entry : byNeed.entrySet()) {
@@ -402,21 +402,21 @@ public final class Steps {
             Record element = null;
             var moves = new LinkedHashSet<Move>();
             for (var row : entry.getValue()) {
-                if (row.get("TO_TABLE", String.class) == null) {
+                if (row.get("to_table", String.class) == null) {
                     element = row;
                     continue;
                 }
                 moves.add(new Move(
                     tbl(row, "TO_SOURCE_NAME", "TO_SCHEMA", "TO_TABLE"),
-                    row.get("MOVE", String.class),
+                    row.get("move", String.class),
                     tbl(row, "CONSTRAINT_SOURCE_NAME", "CONSTRAINT_SCHEMA", "CONSTRAINT_TABLE"),
-                    row.get("CONSTRAINT_NAME", String.class),
+                    row.get("constraint_name", String.class),
                     tbl(row, "ROUTINE_SOURCE_NAME", "ROUTINE_SCHEMA", "ROUTINE_NAME"),
-                    row.get("KEY_KIND", String.class)));
+                    row.get("key_kind", String.class)));
             }
             var need = entry.getKey();
             if (element != null && walk.landing != null
-                    && Boolean.TRUE.equals(element.get("LAST_ELEMENT", Boolean.class))
+                    && Boolean.TRUE.equals(element.get("last_element", Boolean.class))
                     && moves.stream().anyMatch(m -> m.kind().equals("METHOD")
                         && m.to().equals(walk.landing))) {
                 // A condition alone written last lands on the need's target where one of its
@@ -424,10 +424,10 @@ public final class Steps {
                 moves.removeIf(m -> m.kind().equals("METHOD") && !m.to().equals(walk.landing));
             }
             Pos pos = element == null ? null : new Pos(
-                element.get("ELEMENT_SOURCE_NAME", String.class),
-                element.get("ELEMENT_LINE", Integer.class),
-                element.get("ELEMENT_COLUMN", Integer.class));
-            Integer place = element == null ? null : element.get("ELEMENT_PLACE", Integer.class);
+                element.get("element_source_name", String.class),
+                element.get("element_line", Integer.class),
+                element.get("element_column", Integer.class));
+            Integer place = element == null ? null : element.get("element_place", Integer.class);
             if (moves.size() != 1) {
                 if (element == null) {
                     // The step after a routine, taken only where it is the one way on.
@@ -437,7 +437,7 @@ public final class Steps {
                 taken.stops().add(new Object[] {graph, need.coordinate(), need.targetType(), position, place,
                     moves.size()});
                 String code = moves.size() > 1 ? ROUTE_AMBIGUOUS
-                    : Boolean.TRUE.equals(element.get("RESOLVED", Boolean.class))
+                    : Boolean.TRUE.equals(element.get("resolved", Boolean.class))
                         ? NO_ROUTE_FROM_DEPARTURE : ELEMENT_UNRESOLVED;
                 defects.putIfAbsent(new DefectKey(pos, code), null);
                 continue;
@@ -445,7 +445,7 @@ public final class Steps {
             var move = moves.iterator().next();
             var from = walk.at;
             var to = move.to();
-            String asName = element == null ? null : element.get("AS_NAME", String.class);
+            String asName = element == null ? null : element.get("as_name", String.class);
             steps.add(new Object[] {graph, need.coordinate(), need.targetType(), position,
                 from.source(), from.schema(), from.name(), to.source(), to.schema(), to.name(), place,
                 asName, from.source(), from.schema(), from.name(), to.source(), to.schema(), to.name()});
@@ -1220,10 +1220,10 @@ public final class Steps {
         }
         dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_element_spelling_rule", graph))
             .forEach(r -> {
-                var pos = new Pos(r.get("SOURCE_NAME", String.class), r.get("ELEMENT_LINE", Integer.class),
-                    r.get("ELEMENT_COLUMN", Integer.class));
+                var pos = new Pos(r.get("source_name", String.class), r.get("element_line", Integer.class),
+                    r.get("element_column", Integer.class));
                 if (positions.contains(pos)) {
-                    out.put(pos, r.get("SPELLING", String.class));
+                    out.put(pos, r.get("spelling", String.class));
                 }
             });
         return out;
@@ -1257,8 +1257,8 @@ public final class Steps {
     }
 
     private static Tbl tbl(Record row, String source, String schema, String name) {
-        String n = row.get(name, String.class);
-        return n == null ? null : new Tbl(row.get(source, String.class), row.get(schema, String.class), n);
+        String n = row.get(name.toLowerCase(java.util.Locale.ROOT), String.class);
+        return n == null ? null : new Tbl(row.get(source.toLowerCase(java.util.Locale.ROOT), String.class), row.get(schema.toLowerCase(java.util.Locale.ROOT), String.class), n);
     }
 
     private static Object[] concat(Object[] head, Object... tail) {

@@ -163,7 +163,7 @@ public record StoreCatalog(List<Family> families, List<Exemption> exemptions,
     private static Map<String, String> relationComments(DSLContext dsl) {
         var comments = new LinkedHashMap<String, String>();
         dsl.select(field(name("TABLE_NAME"), String.class), field(name("REMARKS"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+            .from(table(name("STORE_INFO", "TABLES")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .forEach(r -> comments.put(lower(r.value1()), r.value2()));
         return comments;
@@ -176,7 +176,7 @@ public record StoreCatalog(List<Family> families, List<Exemption> exemptions,
                 field(name("DATA_TYPE"), String.class),
                 field(name("IS_NULLABLE"), String.class),
                 field(name("REMARKS"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
+            .from(table(name("STORE_INFO", "COLUMNS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .orderBy(field(name("TABLE_NAME")), field(name("ORDINAL_POSITION")))
             .forEach(r -> columns.computeIfAbsent(lower(r.value1()), k -> new ArrayList<>())
@@ -188,8 +188,8 @@ public record StoreCatalog(List<Family> families, List<Exemption> exemptions,
         var keys = new LinkedHashMap<String, List<String>>();
         dsl.select(field(name("TC", "TABLE_NAME"), String.class),
                 field(name("KCU", "COLUMN_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLE_CONSTRAINTS")).as("TC"))
-            .join(table(name("INFORMATION_SCHEMA", "KEY_COLUMN_USAGE")).as("KCU"))
+            .from(table(name("STORE_INFO", "TABLE_CONSTRAINTS")).as("TC"))
+            .join(table(name("STORE_INFO", "KEY_COLUMN_USAGE")).as("KCU"))
             .on(field(name("TC", "CONSTRAINT_NAME"), String.class)
                 .eq(field(name("KCU", "CONSTRAINT_NAME"), String.class)))
             .where(field(name("TC", "TABLE_SCHEMA"), String.class).eq("PUBLIC"))
@@ -207,7 +207,7 @@ public record StoreCatalog(List<Family> families, List<Exemption> exemptions,
         dsl.select(field(name("KCU", "CONSTRAINT_NAME"), String.class),
                 field(name("KCU", "TABLE_NAME"), String.class),
                 field(name("KCU", "COLUMN_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "KEY_COLUMN_USAGE")).as("KCU"))
+            .from(table(name("STORE_INFO", "KEY_COLUMN_USAGE")).as("KCU"))
             .where(field(name("KCU", "TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .orderBy(field(name("KCU", "CONSTRAINT_NAME")), field(name("KCU", "ORDINAL_POSITION")))
             .forEach(r -> constraintSides
@@ -217,7 +217,7 @@ public record StoreCatalog(List<Family> families, List<Exemption> exemptions,
         var foreignKeys = new LinkedHashMap<String, List<ForeignKey>>();
         dsl.select(field(name("RC", "CONSTRAINT_NAME"), String.class),
                 field(name("RC", "UNIQUE_CONSTRAINT_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "REFERENTIAL_CONSTRAINTS")).as("RC"))
+            .from(table(name("STORE_INFO", "REFERENTIAL_CONSTRAINTS")).as("RC"))
             .where(field(name("RC", "CONSTRAINT_SCHEMA"), String.class).eq("PUBLIC"))
             .orderBy(field(name("RC", "CONSTRAINT_NAME")))
             .forEach(r -> {
@@ -234,8 +234,8 @@ public record StoreCatalog(List<Family> families, List<Exemption> exemptions,
         var checks = new LinkedHashMap<String, List<Check>>();
         dsl.select(field(name("TC", "TABLE_NAME"), String.class),
                 field(name("CC", "CHECK_CLAUSE"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLE_CONSTRAINTS")).as("TC"))
-            .join(table(name("INFORMATION_SCHEMA", "CHECK_CONSTRAINTS")).as("CC"))
+            .from(table(name("STORE_INFO", "TABLE_CONSTRAINTS")).as("TC"))
+            .join(table(name("STORE_INFO", "CHECK_CONSTRAINTS")).as("CC"))
             .on(field(name("TC", "CONSTRAINT_NAME"), String.class)
                 .eq(field(name("CC", "CONSTRAINT_NAME"), String.class)))
             .where(field(name("TC", "TABLE_SCHEMA"), String.class).eq("PUBLIC"))

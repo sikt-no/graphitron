@@ -43,7 +43,7 @@ final class RulePlans {
      */
     static List<String> rules(DSLContext dsl) {
         var rules = new ArrayList<>(dsl.fetch("""
-                SELECT table_name FROM information_schema.tables
+                SELECT table_name FROM store_info.tables
                  WHERE table_schema = 'PUBLIC' AND table_type = 'VIEW' AND table_name LIKE '%\\_RULE'
                  ORDER BY table_name""")
             .getValues(0, String.class));

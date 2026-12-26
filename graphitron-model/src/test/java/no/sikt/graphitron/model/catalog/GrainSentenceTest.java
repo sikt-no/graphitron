@@ -69,7 +69,7 @@ class GrainSentenceTest {
             var comments = store.dsl()
                 .select(field(name("TABLE_NAME"), String.class),
                     field(name("REMARKS"), String.class))
-                .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+                .from(table(name("STORE_INFO", "TABLES")))
                 .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
                 .fetch();
             assertThat(comments).as("relation comments swept")

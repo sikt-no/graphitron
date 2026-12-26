@@ -65,7 +65,7 @@ class CommentRenderabilityGateTest {
             var columnComments = ofKind(prose, StoreProse.Kind.COLUMN_COMMENT).stream()
                 .filter(entry -> entry.text() != null)
                 .toList();
-            int viewCount = dsl.fetchCount(table(name("INFORMATION_SCHEMA", "TABLES")),
+            int viewCount = dsl.fetchCount(table(name("STORE_INFO", "TABLES")),
                 field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC")
                     .and(field(name("TABLE_TYPE"), String.class).eq("VIEW")));
 

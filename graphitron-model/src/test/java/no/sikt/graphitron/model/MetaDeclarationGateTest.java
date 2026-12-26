@@ -391,7 +391,7 @@ class MetaDeclarationGateTest {
     private static Map<String, String> relationComments(DSLContext dsl) {
         var comments = new LinkedHashMap<String, String>();
         dsl.select(field(name("TABLE_NAME"), String.class), field(name("REMARKS"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+            .from(table(name("STORE_INFO", "TABLES")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .fetch()
             .forEach(row -> comments.put(row.value1().toLowerCase(Locale.ROOT), row.value2()));
@@ -403,8 +403,8 @@ class MetaDeclarationGateTest {
         var columns = new LinkedHashMap<String, List<String>>();
         dsl.select(field(name("TC", "TABLE_NAME"), String.class),
                 field(name("KCU", "COLUMN_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "TABLE_CONSTRAINTS")).as("TC"))
-            .join(table(name("INFORMATION_SCHEMA", "KEY_COLUMN_USAGE")).as("KCU"))
+            .from(table(name("STORE_INFO", "TABLE_CONSTRAINTS")).as("TC"))
+            .join(table(name("STORE_INFO", "KEY_COLUMN_USAGE")).as("KCU"))
             .on(field(name("KCU", "CONSTRAINT_NAME"), String.class)
                 .eq(field(name("TC", "CONSTRAINT_NAME"), String.class)))
             .where(field(name("TC", "CONSTRAINT_TYPE"), String.class).eq("PRIMARY KEY"))

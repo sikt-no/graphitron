@@ -1,12 +1,9 @@
 package no.sikt.graphitron.model.boot;
 
 import no.sikt.graphitron.model.sink.Progress;
-import org.h2.jdbc.JdbcException;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
 import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
-import org.jooq.impl.DefaultConfiguration;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -81,7 +78,7 @@ public final class StoreReader implements AutoCloseable {
      * transaction's start, which is what an answer assembled from several relations needs.
      */
     private static final String ISOLATION =
-        "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SNAPSHOT";
+        "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY";
 
     /**
      * H2's vendor code for a statement the database cancelled, which is what an expired
@@ -89,7 +86,7 @@ public final class StoreReader implements AutoCloseable {
      * <em>lock</em> timeout is the same {@link java.sql.SQLTimeoutException} with a different code
      * (50200), wants the opposite remedy, and belongs to the write path.
      */
-    private static final int STATEMENT_CANCELLED = 57014;
+    private static final String STATEMENT_CANCELLED = "57014";
 
     private final Connection connection;
     private final DSLContext dsl;
@@ -98,7 +95,7 @@ public final class StoreReader implements AutoCloseable {
     StoreReader(Connection connection, ReadBudget budget) {
         this.connection = connection;
         this.dsl = DSL.using(StatementObserver.observed(
-            new DefaultConfiguration().set(connection).set(SQLDialect.H2)));
+            PgSql.configuration(connection)));
         this.budget = Objects.requireNonNull(budget, "budget");
         Optional<String> command = budget.sessionCommand();
         try (Statement statement = connection.createStatement()) {
@@ -281,7 +278,7 @@ public final class StoreReader implements AutoCloseable {
      */
     static boolean ranOutOfBudget(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SQLException sql && sql.getErrorCode() == STATEMENT_CANCELLED) {
+            if (cause instanceof SQLException sql && STATEMENT_CANCELLED.equals(sql.getSQLState())) {
                 return true;
             }
         }
@@ -295,8 +292,8 @@ public final class StoreReader implements AutoCloseable {
      */
     private static String statementOf(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof JdbcException jdbc && jdbc.getSQL() != null) {
-                return jdbc.getSQL();
+            if (cause instanceof DataAccessException thrown && thrown.getMessage().startsWith("SQL [")) {
+                return thrown.getMessage().substring(5, thrown.getMessage().lastIndexOf("]; "));
             }
         }
         return String.valueOf(failure.getMessage());

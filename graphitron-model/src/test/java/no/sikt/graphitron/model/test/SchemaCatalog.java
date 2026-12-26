@@ -40,17 +40,17 @@ public final class SchemaCatalog {
     /** The {@code PUBLIC} schema's catalog as {@code dsl} sees it now. */
     public static SchemaCatalog of(DSLContext dsl) {
         var catalog = new SchemaCatalog();
-        dsl.fetch("SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = 'PUBLIC'")
+        dsl.fetch("SELECT table_name, table_type FROM store_info.tables WHERE table_schema = 'PUBLIC'")
             .forEach(row -> catalog.tableTypes.put(row.get(0, String.class), row.get(1, String.class)));
         dsl.fetch("""
-                SELECT table_name, column_name FROM information_schema.columns
+                SELECT table_name, column_name FROM store_info.columns
                  WHERE table_schema = 'PUBLIC' ORDER BY table_name, ordinal_position""")
             .forEach(row -> catalog.columns.computeIfAbsent(row.get(0, String.class), t -> new ArrayList<>())
                 .add(row.get(1, String.class)));
         var constraintTables = new HashMap<String, String>();
         var constraintTypes = new HashMap<String, String>();
         dsl.fetch("""
-                SELECT constraint_name, table_name, constraint_type FROM information_schema.table_constraints
+                SELECT constraint_name, table_name, constraint_type FROM store_info.table_constraints
                  WHERE table_schema = 'PUBLIC'""")
             .forEach(row -> {
                 constraintTables.put(row.get(0, String.class), row.get(1, String.class));
@@ -58,18 +58,18 @@ public final class SchemaCatalog {
             });
         var keyColumns = new HashMap<String, Set<String>>();
         dsl.fetch("""
-                SELECT constraint_name, column_name FROM information_schema.key_column_usage
+                SELECT constraint_name, column_name FROM store_info.key_column_usage
                  WHERE constraint_schema = 'PUBLIC'""")
             .forEach(row -> keyColumns.computeIfAbsent(row.get(0, String.class), c -> new TreeSet<>())
                 .add(row.get(1, String.class)));
         var referenced = new HashMap<String, String>();
         dsl.fetch("""
-                SELECT constraint_name, unique_constraint_name FROM information_schema.referential_constraints
+                SELECT constraint_name, unique_constraint_name FROM store_info.referential_constraints
                  WHERE constraint_schema = 'PUBLIC'""")
             .forEach(row -> referenced.put(row.get(0, String.class), row.get(1, String.class)));
         var clauses = new HashMap<String, String>();
         dsl.fetch("""
-                SELECT constraint_name, check_clause FROM information_schema.check_constraints
+                SELECT constraint_name, check_clause FROM store_info.check_constraints
                  WHERE constraint_schema = 'PUBLIC'""")
             .forEach(row -> clauses.put(row.get(0, String.class), row.get(1, String.class)));
         constraintTypes.forEach((constraint, type) -> {
@@ -88,7 +88,7 @@ public final class SchemaCatalog {
             }
         });
         dsl.fetch("""
-                SELECT table_name, index_name, index_type_name FROM information_schema.indexes
+                SELECT table_name, index_name, index_type_name FROM store_info.indexes
                  WHERE index_schema = 'PUBLIC'""")
             .forEach(row -> {
                 String index = row.get(0, String.class) + "." + row.get(1, String.class);
@@ -96,12 +96,12 @@ public final class SchemaCatalog {
                 catalog.indexTypes.put(index, row.get(2, String.class));
             });
         dsl.fetch("""
-                SELECT table_name, index_name, column_name FROM information_schema.index_columns
+                SELECT table_name, index_name, column_name FROM store_info.index_columns
                  WHERE index_schema = 'PUBLIC'""")
             .forEach(row -> catalog.indexColumns.computeIfAbsent(
                 row.get(0, String.class) + "." + row.get(1, String.class), i -> new TreeSet<>())
                 .add(row.get(2, String.class)));
-        dsl.fetch("SELECT table_name, view_definition FROM information_schema.views WHERE table_schema = 'PUBLIC'")
+        dsl.fetch("SELECT table_name, view_definition FROM store_info.views WHERE table_schema = 'PUBLIC'")
             .forEach(row -> catalog.viewDefinitions.putIfAbsent(row.get(0, String.class), row.get(1, String.class)));
         return catalog;
     }

@@ -53,7 +53,7 @@ class PopulationHeapProbe {
                 ? FactStores.fileBacked(Files.createTempDirectory("heap-probe"), StoreUse.POPULATION) : null;
             var dropped = bare == null ? "" : dropViews(bare.dsl(), System.getProperty(VIEWS, "none"));
             var views = bare == null ? -1
-                : bare.dsl().fetchValue("SELECT COUNT(*) FROM INFORMATION_SCHEMA.VIEWS", Long.class);
+                : bare.dsl().fetchValue("SELECT COUNT(*) FROM STORE_INFO.VIEWS", Long.class);
             chosen.forEach(population::ensure);
             long warmMillis = (System.nanoTime() - started) / 1_000_000;
             long after = liveHeap();
@@ -99,7 +99,7 @@ class PopulationHeapProbe {
         if (share.equals("tokens")) {
             return dropViewTokens(dsl);
         }
-        var views = dsl.fetch("SELECT TABLE_NAME, LENGTH(VIEW_DEFINITION) FROM INFORMATION_SCHEMA.VIEWS"
+        var views = dsl.fetch("SELECT TABLE_NAME, LENGTH(VIEW_DEFINITION) FROM STORE_INFO.VIEWS"
             + " WHERE TABLE_SCHEMA = 'PUBLIC' ORDER BY 2 DESC");
         long total = views.stream().mapToLong(row -> row.get(1, Long.class)).sum();
         long target = share.equals("all") ? total : total / 2;
@@ -112,7 +112,7 @@ class PopulationHeapProbe {
             dsl.execute("DROP VIEW IF EXISTS \"" + row.get(0, String.class) + "\" CASCADE");
         }
         long left = ((Number) dsl.fetchValue("SELECT COALESCE(SUM(LENGTH(VIEW_DEFINITION)), 0)"
-            + " FROM INFORMATION_SCHEMA.VIEWS WHERE TABLE_SCHEMA = 'PUBLIC'")).longValue();
+            + " FROM STORE_INFO.VIEWS WHERE TABLE_SCHEMA = 'PUBLIC'")).longValue();
         return " (dropped " + share + ": view text " + total + " chars before, " + left + " after)";
     }
 

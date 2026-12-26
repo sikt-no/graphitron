@@ -43,7 +43,7 @@ class StoreBudgetTest {
 
     /** How H2 reports the session's own statement budget; {@code 0} is its spelling of no limit. */
     private static final String QUERY_TIMEOUT =
-        "SELECT setting_value FROM information_schema.settings WHERE setting_name = 'QUERY_TIMEOUT'";
+        "SELECT setting_value FROM store_info.settings WHERE setting_name = 'QUERY_TIMEOUT'";
 
     private static final String RUNAWAY = """
         WITH RECURSIVE reach(a, b) AS (

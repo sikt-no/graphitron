@@ -62,7 +62,7 @@ class StageRuleGateTest {
     private static Set<String> views(DSLContext dsl) {
         var out = new TreeSet<String>();
         dsl.select(field(name("TABLE_NAME"), String.class))
-            .from(table(name("INFORMATION_SCHEMA", "VIEWS")))
+            .from(table(name("STORE_INFO", "VIEWS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .fetch(0, String.class)
             .forEach(v -> out.add(v.toLowerCase(Locale.ROOT)));

@@ -53,7 +53,7 @@ public sealed interface ReadBudget {
      */
     default Optional<String> sessionCommand() {
         return switch (this) {
-            case Bounded bounded -> Optional.of("SET QUERY_TIMEOUT " + bounded.millis());
+            case Bounded bounded -> Optional.of("SET statement_timeout = " + bounded.millis());
             case Unbounded ignored -> Optional.empty();
         };
     }

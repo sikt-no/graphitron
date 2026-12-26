@@ -51,7 +51,7 @@ public final class RunawayRelation {
      * @param relation the unquoted relation name, as the fact schema spells it
      */
     public static void install(DSLContext dsl, String relation) {
-        dsl.execute("CREATE VIEW IF NOT EXISTS " + GATE + " AS "
+        dsl.execute("CREATE OR REPLACE VIEW " + GATE + " AS "
             // BIGINT so the counter cannot overflow into an arithmetic error, which would end the
             // recursion with the wrong failure. The frontier is one row wide and never empty.
             + "WITH RECURSIVE r(n) AS ("

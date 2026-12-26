@@ -19,7 +19,7 @@ SELECT t.graph_name,
        t.source_line AS end_line,
        t.source_column AS end_column,
        CASE WHEN t.description IS NULL
-            THEN '"""TODO: describe."""' || CHAR(10 + 0 * t.source_column) || REPEAT(' ', t.source_column - 1)
+            THEN '"""TODO: describe."""' || CHR(10 + 0 * t.source_column) || REPEAT(' ', t.source_column - 1)
        END AS replacement
   FROM graphql_ast_type_declaration_entry t
  WHERE t.graph_name = ?1
@@ -46,7 +46,7 @@ SELECT f.graph_name,
        f.source_line,
        f.source_column,
        CASE WHEN f.description IS NULL
-            THEN '"""TODO: describe."""' || CHAR(10 + 0 * f.source_column) || REPEAT(' ', f.source_column - 1)
+            THEN '"""TODO: describe."""' || CHR(10 + 0 * f.source_column) || REPEAT(' ', f.source_column - 1)
        END
   FROM graphql_ast_field_definition_entry f
  WHERE f.graph_name = ?1

@@ -112,7 +112,7 @@ class ThreadConfinedStoreTest {
         Set<String> baseTables = Set.copyOf(ThreadConfinedStore.baseTables(dsl));
         var selectivities = new TreeMap<String, Integer>();
         dsl.fetch("""
-            SELECT TABLE_NAME, COLUMN_NAME, SELECTIVITY FROM INFORMATION_SCHEMA.COLUMNS
+            SELECT TABLE_NAME, COLUMN_NAME, SELECTIVITY FROM STORE_INFO.COLUMNS
             WHERE TABLE_SCHEMA = 'PUBLIC'
             """).forEach(row -> {
                 if (baseTables.contains(row.get(0, String.class))) {
