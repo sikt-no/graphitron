@@ -262,7 +262,7 @@ Two rules follow from that:
 
 Give one `@error` type in the errors field `{handler: VALIDATION}` and the column-length check's errors become entries in the errors list rather than top-level errors; see xref:../../how-to/error-channel.adoc#column-length-check[the column-length check]. Without that member a payload with an errors field skips the check.
 
-The same rules hold in a database-per-tenant build: the payload's fields read the tenant the write ran on, and the errors travel with the payload.
+The same rules hold in a database-per-tenant build: a payload field reading a tenant-scoped table reads the tenant the write ran on, one reading a global table reads the key with no tenant, as every read of a global table does (see xref:../../how-to/tenant-scoping.adoc[tenant scoping]), and the errors travel with the payload.
 
 [#update-key-matches-no-row]
 == When an UPDATE key matches no row
