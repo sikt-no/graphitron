@@ -2,8 +2,8 @@
 -- rather than restating the tiers before it. SDL_PINNED where the node's @node pins keyColumns,
 -- whether or not they resolve: a pinned list that resolves nothing leaves the key unwritten rather
 -- than falling through. Else JOOQ_METADATA where the bound table's class publishes a node key every
--- position of which resolves to exactly one column of the table, by its SQL name or its generated
--- field name. Else CATALOG_PRIMARY_KEY, which a table with no primary key answers with nothing.
+-- position of which resolves to exactly one column of the table, as sql_column_spelling states a
+-- name's reach: its SQL name before its generated field name. Else CATALOG_PRIMARY_KEY, which a table with no primary key answers with nothing.
 SELECT n.graph_name,
        n.type_name,
        CASE WHEN EXISTS (SELECT 1
@@ -25,12 +25,12 @@ SELECT n.graph_name,
                               WHERE uk.source_name = b.table_source_name
                                 AND uk.table_schema = b.table_schema
                                 AND uk.table_name = b.table_name
-                                AND (SELECT COUNT(*) FROM sql_column fc
-                                      WHERE fc.source_name = b.table_source_name
-                                        AND fc.table_schema = b.table_schema
-                                        AND fc.table_name = b.table_name
-                                        AND (fc.column_name_upper = UPPER(uk.column_name)
-                                             OR fc.jooq_name_upper = UPPER(uk.column_name))) <> 1)
+                                AND NOT EXISTS (SELECT 1 FROM sql_column_spelling us
+                                                 WHERE us.source_name = b.table_source_name
+                                                   AND us.table_schema = b.table_schema
+                                                   AND us.table_name = b.table_name
+                                                   AND us.spelling_upper = UPPER(uk.column_name)
+                                                   AND us.reach = 1))
             THEN 'JOOQ_METADATA'
             ELSE 'CATALOG_PRIMARY_KEY' END AS column_origin
   FROM graphitron_node n

@@ -1,6 +1,6 @@
 -- The author's tier of a node's key columns, for a node graphitron_node_key_tier hands to it: the
--- columns its @node(keyColumns:) pins, in the order written. It answers only where every position resolves to exactly one column of the bound table, by
--- its SQL name or its generated field name alike, so a misspelt or ambiguous entry leaves the whole key
+-- columns its @node(keyColumns:) pins, in the order written. It answers only where every position resolves to exactly one column of the bound table, as
+-- sql_column_spelling states a name's reach, its SQL name before its generated field name, so a misspelt or ambiguous entry leaves the whole key
 -- unwritten rather than shipping a tuple with a hole; the anti-join against
 -- graphitron_ast_node_keycolumn_entry is where the author is told.
 SELECT a.graph_name,
@@ -18,10 +18,9 @@ SELECT a.graph_name,
   JOIN graphitron_node_key_tier n
     ON n.graph_name = a.graph_name AND n.type_name = a.coordinate AND n.column_origin = 'SDL_PINNED'
   JOIN graphitron_tabletype b ON b.graph_name = a.graph_name AND b.type_name = a.coordinate
-  JOIN sql_column c
+  JOIN sql_column_spelling c
     ON c.source_name = b.table_source_name AND c.table_schema = b.table_schema
-   AND c.table_name = b.table_name
-   AND (c.column_name_upper = UPPER(e.column_ref) OR c.jooq_name_upper = UPPER(e.column_ref))
+   AND c.table_name = b.table_name AND c.spelling_upper = UPPER(e.column_ref) AND c.reach = 1
  WHERE a.graph_name = ?1 AND a.directive_name = 'node' AND a.ordinal = 0
    AND (SELECT COUNT(*)
           FROM graphitron_directive_application_authored wa
@@ -38,8 +37,7 @@ SELECT a.graph_name,
           JOIN graphitron_tabletype rb ON rb.graph_name = ra.graph_name AND rb.type_name = ra.coordinate
          WHERE ra.graph_name = a.graph_name AND ra.coordinate = a.coordinate
            AND ra.directive_name = 'node' AND ra.ordinal = 0
-           AND (SELECT COUNT(*) FROM sql_column fc
-                 WHERE fc.source_name = rb.table_source_name AND fc.table_schema = rb.table_schema
-                   AND fc.table_name = rb.table_name
-                   AND (fc.column_name_upper = UPPER(re.column_ref)
-                        OR fc.jooq_name_upper = UPPER(re.column_ref))) = 1)
+           AND EXISTS (SELECT 1 FROM sql_column_spelling fc
+                        WHERE fc.source_name = rb.table_source_name AND fc.table_schema = rb.table_schema
+                          AND fc.table_name = rb.table_name AND fc.spelling_upper = UPPER(re.column_ref)
+                          AND fc.reach = 1))
