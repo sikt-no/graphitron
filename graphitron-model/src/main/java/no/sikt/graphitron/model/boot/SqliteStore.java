@@ -210,7 +210,7 @@ public final class SqliteStore {
     /** Interrupts each statement {@code connection} runs through the returned listener past {@code millis}. */
     static ExecuteListener budget(Connection connection, long millis) throws SQLException {
         var deadline = new long[] {Long.MAX_VALUE};
-        ProgressHandler.setHandler(connection, 10_000, new ProgressHandler() {
+        ProgressHandler.setHandler(connection.unwrap(org.sqlite.SQLiteConnection.class), 10_000, new ProgressHandler() {
             @Override
             protected int progress() {
                 return System.nanoTime() - deadline[0] > 0 && deadline[0] != Long.MAX_VALUE ? 1 : 0;
