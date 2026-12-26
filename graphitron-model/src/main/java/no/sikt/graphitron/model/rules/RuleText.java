@@ -1,5 +1,7 @@
 package no.sikt.graphitron.model.rules;
 
+import no.sikt.graphitron.model.sink.WriteTimes;
+
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.QueryPart;
@@ -67,6 +69,28 @@ public final class RuleText {
     private static final Set<String> FILTERED = ConcurrentHashMap.newKeySet();
     /** A generated key column's expression, by {@code TABLE.COLUMN}, fixed by the store's DDL. */
     private static final ConcurrentHashMap<String, String> GENERATED = new ConcurrentHashMap<>();
+
+    /** Spike: off, on, check (run what would be skipped and refuse a row), all (housekeeping too). */
+    public static String SKIP = System.getProperty("graphitron.skip", "on");
+    private static final ConcurrentHashMap<String, RuleInputs> INPUTS = new ConcurrentHashMap<>();
+    public static final Set<String> SKIPPED = ConcurrentHashMap.newKeySet();
+
+    private static boolean yieldsNothing(DSLContext dsl, String path, String text, Object[] parameters) {
+        if (SKIP.equals("off") || parameters.length == 0 || !(parameters[0] instanceof String graph)) return false;
+        boolean nothing = !INPUTS.computeIfAbsent(path, p -> RuleInputs.of(text)).mayYield(r -> WriteTimes.held(dsl, graph, r));
+        if (nothing) { WriteTimes.SKIPS++; SKIPPED.add(path); }
+        return nothing;
+    }
+
+    private static int checked(String path, boolean nothing, int rows) {
+        if (nothing && rows != 0) throw new IllegalStateException("would have skipped " + path + ", which yields " + rows + " rows from " + INPUTS.get(path));
+        return rows;
+    }
+
+    /** Spike: whether the stage table of {@code target}, or {@code target} itself, is known to hold nothing. */
+    private static boolean bare(DSLContext dsl, String relation, String graph) {
+        return SKIP.equals("all") && !WriteTimes.held(dsl, graph, relation);
+    }
 
     private RuleText() {}
 
@@ -176,12 +200,14 @@ public final class RuleText {
         if (dsl.configuration().data(FIRST_READING) instanceof FirstReading reading) {
             reading.wrote(relation(target));
         }
+        boolean nothing = yieldsNothing(dsl, path, of(gatherer, stage, rule), parameters);
+        if (nothing && !SKIP.equals("check")) return 0;
         String head = head(new Shape(Rendering.of(dsl), "write", target, names(key, false), List.of(),
                 names(columns, false), null),
             () -> (key.isEmpty() ? "insert into " : "merge into ") + dsl.render(target)
                 + " (" + quoted(dsl, columns) + ")"
                 + (key.isEmpty() ? "" : " key (" + quoted(dsl, key) + ")") + "\n");
-        return dsl.query(text.template(), text.parts(head, "", values)).execute();
+        return checked(path, nothing, dsl.query(text.template(), text.parts(head, "", values)).execute());
     }
 
     /**
@@ -425,7 +451,9 @@ public final class RuleText {
                 && VERIFIED.add(path + " " + names(columns))) {
             verify(dsl, path, text.templated(), columns, values);
         }
-        return dsl.query(text.template(), text.parts(head, "", values)).execute();
+        boolean nothing = yieldsNothing(dsl, path, of(gatherer, stage, rule), parameters);
+        if (nothing && !SKIP.equals("check")) return 0;
+        return checked(path, nothing, dsl.query(text.template(), text.parts(head, "", values)).execute());
     }
 
     /**
@@ -489,6 +517,7 @@ public final class RuleText {
         if (inserting(dsl, target, graph)) {
             return 0;
         }
+        if (bare(dsl, relation(target), graph)) return 0;
         return prune(dsl, target, identity, target.field("GRAPH_NAME", String.class).eq(graph).and(only));
     }
 
@@ -528,8 +557,10 @@ public final class RuleText {
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns, String graph) {
         if (inserting(dsl, target, graph)) {
             reading(dsl, graph).wrote(relation(target));
+            if (bare(dsl, STAGE_PREFIX + relation(target), graph)) return 0;
             return insertStaged(dsl, target, columns, null);
         }
+        if (bare(dsl, STAGE_PREFIX + relation(target), graph)) return 0;
         return mergeWithin(dsl, target, key, identity, columns, true, null, DSL.val(graph));
     }
 

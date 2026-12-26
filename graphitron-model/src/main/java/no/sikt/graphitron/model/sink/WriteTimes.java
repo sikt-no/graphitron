@@ -58,6 +58,9 @@ public final class WriteTimes implements ExecuteListener {
     private static final String PREPARING = WriteTimes.class.getName() + ".preparing";
     private static final String PREPARED = WriteTimes.class.getName() + ".prepared";
 
+    public record Traced(String gatherer, String stage, String sql, long rows, long nanos, long prepare) {}
+    public static volatile List<Traced> TRACE;
+
     private record Key(String gatherer, String table) {}
 
     private record StageKey(String gatherer, String table, String stage) {}
@@ -75,6 +78,29 @@ public final class WriteTimes implements ExecuteListener {
 
     /** The tables a statement changed a row of since the capture last analysed them. */
     private final transient java.util.Set<String> changed = new java.util.LinkedHashSet<>();
+    /** Whether a relation, or a stage table of this session, holds a row of the graph being read. */
+    private final transient Map<String, Boolean> held = new java.util.HashMap<>();
+    public static volatile int PROBES, SKIPS;
+
+    /** Whether {@code relation} may hold a row {@code graphName}'s rules read: true where this cannot say. */
+    public static boolean held(DSLContext dsl, String graphName, String relation) {
+        var times = of(dsl);
+        if (times == null) return true;
+        synchronized (times) {
+            if (!graphName.equals(times.graph)) return true;
+            var known = times.held.get(relation);
+            if (known != null) return known;
+        }
+        if (relation.startsWith(RuleText.STAGE_PREFIX)) return true;
+        var table = no.sikt.graphitron.model.Public.PUBLIC.getTable(relation);
+        if (table == null || table.getTableType() != org.jooq.TableOptions.TableType.TABLE) return true;
+        PROBES++;
+        var g = table.field("GRAPH_NAME", String.class);
+        boolean holds = dsl.selectOne().from(table).where(g == null ? noCondition() : g.eq(graphName)).limit(1).fetchOne() != null;
+        synchronized (times) { times.held.put(relation, holds); }
+        return holds;
+    }
+
     private String graph;
     private LocalDateTime capturedAt;
     private String gatherer = Progress.CAPTURE;
@@ -137,6 +163,7 @@ public final class WriteTimes implements ExecuteListener {
         reads.clear();
         stageTotals.clear();
         changed.clear();
+        held.clear();
         graph = graphName;
         capturedAt = startedAt;
         gatherer = Progress.CAPTURE;
@@ -279,6 +306,11 @@ public final class WriteTimes implements ExecuteListener {
         if (sql == null) {
             return;
         }
+        if (TRACE != null) {
+            long n = ctx.batchRows().length > 0 ? java.util.Arrays.stream(ctx.batchRows()).asLongStream().filter(v -> v > 0).sum()
+                : ctx.result() != null ? ctx.result().size() : Math.max(ctx.rows(), 0);
+            TRACE.add(new Traced(gatherer, stage, sql, n, nanos, prepareNanos));
+        }
         var write = WRITE.matcher(sql);
         boolean writes = write.find();
         var read = writes ? null : READ.matcher(sql);
@@ -286,6 +318,15 @@ public final class WriteTimes implements ExecuteListener {
             return;
         }
         String relation = (writes ? write.group(1) : read.group(1)).toUpperCase();
+        if (writes) {
+            long n = ctx.batchRows().length > 0 ? java.util.Arrays.stream(ctx.batchRows()).asLongStream().filter(v -> v != 0).count() : ctx.rows();
+            boolean deletes = sql.stripLeading().regionMatches(true, 0, "delete", 0, 6);
+            synchronized (this) {
+                if (deletes) {
+                    if (relation.startsWith(RuleText.STAGE_PREFIX) && !sql.toLowerCase(java.util.Locale.ROOT).contains(" where ")) held.put(relation, false);
+                } else if (n != 0) held.put(relation, true);
+            }
+        }
         if (UNCOUNTED.contains(relation)) {
             return;
         }
