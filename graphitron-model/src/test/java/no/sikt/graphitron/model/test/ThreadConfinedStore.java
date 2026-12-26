@@ -383,13 +383,7 @@ public final class ThreadConfinedStore {
             terms.add("SELECT '%s' AS relation, count(*) AS row_count FROM \"%s\""
                 .formatted(relation, relation));
         }
-        // SQLite takes at most five hundred arms in one compound select.
-        List<String> halves = new ArrayList<>();
-        for (int i = 0; i < terms.size(); i += 400) {
-            halves.add("SELECT * FROM (SELECT * FROM ("
-                + String.join(" UNION ALL ", terms.subList(i, Math.min(terms.size(), i + 400))) + ") LIMIT -1)");
-        }
-        return String.join(" UNION ALL ", halves);
+        return String.join(" UNION ALL ", terms);
     }
 
     /** The row count per base table that a {@link #census} statement returns, keyed upper-case. */

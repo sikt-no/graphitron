@@ -14,6 +14,7 @@ import static no.sikt.graphitron.model.Tables.CODE_ENTRY_EXIT_READING;
 import static no.sikt.graphitron.model.Tables.CODE_ENTRY_VERSION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
+import static org.jooq.impl.DSL.any;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.notExists;
@@ -75,11 +76,11 @@ public final class ClassExits {
         if (moved.isEmpty()) {
             return;
         }
-        String[] sources = moved.toArray(String[]::new);
+        Field<String[]> sources = val(moved.toArray(String[]::new));
         var x = CODE_CLASS_EXIT;
         var e = CODE_CLASS_DECLARED_SUPERTYPE;
         var k = CODE_CLASS;
-        dsl.deleteFrom(x).where(no.sikt.graphitron.model.boot.SqliteStore.among(x.SOURCE_NAME, sources)).execute();
+        dsl.deleteFrom(x).where(x.SOURCE_NAME.eq(any(sources))).execute();
         // Each class's own supertypes that leave the entry, and the record wherever it is named.
         Condition leaves = e.SUPERTYPE_NAME.eq(inline(JOOQ_RECORD))
             .or(notExists(selectOne().from(k)
@@ -87,7 +88,7 @@ public final class ClassExits {
                 .and(k.CLASS_NAME.eq(e.SUPERTYPE_NAME))));
         dsl.insertInto(x, x.SOURCE_NAME, x.CLASS_NAME, x.EXIT_NAME)
             .select(selectDistinct(e.SOURCE_NAME, e.CLASS_NAME, e.SUPERTYPE_NAME).from(e)
-                .where(no.sikt.graphitron.model.boot.SqliteStore.among(e.SOURCE_NAME, sources))
+                .where(e.SOURCE_NAME.eq(any(sources)))
                 .and(notPlatform(e.SUPERTYPE_NAME))
                 .and(leaves))
             .execute();
@@ -102,7 +103,7 @@ public final class ClassExits {
             int added = dsl.insertInto(x, x.SOURCE_NAME, x.CLASS_NAME, x.EXIT_NAME)
                 .select(selectDistinct(e.SOURCE_NAME, e.CLASS_NAME, y.EXIT_NAME).from(e)
                     .join(y).on(y.SOURCE_NAME.eq(e.SOURCE_NAME)).and(y.CLASS_NAME.eq(e.SUPERTYPE_NAME))
-                    .where(no.sikt.graphitron.model.boot.SqliteStore.among(e.SOURCE_NAME, sources))
+                    .where(e.SOURCE_NAME.eq(any(sources)))
                     .and(e.SUPERTYPE_NAME.ne(inline(JOOQ_RECORD)))
                     .and(notPlatform(e.SUPERTYPE_NAME))
                     .and(notExists(selectOne().from(z)
@@ -116,19 +117,19 @@ public final class ClassExits {
         }
         // A class reaching the record is one whatever else its chain leaves at.
         dsl.deleteFrom(x)
-            .where(no.sikt.graphitron.model.boot.SqliteStore.among(x.SOURCE_NAME, sources))
+            .where(x.SOURCE_NAME.eq(any(sources)))
             .and(x.EXIT_NAME.ne(inline(JOOQ_RECORD)))
             .and(exists(selectOne().from(z)
                 .where(z.SOURCE_NAME.eq(x.SOURCE_NAME))
                 .and(z.CLASS_NAME.eq(x.CLASS_NAME))
                 .and(z.EXIT_NAME.eq(inline(JOOQ_RECORD)))))
             .execute();
-        dsl.deleteFrom(r).where(no.sikt.graphitron.model.boot.SqliteStore.among(r.SOURCE_NAME, sources)).execute();
+        dsl.deleteFrom(r).where(r.SOURCE_NAME.eq(any(sources))).execute();
         dsl.insertInto(r, r.SOURCE_NAME, r.CLASS_VERSION, r.SUPERTYPE_VERSION)
             .select(select(s.SOURCE_NAME, classes.VERSION, supertypes.VERSION).from(s)
                 .leftJoin(classes).on(versionOf(classes, s.SOURCE_NAME, CODE_CLASS))
                 .leftJoin(supertypes).on(versionOf(supertypes, s.SOURCE_NAME, CODE_CLASS_DECLARED_SUPERTYPE))
-                .where(no.sikt.graphitron.model.boot.SqliteStore.among(s.SOURCE_NAME, sources)))
+                .where(s.SOURCE_NAME.eq(any(sources))))
             .execute();
     }
 

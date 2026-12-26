@@ -274,7 +274,7 @@ public final class CorpusExpectations {
      * leaning on that check having run, which it has: the two are gates in the same build.
      *
      * @param csvReader any {@link DSLContext}, used only for {@link DSLContext#fetchFromCSV}; a
-     *                  connectionless {@code DSL.using(SQLDialect.SQLITE)} is enough
+     *                  connectionless {@code DSL.using(SQLDialect.H2)} is enough
      */
     public static List<Block> declaredBlocks(DSLContext csvReader, String graph, String sdl) {
         var blocks = new ArrayList<Block>();
@@ -428,7 +428,7 @@ public final class CorpusExpectations {
         List<Field<String>> producedFields = allColumns.stream()
             .map(column -> instants.contains(column.toUpperCase(java.util.Locale.ROOT))
                 ? epochSeconds(DSL.field(id("produced", column)))
-                : text(dsl, relation, column))
+                : DSL.field(id("produced", column)).cast(String.class))
             .toList();
 
         var divergences = new ArrayList<Divergence>();
@@ -496,7 +496,7 @@ public final class CorpusExpectations {
         List<Field<String>> producedFields = allColumns.stream()
             .map(column -> instants.contains(column.toUpperCase(java.util.Locale.ROOT))
                 ? epochSeconds(DSL.field(id("produced", column)))
-                : text(dsl, block.relation(), column))
+                : DSL.field(id("produced", column)).cast(String.class))
             .toList();
         Table<Record> expected = DSL.values(block.rows().stream()
                 .map(row -> {
@@ -597,26 +597,9 @@ public final class CorpusExpectations {
                 .fetch(DSL.field(id("COLUMN_NAME"), String.class))));
     }
 
-    private static final java.util.concurrent.ConcurrentHashMap<String, Set<String>> BOOLEAN_COLUMNS =
-        new java.util.concurrent.ConcurrentHashMap<>();
-
-    /** A column's value as text; a boolean is an integer in SQLite, so it is spelled here. */
-    private static Field<String> text(DSLContext dsl, String relation, String column) {
-        var booleans = BOOLEAN_COLUMNS.computeIfAbsent(relation.toUpperCase(Locale.ROOT), ignored ->
-            Set.copyOf(dsl.select(DSL.field(id("COLUMN_NAME"), String.class))
-                .from(DSL.table(id("INFORMATION_SCHEMA", "COLUMNS")))
-                .where(DSL.field(id("TABLE_NAME"), String.class).equalIgnoreCase(relation))
-                .and(DSL.field(id("DATA_TYPE"), String.class).eq("BOOLEAN"))
-                .fetch(DSL.field(id("COLUMN_NAME"), String.class))));
-        var field = DSL.field(id("produced", column));
-        return booleans.contains(column.toUpperCase(Locale.ROOT))
-            ? DSL.field("case {0} when 1 then 'TRUE' when 0 then 'FALSE' end", String.class, field)
-            : field.cast(String.class);
-    }
-
     /** An instant as whole epoch seconds, its wall time read as UTC, which is how a step writes one. */
     private static Field<String> epochSeconds(Field<?> instant) {
-        return DSL.field("cast(strftime('%s', {0}) as integer)", Long.class, instant)
+        return DSL.field("DATEDIFF(SECOND, TIMESTAMP '1970-01-01 00:00:00', {0})", Long.class, instant)
             .cast(String.class);
     }
 

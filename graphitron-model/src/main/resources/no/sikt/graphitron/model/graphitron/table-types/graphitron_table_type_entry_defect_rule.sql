@@ -1,7 +1,8 @@
 -- The table-types stage's own defects: what a type's bound table answers about the type's @node key,
 -- its node metadata and its @discriminate and @discriminator, at the application the author edits.
 -- A @node(keyColumns:) naming a column the bound table cannot answer to with exactly one column,
--- folded the way NodeKeyColumns folds: against the SQL name and the generated field name alike. One
+-- as sql_column_spelling states a name's reach, the SQL name before the generated field name, the
+-- same resolution the key columns' rules join. One
 -- row per @node, naming the first spelling that fails in the order written; the pinned tier yields
 -- nothing for the whole list when any position fails, and the others are rows of
 -- graphitron_ast_node_keycolumn_entry under their own key rather than a list in this one. A type
@@ -14,21 +15,21 @@ SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
     ON e.graph_name = n.graph_name AND e.source_name = n.source_name
    AND e.application_line = n.source_line AND e.application_column = n.source_column
  WHERE n.graph_name = ?1 AND (n.directive_name = 'node' AND n.ordinal = 0
-   AND (SELECT COUNT(*) FROM sql_column c
-         WHERE c.source_name = b.table_source_name AND c.table_schema = b.table_schema
-           AND c.table_name = b.table_name
-           AND (c.column_name_upper = UPPER(e.column_ref)
-                OR c.jooq_name_upper = UPPER(e.column_ref))) <> 1
+   AND NOT EXISTS (SELECT 1 FROM sql_column_spelling c
+                    WHERE c.source_name = b.table_source_name AND c.table_schema = b.table_schema
+                      AND c.table_name = b.table_name AND c.spelling_upper = UPPER(e.column_ref)
+                      AND c.reach = 1)
    AND NOT EXISTS (SELECT 1 FROM graphitron_ast_node_keycolumn_entry f
                     WHERE f.graph_name = e.graph_name AND f.source_name = e.source_name
                       AND f.application_line = e.application_line
                       AND f.application_column = e.application_column
                       AND f.position < e.position
-                      AND (SELECT COUNT(*) FROM sql_column c
-                            WHERE c.source_name = b.table_source_name
-                              AND c.table_schema = b.table_schema AND c.table_name = b.table_name
-                              AND (c.column_name_upper = UPPER(f.column_ref)
-                                   OR c.jooq_name_upper = UPPER(f.column_ref))) <> 1))
+                      AND NOT EXISTS (SELECT 1 FROM sql_column_spelling c
+                                       WHERE c.source_name = b.table_source_name
+                                         AND c.table_schema = b.table_schema
+                                         AND c.table_name = b.table_name
+                                         AND c.spelling_upper = UPPER(f.column_ref)
+                                         AND c.reach = 1)))
 UNION ALL
 -- A @node with nothing to build an id from. It pinned no columns, its bound table publishes no node
 -- metadata, and the table has no primary key, which are the three tiers NodeKeyColumns tries in

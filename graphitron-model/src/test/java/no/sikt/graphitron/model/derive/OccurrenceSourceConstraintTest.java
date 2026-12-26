@@ -43,7 +43,7 @@ class OccurrenceSourceConstraintTest {
             assertThat(table.value3()).as("the writer's table source the rows hang under").isEqualTo("film_actor");
 
             var b = GRAPHITRON_OCCURRENCE_SOURCE_OBJECT;
-            assertRefused("FOREIGN KEY constraint failed", () -> dsl.insertInto(b)
+            assertRefused("Referential integrity", () -> dsl.insertInto(b)
                 .set(b.GRAPH_NAME, graph).set(b.COORDINATE, COORDINATE).set(b.KIND, "OBJECT")
                 .set(b.CLASS_NAME, "java.lang.Object").execute());
 

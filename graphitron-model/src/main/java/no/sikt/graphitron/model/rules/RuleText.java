@@ -11,7 +11,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -179,21 +178,10 @@ public final class RuleText {
         }
         String head = head(new Shape(Rendering.of(dsl), "write", target, names(key, false), List.of(),
                 names(columns, false), null),
-            () -> "insert into " + dsl.render(target) + " (" + quoted(dsl, columns) + ")"
-                + (key.isEmpty() ? "\n" : " select * from (\n"));
-        if (!key.isEmpty() && !insertable(target, columns)) {
-            // Only rows already held: an insert is checked for the columns it lacks before its conflict is.
-            var keyed = names(key);
-            var update = "update " + dsl.render(target) + " as t set " + columns.stream()
-                .filter(c -> !keyed.contains(c.getName().toUpperCase(Locale.ROOT)))
-                .map(c -> dsl.render(DSL.name(c.getName())) + " = r." + dsl.render(DSL.name(c.getName())))
-                .collect(Collectors.joining(", ")) + " from (\n";
-            var on = "\n) as r where " + key.stream()
-                .map(k -> "t." + dsl.render(DSL.name(k.getName())) + " = r." + dsl.render(DSL.name(k.getName())))
-                .collect(Collectors.joining(" and "));
-            return dsl.query(text.template(), text.parts(update, on, values)).execute();
-        }
-        return dsl.query(text.template(), text.parts(head, upsert(dsl, key, columns), values)).execute();
+            () -> (key.isEmpty() ? "insert into " : "merge into ") + dsl.render(target)
+                + " (" + quoted(dsl, columns) + ")"
+                + (key.isEmpty() ? "" : " key (" + quoted(dsl, key) + ")") + "\n");
+        return dsl.query(text.template(), text.parts(head, "", values)).execute();
     }
 
     /**
@@ -413,10 +401,10 @@ public final class RuleText {
         String staged = open(dsl, target, key, columns);
         String head = head(new Shape(Rendering.of(dsl), "fill merging", target, names(key, false), List.of(),
                 names(columns, false), null),
-            () -> "insert into " + staged + " (" + quoted(dsl, columns) + ") select * from (\n");
+            () -> "merge into " + staged + " (" + quoted(dsl, columns) + ") key (" + quoted(dsl, key) + ")\n");
         int rows = 0;
         for (String rule : rules) {
-            rows += insert(dsl, head, upsert(dsl, key, columns), columns, gatherer, stage, rule, parameters);
+            rows += insert(dsl, head, columns, gatherer, stage, rule, parameters);
         }
         return rows;
     }
@@ -427,32 +415,6 @@ public final class RuleText {
      */
     private static int insert(DSLContext dsl, String head, List<? extends Field<?>> columns, String gatherer,
                               String stage, String rule, Object... parameters) {
-        return insert(dsl, head, "", columns, gatherer, stage, rule, parameters);
-    }
-
-    /** Whether a row of {@code columns} alone is one {@code target} takes. */
-    private static boolean insertable(org.jooq.Table<?> target, List<? extends Field<?>> columns) {
-        var given = names(columns);
-        return Arrays.stream(target.fields()).allMatch(f -> f.getDataType().nullable()
-            || f.getDataType().defaulted() || f.getDataType().computed() || f.getDataType().readonly()
-            || given.contains(f.getName().toUpperCase(Locale.ROOT)));
-    }
-
-    /** What follows a rule selected into a keyed insert: the update of a row its key already holds. */
-    private static String upsert(DSLContext dsl, List<? extends Field<?>> key, List<? extends Field<?>> columns) {
-        if (key.isEmpty()) {
-            return "";
-        }
-        var keyed = names(key);
-        String set = columns.stream().filter(c -> !keyed.contains(c.getName().toUpperCase(Locale.ROOT)))
-            .map(c -> dsl.render(DSL.name(c.getName())) + " = excluded." + dsl.render(DSL.name(c.getName())))
-            .collect(Collectors.joining(", "));
-        return "\n) where true on conflict (" + quoted(dsl, key) + ") do "
-            + (set.isEmpty() ? "nothing" : "update set " + set);
-    }
-
-    private static int insert(DSLContext dsl, String head, String tail, List<? extends Field<?>> columns,
-                              String gatherer, String stage, String rule, Object... parameters) {
         String path = gatherer + "/" + stage + "/" + rule;
         var text = prepared(gatherer, stage, rule);
         QueryPart[] values = new QueryPart[parameters.length];
@@ -463,7 +425,7 @@ public final class RuleText {
                 && VERIFIED.add(path + " " + names(columns))) {
             verify(dsl, path, text.templated(), columns, values);
         }
-        return dsl.query(text.template(), text.parts(head, tail, values)).execute();
+        return dsl.query(text.template(), text.parts(head, "", values)).execute();
     }
 
     /**
@@ -678,28 +640,30 @@ public final class RuleText {
                                    List<? extends Field<?>> identity, List<? extends Field<?>> columns,
                                    boolean sliced, Field<Integer> round, QueryPart... bindings) {
         var rest = columns.stream().filter(c -> !identity.contains(c)).toList();
-        java.util.function.BiFunction<String, java.util.function.Supplier<String>, Prepared> cached = (kind, text) ->
-            composed(new Shape(Rendering.of(dsl), (sliced ? "sliced " : "") + kind, target,
+        var text = composed(new Shape(Rendering.of(dsl), sliced ? "merge sliced" : "merge", target,
                 names(key, false), names(rest, false), names(columns, false),
-                round == null ? null : round.getName()), text);
-        String within = sliced ? "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and " : "";
-        String rows = round == null ? "" : "s." + dsl.render(DSL.name(round.getName())) + " = {1} and ";
-        String staged = dsl.render(DSL.name(STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT)));
-        String table = dsl.render(target);
-        String keyed = key.stream()
-            .map(k -> "s." + dsl.render(DSL.name(k.getName())) + " = t." + dsl.render(DSL.name(k.getName())))
-            .collect(Collectors.joining(" and "));
-        int updated = rest.isEmpty() ? 0 : run(dsl, cached.apply("merge update", () -> "update " + table + " as t set "
-            + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s."
-                + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
-            + " from " + staged + " as s where " + rows + within + keyed + " and ("
-            + rest.stream().map(c -> "t." + dsl.render(DSL.name(c.getName())) + " is not s."
-                + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(" or ")) + ")"), bindings);
-        return updated + run(dsl, cached.apply("merge insert", () -> "insert into " + table + " ("
-            + quoted(dsl, columns) + ") select "
-            + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
-            + " from " + staged + " as s where " + rows + "not exists (select 1 from " + table + " as t where "
-            + within + keyed + ")"), bindings);
+                round == null ? null : round.getName()),
+            () -> {
+                String within = sliced ? "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and " : "";
+                String rows = round == null ? "" : "s." + dsl.render(DSL.name(round.getName())) + " = {1} and ";
+                String staged = dsl.render(DSL.name(STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT)));
+                String table = dsl.render(target);
+                String keyed = key.stream()
+                    .map(k -> "s." + dsl.render(DSL.name(k.getName())) + " = t." + dsl.render(DSL.name(k.getName())))
+                    .collect(Collectors.joining(" and "));
+                String unchanged = keyed + rest.stream().map(c -> " and t." + dsl.render(DSL.name(c.getName()))
+                    + " is not distinct from s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining());
+                String changed = "(select s.* from " + staged + " s where " + rows + "not exists (select 1 from "
+                    + table + " t where " + within + unchanged + "))";
+                String update = rest.isEmpty() ? "" : " when matched then update set "
+                    + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s."
+                        + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "));
+                return "merge into " + table + " t using " + changed + " s on (" + within
+                    + keyed + ")" + update + " when not matched then insert (" + quoted(dsl, columns) + ") values ("
+                    + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
+                    + ")";
+            });
+        return run(dsl, text, bindings);
     }
 
     /**
@@ -838,14 +802,15 @@ public final class RuleText {
             if (!names(columns).contains(k.getName().toUpperCase(Locale.ROOT))) {
                 declared.add(dsl.render(DSL.name(k.getName())) + " "
                     + k.getDataType().getCastTypeName(dsl.configuration())
-                    + " generated always as (" + generation(dsl, target, k) + ") stored");
+                    + " generated always as (" + generation(dsl, target, k) + ")");
             }
         }
         // The key named, since a name the database picks may be one a store relation's key holds.
-        return "create temporary table if not exists " + staged + " ("
+        return "create local temporary table if not exists " + staged + " ("
             + String.join(", ", declared)
-            + (key.isEmpty() ? "" : ", unique (" + quoted(dsl, key) + ")")
-            + ")";
+            + (key.isEmpty() ? "" : ", constraint " + dsl.render(DSL.name(name + "_PK"))
+                + " primary key (" + quoted(dsl, key) + ")")
+            + ") not persistent transactional";
     }
 
     /**
@@ -857,8 +822,37 @@ public final class RuleText {
      * empties the caches once.
      */
     private static void create(DSLContext dsl, String name, String ddl) {
-        // Every time: a rollback takes the tables its transaction created with it here.
-        dsl.execute(ddl);
+        Connection connection = connection(dsl);
+        if (connection == null) {
+            dsl.execute(ddl);
+            return;
+        }
+        Set<String> created;
+        synchronized (CREATED) {
+            created = CREATED.computeIfAbsent(connection, c -> new HashSet<>());
+        }
+        synchronized (created) {
+            if (created.contains(name)) {
+                return;
+            }
+            dsl.execute(ddl);
+            created.add(name);
+            for (var declared : DECLARED.entrySet()) {
+                if (!created.contains(declared.getKey())) {
+                    dsl.execute(declared.getValue().ddl());
+                    created.add(declared.getKey());
+                }
+            }
+        }
+    }
+
+    /** The JDBC connection behind {@code dsl}, unwrapped, or null where it cannot be had. */
+    private static Connection connection(DSLContext dsl) {
+        try {
+            return dsl.connectionResult(c -> c.unwrap(Connection.class));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** {@code column}'s generation expression on {@code target}, as the store's DDL declares it. */
@@ -1184,8 +1178,7 @@ public final class RuleText {
             if (in == null) {
                 throw new IllegalStateException("no rule file " + ROOT + path + " on the classpath");
             }
-            text = no.sikt.graphitron.model.boot.SqliteSql.translate(
-                new String(in.readAllBytes(), StandardCharsets.UTF_8).strip());
+            text = new String(in.readAllBytes(), StandardCharsets.UTF_8).strip();
         } catch (IOException e) {
             throw new UncheckedIOException("could not read " + ROOT + path, e);
         }

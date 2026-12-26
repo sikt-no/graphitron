@@ -111,10 +111,13 @@ public final class Results {
         // The supertype merged off the wide stage, which holds several rows of one key, so not through
         // RuleText.merge: a row held at this depth is left as it is, and one held deeper takes it.
         var n = supertypes(depth).asTable("n");
-        dsl.insertInto(r, r.GRAPH_NAME, r.TYPE_NAME, r.SHAPE, r.DEPTH)
-            .select(org.jooq.impl.DSL.select(n.field(r.GRAPH_NAME), n.field(r.TYPE_NAME), n.field(r.SHAPE), val(depth))
-                .from(n).where(org.jooq.impl.DSL.trueCondition()))
-            .onConflict(r.GRAPH_NAME, r.TYPE_NAME, r.SHAPE).doUpdate().set(r.DEPTH, depth)
+        dsl.mergeInto(r)
+            .using(n)
+            .on(r.GRAPH_NAME.eq(n.field(r.GRAPH_NAME)), r.TYPE_NAME.eq(n.field(r.TYPE_NAME)),
+                r.SHAPE.eq(n.field(r.SHAPE)))
+            .whenMatchedThenUpdate().set(r.DEPTH, depth)
+            .whenNotMatchedThenInsert(r.GRAPH_NAME, r.TYPE_NAME, r.SHAPE, r.DEPTH)
+            .values(n.field(r.GRAPH_NAME), n.field(r.TYPE_NAME), n.field(r.SHAPE), val(depth))
             .execute();
         RuleText.merge(dsl, t, tKey, tKey, tColumns, graph);
         RuleText.merge(dsl, p, pKey, pKey, pColumns, graph);

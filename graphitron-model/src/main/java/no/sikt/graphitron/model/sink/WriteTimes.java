@@ -47,10 +47,10 @@ public final class WriteTimes implements ExecuteListener {
     private static final long serialVersionUID = 1L;
 
     private static final Pattern WRITE = Pattern.compile(
-        "^\\s*(?:insert\\s+into|merge\\s+into|update|delete\\s+from)\\s+(?:\"?PUBLIC\"?\\s*\\.\\s*)?[`\"]?(\\w+)[`\"]?",
+        "^\\s*(?:insert\\s+into|merge\\s+into|update|delete\\s+from)\\s+(?:\"?PUBLIC\"?\\s*\\.\\s*)?\"?(\\w+)\"?",
         Pattern.CASE_INSENSITIVE);
     private static final Pattern READ = Pattern.compile(
-        "(?s)^\\s*(?:select|with)\\b.*?\\bfrom\\s+(?:\"?PUBLIC\"?\\s*\\.\\s*)?[`\"]?(\\w+)[`\"]?",
+        "(?s)^\\s*(?:select|with)\\b.*?\\bfrom\\s+(?:\"?PUBLIC\"?\\s*\\.\\s*)?\"?(\\w+)\"?",
         Pattern.CASE_INSENSITIVE);
     private static final Set<String> UNCOUNTED = Set.of("STORE_GRAPH_PROGRESS",
         "STORE_GRAPH_CAPTURE_FAILURE", "STORE_GRAPH_WRITE", "STORE_GRAPH_WRITE_STAGE", "STORE_GRAPH_READ");

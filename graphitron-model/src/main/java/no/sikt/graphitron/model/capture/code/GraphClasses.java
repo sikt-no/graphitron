@@ -4,6 +4,7 @@ import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.tables.records.CodeClasspathClassRecord;
 import org.jooq.DSLContext;
 import org.jooq.Field;
+import org.jooq.MergeMatchedThenStep;
 import org.jooq.exception.DataAccessException;
 
 import java.nio.charset.StandardCharsets;
@@ -29,6 +30,7 @@ import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
+import static org.jooq.impl.DSL.any;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.count;
 import static org.jooq.impl.DSL.field;
@@ -39,6 +41,7 @@ import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectDistinct;
 import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.unnest;
 import static org.jooq.impl.DSL.val;
 import static org.jooq.impl.DSL.when;
 
@@ -172,12 +175,12 @@ public final class GraphClasses {
             } catch (DataAccessException raced) {
                 // Another capture inserted the row between this one's look and its insert, and
                 // committed: the row is there, which is all the insert was for.
-                if (!(raced.getCause() instanceof java.sql.SQLException q && q.getErrorCode() == 19)) {
+                if (!"23505".equals(raced.sqlState())) {
                     throw raced;
                 }
             }
         }
-        dsl.selectFrom(c).where(c.CLASSPATH_ID.eq(classpath)).fetch();
+        dsl.selectFrom(c).where(c.CLASSPATH_ID.eq(classpath)).forUpdate().fetch();
         var e = CODE_CLASSPATH_ENTRY;
         if (!entries.isEmpty() && !dsl.fetchExists(e, e.CLASSPATH_ID.eq(classpath))) {
             var insert = dsl.insertInto(e, e.CLASSPATH_ID, e.RANK, e.SOURCE_NAME);
@@ -258,7 +261,7 @@ public final class GraphClasses {
         if (orphans.isEmpty()) {
             return;
         }
-        dsl.selectFrom(c).where(c.CLASSPATH_ID.in(orphans)).fetch();
+        dsl.selectFrom(c).where(c.CLASSPATH_ID.in(orphans)).forUpdate().fetch();
         dsl.deleteFrom(c).where(c.CLASSPATH_ID.in(orphans)).and(unnamed).execute();
     }
 
@@ -278,7 +281,7 @@ public final class GraphClasses {
                 .groupBy(c.SOURCE_NAME)
                 .fetchMap(c.SOURCE_NAME, n);
             Map<String, Integer> declared = seen.isEmpty() ? Map.of() : dsl.select(k.SOURCE_NAME, n).from(k)
-                .where(no.sikt.graphitron.model.boot.SqliteStore.among(k.SOURCE_NAME, seen.keySet().toArray(String[]::new)))
+                .where(k.SOURCE_NAME.eq(any(val(seen.keySet().toArray(String[]::new)))))
                 .groupBy(k.SOURCE_NAME)
                 .fetchMap(k.SOURCE_NAME, n);
             var clean = new ArrayList<String>();
@@ -321,9 +324,9 @@ public final class GraphClasses {
             guard("is_jooq_record", rounds);
             var reached = naming(dsl, classpath, entries, frontier, c.IS_JOOQ_RECORD.isFalse());
             if (!reached.isEmpty()) {
-                dsl.update(c)
+                named(dsl, classpath, reached, noCondition())
+                    .thenUpdate()
                     .set(c.IS_JOOQ_RECORD, inline(true))
-                    .where(named(classpath, reached, noCondition()))
                     .execute();
             }
             frontier = reached;
@@ -338,7 +341,7 @@ public final class GraphClasses {
         if (!entries.clean().isEmpty()) {
             var x = CODE_CLASS_EXIT;
             List<String> leaving = dsl.selectDistinct(x.CLASS_NAME).from(x)
-                .where(no.sikt.graphitron.model.boot.SqliteStore.among(x.SOURCE_NAME, entries.clean().toArray(String[]::new)))
+                .where(x.SOURCE_NAME.eq(any(val(entries.clean().toArray(String[]::new)))))
                 .and(x.EXIT_NAME.ne(inline(JOOQ_RECORD)))
                 .fetch(x.CLASS_NAME);
             lower(dsl, classpath, entries, leaving, true, unsettled);
@@ -348,7 +351,7 @@ public final class GraphClasses {
                 .set(c.IS_JOOQ_RECORD, (Boolean) null)
                 .set(c.UNREAD_SUPERTYPE_NAME, leastDeclared())
                 .where(c.CLASSPATH_ID.eq(classpath))
-                .and(no.sikt.graphitron.model.boot.SqliteStore.among(c.SOURCE_NAME, entries.unclean().toArray(String[]::new)))
+                .and(c.SOURCE_NAME.eq(any(val(entries.unclean().toArray(String[]::new)))))
                 .and(lowerable(leastDeclared(), unsettled))
                 .execute();
         }
@@ -377,11 +380,11 @@ public final class GraphClasses {
         }
         var c = STAGED;
         Field<String> least = clean ? leastExit() : leastDeclared();
-        return dsl.update(c)
+        return named(dsl, classpath, classes,
+                c.SOURCE_NAME.eq(any(val(sources.toArray(String[]::new)))).and(lowerable(least, unsettled)))
+            .thenUpdate()
             .set(c.IS_JOOQ_RECORD, (Boolean) null)
             .set(c.UNREAD_SUPERTYPE_NAME, least)
-            .where(named(classpath, classes,
-                no.sikt.graphitron.model.boot.SqliteStore.among(c.SOURCE_NAME, sources.toArray(String[]::new)).and(lowerable(least, unsettled))))
             .execute();
     }
 
@@ -392,11 +395,18 @@ public final class GraphClasses {
      * row by row over every class the classpath holds, a scan each round pays whatever its frontier. The
      * names are distinct, so no staged row is matched twice.
      */
-    private static org.jooq.Condition named(String classpath, List<String> classes, org.jooq.Condition condition) {
+    private static MergeMatchedThenStep<CodeClasspathClassRecord> named(DSLContext dsl, String classpath,
+                                                                     List<String> classes,
+                                                                     org.jooq.Condition condition) {
         var c = STAGED;
-        return c.CLASSPATH_ID.eq(classpath)
-            .and(no.sikt.graphitron.model.boot.SqliteStore.among(c.CLASS_NAME, classes.toArray(String[]::new)))
-            .and(condition);
+        Field<String> name = field(org.jooq.impl.DSL.name("u", "n"), String.class);
+        var names = selectDistinct(name)
+            .from(unnest(val(classes.toArray(String[]::new))).as("u", "n"))
+            .asTable("s", "n");
+        return dsl.mergeInto(c)
+            .using(names)
+            .on(c.CLASSPATH_ID.eq(classpath)).and(c.CLASS_NAME.eq(names.field("n", String.class)))
+            .whenMatchedAnd(condition);
     }
 
     /** Not a record, and {@code least} names an unread name below the one the class holds. */
@@ -442,15 +452,15 @@ public final class GraphClasses {
     private static List<String> naming(DSLContext dsl, String classpath, Entries entries, List<String> names,
                                        org.jooq.Condition condition) {
         var c = STAGED;
-        String[] bound = names.toArray(String[]::new);
+        var bound = val(names.toArray(String[]::new));
         var reached = new LinkedHashSet<String>();
         if (!entries.unclean().isEmpty()) {
             var e = CODE_CLASS_DECLARED_SUPERTYPE;
             reached.addAll(dsl.selectDistinct(c.CLASS_NAME).from(e)
                 .join(c).on(c.CLASSPATH_ID.eq(classpath)).and(c.SOURCE_NAME.eq(e.SOURCE_NAME))
                     .and(c.CLASS_NAME.eq(e.CLASS_NAME))
-                .where(no.sikt.graphitron.model.boot.SqliteStore.among(e.SUPERTYPE_NAME, bound))
-                .and(no.sikt.graphitron.model.boot.SqliteStore.among(e.SOURCE_NAME, entries.unclean().toArray(String[]::new)))
+                .where(e.SUPERTYPE_NAME.eq(any(bound)))
+                .and(e.SOURCE_NAME.eq(any(val(entries.unclean().toArray(String[]::new)))))
                 .and(condition)
                 .fetch(c.CLASS_NAME));
         }
@@ -459,8 +469,8 @@ public final class GraphClasses {
             reached.addAll(dsl.selectDistinct(c.CLASS_NAME).from(x)
                 .join(c).on(c.CLASSPATH_ID.eq(classpath)).and(c.SOURCE_NAME.eq(x.SOURCE_NAME))
                     .and(c.CLASS_NAME.eq(x.CLASS_NAME))
-                .where(no.sikt.graphitron.model.boot.SqliteStore.among(x.EXIT_NAME, bound))
-                .and(no.sikt.graphitron.model.boot.SqliteStore.among(x.SOURCE_NAME, entries.clean().toArray(String[]::new)))
+                .where(x.EXIT_NAME.eq(any(bound)))
+                .and(x.SOURCE_NAME.eq(any(val(entries.clean().toArray(String[]::new)))))
                 .and(condition)
                 .fetch(c.CLASS_NAME));
         }

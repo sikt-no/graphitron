@@ -171,16 +171,10 @@ public final class ModelCapture {
         }
         // In a session of the store's own where it offers one, whose statement cache an analysis
         // does not have to walk (GraphitronModelStore.ANALYZER).
-        Consumer<String> apart = dsl::execute;
-        dsl.execute("PRAGMA analysis_limit=" + ANALYZE_SAMPLE);
-        if (!Boolean.getBoolean("graphitron.sqlite.analyzeEach")) {
-            if (Boolean.getBoolean("graphitron.sqlite.analyze")) {
-                dsl.execute("PRAGMA optimize=0x10002");
-            }
-            return;
-        }
+        Consumer<String> apart = dsl.configuration().data(GraphitronModelStore.ANALYZER) instanceof Consumer<?> c
+            ? (Consumer<String>) c : dsl::execute;
         for (var table : changed.get()) {
-            apart.accept("ANALYZE \"" + table + "\"");
+            apart.accept("ANALYZE TABLE \"" + table + "\" SAMPLE_SIZE " + ANALYZE_SAMPLE);
         }
     }
 

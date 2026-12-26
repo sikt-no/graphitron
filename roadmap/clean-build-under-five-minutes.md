@@ -295,6 +295,23 @@ parallelises a module's tests is priced against that before it is tried.
     `GraphCountGrowthGateTest` was replaced by a plan check, Alf's ruling: see step 13.
 12. **Unmeasured candidates from a code reading of one capture,** each to be measured before it is
    ranked: a stage that runs with no input for the schema. The two `ANALYZE`s are step 14's.
+
+   **Counted 2026-12-26, and worth taking up.** Read from `store_graph_write` after one cold capture
+   of `ScaledSchemaFixture` at 4 and at 40 units, each in a new file-backed store, on `cfc0ded`. The
+   sandbox was building at the time, so the counts are exact and the milliseconds are not.
+
+   | | 4 units | 40 units |
+   |---|---|---|
+   | statements that write | 2,543 | 2,543 |
+   | of them, for relations no row was written to | 1,483, over 310 of 441 relations | the same |
+   | preparing and running all of them | 3,531 ms | 4,086 ms |
+   | for the relations with no row | 1,421 ms | 1,120 ms |
+
+   So a capture runs the same statements whatever the schema holds, and 58% of them write nothing.
+   The last line is a ceiling, not a saving: a relation that took no row may still have had old rows
+   to sweep, and finding out that a stage has no input costs a statement too. Next is one family
+   whose input is plainly absent, a directive the schema never applies, skipped on one check for the
+   whole family and priced both cold and on a recapture that removes the last use of it.
 13. **A plan check replaces the growth gate.** Done 2026-11-18 (1d1597c077).
     `GraphKeyedScanGateTest` plans every statement the documents' captures ran with `EXPLAIN ANALYZE`
     and the binds it first ran with, each rolled back, and reads each table reference within its own
@@ -1884,9 +1901,13 @@ stored.
 * **An incremental build cache** (the Maven Build Cache Extension) makes an unchanged module free,
   which is what most agent verifications want. It does not make a clean build faster, and it changes
   what "verification build" means. That is a policy question for Alf, filed separately if wanted.
-* **A different store engine.** If H2's planner still dominates after Tracks A and C, the next
-  question is what the same statements cost in another embedded engine. It is not asked until A1 and
-  the first Track C steps are priced.
+* **A different store engine.** Tried as a spike on 2026-12-26 with SQLite, through a layer that
+  translates our SQL, and not taken up. It opened an in-memory store in 18 ms against 200 to 230,
+  recaptured a 40-unit schema in 1.6 to 1.7 s against 3.4 to 3.8, and ran `graphitron-model`'s tests
+  in 4:04 against 6:38, though 94 of the 1,493 failed there and may have stopped early. A small
+  capture into a warm store took the same time on both, and `sakila-example`'s generation 1:34
+  against 1:42. It planned one rule at 310 s until statistics were shipped with the store, so
+  planning would still need managing, and it has no counterpart to H2's file lock or console.
 * **Raising JUnit parallelism alone.** It is ruled out by the heap ceiling and the CPU floor; see B5.
 * **Dropping or sampling tests.** It is out of scope by the goal.
 

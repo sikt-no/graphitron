@@ -115,7 +115,7 @@ public final class FactAssertions {
             .toList();
         var document = named.size() == 1 ? named.getFirst() : null;
         var blocks = document == null ? List.<Block>of()
-            : CorpusExpectations.declaredBlocks(DSL.using(SQLDialect.SQLITE), document, text);
+            : CorpusExpectations.declaredBlocks(DSL.using(SQLDialect.H2), document, text);
         return new AssertionFile(file, document, blocks);
     }
 }

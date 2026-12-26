@@ -94,6 +94,19 @@ extend schema @expectEquals(relation: "graphitron_node_keycolumn", where: "type_
   Shorter,         0,        k2,          SDL_PINNED
   """)
 
+# Which tier answers each node, decided once: a pinned list is the author's whether or not it
+# resolves (Missing pins a column the table lacks and gets no key, never the primary key), the class's
+# published key where it resolves in full, and the primary key otherwise, a table without one
+# answering with nothing.
+extend schema @expectEquals(relation: "graphitron_node_key_tier", where: "type_name IN ('Lang', 'Unkeyed', 'Published', 'PublishedPinned', 'Missing')", rows: """
+  type_name,       column_origin
+  Lang,            CATALOG_PRIMARY_KEY
+  Missing,         SDL_PINNED
+  Published,       JOOQ_METADATA
+  PublishedPinned, SDL_PINNED
+  Unkeyed,         CATALOG_PRIMARY_KEY
+  """)
+
 # The id each node answers to and where it came from: the pinned typeId over everything, what the
 # table's class publishes on a node by inference, and otherwise the type's own name, whether or not
 # its key columns resolve. A type that is no node, here because it implements nothing or binds no

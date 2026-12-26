@@ -61,12 +61,6 @@
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
         </dependency>
-        <!-- Spike: the store's engine at run time; h2 stays for codegen and the console. -->
-        <dependency>
-            <groupId>org.xerial</groupId>
-            <artifactId>sqlite-jdbc</artifactId>
-            <version>3.55.0.0</version>
-        </dependency>
         <!--
             The consumer's GraphQL schema is one of the three sources capture reads, so the module
             that says what a schema fact is parses schemas itself. Not a leak upward: nothing here

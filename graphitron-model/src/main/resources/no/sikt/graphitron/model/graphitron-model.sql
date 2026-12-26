@@ -5593,11 +5593,35 @@ COMMENT ON COLUMN graphitron_node_keycolumn.graph_name IS 'the owning graph''s p
 COMMENT ON COLUMN graphitron_node_keycolumn.type_name IS 'the node type this column is part of the identity of. The foreign key is into graphitron_node, so a type that is not a node has no key columns here however well its table is keyed: the two questions are asked in that order and only one of them is about the catalog';
 COMMENT ON COLUMN graphitron_node_keycolumn.position IS 'the column''s place in the key tuple, numbered from zero in the order ids are built and read. The order is the whole reason this is a relation of its own rather than a list on the node: an id encoded against one order and decoded against another finds the wrong row rather than failing';
 COMMENT ON COLUMN graphitron_node_keycolumn.column_name IS 'the catalog column, spelled as the catalog spells it and not as whoever named it did. A pinned keyColumns entry and a generated class''s constant are both authored spellings that meet a catalog name here, so both are folded to resolve and neither spelling survives into this column; what was written stays in graphitron_ast_node_keycolumn_entry and in sql_node_key_column respectively';
-COMMENT ON COLUMN graphitron_node_keycolumn.column_origin IS 'which of the three populations answered: SDL_PINNED from @node(keyColumns:), JOOQ_METADATA from the backing class''s __NODE_KEY_COLUMNS, CATALOG_PRIMARY_KEY from the bound table''s own key. Repeated on every position rather than held once per type, the tier being uniform across a key tuple by construction: one tier answers for the whole list or none does, so the repetition is a functional dependency inside a derived relation and not a second grain';
+COMMENT ON COLUMN graphitron_node_keycolumn.column_origin IS 'which of the three populations answered: SDL_PINNED from @node(keyColumns:), JOOQ_METADATA from the backing class''s __NODE_KEY_COLUMNS, CATALOG_PRIMARY_KEY from the bound table''s own key. The per-node fact is graphitron_node_key_tier''s, and every position references it by foreign key, so a position cannot name a tier other than the one the node''s verdict states; the column stays here for the readers that still read it off the position';
 COMMENT ON COLUMN graphitron_node_keycolumn.column_name_upper IS 'the case fold of the column, stored so a reader matching an authored spelling against it compares two stored values and an index can serve. Minted here rather than left to each reader because this is where an authored name meets a catalog one and the crossing happens once: before this relation the answer was a spelling with nowhere to reach, so every consumer folded at its own join. It duplicates sql_column''s own fold of the same value, deliberately, the alternative being a join per reader for a column this relation already carries';
 COMMENT ON COLUMN graphitron_node_keycolumn.table_source_name IS 'the catalog source declaring the table this column belongs to. Carried, with the schema and table beside it, so the row can reference both the type''s binding and the column itself: without them the relation could name a column of some other table and nothing would say so';
 COMMENT ON COLUMN graphitron_node_keycolumn.table_schema IS 'the bound table''s schema, half of the reference that ties this column to the type''s own binding rather than to any table having such a column';
 COMMENT ON COLUMN graphitron_node_keycolumn.table_name IS 'the bound table, cascading with the catalog that declares it: a recrawled source takes its columns and these rows with it, which is the same lifetime rule graphitron_tabletype carries';
+
+-- Which tier answers a node's key columns, read by each tier's rule so none restates the tiers
+-- before it.
+CREATE TABLE graphitron_node_key_tier (
+  graph_name    VARCHAR NOT NULL,
+  type_name     VARCHAR NOT NULL,
+  column_origin VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  -- The node it is about, so a node that goes takes its row; the stage's prune removes one whose
+  -- tier no longer answers.
+  FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_node (graph_name, type_name)
+    ON DELETE CASCADE,
+  -- What a key column's origin references, so a position states the tier the node's verdict does.
+  UNIQUE (graph_name, type_name, column_origin),
+  CHECK (column_origin IN ('SDL_PINNED', 'JOOQ_METADATA', 'CATALOG_PRIMARY_KEY'))
+);
+COMMENT ON TABLE graphitron_node_key_tier IS 'Which tier answers a node''s key columns: one row per node type over a table. For example a Customer pinning keyColumns: ["email"] is SDL_PINNED, a node whose table''s class publishes a key resolving in full is JOOQ_METADATA, and a Film with neither is CATALOG_PRIMARY_KEY.';
+COMMENT ON COLUMN graphitron_node_key_tier.graph_name IS 'the owning graph''s partition, carried from the node';
+COMMENT ON COLUMN graphitron_node_key_tier.type_name IS 'the node type; with the graph, the key';
+COMMENT ON COLUMN graphitron_node_key_tier.column_origin IS 'the tier, named as graphitron_node_keycolumn.column_origin names it: SDL_PINNED where the node''s @node pins keyColumns, whether or not they resolve; else JOOQ_METADATA where the table''s class publishes a node key every position of which resolves to exactly one column of the table; else CATALOG_PRIMARY_KEY, the table''s primary key, which a table with none answers with nothing. The per-node fact every key column''s origin references; a node whose tier changes is deleted and inserted again, its key columns with it';
+
+-- A key column's tier is its node's, which is declared after the key columns.
+ALTER TABLE graphitron_node_keycolumn ADD FOREIGN KEY (graph_name, type_name, column_origin)
+  REFERENCES graphitron_node_key_tier (graph_name, type_name, column_origin) ON DELETE CASCADE;
 
 -- The nodes a node id is encoded for straight from the table's primary key, read by the outbox key
 -- rule, which encodes a written row's id from it without another read.
@@ -15470,6 +15494,7 @@ INSERT INTO meta_stage_write VALUES
   ('argmapping-candidates', 'graphitron_argmapping_candidate'),
   ('node-key-columns', 'graphitron_node_keycolumn'),
   ('node-key-columns', 'graphitron_node_key_is_primary'),
+  ('node-key-columns', 'graphitron_node_key_tier'),
   ('node-key-columns', 'graphitron_entry_defect'),
   ('node-key-columns', 'graphitron_defect'),
   ('node-key-columns', 'graphitron_defect_detail'),
@@ -19734,6 +19759,10 @@ INSERT INTO meta_relation VALUES
    'A node whose key is the primary key of the table it is bound to: one row per such node type, its key columns being exactly the primary key''s columns.',
    'For example a Film over a film table keyed by film_id, its id resolved from that key, gives one row, and a Customer pinning keyColumns: ["email"] gives none.',
    'Stated once because the outbox key rule builds on it in two arms, a written row''s node id and a returned record''s, which spelled it in a common table expression the rule files no longer hold. A fact of the node, so it keeps the node''s grain; a reader asking for the one node over a table joins graphitron_node_table for that. Written by the node-key-columns stage after the key columns it compares, the earliest stage holding them, from the node''s binding and the catalog''s primary key: as many key columns as the primary key has, each of them one of its columns.'),
+  ('graphitron_node_key_tier', 'node-type', 'graphitron',
+   'Which tier answers a node''s key columns: one row per node type over a table.',
+   'For example a Customer pinning keyColumns: ["email"] is SDL_PINNED, a node whose table''s class publishes a key resolving in full is JOOQ_METADATA, and a Film with neither is CATALOG_PRIMARY_KEY.',
+   'The three tiers of graphitron_node_keycolumn are tried in a fixed order and one answers, so each lower tier depends on whether the ones above it answered. Each tier''s rule used to restate those conditions from the same facts, a rule being unable to read what another staged, and two spellings of one verdict agree only until one changes. Stated once, here, every tier joins the verdict naming it. Written by the node-key-columns stage first, before the tiers it decides, from the node''s binding, the authored keyColumns and the catalog''s published node key, all upstream of it.'),
   ('graphitron_node_keycolumn', 'node-key-position', 'graphitron',
    'A node type''s key columns, in key order and resolved against the table it is bound to: one row per position, naming a column the catalog has.',
    'For example a Customer over the customer table draws its primary key columns, an author pinning keyColumns: ["email"] draws that column instead, and a pinned name the table does not have draws nothing at all.',
