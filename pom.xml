@@ -34,6 +34,8 @@
     </modules>
 
     <properties>
+        <!-- Stated so a plugin's own <skip> can read it; -Pquick and -Dmaven.test.skip override it. -->
+        <maven.test.skip>false</maven.test.skip>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <!-- StallGuard's bound, in idle minutes; surefire's systemPropertyVariables below say why. A

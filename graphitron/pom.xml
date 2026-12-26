@@ -340,6 +340,8 @@
                         <phase>generate-test-sources</phase>
                         <goals><goal>exec</goal></goals>
                         <configuration>
+                            <!-- Its class is a test class, which a build that skips tests does not compile. -->
+                            <skip>${maven.test.skip}</skip>
                             <!-- Empty unless -Pcoverage: then the agent prepare-generate-agent set,
                                  which the java launcher reads from this variable. -->
                             <environmentVariables>
