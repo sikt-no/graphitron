@@ -22,8 +22,12 @@ and on a recapture alike, and every build and `graphitron:dev` round gets the di
 
 ## Finding: the saving does not pay for the mechanism
 
-Spiked and measured on 2026-12-26, on a 4-core sandbox. The recommendation is to discard this item;
-that is Alf's and Filip's to decide.
+Spiked and measured on 2026-12-26, on a 4-core sandbox. The code is on the branch
+`spike/capture-skips-absent-input`, commit `542e8d589`, one commit on trunk's `d61cfc711` and not for
+trunk: `RuleInputs` is the scanner, `RuleText` asks it, `WriteTimes` holds the memo, and
+`-Dgraphitron.skip` takes `off`, `on`, `check` (run what would be skipped and refuse a row) or `all`
+(skip the housekeeping too). The recommendation is to discard this item; that is Alf's and Filip's to
+decide.
 
 **The cost is planning, not the number of statements.** In a first capture of `ScaledSchemaFixture` at
 4 units in a warm JVM, about 1,900 ms, preparing rules that then yield no row takes about 1,300 ms.
