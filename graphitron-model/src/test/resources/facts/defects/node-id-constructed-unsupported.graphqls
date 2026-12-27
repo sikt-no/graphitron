@@ -1,0 +1,55 @@
+# An id of a node a @construct builds that no developer code takes. ConstructedLanguage carries @node
+# and no @table, keyed by the language_id slot Film.originalLanguage fills. Query.filmsByLanguage takes
+# such an id with no @service, @condition or @routine and no @outbox: it would filter the field's query
+# on a table the node does not have, so it is deferred at the @nodeId (NODE_ID_CONSTRUCTED_UNSUPPORTED),
+# and binds no column, so no COLUMN_UNRESOLVED stands beside it. The near
+# miss, Query.untyped, hands the whole id to a @service's int, a parameter of one value: developer code
+# takes it, so it is not deferred, and it is refused as a node over a table's id would be
+# (NODE_ID_KEY_ARITY_EXCEEDS_SLOT). The same holds in a bean a method takes: Query.pick builds
+# LanguagePickInput into a ConstructedLanguagePick, whose Integer languageId holds one value and no
+# whole key fits, NODE_ID_KEY_ARITY_EXCEEDS_SLOT at the @nodeId; its near miss, language, a
+# Record1<Integer>, takes the whole key as a tuple, RECORD_N.
+
+interface Node { id: ID! }
+
+type Film @table(name: "film") {
+  title: String
+  originalLanguage: ConstructedLanguage @construct(argMapping: "language_id: original_language_id")
+}
+
+type ConstructedLanguage implements Node @node(typeId: "ConstructedLanguage", keyColumns: ["language_id"]) {
+  id: ID! @nodeId
+}
+
+input LanguagePickInput {
+  language: ID @nodeId(typeName: "ConstructedLanguage")
+  languageId: ID @nodeId(typeName: "ConstructedLanguage")
+}
+
+type Query {
+  pick(in: LanguagePickInput!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ConstructedLanguagePickService", method: "pick", argMapping: "pick: in"})
+  filmsByLanguage(language: ID @nodeId(typeName: "ConstructedLanguage")): [Film!]!
+  untyped(ids: ID @nodeId(typeName: "ConstructedLanguage")): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdSlotService", method: "untyped"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,                        code
+  Query.filmsByLanguage(language:),  NODE_ID_CONSTRUCTED_UNSUPPORTED
+  Query.untyped(ids:),               NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  LanguagePickInput.languageId,      NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_constructed", rows: """
+  coordinate,                        node_type_name
+  Query.filmsByLanguage(language:),  ConstructedLanguage
+  Query.untyped(ids:),               ConstructedLanguage
+  Query.pick(in.language:),          ConstructedLanguage
+  Query.pick(in.languageId:),        ConstructedLanguage
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape", rows: """
+  coordinate,                            node_type_name,      backing,     decode_shape
+  Query.pick(in.language:),              ConstructedLanguage, CONSTRUCTED, RECORD_N
+  """)

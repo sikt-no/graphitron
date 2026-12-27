@@ -8,6 +8,8 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_CONSTRUCTED_KEYED;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEY_WRITTEN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_ID_TYPE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_OVER_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
@@ -236,5 +238,48 @@ public final class NodeIdEncoderQuery {
             .fetch(r -> new ForeignShape(r.value1(), List.of(r.value2().split(" "))))
             .forEach(shapes::add);
         return List.copyOf(shapes);
+    }
+
+    /**
+     * A node a {@code @construct} builds, as its ids decode: its type name and type id, and its key
+     * slots in key order, each with the Java type its component holds.
+     */
+    public record ConstructedNode(String typeName, String typeId, List<KeySlot> slots) {
+        public ConstructedNode {
+            slots = List.copyOf(slots);
+        }
+    }
+
+    /** One key slot of a {@link ConstructedNode}: its name and its component's Java type. */
+    public record KeySlot(String name, String javaType) {}
+
+    /**
+     * The nodes a {@code @construct} builds whose every key slot a construct fills, as
+     * {@code graphitron_node_constructed_keyed} states them, in type order, so the encoder can decode an
+     * id of one into its key slots' values: a node with an unfilled slot is {@code NODE_KEY_SLOT_UNFILLED}'s
+     * and decodes nowhere.
+     */
+    public static List<ConstructedNode> readConstructed(StoreHandle store) {
+        var k = GRAPHITRON_NODE_CONSTRUCTED_KEYED;
+        var g = GRAPHITRON_NODE;
+        var w = GRAPHITRON_NODE_KEY_WRITTEN;
+        var cc = GRAPHITRON_CONSTRUCT_COMPONENT;
+        var slots = new java.util.LinkedHashMap<String, java.util.List<KeySlot>>();
+        var typeIds = new java.util.HashMap<String, String>();
+        store.dsl()
+            .select(k.TYPE_NAME, g.TYPE_ID, w.SPELLING, cc.JAVA_TYPE)
+            .from(k)
+            .join(g).on(g.GRAPH_NAME.eq(k.GRAPH_NAME), g.TYPE_NAME.eq(k.TYPE_NAME))
+            .join(w).on(w.GRAPH_NAME.eq(k.GRAPH_NAME), w.TYPE_NAME.eq(k.TYPE_NAME))
+            .join(cc).on(cc.GRAPH_NAME.eq(w.GRAPH_NAME), cc.TYPE_NAME.eq(w.TYPE_NAME), cc.SLOT.eq(w.SPELLING))
+            .where(k.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(k.TYPE_NAME, w.POSITION)
+            .forEach(r -> {
+                typeIds.put(r.value1(), r.value2());
+                slots.computeIfAbsent(r.value1(), t -> new java.util.ArrayList<>()).add(new KeySlot(r.value3(), r.value4()));
+            });
+        var out = new java.util.ArrayList<ConstructedNode>();
+        slots.forEach((type, keySlots) -> out.add(new ConstructedNode(type, typeIds.get(type), keySlots)));
+        return List.copyOf(out);
     }
 }

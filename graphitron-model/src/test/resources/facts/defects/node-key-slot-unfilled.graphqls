@@ -44,3 +44,9 @@ extend schema @expectEquals(relation: "graphitron_node_key_slot", rows: """
   PairNode,   1
   SingleNode, 0
   """)
+
+# Only the near miss has every key slot filled, so only its key has a type at every position.
+extend schema @expectEquals(relation: "graphitron_node_constructed_keyed", rows: """
+  type_name
+  SingleNode
+  """)

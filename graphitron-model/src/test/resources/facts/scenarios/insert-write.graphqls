@@ -79,7 +79,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
 
 # An ID the insert returns, or an ID field of the payload it returns, with neither @nodeId nor @field,
 # is the id of the one node over the table it writes.
-extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type", where: "basis = 'WRITTEN_TABLE_NODE_TYPE'", rows: """
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_over_table", where: "basis = 'WRITTEN_TABLE_NODE_TYPE'", rows: """
   coordinate,                  node_type_name
   Mutation.addFilmId,          Film
   Mutation.addFilmIdPayload.id, Film

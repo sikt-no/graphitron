@@ -11,7 +11,7 @@ SELECT t.graph_name,
        k.table_schema,
        k.table_name,
        k.column_name
-  FROM graphitron_occurrence_node_id_type t
+  FROM graphitron_occurrence_node_id_type_over_table t
   JOIN graphitron_node_keycolumn k
     ON k.graph_name = t.graph_name AND k.type_name = t.node_type_name
  WHERE t.graph_name = ?1

@@ -1,4 +1,4 @@
--- One rule's node id decisions in graphitron_occurrence_node_id_type, which its stage writes from
+-- One rule's node id decisions in graphitron_occurrence_node_id_type_over_table, which its stage writes from
 -- each of the decision files in turn; no two of them decide the same occurrence and table.
 -- A bare @nodeId on an output field with a @reference: the one node over the table it reaches.
 SELECT DISTINCT o.graph_name,
@@ -9,7 +9,8 @@ SELECT DISTINCT o.graph_name,
        nt.table_source_name,
        nt.table_schema,
        nt.table_name,
-       CAST(NULL AS VARCHAR) AS discriminating_container
+       CAST(NULL AS VARCHAR) AS discriminating_container,
+       'TABLE' AS backing
   FROM graphitron_occurrence o
   JOIN graphitron_binding_claim cl
     ON cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate

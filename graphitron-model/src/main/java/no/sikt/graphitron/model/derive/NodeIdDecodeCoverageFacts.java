@@ -28,6 +28,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
@@ -77,7 +78,8 @@ public final class NodeIdDecodeCoverageFacts {
         GRAPHITRON_TYPE_SCHEMA_REACH, GRAPHITRON_TYPE_MEMBER, GRAPHITRON_OCCURRENCE,
         GRAPHITRON_FIELD, GRAPHITRON_ARGUMENT,
         GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION, GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER,
-        GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER);
+        GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE, GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE,
+        GRAPHITRON_OCCURRENCE_CALL_PARAMETER);
 
     /**
      * One authored decoding instruction at one use site: where it is, what node type it decodes
@@ -296,7 +298,12 @@ public final class NodeIdDecodeCoverageFacts {
                 cp.CALL.eq(sp.CALL), cp.POSITION.eq(sp.POSITION),
                 cp.CALL_KIND.in(PROJECTION_READING_CALL_KINDS))
             .join(d).on(d.GRAPH_NAME.eq(sp.GRAPH_NAME), d.COORDINATE.eq(sp.COORDINATE), d.SLOT.eq(sp.SLOT),
-                d.BOUND.eq(pj.BOUND))
+                d.NODE_TYPE_NAME.eq(pj.NODE_TYPE_NAME))
+            // A node over a table's decodes: a node a @construct builds decodes with no table helper.
+            .join(GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE).on(
+                GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE.GRAPH_NAME.eq(d.GRAPH_NAME),
+                GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE.COORDINATE.eq(d.COORDINATE),
+                GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE.NODE_TYPE_NAME.eq(d.NODE_TYPE_NAME))
             .join(o).on(o.GRAPH_NAME.eq(pj.GRAPH_NAME), o.COORDINATE.eq(pj.COORDINATE))
             .leftJoin(ra).on(ra.GRAPH_NAME.eq(o.GRAPH_NAME), ra.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .where(pj.GRAPH_NAME.eq(graphName))

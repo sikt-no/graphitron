@@ -104,7 +104,7 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
        'WRITE_ID_OF_ANOTHER_TABLE', t.table_name, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer_write w
   JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
-  JOIN graphitron_occurrence_node_id_type t ON t.graph_name = o.graph_name AND t.coordinate = o.coordinate
+  JOIN graphitron_occurrence_node_id_type_over_table t ON t.graph_name = o.graph_name AND t.coordinate = o.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE w.graph_name = ?1
    AND NOT (t.table_source_name = w.table_source_name AND t.table_schema = w.table_schema
@@ -119,7 +119,7 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
   FROM graphitron_occurrence_producer_write w
   JOIN graphitron_occurrence o
     ON o.graph_name = w.graph_name AND o.parent_coordinate = w.coordinate AND o.kind = 'FIELD'
-  JOIN graphitron_occurrence_node_id_type t ON t.graph_name = o.graph_name AND t.coordinate = o.coordinate
+  JOIN graphitron_occurrence_node_id_type_over_table t ON t.graph_name = o.graph_name AND t.coordinate = o.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE w.graph_name = ?1
    AND NOT (t.table_source_name = w.table_source_name AND t.table_schema = w.table_schema

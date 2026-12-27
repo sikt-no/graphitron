@@ -1,4 +1,4 @@
--- One rule's node id decisions in graphitron_occurrence_node_id_type, which its stage writes from
+-- One rule's node id decisions in graphitron_occurrence_node_id_type_over_table, which its stage writes from
 -- each of the decision files in turn; no two of them decide the same occurrence and table.
 -- An argument's or input field's bare @nodeId: the node its need reaches, the need's target where
 -- that is a node, else the one node over the table it lands on. A slot with several needs decides
@@ -13,7 +13,8 @@ SELECT DISTINCT o.graph_name,
        bt.table_source_name,
        bt.table_schema,
        bt.table_name,
-       CAST(NULL AS VARCHAR) AS discriminating_container
+       CAST(NULL AS VARCHAR) AS discriminating_container,
+       'TABLE' AS backing
   FROM graphitron_binding_claim cl
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate

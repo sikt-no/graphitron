@@ -91,7 +91,7 @@ public final class OccurrenceNodeIdSlots {
         // Read off the parameters and records just merged.
         var pj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
         RuleText.stage(dsl, pj, List.of(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.NODE_TYPE_NAME),
-            List.of(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.COORDINATE, pj.NODE_TYPE_NAME, pj.BOUND,
+            List.of(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.COORDINATE, pj.NODE_TYPE_NAME,
                 pj.KEY_POSITION),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_node_id_slot_projection_rule", graph);
         var rc = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_COLUMN;

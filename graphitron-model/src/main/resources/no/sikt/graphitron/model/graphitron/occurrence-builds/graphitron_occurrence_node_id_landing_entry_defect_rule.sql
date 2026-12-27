@@ -12,7 +12,9 @@ SELECT o.graph_name,
        'NODE_ID_TABLE_WITHOUT_RECORD' AS code,
        MIN(k.table_schema || '.' || k.table_name) AS detail,
        'occurrence-builds' AS stage
-  FROM (SELECT s.graph_name, s.coordinate, s.bound FROM graphitron_occurrence_node_id_shape s
+  FROM (SELECT s.graph_name, s.coordinate, t.bound FROM graphitron_occurrence_node_id_shape s
+          JOIN graphitron_occurrence_node_id_type_over_table t
+            ON t.graph_name = s.graph_name AND t.coordinate = s.coordinate AND t.node_type_name = s.node_type_name
          WHERE s.graph_name = ?1
         UNION
         SELECT n.graph_name, n.coordinate, n.bound

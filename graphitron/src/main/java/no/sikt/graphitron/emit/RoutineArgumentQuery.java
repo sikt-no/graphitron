@@ -21,6 +21,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_CONSTRUCTED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_ROUTINE_PARAMETER;
@@ -92,13 +94,22 @@ public final class RoutineArgumentQuery {
     /**
      * A node id decoded into its node's key and one column of it taken: the node id occurrence, the
      * node table it is decoded as ({@link NodeIdDecodeQuery#resolve}'s {@code bound}), and the
-     * generated name of the key column the parameter takes.
+     * generated name of the key column the parameter takes; of a node a {@code @construct} builds,
+     * the node and the key slot's position in place of the table and column.
      */
-    public record KeyValue(String coordinate, String bound, String columnJavaName) {
+    public record KeyValue(String coordinate, String bound, String columnJavaName,
+                           Optional<BuildQuery.Result.Constructed> constructed) {
         public KeyValue {
             Objects.requireNonNull(coordinate, "coordinate");
-            Objects.requireNonNull(bound, "bound");
-            Objects.requireNonNull(columnJavaName, "columnJavaName");
+            Objects.requireNonNull(constructed, "constructed");
+            if (constructed.isEmpty()) {
+                Objects.requireNonNull(bound, "bound");
+                Objects.requireNonNull(columnJavaName, "columnJavaName");
+            }
+        }
+
+        public KeyValue(String coordinate, String bound, String columnJavaName) {
+            this(coordinate, bound, columnJavaName, Optional.empty());
         }
     }
 
@@ -118,6 +129,8 @@ public final class RoutineArgumentQuery {
         var sp = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
         var sh = GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
         var pj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
+        var sto = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
+        var sco = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_CONSTRUCTED;
         var kp = GRAPHITRON_OCCURRENCE_NODE_ID;
         var col = SQL_COLUMN;
         var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
@@ -131,8 +144,9 @@ public final class RoutineArgumentQuery {
         var byKey = new LinkedHashMap<String, List<Argument>>();
         store.dsl()
             .select(pr.COORDINATE, p.POSITION, p.JOOQ_NAME, p.BINDING_TYPE, path, sp.COORDINATE,
-                sh.DECODE_SHAPE, sh.BOUND, col.JOOQ_NAME,
-                when(e.EXTRACTION.eq("SCALAR_COMPONENT"), e.COMPONENT), scalar, e.EXTRACTION)
+                sh.DECODE_SHAPE, sto.BOUND, col.JOOQ_NAME,
+                when(e.EXTRACTION.eq("SCALAR_COMPONENT"), e.COMPONENT), scalar, e.EXTRACTION, sco.NODE_TYPE_NAME,
+                when(sco.NODE_TYPE_NAME.isNotNull(), pj.KEY_POSITION))
             .from(pr)
             .join(p).on(p.SOURCE_NAME.eq(pr.ROUTINE_SOURCE_NAME), p.TABLE_SCHEMA.eq(pr.TABLE_SCHEMA),
                 p.ROUTINE_NAME.eq(pr.ROUTINE_NAME))
@@ -146,8 +160,12 @@ public final class RoutineArgumentQuery {
                 sp.CALL.eq(c.CALL), sp.POSITION.eq(c.POSITION))
             .leftJoin(sh).on(sh.GRAPH_NAME.eq(sp.GRAPH_NAME), sh.COORDINATE.eq(sp.COORDINATE),
                 sh.SLOT.eq(sp.SLOT), sh.DECODE_SHAPE.eq("KEY_VALUE"))
+            .leftJoin(sto).on(sto.GRAPH_NAME.eq(sh.GRAPH_NAME), sto.COORDINATE.eq(sh.COORDINATE),
+                sto.NODE_TYPE_NAME.eq(sh.NODE_TYPE_NAME))
+            .leftJoin(sco).on(sco.GRAPH_NAME.eq(sh.GRAPH_NAME), sco.COORDINATE.eq(sh.COORDINATE),
+                sco.NODE_TYPE_NAME.eq(sh.NODE_TYPE_NAME))
             .leftJoin(pj).on(pj.GRAPH_NAME.eq(sp.GRAPH_NAME), pj.CALL_COORDINATE.eq(sp.CALL_COORDINATE),
-                pj.CALL.eq(sp.CALL), pj.POSITION.eq(sp.POSITION), pj.BOUND.eq(sh.BOUND))
+                pj.CALL.eq(sp.CALL), pj.POSITION.eq(sp.POSITION), pj.NODE_TYPE_NAME.eq(sh.NODE_TYPE_NAME))
             .leftJoin(kp).on(kp.GRAPH_NAME.eq(pj.GRAPH_NAME), kp.COORDINATE.eq(pj.COORDINATE),
                 kp.NODE_TYPE_NAME.eq(pj.NODE_TYPE_NAME), kp.POSITION.eq(pj.KEY_POSITION))
             .leftJoin(col).on(col.SOURCE_NAME.eq(kp.TABLE_SOURCE_NAME), col.TABLE_SCHEMA.eq(kp.TABLE_SCHEMA),
@@ -168,7 +186,10 @@ public final class RoutineArgumentQuery {
                         lists.add(i);
                     }
                 }
-                Optional<KeyValue> decode = r.value7() == null || r.value9() == null ? Optional.empty()
+                Optional<KeyValue> decode = r.value7() != null && r.value13() != null
+                    ? Optional.of(new KeyValue(r.value6(), null, null, Optional.of(
+                        new BuildQuery.Result.Constructed(r.value13(), Optional.ofNullable(r.value14())))))
+                    : r.value7() == null || r.value9() == null ? Optional.empty()
                     : Optional.of(new KeyValue(r.value6(), r.value8(), r.value9()));
                 Optional<String> named = Optional.ofNullable(r.value10());
                 arguments.add(new Argument(r.value3(), r.value4(), steps.stream().map(Step::name).toList(),

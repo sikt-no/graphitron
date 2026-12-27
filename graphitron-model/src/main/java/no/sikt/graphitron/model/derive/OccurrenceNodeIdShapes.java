@@ -22,8 +22,13 @@ public final class OccurrenceNodeIdShapes {
     /** States the shape of every node id at every slot it fits. */
     public static void write(DSLContext dsl, String graph) {
         var d = GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
-        RuleText.stage(dsl, d, List.of(d.GRAPH_NAME, d.COORDINATE, d.SLOT, d.BOUND),
-            List.of(d.GRAPH_NAME, d.COORDINATE, d.SLOT, d.BOUND, d.DECODE_SHAPE), noCondition(),
-            "graphitron", "occurrence-builds", "graphitron_occurrence_node_id_shape_rule", graph);
+        var key = List.of(d.GRAPH_NAME, d.COORDINATE, d.SLOT, d.NODE_TYPE_NAME);
+        var columns = List.of(d.GRAPH_NAME, d.COORDINATE, d.SLOT, d.NODE_TYPE_NAME, d.BACKING, d.DECODE_SHAPE);
+        var rules = List.of("graphitron_occurrence_node_id_shape_rule",
+            "graphitron_occurrence_node_id_shape_constructed_rule");
+        RuleText.fill(dsl, d, key, columns, "graphitron", "occurrence-builds", rules,
+            java.util.Collections.nCopies(rules.size(), new Object[] {graph}));
+        RuleText.prune(dsl, d, key, noCondition(), graph);
+        RuleText.merge(dsl, d, key, key, columns, graph);
     }
 }

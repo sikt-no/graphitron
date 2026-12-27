@@ -124,6 +124,19 @@ public class NodeIdEncoderClassGenerator {
                                           List<NodeIdEncoderQuery.ForeignShape> foreign,
                                           List<NodeIdEncoderQuery.Container> containers, String outputPackage,
                                           List<LegacyKeyShape> legacyKeyShapes) {
+        return generate(nodes, foreign, containers, List.of(), outputPackage, legacyKeyShapes);
+    }
+
+    /**
+     * {@link #generate(List, List, List, String, List)}, with a {@code decode<TypeName>} and a strict
+     * {@code decode<TypeName>OrThrow} for each node a {@code @construct} builds in {@code constructed},
+     * decoding an id of one into a tuple of its key slots' values.
+     */
+    public static List<TypeSpec> generate(List<NodeIdEncoderQuery.Node> nodes,
+                                          List<NodeIdEncoderQuery.ForeignShape> foreign,
+                                          List<NodeIdEncoderQuery.Container> containers,
+                                          List<NodeIdEncoderQuery.ConstructedNode> constructed, String outputPackage,
+                                          List<LegacyKeyShape> legacyKeyShapes) {
         var columnValues = ClassName.get(outputPackage + ".util", ColumnValuesClassGenerator.CLASS_NAME);
         var privateCtor = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PRIVATE)
@@ -389,6 +402,10 @@ public class NodeIdEncoderClassGenerator {
         for (NodeIdEncoderQuery.Container container : containers) {
             classBuilder.addMethod(buildMemberOf(container, outputPackage, encoderClass));
         }
+        for (NodeIdEncoderQuery.ConstructedNode node : constructed) {
+            classBuilder.addMethod(buildConstructedDecode(node));
+            classBuilder.addMethod(buildConstructedDecodeOrThrow(node, outputPackage, encoderClass));
+        }
         for (NodeIdEncoderQuery.ForeignShape shape : foreign) {
             classBuilder.addMethod(buildForeignEncode(shape.typeId(),
                 shape.bindingTypes().stream().map(CatalogRefs::decodeBindingType).toList()));
@@ -570,6 +587,56 @@ public class NodeIdEncoderClassGenerator {
 
         b.addStatement("return rec");
         return b.build();
+    }
+
+    /** The key tuple type of a node a {@code @construct} builds: {@code RecordN} of its slots' types. */
+    static TypeName constructedRecordType(NodeIdEncoderQuery.ConstructedNode node) {
+        return ParameterizedTypeName.get(ClassName.get("org.jooq", "Record" + node.slots().size()),
+            node.slots().stream().map(s -> (TypeName) ClassName.bestGuess(s.javaType())).toArray(TypeName[]::new));
+    }
+
+    /**
+     * Emits {@code static RecordN<T1..TN> decode<TypeName>(String base64Id)} for a node a
+     * {@code @construct} builds: the id's values checked as values of its key slots' types, in key
+     * order, or {@code null} as for a table node. The slots name no table, so each is a field of its
+     * name and its component's type.
+     */
+    private static MethodSpec buildConstructedDecode(NodeIdEncoderQuery.ConstructedNode node) {
+        TypeName recordType = constructedRecordType(node);
+        int n = node.slots().size();
+        var fields = CodeBlock.join(node.slots().stream()
+            .map(s -> CodeBlock.of("$T.field($T.name($S), $T.class)", DSL, DSL, s.name(), ClassName.bestGuess(s.javaType())))
+            .toList(), ", ");
+        var values = CodeBlock.join(java.util.stream.IntStream.range(0, n)
+            .mapToObj(i -> CodeBlock.of("$T.class.cast(values[$L])", ClassName.bestGuess(node.slots().get(i).javaType()), i))
+            .toList(), ", ");
+        return MethodSpec.methodBuilder(NodeIdHelperNames.decode(node.typeName()))
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(recordType)
+            .addParameter(String.class, "base64Id")
+            .addStatement("Object[] values = decodeColumns($S, base64Id, $L)", node.typeId(), fields)
+            .addStatement("if (values == null) return null")
+            .addStatement("$T rec = $T.using($T.DEFAULT).newRecord($L)", recordType, DSL, SQL_DIALECT, fields)
+            .addStatement("rec.values($L)", values)
+            .addStatement("return rec")
+            .build();
+    }
+
+    /** The strict {@code decode<TypeName>OrThrow} of a node a {@code @construct} builds. */
+    private static MethodSpec buildConstructedDecodeOrThrow(NodeIdEncoderQuery.ConstructedNode node,
+                                                            String outputPackage, ClassName encoderClass) {
+        TypeName recordType = constructedRecordType(node);
+        return MethodSpec.methodBuilder(NodeIdHelperNames.decodeOrThrow(node.typeName()))
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(recordType)
+            .addParameter(String.class, "base64Id")
+            .addStatement("$T key = $L(base64Id)", recordType, NodeIdHelperNames.decode(node.typeName()))
+            .beginControlFlow("if (key == null)")
+            .addCode(NodeIdDecodeFailure.throwStatement(outputPackage, encoderClass,
+                node.typeId(), node.typeName(), "base64Id", "base64Id"))
+            .endControlFlow()
+            .addStatement("return key")
+            .build();
     }
 
     /**

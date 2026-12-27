@@ -43,8 +43,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_CONVERSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIST_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_CARRIED;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_CONSTRUCTED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
@@ -68,8 +69,10 @@ import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
+import static org.jooq.impl.DSL.selectDistinct;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.when;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.countDistinct;
 
@@ -224,12 +227,16 @@ public final class ConditionQuery {
      * How a node id lands at the parameter it fills, at one node table, as
      * {@code graphitron_occurrence_node_id_shape} states it at the parameter's slot: the decode shape,
      * the node table it decodes for, the generated name of the one key column an {@code argMapping}
-     * pair projects into the parameter where one does, and the parameter's erased class.
+     * pair projects into the parameter where one does, and the parameter's erased class. Of a node a
+     * {@code @construct} builds, the node in place of the table and the key position a pair projects.
      */
-    public record NodeIdShape(String shape, String bound, String projectedColumn, String erasedClass) {
+    public record NodeIdShape(String shape, String bound, String projectedColumn, String erasedClass,
+                              String constructedNode, Integer keyPosition) {
         public NodeIdShape {
             Objects.requireNonNull(shape, "shape");
-            Objects.requireNonNull(bound, "bound");
+            if ((bound == null) == (constructedNode == null)) {
+                throw new IllegalArgumentException("a node id shape decodes for a table or a constructed node");
+            }
         }
     }
 
@@ -432,7 +439,7 @@ public final class ConditionQuery {
         // discriminated container's members share the table, the column and value that say a row is
         // it; none where it binds no node on that table.
         var nk = GRAPHITRON_OCCURRENCE_NODE_ID.as("nk");
-        var nt = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE.as("nt");
+        var nt = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE.as("nt");
         var gn = GRAPHITRON_NODE;
         var dp = GRAPHITRON_DISCRIMINATED_PARTICIPANT;
         var dc = GRAPHITRON_DISCRIMINATE_COLUMN;
@@ -521,24 +528,32 @@ public final class ConditionQuery {
         var nsl = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT.as("nsl");
         var nsh = GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE.as("nsh");
         var npj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION.as("npj");
+        var nto = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE.as("nto");
+        var nct = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_CONSTRUCTED.as("nct");
         var nkp = GRAPHITRON_OCCURRENCE_NODE_ID.as("nkp");
         var nkc = SQL_COLUMN.as("nkc");
         var shapes = multiset(
-            select(nsh.DECODE_SHAPE, nsh.BOUND, nkc.JOOQ_NAME, nsl.ERASED_CLASS)
+            selectDistinct(nsh.DECODE_SHAPE, nto.BOUND, nkc.JOOQ_NAME, nsl.ERASED_CLASS, nct.NODE_TYPE_NAME,
+                    when(nct.NODE_TYPE_NAME.isNotNull(), npj.KEY_POSITION))
                 .from(nsp)
                 .join(nsl).on(nsl.GRAPH_NAME.eq(nsp.GRAPH_NAME), nsl.COORDINATE.eq(nsp.COORDINATE),
                     nsl.SLOT.eq(nsp.SLOT))
                 .join(nsh).on(nsh.GRAPH_NAME.eq(nsp.GRAPH_NAME), nsh.COORDINATE.eq(nsp.COORDINATE),
                     nsh.SLOT.eq(nsp.SLOT))
+                // A node over a table's shapes, by its table; a node a @construct builds's, by the node.
+                .leftJoin(nto).on(nto.GRAPH_NAME.eq(nsh.GRAPH_NAME), nto.COORDINATE.eq(nsh.COORDINATE),
+                    nto.NODE_TYPE_NAME.eq(nsh.NODE_TYPE_NAME))
+                .leftJoin(nct).on(nct.GRAPH_NAME.eq(nsh.GRAPH_NAME), nct.COORDINATE.eq(nsh.COORDINATE),
+                    nct.NODE_TYPE_NAME.eq(nsh.NODE_TYPE_NAME))
                 .leftJoin(npj).on(npj.GRAPH_NAME.eq(nsp.GRAPH_NAME), npj.CALL_COORDINATE.eq(nsp.CALL_COORDINATE),
-                    npj.CALL.eq(nsp.CALL), npj.POSITION.eq(nsp.POSITION), npj.BOUND.eq(nsh.BOUND))
+                    npj.CALL.eq(nsp.CALL), npj.POSITION.eq(nsp.POSITION), npj.NODE_TYPE_NAME.eq(nsh.NODE_TYPE_NAME))
                 .leftJoin(nkp).on(nkp.GRAPH_NAME.eq(npj.GRAPH_NAME), nkp.COORDINATE.eq(npj.COORDINATE),
                     nkp.NODE_TYPE_NAME.eq(npj.NODE_TYPE_NAME), nkp.POSITION.eq(npj.KEY_POSITION))
                 .leftJoin(nkc).on(nkc.SOURCE_NAME.eq(nkp.TABLE_SOURCE_NAME), nkc.TABLE_SCHEMA.eq(nkp.TABLE_SCHEMA),
                     nkc.TABLE_NAME.eq(nkp.TABLE_NAME), nkc.COLUMN_NAME.eq(nkp.COLUMN_NAME))
                 .where(nsp.GRAPH_NAME.eq(cp.GRAPH_NAME), nsp.CALL_COORDINATE.eq(cp.COORDINATE),
                     nsp.CALL.eq(cp.CALL), nsp.POSITION.eq(cp.POSITION))
-                .orderBy(nsh.BOUND))
+                .orderBy(nto.BOUND, nct.NODE_TYPE_NAME))
             .convertFrom(r -> r.map(Records.mapping(NodeIdShape::new)));
         var bp = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER.as("bp");
         var be = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION.as("be");

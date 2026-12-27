@@ -825,7 +825,8 @@ public class GraphQLRewriteGenerator {
             case NODE_ID_ENCODER -> NodeIdEncoderClassGenerator.generate(
                 no.sikt.graphitron.emit.NodeIdEncoderQuery.read(store),
                 no.sikt.graphitron.emit.NodeIdEncoderQuery.readForeignShapes(store),
-                no.sikt.graphitron.emit.NodeIdEncoderQuery.readContainers(store), outputPackage, legacyKeyShapes.shapes());
+                no.sikt.graphitron.emit.NodeIdEncoderQuery.readContainers(store),
+                no.sikt.graphitron.emit.NodeIdEncoderQuery.readConstructed(store), outputPackage, legacyKeyShapes.shapes());
             case COLUMN_VALUES -> ColumnValuesClassGenerator.generate();
             case ENTITY_FETCHER_DISPATCH -> {
                 var entities = no.sikt.graphitron.emit.EntityKeyQuery.read(store);

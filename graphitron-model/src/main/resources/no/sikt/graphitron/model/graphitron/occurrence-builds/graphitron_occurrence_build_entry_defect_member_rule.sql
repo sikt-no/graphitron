@@ -38,7 +38,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                                          AND xn.type_name = x.member_type_name))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
                     WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate AND d.slot = s.slot
-                      AND d.bound = n.bound)
+                      AND d.node_type_name = n.node_type_name)
 UNION
 -- A polymorphic id a read's filter compares where no member lands on any table the field reads: none
 -- is on such a table, and each member's own need toward its node stopped where it starts, joined to
@@ -73,7 +73,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                       AND p.directive_name = 'lookupKey')
    -- No member lands, for the first: none on the field's table, and none reached over a key.
    AND (s.moves > 0
-        OR (NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type nt
+        OR (NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type_over_table nt
                          WHERE nt.graph_name = o.graph_name AND nt.coordinate = o.coordinate
                            AND nt.table_source_name = n.start_source_name AND nt.table_schema = n.start_schema
                            AND nt.table_name = n.start_table)

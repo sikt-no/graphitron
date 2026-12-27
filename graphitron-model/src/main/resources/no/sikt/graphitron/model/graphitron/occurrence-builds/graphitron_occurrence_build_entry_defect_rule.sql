@@ -35,22 +35,23 @@ SELECT v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
                     WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
                                   WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate
                                     AND d.slot = s.slot) THEN NULL
-                    WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
-                                  WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                                    AND x.node_type_name = k.node_type_name AND x.position = tc.degree - 1)
-                     AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
-                                      WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                                        AND x.node_type_name = k.node_type_name AND x.position >= tc.degree)
+                    WHEN EXISTS (SELECT 1 FROM graphitron_node_key x
+                                  WHERE x.graph_name = k.graph_name AND x.type_name = k.node_type_name
+                                    AND x.position = tc.degree - 1)
+                     AND NOT EXISTS (SELECT 1 FROM graphitron_node_key x
+                                      WHERE x.graph_name = k.graph_name AND x.type_name = k.node_type_name
+                                        AND x.position >= tc.degree)
                     THEN 'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT'
                     ELSE 'NODE_ID_KEY_ARITY_EXCEEDS_SLOT' END AS code
           FROM graphitron_occurrence_node_id_slot s
           JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
           JOIN graphitron_occurrence_node_id_slot_member sm
             ON sm.graph_name = s.graph_name AND sm.coordinate = s.coordinate AND sm.bound = s.slot
-          -- A single node's id, binding one table; a container's is judged as a container.
-          JOIN graphitron_occurrence_node_id k
-            ON k.graph_name = s.graph_name AND k.coordinate = s.coordinate AND k.position = 0
-           AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
+          -- A single node's id, whatever backs the node: a table's or one a @construct builds, the key's
+          -- degree its positions either way; a container's is judged as a container.
+          JOIN graphitron_occurrence_node_id_type k
+            ON k.graph_name = s.graph_name AND k.coordinate = s.coordinate
+           AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type k2
                             WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
                               AND k2.node_type_name <> k.node_type_name)
           LEFT JOIN code_tuple_class tc ON tc.class_name = s.landing_class
@@ -179,7 +180,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                                         JOIN graphitron_node mn
                                           ON mn.graph_name = m.graph_name AND mn.type_name = m.member_type_name
                                        WHERE m.graph_name = cl.graph_name AND m.container_name = cl.named
-                                         AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type nt
+                                         AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type_over_table nt
                                                           WHERE nt.graph_name = so.graph_name
                                                             AND nt.coordinate = so.coordinate
                                                             AND nt.node_type_name = m.member_type_name)))
@@ -200,7 +201,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                                         JOIN graphitron_node mn
                                           ON mn.graph_name = m.graph_name AND mn.type_name = m.member_type_name
                                        WHERE m.graph_name = cl.graph_name AND m.container_name = cl.named
-                                         AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type nt
+                                         AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type_over_table nt
                                                            JOIN graphitron_occurrence_binding_table rb
                                                              ON rb.graph_name = fo.graph_name
                                                             AND rb.coordinate = fo.coordinate
@@ -350,7 +351,7 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
    WHERE ss.graph_name = ?1 AND s.list_depth = 0 AND ra.source_line IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
                       WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate
-                        AND d.slot = s.slot AND d.bound = lk.bound)
+                        AND d.slot = s.slot AND d.node_type_name = lk.node_type_name)
    GROUP BY ss.graph_name, ra.source_name, ra.source_line, ra.source_column
   UNION ALL
   -- The same at a routine step's parameter, at the @routine application the pair is written in.

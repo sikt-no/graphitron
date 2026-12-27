@@ -52,11 +52,11 @@ extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence"
 # A key column is projected only where a payload key names one, at its position in FilmActor's key,
 # (actor_id, film_id).
 extend schema @expectEquals(relation: "graphitron_argmapping_landing_key_column", where: "directive_name = 'outbox'", rows: """
-  target_name, landing_coordinate,               bound,             position
-  actorId,        Mutation.recast(ref.filmActor:),  public.film_actor, 0
-  filmIds,        Mutation.recast(ref.filmActors:), public.film_actor, 1
-  eachFilmId,     Mutation.recast(refs.filmActor:),  public.film_actor, 1
-  eachActorIds,   Mutation.recast(refs.filmActors:), public.film_actor, 0
+  target_name, landing_coordinate,             position
+  actorId,        Mutation.recast(ref.filmActor:), 0
+  filmIds,        Mutation.recast(ref.filmActors:), 1
+  eachFilmId,     Mutation.recast(refs.filmActor:), 1
+  eachActorIds,   Mutation.recast(refs.filmActors:), 0
   """)
 
 extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """

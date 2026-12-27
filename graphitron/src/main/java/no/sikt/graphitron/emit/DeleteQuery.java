@@ -39,7 +39,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * ({@code graphitron_occurrence_identifying_write}), how many rows it answers, at most one or a list
  * ({@code graphitron_occurrence_producer_cardinality}), the columns its RETURNING carries
  * ({@code graphitron_occurrence_producer_write_returning}), and the answer: the node ids of the rows
- * deleted ({@code graphitron_occurrence_node_id_type}), or a payload of them and its errors fields.
+ * deleted ({@code graphitron_occurrence_node_id_type_over_table}), or a payload of them and its errors fields.
  *
  * <p>Admission is those facts being present. Whether the schema is valid is the build's question,
  * answered by the store's defects before anything is emitted; this query reads no defect. A delete

@@ -1,4 +1,4 @@
--- One rule's node id decisions in graphitron_occurrence_node_id_type, which its stage writes from
+-- One rule's node id decisions in graphitron_occurrence_node_id_type_over_table, which its stage writes from
 -- each of the decision files in turn; no two of them decide the same occurrence and node type.
 -- @nodeId(typeName:) naming an interface or union that is no node itself: each member that is, alone
 -- on its table among the members, or on the container's own table and told apart there by the value
@@ -14,7 +14,8 @@ SELECT o.graph_name,
        bt.table_source_name,
        bt.table_schema,
        bt.table_name,
-       dp.container_name AS discriminating_container
+       dp.container_name AS discriminating_container,
+       'TABLE' AS backing
   FROM graphitron_occurrence o
   JOIN graphitron_binding_claim_container kc
     ON kc.graph_name = o.graph_name AND kc.coordinate = o.element_coordinate

@@ -2187,6 +2187,10 @@ class FieldBuilder {
             // not a lookup, so @lookupKey is meaningless); on the same-table arm @lookupKey is a
             // deliberate opt-in that re-enables the N×M lookup shape (handled inside the SameTable
             // arm below).
+            if (ctx.namesConstructedNode(arg)) {
+                return new ArgumentRef.ScalarArg.UnboundArg(name, typeName, nonNull, list, name,
+                    "an id of a node a @construct builds binds no column; developer code takes it");
+            }
             var resolved = plan.byArgName().get(name);
             if (resolved == null) {
                 resolved = ctx.nodeIdLeafResolver().resolve(arg, name, rt,

@@ -431,6 +431,12 @@ class BuildContext {
     java.util.Set<String> constructFields = java.util.Set.of();
 
     /**
+     * The nodes a {@code @construct} builds, by type name, as the store states them
+     * ({@link no.sikt.graphitron.emit.ConstructEmission#constructedNodes}).
+     */
+    java.util.Set<String> constructedNodes = java.util.Set.of();
+
+    /**
      * The fields the store binds to the id of a node another subgraph owns, by schema coordinate,
      * each with the owner's typeId and the parent table's key columns. Empty where the build was
      * handed none.
@@ -484,6 +490,15 @@ class BuildContext {
      */
     NodeIdLeafResolver nodeIdLeafResolver() {
         return nodeIdLeafResolver;
+    }
+
+    /**
+     * Whether {@code leaf}'s {@code @nodeId(typeName:)} names a node a {@code @construct} builds, as the
+     * store states it ({@link #constructedNodes}). Such an id binds no column and routes nowhere: the
+     * store hands it to developer code or defers it as {@code NODE_ID_CONSTRUCTED_UNSUPPORTED}.
+     */
+    boolean namesConstructedNode(GraphQLDirectiveContainer leaf) {
+        return argString(leaf, DIR_NODE_ID, ARG_TYPE_NAME).filter(constructedNodes::contains).isPresent();
     }
 
     /**
@@ -3150,6 +3165,10 @@ class BuildContext {
         // FK-target.TranslatedFk / Rejected → Unresolved. The resolver also owns typeName
         // inference for bare @nodeId, so the singular and list branches see a single sealed
         // result rather than re-deriving the typeName independently.
+        if ("ID".equals(typeName) && field.hasAppliedDirective(DIR_NODE_ID) && namesConstructedNode(field)) {
+            return new InputFieldResolution.Resolved(new InputField.UnboundField(
+                parentTypeName, name, locationOf(field), typeName, nonNull, list, columnName));
+        }
         if ("ID".equals(typeName) && field.hasAppliedDirective(DIR_NODE_ID)) {
             // The ownership bit is read off the authored directive, not off the built
             // ArgConditionRef: a failing condition build empties the carrier by design, and what the

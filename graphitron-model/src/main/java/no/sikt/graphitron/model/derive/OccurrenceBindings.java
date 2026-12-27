@@ -94,6 +94,9 @@ public final class OccurrenceBindings {
         var pk = GRAPHITRON_CONDITION_PARENT_KEYS_FILL;
         RuleText.stage(dsl, pk, pk.getPrimaryKey().getFields(), pk.getPrimaryKey().getFields(), noCondition(),
             "graphitron", "occurrence-bindings", "graphitron_condition_parent_keys_fill_rule", graph);
+        // The components a constructed record holds, once every fill's type is stated, so the node id
+        // shapes at occurrence-builds can read a constructed node's key slot types.
+        ConstructComponents.writeComponents(dsl, graph);
         EntryDefectKeyColumns.derive(dsl, graph, EntryDefects.BINDINGS.stage());
         EntryDefects.derive(dsl, graph, EntryDefects.OCCURRENCE_BINDING_PARTS, EntryDefects.BINDINGS,
             EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS, EntryDefects.FILTER_CONDITIONS,

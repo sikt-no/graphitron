@@ -211,6 +211,12 @@ class SupertypeSignatureGateTest {
         // references, to the keyColumns entry it is and to the constructed node, its name being the
         // entry's spelling rather than a copy of it. A supertype and its subtype, not two facts.
         Set.of("graphitron_node_key", "graphitron_node_key_slot"),
+        // What backs a node, the discriminator two supertype families carry: a node's own subtypes, by the
+        // type, and the decision which node an id at an occurrence is, by the occurrence and the node. The
+        // pinned backing is each subtype's whole payload; one word for one fact at two grains, the
+        // decision referencing the node it decides.
+        Set.of("graphitron_node_constructed", "graphitron_node_over_table", "graphitron_occurrence_node_id_type",
+            "graphitron_occurrence_node_id_type_constructed"),
         // Three payloads named version that are three things: the federation specification version a
         // link's URL names, the count of writes an entry's code rows have had, and that count as a
         // classpath's class derivation last read it. The last two are one fact at two grains, the reading

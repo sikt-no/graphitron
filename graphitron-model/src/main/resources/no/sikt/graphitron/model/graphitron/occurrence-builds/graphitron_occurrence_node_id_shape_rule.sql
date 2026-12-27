@@ -1,4 +1,4 @@
--- How a node id lands at a place it is handed to, where it fits: one row per slot and node table, in
+-- How a node id lands at a place it is handed to, where it fits: one row per slot and node type, in
 -- the shape graphitron_occurrence_node_id_shape stores. For example Query.filmByTuple(key:) lands on a
 -- Record1<Integer> parameter as a tuple of the key's one column, RECORD_N, and a pair projecting
 -- film_id into an Integer parameter lands as that column's value, KEY_VALUE.
@@ -10,9 +10,10 @@
 -- record, a record supertype for an id of several node types, or a jOOQ tuple whose degree is the
 -- key's and whose type arguments are its columns' types in key order. An id of several node types
 -- lands only on a record: a column value or a tuple names one node's key.
--- One row per node table: two node types on one table land in one record and share its shape.
-SELECT DISTINCT graph_name, coordinate, slot, bound, decode_shape
-  FROM (SELECT s.graph_name, s.coordinate, s.slot, k.bound,
+-- One row per node type: two node types on one table land in one record, each with a row of its own.
+-- These are a node over a table's; a node a @construct builds is graphitron_occurrence_node_id_shape_constructed_rule's.
+SELECT DISTINCT graph_name, coordinate, slot, node_type_name, 'TABLE' AS backing, decode_shape
+  FROM (SELECT s.graph_name, s.coordinate, s.slot, k.node_type_name,
                CASE WHEN COALESCE(pj.node_type_name, lk.node_type_name) IS NOT NULL
                     THEN CASE WHEN s.landing_class = pc.binding_type
                                AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
@@ -84,7 +85,7 @@ SELECT DISTINCT graph_name, coordinate, slot, bound, decode_shape
 UNION ALL
 -- A single node's id inside an input object built into a jOOQ record, where every key position lands
 -- in a column of it: its own key columns with no path, or the columns a path carries back to it.
-SELECT s.graph_name, s.coordinate, s.slot, k.bound,
+SELECT s.graph_name, s.coordinate, s.slot, k.node_type_name, 'TABLE' AS backing,
        CASE WHEN EXISTS (SELECT 1 FROM graphitron_join_path_step st
                           WHERE st.graph_name = s.graph_name AND st.coordinate = s.coordinate
                             AND st.position = 0 AND st.from_source_name = bc.record_source_name

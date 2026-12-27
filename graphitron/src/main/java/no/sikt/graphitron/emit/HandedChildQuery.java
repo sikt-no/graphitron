@@ -14,7 +14,7 @@ import java.util.TreeMap;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERRORS_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLE_SHAPED_TYPE;
@@ -134,8 +134,8 @@ public final class HandedChildQuery {
         var pp = GRAPHITRON_OCCURRENCE_PRODUCER;
         var f = GRAPHITRON_FIELD;
         var st = GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
-        var n = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
-        var other = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE.as("other_node_type");
+        var n = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
+        var other = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE.as("other_node_type");
         var e = GRAPHITRON_ERRORS_FIELD;
         var dt = GRAPHITRON_TABLE_SHAPED_TYPE;
         return store.dsl()

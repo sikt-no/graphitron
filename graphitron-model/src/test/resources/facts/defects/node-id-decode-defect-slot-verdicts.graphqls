@@ -237,23 +237,23 @@ extend schema @assertContains(relation: "graphitron_occurrence_node_id_slot", ro
 # How each decode that resolves lands: the node's own record, a jOOQ tuple typed by the key columns
 # in key order, or the value of the one column a pair projects.
 extend schema @assertContains(relation: "graphitron_occurrence_node_id_shape", rows: """
-  coordinate,                 bound,             decode_shape
-  Query.filmByProjection(ref:), public.film,      KEY_VALUE
-  Query.filmsByProjectedLanguage(languageId:), public.language, KEY_VALUE
-  Query.filmsByProjectedIds(ids:), public.film,  KEY_VALUE
-  Film.copiesAtStores(units:), public.inventory, KEY_VALUE
-  Query.assignByFilm(in.film:), public.film,       OWN_RECORD
-  Query.filmActorRecord(in:), public.film_actor, OWN_RECORD
-  Query.filmByTuple(key:),    public.film,       RECORD_N
-  Query.pairByTuple(key:),    public.film_actor, RECORD_N
-  Query.pairsByRows(keys:),   public.film_actor, ROW_N
-  Mutation.rentFilmByPair(pCustomerId:), public.customer, KEY_VALUE
+  coordinate,                 node_type_name,             decode_shape
+  Query.filmByProjection(ref:), Film,      KEY_VALUE
+  Query.filmsByProjectedLanguage(languageId:), LanguageNode, KEY_VALUE
+  Query.filmsByProjectedIds(ids:), Film,  KEY_VALUE
+  Film.copiesAtStores(units:), InventoryUnit, KEY_VALUE
+  Query.assignByFilm(in.film:), Film,       OWN_RECORD
+  Query.filmActorRecord(in:), FilmActor, OWN_RECORD
+  Query.filmByTuple(key:),    Film,       RECORD_N
+  Query.pairByTuple(key:),    FilmActor, RECORD_N
+  Query.pairsByRows(keys:),   FilmActor, ROW_N
+  Mutation.rentFilmByPair(pCustomerId:), Customer, KEY_VALUE
   """)
 
 # What a pair projects into its parameter: the key position of the column it names, the composite's
 # second as readily as a one-column key's only.
 extend schema @assertContains(relation: "graphitron_occurrence_node_id_slot_projection", rows: """
-  coordinate,                        bound,            key_position
-  Query.filmsByProjectedIds(ids:),   public.film,      0
-  Film.copiesAtStores(units:),       public.inventory, 1
+  coordinate,                        node_type_name,            key_position
+  Query.filmsByProjectedIds(ids:),   Film,      0
+  Film.copiesAtStores(units:),       InventoryUnit, 1
   """)

@@ -17,6 +17,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_CONSTRUCTED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
@@ -365,13 +366,26 @@ public final class OutboxQuery {
 
     /**
      * A node type's table, the type id its ids carry and its key columns, in key order: what its id
-     * is encoded from and decoded into.
+     * is encoded from and decoded into. A node a {@code @construct} builds has no table and no key
+     * column, its key being its slots: its id decodes through the encoder's {@code decode<Type>}.
      */
     public record NodeKey(Table table, String typeId, List<Column> columns) {
         public NodeKey {
-            Objects.requireNonNull(table, "table");
             Objects.requireNonNull(typeId, "typeId");
             columns = List.copyOf(columns);
+            if (table == null && !columns.isEmpty()) {
+                throw new IllegalStateException("a node key of no table names key columns " + columns);
+            }
+        }
+
+        /** A node a {@code @construct} builds, its key the slots its record holds. */
+        public static NodeKey constructed(String typeId) {
+            return new NodeKey(null, typeId, List.of());
+        }
+
+        /** Whether the node is one a {@code @construct} builds, which has no table. */
+        public boolean isConstructed() {
+            return table == null;
         }
     }
 
@@ -856,6 +870,15 @@ public final class OutboxQuery {
                 .orderBy(k.POSITION)
                 .fetch();
             if (rows.isEmpty()) {
+                // A node a @construct builds has no key column: its id decodes through its slots.
+                var nc = GRAPHITRON_NODE_CONSTRUCTED;
+                store.dsl()
+                    .select(n.TYPE_ID)
+                    .from(nc)
+                    .join(n).on(n.GRAPH_NAME.eq(nc.GRAPH_NAME), n.TYPE_NAME.eq(nc.TYPE_NAME))
+                    .where(nc.GRAPH_NAME.eq(store.graphName()), nc.TYPE_NAME.eq(type))
+                    .fetchOptional(n.TYPE_ID)
+                    .ifPresent(typeId -> out.put(type, NodeKey.constructed(typeId)));
                 continue;
             }
             var first = rows.getFirst();

@@ -107,16 +107,16 @@ extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence"
 # Only a named column is a key column the landing takes.
 extend schema @expectEquals(relation: "graphitron_argmapping_landing_key_column",
     where: "directive_name <> 'routine' OR target_name = 'pCustomerId'", rows: """
-  call_coordinate,            landing_coordinate,                    bound,           position
-  Mutation.rentFilmNamed,     Mutation.rentFilmNamed(customerId:),   public.customer, 0
-  Query.filmsByPickedNamed,   Query.filmsByPickedNamed(pick.film:),  public.film,     0
+  call_coordinate,            landing_coordinate,           position
+  Mutation.rentFilmNamed,     Mutation.rentFilmNamed(customerId:), 0
+  Query.filmsByPickedNamed,   Query.filmsByPickedNamed(pick.film:),     0
   """)
 
 # The whole id the record takes: the film's own record.
 extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape",
     where: "coordinate = 'Query.filmRecordByPick(pick.film:)'", rows: """
-  coordinate,                         bound,       decode_shape
-  Query.filmRecordByPick(pick.film:), public.film, OWN_RECORD
+  coordinate,                         node_type_name,       decode_shape
+  Query.filmRecordByPick(pick.film:), Film, OWN_RECORD
   """)
 
 # How each value reaches its parameter: a whole id into the node's record, a named column off the

@@ -62,6 +62,7 @@ class EmissionCensusTest {
     private static UpdateQuery.Rows updates;
     private static List<NodeIdEncoderQuery.Node> nodes;
     private static List<NodeIdEncoderQuery.Container> containers;
+    private static List<NodeIdEncoderQuery.ConstructedNode> constructed;
     /** The multi-tenant example's root reads, under the tenant column its build configures. */
     private static Map<String, RootQuery.Result> tenantRoots;
     /** The connection the store states for each of the multi-tenant example's producers. */
@@ -87,6 +88,7 @@ class EmissionCensusTest {
                 updates = UpdateQuery.framed(handle);
                 nodes = NodeIdEncoderQuery.read(handle);
                 containers = NodeIdEncoderQuery.readContainers(handle);
+                constructed = NodeIdEncoderQuery.readConstructed(handle);
                 return null;
             });
         // Under the tenant column the example's multi-tenant build sets in its pom.
@@ -158,7 +160,7 @@ class EmissionCensusTest {
         }
         var units = new java.util.HashMap<String, TypeSpec>();
         units.put("census.Conditions", type.build());
-        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, List.of(), containers, "census",
+        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, List.of(), containers, constructed, "census",
                 List.of())) {
             units.put("census.util." + spec.name(), spec);
         }
@@ -221,7 +223,8 @@ class EmissionCensusTest {
             "Query.filmsByRepeatedTitlePrefix film", "Query.filmsBySameTableNodeId film", "Query.filmsBySearchBean film", "Query.filmsByTitleBean film",
             "Query.filmsByTitleBeans film", "Query.filmsByTitleChain film", "Query.filmsByTitlePrefix film",
             "Query.filmsByTitleRecordInput film", "Query.filmsConnectionByOptionalIds film", "Query.filmsConnectionByRequiredIds film",
-            "Query.filmsFaceted film", "Query.filmsNestedInput film", "Query.filmsOfLanguageIds film",
+            "Query.filmsFaceted film", "Query.filmsNestedInput film", "Query.filmsOfConstructedLanguageIds film",
+            "Query.filmsOfLanguageIds film",
             "Query.filmsOfLanguageIdsFilter film", "Query.filmsOfLanguageIdsWithOriginal film",
             "Query.filmsOfPickedLanguageIds film", "Query.filmsOrderedConnection film",
             "Query.filmsOuterOverrideFilterInput film", "Query.filmsOuterOverridePlainInput film",
@@ -661,7 +664,7 @@ class EmissionCensusTest {
                 "Query.filmsConnectionDesc", "Query.filmsFaceted", "Query.filmsForActorByRentalRate",
                 "Query.filmsForOptionalActor",
                 "Query.filmsForOptionalActorFilter", "Query.filmsNestedInput",
-                "Query.filmsOfLanguageIds", "Query.filmsOfLanguageIdsFilter",
+                "Query.filmsOfConstructedLanguageIds", "Query.filmsOfLanguageIds", "Query.filmsOfLanguageIdsFilter",
                 "Query.filmsOfLanguageIdsWithOriginal", "Query.filmsOfPickedLanguageIds", "Query.filmsOrdered",
                 "Query.filmsOrderedByOneKeyConnection",
                 "Query.filmsOrderedConnection", "Query.filmsOuterOverrideFilterInput",
@@ -810,6 +813,7 @@ class EmissionCensusTest {
                 "public_.FilmOrders#query$filmsByTitleRecordInput", "public_.FilmOrders#query$filmsConnection", "public_.FilmOrders#query$filmsConnectionByOptionalIds",
                 "public_.FilmOrders#query$filmsConnectionByRequiredIds",
                 "public_.FilmOrders#query$filmsConnectionDesc", "public_.FilmOrders#query$filmsFaceted",
+                "public_.FilmOrders#query$filmsOfConstructedLanguageIds",
                 "public_.FilmOrders#query$filmsOfLanguageIds", "public_.FilmOrders#query$filmsOfLanguageIdsFilter",
                 "public_.FilmOrders#query$filmsOfLanguageIdsWithOriginal",
                 "public_.FilmOrders#query$filmsOfPickedLanguageIds", "public_.FilmOrders#query$filmsOrdered",
@@ -941,7 +945,9 @@ class EmissionCensusTest {
                 "Query.filmsConnectionDesc query$filmsConnectionDesc", "Query.filmsFaceted query$filmsFaceted",
                 "Query.filmsForActorByRentalRate query$filmsForActorByRentalRate",
                 "Query.filmsForOptionalActor tableKey", "Query.filmsForOptionalActorFilter tableKey",
-                "Query.filmsNestedInput tableKey", "Query.filmsOfLanguageIds query$filmsOfLanguageIds",
+                "Query.filmsNestedInput tableKey",
+                "Query.filmsOfConstructedLanguageIds query$filmsOfConstructedLanguageIds",
+                "Query.filmsOfLanguageIds query$filmsOfLanguageIds",
                 "Query.filmsOfLanguageIdsFilter query$filmsOfLanguageIdsFilter",
                 "Query.filmsOfLanguageIdsWithOriginal query$filmsOfLanguageIdsWithOriginal",
                 "Query.filmsOfPickedLanguageIds query$filmsOfPickedLanguageIds",

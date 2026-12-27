@@ -1,0 +1,43 @@
+# An @outbox key carrying an id of a node a @construct builds. ConstructedLanguage carries @node and no
+# @table, keyed by the language_id slot Film.originalLanguage fills. Mutation.reassign's message hands
+# its `language` key the id whole, encoded as the client sent it, and its `languageId` key the slot a
+# path names past the id, decoded out of it through the node's key slot: key position 0 of
+# ConstructedLanguage's key, which has no table and no key column. An id an @outbox carries is taken, so
+# it is not deferred; the graph draws no defect.
+
+extend schema @withConfiguration(outboxTable: "outbox")
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+interface Node { id: ID! }
+
+type Film @table(name: "film") {
+  title: String
+  originalLanguage: ConstructedLanguage @construct(argMapping: "language_id: original_language_id")
+}
+
+type ConstructedLanguage implements Node @node(typeId: "ConstructedLanguage", keyColumns: ["language_id"]) {
+  id: ID! @nodeId
+}
+
+type Query {
+  films: [Film!]!
+}
+
+type Mutation {
+  reassign(marker: String!, language: ID! @nodeId(typeName: "ConstructedLanguage")): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(event: "Reassigned", argMapping: "language: language, languageId: language.language_id")
+}
+
+extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """
+  key_name,   origin,  position, fill,     source_path,          landing_coordinate,          node_type_name,      key_position
+  language,   MESSAGE, 0,        ARGUMENT, language,             Mutation.reassign(language:), ,
+  languageId, MESSAGE, 1,        ARGUMENT, language.language_id, Mutation.reassign(language:), ConstructedLanguage, 0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_constructed", rows: """
+  coordinate,                   node_type_name
+  Mutation.reassign(language:), ConstructedLanguage
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

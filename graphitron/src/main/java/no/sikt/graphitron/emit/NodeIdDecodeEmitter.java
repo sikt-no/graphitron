@@ -163,6 +163,11 @@ public final class NodeIdDecodeEmitter {
      */
     public static MethodSpec parameterHelper(String name, TypeName type, BuildQuery.Result.Decoded decoded,
                                              Runtime runtime) {
+        if (decoded.constructed().isPresent()) {
+            var constructed = decoded.constructed().get();
+            return constructedHelper(name, type, constructed.nodeTypeName(), decoded.shape(),
+                constructed.keyPosition(), decoded.erasedClass(), runtime);
+        }
         var d = decoded.decodes().getFirst();
         var columns = columns(d);
         var taken = switch (decoded.shape()) {
@@ -208,6 +213,46 @@ public final class NodeIdDecodeEmitter {
             fresh(method, d, "id", runtime);
         }
         return method.addStatement("out.add($L)", taken)
+            .endControlFlow()
+            .addStatement("return out")
+            .build();
+    }
+
+    /**
+     * A helper that takes a node id a client sent into a parameter, for a node a {@code @construct}
+     * builds: the id decoded strictly into the tuple of its key slots' values, a client error where it
+     * does not decode; then that tuple ({@code RECORD_N}), its row ({@code ROW_N}), or the value of the
+     * one key slot a pair projects ({@code KEY_VALUE}, the slot at {@code keyPosition}). A list or set
+     * of ids takes each the same way. An absent id is null.
+     */
+    public static MethodSpec constructedHelper(String name, TypeName type, String nodeTypeName, String shape,
+                                               Optional<Integer> keyPosition, String erasedClass, Runtime runtime) {
+        var decode = CodeBlock.of("$T.$L(id)", runtime.nodeIdEncoder(), NodeIdHelperNames.decodeOrThrow(nodeTypeName));
+        var taken = switch (shape) {
+            case "KEY_VALUE" -> CodeBlock.of("$L.value$L()", decode, keyPosition.orElseThrow() + 1);
+            case "ROW_N" -> CodeBlock.of("$L.valuesRow()", decode);
+            default -> decode;
+        };
+        var method = MethodSpec.methodBuilder(name)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(type)
+            .addParameter(Object.class, "wire");
+        boolean collection = "java.util.List".equals(erasedClass) || "java.util.Set".equals(erasedClass);
+        if (!collection) {
+            return method.beginControlFlow("if (!(wire instanceof $T id))", STRING)
+                .addStatement("return null")
+                .endControlFlow()
+                .addStatement("return $L", taken)
+                .build();
+        }
+        return method.beginControlFlow("if (!(wire instanceof $T<?> ids))", ClassName.get("java.util", "Collection"))
+            .addStatement("return null")
+            .endControlFlow()
+            .addStatement("$T out = new $T<>()", type,
+                "java.util.List".equals(erasedClass) ? ClassName.get("java.util", "ArrayList")
+                    : ClassName.get("java.util", "LinkedHashSet"))
+            .beginControlFlow("for (Object element : ids)")
+            .addStatement("out.add(element instanceof $T id ? $L : null)", STRING, taken)
             .endControlFlow()
             .addStatement("return out")
             .build();

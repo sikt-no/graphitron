@@ -778,6 +778,9 @@ public final class OutboxEmitter {
                 + row.typeName() + "." + row.fieldName() + " states no key column");
         }
         var encoder = ClassName.get(outputPackage + ".util", "NodeIdEncoder");
+        if (node.isConstructed()) {
+            return listLanding(leaf, constructedDecode(leaf, encoder));
+        }
         var tables = ClassName.bestGuess(node.table().constantsClassName());
         var columns = CodeBlock.join(node.columns().stream()
             .map(c -> CodeBlock.of("$T.$L.$L", tables, node.table().javaFieldName(), c.javaName())).toList(), ", ");
@@ -792,6 +795,36 @@ public final class OutboxEmitter {
                 .endControlFlow()
                 .build();
         };
+        return listLanding(leaf, decode);
+    }
+
+    /**
+     * The key slot an argument key names past an id of a node a {@code @construct} builds, decoded
+     * through the encoder's {@code decode<Type>}, whose record holds the key's slots in key order.
+     *
+     * <pre>{@code
+     * if (value instanceof String id) {
+     *     Record key = NodeIdEncoder.decodeConstructedLanguage(id);
+     *     into = key == null ? null : key.get(0);
+     * }
+     * }</pre>
+     */
+    private static ArgumentReads.Landing constructedDecode(Leaf leaf, ClassName encoder) {
+        return (value, into, names) -> {
+            String id = names.get();
+            String decoded = names.get();
+            return CodeBlock.builder()
+                .beginControlFlow("if ($L instanceof $T $L)", value, String.class, id)
+                .addStatement("$T $L = $T.$L($L)", ClassName.get("org.jooq", "Record"), decoded, encoder,
+                    NodeIdHelperNames.decode(leaf.nodeType()), id)
+                .addStatement("$L = $L == null ? null : $L.get($L)", into, decoded, decoded, leaf.keyPosition())
+                .endControlFlow()
+                .build();
+        };
+    }
+
+    /** {@code decode} at one landing, or at each id of a list of them, in the list's order. */
+    private static ArgumentReads.Landing listLanding(Leaf leaf, ArgumentReads.Landing decode) {
         if (!leaf.landingIsList()) {
             return decode;
         }

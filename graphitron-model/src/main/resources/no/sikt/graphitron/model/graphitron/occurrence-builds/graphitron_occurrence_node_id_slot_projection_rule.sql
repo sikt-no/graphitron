@@ -1,5 +1,5 @@
--- The key column a written argMapping pair projects out of a node id into the parameter it fills: one
--- row per parameter and node table, in the shape graphitron_occurrence_node_id_slot_projection stores.
+-- The key position a written argMapping pair projects out of a node id into the parameter it fills: one
+-- row per parameter and node type, in the shape graphitron_occurrence_node_id_slot_projection stores.
 -- For example Query.languagesByPrimitive(ref:)'s pair languageId: ref.language_id hands its
 -- condition's languageId parameter key position 0 of Language's key, at public.language; a parameter
 -- with no row takes the whole key. Read off the slot parameters this stage wrote just before.
@@ -9,7 +9,6 @@ SELECT sp.graph_name,
        sp.position,
        sp.coordinate,
        kc.node_type_name,
-       kc.bound,
        kc.position AS key_position
   FROM graphitron_occurrence_node_id_slot_parameter sp
   JOIN graphitron_occurrence_call_parameter_pair pp

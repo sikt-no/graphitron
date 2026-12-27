@@ -202,21 +202,21 @@ extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: """
 # A container id at a bean's member decodes into each member's own record as the member's record
 # supertype, as it does at a parameter.
 extend schema @assertContains(relation: "graphitron_occurrence_node_id_shape", rows: """
-  coordinate,                                    bound,           decode_shape
-  Query.assignOccupantRecord(in.occupant:),      public.customer, SUPERTYPE
-  Query.assignOccupantRecord(in.occupant:),      public.staff,    SUPERTYPE
-  Query.assignOccupantRecordList(in.occupants:), public.customer, SUPERTYPE
-  Query.assignOccupantRecordList(in.occupants:), public.staff,    SUPERTYPE
-  Query.assignOccupantCustomer(in.occupant:),    public.customer, OWN_RECORD
-  Query.occupant(occupant:),                     public.customer, SUPERTYPE
-  Query.assignOccupantTableRecord(in.occupant:), public.customer, SUPERTYPE
-  Query.assignOccupantTableRecord(in.occupant:), public.staff,    SUPERTYPE
-  Query.assignOccupantPlainRecord(in.occupant:), public.customer, SUPERTYPE
-  Query.assignOccupantPlainRecord(in.occupant:), public.staff,    SUPERTYPE
-  Query.keylessTable(occupant:),                 public.customer, SUPERTYPE
-  Query.keylessTable(occupant:),                 public.film_list, SUPERTYPE
-  Query.byInterface(occupant:),                  public.customer, SUPERTYPE
-  Query.byInterface(occupant:),                  public.staff,    SUPERTYPE
+  coordinate,                                    node_type_name,           decode_shape
+  Query.assignOccupantRecord(in.occupant:),      Customer, SUPERTYPE
+  Query.assignOccupantRecord(in.occupant:),      Staff,    SUPERTYPE
+  Query.assignOccupantRecordList(in.occupants:), Customer, SUPERTYPE
+  Query.assignOccupantRecordList(in.occupants:), Staff,    SUPERTYPE
+  Query.assignOccupantCustomer(in.occupant:),    Customer, OWN_RECORD
+  Query.occupant(occupant:),                     Customer, SUPERTYPE
+  Query.assignOccupantTableRecord(in.occupant:), Customer, SUPERTYPE
+  Query.assignOccupantTableRecord(in.occupant:), Staff,    SUPERTYPE
+  Query.assignOccupantPlainRecord(in.occupant:), Customer, SUPERTYPE
+  Query.assignOccupantPlainRecord(in.occupant:), Staff,    SUPERTYPE
+  Query.keylessTable(occupant:),                 Customer, SUPERTYPE
+  Query.keylessTable(occupant:),                 FilmListing, SUPERTYPE
+  Query.byInterface(occupant:),                  Customer, SUPERTYPE
+  Query.byInterface(occupant:),                  Staff,    SUPERTYPE
   """)
 
 # Which claims name a container, an interface or union that is no node itself: at an argument and at

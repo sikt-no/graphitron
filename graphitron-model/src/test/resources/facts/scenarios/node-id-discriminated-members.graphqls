@@ -46,7 +46,7 @@ extend schema @expectEquals(relation: "graphitron_discriminated_participant", wh
 
 # Each member on the shared table is a decision of its own, naming the container; the single node
 # type names none.
-extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type", where: "coordinate LIKE 'Query.%'", rows: """
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_over_table", where: "coordinate LIKE 'Query.%'", rows: """
   coordinate,                               bound,          node_type_name, discriminating_container
   Query.contents(content:),                 public.content, FilmContent,    Content
   Query.contents(content:),                 public.content, ShortContent,   Content

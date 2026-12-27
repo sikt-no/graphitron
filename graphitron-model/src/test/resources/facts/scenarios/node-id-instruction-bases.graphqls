@@ -84,7 +84,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id", rows: """
 
 # The decision each of those ids rests on, once per occurrence and node table: the node and the rule
 # that chose it, which every key column above repeats.
-extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type", rows: """
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_over_table", rows: """
   coordinate,                        bound,        basis,                   node_type_name, table_name
   Actor.id,                          public.actor, OWN_ID_FIELD,            Actor,          actor
   Film.id,                           public.film,  CONTAINING_NODE_TYPE,    Film,           film

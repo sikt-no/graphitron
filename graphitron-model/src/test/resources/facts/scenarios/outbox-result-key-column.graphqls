@@ -41,10 +41,10 @@ extend schema @expectEquals(relation: "graphitron_argmapping_landing_occurrence"
 
 # The column is resolved as an argument path's is, at its position in Film's key.
 extend schema @expectEquals(relation: "graphitron_argmapping_landing_key_column", where: "directive_name = 'outbox'", rows: """
-  coordinate,           target_name, landing_coordinate, bound,       position
-  Mutation.createFilm,  filmId,      Film.id,            public.film, 0
-  Mutation.createFilms, filmIds,     Film.id,            public.film, 0
-  Mutation.card,        filmId,      Film.id,            public.film, 0
+  coordinate,           target_name, landing_coordinate,       position
+  Mutation.createFilm,  filmId,      Film.id, 0
+  Mutation.createFilms, filmIds,     Film.id, 0
+  Mutation.card,        filmId,      Film.id, 0
   """)
 
 # A node id key naming that column: Film's, at position 0.

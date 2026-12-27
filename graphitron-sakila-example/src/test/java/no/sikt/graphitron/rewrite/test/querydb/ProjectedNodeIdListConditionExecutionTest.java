@@ -75,6 +75,41 @@ class ProjectedNodeIdListConditionExecutionTest {
     }
 
     @Test
+    void aKeySlotOfAConstructedNodeNamedPastAListReachesTheMethodAsTheSlotOfEachId() {
+        assertThat(filmIds(execute("""
+            { filmsOfConstructedLanguageIds(languageIds: ["%s", "%s"]) { filmId } }
+            """.formatted(constructedLanguageId(1), constructedLanguageId(2))), "filmsOfConstructedLanguageIds"))
+            .as("each id of the node a @construct builds decodes into its language_id slot, no table read")
+            .isEqualTo(SEEDED_FILM_IDS);
+        assertThat(filmIds(execute("""
+            { filmsOfConstructedLanguageIds(languageIds: ["%s"]) { filmId } }
+            """.formatted(constructedLanguageId(2))), "filmsOfConstructedLanguageIds"))
+            .isEmpty();
+        assertThat(errorsOf("""
+            { filmsOfConstructedLanguageIds(languageIds: ["%s"]) { filmId } }
+            """.formatted(languageNodeId(1))))
+            .as("an id of the table node under another type id is the client's error")
+            .isNotEmpty();
+    }
+
+    @Test
+    void aKeySlotOfAConstructedNodeReachesAServiceParameterOfTheSlotsType() {
+        assertThat(execute("""
+            { constructHolderByNode(language: "%s") { node { id } } }
+            """.formatted(constructedLanguageId(2))))
+            .extractingByKey("constructHolderByNode")
+            .isEqualTo(java.util.Map.of("node", java.util.Map.of("id", constructedLanguageId(2))));
+        assertThat(errorsOf("""
+            { constructHolderByNode(language: "not-a-node-id") { node { id } } }
+            """))
+            .isNotEmpty();
+    }
+
+    private static String constructedLanguageId(int languageId) {
+        return NodeIdEncoder.encode("ConstructedLanguage", languageId);
+    }
+
+    @Test
     void aListAndASingleIdReadByOneMethodAreEachDecoded() {
         var films = dsl.select(FILM.FILM_ID)
             .from(FILM)

@@ -1,4 +1,4 @@
--- One rule's node id decisions in graphitron_occurrence_node_id_type, which its stage writes from
+-- One rule's node id decisions in graphitron_occurrence_node_id_type_over_table, which its stage writes from
 -- each of the decision files in turn; no two of them decide the same occurrence and table.
 -- An argument's or input field's bare @nodeId that a @service takes as a table's generated record, as
 -- a parameter or as a bean member: the one node over the record's table, ahead of the field's return
@@ -13,7 +13,8 @@ SELECT DISTINCT o.graph_name,
        nt.table_source_name,
        nt.table_schema,
        nt.table_name,
-       CAST(NULL AS VARCHAR) AS discriminating_container
+       CAST(NULL AS VARCHAR) AS discriminating_container,
+       'TABLE' AS backing
   FROM graphitron_binding_claim cl
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate

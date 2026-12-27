@@ -52,15 +52,19 @@ SELECT r.graph_name,
     ON ld.graph_name = r.graph_name AND ld.coordinate = r.coordinate AND ld.ordinal = r.ordinal
    AND ld.key_name = r.key_name
   -- The key column an argument or $result path names past a node id: the id it lands on, the node
-  -- type whose id it is and the column. An argument key decodes it out of the id; a $result key reads
-  -- it off the written row.
+  -- type whose id it is and the column, or the key slot of a node a @construct builds, which has no
+  -- column. An argument key decodes it out of the id; a $result key reads it off the written row.
   LEFT JOIN (SELECT DISTINCT kc.graph_name, kc.coordinate, kc.ordinal, kc.target_name,
-                    kc.landing_coordinate, n.node_type_name, n.column_name, kc.position
+                    kc.landing_coordinate, kc.node_type_name, COALESCE(n.column_name, w.spelling), kc.position
                FROM graphitron_argmapping_landing_key_column kc
-               JOIN graphitron_occurrence_node_id n
+               LEFT JOIN graphitron_occurrence_node_id n
                  ON n.graph_name = kc.graph_name AND n.coordinate = kc.landing_coordinate
                 AND n.node_type_name = kc.node_type_name AND n.position = kc.position
-              WHERE kc.graph_name = ?1 AND kc.directive_name = 'outbox')
+               LEFT JOIN graphitron_node_key_written w
+                 ON w.graph_name = kc.graph_name AND w.type_name = kc.node_type_name
+                AND w.position = kc.position AND w.backing = 'CONSTRUCTED'
+              WHERE kc.graph_name = ?1 AND kc.directive_name = 'outbox'
+                AND (n.column_name IS NOT NULL OR w.spelling IS NOT NULL))
             dc (graph_name, coordinate, ordinal, key_name, landing_coordinate, node_type_name,
                 column_name, key_position)
     ON dc.graph_name = r.graph_name AND dc.coordinate = r.coordinate AND dc.ordinal = r.ordinal

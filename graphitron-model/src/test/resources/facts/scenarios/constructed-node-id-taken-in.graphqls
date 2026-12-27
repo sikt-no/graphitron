@@ -1,0 +1,67 @@
+# An id of a node a @construct builds, taken in. ConstructedLanguage carries @node and no @table, keyed
+# by the language_id slot Film.originalLanguage fills with an Integer. An argument naming it with
+# @nodeId(typeName:) is decided CONSTRUCTED: graphitron_occurrence_node_id_type_constructed, never the
+# table subtype, and no NODE_ID binding lands it on a table. It goes to developer code only:
+# Query.holder hands a @service the one key slot argMapping projects past the id, an Integer, KEY_VALUE;
+# Query.filmsOfLanguages hands a @condition(override:) the slot of each id of a list, a List<Integer>,
+# KEY_VALUE too; Query.filmByTuple hands a @service the whole key as a Record1<Integer>, RECORD_N. The
+# projection resolves x.language_id against the key slot's spelling, key position 0. The graph draws
+# no defect; an id no developer code takes is defects/node-id-constructed-unsupported's.
+
+interface Node { id: ID! }
+
+type Film @table(name: "film") {
+  title: String
+  originalLanguage: ConstructedLanguage @construct(argMapping: "language_id: original_language_id")
+}
+
+type ConstructedLanguage implements Node @node(typeId: "ConstructedLanguage", keyColumns: ["language_id"]) {
+  id: ID! @nodeId
+}
+
+type LanguageHolder {
+  label: String
+}
+
+type Query {
+  holder(language: ID @nodeId(typeName: "ConstructedLanguage")): LanguageHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService", method: "byId",
+                       argMapping: "languageId: language.language_id"})
+  filmsOfLanguages(languageIds: [ID!] @nodeId(typeName: "ConstructedLanguage")): [Film!]!
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ProjectedKeyConditionFixtures",
+                           method: "filmsOfLanguages", argMapping: "languageIds: languageIds.language_id"},
+               override: true)
+  filmByTuple(key: ID @nodeId(typeName: "ConstructedLanguage")): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdSlotService", method: "filmByTuple"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_constructed", rows: """
+  coordinate,                            node_type_name
+  Query.holder(language:),               ConstructedLanguage
+  Query.filmsOfLanguages(languageIds:),  ConstructedLanguage
+  Query.filmByTuple(key:),               ConstructedLanguage
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_node_id_type_over_table")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape", rows: """
+  coordinate,                            node_type_name,      backing,     decode_shape
+  Query.holder(language:),               ConstructedLanguage, CONSTRUCTED, KEY_VALUE
+  Query.filmsOfLanguages(languageIds:),  ConstructedLanguage, CONSTRUCTED, KEY_VALUE
+  Query.filmByTuple(key:),               ConstructedLanguage, CONSTRUCTED, RECORD_N
+  """)
+
+# Every key slot of ConstructedLanguage has a component, so its key has a type at every position and
+# its id decodes.
+extend schema @expectEquals(relation: "graphitron_node_constructed_keyed", rows: """
+  type_name
+  ConstructedLanguage
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_slot_projection", rows: """
+  coordinate,                            node_type_name,      key_position
+  Query.holder(language:),               ConstructedLanguage, 0
+  Query.filmsOfLanguages(languageIds:),  ConstructedLanguage, 0
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

@@ -124,7 +124,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_column",
   Query.events(title:),        jti_event,  title
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type",
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_over_table",
     where: "coordinate = 'Query.events(eventId:)'", rows: """
   coordinate,             bound,            basis,                  node_type_name, table_name
   Query.events(eventId:), public.jti_event, TARGET_TABLE_NODE_TYPE, EventNode,      jti_event

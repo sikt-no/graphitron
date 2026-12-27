@@ -35,8 +35,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call_method",
 # Each id is decoded into the actor's record, the list's element.
 extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape",
     where: "coordinate = 'Query.filmsWithActors(filter.actors:)'", rows: """
-  coordinate,                            bound,        decode_shape
-  Query.filmsWithActors(filter.actors:), public.actor, OWN_RECORD
+  coordinate,                            node_type_name,        decode_shape
+  Query.filmsWithActors(filter.actors:), Actor, OWN_RECORD
   """)
 
 # The actor binding is applied to film, no path from film reaching actor.

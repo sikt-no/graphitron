@@ -22,6 +22,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_ENUM_LITERAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_CONSTRUCTED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
@@ -171,7 +172,7 @@ public final class ConstructEmission {
     }
 
     private static final ConstructEmission NONE = new ConstructEmission(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-        Map.of(), java.util.Set.of(), java.util.Set.of());
+        Map.of(), java.util.Set.of(), java.util.Set.of(), java.util.Set.of());
 
     private final Map<String, String> constructs;
     private final Map<String, String> declaringTypes;
@@ -181,11 +182,13 @@ public final class ConstructEmission {
     private final Map<String, ObjectConstruct> objectConstructs;
     private final java.util.Set<String> ownedFields;
     private final java.util.Set<String> rows;
+    private final java.util.Set<String> constructedNodes;
 
     private ConstructEmission(Map<String, String> constructs, Map<String, String> declaringTypes,
                               Map<String, String> fieldNames, Map<String, Type> types,
                               Map<String, List<String>> constants, Map<String, ObjectConstruct> objectConstructs,
-                              java.util.Set<String> ownedFields, java.util.Set<String> rows) {
+                              java.util.Set<String> ownedFields, java.util.Set<String> rows,
+                              java.util.Set<String> constructedNodes) {
         this.constructs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(constructs));
         this.declaringTypes = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(declaringTypes));
         this.fieldNames = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(fieldNames));
@@ -194,6 +197,7 @@ public final class ConstructEmission {
         this.objectConstructs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(objectConstructs));
         this.ownedFields = java.util.Set.copyOf(ownedFields);
         this.rows = java.util.Set.copyOf(rows);
+        this.constructedNodes = java.util.Set.copyOf(constructedNodes);
     }
 
     /** No construct, for a plan that reads no store. */
@@ -246,6 +250,14 @@ public final class ConstructEmission {
      */
     public boolean readsRow(String coordinate) {
         return rows.contains(coordinate);
+    }
+
+    /**
+     * The nodes a {@code @construct} builds, by type name, as {@code graphitron_node_constructed} states
+     * them: an id naming one binds no table, and the store hands it to developer code or defers it.
+     */
+    public java.util.Set<String> constructedNodes() {
+        return constructedNodes;
     }
 
     /** The construct fields under a service's object, by coordinate, whose fetchers the store emits whole. */
@@ -354,8 +366,14 @@ public final class ConstructEmission {
             .from(cp)
             .where(cp.GRAPH_NAME.eq(store.graphName()), cp.PARENT_KIND.eq("ROW"))
             .fetchSet(cp.COORDINATE);
+        var nc = GRAPHITRON_NODE_CONSTRUCTED;
+        var constructedNodes = store.dsl()
+            .select(nc.TYPE_NAME)
+            .from(nc)
+            .where(nc.GRAPH_NAME.eq(store.graphName()))
+            .fetchSet(nc.TYPE_NAME);
         return new ConstructEmission(constructs, declaringTypes, fieldNames, types, constants, objectConstructs,
-            ownedFields, rows);
+            ownedFields, rows, constructedNodes);
     }
 
     /**

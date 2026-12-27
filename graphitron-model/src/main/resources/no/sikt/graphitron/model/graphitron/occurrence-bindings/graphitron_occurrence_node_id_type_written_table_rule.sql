@@ -1,4 +1,4 @@
--- One rule's node id decisions in graphitron_occurrence_node_id_type, which its stage writes from
+-- One rule's node id decisions in graphitron_occurrence_node_id_type_over_table, which its stage writes from
 -- each of the decision files in turn; no two of them decide the same occurrence and table.
 -- A write's ID return with neither @nodeId nor @field, or such an ID field of the payload it returns:
 -- the id of the one node over the table the write mutates, which is what the write hands back.
@@ -10,7 +10,8 @@ SELECT o.graph_name,
        nt.table_source_name,
        nt.table_schema,
        nt.table_name,
-       CAST(NULL AS VARCHAR) AS discriminating_container
+       CAST(NULL AS VARCHAR) AS discriminating_container,
+       'TABLE' AS backing
   FROM (SELECT graph_name, coordinate, element_coordinate, kind, coordinate AS write_coordinate
           FROM graphitron_occurrence WHERE graph_name = ?1
         UNION ALL

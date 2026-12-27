@@ -16,7 +16,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERRORS_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CARDINALITY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
@@ -38,7 +38,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * ({@code graphitron_occurrence_producer_write}, kind {@code INSERT}), the record the argument is built
  * into ({@code graphitron_occurrence_built_class}, read through {@link BuildQuery#writes}), and the answer:
  * the rows written, lifted by their keys ({@code graphitron_occurrence_lift}, read through
- * {@link LiftQuery#writes}); their node ids ({@code graphitron_occurrence_node_id_type}); or a payload,
+ * {@link LiftQuery#writes}); their node ids ({@code graphitron_occurrence_node_id_type_over_table}); or a payload,
  * whose fields each read the rows written by the keys the store states read off them
  * ({@code graphitron_occurrence_producer_lift}, a child load {@link ChildLoadQuery} reads), encode
  * their node ids, or carry the errors ({@code graphitron_errors_field}).
@@ -407,7 +407,7 @@ public final class InsertQuery {
 
     /** The node grain: the node type each occurrence's id names, by coordinate. */
     static Map<String, String> nodeTypes(StoreHandle store) {
-        var n = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
+        var n = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
         var out = new HashMap<String, String>();
         store.dsl().select(n.COORDINATE, n.NODE_TYPE_NAME)
             .from(n)

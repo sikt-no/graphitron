@@ -75,7 +75,7 @@ public final class OccurrenceBuilds {
             "graphitron", BUILDS, "graphitron_occurrence_node_id_parameter_defect_rule", graph);
         EntryDefectMembers.derive(dsl, graph, EntryDefectMembers.BUILDS, EntryDefects.BUILDS.stage());
         EntryDefects.derive(dsl, graph, EntryDefects.BUILD_MEMBER_PARTS, EntryDefects.BUILDS, EntryDefects.MEMBER_FILLS, EntryDefects.PARAMETER_BUILDS,
-            EntryDefects.NODE_ID_LANDINGS);
+            EntryDefects.NODE_ID_LANDINGS, EntryDefects.NODE_ID_CONSTRUCTED);
         EntryDefectColumns.derive(dsl, graph, EntryDefects.BUILDS.stage());
     }
 

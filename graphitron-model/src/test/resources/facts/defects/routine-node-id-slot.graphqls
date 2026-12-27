@@ -104,9 +104,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_slot", rows
 
 # Only the near miss lands, as the projected column's value.
 extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape", rows: """
-  coordinate,                               bound,           decode_shape
-  Language.filmsByActorRef(actorRef:),      public.actor,    KEY_VALUE
-  Mutation.rentFilmByCustomer(customerId:), public.customer, KEY_VALUE
+  coordinate,                               node_type_name,           decode_shape
+  Language.filmsByActorRef(actorRef:),      Actor,    KEY_VALUE
+  Mutation.rentFilmByCustomer(customerId:), Customer, KEY_VALUE
   """)
 
 # The written pair each child routine step's argument parameter is bound through, by the step

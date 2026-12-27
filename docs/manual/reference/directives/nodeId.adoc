@@ -147,6 +147,44 @@ key has one column, and must name the column where it has several. An xref:outbo
 payload key is not a parameter: a path ending on a node id there carries the id as your clients see
 it, encoded, and only a key column named past the id is decoded.
 
+[[constructed-node-ids]]
+=== Ids of a node a `@construct` builds
+
+`typeName:` may name a node a xref:construct.adoc[`@construct`] builds, one with no table
+(xref:node.adoc#constructed-nodes[nodes a construct builds]). Such an id is handed only to developer
+code, since nothing else it could do has a table to do it against. At a `@service`, `@condition` or
+`@routine` parameter, `argMapping` projects one key slot past the id by the name `keyColumns` gives it,
+and the parameter takes that slot's value, the Java type every construct fills the slot with, or a
+`List` of it for a list of ids:
+
+[source,graphql]
+----
+type ConstructedLanguage implements Node @node(typeId: "ConstructedLanguage", keyColumns: ["language_id"]) {
+    id: ID! @nodeId
+}
+
+type Query {
+    # the method takes List<Integer> languageIds
+    filmsOfLanguages(languageIds: [ID!] @nodeId(typeName: "ConstructedLanguage")): [Film!]!
+        @condition(condition: {className: "com.example.FilmConditions", method: "filmsOfLanguages",
+                               argMapping: "languageIds: languageIds.language_id"}, override: true)
+}
+----
+
+Without a projection the parameter, or a member of a bean the method takes, receives the whole key
+as a jOOQ `RecordN` or `RowN` whose type arguments are the slots' types in key order. There is no
+record of the node to take. The parameter refusals are those of a node over a table: a parameter of
+neither shape is refused at the reference, and a whole id into a one-value parameter likewise; a
+bean member no shape fits is refused at the `@nodeId`. Developer code here is a method you write: a
+`@service`, `@condition` or `@routine` method, or the bean one of them takes. An `@outbox` key carries
+such an id as for any node, encoded as the client sent it, or decodes the key slot a path names past
+it, `saksbehandler: input.saksbehandlerId.personbruker_id` for instance.
+
+An id of such a node that no developer code takes, one that would filter the field's query, look a
+row up, identify a write or scope a tenant, is refused at the `@nodeId`
+(xref:../defects.adoc#node-id-constructed-unsupported[`NODE_ID_CONSTRUCTED_UNSUPPORTED`]). Hand it to
+a `@condition(override: true)` method instead.
+
 [[named-parameter-decode]]
 === Decoding into a producer parameter named for the argument
 

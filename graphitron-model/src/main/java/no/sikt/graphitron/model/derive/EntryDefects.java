@@ -327,6 +327,10 @@ public final class EntryDefects {
     public static final Rule NODE_ID_LANDINGS =
         Rule.file("graphitron", "occurrence-builds", "graphitron_occurrence_node_id_landing_entry_defect_rule");
 
+    /** Where an id of a node a {@code @construct} builds is taken in by no developer code. */
+    public static final Rule NODE_ID_CONSTRUCTED =
+        Rule.file("graphitron", "occurrence-builds", "graphitron_occurrence_node_id_constructed_entry_defect_rule");
+
     /** The participant defects' rule, {@link OccurrenceParticipants}. */
     public static final Rule PARTICIPANTS =
         Rule.file("graphitron", "occurrence-participants", "graphitron_occurrence_participant_entry_defect_rule");

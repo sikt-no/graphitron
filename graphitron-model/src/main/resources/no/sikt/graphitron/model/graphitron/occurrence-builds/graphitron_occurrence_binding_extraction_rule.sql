@@ -41,7 +41,8 @@ SELECT b.graph_name,
    AND al.directive_name = pp.directive_name AND al.ordinal = pp.ordinal AND al.owner = pp.owner
    AND al.target_kind = pp.target_kind AND al.target_name = pp.target_name
    AND al.call_coordinate = pp.coordinate AND al.receives = 'COMPONENT'
-  -- The @nodeId slot the parameter is, and the key column its pair names past the id.
+  -- The @nodeId slot the parameter is, and the key position its pair names past the id: a column of a
+  -- node over a table, or a key slot of a node a @construct builds.
   LEFT JOIN graphitron_occurrence_node_id_slot_parameter ns
     ON ns.graph_name = b.graph_name AND ns.call_coordinate = b.call_coordinate AND ns.call = b.call
    AND ns.position = b.position
@@ -65,7 +66,7 @@ SELECT b.graph_name,
    AND (ns.coordinate IS NULL OR al.trailing_name IS NOT NULL
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape sh
                     WHERE sh.graph_name = ns.graph_name AND sh.coordinate = ns.coordinate AND sh.slot = ns.slot
-                      AND (sh.decode_shape = 'KEY_VALUE') = (kn.column_name IS NOT NULL)))
+                      AND (sh.decode_shape = 'KEY_VALUE') = (lk.position IS NOT NULL)))
 UNION ALL
 -- At a member: an input object built into the member's class; an enum value as the constant of its
 -- name where the member takes values of a Java enum, the class it takes one value as declaring enum

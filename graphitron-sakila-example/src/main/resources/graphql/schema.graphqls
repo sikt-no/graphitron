@@ -617,6 +617,17 @@ type Query {
             argMapping: "languageIds: languageIds.language_id"
         }, override: true)
         @defaultOrder(primaryKey: true)
+    # The same condition, the languages named by ids of the node a @construct builds, which has no
+    # table: the key slot each id carries, projected past the list, is the List<Integer> it takes.
+    filmsOfConstructedLanguageIds(
+        languageIds: [ID!] @nodeId(typeName: "ConstructedLanguage")
+    ): [Film!]!
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.ProjectedKeyConditionFixtures",
+            method: "filmsOfLanguages",
+            argMapping: "languageIds: languageIds.language_id"
+        }, override: true)
+        @defaultOrder(primaryKey: true)
     filmsOfLanguageIdsWithOriginal(
         languageIds: [ID!]! @nodeId(typeName: "LanguageNode") @reference(path: [{key: "film_language_id_fkey"}])
         originalId: ID! @nodeId(typeName: "LanguageNode") @reference(path: [{key: "film_original_language_id_fkey"}])
@@ -1762,6 +1773,13 @@ type Query {
     constructHolder(languageId: Int): ConstructHolder @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService",
         method: "byId"
+    })
+    # The same holder, the language named by an id of the node a @construct builds: the method takes
+    # the id's one key slot, an Integer, projected past the id by argMapping.
+    constructHolderByNode(language: ID @nodeId(typeName: "ConstructedLanguage")): ConstructHolder @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.LanguageHolderService",
+        method: "byId",
+        argMapping: "languageId: language.language_id"
     })
 
     # Condition-join hops in filter paths. The reach EXISTS dispatches per hop on the join's

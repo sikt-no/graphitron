@@ -1,4 +1,4 @@
--- One rule's node id decisions in graphitron_occurrence_node_id_type, which its stage writes from
+-- One rule's node id decisions in graphitron_occurrence_node_id_type_over_table, which its stage writes from
 -- each of the decision files in turn; no two of them decide the same occurrence and table.
 -- A node type's own id by convention (graphitron_node_own_id_field), where its table has no column
 -- of that name: the manual makes that collision an error, the SDL not having said which is meant.
@@ -11,7 +11,8 @@ SELECT o.graph_name,
        bt.table_source_name,
        bt.table_schema,
        bt.table_name,
-       CAST(NULL AS VARCHAR) AS discriminating_container
+       CAST(NULL AS VARCHAR) AS discriminating_container,
+       'TABLE' AS backing
   FROM graphitron_occurrence o
   JOIN graphitron_node_own_id_field oi
     ON oi.graph_name = o.graph_name AND oi.coordinate = o.element_coordinate

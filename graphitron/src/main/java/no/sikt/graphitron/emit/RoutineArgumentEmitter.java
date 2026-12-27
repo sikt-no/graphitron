@@ -116,8 +116,11 @@ public final class RoutineArgumentEmitter {
             case "NODE_ID_RECORD" -> {
                 var keyValue = argument.decode().orElseThrow(() -> bug(argument, coordinate,
                     "takes a node id the store states no KEY_VALUE shape for, which the build refuses"));
-                var decoded = new BuildQuery.Result.Decoded(List.of(decodes.apply(argument)), "KEY_VALUE",
-                    Optional.of(keyValue.columnJavaName()), argument.javaTypeName());
+                var decoded = keyValue.constructed().isPresent()
+                    ? BuildQuery.Result.Decoded.constructed(keyValue.constructed().get().nodeTypeName(), "KEY_VALUE",
+                        keyValue.constructed().get().keyPosition(), argument.javaTypeName())
+                    : new BuildQuery.Result.Decoded(List.of(decodes.apply(argument)), "KEY_VALUE",
+                        Optional.of(keyValue.columnJavaName()), argument.javaTypeName());
                 var helper = "decode" + coordinate.replaceAll("[^A-Za-z0-9]", "_") + "_" + position;
                 helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type, decoded, runtime));
                 yield ArgumentReads.decoded(type, local, path, helper);

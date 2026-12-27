@@ -616,11 +616,16 @@ public final class ConditionEmitter {
     /**
      * How a node id fills a parameter, in the one shape the store states at it for its one node table:
      * the node's record, a {@code RecordN} or {@code RowN} of its key, or the projected key column's
-     * value. Empty where no shape fits, the id is of several node types, or its decode is not stated.
+     * value; of a node a {@code @construct} builds, its key slots' tuple or one slot's value. Empty where
+     * no shape fits, the id is of several node types, or its decode is not stated.
      */
     private static Optional<BuildQuery.Result.Decoded> decoded(ConditionQuery.Fill fill, NodeIdDecodeQuery decodes) {
         if (fill.shapes().size() != 1) return Optional.empty();
         var landing = fill.shapes().getFirst();
+        if (landing.constructedNode() != null) {
+            return Optional.of(BuildQuery.Result.Decoded.constructed(landing.constructedNode(), landing.shape(),
+                Optional.ofNullable(landing.keyPosition()), landing.erasedClass()));
+        }
         var shape = switch (landing.shape()) {
             case "OWN_RECORD" -> "RECORD";
             case "RECORD_N", "ROW_N" -> landing.shape();

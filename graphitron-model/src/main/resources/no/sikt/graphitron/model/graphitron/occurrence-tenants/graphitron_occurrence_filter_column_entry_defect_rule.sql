@@ -55,6 +55,9 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
                     WHERE c.graph_name = o.graph_name AND c.coordinate = o.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id ni
                     WHERE ni.graph_name = o.graph_name AND ni.coordinate = o.coordinate)
+   -- An id of a node a @construct builds is NODE_ID_CONSTRUCTED_UNSUPPORTED's, binding no column.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type_constructed ct
+                    WHERE ct.graph_name = o.graph_name AND ct.coordinate = o.coordinate)
    -- An overriding condition stands in for a filter's predicate, not for a lookup's join.
    AND (NOT EXISTS (SELECT 1 FROM graphitron_occurrence_overridden ov
                      WHERE ov.graph_name = o.graph_name AND ov.coordinate = o.coordinate)
@@ -116,6 +119,9 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
                       AND p.kind IN ('SERVICE', 'ROUTINE', 'INSERT', 'UPDATE', 'DELETE', 'UPSERT'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id ni
                     WHERE ni.graph_name = o.graph_name AND ni.coordinate = o.coordinate)
+   -- An id of a node a @construct builds is NODE_ID_CONSTRUCTED_UNSUPPORTED's, binding no column.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type_constructed ct
+                    WHERE ct.graph_name = o.graph_name AND ct.coordinate = o.coordinate)
    -- An overriding condition stands in for every participant's predicate.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_overridden ov
                     WHERE ov.graph_name = o.graph_name AND ov.coordinate = o.coordinate)
