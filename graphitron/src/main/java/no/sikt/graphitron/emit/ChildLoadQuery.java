@@ -364,11 +364,6 @@ public final class ChildLoadQuery {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
                         + coordinate + " and states no frame for it; the queries have drifted");
                 }
-                if (shape == Shape.CONNECTION && manyKeys) {
-                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
-                        + coordinate + ", a connection handed several keys per parent, which CONNECTION_UNDER_HANDED_RESULT"
-                        + " refuses");
-                }
                 // A list has no page: each parent reads every row its key reaches.
                 Integer pageSize = shape != Shape.CONNECTION ? null : row.value8() != null ? row.value8()
                     : ConnectionDefaults.defaultPageSize(row.value13() == null ? OptionalInt.empty()
