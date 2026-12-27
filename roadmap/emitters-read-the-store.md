@@ -459,6 +459,16 @@ consider an sql query a private thing and each emitter should have its own").
     `Sak.merknaderPaSoknaden`, `Sak.vgsDokumenter` and `Merknad.uRegOrganisasjon`, holding back
     those units and units downstream such as `GskVedtak` and `Soker`, and with them `@construct`
     in Opptak.
+  * **A join path step states one method, and a tie between equal candidates is refused** `open`
+    (filed on Alf's ruling, 2026-12-27, from the architect's read of the condition step). A supporting
+    node: `graphitron_join_path_step_method`'s comment says one row per step, but its primary key takes
+    the method's four columns, and its writer (`Steps.java`, ~868-898) inserts every candidate whose
+    exactness matches the best on both tables, raising `CONDITION_OVERLOAD_TIE` only where one candidate
+    is exact on the from table and another on the to table. Two candidates of equal rank, the same class
+    on two classpath entries say, write two rows, and each reader (`ConditionQuery`, `RootQuery`,
+    `LiftQuery`, `ProjectionQuery`) assumes or guards it on its own, `ProjectionQuery` by throwing a model
+    bug. The relation keys at the step's grain, (`graph_name`, `coordinate`, `target_type`, `position`),
+    the writer raises `CONDITION_OVERLOAD_TIE` for equal-rank candidates too, and the readers' guards go.
   * **An order is one emitted method, called by the root's helper and by a child's query** `open`.
     It lands ahead of the root emitters' own queries, which call it. Each `@order` and
     `@defaultOrder` the store states becomes one generated `public static` method over its target table,
