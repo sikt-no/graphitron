@@ -1211,7 +1211,7 @@ class EmissionCensusTest {
         var runtime = new UpdateEmitter.Runtime("census", ClassName.get("census", "SelectionOccurrences"),
             target -> ClassName.get("census", target),
             new NodeIdDecodeEmitter.Runtime(ClassName.get("census.util", NodeIdEncoderClassGenerator.CLASS_NAME), "census"),
-            outbox, t -> false);
+            outbox, t -> false, HandedLoadHarness.names("census"));
         var emitted = new java.util.TreeSet<String>();
         for (var row : updates.rows()) {
             // Without its @outbox companions, which the outbox emitters' own censuses cover.

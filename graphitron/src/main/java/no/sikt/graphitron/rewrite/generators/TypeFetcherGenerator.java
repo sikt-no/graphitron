@@ -1626,7 +1626,7 @@ public class TypeFetcherGenerator {
                 type -> className(units.typeClass(type)),
                 new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(
                     no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage), outputPackage),
-                outboxRuntime(outputPackage), rows.sessionProjections()::contains));
+                outboxRuntime(outputPackage), rows.sessionProjections()::contains, rootReadNames(units, outputPackage)));
         rendered.companions().forEach(ctx::addCompanionMethod);
         if (rendered.readsJsonValue()) {
             ctx.requestOutboxJsonValue();

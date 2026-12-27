@@ -284,58 +284,117 @@ public final class ChildLoadEmitter {
     }
 
     /**
-     * The statements that hand a re-read ({@link ChildLoadQuery#lifts}) the rows an occurrence wrote or
-     * was handed and return its answer, in the body of the occurrence: {@code rows}, a list of records
-     * in the order they are answered, each keyed by the load's key columns read off it, and the keys
-     * handed together to {@code bodyName}, the load's body, which reads them in one statement. A single
-     * record answers the row its key reaches, or null; a list answers one slot per row in its place,
-     * null where a row was null or its key reaches nothing, where each key reaches at most one row, and
-     * otherwise the rows every key reaches in the rows' order. A batch with no key runs no statement.
+     * What a re-read's method is handed and answers: one record, a list of them, or one record or one
+     * list per parent of a batch, in the batch's order.
+     */
+    public enum Handed {
+        /** One record, answering its row or null. */
+        ONE,
+        /** A list of records, answering a list. */
+        LIST,
+        /** One record per parent, answering one row or null per parent. */
+        ONE_PER_PARENT,
+        /** A list of records per parent, answering a list per parent, null where a parent had none. */
+        LIST_PER_PARENT
+    }
+
+    /**
+     * A re-read ({@link ChildLoadQuery#lifts}) of the records an occurrence wrote or was handed, as the
+     * method {@code methodName(DataFetchingEnvironment env, DSLContext dsl, <handed> lifted)} answering
+     * as {@code handed} says, and the load's body beside it, named {@link #bodyName(String)} of
+     * {@code methodName}, with its helpers. Each record is keyed by the load's key columns read off it,
+     * every key of the call handed to the body at once, which reads them in one statement; a batch with
+     * no key runs none. Each record answers in its own place: the row its key reaches, or null where the
+     * record is null or its key reaches nothing, where each key reaches at most one row; otherwise a list
+     * answers every row its records' keys reach, in the records' order.
      *
      * <pre>{@code
-     * List<Record1<Integer>> rowKeys = new ArrayList<>(rows.size());
-     * for (Record row : rows) rowKeys.add(row == null ? null : row.into(Tables.FILM.FILM_ID));
-     * Set<Record1<Integer>> keys = new LinkedHashSet<>(rowKeys);
-     * keys.remove(null);
-     * Map<Record1<Integer>, Record> answered = keys.isEmpty() ? Map.of() : addFilmsLift(keys, env, dsl);
-     * List<Record> value = new ArrayList<>(rows.size());
-     * for (Record1<Integer> key : rowKeys) value.add(key == null ? null : answered.get(key));
-     * return value;
+     * public static List<Record> addFilmsLift(DataFetchingEnvironment env, DSLContext dsl,
+     *         List<? extends Record> lifted) {
+     *     Set<Record1<Integer>> keys = new LinkedHashSet<>();
+     *     for (Record row : lifted) if (row != null) keys.add(row.into(Tables.FILM.FILM_ID));
+     *     Map<Record1<Integer>, Record> answered = keys.isEmpty() ? Map.of() : addFilmsLiftLoad(keys, env, dsl);
+     *     List<Record> value = new ArrayList<>(lifted.size());
+     *     for (Record row : lifted) value.add(row == null ? null : answered.get(row.into(Tables.FILM.FILM_ID)));
+     *     return value;
+     * }
      * }</pre>
      */
-    public static CodeBlock reread(ChildLoadQuery.Load load, RootReadEmitter.Names names, String bodyName,
-                                   CodeBlock rows) {
-        if (load.shape() == ChildLoadQuery.Shape.CONNECTION || load.frame().isPresent()) {
-            throw new IllegalArgumentException(load.coordinate() + " is no re-read of the rows its occurrence"
-                + " wrote or was handed: it is a connection, or runs in a frame of its own");
+    public static RootReadEmitter.Rendered reread(ChildLoadQuery.Load load, RootReadEmitter.Names names,
+                                                  String methodName, Handed handed) {
+        boolean one = handed == Handed.ONE || handed == Handed.ONE_PER_PARENT;
+        if (load.shape() == ChildLoadQuery.Shape.CONNECTION || load.frame().isPresent()
+                || one && !load.answersRowPerKey()) {
+            throw new IllegalArgumentException(load.coordinate() + " is no re-read of the records its occurrence"
+                + " wrote or was handed answering " + handed + ": it is a connection, runs in a frame of its own,"
+                + " or reaches several rows per record");
         }
+        String bodyName = bodyName(methodName);
+        var body = render(load, names, null, bodyName);
         var keyType = keyType(load);
         var valueType = valueType(load, names, null);
         var columns = CodeBlock.join(load.key().stream().map(c -> CodeBlock.of("$T.$L.$L",
             CatalogRefs.constantsClass(load.parentTable()), load.parentTable().javaFieldName(), c.javaName())).toList(),
             ", ");
-        var code = CodeBlock.builder()
-            .addStatement("$T<$T> rowKeys = new $T<>($L.size())", LIST, keyType, ARRAY_LIST, rows)
-            .addStatement("for ($T row : $L) rowKeys.add(row == null ? null : row.into($L))", RECORD, rows, columns)
-            .addStatement("$T<$T> keys = new $T<>(rowKeys)", SET, keyType, LINKED_HASH_SET)
-            .addStatement("keys.remove(null)")
-            .addStatement("$T<$T, $T> answered = keys.isEmpty() ? $T.of() : $L(keys, env, dsl)", MAP, keyType, valueType,
-                MAP, bodyName);
-        if (load.single()) {
-            return code.addStatement("return rowKeys.isEmpty() || rowKeys.get(0) == null ? null : answered.get(rowKeys.get(0))")
-                .build();
+        var anyRecords = ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(RECORD));
+        var method = MethodSpec.methodBuilder(methodName)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addParameter(ENV, "env")
+            .addParameter(DSL_CONTEXT, "dsl");
+        // Every record handed, in the order handed, as the local the keys are read off.
+        CodeBlock rows = CodeBlock.of("lifted");
+        switch (handed) {
+            case ONE -> method.returns(RECORD).addParameter(RECORD, "lifted")
+                .addStatement("if (lifted == null) return null")
+                .addStatement("$T rows = $T.of(lifted)", anyRecords, LIST);
+            case LIST, ONE_PER_PARENT -> method.returns(LIST_OF_RECORD).addParameter(anyRecords, "lifted");
+            case LIST_PER_PARENT -> method.returns(ParameterizedTypeName.get(LIST, LIST_OF_RECORD))
+                .addParameter(ParameterizedTypeName.get(LIST, WildcardTypeName.subtypeOf(anyRecords)), "lifted")
+                .addStatement("$T rows = new $T<>()", LIST_OF_RECORD, ARRAY_LIST)
+                .addStatement("for ($T records : lifted) if (records != null) rows.addAll(records)", anyRecords);
         }
-        if (load.answersRowPerKey()) {
-            return code.addStatement("$T value = new $T<>(rowKeys.size())", LIST_OF_RECORD, ARRAY_LIST)
-                .addStatement("for ($T key : rowKeys) value.add(key == null ? null : answered.get(key))", keyType)
-                .addStatement("return value")
-                .build();
+        if (handed == Handed.ONE || handed == Handed.LIST_PER_PARENT) {
+            rows = CodeBlock.of("rows");
         }
-        return code.addStatement("$T value = new $T<>()", LIST_OF_RECORD, ARRAY_LIST)
-            .addStatement("for ($T key : rowKeys) if (key != null && answered.get(key) != null) value.addAll(answered.get(key))",
-                keyType)
-            .addStatement("return value")
-            .build();
+        method.addStatement("$T<$T> keys = new $T<>()", SET, keyType, LINKED_HASH_SET)
+            .addStatement("for ($T row : $L) if (row != null) keys.add(row.into($L))", RECORD, rows, columns)
+            .addStatement("$T<$T, $T> answered = keys.isEmpty() ? $T.of() : $L(keys, env, dsl)", MAP, keyType,
+                valueType, MAP, bodyName);
+        var answer = CodeBlock.of("row == null ? null : answered.get(row.into($L))", columns);
+        // The rows one list of records answers, in the records' order: a slot each, or every row each
+        // record's key reaches.
+        java.util.function.Function<String, CodeBlock> gather = records -> load.answersRowPerKey()
+            ? CodeBlock.builder()
+                .addStatement("$T value = new $T<>($L.size())", LIST_OF_RECORD, ARRAY_LIST, records)
+                .addStatement("for ($T row : $L) value.add($L)", RECORD, records, answer)
+                .build()
+            : CodeBlock.builder()
+                .addStatement("$T value = new $T<>()", LIST_OF_RECORD, ARRAY_LIST)
+                .beginControlFlow("for ($T row : $L)", RECORD, records)
+                .addStatement("$T each = $L", valueType, answer)
+                .addStatement("if (each != null) value.addAll(each)")
+                .endControlFlow()
+                .build();
+        switch (handed) {
+            case ONE -> method.addStatement("$T row = lifted", RECORD).addStatement("return $L", answer);
+            case LIST, ONE_PER_PARENT -> method.addCode(gather.apply("lifted")).addStatement("return value");
+            case LIST_PER_PARENT -> method
+                .addStatement("$T<$T> result = new $T<>(lifted.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
+                .beginControlFlow("for ($T records : lifted)", anyRecords)
+                .addComment("A parent handed no list keeps its null.")
+                .beginControlFlow("if (records == null)")
+                .addStatement("result.add(null)")
+                .addStatement("continue")
+                .endControlFlow()
+                .addCode(gather.apply("records"))
+                .addStatement("result.add(value)")
+                .endControlFlow()
+                .addStatement("return result");
+        }
+        var helpers = new ArrayList<MethodSpec>();
+        helpers.add(body.body());
+        helpers.addAll(body.helpers());
+        return new RootReadEmitter.Rendered(method.build(), helpers);
     }
 
     /**

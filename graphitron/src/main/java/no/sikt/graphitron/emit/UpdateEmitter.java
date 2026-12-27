@@ -16,7 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -92,7 +91,8 @@ public final class UpdateEmitter {
      */
     public record Runtime(String outputPackage, ClassName selectionOccurrences,
                           Function<String, ClassName> projectionOf, NodeIdDecodeEmitter.Runtime decode,
-                          OutboxEmitter.Runtime outbox, java.util.function.Predicate<String> projectsWithSession) {
+                          OutboxEmitter.Runtime outbox, java.util.function.Predicate<String> projectsWithSession,
+                          RootReadEmitter.Names names) {
         public Runtime {
             Objects.requireNonNull(outputPackage, "outputPackage");
             Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
@@ -100,6 +100,7 @@ public final class UpdateEmitter {
             Objects.requireNonNull(decode, "decode");
             Objects.requireNonNull(outbox, "outbox");
             Objects.requireNonNull(projectsWithSession, "projectsWithSession");
+            Objects.requireNonNull(names, "names");
         }
 
         /** The exception a list into a payload throws for the inputs whose keys matched no row. */
@@ -296,16 +297,22 @@ public final class UpdateEmitter {
             case Answer.Records records -> {
                 var lift = records.lift();
                 String liftName = row.name() + "Lift";
-                helpers.add(records.discriminated().isPresent()
-                    ? LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName,
-                        runtime.projectionOf(), runtime.selectionOccurrences(), runtime.projectsWithSession())
-                    : LiftEmitter.lift(lift, liftName, runtime.projectionOf().apply(lift.targetType()),
-                        runtime.selectionOccurrences(), Optional.empty(),
-                        runtime.projectsWithSession().test(lift.targetType())));
-                // A row written that the read after the commit does not find, deleted or hidden by
-                // row-level security, answers null in its place, in the input's order.
-                body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
-                    liftName);
+                if (records.discriminated().isPresent()) {
+                    helpers.add(LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName,
+                        runtime.projectionOf(), runtime.selectionOccurrences(), runtime.projectsWithSession()));
+                    body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
+                        liftName);
+                } else {
+                    // The rows written re-read by their keys, one statement for every row. An input whose
+                    // key matched no row, or whose row the read after the commit does not find, deleted or
+                    // hidden by row-level security, answers null in its place, in the input's order.
+                    var reread = ChildLoadEmitter.reread(records.load(), runtime.names(), liftName,
+                        lift.list() ? ChildLoadEmitter.Handed.LIST : ChildLoadEmitter.Handed.ONE);
+                    helpers.add(reread.body());
+                    helpers.addAll(reread.helpers());
+                    body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
+                        liftName);
+                }
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
                 ? CodeBlock.of("return rows.stream().map(r -> r == null ? null : $L).toList()",

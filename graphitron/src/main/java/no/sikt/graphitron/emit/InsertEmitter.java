@@ -48,7 +48,7 @@ import java.util.function.Function;
  *         return DSL.using(tx).insertInto(Tables.FILM, columns).valuesOfRows(rows).returning(Tables.FILM.FILM_ID).fetch();
  *     }));
  *     List<FilmRecord> rows = inserted;
- *     ... each row's key, handed to addFilmsLift(keys, env, dsl), its answers read back in the rows' order ...
+ *     return addFilmsLift(env, dsl, rows);
  * }
  * }</pre>
  *
@@ -220,11 +220,12 @@ public final class InsertEmitter {
                     // The rows written re-read by their keys, one statement for every row. A row written
                     // that the read after the commit does not find, deleted or hidden by row-level
                     // security, answers null in its place, in the input's order.
-                    var reread = ChildLoadEmitter.render(records.load(), runtime.names(), null, liftName);
+                    var reread = ChildLoadEmitter.reread(records.load(), runtime.names(), liftName,
+                        lift.list() ? ChildLoadEmitter.Handed.LIST : ChildLoadEmitter.Handed.ONE);
                     helpers.add(reread.body());
                     helpers.addAll(reread.helpers());
-                    body.addCode(ChildLoadEmitter.reread(records.load(), runtime.names(), liftName,
-                        CodeBlock.of("rows")));
+                    body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
+                        liftName);
                 }
             }
             case Answer.Ids ids -> body.addStatement(ids.list()

@@ -96,7 +96,7 @@ class UpdateEmitterExecutionTest {
             });
         Function<String, ClassName> projection = type -> ClassName.get(PACKAGE, type);
         var runtime = new UpdateEmitter.Runtime(PACKAGE, ClassName.get(PACKAGE, "SelectionOccurrences"), projection,
-            new NodeIdDecodeEmitter.Runtime(ENCODER, PACKAGE), outbox, type -> false);
+            new NodeIdDecodeEmitter.Runtime(ENCODER, PACKAGE), outbox, type -> false, HandedLoadHarness.names(PACKAGE));
         var host = TypeSpec.classBuilder(HOST).addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
         for (var row : read.updates()) {
