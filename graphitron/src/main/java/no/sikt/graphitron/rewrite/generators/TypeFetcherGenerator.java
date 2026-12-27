@@ -1448,7 +1448,7 @@ public class TypeFetcherGenerator {
             : no.sikt.graphitron.emit.ConnectionConstruction.empty(names.connectionHelper(), connection);
         String bodyName = no.sikt.graphitron.emit.ChildLoadEmitter.bodyName(frameName);
         var call = new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers, bodyName);
-        var frameConnection = no.sikt.graphitron.emit.FrameConnections.of(load.frame(), load.connection(), false,
+        var frameConnection = no.sikt.graphitron.emit.FrameConnections.of(load.frame().orElseThrow(), load.connection(), false,
             tenantType, routing(outputPackage), load.coordinate(), Optional.of(empty));
         if (frameConnection instanceof no.sikt.graphitron.emit.FrameEmitter.Connection.Scattered) {
             // Every tenant's rows, each stamped with its tenant, and a marker for each tenant that failed.
@@ -1459,12 +1459,12 @@ public class TypeFetcherGenerator {
             var gather = load.single() ? no.sikt.graphitron.emit.FrameEmitter.Gather.FIRST
                 : load.slotted() ? no.sikt.graphitron.emit.FrameEmitter.Gather.ROW_PER_KEY_IN_PLACE
                 : no.sikt.graphitron.emit.FrameEmitter.Gather.CONCATENATED;
-            builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.renderManyKeys(load.frame(), frameName, valueType,
+            builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.renderManyKeys(load.frame().orElseThrow(), frameName, valueType,
                 call, frameRuntime(ctx, units), frameConnection,
                 new no.sikt.graphitron.emit.FrameEmitter.ManyKeys(
                     no.sikt.graphitron.emit.ChildLoadEmitter.valueType(load, names, connection), gather)));
         } else {
-            builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(load.frame(), frameName, valueType, call,
+            builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(load.frame().orElseThrow(), frameName, valueType, call,
                 frameRuntime(ctx, units), true, false, frameConnection));
         }
         var rendered = no.sikt.graphitron.emit.ChildLoadEmitter.render(load, names, connection, bodyName);
@@ -1531,7 +1531,7 @@ public class TypeFetcherGenerator {
                 type -> className(units.typeClass(type)),
                 new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(
                     no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage), outputPackage),
-                outboxRuntime(outputPackage), rows.sessionProjections()::contains));
+                outboxRuntime(outputPackage), rows.sessionProjections()::contains, rootReadNames(units, outputPackage)));
         rendered.companions().forEach(ctx::addCompanionMethod);
         if (rendered.readsJsonValue()) {
             ctx.requestOutboxJsonValue();

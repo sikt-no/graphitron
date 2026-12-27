@@ -111,17 +111,24 @@ public final class ChildLoadEmitter {
     }
 
     /**
-     * The key a parent is loaded by: a record of the parent key's columns ({@link KeyRecord}), as the
-     * frame reads it off the parent's row.
+     * The key a parent is loaded by: a record of the key's columns ({@link KeyRecord}), as the frame
+     * reads it off the parent's row, or the occurrence's body off a row it wrote or was handed.
      */
     public static TypeName keyType(ChildLoadQuery.Load load) {
-        return KeyRecord.type(load.frame().parent().orElseThrow().key());
+        return KeyRecord.type(keyColumns(load));
     }
 
-    /** The cell at {@code position} of the parent key {@code record}, read as {@link KeyRecord#cell} reads it. */
+    /** The load's key columns, in key order, as {@link KeyRecord} reads them. */
+    private static List<FrameQuery.KeyColumn> keyColumns(ChildLoadQuery.Load load) {
+        return load.key().stream()
+            .map(c -> new FrameQuery.KeyColumn(c.sqlName(), c.javaName(), c.columnClass(), c.databaseType()))
+            .toList();
+    }
+
+    /** The cell at {@code position} of the key {@code record}, read as {@link KeyRecord#cell} reads it. */
     private static CodeBlock keyCell(ChildLoadQuery.Load load, String record, int position) {
-        var parent = load.frame().parent().orElseThrow();
-        return KeyRecord.cell(CodeBlock.of("$L", record), parent.key(), position, KeyRecord.table(parent));
+        return KeyRecord.cell(CodeBlock.of("$L", record), keyColumns(load), position, CodeBlock.of("$T.$L",
+            CatalogRefs.constantsClass(load.parentTable()), load.parentTable().javaFieldName()));
     }
 
     /** The body and the participants' helpers beside it. */
@@ -162,7 +169,7 @@ public final class ChildLoadEmitter {
             .addParameter(DSL_CONTEXT, "dsl");
 
         // The batch's keys, by position, as the derived table every parent's page is correlated with.
-        var parentKey = load.frame().parent().orElseThrow().key().stream().map(FrameQuery.KeyColumn::columnRef).toList();
+        var parentKey = load.key();
         var values = new KeyedValues(root.fieldName() + "Input", CodeBlock.of("$T.$L",
             CatalogRefs.constantsClass(load.parentTable()), load.parentTable().javaFieldName()), parentKey);
         method.addStatement("$T<$T> parents = new $T<>(keys)", LIST, keyType, ARRAY_LIST);
@@ -277,6 +284,61 @@ public final class ChildLoadEmitter {
     }
 
     /**
+     * The statements that hand a re-read ({@link ChildLoadQuery#lifts}) the rows an occurrence wrote or
+     * was handed and return its answer, in the body of the occurrence: {@code rows}, a list of records
+     * in the order they are answered, each keyed by the load's key columns read off it, and the keys
+     * handed together to {@code bodyName}, the load's body, which reads them in one statement. A single
+     * record answers the row its key reaches, or null; a list answers one slot per row in its place,
+     * null where a row was null or its key reaches nothing, where each key reaches at most one row, and
+     * otherwise the rows every key reaches in the rows' order. A batch with no key runs no statement.
+     *
+     * <pre>{@code
+     * List<Record1<Integer>> rowKeys = new ArrayList<>(rows.size());
+     * for (Record row : rows) rowKeys.add(row == null ? null : row.into(Tables.FILM.FILM_ID));
+     * Set<Record1<Integer>> keys = new LinkedHashSet<>(rowKeys);
+     * keys.remove(null);
+     * Map<Record1<Integer>, Record> answered = keys.isEmpty() ? Map.of() : addFilmsLift(keys, env, dsl);
+     * List<Record> value = new ArrayList<>(rows.size());
+     * for (Record1<Integer> key : rowKeys) value.add(key == null ? null : answered.get(key));
+     * return value;
+     * }</pre>
+     */
+    public static CodeBlock reread(ChildLoadQuery.Load load, RootReadEmitter.Names names, String bodyName,
+                                   CodeBlock rows) {
+        if (load.shape() == ChildLoadQuery.Shape.CONNECTION || load.frame().isPresent()) {
+            throw new IllegalArgumentException(load.coordinate() + " is no re-read of the rows its occurrence"
+                + " wrote or was handed: it is a connection, or runs in a frame of its own");
+        }
+        var keyType = keyType(load);
+        var valueType = valueType(load, names, null);
+        var columns = CodeBlock.join(load.key().stream().map(c -> CodeBlock.of("$T.$L.$L",
+            CatalogRefs.constantsClass(load.parentTable()), load.parentTable().javaFieldName(), c.javaName())).toList(),
+            ", ");
+        var code = CodeBlock.builder()
+            .addStatement("$T<$T> rowKeys = new $T<>($L.size())", LIST, keyType, ARRAY_LIST, rows)
+            .addStatement("for ($T row : $L) rowKeys.add(row == null ? null : row.into($L))", RECORD, rows, columns)
+            .addStatement("$T<$T> keys = new $T<>(rowKeys)", SET, keyType, LINKED_HASH_SET)
+            .addStatement("keys.remove(null)")
+            .addStatement("$T<$T, $T> answered = keys.isEmpty() ? $T.of() : $L(keys, env, dsl)", MAP, keyType, valueType,
+                MAP, bodyName);
+        if (load.single()) {
+            return code.addStatement("return rowKeys.isEmpty() || rowKeys.get(0) == null ? null : answered.get(rowKeys.get(0))")
+                .build();
+        }
+        if (load.answersRowPerKey()) {
+            return code.addStatement("$T value = new $T<>(rowKeys.size())", LIST_OF_RECORD, ARRAY_LIST)
+                .addStatement("for ($T key : rowKeys) value.add(key == null ? null : answered.get(key))", keyType)
+                .addStatement("return value")
+                .build();
+        }
+        return code.addStatement("$T value = new $T<>()", LIST_OF_RECORD, ARRAY_LIST)
+            .addStatement("for ($T key : rowKeys) if (key != null && answered.get(key) != null) value.addAll(answered.get(key))",
+                keyType)
+            .addStatement("return value")
+            .build();
+    }
+
+    /**
      * A list's body after its selection: every parent's rows in one statement, the batch's keys joined to
      * the rows they reach under the field's condition, ordered by the parent's position and then the
      * field's sort fields, so each parent's rows come back in its order; every parent answers its list,
@@ -291,12 +353,12 @@ public final class ChildLoadEmitter {
         var root = load.page();
         var index = KeyedValues.index(INPUT);
         var restriction = new ArrayList<CodeBlock>();
-        // The frame's key and the correlation are both the lift's columns in key position, so each
-        // correlated column's values are the key's cell at its own position.
-        var key = load.frame().parent().orElseThrow().key();
+        // The key is the correlation's columns read off the parent, so each correlated column's values
+        // are the key's cell at its own position.
+        var key = load.key();
         for (int i = 0; i < load.correlation().size(); i++) {
             var pair = load.correlation().get(i);
-            var element = ClassName.bestGuess(key.get(i).bindingType());
+            var element = ClassName.bestGuess(key.get(i).columnClass());
             method.addStatement("$T[] batchValues$L = parents.stream().map(k -> $L).toArray($T[]::new)",
                 element, i, keyCell(load, "k", i), element);
             restriction.add(ColumnComparison.membershipAgainstValues(anchor, pair.base(), pair.key(),

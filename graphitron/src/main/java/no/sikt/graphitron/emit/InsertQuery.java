@@ -104,10 +104,24 @@ public final class InsertQuery {
          * interface whose participants a column of the written table tells apart, each row lifted onto
          * the participant it names.
          */
-        record Records(LiftQuery.Row lift, Optional<DiscriminatedQuery.Row> discriminated) implements Answer {
+        record Records(LiftQuery.Row lift, Optional<DiscriminatedQuery.Row> discriminated,
+                       Optional<ChildLoadQuery.Load> reread) implements Answer {
             public Records {
                 Objects.requireNonNull(lift, "lift");
                 Objects.requireNonNull(discriminated, "discriminated");
+                Objects.requireNonNull(reread, "reread");
+                if (discriminated.isEmpty() && reread.isEmpty()) {
+                    throw new IllegalArgumentException(lift.coordinate() + " re-reads its rows as "
+                        + lift.targetType() + " and states no load re-reading them");
+                }
+            }
+
+            /**
+             * The re-read of the rows written, as the field's type, keyed by each row's key and answering
+             * each in the rows' order: the write's lift of origin {@code TARGET}, landing as that type.
+             */
+            public ChildLoadQuery.Load load() {
+                return reread.orElseThrow();
             }
         }
 
@@ -251,6 +265,7 @@ public final class InsertQuery {
      */
     static final class Answers {
         private final Map<String, LiftQuery.Row> lifts;
+        private final Map<String, ChildLoadQuery.Load> rereads;
         private final java.util.Set<String> payloadLifts;
         private final Map<String, NodeIdEncoderQuery.Node> nodesByName;
         private final Map<String, String> nodes;
@@ -258,11 +273,13 @@ public final class InsertQuery {
         private final Map<String, DiscriminatedQuery.Row> discriminated;
         private final String kind;
 
-        private Answers(Map<String, LiftQuery.Row> lifts, java.util.Set<String> payloadLifts,
+        private Answers(Map<String, LiftQuery.Row> lifts, Map<String, ChildLoadQuery.Load> rereads,
+                        java.util.Set<String> payloadLifts,
                         Map<String, NodeIdEncoderQuery.Node> nodesByName, Map<String, String> nodes,
                         Map<String, List<PayloadField>> fields,
                         Map<String, DiscriminatedQuery.Row> discriminated, String kind) {
             this.lifts = lifts;
+            this.rereads = rereads;
             this.payloadLifts = payloadLifts;
             this.nodesByName = nodesByName;
             this.nodes = nodes;
@@ -282,7 +299,12 @@ public final class InsertQuery {
             NodeIdEncoderQuery.read(store).forEach(n -> nodesByName.put(n.typeName(), n));
             var targets = new HashMap<String, String>();
             lifts.forEach((coordinate, lift) -> targets.put(coordinate, lift.targetType()));
-            return new Answers(lifts, payloadLifts, nodesByName, nodeTypes(store), payloadFields(store, kind),
+            // Each write's re-read of its rows as the field's type, as its lift landing there states it.
+            var rereads = new HashMap<String, ChildLoadQuery.Load>();
+            ChildLoadQuery.lifts(store, lifts.keySet()).stream()
+                .filter(load -> load.page().returnType().equals(targets.get(load.coordinate())))
+                .forEach(load -> rereads.put(load.coordinate(), load));
+            return new Answers(lifts, rereads, payloadLifts, nodesByName, nodeTypes(store), payloadFields(store, kind),
                 DiscriminatedQuery.read(store, targets), kind);
         }
 
@@ -298,7 +320,8 @@ public final class InsertQuery {
                         || polymorphic && !discriminated.containsKey(coordinate)
                     ? null
                     : new Answer.Records(lifts.get(coordinate),
-                        Optional.ofNullable(polymorphic ? discriminated.get(coordinate) : null));
+                        Optional.ofNullable(polymorphic ? discriminated.get(coordinate) : null),
+                        Optional.ofNullable(rereads.get(coordinate)));
                 case "SCALAR" -> nodes.containsKey(coordinate)
                     ? new Answer.Ids(node(nodes, nodesByName, coordinate), list)
                     : null;

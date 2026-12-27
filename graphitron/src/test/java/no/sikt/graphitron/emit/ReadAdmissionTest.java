@@ -107,7 +107,7 @@ class ReadAdmissionTest {
         var events = loads.loadFor("Stream", "events").orElseThrow();
         assertThat(events.page().table().tableName()).isEqualTo("jti_event");
         assertThat(events.page().selection().projectedTypes()).containsExactlyInAnyOrder("Plain", "Note", "Badge");
-        assertThat(events.frame().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
+        assertThat(events.frame().orElseThrow().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
             .containsExactly("stream_id");
         assertThat(events.page().dispatch().defaultOrder().table().tableName())
             .as("read in the field's default order, on the table the participants share").isEqualTo("jti_event");
@@ -116,7 +116,7 @@ class ReadAdmissionTest {
             .extracting(c -> c.key().sqlName(), c -> c.base().sqlName())
             .containsExactly(tuple("stream_id", "stream_id"));
         var contents = loads.loadFor("Film", "contents").orElseThrow();
-        assertThat(contents.frame().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
+        assertThat(contents.frame().orElseThrow().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
             .containsExactly("film_id");
         assertThat(contents.correlation())
             .extracting(c -> c.key().sqlName(), c -> c.base().sqlName())
@@ -145,7 +145,7 @@ class ReadAdmissionTest {
         assertThat(connection.outcome()).isEqualTo(ConnectionQuery.Outcome.ROUTED);
         assertThat(connection.vouched()).isTrue();
         assertThat(connection.parentKeyPosition()).as("routed by a voucher, not by a slot of the parent row").isEmpty();
-        assertThat(FrameConnections.of(events.frame(), events.connection(), false, Optional.empty(), ROUTING,
+        assertThat(FrameConnections.of(events.frame().orElseThrow(), events.connection(), false, Optional.empty(), ROUTING,
                 "Stream.events"))
             .isEqualTo(new FrameEmitter.Connection.VoucherRouted(ROUTING.ownedConnections(),
                 ParameterizedTypeName.get(ROUTING.vouchedSet(), ClassName.get("g", "ConnectionKey", "VouchedStream", "Row")),
@@ -153,7 +153,7 @@ class ReadAdmissionTest {
 
         var archive = loads.loadFor("Archive", "events").orElseThrow();
         assertThat(archive.connection().orElseThrow().outcome()).isEqualTo(ConnectionQuery.Outcome.INHERIT);
-        assertThat(FrameConnections.of(archive.frame(), archive.connection(), false, Optional.empty(), ROUTING,
+        assertThat(FrameConnections.of(archive.frame().orElseThrow(), archive.connection(), false, Optional.empty(), ROUTING,
                 "Archive.events"))
             .isEqualTo(new FrameEmitter.Connection.Inherited(ROUTING.ownedConnections()));
         assertThat(loads.excluded()).isEmpty();
@@ -168,9 +168,9 @@ class ReadAdmissionTest {
         assertThat(connection.outcome()).isEqualTo(ConnectionQuery.Outcome.ROUTED);
         assertThat(connection.vouched()).isFalse();
         assertThat(connection.parentKeyPosition()).as("tenant_film, the second column of the shelf's key").contains(1);
-        assertThat(items.frame().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
+        assertThat(items.frame().orElseThrow().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
             .containsExactly("shelf_no", "tenant_film");
-        assertThat(FrameConnections.of(items.frame(), items.connection(), false, Optional.of("java.lang.Integer"),
+        assertThat(FrameConnections.of(items.frame().orElseThrow(), items.connection(), false, Optional.of("java.lang.Integer"),
                 ROUTING, "Shelf.items"))
             .isEqualTo(new FrameEmitter.Connection.ParentRowRouted(ClassName.get(Integer.class),
                 ROUTING.ownedConnections(), ROUTING.connectionKey(), 1, Optional.empty()));

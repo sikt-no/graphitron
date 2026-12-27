@@ -1085,7 +1085,7 @@ class EmissionCensusTest {
         var runtime = new InsertEmitter.Runtime("census", ClassName.get("census", "SelectionOccurrences"),
             target -> ClassName.get("census", target),
             new NodeIdDecodeEmitter.Runtime(ClassName.get("census.util", NodeIdEncoderClassGenerator.CLASS_NAME), "census"),
-            outbox);
+            outbox, HandedLoadHarness.names("census"));
         for (var row : inserts) {
             // Without its @outbox companions, which the outbox emitters' own censuses cover.
             var rendered = InsertEmitter.render(row, host, OutboxQuery.FieldOutbox.none(), runtime);

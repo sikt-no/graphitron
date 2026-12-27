@@ -88,7 +88,7 @@ public final class ChildLoadQuery {
      * each parent reads every row its keys reach.
      */
     public record Load(Shape shape, PageValues page, TableRef parentTable, TableRef anchor,
-                       List<Correlation> correlation, List<RootQuery.JoinHop> hops, FrameQuery.Row frame,
+                       List<Correlation> correlation, List<RootQuery.JoinHop> hops, Optional<FrameQuery.Row> frame,
                        Optional<ConnectionQuery.Row> connection, boolean manyKeys, boolean slotted) {
         public Load {
             Objects.requireNonNull(shape, "shape");
@@ -103,6 +103,15 @@ public final class ChildLoadQuery {
 
         public String coordinate() {
             return page.coordinate();
+        }
+
+        /**
+         * The columns each key is read off, in key order: the correlation's, which are the source key's
+         * where the parent hands the key and the written or returned rows' where the occurrence re-reads
+         * what it wrote or was handed.
+         */
+        public List<ColumnRef> key() {
+            return correlation.stream().map(Correlation::key).toList();
         }
 
         /** Whether each parent reads a list of every row its key reaches rather than a connection's page. */
@@ -222,6 +231,42 @@ public final class ChildLoadQuery {
         var frames = new LinkedHashMap<String, FrameQuery.Row>();
         FrameQuery.read(store, admitted).stream().filter(row -> admitted.contains(row.coordinate()))
             .forEach(row -> frames.put(row.coordinate(), row));
+        var out = new LinkedHashMap<String, Load>();
+        for (var load : query(store, admitted, false, frames, overParticipants, discriminated)) {
+            out.put(load.coordinate(), load);
+        }
+        if (!out.keySet().equals(admitted)) {
+            var missing = new java.util.TreeSet<>(admitted);
+            missing.removeAll(out.keySet());
+            throw new IllegalStateException("Graphitron generator bug (child load): the store admits " + missing
+                + " and states no connection or list of a table type it is read off; the queries have drifted");
+        }
+        return new Loads(out, excluded);
+    }
+
+    /**
+     * The re-reads of what the occurrences in {@code coordinates} wrote or were handed, as their lifts of
+     * origin {@code TARGET} state them, one per occurrence and type its rows land as, by coordinate and
+     * then landing type: each key read off the rows the write or call handed back by the lift's read
+     * columns, bound at the table the lift starts at, and walked on by the hops after the one it starts
+     * at. A re-read runs in no frame of its own: the occurrence's body hands it its keys, each written or
+     * returned row one, and reads each answer back in the rows' order.
+     */
+    public static List<Load> lifts(StoreHandle store, java.util.Collection<String> coordinates) {
+        if (coordinates.isEmpty()) {
+            return List.of();
+        }
+        return query(store, java.util.Set.copyOf(coordinates), true, Map.of(), java.util.Set.of(),
+            DiscriminatedPageQuery.read(store));
+    }
+
+    /**
+     * The loads of {@code coordinates}, the lifts of origin {@code TARGET} where {@code target} and of
+     * origin {@code SOURCE} otherwise, each source load in its frame out of {@code frames}.
+     */
+    private static List<Load> query(StoreHandle store, java.util.Set<String> coordinates, boolean target,
+                                    Map<String, FrameQuery.Row> frames, java.util.Set<String> overParticipants,
+                                    Map<String, RootQuery.Discriminated> discriminated) {
         var connections = ConnectionQuery.read(store);
         var orders = OrderDispatchQuery.read(store);
         var facets = ConnectionFacetsQuery.read(store);
@@ -276,7 +321,7 @@ public final class ChildLoadQuery {
             .convertFrom(rs -> rs.map(r -> new Step(r.value1(), r.value2(), r.value3(), r.value4(), r.value5(),
                 r.value6())));
         // The type each row is read as: the field's target, unwrapped from a connection where it returns one.
-        var item = ft.TARGET_TYPE_NAME;
+        var item = target ? kr.LANDING_TYPE : ft.TARGET_TYPE_NAME;
         var session = field(exists(selectOne().from(ts)
             .where(ts.GRAPH_NAME.eq(o.GRAPH_NAME), ts.TYPE_NAME.eq(item))));
         // The condition method the shared table has, where the field filters it: the one table the
@@ -285,7 +330,7 @@ public final class ChildLoadQuery {
         // Whether the lift answers each key in a slot of its own, as the store decides it.
         var slot = GRAPHITRON_OCCURRENCE_LIFT_SLOT;
         var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
-        var out = new LinkedHashMap<String, Load>();
+        var out = new ArrayList<Load>();
         store.dsl()
             .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
                 te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lb0.READ_SOURCE_NAME, lb0.READ_SCHEMA, lb0.READ_TABLE, correlation,
@@ -299,9 +344,10 @@ public final class ChildLoadQuery {
             .join(res).on(res.GRAPH_NAME.eq(o.GRAPH_NAME), res.COORDINATE.eq(o.COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
             .join(te).on(te.GRAPH_NAME.eq(o.GRAPH_NAME), te.TYPE_NAME.eq(item))
-            .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE))
-            // The source key the lift starts from.
-            .join(sk).on(sk.GRAPH_NAME.eq(kr.GRAPH_NAME), sk.COORDINATE.eq(kr.SOURCE_KEY_COORDINATE))
+            .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE),
+                kr.ORIGIN.eq(target ? "TARGET" : "SOURCE"))
+            // The source key a lift of origin SOURCE starts from.
+            .leftJoin(sk).on(sk.GRAPH_NAME.eq(kr.GRAPH_NAME), sk.COORDINATE.eq(kr.SOURCE_KEY_COORDINATE))
             .leftJoin(lb0).on(lb0.GRAPH_NAME.eq(kr.GRAPH_NAME), lb0.COORDINATE.eq(kr.COORDINATE),
                 lb0.LANDING_TYPE.eq(kr.LANDING_TYPE), lb0.KEY_POSITION.eq(0))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
@@ -310,8 +356,8 @@ public final class ChildLoadQuery {
                 bt.TABLE_SOURCE_NAME.eq(te.TABLE_SOURCE_NAME), bt.TABLE_SCHEMA.eq(te.TABLE_SCHEMA),
                 bt.TABLE_NAME.eq(te.TABLE_NAME))
             .leftJoin(cs).on(cs.GRAPH_NAME.eq(bt.GRAPH_NAME), cs.COORDINATE.eq(bt.COORDINATE), cs.BOUND.eq(bt.BOUND))
-            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(admitted))
-            .orderBy(o.COORDINATE)
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(coordinates))
+            .orderBy(o.COORDINATE, kr.LANDING_TYPE)
             .forEach(row -> {
                 String coordinate = row.value1();
                 var table = RootQuery.tableRef(store, row.value5(), row.value6(), row.value7());
@@ -327,7 +373,9 @@ public final class ChildLoadQuery {
                         + " admits " + coordinate + ", producing " + row.value20() + ", where the admission holds"
                         + " back every child producing neither records nor a connection");
                 };
-                boolean manyKeys = "MANY".equals(row.value21());
+                // A re-read is handed a key per row its occurrence wrote or was handed; a child, as many as
+                // its source key states.
+                boolean manyKeys = target ? shape == Shape.LIST : "MANY".equals(row.value21());
                 boolean slotted = Boolean.TRUE.equals(row.value22());
                 // A connection is read in an order; a list is where it may reach several rows per key and
                 // states one, else in its terminal table's key order; one row per key needs none.
@@ -346,14 +394,14 @@ public final class ChildLoadQuery {
                 }
                 // Participants where the admission reads the occurrence's as told apart by a discriminator.
                 var told = discriminated.get(coordinate);
-                if (overParticipants.contains(coordinate) != (told != null)) {
+                if (!target && overParticipants.contains(coordinate) != (told != null)) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the admission and the"
                         + " discriminated page disagree on whether " + coordinate + " reads participants");
                 }
                 PageValues.Selection selection = told != null ? new PageValues.Participants(told)
                     : new PageValues.Projected(row.value4(), Boolean.TRUE.equals(row.value14()));
-                var frame = frames.get(coordinate);
-                if (frame == null) {
+                var frame = Optional.ofNullable(frames.get(coordinate));
+                if (!target && frame.isEmpty()) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
                         + coordinate + " and states no frame for it; the queries have drifted");
                 }
@@ -368,15 +416,9 @@ public final class ChildLoadQuery {
                     row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
                         row.value17()),
                     facets.getOrDefault(coordinate, List.of()));
-                out.put(coordinate, new Load(shape, page, parent, anchor, row.value12(), hops, frame, connection,
+                out.add(new Load(shape, page, parent, anchor, row.value12(), hops, frame, connection,
                     manyKeys, slotted));
             });
-        if (!out.keySet().equals(admitted)) {
-            var missing = new java.util.TreeSet<>(admitted);
-            missing.removeAll(out.keySet());
-            throw new IllegalStateException("Graphitron generator bug (child load): the store admits " + missing
-                + " and states no connection or list of a table type it is read off; the queries have drifted");
-        }
-        return new Loads(out, excluded);
+        return List.copyOf(out);
     }
 }

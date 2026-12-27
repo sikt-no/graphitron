@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -48,14 +47,15 @@ import java.util.function.Function;
  *         List<RowN> rows = ...;        // each record's value, or DEFAULT where it left the column unset
  *         return DSL.using(tx).insertInto(Tables.FILM, columns).valuesOfRows(rows).returning(Tables.FILM.FILM_ID).fetch();
  *     }));
- *     return addFilmsLift(env, dsl, inserted);
+ *     List<FilmRecord> rows = inserted;
+ *     ... each row's key, handed to addFilmsLift(keys, env, dsl), its answers read back in the rows' order ...
  * }
  * }</pre>
  *
  * <p>The write commits as soon as the statement is done ({@link OwnedScope#committedWrite}), its
  * {@code @outbox} messages with it, and every read after it runs in a fresh transaction. What the body
- * hands back is the field's: the rows written, lifted by their keys onto the field's type
- * ({@link LiftEmitter#lift}); their node ids; or, for a payload, the written records themselves, which
+ * hands back is the field's: the rows written, re-read by their keys as the field's type in one
+ * statement ({@link ChildLoadEmitter#reread}); their node ids; or, for a payload, the written records themselves, which
  * the payload's fields read as children of them, a data field loaded by their keys
  * ({@link ChildLoadEmitter}) and an id or errors field read off them ({@link HandedChildEmitter}). A row
  * written that a read after the commit does not
@@ -85,7 +85,8 @@ public final class InsertEmitter {
      */
     public record Runtime(String outputPackage, ClassName selectionOccurrences,
                           Function<String, ClassName> projectionOf, NodeIdDecodeEmitter.Runtime decode,
-                          OutboxEmitter.Runtime outbox, java.util.function.Predicate<String> projectsWithSession) {
+                          OutboxEmitter.Runtime outbox, java.util.function.Predicate<String> projectsWithSession,
+                          RootReadEmitter.Names names) {
         public Runtime {
             Objects.requireNonNull(outputPackage, "outputPackage");
             Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
@@ -93,13 +94,14 @@ public final class InsertEmitter {
             Objects.requireNonNull(decode, "decode");
             Objects.requireNonNull(outbox, "outbox");
             Objects.requireNonNull(projectsWithSession, "projectsWithSession");
+            Objects.requireNonNull(names, "names");
         }
 
         /** A runtime where no type's projection reads the session. */
         public Runtime(String outputPackage, ClassName selectionOccurrences,
                        Function<String, ClassName> projectionOf, NodeIdDecodeEmitter.Runtime decode,
-                       OutboxEmitter.Runtime outbox) {
-            this(outputPackage, selectionOccurrences, projectionOf, decode, outbox, type -> false);
+                       OutboxEmitter.Runtime outbox, RootReadEmitter.Names names) {
+            this(outputPackage, selectionOccurrences, projectionOf, decode, outbox, type -> false, names);
         }
     }
 
@@ -207,18 +209,23 @@ public final class InsertEmitter {
             case Answer.Records records -> {
                 var lift = records.lift();
                 String liftName = row.name() + "Lift";
-                // An interface or union over the written table lifts each row onto the member its
-                // discriminator column names.
-                helpers.add(records.discriminated().isPresent()
-                    ? LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName,
-                        runtime.projectionOf(), runtime.selectionOccurrences(), runtime.projectsWithSession())
-                    : LiftEmitter.lift(lift, liftName, runtime.projectionOf().apply(lift.targetType()),
-                        runtime.selectionOccurrences(), Optional.empty(),
-                        runtime.projectsWithSession().test(lift.targetType())));
-                // A row written that the read after the commit does not find, deleted or hidden by
-                // row-level security, answers null in its place, in the input's order.
-                body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
-                    liftName);
+                if (records.discriminated().isPresent()) {
+                    // An interface or union over the written table lifts each row onto the member its
+                    // discriminator column names.
+                    helpers.add(LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName,
+                        runtime.projectionOf(), runtime.selectionOccurrences(), runtime.projectsWithSession()));
+                    body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
+                        liftName);
+                } else {
+                    // The rows written re-read by their keys, one statement for every row. A row written
+                    // that the read after the commit does not find, deleted or hidden by row-level
+                    // security, answers null in its place, in the input's order.
+                    var reread = ChildLoadEmitter.render(records.load(), runtime.names(), null, liftName);
+                    helpers.add(reread.body());
+                    helpers.addAll(reread.helpers());
+                    body.addCode(ChildLoadEmitter.reread(records.load(), runtime.names(), liftName,
+                        CodeBlock.of("rows")));
+                }
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
                 ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(row, ids.node(), "r", runtime))

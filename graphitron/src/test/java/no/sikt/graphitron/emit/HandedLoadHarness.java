@@ -64,7 +64,7 @@ final class HandedLoadHarness implements AutoCloseable {
         var orders = new LinkedHashMap<String, OrderMethodQuery.Order>();
         reads.forEach(read -> read.orders().forEach(order -> orders.putIfAbsent(order.toString(), order)));
         reads.forEach(read -> read.loads().byOccurrence().forEach((coordinate, load) -> {
-            if (load.frame().parent().isPresent() && !load.frame().parent().orElseThrow().key().isEmpty()
+            if (load.frame().orElseThrow().parent().isPresent() && !load.frame().orElseThrow().parent().orElseThrow().key().isEmpty()
                     && coordinate.chars().filter(c -> c == '.').count() == 2) {
                 byName.put(name(coordinate), load);
             }
@@ -195,7 +195,7 @@ final class HandedLoadHarness implements AutoCloseable {
 
     /** The key the frame reads off {@code record}: its values of the parent key's columns, in key order. */
     private static Record key(ChildLoadQuery.Load load, Record record) {
-        var columns = load.frame().parent().orElseThrow().key();
+        var columns = load.frame().orElseThrow().parent().orElseThrow().key();
         var fields = new org.jooq.Field<?>[columns.size()];
         for (int i = 0; i < columns.size(); i++) {
             fields[i] = DSL.field(DSL.name(columns.get(i).sqlName()), record.field(columns.get(i).sqlName()).getType());
@@ -207,7 +207,8 @@ final class HandedLoadHarness implements AutoCloseable {
         return key;
     }
 
-    private static RootReadEmitter.Names names(String packageName) {
+    /** The names a body rendered under {@code packageName} calls by, as this harness compiles them. */
+    static RootReadEmitter.Names names(String packageName) {
         return new RootReadEmitter.Names() {
             @Override
             public String launcherMethod(String parentType, String fieldName) {

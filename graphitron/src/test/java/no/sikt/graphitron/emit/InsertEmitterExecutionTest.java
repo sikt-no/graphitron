@@ -87,7 +87,7 @@ class InsertEmitterExecutionTest {
             });
         Function<String, ClassName> projection = type -> ClassName.get(PACKAGE, type);
         var runtime = new InsertEmitter.Runtime(PACKAGE, ClassName.get(PACKAGE, "SelectionOccurrences"), projection,
-            new NodeIdDecodeEmitter.Runtime(ENCODER, PACKAGE), outbox);
+            new NodeIdDecodeEmitter.Runtime(ENCODER, PACKAGE), outbox, HandedLoadHarness.names(PACKAGE));
         var host = TypeSpec.classBuilder(HOST).addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
         for (var row : read.inserts()) {
