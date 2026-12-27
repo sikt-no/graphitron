@@ -13676,7 +13676,7 @@ CREATE TABLE graphitron_occurrence_read (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_occurrence_read IS 'A producer reading rows that the store decides whether it loads: one row per producer over participants a discriminator tells apart, at a root or under an object, and per other child select. For example Query.allContent, a page over a discriminated interface, and Film.actorsConnection, a child connection over actors.';
+COMMENT ON TABLE graphitron_occurrence_read IS 'A producer reading rows that the store decides whether it loads: one row per producer over participants a discriminator tells apart, at a root or under an object, per other child select, and per child lookup taking keys off its parent''s value. For example Query.allContent, a page over a discriminated interface, Film.actorsConnection, a child connection over actors, and Mutation.serviceFilmsByIds.films, re-reading the film records a service handed over.';
 COMMENT ON COLUMN graphitron_occurrence_read.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read.coordinate IS 'the producer''s occurrence; with the graph, the key. The store loads it where no graphitron_occurrence_read_exclusion row names it';
 
@@ -13690,10 +13690,10 @@ CREATE TABLE graphitron_occurrence_read_exclusion (
   CHECK (exclusion IN ('LOOKUP', 'ROUTINE', 'TABLE_PARTICIPANTS', 'SINGLE_RECORD', 'CONDITION',
                        'SCATTERED', 'ROUTINE_STEP', 'TENANT_SLOT', 'KEY'))
 );
-COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example Actor.filmsConnection is ROUTINE_STEP, a path stepping through a table-valued routine, and a @splitQuery Customer.address is SINGLE_RECORD.';
+COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example Actor.filmsConnection is ROUTINE_STEP, a path ending in a table-valued routine''s rows, and a @splitQuery Customer.address is SINGLE_RECORD.';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.coordinate IS 'the read''s producer, a graphitron_occurrence_read key; with the exclusion, the key';
-COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'LOOKUP, a lookup, whose keys the keyed page does not read; ROUTINE, a routine''s rows; under an object only: TABLE_PARTICIPANTS, participants each on a table of their own; SINGLE_RECORD, one record rather than a list or a connection, which the store loads with the inline single child, so a split field keeps answering as its inline form; CONDITION, a condition method taking the batch''s keys where the lift''s key is not the parent table''s primary key; SCATTERED, a read marked @tenantFanOut; ROUTINE_STEP, a path stepping through a table-valued routine; TENANT_SLOT, routed by its parent row''s tenant where no key the parent is batched by names it; KEY, no key read off the parent''s columns';
+COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'LOOKUP, a read by lookup keys, or a lookup taking no keys off its parent''s value, whose keys the keyed page does not read; ROUTINE, a routine''s rows; under an object only: TABLE_PARTICIPANTS, participants each on a table of their own; SINGLE_RECORD, one record off a row graphitron selected rather than a list or a connection, which the store loads with the inline single child, so a split field keeps answering as its inline form; CONDITION, a condition method taking the batch''s keys where the lift''s key is not the parent table''s primary key; SCATTERED, a read marked @tenantFanOut; ROUTINE_STEP, a path ending in a table-valued routine''s rows, read as a type bound to no table; TENANT_SLOT, routed by its parent row''s tenant where no key the parent is batched by names it; KEY, no key read off the parent''s value';
 
 CREATE TABLE graphitron_occurrence_condition (
   graph_name       VARCHAR   NOT NULL,
@@ -16536,6 +16536,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-producers', 'type-backing-seeds'),
   ('occurrence-producers', 'type-backings'),
   ('occurrence-read-admissions', 'directive-applications'),
+  ('occurrence-read-admissions', 'field-targets'),
   ('occurrence-read-admissions', 'macro-expansion'),
   ('occurrence-read-admissions', 'occurrence-bindings'),
   ('occurrence-read-admissions', 'occurrence-depths'),
@@ -16546,6 +16547,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-read-admissions', 'occurrence-routes'),
   ('occurrence-read-admissions', 'occurrence-tenants'),
   ('occurrence-read-admissions', 'occurrences'),
+  ('occurrence-read-admissions', 'table-types'),
   ('occurrence-read-admissions', 'vouchers'),
   ('occurrence-routes', 'argmapping-landings'),
   ('occurrence-routes', 'argmapping-pairs'),
@@ -18071,7 +18073,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('ROUTINE_WRITE_PLURAL_UNORDERED', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_WRITE_PLURAL_UNORDERED',
    'A mutation taking a list argument and answering one item per element is a plural identifying field, owing its answer in the order of its input, and the routine behind it returns a table, whose rows have no order of their own: give the routine''s result an order with @defaultOrder(fields:) naming the columns of its result that keep the input''s order, or change the field''s shape.'),
   ('CONNECTION_UNDER_HANDED_RESULT', 'error', 'GRAPHITRON', 'GRAPHITRON_CONNECTION_UNDER_HANDED_RESULT',
-   'A connection under a result graphitron was handed rather than selected, a @service''s, a write''s or a routine''s, reads the rows that result handed over, through a member of its object or by their keys: graphitron only lifts such rows and does not own the query that found them, so it has no query to page them per parent in. Return a list, or reach the rows with a field graphitron fetches, which it pages.'),
+   'A connection under a result graphitron was handed rather than selected, a @service''s, a write''s or a routine''s, reads the rows that result handed over, through a member of its object or by their keys, or follows a path off several records handed to one parent at once: graphitron only lifts handed rows and does not own the query that found them, and a path off several records would read a page for each where the field answers one, so it has no query to page them per parent in. Return a list, or reach the rows with a field graphitron fetches, which it pages.'),
   ('OUTCOME_IN_A_LIST', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTCOME_IN_A_LIST',
    'A producer catching into an outcome hands back one, its value or its errors, and the field declares a list of them, which would need one catch per element: declare one.'),
   ('INSERT_MULTI_ROW', 'error', 'GRAPHITRON', 'GRAPHITRON_INSERT_MULTI_ROW',
@@ -18811,12 +18813,12 @@ INSERT INTO meta_relation VALUES
    'For example CreateFilmsPayload.films takes its film keys from the records CreateFilmsPayload.films() returns.',
    'A subtype of the lift, so only a lift read through a member names one, the member being its one candidate. Written with the lift.'),
   ('graphitron_occurrence_read', 'graph-occurrence', 'graphitron',
-   'A producer reading rows that the store decides whether it loads: one row per producer over participants a discriminator tells apart, at a root or under an object, and per other child select.',
-   'For example Query.allContent, a page over a discriminated interface, and Film.actorsConnection, a child connection over actors.',
+   'A producer reading rows that the store decides whether it loads: one row per producer over participants a discriminator tells apart, at a root or under an object, per other child select, and per child lookup taking keys off its parent''s value.',
+   'For example Query.allContent, a page over a discriminated interface, Film.actorsConnection, a child connection over actors, and Mutation.serviceFilmsByIds.films, re-reading the film records a service handed over.',
    'The reads whose loading the store decides, stated once so every site deciding one reads the same rows: the root read, the keyed child page, the launchers stepping aside for both, the projection flip and the voucher refusal. A read is loaded where no exclusion names it. Written by occurrence-read-admissions.'),
   ('graphitron_occurrence_read_exclusion', 'graph-occurrence-read-exclusion', 'graphitron',
    'Why the store does not load a read it decides on: one row per read and exclusion that holds.',
-   'For example Actor.filmsConnection is ROUTINE_STEP, a path stepping through a table-valued routine, and a @splitQuery Customer.address is SINGLE_RECORD.',
+   'For example Actor.filmsConnection is ROUTINE_STEP, a path ending in a table-valued routine''s rows, and a @splitQuery Customer.address is SINGLE_RECORD.',
    'One row per exclusion that holds rather than the first by some order, so each is a fact of its own and a landing that takes a shape deletes its arm and nothing else. A subtype of graphitron_occurrence_read, so only a read the store decides on is excluded. Written with it.'),
   ('graphitron_occurrence_producer_lift_column', 'graph-occurrence-lift-column', 'graphitron',
    'Where a lift''s key is read and what it binds: one row per lift and position in its key, whichever way it is read.',

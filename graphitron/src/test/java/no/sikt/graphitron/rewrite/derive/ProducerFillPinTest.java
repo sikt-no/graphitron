@@ -71,6 +71,12 @@ class ProducerFillPinTest {
                     .where(ns.GRAPH_NAME.eq(o.GRAPH_NAME), ns.COORDINATE.eq(o.PARENT_COORDINATE)))
                 .andNotExists(selectOne().from(p)
                     .where(p.GRAPH_NAME.eq(k.GRAPH_NAME), p.COORDINATE.eq(k.COORDINATE), p.KIND.eq("SERVICE")))
+                // Under a query root @routine read, the store's alone, as the type-level filter below
+                // says; here per occurrence, for a payload type a producer the walk classifies returns too.
+                // The example's query root is Query.
+                .andNotExists(selectOne().from(p)
+                    .where(p.GRAPH_NAME.eq(o.GRAPH_NAME), p.COORDINATE.eq(o.PARENT_COORDINATE),
+                        p.KIND.eq("ROUTINE"), p.COORDINATE.like("Query.%")))
                 .fetch()
                 .forEach(r -> rows.merge(r.value1() + "." + r.value2(),
                     r.value3() + " " + r.value4() + (r.value5() == null ? "" : " " + r.value5()),

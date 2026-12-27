@@ -69,10 +69,11 @@ class DeleteEmitterExecutionTest {
 
     @BeforeAll
     static void emit() throws Exception {
-        record Read(List<DeleteQuery.Row> deletes, List<NodeIdEncoderQuery.Node> nodes, HandedChildQuery.Rows handed) {}
+        record Read(List<DeleteQuery.Row> deletes, List<NodeIdEncoderQuery.Node> nodes, HandedChildQuery.Rows handed,
+                    HandedLoadHarness.Read loads) {}
         var read = FACTS.read("scenarios/delete-write",
             graph -> new Read(DeleteQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle()),
-                HandedChildQuery.read(graph.handle())));
+                HandedChildQuery.read(graph.handle()), HandedLoadHarness.Read.of(graph.handle())));
         assertThat(read.deletes()).extracting(DeleteQuery.Row::fieldName).containsExactlyInAnyOrder(
             "dropFilm", "dropFilms", "dropFilmsStrict", "dropBinByCode", "dropFilmPayload", "dropFilmsPayload",
             "dropFilmsWithErrors", "dropFilmsOfTitle", "dropFilmsTitled", "dropFilmsTitledPayload",
@@ -118,9 +119,9 @@ class DeleteEmitterExecutionTest {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         units.put(PACKAGE + ".schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
-        payloads = new HandedChildHarness(PACKAGE, read.handed());
-        payloads.addUnits(units, ClassName.get(PACKAGE, "SelectionOccurrences"),
-            ClassName.get(PACKAGE + ".schema", "OwnedConnections"), ENCODER);
+        payloads = new HandedChildHarness(PACKAGE, read.handed(),
+            HandedLoadHarness.compile(PACKAGE + "loads", List.of(read.loads())));
+        payloads.addUnits(units, ENCODER);
         harness = EmittedCodeHarness.compileStrictly(units);
         payloads.load(harness);
         methods = new HashMap<>();
@@ -135,6 +136,7 @@ class DeleteEmitterExecutionTest {
     @AfterAll
     static void close() {
         if (harness != null) harness.close();
+        if (payloads != null) payloads.close();
     }
 
     /** What a delete answered, what its payload's fields read, what was left afterwards, and how many deletes ran. */

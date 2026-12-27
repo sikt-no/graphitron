@@ -65,10 +65,11 @@ class InsertEmitterExecutionTest {
 
     @BeforeAll
     static void emit() throws Exception {
-        record Read(List<InsertQuery.Row> inserts, List<NodeIdEncoderQuery.Node> nodes, HandedChildQuery.Rows handed) {}
+        record Read(List<InsertQuery.Row> inserts, List<NodeIdEncoderQuery.Node> nodes, HandedChildQuery.Rows handed,
+                    HandedLoadHarness.Read loads) {}
         var read = FACTS.read("scenarios/insert-write",
             graph -> new Read(InsertQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle()),
-                HandedChildQuery.read(graph.handle())));
+                HandedChildQuery.read(graph.handle()), HandedLoadHarness.Read.of(graph.handle())));
         var outbox = new OutboxEmitter.Runtime(ClassName.get(OutboxFailureRuntime.class).nestedClass("EmitException"),
             (member, coordinate) -> {
                 throw new AssertionError("the document's inserts carry no @outbox");
@@ -113,9 +114,9 @@ class InsertEmitterExecutionTest {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
         units.put(PACKAGE + ".schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
-        payloads = new HandedChildHarness(PACKAGE, read.handed());
-        payloads.addUnits(units, ClassName.get(PACKAGE, "SelectionOccurrences"),
-            ClassName.get(PACKAGE + ".schema", "OwnedConnections"), ENCODER);
+        payloads = new HandedChildHarness(PACKAGE, read.handed(),
+            HandedLoadHarness.compile(PACKAGE + "loads", List.of(read.loads())));
+        payloads.addUnits(units, ENCODER);
         harness = EmittedCodeHarness.compileStrictly(units);
         payloads.load(harness);
         methods = new HashMap<>();
@@ -129,6 +130,7 @@ class InsertEmitterExecutionTest {
     @AfterAll
     static void close() {
         if (harness != null) harness.close();
+        if (payloads != null) payloads.close();
     }
 
     /** What an insert answered and what its payload's fields read, with the written table's rows to compare. */

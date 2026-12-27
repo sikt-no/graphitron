@@ -481,46 +481,95 @@ class EmissionCensusTest {
 
     /**
      * Which of the example's child reads the store loads by one keyed statement per field, plain and
-     * discriminated alike, a connection's page or a list's rows, and why each of the rest stays the walk's.
+     * discriminated alike, a connection's page, a list's rows or one record, and why each of the rest
+     * stays the walk's.
      */
     @Test
     void theCensusOfTheExampleSchemasChildLoads() {
-        assertThat(childLoads.coordinates()).as("the child connections and lists the store loads")
-            .containsExactlyInAnyOrder("Actor.categoryCounts.counts", "Actor.categoryFilmCounts",
-                "Actor.categoryFilmCountsConnection", "Actor.filmCountsByCategory", "ActorMember.films",
-                "ConverterOrg.campuses", "DivergedRefOrg.splitChildren", "EventStream.events",
+        // Every child read the store loads by its parent's keys: a row's children, and the fields of
+        // an object a producer hands its records to, a write's, a service's or a routine's payload.
+        assertThat(childLoads.coordinates()).as("the child connections, lists and records the store loads")
+            .containsExactlyInAnyOrder(
+                "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.categoryFilmCountsConnection",
+                "Actor.filmCountsByCategory", "Actor.recentFilmsConnection", "Actor.recentFilmsSplit",
+                "ActorMember.films", "ConverterOrg.campuses", "DivergedRefOrg.splitChildren", "EventStream.events",
                 "EventStream.eventsTitled", "FanOwner.fanItemsConnection", "Film.actorsByCondition",
                 "Film.actorsConnection", "Film.actorsExceptEdFaceted", "Film.actorsFaceted",
                 "Film.actorsOrderedBySplit", "Film.actorsOrderedConnection", "Film.actorsViaJunctionCondition",
                 "Film.castCategoryFilmCounts", "Film.filmContents", "Film.filmContentsByFilmTitle",
-                "Film.filmContentsConnection", "Film.filmContentsFaceted", "Film.info.cast", "Film.info.castFaceted",
-                "FilmActor.categoryFilmCounts", "FilmInventory.films", "Language.films",
-                "Language.filmsByMixedFilterSplit", "Language.filmsByOriginalLanguage", "Language.filmsByRentalRate",
-                "Language.filmsListByOriginalLanguage", "Language.filmsListByOriginalLanguageDesc",
-                "Language.filmsSplitByOriginalLanguageList", "PartyCircle.members", "PresenceHost.holdingsSplit.items",
-                "RoleHolder.roles", "SplitParent.tags", "Store.customersByAddressDistrictSplit",
-                "Store.customersByFirstNameSplit", "Store.customersByNodeIdSplit", "Store.customersSeenByUser",
-                "Film.stock.items", "Store.stock.items");
+                "Film.filmContentsConnection", "Film.filmContentsFaceted", "Film.info.cast",
+                "Film.info.castFaceted", "Film.stock.items", "FilmActor.categoryFilmCounts", "FilmInventory.films",
+                "Inventory.filmCardData.film", "Inventory.filmCardDataMaybeMissing.film", "Language.films",
+                "Language.filmsByMixedFilterSplit", "Language.filmsByOriginalLanguage",
+                "Language.filmsByRentalRate", "Language.filmsListByOriginalLanguage",
+                "Language.filmsListByOriginalLanguageDesc", "Language.filmsSplitByOriginalLanguageList",
+                "Mutation.createFilmPayload.film", "Mutation.createFilmPayloadRequired.film",
+                "Mutation.createFilmTwicePayload.again", "Mutation.createFilmTwicePayload.film",
+                "Mutation.createFilmWithActors.result.actors", "Mutation.createFilmWithActors.result.film",
+                "Mutation.createFilmWithErrors.film", "Mutation.createFilmsPayload.films",
+                "Mutation.createFilmsPayloadOutbox.films", "Mutation.createFilmsReturnDerivedPayload.films",
+                "Mutation.createFilmsWithActors.results.actors", "Mutation.createFilmsWithActors.results.film",
+                "Mutation.createFilmsWithActorsBare.results.actors",
+                "Mutation.createFilmsWithActorsBare.results.film",
+                "Mutation.createFilmsWithActorsNonNull.results.actors",
+                "Mutation.createFilmsWithActorsNonNull.results.film", "Mutation.createFilmsWithErrors.films",
+                "Mutation.createFilmsWithErrorsNonNull.films", "Mutation.createSecureNote.secureNote",
+                "Mutation.insertFilmReportingFailure.film", "Mutation.outboxFilmCard.film",
+                "Mutation.postEmailPayload.email", "Mutation.refileInventoryUnit.inventoryUnit",
+                "Mutation.refileInventoryUnitWithFilm.film", "Mutation.refileInventoryUnitWithFilm.inventoryUnit",
+                "Mutation.rentFilmPayload.rental", "Mutation.rentFilmPayloadArgumentNodeId.rental",
+                "Mutation.rentFilmPayloadNested.rental", "Mutation.rentFilmPayloadProjected.rental",
+                "Mutation.rentFilmWhenStocked.rental", "Mutation.rentFilms.rentals",
+                "Mutation.scopeInsertDeferredChild.child", "Mutation.scopeInsertDeferredChildCatchAll.child",
+                "Mutation.scopeInsertMarkerPayload.marker", "Mutation.serviceFilmActorsByKeys.filmActors",
+                "Mutation.serviceFilmById.film", "Mutation.serviceFilmByIdWithErrors.film",
+                "Mutation.serviceFilmsByIds.films", "Mutation.serviceFilmsByIdsAsPayloads.film",
+                "Mutation.serviceFilmsByIdsKeyOnly.films", "Mutation.serviceFilmsByIdsNonNullWithErrors.films",
+                "Mutation.serviceFilmsByIdsWithErrors.films", "Mutation.serviceFilmsByIdsWithNulls.films",
+                "Mutation.serviceFilmsByIdsWithNullsNonNullWithErrors.films",
+                "Mutation.serviceFilmsByIdsWithNullsWithErrors.films",
+                "Mutation.serviceNullableFilmsByIdsKeyOnly.films",
+                "Mutation.serviceNullableFilmsByIdsWithNulls.films", "Mutation.shelveCatalogueItemPayload.item",
+                "Mutation.shelveCatalogueItemsPayload.items", "Mutation.submitFilmReviewWithFilm.film",
+                "Mutation.updateBookmarkOverlapPayload.bookmark", "Mutation.updateFilmNestedPayload.film",
+                "Mutation.updateFilmPayload.film", "Mutation.updateFilmPrice.film",
+                "Mutation.updateFilmRentalRate.film", "Mutation.updateFilmRentalRateGuarded.film",
+                "Mutation.updateFilmWithErrors.film", "Mutation.updateFilmsNestedPayload.films",
+                "Mutation.updateFilmsPayload.films", "Mutation.updateFilmsPayloadOutbox.films",
+                "Mutation.updateFilmsWithCastFilms.castFilms", "Mutation.updateFilmsWithCastFilms.films",
+                "Mutation.updateFilmsWithOriginalLanguages.films",
+                "Mutation.updateFilmsWithOriginalLanguages.originalLanguages",
+                "Mutation.updateInventoryItem.inventoryItem", "Mutation.updateInventoryItems.inventoryItems",
+                "Mutation.updateInventoryUnit.inventoryUnit", "Mutation.updateInventoryUnits.inventoryUnits",
+                "PartyCircle.members", "PresenceHost.holdingsSplit.items", "Query.actorFilmsPayload.films",
+                "Query.categoryKeys.children", "Query.categoryKeys.parent", "Query.filmDetailsBatch.inventories",
+                "Query.filmDetailsBatch.language", "Query.filmKeysBatch.language",
+                "Query.nestedRecentlyCreatedFilms.films", "Query.recentlyCreatedFilmsBatched.films",
+                "Query.recentlyCreatedFilmsBatchedWithGap.films",
+                "Query.recentlyCreatedFilmsBatchedWithMissingRow.films", "Query.sharedFilmsPayloadOfActor.films",
+                "Query.sharedFilmsPayloads.films", "RoleHolder.roles", "SplitParent.tags",
+                "Store.customersByAddressDistrictSplit", "Store.customersByFirstNameSplit",
+                "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.stock.items");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
             excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate)));
         excluded.values().forEach(java.util.Collections::sort);
         assertThat(excluded)
             // Each read counts under every exclusion that holds for it, the store stating them all.
-            // One record, which the store loads with the inline single child rather than ahead of it.
+            // One record of a parent the store selected, which it loads with the inline single child
+            // rather than ahead of it; one under records a producer handed is the KEY and TABLE_PARTICIPANTS
+            // exclusions' below.
             .containsEntry("SINGLE_RECORD", List.of(
                 "Category.parentRef", "ConverterCampus.organisation", "Customer.addressSplit",
                 "Customer.storeAddressSplit", "DivergedRefChild.polyOrg", "DivergedRefChild.splitOrganisation",
                 "FanAlpha.targetLoaded", "FanBeta.targetLoaded", "Film.filmContent", "Film.firstByCondition",
                 "Film.firstMemberViaJunction", "Film.pricesSplit", "Film.sameRowSplit", "Film.titleTranslationsSplit",
                 "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit",
-                "Query.addressOccupantCarrier.firstOccupant", "Query.nestedOccupantCarrier.firstOccupant",
-                "Query.occupantsRecordWithErrors.occupant", "Query.occupantsWithErrors.firstOccupant",
                 "SplitFilterParent.targetSplit", "Store.contact", "Store.manager"))
-            // A path stepping through a table-valued routine, whose rows the keyed page does not join to.
+            // A path ending in a table-valued routine's rows, read as a type bound to no table; one stepping
+            // on to a table, Actor.recentFilmsConnection and Actor.recentFilmsSplit, is loaded.
             .containsEntry("ROUTINE_STEP", List.of(
-                "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit",
-                "Actor.recentFilmsConnection", "Actor.recentFilmsSplit"))
+                "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit"))
             // Participants each on a table of their own, which no page reads off one table; the read over
             // several tables takes them, not the keyed page.
             .containsEntry("TABLE_PARTICIPANTS", List.of(
@@ -533,12 +582,11 @@ class EmissionCensusTest {
                 "Query.occupantsNonNullWithErrors.occupants", "Query.occupantsRecordWithErrors.occupant",
                 "Query.occupantsRecordWithErrors.occupantsConnection", "Query.occupantsWithErrors.firstOccupant",
                 "Query.occupantsWithErrors.occupants", "Store.contact"))
-            // No key read off the parent's columns: a child of a payload object with no table, read through a member.
-            .containsEntry("KEY", List.of(
-                "Query.addressOccupantCarrier.firstOccupant", "Query.nestedOccupantCarrier.firstOccupant",
-                "Query.occupantsBatch.occupants", "Query.occupantsNonNullWithErrors.occupants",
-                "Query.occupantsWithErrors.firstOccupant", "Query.occupantsWithErrors.occupants"))
-            .containsOnlyKeys("SINGLE_RECORD", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "KEY");
+            // A lookup keyed by its argument, whose rows the keyed load does not narrow to the lookup's.
+            .containsEntry("LOOKUP", List.of(
+                "Film.actorsBySplitLookup", "Film.actorsBySplitLookupGenerated", "Film.info.castByKey",
+                "Query.filmDetailsBatch.actorsByLookup", "RoleHolder.rolesByCode"))
+            .containsOnlyKeys("SINGLE_RECORD", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "LOOKUP");
     }
 
     /**
@@ -1034,9 +1082,6 @@ class EmissionCensusTest {
                 targets.add(records.lift().targetType());
                 records.discriminated().ifPresent(d -> d.participants().forEach(p -> targets.add(p.typeName())));
             }
-            if (row.answer() instanceof InsertQuery.Answer.Payload payload) {
-                payload.data().forEach(d -> targets.add(d.lift().targetType()));
-            }
             targets.forEach(t -> units.putIfAbsent("census." + t, LiftEmitterPipelineTest.projectionStub(t)));
         }
         units.put(host.canonicalName(), type.build());
@@ -1162,9 +1207,6 @@ class EmissionCensusTest {
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
                 targets.add(records.lift().targetType());
                 records.discriminated().ifPresent(d -> d.participants().forEach(p -> targets.add(p.typeName())));
-            }
-            if (row.answer() instanceof InsertQuery.Answer.Payload payload) {
-                payload.data().forEach(d -> targets.add(d.lift().targetType()));
             }
             targets.forEach(t -> units.putIfAbsent("census." + t, LiftEmitterPipelineTest.projectionStub(t)));
         }

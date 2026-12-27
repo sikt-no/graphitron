@@ -2,7 +2,8 @@
 # lift after a load reads. refileInventory updates inventory and its payload's film follows
 # inventory_film_id_fkey from the inventory row written. retitleFilms updates a list of films, and its
 # payload reads each film's original language along film_original_language_id_fkey, a key reaching
-# one row or none, and each film's actors through film_actor, a key reaching several. addFilmWithActors
+# one row or none, the same languages but Italian along that key narrowed by a condition, and each
+# film's actors through film_actor, a key reaching several. addFilmWithActors
 # inserts one film, its actors read the same way. renameCategory updates a category, and its payload's
 # children follow category's key to itself back to the rows pointing at the one written.
 
@@ -21,6 +22,9 @@ type RefiledInventory { inventory: Inventory film: Film }
 type RetitledFilms {
   films: [Film!]
   originalLanguages: [Language] @reference(path: [{key: "film_original_language_id_fkey"}])
+  originalLanguagesButItalian: [Language] @reference(path: [{key: "film_original_language_id_fkey",
+      condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+                  method: "languageOtherThanItalian"}}])
   actors: [Actor!] @reference(path: [{table: "film_actor"}, {table: "actor"}])
 }
 type AddedFilm {
@@ -61,6 +65,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
   Mutation.retitleFilms.actors,             COLUMNS, MANY,  film,      SOURCE, Actor, KEY_TABLE
   Mutation.retitleFilms.films,              COLUMNS, MANY,  film,      TARGET, Film, KEY_TABLE
   Mutation.retitleFilms.originalLanguages,  COLUMNS, MANY,  film,      SOURCE, Language, KEY_TABLE
+  Mutation.retitleFilms.originalLanguagesButItalian, COLUMNS, MANY, film, SOURCE, Language, KEY_TABLE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column",
@@ -75,13 +80,27 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_colum
   Mutation.retitleFilms.actors,            0,            film,       film_id,      film,        film_id
   Mutation.retitleFilms.films,             0,            film,       film_id,      film,        film_id
   Mutation.retitleFilms.originalLanguages, 0,            film,       film_id,      film,        film_id
+  Mutation.retitleFilms.originalLanguagesButItalian, 0,  film,       film_id,      film,        film_id
   """)
 
-# The lift is each payload field's verdict: none is a read the admission decides, along a path or not.
-extend schema @assertEmpty(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Mutation.%.%'")
+# Each payload field is a read the admission admits, along a path or not: a child load keyed by the
+# rows written.
+extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate
+  Mutation.addFilmWithActors.actors
+  Mutation.addFilmWithActors.film
+  Mutation.refileInventory.film
+  Mutation.refileInventory.inventory
+  Mutation.renameCategory.category
+  Mutation.renameCategory.children
+  Mutation.retitleFilms.actors
+  Mutation.retitleFilms.films
+  Mutation.retitleFilms.originalLanguages
+  Mutation.retitleFilms.originalLanguagesButItalian
+  """)
 
 # How many rows each path reaches per row written: one along a foreign key, an empty path included,
-# several through film_actor. None is filtered.
+# several through film_actor. Only the path carrying a condition is filtered.
 extend schema @expectEquals(relation: "graphitron_join_path_reach",
     where: "coordinate LIKE 'Mutation.%.%' AND coordinate NOT LIKE '%(%'", rows: """
   coordinate,                              target_type, reach,          filtered
@@ -94,4 +113,5 @@ extend schema @expectEquals(relation: "graphitron_join_path_reach",
   Mutation.retitleFilms.actors,            Actor,       SEVERAL_BY_KEY, FALSE
   Mutation.retitleFilms.films,             Film,        ONE,            FALSE
   Mutation.retitleFilms.originalLanguages, Language,    ONE,            FALSE
+  Mutation.retitleFilms.originalLanguagesButItalian, Language, ONE,     TRUE
   """)

@@ -28,8 +28,8 @@ import java.util.Set;
  * body, which runs it on the connection the store states for the read. Nothing is written, so no
  * transaction is opened.
  *
- * <p>The re-reading field is a child of the keys its parent holds, which {@link HandedChildEmitter}
- * renders as it renders every field of an object a root producer hands its records to.
+ * <p>The re-reading field is a child of the keys its parent holds, loaded by them as any child load
+ * is ({@link ChildLoadEmitter}).
  */
 public final class RoutinePayloadEmitter {
 

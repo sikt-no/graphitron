@@ -15,8 +15,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@link RootQuery} and {@link RootFrame.Rows#framed} read it off the store: routed by the argument or
  * input field written {@code @tenant}, whatever tables its rows are read off, the frame reading its
  * tenant from that value. Read over the {@code scenarios/tenant-routes} fact document. A read returning
- * a payload is routed the same way, and its data field's lift of film runs on the key the read
- * handed down, {@link HandedChildEmitter} reaching it off the batch's first environment. Over
+ * a payload is routed the same way, and its data field's load of film runs on the key the read
+ * handed down ({@link ChildLoadQuery}). Over
  * {@code defects/unrouted-routine-read}, a routine read naming no tenant, which the store refuses, is
  * never emitted on a connection nothing chose: {@link RootQuery} fails rather than hold it back.
  */
@@ -74,31 +74,12 @@ class RootFrameRoutineTenantTest {
         var connection = rows.connectionFor(row).orElseThrow();
         assertThat(connection.outcome()).isEqualTo(ConnectionQuery.Outcome.ROUTED);
         assertThat(connection.slots()).extracting(ConnectionQuery.Slot::names).containsExactly(List.of("tenant"));
-        var handed = emission.handedChildren();
-        var films = handed.byType().get("FilmsOfTenantPayload");
-        assertThat(films.get("films")).singleElement().satisfies(occurrence -> {
-            assertThat(occurrence.coordinate()).isEqualTo("Query.wrappedFilmsOfTenant.films");
-            assertThat(occurrence.connection()).get().extracting(ConnectionQuery.Row::outcome)
-                .isEqualTo(ConnectionQuery.Outcome.INHERIT);
-        });
-
-        var p = "p";
-        var runtime = new HandedChildEmitter.Runtime(
-            new FrameEmitter.Runtime(com.palantir.javapoet.ClassName.get("p.schema", "ErrorRouter"),
-                com.palantir.javapoet.ClassName.get("p.schema", "Outcome"),
-                com.palantir.javapoet.ClassName.get("p.schema", "ErrorMappings"), name -> name,
-                env -> com.palantir.javapoet.CodeBlock.of("requestDsl($L)", env)),
-            com.palantir.javapoet.ClassName.get("p.schema", "OwnedConnections"),
-            com.palantir.javapoet.ClassName.get("p.schema", "ConnectionKey"),
-            com.palantir.javapoet.ClassName.get(p, "SelectionOccurrences"),
-            type -> com.palantir.javapoet.ClassName.get("p.types", type),
-            com.palantir.javapoet.ClassName.get("p.util", "NodeIdEncoder"));
-        var rendered = HandedChildEmitter.render("FilmsOfTenantPayload", films,
-            com.palantir.javapoet.ClassName.get("p.fetchers", "FilmsOfTenantPayloadFetchers"), handed, runtime);
-        assertThat(rendered).extracting(com.palantir.javapoet.MethodSpec::toString)
-            .anySatisfy(method -> assertThat(method)
-                .contains("DSLContext dsl = p.schema.OwnedConnections.dslHandedDown(first);"))
-            .noneSatisfy(method -> assertThat(method).contains("requestDsl("));
+        // The payload's films load by the keys the read hands them, on the key the read hands down.
+        var load = FACTS.read("scenarios/tenant-routes", graph -> ChildLoadQuery.read(graph.handle()))
+            .byOccurrence().get("Query.wrappedFilmsOfTenant.films");
+        assertThat(load).isNotNull();
+        assertThat(load.connection()).get().extracting(ConnectionQuery.Row::outcome)
+            .isEqualTo(ConnectionQuery.Outcome.INHERIT);
     }
 
     @Test

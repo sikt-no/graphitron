@@ -11,6 +11,7 @@ import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmEndorsement;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmsForActor;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.JtiEvent;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.JtiEventNote;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Language;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Payment;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Rental;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.RoleAssignment;
@@ -46,6 +47,15 @@ public final class ReferencePathConditionFixtures {
      */
     public static Condition customerToAddress(Customer customer, Address address) {
         return customer.ADDRESS_ID.eq(address.ADDRESS_ID);
+    }
+
+    /**
+     * Narrows a step along a foreign key to a language: every language but Italian. A path carrying it
+     * is filtered, so a step reaching one row may reach none for a key, and the rows it finds are not
+     * one per key.
+     */
+    public static Condition languageOtherThanItalian(Film film, Language language) {
+        return DSL.trim(language.NAME).ne("Italian");
     }
 
     /**

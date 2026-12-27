@@ -1,5 +1,6 @@
 # Each launcher family once: plain roots the store reads whole, a root and a child @service, a
-# @splitQuery child, a record-sourced carrier under a @service payload, an updating DML write
+# @splitQuery child, a record-sourced carrier under a @service payload (a lookup-keyed child, which the
+# store holds back; a payload's data field it loads by the handed records' keys), an updating DML write
 # re-reading its row and one handing back its id, and an interface-typed child list over a table-bound participant, the batched
 # polymorphic pair no launcher row is minted for.
 type Query {
@@ -7,6 +8,13 @@ type Query {
   city: City
   externalFilm: Film
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+  filmCard: FilmCard
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+}
+
+type FilmCard {
+  actorsByLookup(actor_id: [Int!] @lookupKey): [Actor]!
+      @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
 }
 
 interface Node { id: ID! }

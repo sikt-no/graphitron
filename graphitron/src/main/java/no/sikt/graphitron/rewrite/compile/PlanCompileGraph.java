@@ -212,6 +212,7 @@ public final class PlanCompileGraph {
             addDeleteEdges();
             addUpdateEdges();
             addHandedChildEdges();
+            addChildLoadEdges();
             addFetcherEdgeRows();
             addEncoderLeafEdges();
             addEnumHelperLeafEdges();
@@ -875,10 +876,9 @@ public final class PlanCompileGraph {
         }
 
         /**
-         * The objects a root write or routine hands its records to, whose fields the store renders in
-         * the object's own fetchers class: each lift projects through the projection unit of the type
-         * it lifts onto, and an id field encodes through the encoder. The selection occurrences and the
-         * connection runtime are scaffolds every fetchers class already reaches.
+         * The objects a producer hands its records to, whose fields the store renders in the object's own
+         * fetchers class: an id field encodes through the encoder; an errors field reads the outcome and
+         * references no unit.
          */
         private void addHandedChildEdges() {
             var rows = no.sikt.graphitron.emit.HandedChildQuery.read(store);
@@ -888,16 +888,45 @@ public final class PlanCompileGraph {
                     throw new IllegalStateException("the handed child " + occurrence.coordinate()
                         + " has no fetchers class for its type " + occurrence.typeName());
                 }
-                var units = new GeneratedUnits(owner.packageName().substring(0,
-                    owner.packageName().length() - GeneratedUnits.SUB_FETCHERS.length() - 1));
                 switch (occurrence.read()) {
-                    case no.sikt.graphitron.emit.HandedChildQuery.Read.Lift lift -> {
-                        precise(owner, units.typeClass(lift.lift().targetType()));
-                        declared(owner, require(GlobalUnitKind.SELECTION_OCCURRENCES));
-                    }
                     case no.sikt.graphitron.emit.HandedChildQuery.Read.Id id ->
                         precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
                     case no.sikt.graphitron.emit.HandedChildQuery.Read.Errors errors -> { }
+                }
+            }
+        }
+
+        /**
+         * The children the store loads, which launch through no row: the parent's fetchers class projects
+         * the rows through the projection unit of each type its read selects, filters by its condition
+         * class where the read has a condition, picks its order by its dispatch where it states one, and
+         * builds a connection's page through the helper and the connections class. The selection
+         * occurrences are a scaffold every fetchers class already reaches.
+         */
+        private void addChildLoadEdges() {
+            for (var load : plan.launchers().childLoads().byOccurrence().values()) {
+                var page = load.page();
+                UnitRef owner = fetchersByTypeName.get(page.parentType());
+                if (owner == null || !owner.packageName().endsWith("." + GeneratedUnits.SUB_FETCHERS)) {
+                    throw new IllegalStateException("the child load " + load.coordinate()
+                        + " has no fetchers class for its parent type " + page.parentType());
+                }
+                var units = new GeneratedUnits(owner.packageName().substring(0,
+                    owner.packageName().length() - GeneratedUnits.SUB_FETCHERS.length() - 1));
+                page.selection().projectedTypes().forEach(type -> precise(owner, units.typeClass(type)));
+                if (page.condition() != null) {
+                    precise(owner, units.conditions(page.parentType()));
+                }
+                declared(owner, require(GlobalUnitKind.SELECTION_OCCURRENCES));
+                if (page.dispatch() != null) {
+                    for (var order : page.dispatch().orders()) {
+                        precise(owner, units.orders(order.table()));
+                    }
+                    precise(owner, units.ordered());
+                }
+                if (load.shape() == no.sikt.graphitron.emit.ChildLoadQuery.Shape.CONNECTION) {
+                    precise(owner, require(GlobalUnitKind.CONNECTION_HELPER));
+                    refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
                 }
             }
         }

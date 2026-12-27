@@ -487,14 +487,21 @@ public final class RootQuery {
      * One step of a read's path toward its rows' table, a join: the table it reaches, the column pairs
      * it joins by from the table it leaves, and the condition methods it joins on beside them, each
      * taking the table left and the one reached. A step written as a condition alone pairs no columns
-     * and joins on its methods; one of the two is never empty. A routine read joins its result on to
-     * its rows' table by them, and a child load the table its parent's key binds.
+     * and joins on its methods; one of the two is never empty, unless the step calls a table-valued
+     * routine ({@code routine}, else {@code null}), whose call, made per row of the table it leaves, is
+     * the step. A routine read joins its result on to its rows' table by them, and a child load the
+     * table its parent's key binds.
      */
-    public record JoinHop(TableRef target, List<Pair> pairs, List<JoinMethod> methods) {
+    public record JoinHop(TableRef target, List<Pair> pairs, List<JoinMethod> methods, RoutineStepQuery.Call routine) {
         public JoinHop {
             Objects.requireNonNull(target, "target");
             pairs = List.copyOf(pairs);
             methods = List.copyOf(methods);
+        }
+
+        /** A step joining by its column pairs and condition methods, calling no routine. */
+        public JoinHop(TableRef target, List<Pair> pairs, List<JoinMethod> methods) {
+            this(target, pairs, methods, null);
         }
     }
 

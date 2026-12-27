@@ -56,7 +56,9 @@ import java.util.function.Function;
  * {@code @outbox} messages with it, and every read after it runs in a fresh transaction. What the body
  * hands back is the field's: the rows written, lifted by their keys onto the field's type
  * ({@link LiftEmitter#lift}); their node ids; or, for a payload, the written records themselves, which
- * the payload's fields read as children of them ({@link HandedChildEmitter}). A row written that a read after the commit does not
+ * the payload's fields read as children of them, a data field loaded by their keys
+ * ({@link ChildLoadEmitter}) and an id or errors field read off them ({@link HandedChildEmitter}). A row
+ * written that a read after the commit does not
  * find, deleted since or hidden by row-level security, is a miss there: null in its place, in the
  * input's order, and the write stands.
  */

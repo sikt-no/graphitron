@@ -27,17 +27,20 @@ public final class FetcherOwnership {
 
     /** No store: nothing owned, every classified field keeps its classified fetcher. */
     public static final FetcherOwnership NONE = new FetcherOwnership(coordinate -> false, coordinate -> {},
-        java.util.Map.of());
+        java.util.Map.of(), java.util.Map.of());
 
     private final Predicate<String> owns;
     private final Consumer<String> requireOwnedWhereFetched;
-    private final java.util.Map<String, java.util.List<String>> payloadFields;
+    private final java.util.Map<String, java.util.List<String>> wholeTypes;
+    private final java.util.Map<String, java.util.List<String>> storeFields;
 
     private FetcherOwnership(Predicate<String> owns, Consumer<String> requireOwnedWhereFetched,
-                             java.util.Map<String, java.util.List<String>> payloadFields) {
+                             java.util.Map<String, java.util.List<String>> wholeTypes,
+                             java.util.Map<String, java.util.List<String>> storeFields) {
         this.owns = Objects.requireNonNull(owns, "owns");
         this.requireOwnedWhereFetched = Objects.requireNonNull(requireOwnedWhereFetched, "requireOwnedWhereFetched");
-        this.payloadFields = java.util.Map.copyOf(payloadFields);
+        this.wholeTypes = java.util.Map.copyOf(wholeTypes);
+        this.storeFields = java.util.Map.copyOf(storeFields);
     }
 
     /**
@@ -45,30 +48,56 @@ public final class FetcherOwnership {
      * fields its store states a fetcher for.
      */
     public static FetcherOwnership of(ServiceEmission services) {
-        return of(services, no.sikt.graphitron.emit.ConstructEmission.none());
+        return of(services, no.sikt.graphitron.emit.ConstructEmission.none(),
+            no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
     }
 
     /**
-     * What {@code services} owns, with the fields a query root routine read renders through and the
-     * fields of the types {@code constructs} builds, and which fields its store states a fetcher for.
+     * What {@code services} owns, with the fields a query root routine read renders through, the
+     * fields of the types {@code constructs} builds and the fields the store renders one by one, the
+     * children {@code childLoads} loads and the fields of an object a producer hands its records to
+     * that read them without a query, and which fields its store states a fetcher for.
      */
-    public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs) {
-        var payloads = new java.util.TreeMap<String, java.util.List<String>>(services.handedChildren().fields());
-        constructs.typeFields().forEach(payloads::putIfAbsent);
+    public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs,
+                                      no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
+        var fields = new java.util.TreeMap<String, java.util.TreeSet<String>>();
+        services.handedChildren().fields().forEach((type, names) ->
+            fields.computeIfAbsent(type, k -> new java.util.TreeSet<>()).addAll(names));
+        childLoads.byOccurrence().values().forEach(load ->
+            fields.computeIfAbsent(load.page().parentType(), k -> new java.util.TreeSet<>()).add(load.page().fieldName()));
+        var storeFields = new java.util.TreeMap<String, java.util.List<String>>();
+        fields.forEach((type, names) -> storeFields.put(type, java.util.List.copyOf(names)));
+        var coordinates = new java.util.HashSet<String>();
+        storeFields.forEach((type, names) -> names.forEach(name -> coordinates.add(type + "." + name)));
         return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c)
-                || services.rendersWrite(c) || constructs.owns(c) || constructs.objectConstructs().containsKey(c),
-            services::requireOwnedWhereFetched, payloads);
+                || services.rendersWrite(c) || constructs.owns(c) || constructs.objectConstructs().containsKey(c)
+                || coordinates.contains(c),
+            services::requireOwnedWhereFetched, constructs.typeFields(), storeFields);
     }
 
     /**
-     * The types the store renders whole, each with the fields whose fetchers it renders: the objects a
-     * root write or routine hands its records to, each with the fields reading them, and the types a
-     * {@code @construct} builds, each with all its fields:
-     * each such type gets a fetchers class and a registrations body registering those fields,
-     * whatever the classified model made of it.
+     * The types the store renders whole, each with the fields whose fetchers it renders: the types a
+     * {@code @construct} builds, each with all its fields. Each such type gets a fetchers class and a
+     * registrations body registering those fields, whatever the classified model made of it.
      */
     public java.util.Map<String, java.util.List<String>> storeRenderedTypes() {
-        return payloadFields;
+        return wholeTypes;
+    }
+
+    /**
+     * The fields the store renders one by one, by the type declaring them, in name order: the children
+     * it loads, and the fields of an object a producer hands its records to that read them without a
+     * query. Each is rendered beside its type's other fields, in its type's fetchers class, and
+     * registered to the fetcher of its name there, whatever the classified model made of it; a type
+     * the classified model renders no class for gets one carrying these fields alone.
+     */
+    public java.util.Map<String, java.util.List<String>> storeFields() {
+        return storeFields;
+    }
+
+    /** Whether the store renders {@code typeName.fieldName}'s fetcher one field at a time ({@link #storeFields}). */
+    public boolean rendersField(String typeName, String fieldName) {
+        return storeFields.getOrDefault(typeName, java.util.List.of()).contains(fieldName);
     }
 
     /** Whether the store owns {@code field}, its fetcher emitted from the store. */

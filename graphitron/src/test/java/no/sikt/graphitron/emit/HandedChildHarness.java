@@ -16,6 +16,7 @@ import no.sikt.graphitron.emit.stub.Outcome;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import org.dataloader.DataLoaderRegistry;
 import org.jooq.DSLContext;
+import org.jooq.Record;
 
 import javax.lang.model.element.Modifier;
 import java.lang.reflect.InvocationTargetException;
@@ -24,26 +25,27 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 
 /**
- * The fetchers {@link HandedChildEmitter} renders for a fact document's handed children, one class per
- * type, compiled beside a test's own units and read as graphql-java reads them: each field's occurrence
- * method called on what the producer answered, through a loader registry dispatched once, on the
- * connection the test hands. The error router, outcome and request connection are the stubs in
- * {@link no.sikt.graphitron.emit.stub}; a lifted child reads the request's connection, which is the
- * case's own transaction.
+ * The payload fields a write hands its records to, read as graphql-java reads them over a fact
+ * document: an id or errors field through the fetchers {@link HandedChildEmitter} renders, one class
+ * per type, compiled beside a test's own units and its occurrence method called on what the producer
+ * answered; a data field through the keyed load {@link ChildLoadEmitter} renders for it
+ * ({@link HandedLoadHarness}), the records the producer handed it keyed and gathered as the field's
+ * frame does. The error router and outcome are the stubs in {@link no.sikt.graphitron.emit.stub}; a
+ * data field reads on the connection the test hands, which is the case's own transaction.
  */
-final class HandedChildHarness {
+final class HandedChildHarness implements AutoCloseable {
 
     private final String packageName;
     private final HandedChildQuery.Rows rows;
+    private final HandedLoadHarness loads;
     private Map<String, Map<String, Method>> methods;
 
-    HandedChildHarness(String packageName, HandedChildQuery.Rows rows) {
+    HandedChildHarness(String packageName, HandedChildQuery.Rows rows, HandedLoadHarness loads) {
         this.packageName = packageName;
         this.rows = rows;
+        this.loads = loads;
     }
 
     /** The class name of {@code type}'s fetchers. */
@@ -51,28 +53,29 @@ final class HandedChildHarness {
         return ClassName.get(packageName, type + "Fetchers");
     }
 
-    /**
-     * Adds each handed type's fetchers class to {@code units}, and the projection stub of each type a
-     * lift reads onto, where the test has none yet.
-     */
-    void addUnits(Map<String, TypeSpec> units, ClassName selectionOccurrences, ClassName ownedConnections,
-                  ClassName nodeIdEncoder) {
+    /** Adds each handed type's fetchers class to {@code units}. */
+    void addUnits(Map<String, TypeSpec> units, ClassName nodeIdEncoder) {
         var frame = new FrameEmitter.Runtime(ClassName.get(ErrorRouter.class), ClassName.get(Outcome.class),
             ClassName.get(ErrorMappings.class), type -> type.toUpperCase(),
             env -> CodeBlock.of("$T.dsl($L)", CurrentDsl.class, env));
-        Function<String, ClassName> projection = type -> ClassName.get(packageName, type);
-        var runtime = new HandedChildEmitter.Runtime(frame, ownedConnections,
-            ClassName.get(no.sikt.graphitron.emit.stub.ConnectionKey.class), selectionOccurrences, projection,
-            nodeIdEncoder);
+        var runtime = new HandedChildEmitter.Runtime(frame, nodeIdEncoder);
         rows.byType().forEach((type, fields) -> {
             var spec = TypeSpec.classBuilder(fetchers(type)).addModifiers(Modifier.PUBLIC);
-            HandedChildEmitter.render(type, fields, fetchers(type), rows, runtime).forEach(spec::addMethod);
+            boolean dispatches = false;
+            boolean readsHanded = false;
+            for (var field : fields.entrySet()) {
+                var rendered = HandedChildEmitter.render(type, field.getKey(), field.getValue(), runtime);
+                rendered.methods().forEach(spec::addMethod);
+                dispatches |= rendered.dispatches();
+                readsHanded |= rendered.readsHanded();
+            }
+            if (dispatches) {
+                spec.addMethod(OccurrenceDispatch.helper());
+            }
+            if (readsHanded) {
+                spec.addMethod(HandedChildEmitter.handedHelper(runtime));
+            }
             units.put(fetchers(type).canonicalName(), spec.build());
-            fields.values().stream().flatMap(List::stream)
-                .filter(o -> o.read() instanceof HandedChildQuery.Read.Lift)
-                .map(o -> ((HandedChildQuery.Read.Lift) o.read()).lift().targetType())
-                .forEach(target -> units.putIfAbsent(packageName + "." + target,
-                    LiftEmitterPipelineTest.projectionStub(target)));
         });
     }
 
@@ -91,40 +94,90 @@ final class HandedChildHarness {
 
     /**
      * What each field reading the records under the occurrence {@code parent} (a root coordinate, as
-     * {@code Mutation.addFilmPayload}) answers when its parent is {@code answered}, by field name: every lifted field's loads dispatched together, on {@code dsl}. Errors fields
-     * read no records and are left out. A field that answers an error fails the read.
+     * {@code Mutation.addFilmPayload}) answers when its parent is {@code answered}, by field name: an id
+     * field through its fetcher, a data field through its load, on {@code dsl}. Errors fields read no
+     * records and are left out. A field that answers an error fails the read.
      */
     Map<String, Object> read(String parent, Object answered, DSLContext dsl) {
         var registry = new DataLoaderRegistry();
-        var pending = new LinkedHashMap<String, Object>();
+        var read = new LinkedHashMap<String, Object>();
         String rootField = parent.substring(parent.indexOf('.') + 1);
         for (var occurrence : rows.occurrences()) {
             if (!occurrence.coordinate().equals(parent + "." + occurrence.fieldName())
                     || occurrence.read() instanceof HandedChildQuery.Read.Errors) {
                 continue;
             }
-            var step = ExecutionStepInfo.newExecutionStepInfo().type(Scalars.GraphQLString)
-                .path(ResultPath.parse("/" + rootField + "/" + occurrence.fieldName())).build();
+            var rootType = graphql.schema.GraphQLObjectType.newObject().name(parent.substring(0, parent.indexOf('.')))
+                .build();
+            var payloadType = graphql.schema.GraphQLObjectType.newObject().name(occurrence.typeName()).build();
+            var root = ExecutionStepInfo.newExecutionStepInfo().type(rootType).path(ResultPath.rootPath()).build();
+            var parentStep = ExecutionStepInfo.newExecutionStepInfo().type(payloadType).parentInfo(root)
+                .fieldContainer(rootType).path(ResultPath.parse("/" + rootField))
+                .fieldDefinition(graphql.schema.GraphQLFieldDefinition.newFieldDefinition().name(rootField)
+                    .type(payloadType).build())
+                .build();
+            var step = ExecutionStepInfo.newExecutionStepInfo().type(Scalars.GraphQLString).parentInfo(parentStep)
+                .fieldContainer(payloadType).path(ResultPath.parse("/" + rootField + "/" + occurrence.fieldName()))
+                .fieldDefinition(graphql.schema.GraphQLFieldDefinition.newFieldDefinition().name(occurrence.fieldName())
+                    .type(Scalars.GraphQLString).build())
+                .build();
             DataFetchingEnvironment env = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
                 .source(answered).dataLoaderRegistry(registry).executionStepInfo(step).build();
-            pending.put(occurrence.fieldName(),
-                invoke(occurrence.typeName(), HandedChildEmitter.methodName(occurrence), env));
+            var value = invoke(occurrence.typeName(), occurrence.fieldName(), env);
+            var result = (DataFetcherResult<?>) value;
+            if (!result.getErrors().isEmpty()) {
+                throw new AssertionError(parent + "." + occurrence.fieldName() + " answered " + result.getErrors());
+            }
+            read.put(occurrence.fieldName(), result.getData());
         }
-        CurrentDsl.set(dsl);
-        try {
-            registry.dispatchAll();
-            var read = new LinkedHashMap<String, Object>();
-            pending.forEach((field, value) -> {
-                var result = (DataFetcherResult<?>) (value instanceof CompletableFuture<?> future ? future.join() : value);
-                if (!result.getErrors().isEmpty()) {
-                    throw new AssertionError(parent + "." + field + " answered " + result.getErrors());
+        String prefix = HandedLoadHarness.name(parent) + "_";
+        for (var load : loads.loads().entrySet()) {
+            if (!load.getKey().startsWith(prefix)) {
+                continue;
+            }
+            String field = load.getKey().substring(prefix.length());
+            var handed = handed(answered);
+            if (handed == null) {
+                read.put(field, null);
+            } else if (load.getValue().single()) {
+                read.put(field, handed.isEmpty() || handed.get(0) == null ? null
+                    : loads.parents(load.getKey(), dsl, Map.of(), handed.subList(0, 1)).get(0));
+            } else {
+                // A null record keys nothing; where the load answers a row per key it answers null in its place.
+                var present = handed.stream().filter(java.util.Objects::nonNull).toList();
+                var rowsRead = present.isEmpty() ? List.<Record>of() : loads.rows(load.getKey(), dsl, Map.of(), present);
+                if (load.getValue().answersRowPerKey()) {
+                    var inPlace = new java.util.ArrayList<Record>();
+                    var next = rowsRead.iterator();
+                    handed.forEach(record -> inPlace.add(record == null ? null : next.next()));
+                    rowsRead = inPlace;
                 }
-                read.put(field, result.getData());
-            });
-            return read;
-        } finally {
-            CurrentDsl.set(null);
+                read.put(field, rowsRead);
+            }
         }
+        return read;
+    }
+
+    /** The records a producer answered, an outcome's success unwrapped; null where it handed none. */
+    private static List<Record> handed(Object answered) {
+        Object value = answered instanceof Outcome.Success<?> success ? success.value()
+            : answered instanceof Outcome.ErrorList<?> ? null : answered;
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Record record) {
+            return List.of(record);
+        }
+        var out = new java.util.ArrayList<Record>();
+        for (var element : (Iterable<?>) value) {
+            out.add((Record) element);
+        }
+        return out;
+    }
+
+    @Override
+    public void close() {
+        loads.close();
     }
 
     private Object invoke(String type, String method, DataFetchingEnvironment env) {

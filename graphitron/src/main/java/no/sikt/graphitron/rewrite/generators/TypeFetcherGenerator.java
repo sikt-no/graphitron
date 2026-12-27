@@ -147,18 +147,11 @@ public class TypeFetcherGenerator {
         // nesting/pivot-reached type whose content comes from the reach fold's one representative
         // wiring. The @error rows are their own arm, rendered from the row's own refs below.
         var reach = schema.nestingReach();
-        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs());
-        var handedTypes = services.handedChildren().byType();
+        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs(),
+            launchers.childLoads());
         var result = new ArrayList<TypeSpec>(rows.size() + errorRows.size());
         for (var row : rows) {
             var type = schema.type(row.typeName());
-            // An object a root write or routine hands its records to hosts its fields, which the store
-            // renders as children of those records, whatever the classified model made of the type.
-            var handed = handedTypes.get(row.typeName());
-            if (handed != null) {
-                result.add(generateHandedType(row.typeName(), handed, services.handedChildren(), outputPackage));
-                continue;
-            }
             // A type a @construct builds hosts only the reads of its record's components, which the
             // store renders whatever the classified model made of the type.
             var constructed = projectionFlip.constructs().types().get(row.typeName());
@@ -171,6 +164,12 @@ public class TypeFetcherGenerator {
                 result.add(generateForType(schema, row.typeName(), assembled, outputPackage,
                     nestingByType.get(row.typeName()), launchers, routineWrites, rootFrames,
                     errorChannels, outboxes, recordAccessors, services, connectionKeyShape, projectionFlip));
+            } else if (reach.wiringFor(row.typeName()) == null
+                    && ownership.storeFields().containsKey(row.typeName())) {
+                // A type the classified model renders no class for, whose fields the store renders one
+                // by one, the children of the records a producer hands it: those fields alone.
+                result.add(generateStoreFieldsType(row.typeName(), ownership.storeFields().get(row.typeName()),
+                    launchers, rootFrames.tenantType(), services, outputPackage));
             } else {
                 var wiring = reach.wiringFor(row.typeName());
                 if (wiring == null) {
@@ -416,7 +415,8 @@ public class TypeFetcherGenerator {
         // A field the store owns is kept whatever the classified model made of it, an unclassified
         // one included, so it is emitted from the store rather than left to graphql-java's default
         // fetcher; a classified service nothing in the schema leads to is left out.
-        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs());
+        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs(),
+            launchers.childLoads());
         var fields = schema.fieldsOf(typeName).stream()
             .filter(ownership::hasFetcher)
             .sorted(Comparator.comparing(GraphitronField::name))
@@ -764,7 +764,13 @@ public class TypeFetcherGenerator {
             }
             // A child connection the store loads, its keyed page rendered off the store's values,
             // launched through no row, whatever leaf the walk gave its field.
-            if (emitChildLoad(ctx, builder, launchers, rootFrames.tenantType(), field, outputPackage)) {
+            if (emitChildLoad(ctx, builder, launchers, rootFrames.tenantType(), field.parentTypeName(), field.name(),
+                    outputPackage)) {
+                continue;
+            }
+            // A field of an object a producer hands its records to that reads them without a query, its
+            // node id or the producer's errors, whatever leaf the walk gave it.
+            if (emitHandedChild(ctx, builder, field.parentTypeName(), field.name(), outputPackage)) {
                 continue;
             }
             // A routine read on the query root returning a payload, rendered off the store's rows.
@@ -1120,6 +1126,10 @@ public class TypeFetcherGenerator {
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.OCCURRENCE)) {
             builder.addMethod(no.sikt.graphitron.emit.OccurrenceDispatch.helper());
         }
+        if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.HANDED)) {
+            builder.addMethod(no.sikt.graphitron.emit.HandedChildEmitter.handedHelper(
+                handedRuntime(ctx, new no.sikt.graphitron.plan.GeneratedUnits(outputPackage), outputPackage)));
+        }
 
         // Emit orderBy helper methods for fields with a dynamic @orderBy argument. Covers
         // QueryTableField (root connection + list fetchers) and every list-payload
@@ -1399,46 +1409,60 @@ public class TypeFetcherGenerator {
      * no leaf the walk gave the field is consulted.
      */
     private static boolean emitChildLoad(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
-            no.sikt.graphitron.plan.LauncherRelation launchers, Optional<String> tenantType, GraphitronField field,
-            String outputPackage) {
-        var loads = launchers.childLoadsFor(field.parentTypeName(), field.name());
+            no.sikt.graphitron.plan.LauncherRelation launchers, Optional<String> tenantType, String typeName,
+            String fieldName, String outputPackage) {
+        var loads = launchers.childLoadsFor(typeName, fieldName);
         if (loads.isEmpty()) {
             return false;
         }
         if (loads.size() == 1) {
-            emitChildLoad(ctx, builder, tenantType, field, loads.getFirst(), field.name(), outputPackage);
+            emitChildLoad(ctx, builder, tenantType, typeName, fieldName, loads.getFirst(), fieldName, outputPackage);
             return true;
         }
         var arms = new ArrayList<no.sikt.graphitron.emit.OccurrenceDispatch.Arm>();
         for (var load : loads) {
-            String frameName = no.sikt.graphitron.emit.OccurrenceDispatch.methodName(field.name(), load.coordinate());
-            emitChildLoad(ctx, builder, tenantType, field, load, frameName, outputPackage);
+            String frameName = no.sikt.graphitron.emit.OccurrenceDispatch.methodName(fieldName, load.coordinate());
+            emitChildLoad(ctx, builder, tenantType, typeName, fieldName, load, frameName, outputPackage);
             arms.add(new no.sikt.graphitron.emit.OccurrenceDispatch.Arm(load.coordinate(), frameName));
         }
-        builder.addMethod(no.sikt.graphitron.emit.OccurrenceDispatch.dispatch(field.parentTypeName(), field.name(), arms));
+        builder.addMethod(no.sikt.graphitron.emit.OccurrenceDispatch.dispatch(typeName, fieldName, arms));
         ctx.requestOccurrence();
         return true;
     }
 
     /** One occurrence's frame, named {@code frameName}, and the keyed read it calls. */
     private static void emitChildLoad(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
-            Optional<String> tenantType, GraphitronField field, no.sikt.graphitron.emit.ChildLoadQuery.Load load,
-            String frameName, String outputPackage) {
+            Optional<String> tenantType, String typeName, String fieldName,
+            no.sikt.graphitron.emit.ChildLoadQuery.Load load, String frameName, String outputPackage) {
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var names = rootReadNames(units, outputPackage);
-        var connection = load.list() ? null : ctx.connections().at(field.parentTypeName(), field.name());
+        var connection = load.shape() == no.sikt.graphitron.emit.ChildLoadQuery.Shape.CONNECTION
+            ? ctx.connections().at(typeName, fieldName) : null;
         var fetchers = className(units.fetchers(ctx.parentTypeName()));
-        TypeName valueType = load.list()
-            ? ParameterizedTypeName.get(ClassName.get(List.class), ClassName.get("org.jooq", "Record"))
+        var record = ClassName.get("org.jooq", "Record");
+        var listOfRecords = ParameterizedTypeName.get(ClassName.get(List.class), record);
+        // What the field answers: the one row, the rows, or the connection's page.
+        TypeName valueType = load.single() ? record : load.list() ? listOfRecords
             : no.sikt.graphitron.emit.ConnectionConstruction.classOf(names.connectionHelper(), connection);
-        var empty = load.list() ? CodeBlock.of("$T.of()", List.class)
+        var empty = load.single() ? CodeBlock.of("null") : load.list() ? CodeBlock.of("$T.of()", List.class)
             : no.sikt.graphitron.emit.ConnectionConstruction.empty(names.connectionHelper(), connection);
         String bodyName = no.sikt.graphitron.emit.ChildLoadEmitter.bodyName(frameName);
-        builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(load.frame(), frameName, valueType,
-            new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers, bodyName),
-            frameRuntime(ctx, units), true, false,
-            no.sikt.graphitron.emit.FrameConnections.of(load.frame(), load.connection(), false,
-                tenantType, routing(outputPackage), load.coordinate(), Optional.of(empty))));
+        var call = new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers, bodyName);
+        var frameConnection = no.sikt.graphitron.emit.FrameConnections.of(load.frame(), load.connection(), false,
+            tenantType, routing(outputPackage), load.coordinate(), Optional.of(empty));
+        if (load.manyKeys()) {
+            // Each record the parent hands is a key of its own, the answers gathered into the field's value.
+            var gather = load.single() ? no.sikt.graphitron.emit.FrameEmitter.Gather.FIRST
+                : load.slotted() ? no.sikt.graphitron.emit.FrameEmitter.Gather.ROW_PER_KEY_IN_PLACE
+                : no.sikt.graphitron.emit.FrameEmitter.Gather.CONCATENATED;
+            builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.renderManyKeys(load.frame(), frameName, valueType,
+                call, frameRuntime(ctx, units), frameConnection,
+                new no.sikt.graphitron.emit.FrameEmitter.ManyKeys(
+                    no.sikt.graphitron.emit.ChildLoadEmitter.valueType(load, names, connection), gather)));
+        } else {
+            builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(load.frame(), frameName, valueType, call,
+                frameRuntime(ctx, units), true, false, frameConnection));
+        }
         var rendered = no.sikt.graphitron.emit.ChildLoadEmitter.render(load, names, connection, bodyName);
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
@@ -1718,29 +1742,71 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * The fetchers class of an object a root write or routine hands its records to: each field's
-     * fetcher, picking the occurrence it is reached through, each occurrence's method and lift, as
-     * {@link no.sikt.graphitron.emit.HandedChildEmitter} renders them.
+     * The fetchers class of a type the classified model renders none for, whose fields the store renders
+     * one by one: each of {@code fieldNames} as a child load or a field reading the records handed
+     * without a query, as a field of a classified type would be, and the helpers they call.
      */
-    private static TypeSpec generateHandedType(String typeName,
-            Map<String, List<no.sikt.graphitron.emit.HandedChildQuery.Occurrence>> fields,
-            no.sikt.graphitron.emit.HandedChildQuery.Rows rows, String outputPackage) {
+    private static TypeSpec generateStoreFieldsType(String typeName, List<String> fieldNames,
+            no.sikt.graphitron.plan.LauncherRelation launchers, Optional<String> tenantType,
+            no.sikt.graphitron.emit.ServiceEmission services, String outputPackage) {
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var fetchersRef = units.fetchers(typeName);
         var builder = TypeSpec.classBuilder(fetchersRef.simpleName()).addModifiers(Modifier.PUBLIC);
         var ctx = new TypeFetcherEmissionContext(typeName, null);
-        var runtime = new no.sikt.graphitron.emit.HandedChildEmitter.Runtime(frameRuntime(ctx, units),
-            TenantDslEmitter.ownedConnectionsClass(outputPackage),
-            no.sikt.graphitron.emit.ConnectionKeyShape.className(outputPackage),
-            no.sikt.graphitron.render.ProjectionCall.selectionOccurrencesClass(outputPackage),
-            type -> className(units.typeClass(type)),
-            no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage));
-        no.sikt.graphitron.emit.HandedChildEmitter.render(typeName, fields, className(fetchersRef), rows, runtime)
-            .forEach(builder::addMethod);
+        ctx.setServices(services);
+        ctx.setConnections(launchers.connections());
+        for (var fieldName : fieldNames) {
+            if (!emitChildLoad(ctx, builder, launchers, tenantType, typeName, fieldName, outputPackage)
+                    && !emitHandedChild(ctx, builder, typeName, fieldName, outputPackage)) {
+                throw new IllegalStateException("Graphitron generator bug (store fields): the store renders "
+                    + typeName + "." + fieldName + " and states neither a child load nor a read of the records"
+                    + " handed for it");
+            }
+        }
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.GRAPHITRON_CONTEXT)) {
             builder.addMethod(buildGraphitronContextHelper(outputPackage));
         }
+        if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.OCCURRENCE)) {
+            builder.addMethod(no.sikt.graphitron.emit.OccurrenceDispatch.helper());
+        }
+        if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.HANDED)) {
+            builder.addMethod(no.sikt.graphitron.emit.HandedChildEmitter.handedHelper(
+                handedRuntime(ctx, units, outputPackage)));
+        }
         return builder.build();
+    }
+
+    /**
+     * Renders {@code field} where it is a field of an object a producer hands its records to that reads
+     * them without a query ({@link no.sikt.graphitron.emit.HandedChildQuery}): the fetcher choosing the
+     * occurrence it is reached through and each occurrence's method, or the errors read the same under
+     * every occurrence, as {@link no.sikt.graphitron.emit.HandedChildEmitter} renders them. Whether it
+     * renders is the store's answer, so no leaf the walk gave the field is consulted.
+     */
+    private static boolean emitHandedChild(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
+            String typeName, String fieldName, String outputPackage) {
+        var occurrences = ctx.services().handedChildren().at(typeName, fieldName);
+        if (occurrences.isEmpty()) {
+            return false;
+        }
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var rendered = no.sikt.graphitron.emit.HandedChildEmitter.render(typeName, fieldName,
+            occurrences, handedRuntime(ctx, units, outputPackage));
+        rendered.methods().forEach(builder::addMethod);
+        if (rendered.dispatches()) {
+            ctx.requestOccurrence();
+        }
+        if (rendered.readsHanded()) {
+            ctx.requestHanded();
+        }
+        return true;
+    }
+
+    /** The generated classes a handed child's fetchers call into. */
+    private static no.sikt.graphitron.emit.HandedChildEmitter.Runtime handedRuntime(TypeFetcherEmissionContext ctx,
+            no.sikt.graphitron.plan.GeneratedUnits units, String outputPackage) {
+        return new no.sikt.graphitron.emit.HandedChildEmitter.Runtime(frameRuntime(ctx, units),
+            no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage));
     }
 
     /**

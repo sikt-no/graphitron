@@ -432,7 +432,7 @@ public class GraphQLRewriteGenerator {
         GraphitronSchemaBuilder.requireVouchedRoutesBatched(schema, vouchedRoutes, childLoads);
         return new Captured(walkErrors, errors,
             EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
-                store, FetcherOwnership.of(services, constructs), childLoads), warnings);
+                store, FetcherOwnership.of(services, constructs, childLoads), childLoads), warnings);
     }
 
     private GraphIdentity graphIdentity() {
@@ -648,7 +648,7 @@ public class GraphQLRewriteGenerator {
         // One schema class per published type. The registerFetchers bodies say which types register a
         // fetcher, so a class carries the method exactly where the schema class calls it.
         var fetcherBodies = FetcherRegistrationsEmitter.emit(schema, outputPackage,
-            FetcherOwnership.of(services, constructs));
+            FetcherOwnership.of(services, constructs, plan.launchers().childLoads()));
         var publishedTypes = no.sikt.graphitron.emit.PublishedTypeQuery.read(store);
         var schemaShapes = SchemaShapeEmitter.render(schema, assembled, publishedTypes,
             no.sikt.graphitron.emit.EnumRuntimeNameQuery.read(store), fetcherBodies, outputPackage);

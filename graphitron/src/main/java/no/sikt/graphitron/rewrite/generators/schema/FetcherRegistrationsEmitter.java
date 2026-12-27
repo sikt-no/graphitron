@@ -83,6 +83,7 @@ public final class FetcherRegistrationsEmitter {
 
         var names = new java.util.TreeSet<>(schema.types().keySet());
         names.addAll(ownership.storeRenderedTypes().keySet());
+        names.addAll(ownership.storeFields().keySet());
         var result = new TreeMap<String, CodeBlock>();
         for (var name : names) {
             body(schema, name, units, outputPackage, nestedTypeMap, reach, ownership)
@@ -119,7 +120,10 @@ public final class FetcherRegistrationsEmitter {
                 typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership);
             case GraphitronType.ResultType ignored ->
                 typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership);
-            case null, default -> nestedBody(schema, name, reach, units, outputPackage, ownership);
+            case null, default -> reach.wiringFor(name) == null && ownership.storeFields().containsKey(name)
+                // A type the classified model wires nothing of, whose fields the store renders one by one.
+                ? Optional.of(payloadBody(name, ownership.storeFields().get(name), fetchersClass(units, name)))
+                : nestedBody(schema, name, reach, units, outputPackage, ownership);
         };
     }
 
@@ -154,7 +158,7 @@ public final class FetcherRegistrationsEmitter {
         GraphitronType.ResultType resultType = type instanceof GraphitronType.ResultType rt ? rt : null;
         ClassName fetchersClass = fetchersClass(units, typeName);
         return Optional.of(buildBody(schema, typeName, fields, fetchersClass, parentTable, resultType,
-            outputPackage, dualWiring));
+            outputPackage, dualWiring, ownership));
     }
 
     private static Optional<CodeBlock> nestedBody(GraphitronSchema schema, NestedTypeWiring ntw,
@@ -181,7 +185,8 @@ public final class FetcherRegistrationsEmitter {
             // path in registrationEntry short-circuits. The schema still reaches FetcherEmitter.bind,
             // which reads a single table child's null contract off it.
             body.add(registrationEntry(schema, ntw.nestedTypeName(), field,
-                nestedFetchersClass, ntw.representativeParentTable(), null, outputPackage, parentSource, null));
+                nestedFetchersClass, ntw.representativeParentTable(), null, outputPackage, parentSource, null,
+                ownership.rendersField(ntw.nestedTypeName(), field.name())));
         }
         body.add(";\n").unindent();
         return Optional.of(body.build());
@@ -222,12 +227,12 @@ public final class FetcherRegistrationsEmitter {
 
     private static CodeBlock buildBody(GraphitronSchema schema, String typeName, List<GraphitronField> fields,
             ClassName fetchersClass, TableRef parentTable, GraphitronType.ResultType resultType,
-            String outputPackage, NestedTypeWiring dualWiring) {
+            String outputPackage, NestedTypeWiring dualWiring, FetcherOwnership ownership) {
         var parentSource = parentSourceBinding(parentTable, fields, outputPackage);
         var body = CodeBlock.builder().add("codeRegistry").indent();
         for (var field : fields) {
             body.add(registrationEntry(schema, typeName, field, fetchersClass, parentTable, resultType,
-                outputPackage, parentSource, dualWiring));
+                outputPackage, parentSource, dualWiring, ownership.rendersField(typeName, field.name())));
         }
         body.add(";\n").unindent();
         return body.build();
@@ -250,9 +255,12 @@ public final class FetcherRegistrationsEmitter {
 
     private static CodeBlock registrationEntry(GraphitronSchema schema, String typeName, GraphitronField field,
             ClassName fetchersClass, TableRef parentTable, GraphitronType.ResultType resultType,
-            String outputPackage, ParentSourceBinding parentSource, NestedTypeWiring dualWiring) {
-        var registrationValue = dispatchRegistrationValue(schema, typeName, field, fetchersClass,
-            resultType, outputPackage, dualWiring);
+            String outputPackage, ParentSourceBinding parentSource, NestedTypeWiring dualWiring,
+            boolean storeRendered) {
+        // A field the store renders one by one is registered to the fetcher of its name, whatever leaf
+        // the walk gave it.
+        var registrationValue = storeRendered ? CodeBlock.of("$T::$L", fetchersClass, field.name())
+            : dispatchRegistrationValue(schema, typeName, field, fetchersClass, resultType, outputPackage, dualWiring);
         if (registrationValue == null) {
             registrationValue = FetcherEmitter.bind(schema, field, fetchersClass, parentTable, resultType,
                 outputPackage, parentSource).registrationValue();

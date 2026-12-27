@@ -1,6 +1,8 @@
 # A connection under a result graphitron was handed rather than selected: Occupants is the object a
 # @service hands back, and addresses() on it hands over the address records, so graphitron only lifts
-# them and owns no query to page them per parent in.
+# them and owns no query to page them per parent in. RetitledFilms.actors is a path off the films a
+# write hands, a query graphitron owns, but the write hands several films and the connection would be
+# a page for each where the field answers one.
 #
 # A field with more than this wrong is refused for each defect beside this one, none masking another;
 # which an author reads first is the report's to order. Each defect is pinned once, in its own
@@ -18,6 +20,15 @@ type Film @table(name: "film") {
 }
 type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
 
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+type RetitledFilms {
+  actors: [Actor!] @asConnection @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+
+type Mutation {
+  retitleFilms(in: [FilmPatch!]!): RetitledFilms @mutation(typeName: UPDATE, table: "film")
+}
+
 type Query {
   occupants(addressId: Int): Occupants
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.OccupantsWithErrorsService", method: "listByAddressId"})
@@ -26,10 +37,11 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
 }
 
-# Occupants.addresses alone: Film.actors, the control, is not refused.
+# Occupants.addresses and RetitledFilms.actors: Film.actors, the control, is not refused.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'CONNECTION_UNDER_HANDED_RESULT'", rows: """
   code,                           coordinate
   CONNECTION_UNDER_HANDED_RESULT, Occupants.addresses
+  CONNECTION_UNDER_HANDED_RESULT, RetitledFilms.actors
   """)
 

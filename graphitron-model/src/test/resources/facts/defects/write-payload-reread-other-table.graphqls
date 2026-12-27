@@ -136,8 +136,16 @@ extend schema @expectEquals(relation: "graphitron_join_path_reach",
   Mutation.restockInventory.inventory, Inventory,   ONE,   FALSE
   """)
 
-# The read admission decides no payload field's read: it decides child selects and reads over
-# participants a discriminator tells apart, and a payload's field is a child lookup over neither, so
-# the lift above is the only statement of how it is read.
-extend schema @assertEmpty(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Mutation.%.%'")
+# Every payload field the lift above states is a read the admission admits: a child lookup lifted off
+# the records its producer handed, loaded by their keys as any child load is.
+extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate
+  Mutation.renameActorAsFilm.film
+  Mutation.restockInventory.film
+  Mutation.restockInventory.inventory
+  Mutation.retitleFilmWithActors.actors
+  Mutation.retitleFilmWithActors.film
+  Mutation.retitleFilmWithLanguage.film
+  Mutation.retitleFilmWithLanguage.language
+  """)
 extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Mutation.%.%'")

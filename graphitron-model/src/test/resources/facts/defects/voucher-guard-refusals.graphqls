@@ -65,9 +65,8 @@ type NonNull @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vou
 # read by the store's keyed page on that connection, so Catalogued.contentsPage is not refused, nor is
 # Catalogued.contentsOrdered, which the client orders through an @orderBy argument, nor
 # Catalogued.contentsFaceted, which fills facets, while Catalogued.contents, the same participants as a
-# list, is, by the fetchers stage. A connection the keyed page does not take is refused at its marker
-# too, by the occurrence-read-admissions stage, where the store states which reads it loads:
-# Recited.contentsOfFilms, below.
+# list, is, by the fetchers stage. Nor is Recited.contentsOfFilms, below, whose path steps through a
+# table-valued routine, which the keyed page joins as any step.
 type Polymorphic @table(name: "address") @key(fields: "addressId") @accept(scope: "s", vouchesFor: "title") {
   addressId: ID! @field(name: "address_id")
   title: String @field(name: "district")
@@ -113,8 +112,9 @@ type FilmContent implements Content @table(name: "content") @discriminator(value
   contentId: Int! @field(name: "content_id")
 }
 
-# A connection over the same participants whose path steps through a table-valued routine is one the
-# keyed page does not take yet, so its marker is refused by the occurrence-read-admissions stage.
+# A connection over the same participants whose path steps through a table-valued routine: the keyed
+# page joins the routine's rows as a step, on the connection the voucher keys, so its marker draws no
+# refusal.
 type Recited @table(name: "actor") @key(fields: "actorId") @accept(scope: "s", vouchesFor: "lastName") {
   actorId: ID! @field(name: "actor_id")
   lastName: String @field(name: "last_name")
@@ -192,7 +192,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   VOUCHER_GUARD_NOT_SPLITTABLE,     OwnRow
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Catalogued
-  VOUCHER_GUARD_TARGET_UNSUPPORTED, Recited
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Serviced
   VOUCHER_GUARD_ONLY_KEY_FIELDS,    KeyOnly
   VOUCHER_GUARD_REQUIRES_WRITTEN,   Written
@@ -218,7 +217,6 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic.occupants
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic.residents
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Catalogued.contents
-  VOUCHER_GUARD_TARGET_UNSUPPORTED, Recited.contentsOfFilms
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Serviced.details
   VOUCHER_GUARD_ONLY_KEY_FIELDS,    KeyOnly
   VOUCHER_GUARD_REQUIRES_WRITTEN,   Written.description
@@ -226,25 +224,20 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   """)
 
 # The fetchers stage raises VOUCHER_GUARD_TARGET_UNSUPPORTED at a marker on a union, a non-connection
-# interface or a @service, and occurrence-read-admissions at Recited.contentsOfFilms, which the child
-# load does not take. The connections it takes, Catalogued.contentsPage, Catalogued.contentsOrdered and
-# Catalogued.contentsFaceted, draw none.
+# interface or a @service. The connections the child load takes, Catalogued.contentsPage,
+# Catalogued.contentsOrdered, Catalogued.contentsFaceted and Recited.contentsOfFilms, draw none.
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'VOUCHER_GUARD_TARGET_UNSUPPORTED'", rows: """
   stage,                      detail
   fetchers,                   Polymorphic.occupants
   fetchers,                   Polymorphic.residents
   fetchers,                   Catalogued.contents
   fetchers,                   Serviced.details
-  occurrence-read-admissions, Recited.contentsOfFilms
   """)
 
-# What the refusal reads: the store does not load the connection stepping through a routine, and
-# loads Catalogued.contentsPage, Catalogued.contentsOrdered and Catalogued.contentsFaceted, which no
+# What no refusal reads: the store loads the connection stepping through a routine, and
+# Catalogued.contentsPage, Catalogued.contentsOrdered and Catalogued.contentsFaceted, which no
 # exclusion names, as it would the list the fetchers stage refuses.
-extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Catalogued.%' OR coordinate LIKE 'Recited.%'", rows: """
-  coordinate,                 exclusion
-  Recited.contentsOfFilms,    ROUTINE_STEP
-  """)
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Catalogued.%' OR coordinate LIKE 'Recited.%'")
 
 # Each guard is stated where it is written, whatever is refused about it.
 extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """

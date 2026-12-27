@@ -77,8 +77,8 @@ public final class RoutinePayloadQuery {
      * its connection from {@link ConnectionQuery} where the store states one, the graph's node id
      * decodes, which an argument's decode is resolved against, the types whose projection reads the
      * session, and the Java type the graph's tenant columns agree on, where a routed key is built. The
-     * re-reading field is a child of the records the read hands it, which {@link HandedChildEmitter}
-     * renders.
+     * re-reading field is a child of the records the read hands it, loaded by their keys as any child
+     * load is ({@link ChildLoadEmitter}).
      */
     public record Rows(List<Row> rows, Map<String, FrameQuery.Row> frames,
                        Map<String, ConnectionQuery.Row> connections,

@@ -1,13 +1,15 @@
--- Why the store does not load a read it decides on, by what the read is: a lookup or a routine's rows,
--- wherever they are read; under an object, participants each on a table of their own, or one record
--- rather than a list or a connection. Each row a reason that holds, a read under two excluded twice; the
+-- Why the store does not load a read it decides on, by what the read is: a read by lookup keys or a
+-- routine's rows, wherever they are read; under an object, participants each on a table of their own,
+-- or one record off a row graphitron selected. Each row a reason that holds, a read under two excluded twice; the
 -- reads are the stored graphitron_occurrence_read rows, written first.
--- LOOKUP: a lookup, or a read by lookup keys.
+-- LOOKUP: a read by lookup keys, or a lookup taking no keys off its parent's value.
 SELECT r.graph_name, r.coordinate, 'LOOKUP' AS exclusion
   FROM graphitron_occurrence_read r
   JOIN graphitron_occurrence_producer p ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
  WHERE r.graph_name = ?1
    AND (p.kind = 'LOOKUP'
+          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift kr
+                           WHERE kr.graph_name = p.graph_name AND kr.coordinate = p.coordinate)
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
                     WHERE lk.graph_name = p.graph_name AND lk.coordinate = p.coordinate))
 UNION ALL
@@ -29,13 +31,16 @@ SELECT r.graph_name, r.coordinate, 'TABLE_PARTICIPANTS'
                     WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
                       AND x.recognized_by = 'DISCRIMINATOR')
 UNION ALL
--- SINGLE_RECORD: a child producing one record, which the store loads with the inline single child rather
--- than ahead of it, since the store answers a single child absent exactly when its read finds no row and
--- the walk also for a reached row holding nothing, and a split field answers as its inline form.
+-- SINGLE_RECORD: a child producing one record off a row graphitron selected, which the store loads with
+-- the inline single child rather than ahead of it, since the store answers a single child absent exactly
+-- when its read finds no row and the walk also for a reached row holding nothing, and a split field
+-- answers as its inline form. Off records handed over, or an object, there is no inline read to join.
 SELECT r.graph_name, r.coordinate, 'SINGLE_RECORD'
   FROM graphitron_occurrence_read r
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate AND p.start = 'CHILD'
   JOIN graphitron_occurrence_producer_result res
     ON res.graph_name = p.graph_name AND res.coordinate = p.coordinate AND res.shape = 'SINGLE_RECORD'
+  JOIN graphitron_occurrence_source_table st
+    ON st.graph_name = p.graph_name AND st.coordinate = p.coordinate AND st.basis = 'SELECTED'
  WHERE r.graph_name = ?1

@@ -115,7 +115,10 @@ public final class ServiceEmission {
     private final DeleteQuery.Rows deletes;
     /** The mutation root updates, which {@link UpdateEmitter} renders. */
     private final UpdateQuery.Rows updates;
-    /** The fields of the objects a root write or routine hands its records to, which {@link HandedChildEmitter} renders. */
+    /**
+     * The id and errors fields of the objects a producer hands its records to, which
+     * {@link HandedChildEmitter} renders; their data fields are child loads.
+     */
     private final HandedChildQuery.Rows handedChildren;
     /** The coordinates whose walk errors are the store's to judge; see {@link #walkSilenced()}. */
     private final Set<String> silenced;

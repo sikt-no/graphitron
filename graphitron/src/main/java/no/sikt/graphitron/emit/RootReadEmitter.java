@@ -526,12 +526,31 @@ public final class RootReadEmitter {
      * joins on the columns it pairs and the condition methods it states, never filters by them.
      */
     static Joined join(CodeBlock.Builder code, Set<String> locals, String start, List<RootQuery.JoinHop> hops) {
+        return join(code, locals, start, hops, start);
+    }
+
+    /**
+     * {@link #join(CodeBlock.Builder, Set, String, List)}, where a step calling a routine is declared as
+     * its call made per row of the table it leaves and joined laterally ({@link RoutineStepEmitter});
+     * {@code coordinate} names the read in a generator-bug message.
+     */
+    static Joined join(CodeBlock.Builder code, Set<String> locals, String start, List<RootQuery.JoinHop> hops,
+                       String coordinate) {
         var from = CodeBlock.builder().add("$L", start);
         String left = start;
         int step = 0;
         for (var hop : hops) {
             step++;
             String local = localOf(hop.target());
+            if (hop.routine() != null) {
+                local = "hop" + step;
+                locals.add(local);
+                code.add(RoutineStepEmitter.declare(coordinate, hop.routine(), CatalogRefs.tableClass(hop.target()),
+                    local, left));
+                from.add("$L", RoutineStepEmitter.join(local));
+                left = local;
+                continue;
+            }
             // A table reached twice is aliased apart from the first.
             boolean again = !locals.add(local);
             if (again) {

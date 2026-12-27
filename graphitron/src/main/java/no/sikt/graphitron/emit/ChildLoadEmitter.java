@@ -88,6 +88,18 @@ public final class ChildLoadEmitter {
     /** The keyed values' local. */
     private static final String INPUT = "input";
 
+    /**
+     * What the body answers each key: its one row or null where it {@link ChildLoadQuery.Load#answersRowPerKey
+     * answers a row per key}, its rows for any other list, and its page for a connection.
+     */
+    public static TypeName valueType(ChildLoadQuery.Load load, RootReadEmitter.Names names,
+                                     ConnectionsQuery.FieldConnection connection) {
+        if (load.answersRowPerKey()) {
+            return RECORD;
+        }
+        return load.list() ? LIST_OF_RECORD : ConnectionConstruction.classOf(names.connectionHelper(), connection);
+    }
+
     /** The body's name: the field's, then {@code Load}. */
     public static String bodyName(ChildLoadQuery.Load load) {
         return bodyName(load.page().fieldName());
@@ -118,10 +130,11 @@ public final class ChildLoadEmitter {
     public static RootReadEmitter.Rendered render(ChildLoadQuery.Load load, RootReadEmitter.Names names,
                                                   ConnectionsQuery.FieldConnection connection, String bodyName) {
         var root = load.page();
-        boolean list = load.list();
+        // A list or a single record: rows handed back per key, never paged.
+        boolean list = load.shape() != ChildLoadQuery.Shape.CONNECTION;
         if (load.correlation().isEmpty() || list != (connection == null)) {
             throw new IllegalStateException("Graphitron generator bug (child load): " + load.coordinate()
-                + " is neither a connection with a connection class nor a list without one, with a key correlating"
+                + " is neither a connection with a connection class nor records without one, with a key correlating"
                 + " it, which the store admits alone");
         }
         if (list && root.faceted()) {
@@ -134,7 +147,7 @@ public final class ChildLoadEmitter {
                 + " field filling " + (connection.faceted() ? "facets" : "none"));
         }
         var helper = names.connectionHelper();
-        TypeName valueType = list ? LIST_OF_RECORD : ConnectionConstruction.classOf(helper, connection);
+        TypeName valueType = valueType(load, names, connection);
         var keyType = keyType(load);
         String participantsName = bodyName + "Participants";
         var method = MethodSpec.methodBuilder(bodyName)
@@ -162,7 +175,8 @@ public final class ChildLoadEmitter {
         var start = RootReadEmitter.table(load.anchor());
         String anchor = start.terminal();
         var declarations = CodeBlock.builder().add(start.declarations());
-        var joined = RootReadEmitter.join(declarations, new HashSet<>(Set.of(anchor)), anchor, load.hops());
+        var joined = RootReadEmitter.join(declarations, new HashSet<>(Set.of(anchor)), anchor, load.hops(),
+            load.coordinate());
         String table = joined.terminal();
         method.addCode(declarations.build());
         var scope = ProjectionCalls.SelectionScope.of(!list);
@@ -180,7 +194,7 @@ public final class ChildLoadEmitter {
 
         method.addCode(slot.selection());
         if (list) {
-            return listBody(method, load, names, table, anchor, joined.from(), slot, keyType);
+            return listBody(method, load, names, table, anchor, joined.from(), slot, keyType, valueType);
         }
         method.addCode(RootReadEmitter.order(root, names, table, true));
         method.addStatement("Integer first = env.getArgument($S)", "first");
@@ -269,7 +283,7 @@ public final class ChildLoadEmitter {
      */
     private static RootReadEmitter.Rendered listBody(MethodSpec.Builder method, ChildLoadQuery.Load load,
                                                      RootReadEmitter.Names names, String table, String anchor,
-                                                     CodeBlock from, Slot slot, TypeName keyType) {
+                                                     CodeBlock from, Slot slot, TypeName keyType, TypeName valueType) {
         var root = load.page();
         var index = KeyedValues.index(INPUT);
         var restriction = new ArrayList<CodeBlock>();
@@ -284,7 +298,15 @@ public final class ChildLoadEmitter {
             restriction.add(ColumnComparison.membershipAgainstValues(anchor, pair.base(), pair.key(),
                 load.parentTable(), CodeBlock.of("batchValues$L", i)));
         }
-        method.addCode(RootReadEmitter.order(root, names, table, false));
+        if (root.dispatch() != null) {
+            method.addCode(RootReadEmitter.order(root, names, table, false));
+        } else {
+            // No order stated: one row per key needs none, and a list reaching several is read in its
+            // table's key order.
+            var keyOrder = load.answersRowPerKey() ? List.<CodeBlock>of() : root.table().primaryKeyColumns().stream()
+                .map(c -> CodeBlock.of("$L.$L.asc()", table, c.javaName())).toList();
+            method.addStatement("$T<$T<?>> orderBy = $T.of($L)", LIST, SORT_FIELD, LIST, CodeBlock.join(keyOrder, ", "));
+        }
         method.addStatement("$T<$T> selectFields = new $T<>(fields)", LIST, ANY_FIELD, ARRAY_LIST)
             .addStatement("selectFields.add($L)", index)
             .addStatement("$T<$T<?>> sort = new $T<>()", LIST, SORT_FIELD, ARRAY_LIST)
@@ -294,14 +316,20 @@ public final class ChildLoadEmitter {
                 + ".where(condition.and($L))\n.orderBy(sort)\n.fetch()", ParameterizedTypeName.get(RESULT, RECORD), from,
             INPUT, chain(restriction))
             .addStatement("$T rows = $L", LIST_OF_RECORD, slot.rows())
-            .addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, LIST_OF_RECORD, HASH_MAP)
+            .addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, valueType, HASH_MAP)
             .addStatement("$T<$T> byParent = new $T<>(parents.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
             .addStatement("for (int i = 0; i < parents.size(); i++) byParent.add(new $T<>())", ARRAY_LIST)
             .addStatement("$T<$T> idx = $T.field($T.name($S), $T.class)", FIELD, Integer.class, DSL, DSL,
                 KeyedValues.INDEX, Integer.class)
-            .addStatement("for ($T r : rows) byParent.get(r.get(idx)).add(r)", RECORD)
-            .addStatement("for (int i = 0; i < parents.size(); i++) out.put(parents.get(i), byParent.get(i))")
-            .addStatement("return out");
+            .addStatement("for ($T r : rows) byParent.get(r.get(idx)).add(r)", RECORD);
+        if (load.answersRowPerKey()) {
+            // Each key's one row, or null where it reaches none, its record's row gone or hidden.
+            method.addStatement("for (int i = 0; i < parents.size(); i++) out.put(parents.get(i),"
+                + " byParent.get(i).isEmpty() ? null : byParent.get(i).get(0))");
+        } else {
+            method.addStatement("for (int i = 0; i < parents.size(); i++) out.put(parents.get(i), byParent.get(i))");
+        }
+        method.addStatement("return out");
         return new RootReadEmitter.Rendered(method.build(), slot.helpers());
     }
 

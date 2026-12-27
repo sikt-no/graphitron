@@ -33,7 +33,12 @@ final class TypeFetcherEmissionContext {
          * {@code private static String occurrence$(DataFetchingEnvironment env, Set<String> coordinates)},
          * see {@link no.sikt.graphitron.emit.OccurrenceDispatch#helper()}.
          */
-        OCCURRENCE
+        OCCURRENCE,
+        /**
+         * {@code private static List<Record> handed$(Object source)}, see
+         * {@link no.sikt.graphitron.emit.HandedChildEmitter#handedHelper}.
+         */
+        HANDED
     }
 
     private final EnumSet<HelperKind> requested = EnumSet.noneOf(HelperKind.class);
@@ -159,6 +164,14 @@ final class TypeFetcherEmissionContext {
      */
     void requestOccurrence() {
         requested.add(HelperKind.OCCURRENCE);
+    }
+
+    /**
+     * Records that a fetcher of this class reads the records its parent was handed, which class
+     * assembly then emits the helper for once.
+     */
+    void requestHanded() {
+        requested.add(HelperKind.HANDED);
     }
 
     /** Installs the store's record accessors for this class's emission. */

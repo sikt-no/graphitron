@@ -5,7 +5,6 @@ import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.Graphitron;
-import no.sikt.graphitron.generated.util.NodeIdEncoder;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
@@ -23,11 +22,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Execution-tier coverage for a service's returned list with gaps: a {@code null} element, or a
- * record whose key has no live row. A list that is the field's own return type answers such a
- * record with {@code null} in its place, in the service's order. A carrier payload's {@code @table}
- * list field (with or without an {@code errors} channel), a carrier's {@code [ID!]} field, and a
- * class-backed payload's list accessor still keep the records that exist and leave the others out. The service answers before the
- * fields resolve, so a throw or a {@code null} list here hides rows a mutation already committed.
+ * record whose key has no live row. Wherever the list is read, as the field's own return type, as a
+ * carrier payload's {@code @table} list field (with or without an {@code errors} channel), as a
+ * carrier's id list, or through a class-backed payload's list accessor, such a record answers
+ * {@code null} in its place, in the service's order, and nothing is left out. A non-null element
+ * refuses that {@code null}, as graphql-java refuses any: the error names the slot and the list
+ * answers {@code null}; a service that wants the gaps gone leaves them out itself.
  *
  * <p>Each case inserts two films, {@code A} and {@code B}, and a third it deletes again at once,
  * so the deleted film's id is a key the table has no row for. The services hand the films back in
@@ -95,6 +95,19 @@ class ServiceListGapExecutionTest {
         return "[%d, %d, %d]".formatted(idB, idMissing, idA);
     }
 
+    /**
+     * Asserts the one error is graphql-java refusing the {@code null} at {@code path}, a non-null
+     * element answered in place, and returns the data.
+     */
+    private Map<String, Object> refusedInPlace(String query, Object... path) {
+        var result = run(query);
+        assertThat(result.getErrors()).singleElement().satisfies(error -> {
+            assertThat(error.getErrorType().toString()).isEqualTo("NullValueInNonNullableField");
+            assertThat(error.getPath()).containsExactly(path);
+        });
+        return result.getData();
+    }
+
     private List<Object> titles(Map<String, Object> data, String field) {
         var payload = (Map<String, Object>) data.get(field);
         var films = (List<Map<String, Object>>) payload.get("films");
@@ -103,43 +116,45 @@ class ServiceListGapExecutionTest {
     }
 
     @Test
-    void carrier_nullElement_dropsAndKeepsTheKnownFilms() {
-        // The reported failure: the service returns null for an id it does not know.
-        var data = execute("mutation { serviceFilmsByIdsWithNulls(ids: %s) { films { title } } }"
-            .formatted(gappedIds()));
-        assertThat(titles(data, "serviceFilmsByIdsWithNulls")).containsExactly(titleB, titleA);
+    void carrier_nullElement_isNullInItsPlace_whichTheNonNullElementRefuses() {
+        // The service returns null for an id it does not know; [Film!] refuses the null slot.
+        var data = refusedInPlace("mutation { serviceFilmsByIdsWithNulls(ids: %s) { films { title } } }"
+            .formatted(gappedIds()), "serviceFilmsByIdsWithNulls", "films", 1);
+        var payload = (Map<String, Object>) data.get("serviceFilmsByIdsWithNulls");
+        assertThat(payload.get("films")).isNull();
     }
 
     @Test
-    void carrier_keyWithNoRow_dropsAndKeepsTheKnownFilms() {
-        var data = execute("mutation { serviceFilmsByIdsKeyOnly(ids: %s) { films { title } } }"
-            .formatted(gappedIds()));
-        assertThat(titles(data, "serviceFilmsByIdsKeyOnly")).containsExactly(titleB, titleA);
+    void carrier_keyWithNoRow_isNullInItsPlace_whichTheNonNullElementRefuses() {
+        var data = refusedInPlace("mutation { serviceFilmsByIdsKeyOnly(ids: %s) { films { title } } }"
+            .formatted(gappedIds()), "serviceFilmsByIdsKeyOnly", "films", 1);
+        var payload = (Map<String, Object>) data.get("serviceFilmsByIdsKeyOnly");
+        assertThat(payload.get("films")).isNull();
     }
 
     @Test
-    void nullableElementCarrier_nullElement_leavesNoNullSlot() {
+    void nullableElementCarrier_nullElement_isNullInItsPlace() {
         var data = execute("mutation { serviceNullableFilmsByIdsWithNulls(ids: %s) { films { title } } }"
             .formatted(gappedIds()));
-        assertThat(titles(data, "serviceNullableFilmsByIdsWithNulls")).containsExactly(titleB, titleA);
+        assertThat(titles(data, "serviceNullableFilmsByIdsWithNulls")).containsExactly(titleB, null, titleA);
     }
 
     @Test
-    void nullableElementCarrier_keyWithNoRow_leavesNoNullSlot() {
+    void nullableElementCarrier_keyWithNoRow_isNullInItsPlace() {
         var data = execute("mutation { serviceNullableFilmsByIdsKeyOnly(ids: %s) { films { title } } }"
             .formatted(gappedIds()));
-        assertThat(titles(data, "serviceNullableFilmsByIdsKeyOnly")).containsExactly(titleB, titleA);
+        assertThat(titles(data, "serviceNullableFilmsByIdsKeyOnly")).containsExactly(titleB, null, titleA);
     }
 
     @Test
-    void errorsCarrier_nullElement_dropsWithNoErrors() {
-        var data = execute("""
+    void errorsCarrier_nullElement_isNullInItsPlace_withNoErrorsClaimed() {
+        var data = refusedInPlace("""
             mutation { serviceFilmsByIdsWithNullsWithErrors(ids: %s) {
                 films { title }
                 errors { __typename }
-            } }""".formatted(gappedIds()));
-        assertThat(titles(data, "serviceFilmsByIdsWithNullsWithErrors")).containsExactly(titleB, titleA);
+            } }""".formatted(gappedIds()), "serviceFilmsByIdsWithNullsWithErrors", "films", 1);
         var payload = (Map<String, Object>) data.get("serviceFilmsByIdsWithNullsWithErrors");
+        assertThat(payload.get("films")).isNull();
         assertThat(payload.get("errors")).isNull();
     }
 
@@ -173,22 +188,21 @@ class ServiceListGapExecutionTest {
     }
 
     @Test
-    void idCarrier_nullElement_encodesTheKnownRecordsOnly() {
-        var data = execute("mutation { serviceFilmIdsByIdsWithNulls(ids: %s) { filmIds } }"
-            .formatted(gappedIds()));
+    void idCarrier_nullElement_isNullInItsPlace_whichTheNonNullElementRefuses() {
+        // The service hands null for the id it does not find; the id field encodes the others and
+        // answers that null in its place, which [ID!] refuses.
+        var data = refusedInPlace("mutation { serviceFilmIdsByIdsWithNulls(ids: %s) { filmIds } }"
+            .formatted(gappedIds()), "serviceFilmIdsByIdsWithNulls", "filmIds", 1);
         var payload = (Map<String, Object>) data.get("serviceFilmIdsByIdsWithNulls");
-        assertThat((List<Object>) payload.get("filmIds"))
-            .containsExactly(NodeIdEncoder.encodeFilm(idB), NodeIdEncoder.encodeFilm(idA));
+        assertThat(payload.get("filmIds")).isNull();
     }
 
     @Test
-    void accessorMany_keyWithNoRow_dropsFromTheList() {
+    void accessorMany_keyWithNoRow_isNullInItsPlace_whichTheNonNullElementRefuses() {
         // A class-backed payload's typed List<FilmRecord> accessor hands over film 999999, which
-        // has no row; the loadMany dispatch answers null for it and the [Film!]! field drops it.
-        var data = execute("{ recentlyCreatedFilmsBatchedWithMissingRow { films { filmId } } }");
-        var payloads = (List<Map<String, Object>>) data.get("recentlyCreatedFilmsBatchedWithMissingRow");
-        assertThat(payloads).hasSize(1);
-        var films = (List<Map<String, Object>>) payloads.get(0).get("films");
-        assertThat(films).extracting(f -> f.get("filmId")).containsExactly(1, 2);
+        // has no row; the loadMany dispatch answers null for it in its place, which [Film!]!
+        // refuses, the null reaching the non-null root field and so the whole data.
+        refusedInPlace("{ recentlyCreatedFilmsBatchedWithMissingRow { films { filmId } } }",
+            "recentlyCreatedFilmsBatchedWithMissingRow", 0, "films", 1);
     }
 }

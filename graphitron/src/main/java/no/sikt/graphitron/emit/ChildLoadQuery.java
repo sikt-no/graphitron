@@ -16,6 +16,8 @@ import java.util.OptionalInt;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION_CARRIER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
@@ -66,23 +68,27 @@ public final class ChildLoadQuery {
 
     /**
      * What a loaded child produces, as {@code graphitron_occurrence_producer_result.shape} states it: a
-     * list of every row each parent's key reaches, or a connection's page of them. The admission holds
-     * every other shape back, so a load of any other is a drift the query refuses.
+     * list of every row each parent's keys reach, the one row they reach, or a connection's page of them.
+     * The admission holds every other shape back, so a load of any other is a drift the query refuses.
      */
     public enum Shape {
-        LIST, CONNECTION
+        LIST, SINGLE, CONNECTION
     }
 
     /**
-     * One child connection or list the store loads: what it produces, the page each parent reads, the
-     * table the parent's key is read off, the table the page starts at, which the key binds, the key's
-     * columns in key order, the hops on from that table to the shared one, none where the page starts at
-     * it, and its frame and connection. A list's page has no page size and surfaces no facets: each
-     * parent reads every row its key reaches.
+     * One child the store loads: what it produces, the page each parent reads, the table the parent's
+     * keys are read off, the table the page starts at, which the keys bind, the key's columns in key
+     * order, the hops on from that table to the shared one, none where the page starts at it, its frame
+     * and connection, whether its parent hands it several keys ({@code manyKeys}: a list of records, or a
+     * member handing one) rather than one, and whether each key reaches at most one row
+     * ({@code slotted}: a path reaching one row, no condition filtering it), so that a list over several
+     * keys answers one slot per key, null where a key reaches no row or a record was null, and otherwise
+     * every row the keys reach in their order. A list's page has no page size and surfaces no facets:
+     * each parent reads every row its keys reach.
      */
     public record Load(Shape shape, PageValues page, TableRef parentTable, TableRef anchor,
                        List<Correlation> correlation, List<RootQuery.JoinHop> hops, FrameQuery.Row frame,
-                       Optional<ConnectionQuery.Row> connection) {
+                       Optional<ConnectionQuery.Row> connection, boolean manyKeys, boolean slotted) {
         public Load {
             Objects.requireNonNull(shape, "shape");
             Objects.requireNonNull(page, "page");
@@ -101,6 +107,19 @@ public final class ChildLoadQuery {
         /** Whether each parent reads a list of every row its key reaches rather than a connection's page. */
         public boolean list() {
             return shape == Shape.LIST;
+        }
+
+        /** Whether each parent reads the one row its key reaches. */
+        public boolean single() {
+            return shape == Shape.SINGLE;
+        }
+
+        /**
+         * Whether each key the body is handed answers one row or null, rather than its list: a single
+         * record, or a list over several keys each reaching at most one row.
+         */
+        public boolean answersRowPerKey() {
+            return single() || list() && manyKeys && slotted;
         }
     }
 
@@ -148,9 +167,12 @@ public final class ChildLoadQuery {
         }
     }
 
-    /** One step on from the table a load's key binds, as stored: the table it reaches, its column pairs and condition methods. */
+    /**
+     * One step on from the table a load's key binds, as stored: the table it reaches, its column pairs,
+     * condition methods and the routine it calls, where it calls one.
+     */
     private record Step(String source, String schema, String table, List<List<String>> pairs,
-                        List<RootQuery.JoinMethod> methods) {}
+                        List<RootQuery.JoinMethod> methods, List<RoutineStepQuery.Call> routine) {}
 
     /**
      * {@code steps} as joins on from {@code anchor}, each pair resolved against the generated classes of
@@ -168,13 +190,14 @@ public final class ChildLoadQuery {
             var from = left;
             var pairs = step.pairs().stream().map(pair -> new RootQuery.Pair(RootQuery.columnOf(from, pair.get(0)),
                 RootQuery.columnOf(target, pair.get(1)))).toList();
+            var routine = step.routine().isEmpty() ? null : step.routine().getFirst();
             if (pairs.stream().anyMatch(pair -> pair.from() == null || pair.to() == null)
-                    || pairs.isEmpty() && step.methods().isEmpty()) {
+                    || pairs.isEmpty() && step.methods().isEmpty() && routine == null) {
                 throw new IllegalStateException("Graphitron generator bug (child load): the store states "
                     + coordinate + " a step to " + step.table() + " pairing a column its table's generated class"
-                    + " does not carry, or joining by neither a column pair nor a condition");
+                    + " does not carry, or joining by neither a column pair, a condition nor a routine's call");
             }
-            hops.add(new RootQuery.JoinHop(target, pairs, step.methods()));
+            hops.add(new RootQuery.JoinHop(target, pairs, step.methods(), routine));
             left = target;
         }
         return hops;
@@ -240,13 +263,15 @@ public final class ChildLoadQuery {
                         .where(sm.GRAPH_NAME.eq(js.GRAPH_NAME), sm.COORDINATE.eq(js.COORDINATE),
                             sm.TARGET_TYPE.eq(js.TARGET_TYPE), sm.POSITION.eq(js.POSITION))
                         .orderBy(sm.METHOD_CLASS_NAME, sm.METHOD_NAME))
-                        .convertFrom(rs -> rs.map(r -> new RootQuery.JoinMethod(r.value1(), r.value2()))))
+                        .convertFrom(rs -> rs.map(r -> new RootQuery.JoinMethod(r.value1(), r.value2()))),
+                    RoutineStepQuery.at(js.GRAPH_NAME, js.COORDINATE, js.TARGET_TYPE, js.POSITION))
                 .from(js)
                 .where(js.GRAPH_NAME.eq(kr.GRAPH_NAME), js.COORDINATE.eq(kr.COORDINATE),
                     js.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE),
                     kr.START.eq("KEY_TABLE").or(js.POSITION.gt(kr.START_POSITION)))
                 .orderBy(js.POSITION))
-            .convertFrom(rs -> rs.map(r -> new Step(r.value1(), r.value2(), r.value3(), r.value4(), r.value5())));
+            .convertFrom(rs -> rs.map(r -> new Step(r.value1(), r.value2(), r.value3(), r.value4(), r.value5(),
+                r.value6())));
         // The type each row is read as: the field's target, unwrapped from a connection where it returns one.
         var item = ft.TARGET_TYPE_NAME;
         var session = field(exists(selectOne().from(ts)
@@ -254,13 +279,22 @@ public final class ChildLoadQuery {
         // The condition method the shared table has, where the field filters it: the one table the
         // admission lets a loaded child's condition be stated on.
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+        var reach = GRAPHITRON_JOIN_PATH_REACH;
+        var jp = GRAPHITRON_JOIN_PATH;
         var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
         var out = new LinkedHashMap<String, Load>();
         store.dsl()
             .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
                 te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lc0.READ_SOURCE_NAME, lc0.READ_SCHEMA, lc0.READ_TABLE, correlation,
                 m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
-                lc0.BOUND_SOURCE_NAME, lc0.BOUND_SCHEMA, lc0.BOUND_TABLE, steps, res.SHAPE)
+                org.jooq.impl.DSL.row(lc0.BOUND_SOURCE_NAME, lc0.BOUND_SCHEMA, lc0.BOUND_TABLE), steps, res.SHAPE,
+                org.jooq.impl.DSL.row(kr.ARITY,
+                    // A lift with several needs follows no one path, and is never one row per key; one no
+                    // path follows binds the key's own table by its primary key, one row per key, unfiltered.
+                    org.jooq.impl.DSL.when(kr.PATH_TARGET_TYPE.isNull(), org.jooq.impl.DSL.inline("SEVERAL"))
+                        .when(jp.COORDINATE.isNull(), org.jooq.impl.DSL.inline("ONE"))
+                        .else_(reach.REACH),
+                    org.jooq.impl.DSL.coalesce(reach.FILTERED, org.jooq.impl.DSL.inline(false))))
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(res).on(res.GRAPH_NAME.eq(o.GRAPH_NAME), res.COORDINATE.eq(o.COORDINATE))
@@ -268,6 +302,10 @@ public final class ChildLoadQuery {
             .join(te).on(te.GRAPH_NAME.eq(o.GRAPH_NAME), te.TYPE_NAME.eq(item))
             .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE))
             .leftJoin(lc0).on(lc0.GRAPH_NAME.eq(kr.GRAPH_NAME), lc0.COORDINATE.eq(kr.COORDINATE), lc0.KEY_POSITION.eq(0))
+            .leftJoin(jp).on(jp.GRAPH_NAME.eq(kr.GRAPH_NAME), jp.COORDINATE.eq(kr.COORDINATE),
+                jp.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE))
+            .leftJoin(reach).on(reach.GRAPH_NAME.eq(kr.GRAPH_NAME), reach.COORDINATE.eq(kr.COORDINATE),
+                reach.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
             .leftJoin(m).on(m.GRAPH_NAME.eq(o.GRAPH_NAME))
             .leftJoin(bt).on(bt.GRAPH_NAME.eq(o.GRAPH_NAME), bt.COORDINATE.eq(o.COORDINATE),
@@ -280,15 +318,35 @@ public final class ChildLoadQuery {
                 String coordinate = row.value1();
                 var table = RootQuery.tableRef(store, row.value5(), row.value6(), row.value7());
                 var parent = row.value9() == null ? null : RootQuery.tableRef(store, row.value9(), row.value10(), row.value11());
-                var anchor = row.value18() == null ? null : RootQuery.tableRef(store, row.value18(), row.value19(), row.value20());
+                var bound = row.value18();
+                var anchor = bound.value3() == null ? null : RootQuery.tableRef(store, bound.value1(), bound.value2(), bound.value3());
                 var order = orders.get(coordinate);
-                if (table == null || parent == null || anchor == null || order == null || row.value12().isEmpty()) {
+                var shape = switch (row.value20()) {
+                    case "RECORD_LIST" -> Shape.LIST;
+                    case "SINGLE_RECORD" -> Shape.SINGLE;
+                    case "CONNECTION" -> Shape.CONNECTION;
+                    default -> throw new IllegalStateException("Graphitron generator bug (child load): the store"
+                        + " admits " + coordinate + ", producing " + row.value20() + ", where the admission holds"
+                        + " back every child producing neither records nor a connection");
+                };
+                var keys = row.value21();
+                boolean manyKeys = "MANY".equals(keys.value1());
+                if (keys.value2() == null) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                        + coordinate + " along a path whose reach it does not state");
+                }
+                boolean slotted = "ONE".equals(keys.value2()) && !Boolean.TRUE.equals(keys.value3());
+                // A connection is read in an order; a list is where it may reach several rows per key and
+                // states one, else in its terminal table's key order; one row per key needs none.
+                if (table == null || parent == null || anchor == null || row.value12().isEmpty()
+                        || shape == Shape.CONNECTION && order == null
+                        || shape == Shape.LIST && order == null && !table.hasPrimaryKey()) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
                         + coordinate + " and states it no table, key column, default order or table its key binds;"
                         + " a connection or list with nothing to order by is LIST_ORDER_UNDETERMINED");
                 }
                 // The hops on from the table the key binds: after the one the lift starts at, else every one.
-                var hops = hops(store, coordinate, anchor, row.value21());
+                var hops = hops(store, coordinate, anchor, row.value19());
                 if (hops == null || !(hops.isEmpty() ? anchor : hops.getLast().target()).equals(table)) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
                         + coordinate + " and states no path from the table its key binds to the table it reads");
@@ -306,15 +364,13 @@ public final class ChildLoadQuery {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
                         + coordinate + " and states no frame for it; the queries have drifted");
                 }
-                var shape = switch (row.value22()) {
-                    case "RECORD_LIST" -> Shape.LIST;
-                    case "CONNECTION" -> Shape.CONNECTION;
-                    default -> throw new IllegalStateException("Graphitron generator bug (child load): the store"
-                        + " admits " + coordinate + ", producing " + row.value22() + ", where the admission holds"
-                        + " back every child producing neither a list of records nor a connection");
-                };
+                if (shape == Shape.CONNECTION && manyKeys) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                        + coordinate + ", a connection handed several keys per parent, which CONNECTION_UNDER_HANDED_RESULT"
+                        + " refuses");
+                }
                 // A list has no page: each parent reads every row its key reaches.
-                Integer pageSize = shape == Shape.LIST ? null : row.value8() != null ? row.value8()
+                Integer pageSize = shape != Shape.CONNECTION ? null : row.value8() != null ? row.value8()
                     : ConnectionDefaults.defaultPageSize(row.value13() == null ? OptionalInt.empty()
                         : OptionalInt.of(row.value13()));
                 var connection = Optional.ofNullable(connections.get(coordinate));
@@ -324,7 +380,8 @@ public final class ChildLoadQuery {
                     row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
                         row.value17()),
                     facets.getOrDefault(coordinate, List.of()));
-                out.put(coordinate, new Load(shape, page, parent, anchor, row.value12(), hops, frame, connection));
+                out.put(coordinate, new Load(shape, page, parent, anchor, row.value12(), hops, frame, connection,
+                    manyKeys, slotted));
             });
         if (!out.keySet().equals(admitted)) {
             var missing = new java.util.TreeSet<>(admitted);

@@ -9116,6 +9116,30 @@ class GraphQLQueryTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void sharedFilmsPayload_aPayloadARoutineReadAndAServiceReturnLoadsEachOccurrenceOnItsOwn() {
+        // One request reaching SharedFilmsPayload.films through both producers: under the routine the
+        // films its rows name, in its order; under the service the films each object's accessor hands.
+        var expected = dsl.fetch("select film_id from films_for_actor(1, 1) with ordinality order by ordinality")
+            .map(r -> (Object) r.get(0, Integer.class));
+        assertThat(expected).as("actor 1 has films in the seeded catalog").isNotEmpty();
+        var result = executeRaw("""
+            {
+                routine: sharedFilmsPayloadOfActor(actorId: 1, minLength: 1) { films { filmId } }
+                service: sharedFilmsPayloads { films { filmId } }
+            }
+            """);
+        assertThat(result.getErrors()).as("top-level errors: %s", result.getErrors()).isEmpty();
+        var data = (Map<String, Object>) result.getData();
+        var routine = (List<Map<String, Object>>) ((Map<String, Object>) data.get("routine")).get("films");
+        assertThat(routine).extracting(f -> f.get("filmId")).containsExactlyElementsOf(expected);
+        var service = (List<Map<String, Object>>) data.get("service");
+        assertThat(service).extracting(p -> ((List<Map<String, Object>>) p.get("films")).stream()
+                .map(f -> f.get("filmId")).toList())
+            .containsExactly(List.of(1, 2), List.of(3));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void rentFilms_aListCarrierReReadsEveryCapturedKeyInTheRoutinesOrder() {
         // rent_films writes one rental per inventory id, first then second. The payload's list data
         // field re-reads each captured key, in the order the routine returned them.

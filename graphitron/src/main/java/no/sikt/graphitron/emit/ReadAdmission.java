@@ -33,9 +33,9 @@ import static org.jooq.impl.DSL.selectOne;
  * The store's own refusal of a voucher-guarded connection it does not load ({@code
  * VOUCHER_GUARD_TARGET_UNSUPPORTED}) reads the same rows, so the two cannot disagree.
  *
- * <p>A child lifted off the records a root producer hands its object, a write's payload field among
- * them, is no read this answer decides: its lift ({@link LiftQuery#children}) is its verdict. Bound to
- * one table it is a lookup and has no verdict here; over participants it has one, never admitted.
+ * <p>Every child taking keys off its parent's value to query by is a read this answer decides, whatever
+ * the parent's value is: a row graphitron selected, records a producer handed over, a write's payload
+ * field among them, or an object whose member hands them.
  *
  * <p>The verdicts are the {@code occurrence-read-admissions} stage's; this class maps its rows and
  * decides nothing. Each read excluded stays on the schema walk.
@@ -46,7 +46,10 @@ public final class ReadAdmission {
 
     /** Why a read is not loaded by the store. */
     public enum Exclusion {
-        /** It is a lookup, whose keys the keyed page does not read, and the store refuses on a discriminated table. */
+        /**
+         * It is read by lookup keys, or is a lookup taking no keys off its parent's value, whose keys the
+         * keyed page does not read.
+         */
         LOOKUP,
         /** Its rows are a routine's, deferred as a polymorphic return. */
         ROUTINE,
@@ -56,8 +59,8 @@ public final class ReadAdmission {
          */
         TABLE_PARTICIPANTS,
         /**
-         * Under an object, one record rather than a list or a connection, which the store loads with the
-         * inline single child: the store answers a single child absent exactly when its read finds no
+         * Under an object, one record off a row graphitron selected rather than a list or a connection,
+         * which the store loads with the inline single child: the store answers a single child absent exactly when its read finds no
          * row, and a split field answers as its inline form.
          */
         SINGLE_RECORD,
@@ -77,11 +80,15 @@ public final class ReadAdmission {
          */
         SCATTERED,
         /**
-         * No key the parent's row is read by: no lift read off the parent's columns, as where the
-         * parent's table has no primary key, or no key constraint.
+         * No key the parent's value is read by: no lift read off its columns or through a member, as where
+         * the parent's table has no primary key, or no key constraint.
          */
         KEY,
-        /** A path stepping through a table-valued routine, whose rows the keyed page does not join to. */
+        /**
+         * A path ending in a table-valued routine's rows, read as a type bound to no table, whose
+         * projection the keyed page does not select. A path stepping on from the routine to a table is
+         * loaded, the routine called per row it departs.
+         */
         ROUTINE_STEP,
         /**
          * A connection routed by the tenant its parent's row names, where that column is not among the

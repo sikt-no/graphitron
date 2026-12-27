@@ -246,6 +246,11 @@ input CityTwiceFilter {
 # reads them off film by the film_id each row carries, in the routine's order.
 type ActorFilmsPayload { films: [Film!]! }
 
+# A payload a query routine read and a @service both return: each of its fields is rendered per
+# occurrence, under the routine reading the films its rows name, under the service the films the
+# records its class's accessor hands name.
+type SharedFilmsPayload { films: [Film] }
+
 type Query {
     customers(active: Boolean @field(name: "ACTIVEBOOL")): [Customer!]! @auth(role: "admin")
     # Env-appending condition glue fixture: @condition(contextArguments:) on a root coordinate.
@@ -877,6 +882,14 @@ type Query {
     # A routine read returning a payload: the call captures the film keys, the data field re-reads them.
     actorFilmsPayload(actorId: Int!, minLength: Int!): ActorFilmsPayload
         @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    # The same routine read and a @service returning one payload type.
+    sharedFilmsPayloadOfActor(actorId: Int!, minLength: Int!): SharedFilmsPayload
+        @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    sharedFilmsPayloads: [SharedFilmsPayload!]!
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService",
+            method: "recentlyCreatedFilmsBatched"
+        })
     # The @orderBy argument on a plain list: each @order value arrives completed with film_id, so
     # the tied films 2 and 3 keep one order.
     filmsByLanguagesList(order: FilmLanguageOrderBy @orderBy): [Film!]! @defaultOrder(fields: [
@@ -1654,8 +1667,8 @@ type Query {
             method: "recentlyCreatedFilmsBatchedWithGap"
         })
 
-    # Accessor-many with a key the table has no row for: the loadMany dispatch answers null for it
-    # and the list field drops it rather than rendering a null slot under [Film!]!.
+    # Accessor-many with a key the table has no row for: the loadMany dispatch answers null for it,
+    # in its place, which the non-null element of [Film!]! refuses.
     recentlyCreatedFilmsBatchedWithMissingRow: [CreateFilmsPayload!]!
         @service(service: {
             className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService",
@@ -6267,14 +6280,13 @@ type FilmsServicePayload {
     films: [Film!]
 }
 
-# FilmsServicePayload with nullable elements: a dropped element is absent, not a null slot,
-# whatever the element nullability.
+# FilmsServicePayload with nullable elements: an element with no row answers null in its place.
 type FilmsNullableServicePayload {
     films: [Film]
 }
 
-# The ID carrier without an errors channel: encodes each returned record's key, skipping a null
-# element.
+# The ID carrier without an errors channel: encodes each returned record's key, a null element
+# answering null in its place.
 type FilmIdsServicePayload {
     filmIds: [ID!] @nodeId(typeName: "Film")
 }

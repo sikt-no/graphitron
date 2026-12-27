@@ -71,6 +71,13 @@ public final class FetchersPlanner {
                 rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
             }
         }
+        // So does a type whose fields the store renders one by one, the children of the records a
+        // producer hands it, where nothing above hosts it.
+        for (var name : ownership.storeFields().keySet()) {
+            if (hosting.add(name)) {
+                rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
+            }
+        }
         // The @error population gets its own arm: its rows carry the ErrorRouter ref the emitted
         // message() body asks for the handler that claimed its source.
         schema.errorTypes().keySet().forEach(name -> rows.add(new TypeUnitCommand.ErrorFetchersUnit(

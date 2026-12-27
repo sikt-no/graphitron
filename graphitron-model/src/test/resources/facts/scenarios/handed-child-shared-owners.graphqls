@@ -1,0 +1,53 @@
+# An object of no table a root routine read hands its rows to, returned by a @service as well: each of
+# its fields is rendered per occurrence, every producer reaching it an occurrence of its own, so the
+# sharing is no defect. Under the routine read the data field loads the films by the keys the routine's
+# rows name; under the service it loads them by the keys the records its class's accessor hands carry.
+# A payload two routine reads return is likewise two occurrences of its fields.
+
+type Film @table(name: "film") { title: String }
+
+"Returned by the routine read below and by the service: an occurrence of its fields under each."
+type SharedFilmsPayload { films: [Film] }
+
+"Returned by two routine reads, both of them root producers the store renders."
+type FilmsPayload { films: [Film] }
+
+type Query {
+  wrapped(actorId: Int!, minLength: Int!): SharedFilmsPayload
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+  wrappedAgain(actorId: Int!, minLength: Int!): FilmsPayload
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+}
+
+type Mutation {
+  carryFilms: [SharedFilmsPayload!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService", method: "recentlyCreatedFilmsBatched"})
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+# Each occurrence of the data field is a load of its own: off the routine's rows by their columns, off
+# the service's object through its accessor.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate LIKE '%.films'", rows: """
+  coordinate,                read,     arity
+  Mutation.carryFilms.films, ACCESSOR, MANY
+  Query.wrapped.films,       COLUMNS,  MANY
+  Query.wrappedAgain.films,  COLUMNS,  MANY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coordinate LIKE '%.films'", rows: """
+  coordinate
+  Mutation.carryFilms.films
+  Query.wrapped.films
+  Query.wrappedAgain.films
+  """)
+
+# The routine hands a row and the service an object of its plain class: no mix the shapes rule refuses.
+extend schema @expectEquals(relation: "graphitron_result",
+    where: "type_name IN ('SharedFilmsPayload', 'FilmsPayload')", rows: """
+  type_name,          shape,  depth
+  FilmsPayload,       ROW,    0
+  SharedFilmsPayload, OBJECT, 0
+  SharedFilmsPayload, ROW,    0
+  """)

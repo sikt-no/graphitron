@@ -27,6 +27,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ERROR_HANDLER_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
@@ -38,7 +39,8 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * into ({@code graphitron_occurrence_built_class}, read through {@link BuildQuery#writes}), and the answer:
  * the rows written, lifted by their keys ({@code graphitron_occurrence_lift}, read through
  * {@link LiftQuery#writes}); their node ids ({@code graphitron_occurrence_node_id_type}); or a payload,
- * whose fields each lift off the rows written as the store states each one's lift ({@link LiftQuery#children}), encode
+ * whose fields each read the rows written by the keys the store states read off them
+ * ({@code graphitron_occurrence_producer_lift}, a child load {@link ChildLoadQuery} reads), encode
  * their node ids, or carry the errors ({@code graphitron_errors_field}).
  *
  * <p>Admission is those facts being present. Whether the schema is valid is the build's question,
@@ -115,7 +117,8 @@ public final class InsertQuery {
         /**
          * A payload, holding the rows written: its fields reading the rows by their keys, its fields
          * encoding their node ids, and its errors fields, each by name in declaration order. The body
-         * hands it the records written; its fields are children of them ({@link HandedChildEmitter}).
+         * hands it the records written; its fields are children of them, a data field loaded by their
+         * keys ({@link ChildLoadEmitter}) and the others read off them ({@link HandedChildEmitter}).
          */
         record Payload(String typeName, List<DataField> data, List<IdField> ids, List<String> errors)
                 implements Answer {
@@ -136,8 +139,8 @@ public final class InsertQuery {
         }
     }
 
-    /** A payload field lifted off the rows written, along its path. */
-    public record DataField(String fieldName, LiftQuery.Row lift) {}
+    /** A payload field reading rows by the keys of the rows written. */
+    public record DataField(String fieldName) {}
 
     /** A payload field encoding the node ids of the rows written, one or a list. */
     public record IdField(String fieldName, NodeIdEncoderQuery.Node node, boolean list) {}
@@ -248,14 +251,14 @@ public final class InsertQuery {
      */
     static final class Answers {
         private final Map<String, LiftQuery.Row> lifts;
-        private final Map<String, LiftQuery.Row> payloadLifts;
+        private final java.util.Set<String> payloadLifts;
         private final Map<String, NodeIdEncoderQuery.Node> nodesByName;
         private final Map<String, String> nodes;
         private final Map<String, List<PayloadField>> fields;
         private final Map<String, DiscriminatedQuery.Row> discriminated;
         private final String kind;
 
-        private Answers(Map<String, LiftQuery.Row> lifts, Map<String, LiftQuery.Row> payloadLifts,
+        private Answers(Map<String, LiftQuery.Row> lifts, java.util.Set<String> payloadLifts,
                         Map<String, NodeIdEncoderQuery.Node> nodesByName, Map<String, String> nodes,
                         Map<String, List<PayloadField>> fields,
                         Map<String, DiscriminatedQuery.Row> discriminated, String kind) {
@@ -272,8 +275,9 @@ public final class InsertQuery {
         static Answers read(StoreHandle store, String kind) {
             var lifts = new HashMap<String, LiftQuery.Row>();
             LiftQuery.writes(store).forEach(l -> lifts.put(l.coordinate(), l));
-            var payloadLifts = new HashMap<String, LiftQuery.Row>();
-            LiftQuery.children(store).forEach(l -> payloadLifts.put(l.coordinate(), l));
+            var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+            var payloadLifts = java.util.Set.copyOf(store.dsl().select(kr.COORDINATE).from(kr)
+                .where(kr.GRAPH_NAME.eq(store.graphName())).fetch(kr.COORDINATE));
             var nodesByName = new HashMap<String, NodeIdEncoderQuery.Node>();
             NodeIdEncoderQuery.read(store).forEach(n -> nodesByName.put(n.typeName(), n));
             var targets = new HashMap<String, String>();
@@ -306,8 +310,8 @@ public final class InsertQuery {
                     for (var field : fields.getOrDefault(coordinate, List.of())) {
                         if (field.errors()) {
                             errors.add(field.fieldName());
-                        } else if (payloadLifts.containsKey(field.coordinate())) {
-                            data.add(new DataField(field.fieldName(), payloadLifts.get(field.coordinate())));
+                        } else if (payloadLifts.contains(field.coordinate())) {
+                            data.add(new DataField(field.fieldName()));
                         } else if (nodes.containsKey(field.coordinate())) {
                             ids.add(new IdField(field.fieldName(), node(nodes, nodesByName, field.coordinate()),
                                 field.list()));

@@ -13,15 +13,13 @@ import javax.lang.model.element.Modifier;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.function.Function;
 
 /**
- * Emits the fetchers of the fields {@link HandedChildQuery} reads: the fields of an object a root
- * insert, update, delete or routine hands its records to. Each such field is an ordinary child of the
- * records it was handed, and its fetcher is one per field, whatever producers return its type.
+ * Emits the fetchers of the fields {@link HandedChildQuery} reads: the fields of an object a producer
+ * hands its records to that read what they were handed without a query. Each such field is an
+ * ordinary child of the records it was handed, and its fetcher is one per field, whatever producers
+ * return its type, rendered beside the type's other fields.
  *
  * <p>The fetcher graphql-java calls, {@code <field>(env)}, finds the occurrence it was reached
  * through and calls that occurrence's method ({@link OccurrenceDispatch}).
@@ -29,108 +27,66 @@ import java.util.function.Function;
  * <p>An occurrence's method reads the records off its parent: the parent is what the producer
  * handed back, a single record, a list of them, or either as an outcome's success, and an outcome's
  * error arm or a success of nothing hands no records, which answers nothing, the empty list for a
- * non-null list and otherwise null. A field reading a lift loads each record, keyed by the columns
- * the lift reads off it, through a loader per occurrence, so one statement answers every record of
- * every object the occurrence is reached through in a dispatch; the lift answers each record in its
- * place, a record whose row it does not find answering null there, and a list field answers its
- * records' answers in their order, never dropping one. The batch runs on the connection the store
- * states for the occurrence: the request's own, the key handed down, or the key with an empty tenant
- * part. An id field encodes each record's node id off its columns and reads no table. An errors field
- * reads the outcome's error list and is the same under every occurrence.
+ * non-null list and otherwise null. An id field encodes each record's node id off its columns and
+ * reads no table, a null record answering null in its place. An errors field reads the outcome's
+ * error list and is the same under every occurrence.
  */
 public final class HandedChildEmitter {
 
     private HandedChildEmitter() {}
 
-    private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
     private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
     private static final ClassName RESULT = ClassName.get("graphql.execution", "DataFetcherResult");
-    private static final ClassName FUTURE = ClassName.get("java.util.concurrent", "CompletableFuture");
-    private static final ClassName LOADER = ClassName.get("org.dataloader", "DataLoader");
-    private static final ClassName BATCH_ENV = ClassName.get("org.dataloader", "BatchLoaderEnvironment");
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
-    private static final ClassName COLLECTIONS = ClassName.get("java.util", "Collections");
 
     /** The helper reading the records a parent was handed. */
     static final String HANDED = "handed$";
 
     /**
      * The generated classes the fetchers call into: the frame's runtime, whose error router routes a
-     * failure and whose {@code dslContext} reaches the request's connection; the connection carrier
-     * and key a handed-down or empty-tenant key is reached through; the selection scaffold and each
-     * type's projection unit a lift projects through; and the node id encoder.
+     * failure, and the node id encoder.
      */
-    public record Runtime(FrameEmitter.Runtime frame, ClassName ownedConnections, ClassName connectionKey,
-                          ClassName selectionOccurrences, Function<String, ClassName> projection,
-                          ClassName nodeIdEncoder) {
+    public record Runtime(FrameEmitter.Runtime frame, ClassName nodeIdEncoder) {
         public Runtime {
             Objects.requireNonNull(frame, "frame");
-            Objects.requireNonNull(ownedConnections, "ownedConnections");
-            Objects.requireNonNull(connectionKey, "connectionKey");
-            Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
-            Objects.requireNonNull(projection, "projection");
             Objects.requireNonNull(nodeIdEncoder, "nodeIdEncoder");
         }
     }
 
     /**
-     * The methods of {@code typeName}'s fetchers class {@code fetchersClass}: each field's fetcher, in
-     * {@code fields}' order, each occurrence's method and lift, and the helpers they share.
+     * What one field renders: its methods, the fetcher graphql-java calls and each occurrence's, and
+     * whether they call the occurrence dispatch's helper and the {@link #handedHelper} reading the
+     * records a parent was handed, which the class carries once whichever fields call them.
      */
-    public static List<MethodSpec> render(String typeName, Map<String, List<Occurrence>> fields,
-                                          ClassName fetchersClass, HandedChildQuery.Rows rows, Runtime runtime) {
+    public record Rendered(List<MethodSpec> methods, boolean dispatches, boolean readsHanded) {
+        public Rendered {
+            methods = List.copyOf(methods);
+        }
+    }
+
+    /** The methods of {@code typeName}'s field {@code fieldName}, read at {@code occurrences}. */
+    public static Rendered render(String typeName, String fieldName, List<Occurrence> occurrences, Runtime runtime) {
+        if (occurrences.stream().allMatch(o -> o.read() instanceof Read.Errors)) {
+            return new Rendered(List.of(errors(fieldName, runtime)), false, false);
+        }
+        if (occurrences.stream().anyMatch(o -> o.read() instanceof Read.Errors)) {
+            throw new IllegalStateException("Graphitron generator bug (handed child): " + typeName + "."
+                + fieldName + " is an errors field under some occurrences and not under others");
+        }
         var methods = new ArrayList<MethodSpec>();
-        var occurrences = new ArrayList<MethodSpec>();
-        boolean dispatches = false;
-        boolean reads = false;
-        for (var entry : fields.entrySet()) {
-            String fieldName = entry.getKey();
-            var list = entry.getValue();
-            if (list.stream().allMatch(o -> o.read() instanceof Read.Errors)) {
-                methods.add(errors(fieldName, runtime));
-                continue;
-            }
-            if (list.stream().anyMatch(o -> o.read() instanceof Read.Errors)) {
-                throw new IllegalStateException("Graphitron generator bug (handed child): " + typeName + "."
-                    + fieldName + " is an errors field under some occurrences and not under others");
-            }
-            dispatches = true;
-            reads = true;
-            methods.add(OccurrenceDispatch.dispatch(typeName, fieldName, list.stream()
-                .map(o -> new OccurrenceDispatch.Arm(o.coordinate(), methodName(o))).toList()));
-            for (var occurrence : list) {
-                switch (occurrence.read()) {
-                    case Read.Lift lift -> {
-                        occurrences.add(lifted(occurrence, lift.lift(), fetchersClass, runtime));
-                        occurrences.add(LiftEmitter.lift(lift.lift(), liftName(occurrence),
-                            runtime.projection().apply(lift.lift().targetType()), runtime.selectionOccurrences(),
-                            Optional.empty(), rows.projectsWithSession(lift.lift().targetType())));
-                    }
-                    case Read.Id id -> occurrences.add(id(occurrence, id, runtime));
-                    case Read.Errors ignored -> throw new IllegalStateException("unreachable");
-                }
-            }
+        methods.add(OccurrenceDispatch.dispatch(typeName, fieldName, occurrences.stream()
+            .map(o -> new OccurrenceDispatch.Arm(o.coordinate(), methodName(o))).toList()));
+        for (var occurrence : occurrences) {
+            methods.add(id(occurrence, (Read.Id) occurrence.read(), runtime));
         }
-        methods.addAll(occurrences);
-        if (dispatches) {
-            methods.add(OccurrenceDispatch.helper());
-        }
-        if (reads) {
-            methods.add(handedHelper(runtime));
-        }
-        return methods;
+        return new Rendered(methods, true, true);
     }
 
     /** The name of {@code occurrence}'s method: its field's, then each segment of its parent's coordinate. */
     public static String methodName(Occurrence occurrence) {
         return OccurrenceDispatch.methodName(occurrence.fieldName(), occurrence.coordinate());
-    }
-
-    /** The name of {@code occurrence}'s lift. */
-    public static String liftName(Occurrence occurrence) {
-        return methodName(occurrence) + "$lift";
     }
 
     /** An errors field: the outcome's error list where the producer claimed any, and null otherwise. */
@@ -154,87 +110,6 @@ public final class HandedChildEmitter {
         return CodeBlock.of("$T.<$T>newResult().data($L).build()", RESULT, type, value);
     }
 
-    /** A field reading a lift, through its occurrence's loader. */
-    private static MethodSpec lifted(Occurrence occurrence, LiftQuery.Row lift, ClassName fetchersClass,
-                                     Runtime runtime) {
-        boolean list = lift.list();
-        var listOfRecords = ParameterizedTypeName.get(LIST, RECORD);
-        TypeName value = list ? listOfRecords : RECORD;
-        var resultType = ParameterizedTypeName.get(RESULT, value);
-        var connection = connection(occurrence, runtime);
-        var batched = list
-            ? CodeBlock.of("keys.stream().map(key -> $T.of(key)).toList()", LIST)
-            : CodeBlock.of("keys");
-        var batch = CodeBlock.builder()
-            .add("($T<$T> keys, $T batch) -> {\n", LIST, RECORD, BATCH_ENV)
-            .indent()
-            .addStatement("$T first = ($T) batch.getKeyContextsList().get(0)", ENV, ENV)
-            // Reaching the connection may throw as the lift may; the loader's function may not, so
-            // either becomes the batch's failed future, which the error routing below reads.
-            .beginControlFlow("try")
-            .addStatement("$T dsl = $L", DSL_CONTEXT, FrameEmitter.childDsl(connection, runtime.frame()))
-            .addStatement("return $T.completedFuture($T.$L(first, dsl, $L))", FUTURE, fetchersClass,
-                liftName(occurrence), batched)
-            .nextControlFlow("catch ($T thrown)", Exception.class)
-            .addStatement("return $T.failedFuture(thrown)", FUTURE)
-            .endControlFlow()
-            .unindent()
-            .add("}")
-            .build();
-        var loader = CodeBlock.builder()
-            .add("$T<$T, $T> loader = env.getDataLoaderRegistry().computeIfAbsent(\n", LOADER, RECORD, value)
-            .indent()
-            .add("$L,\n", FrameEmitter.loaderName(occurrence.typeName(), connection))
-            .add("name -> $L);\n", LoaderConstruction.positional(batch, "env", runtime.frame().errorRouter()))
-            .unindent()
-            .build();
-        var binding = lift.binding();
-        var constants = CatalogRefs.className(binding.table().constantsClassName());
-        var keyColumns = CodeBlock.join(binding.read().stream()
-            .map(c -> CodeBlock.of("$T.$L.$L", constants, binding.table().javaFieldName(), c.javaName())).toList(), ", ");
-        var method = MethodSpec.methodBuilder(methodName(occurrence))
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(ParameterizedTypeName.get(FUTURE, resultType))
-            .addParameter(ENV, "env")
-            .addStatement("$T<$T> records = $L(env.getSource())", LIST, RECORD, HANDED)
-            .beginControlFlow("if (records == null)")
-            .addStatement("return $T.completedFuture($L)", FUTURE, result(value, nothing(occurrence)))
-            .endControlFlow()
-            // No records, nothing to read: an empty write may have taken no connection to hand down.
-            .beginControlFlow("if (records.isEmpty())")
-            .addStatement("return $T.completedFuture($L)", FUTURE,
-                result(value, list ? CodeBlock.of("$T.of()", LIST) : CodeBlock.of("null")))
-            .endControlFlow()
-            .addCode(loader)
-            .addStatement("$T<$T> loaded", FUTURE, list ? ParameterizedTypeName.get(LIST, listOfRecords) : RECORD)
-            .beginControlFlow("try");
-        if (list) {
-            method.addStatement("$T<$T> keys = new $T<>(records.size())", LIST, RECORD, ARRAY_LIST)
-                .addStatement("for ($T record : records) keys.add(record.into($L))", RECORD, keyColumns)
-                .addStatement("loaded = loader.loadMany(keys, $T.nCopies(keys.size(), env))", COLLECTIONS);
-        } else {
-            // A single field reads the first record handed.
-            method.addStatement("loaded = loader.load(records.get(0).into($L), env)", keyColumns);
-        }
-        method.nextControlFlow("catch ($T thrown)", Exception.class)
-            .addStatement("loaded = $T.failedFuture(thrown)", FUTURE)
-            .endControlFlow();
-        var answer = CodeBlock.builder().add("return loaded\n").indent();
-        if (list) {
-            // Each record's answers in its place, a record whose row is gone answering null there.
-            answer.add(".thenApply(answers -> {\n").indent()
-                .addStatement("$T value = new $T<>()", listOfRecords, ARRAY_LIST)
-                .addStatement("for ($T answered : answers) value.addAll(answered)", listOfRecords)
-                .addStatement("return $L", result(value, CodeBlock.of("value")))
-                .unindent().add("})\n");
-        } else {
-            answer.add(".thenApply(value -> $L)\n", result(value, CodeBlock.of("value")));
-        }
-        answer.add(".exceptionally(thrown -> $T.surfaceClientErrorOrRedact(thrown, env));\n",
-            runtime.frame().errorRouter()).unindent();
-        return method.addCode(answer.build()).build();
-    }
-
     /** A field encoding the node id of each record handed, reading no table. */
     private static MethodSpec id(Occurrence occurrence, Read.Id id, Runtime runtime) {
         var element = ClassName.get(String.class);
@@ -256,11 +131,12 @@ public final class HandedChildEmitter {
             .endControlFlow()
             .beginControlFlow("try");
         if (id.list()) {
+            // A null record answers null in its place.
             method.addStatement("$T value = new $T<>(records.size())", value, ARRAY_LIST)
-                .addStatement("for ($T record : records) value.add($L)", RECORD, encode);
+                .addStatement("for ($T record : records) value.add(record == null ? null : $L)", RECORD, encode);
         } else {
             method.addStatement("$T value = null", value)
-                .beginControlFlow("if (!records.isEmpty())")
+                .beginControlFlow("if (!records.isEmpty() && records.get(0) != null)")
                 .addStatement("$T record = records.get(0)", RECORD)
                 .addStatement("value = $L", encode)
                 .endControlFlow();
@@ -273,30 +149,10 @@ public final class HandedChildEmitter {
     }
 
     /**
-     * The connection an occurrence's batch runs on, off the one the store states for it: the request's
-     * own where it states none, the key handed down where the occurrence inherits one, and the key
-     * with an empty tenant part where its rows lie in no tenant's scope. A child of a root is never
-     * routed or scattered itself; either is drift.
-     */
-    private static FrameEmitter.Connection connection(Occurrence occurrence, Runtime runtime) {
-        if (occurrence.connection().isEmpty()) {
-            return new FrameEmitter.Connection.Request();
-        }
-        var stated = occurrence.connection().get();
-        return switch (stated.outcome()) {
-            case INHERIT -> new FrameEmitter.Connection.Inherited(runtime.ownedConnections());
-            case UNSCOPED -> new FrameEmitter.Connection.Unscoped(runtime.ownedConnections(), runtime.connectionKey());
-            case ROUTED, SCATTER -> throw new IllegalStateException("Graphitron generator bug (handed child"
-                + " connection): the store states " + stated.outcome() + " for " + occurrence.coordinate()
-                + ", a child of a root, which inherits its producer's key or reads no tenant's rows");
-        };
-    }
-
-    /**
      * {@code handed$(source)}: the records a parent was handed, in their order, or null where it was
      * handed none: an outcome's error arm or a success of nothing.
      */
-    private static MethodSpec handedHelper(Runtime runtime) {
+    public static MethodSpec handedHelper(Runtime runtime) {
         var outcome = runtime.frame().outcome();
         return MethodSpec.methodBuilder(HANDED)
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
@@ -309,7 +165,8 @@ public final class HandedChildEmitter {
             .addStatement("if (source == null) return null")
             .addStatement("if (source instanceof $T record) return $T.of(record)", RECORD, LIST)
             .addStatement("$T<$T> records = new $T<>()", LIST, RECORD, ARRAY_LIST)
-            .addStatement("for ($T element : ($T<?>) source) records.add(($T) element)", Object.class, LIST, RECORD)
+            .addStatement("for ($T element : ($T<?>) source) records.add(($T) element)", Object.class, Iterable.class,
+                RECORD)
             .addStatement("return records")
             .build();
     }

@@ -73,11 +73,10 @@ UNION ALL
 -- records of the table the write writes, returned by a @service as well, whose object is a class of its
 -- own: the payload's fields are rendered once, for the write or for the service, and
 -- graphitron_result_class names no class for the write's records to tell the two apart by. Where the
--- type is also a row, the mix above is what is judged. And an object of no table a root insert,
--- update, delete or routine hands its records to, returned by a field another producer fetches as
--- well: the store renders its fields as children of the records those root producers hand, each
--- field's fetcher picking the occurrence it is reached through, and a field reached through another
--- producer has no occurrence there to pick. A field no producer fetches is FIELD_WITHOUT_FETCHER's.
+-- type is also a row, the mix above is what is judged. An object of no table a root insert, update,
+-- delete or routine hands its records to may be returned by any other producer as well: the store
+-- renders each of its fields per occurrence, every producer reaching it an occurrence of its own. A
+-- field no producer fetches is FIELD_WITHOUT_FETCHER's.
 -- A type only @construct fields return is not judged: its fields read the slots the construct fills,
 -- one type each across every parent (graphitron_construct_component), so only the construct field sees
 -- what its parent hands it, and a construct field handed both a row and an object is
@@ -118,27 +117,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
         AND EXISTS (SELECT 1 FROM graphitron_result_class rc
                      WHERE rc.graph_name = d.graph_name AND rc.type_name = d.name)
         AND NOT EXISTS (SELECT 1 FROM graphitron_result x
-                         WHERE x.graph_name = d.graph_name AND x.type_name = d.name AND x.shape = 'ROW'))
-    OR (EXISTS (SELECT 1 FROM graphitron_field hf
-                  JOIN graphitron_producer hp
-                    ON hp.graph_name = hf.graph_name AND hp.type_name = hf.type_name
-                   AND hp.field_name = hf.field_name AND hp.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE')
-                  JOIN graphql_root_operation hr
-                    ON hr.graph_name = hf.graph_name AND hr.type_name = hf.type_name
-                 WHERE hf.graph_name = d.graph_name AND hf.named_type = d.name)
-        AND EXISTS (SELECT 1 FROM graphitron_result ho
-                     WHERE ho.graph_name = d.graph_name AND ho.type_name = d.name AND ho.shape = 'OBJECT')
-        AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ht
-                         WHERE ht.graph_name = d.graph_name AND ht.type_name = d.name)
-        AND EXISTS (SELECT 1 FROM graphitron_field xf
-                      JOIN graphitron_producer xp
-                        ON xp.graph_name = xf.graph_name AND xp.type_name = xf.type_name
-                       AND xp.field_name = xf.field_name
-                     WHERE xf.graph_name = d.graph_name AND xf.named_type = d.name
-                       AND NOT (xp.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE')
-                                AND EXISTS (SELECT 1 FROM graphql_root_operation xr
-                                             WHERE xr.graph_name = xf.graph_name
-                                               AND xr.type_name = xf.type_name)))))
+                         WHERE x.graph_name = d.graph_name AND x.type_name = d.name AND x.shape = 'ROW')))
 UNION ALL
 -- A producer handing over an object of a class whose supertype chain reaches a class the graph reads
 -- no copy of, at the field: whether the object's fields are read through the Record API or by its

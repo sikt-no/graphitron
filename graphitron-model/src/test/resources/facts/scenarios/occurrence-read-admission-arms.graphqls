@@ -1,0 +1,66 @@
+# Which split child reads the store loads and which it holds back, by the arms of the admission that
+# turn on what a producer hands and where a path ends. Each field is paired with the near miss beside it.
+#
+# A path stepping through a table-valued routine is joined as any step where it ends on a table type:
+# Actor.recentFilms, stepping on to film, is loaded; Actor.filmCards, the routine's own rows read as
+# ActorFilm, a type bound to no table, is held back (ROUTINE_STEP). A child lookup is loaded where it lifts off what its parent holds and takes no @lookupKey
+# argument: Payload.films, off the records its service's object hands through its accessor, one key
+# per record; Language.filmsByKey, keyed by its argument, is held back (LOOKUP). A list a write hands
+# as several records loads a path off each, RetitledFilms.actors; the same path read as a connection is
+# refused, defects/connection-under-handed-result.
+
+type Film @table(name: "film") { title: String }
+type ActorFilm { filmId: Int @field(name: "FILM_ID") title: String }
+
+type Actor @table(name: "actor") {
+  recentFilms(minLength: Int!): [Film!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+    @defaultOrder(primaryKey: true) @splitQuery
+  filmCards(minLength: Int!): [ActorFilm!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}]) @splitQuery
+}
+
+type Language @table(name: "language") {
+  filmsByKey(filmId: [Int!]! @lookupKey @field(name: "film_id")): [Film]
+    @reference(path: [{key: "film_language_id_fkey"}]) @splitQuery
+}
+
+type Payload { films: [Film] }
+
+input FilmPatch { filmId: Int! @field(name: "film_id") title: String }
+
+type RetitledFilms {
+  actors: [Actor!] @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+
+type Query {
+  actors: [Actor!]!
+  languages: [Language!]!
+  payloads: [Payload!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService", method: "recentlyCreatedFilmsBatched"})
+}
+
+type Mutation {
+  retitleFilms(in: [FilmPatch!]!): RetitledFilms @mutation(typeName: UPDATE, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read",
+    where: "coordinate IN ('Actor.recentFilms', 'Actor.filmCards', 'Language.filmsByKey', 'Query.payloads.films', 'Mutation.retitleFilms.actors')",
+    rows: """
+  coordinate
+  Actor.filmCards
+  Actor.recentFilms
+  Language.filmsByKey
+  Mutation.retitleFilms.actors
+  Query.payloads.films
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
+  coordinate,                       exclusion
+  Actor.filmCards,                  ROUTINE_STEP
+  Language.filmsByKey,              LOOKUP
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

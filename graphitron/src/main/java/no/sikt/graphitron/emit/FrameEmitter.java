@@ -62,6 +62,9 @@ public final class FrameEmitter {
     private static final ClassName SET = ClassName.get("java.util", "Set");
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName OPTIONAL = ClassName.get("java.util", "Optional");
+    private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
+    private static final ClassName ITERABLE = ClassName.get("java.lang", "Iterable");
+    private static final ClassName COLLECTIONS = ClassName.get("java.util", "Collections");
 
     /**
      * The generated runtime the frame calls into: the error router, the outcome and its error
@@ -295,6 +298,44 @@ public final class FrameEmitter {
         }
     }
 
+    /**
+     * How a child frame whose parent hands it several keys, a list of records or a member handing one,
+     * puts its answer together from what each key loaded: one slot per record, holding the key's one row
+     * or null where the record was null or its key reached no row; every row the keys reached, in their
+     * order; or the first key's answer.
+     */
+    public enum Gather { ROW_PER_KEY_IN_PLACE, CONCATENATED, FIRST }
+
+    /**
+     * A child frame handed several keys: what the loader answers per key ({@code loaded}) and how the
+     * answers are gathered into the field's value.
+     */
+    public record ManyKeys(TypeName loaded, Gather gather) {
+        public ManyKeys {
+            Objects.requireNonNull(loaded, "loaded");
+            Objects.requireNonNull(gather, "gather");
+        }
+    }
+
+    /**
+     * {@link #render}, a child frame whose parent hands it several keys, read off the records the
+     * parent holds or its member hands back, each loaded on its own and gathered as {@code many} says;
+     * {@code valueType} is the field's value. The keys load on the request's own connection, the key
+     * handed down or the key with an empty tenant part; a routed child takes one key.
+     */
+    public static MethodSpec renderManyKeys(FrameQuery.Row row, String methodName, TypeName valueType,
+                                            Body body, Runtime runtime, Connection connection, ManyKeys many) {
+        if (row.root()) {
+            throw new IllegalArgumentException(row.coordinate() + ": only a child frame is handed keys");
+        }
+        if (!(connection instanceof Connection.Request || connection instanceof Connection.Inherited
+                || connection instanceof Connection.Unscoped)) {
+            throw new IllegalArgumentException(row.coordinate() + ": a child handed several keys loads them on"
+                + " one connection, which " + connection + " does not name");
+        }
+        return child(row, methodName, valueType, body, runtime, connection, CodeBlock.of(""), many);
+    }
+
     /** {@link #render}, a root frame running {@code steps} around reaching its connection. */
     public static MethodSpec render(FrameQuery.Row row, String methodName, TypeName valueType,
                                     Body body, Runtime runtime, boolean needsContext,
@@ -320,7 +361,7 @@ public final class FrameEmitter {
         }
         return row.root()
             ? root(row, methodName, valueType, body, runtime, needsContext, bodyAnswersOutcome, connection, steps)
-            : child(row, methodName, valueType, body, runtime, connection, beforeLoad);
+            : child(row, methodName, valueType, body, runtime, connection, beforeLoad, null);
     }
 
     private static MethodSpec root(FrameQuery.Row row, String methodName, TypeName valueType,
@@ -386,7 +427,7 @@ public final class FrameEmitter {
 
     private static MethodSpec child(FrameQuery.Row row, String methodName, TypeName valueType,
                                     Body body, Runtime runtime, Connection connection,
-                                    CodeBlock beforeLoad) {
+                                    CodeBlock beforeLoad, ManyKeys many) {
         if (!(body instanceof Body.Call call)) {
             throw new IllegalArgumentException(row.coordinate() + ": a child frame calls its body with its keys,"
                 + " which " + body + " does not take");
@@ -409,6 +450,7 @@ public final class FrameEmitter {
             .map(c -> CodeBlock.of("$L.$L", constants, c.javaName())).toList(), ", ");
         var declared = declared(row, valueType, runtime);
         var resultType = ParameterizedTypeName.get(RESULT, declared);
+        TypeName loadedType = many == null ? valueType : many.loaded();
         var batchLambda = CodeBlock.builder()
             .add("($T<$T> keys, $T batch) -> {\n", SET, keyType, BATCH_ENV)
             .indent()
@@ -426,7 +468,7 @@ public final class FrameEmitter {
             .build();
         var loader = CodeBlock.builder()
             .add("$T<$T, $T> loader = env.getDataLoaderRegistry().computeIfAbsent(\n",
-                LOADER, keyType, valueType)
+                LOADER, keyType, loadedType)
             .indent()
             .add("$L,\n", loaderName(row, connection))
             // Built with the request's options, where a consumer's batch size limit takes effect.
@@ -438,11 +480,15 @@ public final class FrameEmitter {
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(ParameterizedTypeName.get(FUTURE, resultType))
             .addParameter(ENV, "env")
-            .addCode(loader)
-            // A throw reading the key fails the same future a throw in the body does, so both are
-            // routed by the one handler below.
+            // A throw reading the key, or naming the loader, fails the same future a throw in the body
+            // does, so all are routed by the one handler below. The loader is named once the key is
+            // known: a parent answering without a key may have been handed no connection key to name it by.
             .addStatement("$T<$T> loaded", FUTURE, valueType)
             .beginControlFlow("try");
+        if (many != null) {
+            // The keys are gathered as the loader answers them; reading them is the same try's.
+            method.addStatement("$T<$T<$T>> answers", FUTURE, LIST, loadedType);
+        }
         var source = CodeBlock.of("env.getSource()");
         if (row.parentOutcome()) {
             // The parent is the outcome its producer handed back: the key is read off its value, and
@@ -460,19 +506,37 @@ public final class FrameEmitter {
         }
         // Inside the try, so what it throws is routed by the handler below with a throw reading the key.
         method.addCode(beforeLoad);
-        if (row.accessor().isPresent()) {
+        if (many != null) {
+            manyKeys(method, row, source, keyType, keyColumns, loadedType, many, declared, runtime, loader);
+        } else if (row.accessor().isPresent()) {
             // The key is the record the parent's member hands back; a parent handing back none has
             // no key, and its field is null.
             var accessor = row.accessor().get();
             var recordClass = ClassName.bestGuess(accessor.recordClassName());
             method.addStatement("$T keyRecord = (($T) $L).$L()", recordClass,
-                    ClassName.bestGuess(accessor.parentClassName()), source, accessor.methodName())
+                    accessorParent(accessor), source, accessor.methodName())
                 .beginControlFlow("if (keyRecord == null)")
                 .addStatement("return $T.completedFuture(null)", FUTURE)
                 .endControlFlow()
+                .addCode(loader)
+                .addStatement("loaded = loader.load(keyRecord.into($L), env)", keyColumns);
+        } else if (!row.parentRow()) {
+            // The parent holds the records a producer handed it, a record or a list of them, as a write
+            // hands back what it wrote: the key is the first record's, and a parent handed none has no
+            // key, and its field is null.
+            method.addStatement("$T handed = $L", Object.class, source)
+                .addStatement("$T keyRecord = handed instanceof $T record ? record : null", RECORD, RECORD)
+                .beginControlFlow("if (handed instanceof $T<?> records && records.iterator().hasNext())", ITERABLE)
+                .addStatement("keyRecord = ($T) records.iterator().next()", RECORD)
+                .endControlFlow()
+                .beginControlFlow("if (keyRecord == null)")
+                .addStatement("return $T.completedFuture($L)", FUTURE, success(row, declared, CodeBlock.of("null"), runtime))
+                .endControlFlow()
+                .addCode(loader)
                 .addStatement("loaded = loader.load(keyRecord.into($L), env)", keyColumns);
         } else {
-            method.addStatement("loaded = loader.load((($T) $L).into($L), env)", RECORD, source, keyColumns);
+            method.addCode(loader)
+                .addStatement("loaded = loader.load((($T) $L).into($L), env)", RECORD, source, keyColumns);
         }
         return method
             .nextControlFlow("catch ($T thrown)", Exception.class)
@@ -490,6 +554,63 @@ public final class FrameEmitter {
                 .unindent()
                 .build())
             .build();
+    }
+
+    /**
+     * The keys of a child handed several, loaded: the records the parent holds, or its member hands
+     * back, a record or a list of them, in their order, each non-null one's key loaded, and the answers
+     * gathered into {@code loaded} as {@code many} says. A parent handed nothing answers what nothing
+     * produced answers; one handed records whose keys are all missing runs no batch.
+     */
+    private static void manyKeys(MethodSpec.Builder method, FrameQuery.Row row, CodeBlock source, TypeName keyType,
+                                 CodeBlock keyColumns, TypeName loadedType, ManyKeys many, TypeName declared,
+                                 Runtime runtime, CodeBlock loader) {
+        if (row.accessor().isPresent()) {
+            var accessor = row.accessor().get();
+            method.addStatement("$T handed = (($T) $L).$L()", Object.class,
+                accessorParent(accessor), source, accessor.methodName());
+        } else {
+            method.addStatement("$T handed = $L", Object.class, source);
+        }
+        method.beginControlFlow("if (handed == null)")
+            .addStatement("return $T.completedFuture($L)", FUTURE, success(row, declared, errorArmAnswer(row), runtime))
+            .endControlFlow()
+            .addStatement("$T<$T> records = new $T<>()", LIST, RECORD, ARRAY_LIST)
+            .beginControlFlow("if (handed instanceof $T record)", RECORD)
+            .addStatement("records.add(record)")
+            .nextControlFlow("else")
+            .addStatement("for ($T element : ($T<?>) handed) records.add(($T) element)", Object.class, ITERABLE, RECORD)
+            .endControlFlow()
+            .addStatement("$T<$T> recordKeys = new $T<>(records.size())", LIST, keyType, ARRAY_LIST)
+            .addStatement("for ($T record : records) if (record != null) recordKeys.add(record.into($L))", RECORD, keyColumns)
+            // No key, nothing to load: an empty write may have taken no connection to hand down.
+            .beginControlFlow("if (recordKeys.isEmpty())")
+            .addStatement("answers = $T.completedFuture($T.of())", FUTURE, LIST)
+            .nextControlFlow("else")
+            .addCode(loader)
+            .addStatement("answers = loader.loadMany(recordKeys, $T.nCopies(recordKeys.size(), env))", COLLECTIONS)
+            .endControlFlow();
+        var gather = CodeBlock.builder();
+        switch (many.gather()) {
+            case ROW_PER_KEY_IN_PLACE -> gather
+                .addStatement("$T<$T> value = new $T<>(records.size())", LIST, loadedType, ARRAY_LIST)
+                .addStatement("int next = 0")
+                .addStatement("for ($T record : records) value.add(record == null ? null : loadedRows.get(next++))",
+                    RECORD)
+                .addStatement("return value");
+            case CONCATENATED -> gather
+                .addStatement("$T value = new $T<>()", ParameterizedTypeName.get(LIST, RECORD), ARRAY_LIST)
+                .addStatement("for ($T answered : loadedRows) if (answered != null) value.addAll(answered)", loadedType)
+                .addStatement("return value");
+            case FIRST -> gather.addStatement("return loadedRows.isEmpty() ? null : loadedRows.get(0)");
+        }
+        method.addCode(CodeBlock.builder()
+            .add("loaded = answers.thenApply(loadedRows -> {\n")
+            .indent()
+            .add(gather.build())
+            .unindent()
+            .add("});\n")
+            .build());
     }
 
     /**
@@ -579,7 +700,7 @@ public final class FrameEmitter {
             var accessor = row.accessor().get();
             var recordClass = ClassName.bestGuess(accessor.recordClassName());
             method.addStatement("$T keyRecord = (($T) $L).$L()", recordClass,
-                    ClassName.bestGuess(accessor.parentClassName()), source, accessor.methodName())
+                    accessorParent(accessor), source, accessor.methodName())
                 .beginControlFlow("if (keyRecord == null)")
                 .addStatement("return $T.completedFuture(null)", FUTURE)
                 .endControlFlow()
@@ -642,6 +763,14 @@ public final class FrameEmitter {
         return row.nonNullList() && row.outcome().isEmpty()
             ? CodeBlock.of("$T.of()", LIST)
             : CodeBlock.of("null");
+    }
+
+    /**
+     * The class declaring the member a key is read through, from its binary name, so a nested class is
+     * named as source names it.
+     */
+    private static TypeName accessorParent(FrameQuery.Accessor accessor) {
+        return no.sikt.graphitron.render.CatalogRefs.decodeBindingType(accessor.parentClassName());
     }
 
     /** What the fetcher hands back: the value, or the value as its outcome's success. */
