@@ -16,8 +16,8 @@ import java.util.TreeMap;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_ACCESSOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static org.jooq.impl.DSL.selectOne;
@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The agreement anchor for how a producer under a held object takes its keys: the store's
- * {@code graphitron_occurrence_producer_lift}, derived relationally per occurrence from the parent's
+ * {@code graphitron_occurrence_source_key}, derived relationally per occurrence from the parent's
  * class, the path's elements and the classpath, and the classifier's {@link KeyLift} on each batched
  * leaf, decided by reflection while it builds the field. Over the whole sakila example schema, every
  * field whose parent is a result type carries the same read, arity and method on both sides, under
@@ -33,10 +33,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>{@link KeyLift.FkColumns} and {@link KeyLift.ProducedRecords} both read the keys as columns
  * off the object, the store's {@code COLUMNS}; which columns is the path's, so the comparison does
- * not ask. A producer under a table-row parent, or under a nesting field reading one, carries a lift
+ * not ask. A producer under a table-row parent, or under a nesting field reading one, carries a source key
  * too, but its parent holds a row, not an object, so the comparison leaves them out. A
  * {@code @service} producer is the store's alone, the walk classifying no such field, so the store's
- * service lifts are left out as well, and so are the lifts under a type the walk does not classify,
+ * service source keys are left out as well, and so are the source keys under a type the walk does not classify,
  * the payload a query root {@code @routine} read returns.
  */
 @PipelineTier
@@ -49,8 +49,8 @@ class ProducerFillPinTest {
         var walked = walked(schema);
         var stored = SakilaExampleSchema.read(graph -> {
             var dsl = graph.handle().dsl();
-            var k = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-            var a = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
+            var k = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
+            var a = GRAPHITRON_OCCURRENCE_SOURCE_KEY_ACCESSOR;
             var o = GRAPHITRON_OCCURRENCE;
             var f = GRAPHITRON_FIELD;
             var tt = GRAPHITRON_TABLETYPE;

@@ -278,9 +278,16 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
 
 # Each occurrence of SharedFilmPayload.film takes film's primary key off the record its producer
 # handed, read off its columns, and its query starts at film.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate IN ('Mutation.createSharedFilm.film', 'Mutation.carrySharedFilm.film')", rows: """
-  coordinate,                     read,    arity, key_table, origin, start
-  Mutation.createSharedFilm.film, COLUMNS, ONE,   film,      TARGET, KEY_TABLE
-  Mutation.carrySharedFilm.film,  COLUMNS, ONE,   film,      TARGET, KEY_TABLE
+  coordinate,                     read,    arity, key_table, key_of
+  Mutation.createSharedFilm.film, COLUMNS, ONE,   film,      TARGET
+  Mutation.carrySharedFilm.film,  COLUMNS, ONE,   film,      TARGET
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift",
+    where: "coordinate IN ('Mutation.createSharedFilm.film', 'Mutation.carrySharedFilm.film')", rows: """
+  coordinate,                     start
+  Mutation.createSharedFilm.film, KEY_TABLE
+  Mutation.carrySharedFilm.film,  KEY_TABLE
   """)

@@ -58,7 +58,7 @@ UNION ALL
 -- the keys of one, and several are not generated yet. The detail is the number of fields.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
        'ROUTINE_WRITE_SEVERAL_RE_READS_UNSUPPORTED', CAST((SELECT COUNT(*) FROM graphitron_occurrence c
-           JOIN graphitron_occurrence_producer_lift k
+           JOIN graphitron_occurrence_source_key k
              ON k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS'
           WHERE c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD') AS VARCHAR),
        'occurrence-depth-defects'
@@ -87,7 +87,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
                   ON x.graph_name = c.graph_name AND x.coordinate = c.element_coordinate AND x.kind = 'NODE_ID'
                WHERE c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD')
    AND (SELECT COUNT(*) FROM graphitron_occurrence c
-           JOIN graphitron_occurrence_producer_lift k
+           JOIN graphitron_occurrence_source_key k
              ON k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS'
           WHERE c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD') > 1
 UNION ALL
@@ -112,7 +112,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
    AND fn.table_name = pr.routine_name
   JOIN graphitron_occurrence c
     ON c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD'
-  JOIN graphitron_occurrence_producer_lift k
+  JOIN graphitron_occurrence_source_key k
     ON k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS'
   JOIN graphitron_field cf ON cf.graph_name = c.graph_name AND cf.coordinate = c.element_coordinate
  WHERE p.graph_name = ?1 AND p.kind = 'ROUTINE' AND p.start = 'ROOT'
@@ -126,7 +126,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
                   ON x.graph_name = c.graph_name AND x.coordinate = c.element_coordinate AND x.kind = 'NODE_ID'
                WHERE c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD')
    AND (SELECT COUNT(*) FROM graphitron_occurrence c
-           JOIN graphitron_occurrence_producer_lift k
+           JOIN graphitron_occurrence_source_key k
              ON k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS'
           WHERE c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD') = 1
    AND NOT cf.is_list AND cf.non_null

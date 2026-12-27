@@ -462,15 +462,18 @@ constructor its object is made with;
 `graphitron_occurrence_producer_write` a write's table. `graphitron_occurrence_call_parameter` says
 what fills each parameter of a call: an argument, which fills that parameter, as
 `Query.filmsByService(ids:)` fills the second parameter of `filmsByService`, or a value graphitron
-supplies, such as the jOOQ context. `graphitron_occurrence_producer_lift` states how a child
-producer under an object is filled from it: the key constraint whose values the object supplies,
-read as columns or through a member (`graphitron_occurrence_producer_lift_accessor`), how many
-per parent, and where the keys are bound. Its grain is a child taking keys off its parent's value; a
-query and a call are two uses of those keys, told apart by the producer's kind, and the rules writing
-the rows are arms of one owner whose rows do not say which arm wrote them. Reading the values as
-columns or through a member is the one difference between two lifts: either way
-`graphitron_occurrence_producer_lift_column` states the column each value is read off, the parent's
-or the member's records', and the column it is bound at.
+supplies, such as the jOOQ context. `graphitron_occurrence_source_key` states what a child
+producer takes off its parent's value, its _source key_: the key constraint whose values the value
+supplies, whose key that is (`key_of`), read as columns or through a member
+(`graphitron_occurrence_source_key_accessor`), and how many per parent. Its grain is a child taking
+keys off its parent's value, a projection of that value; a call and a query are two uses of those
+keys, told apart by the producer's kind: a call hands its source key to its `Sources` parameter, and a
+query starts a new query from a derived table of it, its _lift_ (`graphitron_occurrence_lift`), which
+states where the keys are bound and the path walked from there. The rules writing the rows are arms
+of one owner whose rows do not say which arm wrote them. Reading the values as columns or through a
+member is the one difference between two source keys: either way
+`graphitron_occurrence_source_key_column` states the column each value is read off, the parent's or
+the member's records', and `graphitron_occurrence_lift_column` the column a lift binds it at.
 
 An output occurrence's source is the value its parent holds, as the parent's producer read it: a
 row of a table-bound parent's table, a table record as rows of its table, any other class as an
@@ -481,10 +484,10 @@ whether graphitron cut there, a split, or a `@service` or a write cut by handing
 keys. A lift means the same wherever it runs, and it belongs to the producer. The _load_ is only
 the batching: the DataLoader collects a child's keys across its parents, and the lift runs once over
 them. Who cut is the source's basis, `SELECTED` where graphitron split and `HANDED` where a result
-was handed over, on `graphitron_occurrence_producer_lift`; neither is a kind or a relation of its
+was handed over, on `graphitron_occurrence_source_key`; neither is a kind or a relation of its
 own.
 
-A lift's _origin_ is whose key its batch holds, the target's or the source's. Where its query starts is a separate fact, stated beside it. A restart has _target origin_ in one of two cases. The source hands over the
+A lift's _origin_ in this section is whose key its batch holds, the target's or the source's, which the source key states as `key_of`; the lift's own `origin` column says where its derived table comes from, the source key. Where its query starts is a separate fact, stated on the lift. A restart has _target origin_ in one of two cases. The source hands over the
 target's own records, directly or through a member of its class matching the producer field. Or its path is one hop with no condition on it and the source is a row graphitron
 selected that holds the hop's foreign key to the target, so the batch holds the key that foreign key
 references. A single hop skips no table, so a dangling or null key finds nothing exactly as the join

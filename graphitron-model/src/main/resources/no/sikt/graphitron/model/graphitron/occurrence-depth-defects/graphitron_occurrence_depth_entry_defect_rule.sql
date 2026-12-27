@@ -4,7 +4,7 @@
 -- yielding many or a member delivering a collection, and the field declares one.
 SELECT DISTINCT l.graph_name, el.source_name, el.source_line, el.source_column,
        'MANY_KEYS_INTO_ONE' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
-  FROM graphitron_occurrence_producer_lift l
+  FROM graphitron_occurrence_source_key l
   JOIN graphitron_occurrence o ON o.graph_name = l.graph_name AND o.coordinate = l.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_field_target ft
@@ -38,19 +38,19 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
   LEFT JOIN (SELECT o.graph_name, o.element_coordinate, MIN(c.slot_class_name) AS class_name
                FROM graphitron_occurrence o
-               JOIN graphitron_occurrence_producer_lift_candidate c
+               JOIN graphitron_occurrence_source_key_candidate c
                  ON c.graph_name = o.graph_name AND c.coordinate = o.coordinate
-              WHERE (SELECT COUNT(*) FROM graphitron_occurrence_producer_lift_candidate c2
+              WHERE (SELECT COUNT(*) FROM graphitron_occurrence_source_key_candidate c2
                       WHERE c2.graph_name = o.graph_name AND c2.coordinate = o.coordinate) > 1
               GROUP BY o.graph_name, o.element_coordinate) amb
     ON amb.graph_name = f.graph_name AND amb.element_coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND p.kind = 'LOOKUP'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence o
-                     JOIN graphitron_occurrence_producer_lift l
+                     JOIN graphitron_occurrence_source_key l
                        ON l.graph_name = o.graph_name AND l.coordinate = o.coordinate
                     WHERE o.graph_name = f.graph_name AND o.element_coordinate = f.coordinate)
    -- The class as the graph resolves its name, the copy on the first entry of its classpath, as
-   -- the lift's candidates read it: another entry's class of that name holds nothing of this one.
+   -- the source key's candidates read it: another entry's class of that name holds nothing of this one.
    AND EXISTS (SELECT 1 FROM graphitron_result_class rc
                   JOIN code_classpath_class gc ON gc.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND gc.class_name = rc.class_name
                   JOIN code_read_slot known
@@ -79,7 +79,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
 UNION ALL
 -- A service under a parent holding one class of object takes its keys through the one member of that
 -- class returning records of the table its source parameter collects, which
--- graphitron_occurrence_producer_lift states; where it states none, at the field's definition: NO_KEY_FROM_PARENT where no member returns
+-- graphitron_occurrence_source_key states; where it states none, at the field's definition: NO_KEY_FROM_PARENT where no member returns
 -- such a record, KEY_ROW_AMBIGUOUS where two do, the detail the class. Where none returns one but a
 -- member delivers a collection of them, MANY_KEYS_INTO_ONE: a service batches one key per parent, so
 -- many keys off one parent have no one answer to take, whether or not the field is a list. A
@@ -149,7 +149,7 @@ SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
  WHERE c.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_field cf
                      JOIN graphitron_occurrence o
                        ON o.graph_name = cf.graph_name AND o.element_coordinate = cf.coordinate
-                     JOIN graphitron_occurrence_producer_lift l
+                     JOIN graphitron_occurrence_source_key l
                        ON l.graph_name = o.graph_name AND l.coordinate = o.coordinate
                     WHERE cf.graph_name = c.graph_name AND cf.type_name = c.type_name
                       AND cf.field_name = c.field_name)
@@ -159,7 +159,7 @@ UNION ALL
 -- One row per field however many occurrences fill it, the detail the first such table by name.
 SELECT l.graph_name, d.source_name, d.source_line, d.source_column,
        'KEY_TABLE_WITHOUT_PRIMARY_KEY', MIN(l.key_table), 'occurrence-depth-defects'
-  FROM graphitron_occurrence_producer_lift l
+  FROM graphitron_occurrence_source_key l
   JOIN graphitron_occurrence o ON o.graph_name = l.graph_name AND o.coordinate = l.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphql_ast_field_definition_entry d
@@ -190,7 +190,7 @@ SELECT DISTINCT op.graph_name, d.source_name, d.source_line, d.source_column, 'S
                     WHERE co.graph_name = op.graph_name AND co.coordinate = op.coordinate)
         -- Or the table the producer's keys are filled from under a plain object, the parent the
         -- service frame keys its batch by, so every child the frame batches is held to a source.
-        OR EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift pl
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_source_key pl
                     WHERE pl.graph_name = op.graph_name AND pl.coordinate = op.coordinate))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter cp
                     WHERE cp.graph_name = op.graph_name AND cp.coordinate = op.coordinate
@@ -214,7 +214,7 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
    AND mp.method_name = cm.method_name AND mp.descriptor = cm.method_descriptor AND mp.position = cp.position
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND p.start = 'CHILD'
    AND REGEXP_LIKE(mp.element_class, '^org\.jooq\.(Record|Row)[0-9]+$')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift l
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key l
                     WHERE l.graph_name = p.graph_name AND l.coordinate = p.coordinate)
    AND EXISTS (SELECT 1 FROM graphitron_field f
                 WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -263,7 +263,7 @@ SELECT x.graph_name, d.source_name, d.source_line, d.source_column,
          WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND p.start = 'CHILD'
            AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                             WHERE tt.graph_name = f.graph_name AND tt.type_name = f.type_name)
-           AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift pl
+           AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key pl
                             WHERE pl.graph_name = p.graph_name AND pl.coordinate = p.coordinate)) x
   JOIN graphql_ast_field_definition_entry d
     ON d.graph_name = x.graph_name AND d.type_name = x.type_name AND d.name = x.field_name

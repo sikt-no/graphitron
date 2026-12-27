@@ -28,7 +28,7 @@ extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
 # Each occurrence of the data field is a load of its own: off the routine's rows by their columns, off
 # the service's object through its accessor.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate LIKE '%.films'", rows: """
   coordinate,                read,     arity
   Mutation.carryFilms.films, ACCESSOR, MANY

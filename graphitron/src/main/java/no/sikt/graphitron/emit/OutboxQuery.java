@@ -15,7 +15,7 @@ import java.util.Set;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_ACCESSOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_CONSTRUCTED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
@@ -733,7 +733,7 @@ public final class OutboxQuery {
         var oc = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var v = GRAPHITRON_OCCURRENCE_BINDING_VALUE;
-        var ka = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
+        var ka = GRAPHITRON_OCCURRENCE_SOURCE_KEY_ACCESSOR;
         var cs = CODE_READ_SLOT;
         var method = DSL.coalesce(v.SLOT_METHOD_NAME, ka.SLOT_METHOD_NAME);
         return store.dsl()

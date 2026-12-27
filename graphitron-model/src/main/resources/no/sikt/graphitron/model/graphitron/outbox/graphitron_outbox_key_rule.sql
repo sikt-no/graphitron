@@ -207,7 +207,7 @@ SELECT r.graph_name,
                 AND LEFT(st.bound_to, 8) = '$result.'
                 AND st.consumed = st.segments - CASE WHEN la.trailing_name IS NULL THEN 1 ELSE 2 END
                 AND NOT sf.is_list
-                AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift pl
+                AND EXISTS (SELECT 1 FROM graphitron_occurrence_source_key pl
                              WHERE pl.graph_name = st.graph_name AND pl.coordinate = st.step_coordinate
                                AND pl.read = 'ACCESSOR' AND pl.arity = 'ONE'))
             rec (graph_name, coordinate, ordinal, key_name, step_coordinate, consumed)

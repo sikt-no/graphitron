@@ -97,13 +97,22 @@ extend schema @expectEquals(relation: "graphitron_path_need_table",
 # keyed on the written table's primary key, the target's own, its path empty: one key per parent under
 # a single write, many under a write taking a list, as the write's count says. The read admission
 # decides none of them, each being a child lookup over no discriminator.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
-  coordinate,                  read,    arity, key_table, origin, path_target_type, start
-  Mutation.addFilm.film,       COLUMNS, ONE,   film,      TARGET, Film, KEY_TABLE
-  Mutation.addFilms.films,     COLUMNS, MANY,  film,      TARGET, Film, KEY_TABLE
-  Mutation.retitleFilm.film,   COLUMNS, ONE,   film,      TARGET, Film, KEY_TABLE
-  Mutation.retitleFilms.films, COLUMNS, MANY,  film,      TARGET, Film, KEY_TABLE
+  coordinate,                  read,    arity, key_table, key_of
+  Mutation.addFilm.film,       COLUMNS, ONE,   film,      TARGET
+  Mutation.addFilms.films,     COLUMNS, MANY,  film,      TARGET
+  Mutation.retitleFilm.film,   COLUMNS, ONE,   film,      TARGET
+  Mutation.retitleFilms.films, COLUMNS, MANY,  film,      TARGET
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                  path_target_type, start
+  Mutation.addFilm.film,       Film,             KEY_TABLE
+  Mutation.addFilms.films,     Film,             KEY_TABLE
+  Mutation.retitleFilm.film,   Film,             KEY_TABLE
+  Mutation.retitleFilms.films, Film,             KEY_TABLE
   """)
 
 # Each lifted payload field is a read the admission admits, loaded by the keys of the records written.

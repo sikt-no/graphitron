@@ -22,7 +22,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_RESULT_LIFT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
@@ -621,7 +621,7 @@ public final class RoutineWriteQuery {
     private static Field<List<RawReRead>> reReads(Field<String> graph, Field<String> occurrence,
                                                   GraphitronOccurrenceProducerRoutine pr) {
         var co = GRAPHITRON_OCCURRENCE.as("re_reading");
-        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var kr = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
         var cf = GRAPHITRON_FIELD.as("re_reading_field");
         var kt = SQL_TABLE.as("re_read_table");
         var ks = SQL_SCHEMA.as("re_read_schema");

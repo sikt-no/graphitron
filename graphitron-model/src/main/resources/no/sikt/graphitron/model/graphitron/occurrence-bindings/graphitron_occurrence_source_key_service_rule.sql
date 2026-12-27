@@ -1,11 +1,12 @@
--- Lift service rule: the rows the occurrence-bindings stage writes into graphitron_occurrence_producer_lift
+-- Source key service rule: the rows the occurrence-bindings stage writes into
+-- graphitron_occurrence_source_key
 -- for a service under a row or a record, keyed on the primary key of the table the row or record is
 -- of. Under a row graphitron selected that is the declaring type's own table or the one a nesting
 -- field above it reads off, never the table the service's own result is of; under a record handed
 -- over, the record's. Its key parameter takes that table's records or, under a row graphitron
--- selected, its key columns. The batch holds the parent's keys, so the origin is the source's even
--- where the service returns rows of the same table; a service starts no query and states no hop, its
--- keys bound at the key's own table.
+-- selected, its key columns. The batch holds the parent's keys, so the key is the source's even
+-- where the service returns rows of the same table; a service hands its source key to its call and
+-- starts no query, so it states no lift, its start and path NULL.
 -- A key table with no primary key gives a row with no constraint, which
 -- KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field.
 SELECT p.graph_name,
@@ -16,9 +17,9 @@ SELECT p.graph_name,
        COALESCE(dtt.table_schema, pst.table_schema, st.table_schema) AS key_schema,
        COALESCE(dtt.table_name, pst.table_name, st.table_name) AS key_table,
        k.constraint_name AS key_constraint,
-       'SOURCE' AS origin,
+       'SOURCE' AS key_of,
        CAST(NULL AS VARCHAR) AS path_target_type,
-       'KEY_TABLE' AS start
+       CAST(NULL AS VARCHAR) AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

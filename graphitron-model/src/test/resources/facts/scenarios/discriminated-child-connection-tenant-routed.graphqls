@@ -48,8 +48,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_connection_part", w
   Shelf.items, TENANT, UNREACHABLE
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", where: "coordinate = 'Shelf.items'", rows: """
-  coordinate,  read,    key_table,  key_constraint,  origin
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key", where: "coordinate = 'Shelf.items'", rows: """
+  coordinate,  read,    key_table,  key_constraint,  key_of
   Shelf.items, COLUMNS, film_shelf, film_shelf_pkey, SOURCE
   """)
 

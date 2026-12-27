@@ -42,7 +42,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
     JOIN graphitron_occurrence_producer p
       ON p.graph_name = o.graph_name AND p.coordinate = o.field_coordinate
      AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
-    LEFT JOIN graphitron_occurrence_producer_lift l
+    LEFT JOIN graphitron_occurrence_source_key l
       ON l.graph_name = p.graph_name AND l.coordinate = p.coordinate
    WHERE u.graph_name = ?1 AND u.directive_name = 'condition' AND u.owner = 'condition'
      AND u.target_kind = 'NAME' AND u.bound_to = '$parentKeys'

@@ -10,9 +10,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_ACCESSOR;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
@@ -146,7 +146,7 @@ public final class FrameQuery {
     /**
      * The graph's frames, by coordinate, and among them the frame of each child connection the store
      * loads, the occurrences in {@code childLoads} ({@link ChildLoadQuery}): a read under an object
-     * whose parent's table and key are its lift's ({@code graphitron_occurrence_producer_lift_column}),
+     * whose parent's table and key are its lift's ({@code graphitron_occurrence_source_key_column}),
      * the table the lift reads the parent's columns off and those columns in key order, and not the
      * declaring table and its primary key.
      */
@@ -156,9 +156,9 @@ public final class FrameQuery {
         var f = GRAPHITRON_FIELD;
         var po = GRAPHITRON_PRODUCER_OUTCOME;
         var tt = GRAPHITRON_TABLETYPE;
-        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-        var ka = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
-        var lc = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN.as("frame_first_key_column");
+        var kr = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
+        var ka = GRAPHITRON_OCCURRENCE_SOURCE_KEY_ACCESSOR;
+        var lc = GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN.as("frame_first_key_column");
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
         var pc = GRAPHITRON_PRODUCER_OUTCOME.as("pc");
@@ -236,7 +236,7 @@ public final class FrameQuery {
 
     /** The columns a producer's lift reads its key off the parent by, in key order. */
     private static Field<List<KeyColumn>> liftKey(Field<String> graph, Field<String> coordinate) {
-        var lc = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+        var lc = GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
         var c = SQL_COLUMN;
         return multiset(
             select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)

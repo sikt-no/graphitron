@@ -42,7 +42,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
@@ -733,11 +733,11 @@ public final class ProjectionQuery {
 
     /**
      * The columns of the parent's row a child producer's lift is keyed on, in key order, as the store
-     * states them ({@code graphitron_occurrence_producer_lift_column}): the column each key value is
+     * states them ({@code graphitron_occurrence_source_key_column}): the column each key value is
      * read off, whatever table the producer's result is of.
      */
     private static Field<List<Column>> liftColumns(Field<String> graph, Field<String> coordinate) {
-        var lc = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+        var lc = GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
         var col = SQL_COLUMN;
         return multiset(
             select(col.SOURCE_NAME, col.TABLE_SCHEMA, col.TABLE_NAME, col.COLUMN_NAME, col.JOOQ_NAME)

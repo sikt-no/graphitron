@@ -6,7 +6,7 @@
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
        'ROUTINE_READ_SEVERAL_RE_READS_UNSUPPORTED' AS code,
        CAST((SELECT COUNT(*) FROM graphitron_occurrence c
-           JOIN graphitron_occurrence_producer_lift k
+           JOIN graphitron_occurrence_source_key k
              ON k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS'
           WHERE c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD') AS VARCHAR) AS detail,
        'occurrence-depth-defects' AS stage
@@ -19,7 +19,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence_producer_result res ON res.graph_name = p.graph_name AND res.coordinate = p.coordinate
  WHERE p.graph_name = ?1 AND p.kind = 'ROUTINE' AND p.start = 'ROOT' AND res.shape = 'OBJECT'
    AND (SELECT COUNT(*) FROM graphitron_occurrence c
-           JOIN graphitron_occurrence_producer_lift k
+           JOIN graphitron_occurrence_source_key k
              ON k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS'
           WHERE c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD') > 1
 UNION ALL
@@ -53,7 +53,7 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_field cf ON cf.graph_name = c.graph_name AND cf.coordinate = c.element_coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = cf.graph_name AND el.coordinate = cf.coordinate
  WHERE p.graph_name = ?1 AND p.kind = 'ROUTINE' AND p.start = 'ROOT' AND res.shape = 'OBJECT'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift k
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key k
                     WHERE k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS')
    -- A field whose path takes a second step re-reads along it, which the arm below refuses.
    AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step s

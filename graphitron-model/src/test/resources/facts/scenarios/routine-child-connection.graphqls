@@ -135,7 +135,7 @@ extend schema @assertAbsent(relation: "graphitron_occurrence_producer", rows: ""
   Actor.filmCardsSplit, ROUTINE
   """)
 
-extend schema @assertAbsent(relation: "graphitron_occurrence_producer_lift", rows: """
+extend schema @assertAbsent(relation: "graphitron_occurrence_source_key", rows: """
   coordinate
   Actor.filmCards.film
   Actor.filmCardsSplit.film

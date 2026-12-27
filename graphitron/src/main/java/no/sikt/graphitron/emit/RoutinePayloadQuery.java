@@ -16,7 +16,7 @@ import java.util.Set;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
@@ -30,7 +30,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * states two producers, and so does this query's row: the read's own ({@code ROUTINE}, its result
  * {@code OBJECT}), which calls the routine and captures the keys of the table the re-reading field's
  * fill names, matched by name out of the routine's result ({@link RoutineCaptureQuery}); and the
- * re-reading field's ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS}), which reads
+ * re-reading field's ({@code graphitron_occurrence_source_key}, read {@code COLUMNS}), which reads
  * that table's rows by those keys ({@link LiftQuery}). Nothing is re-invoked: the second statement
  * reads the table, never the routine.
  *
@@ -202,8 +202,8 @@ public final class RoutinePayloadQuery {
         var rs = SQL_SCHEMA.as("routine_schema");
         var co = GRAPHITRON_OCCURRENCE.as("re_reading");
         var cf = GRAPHITRON_FIELD.as("re_reading_field");
-        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-        var kr2 = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT.as("other_re_read");
+        var kr = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
+        var kr2 = GRAPHITRON_OCCURRENCE_SOURCE_KEY.as("other_re_read");
         var co2 = GRAPHITRON_OCCURRENCE.as("other_re_reading");
         var kt = SQL_TABLE.as("re_read_table");
         var ks = SQL_SCHEMA.as("re_read_schema");

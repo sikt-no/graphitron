@@ -53,34 +53,64 @@ type Mutation {
 # written table's own key too, the actors' through film_actor and the category's children back along
 # the foreign key pointing at the one written, whose key binds at the written table all the same and
 # not at that hop's arrival. A write taking a list hands many keys, whatever the field declares.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
-  coordinate,                               read,    arity, key_table, origin, path_target_type, start
-  Mutation.addFilmWithActors.actors,        COLUMNS, ONE,   film,      SOURCE, Actor, KEY_TABLE
-  Mutation.addFilmWithActors.film,          COLUMNS, ONE,   film,      TARGET, Film, KEY_TABLE
-  Mutation.refileInventory.film,            COLUMNS, ONE,   inventory, SOURCE, Film, KEY_TABLE
-  Mutation.refileInventory.inventory,       COLUMNS, ONE,   inventory, TARGET, Inventory, KEY_TABLE
-  Mutation.renameCategory.category,         COLUMNS, ONE,   category,  TARGET, Category, KEY_TABLE
-  Mutation.renameCategory.children,         COLUMNS, ONE,   category,  SOURCE, Category, KEY_TABLE
-  Mutation.retitleFilms.actors,             COLUMNS, MANY,  film,      SOURCE, Actor, KEY_TABLE
-  Mutation.retitleFilms.films,              COLUMNS, MANY,  film,      TARGET, Film, KEY_TABLE
-  Mutation.retitleFilms.originalLanguages,  COLUMNS, MANY,  film,      SOURCE, Language, KEY_TABLE
-  Mutation.retitleFilms.originalLanguagesButItalian, COLUMNS, MANY, film, SOURCE, Language, KEY_TABLE
+  coordinate,                                        read,    arity, key_table, key_of
+  Mutation.addFilmWithActors.actors,                 COLUMNS, ONE,   film,      SOURCE
+  Mutation.addFilmWithActors.film,                   COLUMNS, ONE,   film,      TARGET
+  Mutation.refileInventory.film,                     COLUMNS, ONE,   inventory, SOURCE
+  Mutation.refileInventory.inventory,                COLUMNS, ONE,   inventory, TARGET
+  Mutation.renameCategory.category,                  COLUMNS, ONE,   category,  TARGET
+  Mutation.renameCategory.children,                  COLUMNS, ONE,   category,  SOURCE
+  Mutation.retitleFilms.actors,                      COLUMNS, MANY,  film,      SOURCE
+  Mutation.retitleFilms.films,                       COLUMNS, MANY,  film,      TARGET
+  Mutation.retitleFilms.originalLanguages,           COLUMNS, MANY,  film,      SOURCE
+  Mutation.retitleFilms.originalLanguagesButItalian, COLUMNS, MANY,  film,      SOURCE
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column",
+extend schema @expectEquals(relation: "graphitron_occurrence_lift",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
-  coordinate,                              key_position, read_table, read_column,  bound_table, bound_column
-  Mutation.addFilmWithActors.actors,       0,            film,       film_id,      film,        film_id
-  Mutation.addFilmWithActors.film,         0,            film,       film_id,      film,        film_id
-  Mutation.refileInventory.film,           0,            inventory,  inventory_id, inventory,   inventory_id
-  Mutation.refileInventory.inventory,      0,            inventory,  inventory_id, inventory,   inventory_id
-  Mutation.renameCategory.category,        0,            category,   category_id,  category,    category_id
-  Mutation.renameCategory.children,        0,            category,   category_id,  category,    category_id
-  Mutation.retitleFilms.actors,            0,            film,       film_id,      film,        film_id
-  Mutation.retitleFilms.films,             0,            film,       film_id,      film,        film_id
-  Mutation.retitleFilms.originalLanguages, 0,            film,       film_id,      film,        film_id
-  Mutation.retitleFilms.originalLanguagesButItalian, 0,  film,       film_id,      film,        film_id
+  coordinate,                                        path_target_type, start
+  Mutation.addFilmWithActors.actors,                 Actor,            KEY_TABLE
+  Mutation.addFilmWithActors.film,                   Film,             KEY_TABLE
+  Mutation.refileInventory.film,                     Film,             KEY_TABLE
+  Mutation.refileInventory.inventory,                Inventory,        KEY_TABLE
+  Mutation.renameCategory.category,                  Category,         KEY_TABLE
+  Mutation.renameCategory.children,                  Category,         KEY_TABLE
+  Mutation.retitleFilms.actors,                      Actor,            KEY_TABLE
+  Mutation.retitleFilms.films,                       Film,             KEY_TABLE
+  Mutation.retitleFilms.originalLanguages,           Language,         KEY_TABLE
+  Mutation.retitleFilms.originalLanguagesButItalian, Language,         KEY_TABLE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                                        key_position, read_table, read_column
+  Mutation.addFilmWithActors.actors,                 0,            film,       film_id
+  Mutation.addFilmWithActors.film,                   0,            film,       film_id
+  Mutation.refileInventory.film,                     0,            inventory,  inventory_id
+  Mutation.refileInventory.inventory,                0,            inventory,  inventory_id
+  Mutation.renameCategory.category,                  0,            category,   category_id
+  Mutation.renameCategory.children,                  0,            category,   category_id
+  Mutation.retitleFilms.actors,                      0,            film,       film_id
+  Mutation.retitleFilms.films,                       0,            film,       film_id
+  Mutation.retitleFilms.originalLanguages,           0,            film,       film_id
+  Mutation.retitleFilms.originalLanguagesButItalian, 0,            film,       film_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                                        key_position, bound_table, bound_column
+  Mutation.addFilmWithActors.actors,                 0,            film,        film_id
+  Mutation.addFilmWithActors.film,                   0,            film,        film_id
+  Mutation.refileInventory.film,                     0,            inventory,   inventory_id
+  Mutation.refileInventory.inventory,                0,            inventory,   inventory_id
+  Mutation.renameCategory.category,                  0,            category,    category_id
+  Mutation.renameCategory.children,                  0,            category,    category_id
+  Mutation.retitleFilms.actors,                      0,            film,        film_id
+  Mutation.retitleFilms.films,                       0,            film,        film_id
+  Mutation.retitleFilms.originalLanguages,           0,            film,        film_id
+  Mutation.retitleFilms.originalLanguagesButItalian, 0,            film,        film_id
   """)
 
 # Each payload field is a read the admission admits, along a path or not: a child load keyed by the
@@ -119,7 +149,7 @@ extend schema @expectEquals(relation: "graphitron_join_path_reach",
 # The lifts answering each key in a slot of their own: those whose path reaches one row unfiltered.
 # The paths through film_actor and to a category's children reach several, and the one a condition
 # filters may hold its row back, so none of them answers in slots.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_slot",
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_slot",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
   coordinate
   Mutation.addFilmWithActors.film

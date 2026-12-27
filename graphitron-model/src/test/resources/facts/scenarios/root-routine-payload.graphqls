@@ -39,8 +39,14 @@ extend schema @expectEquals(relation: "graphitron_join_path_step",
 
 # The data field's re-read: film's own key, matched out of the routine's rows, its query starting at
 # the step from the function's result to film.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate LIKE 'Query.%'", rows: """
-  coordinate,          read,    arity, key_table, key_constraint, origin, path_target_type, start
-  Query.wrapped.films, COLUMNS, MANY,  film,      film_pkey,      TARGET, Film, FIRST_HOP
+  coordinate,          read,    arity, key_table, key_constraint, key_of
+  Query.wrapped.films, COLUMNS, MANY,  film,      film_pkey,      TARGET
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift",
+    where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,          path_target_type, start
+  Query.wrapped.films, Film,             FIRST_HOP
   """)

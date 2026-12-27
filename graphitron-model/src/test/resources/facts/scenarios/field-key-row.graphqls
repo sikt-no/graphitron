@@ -215,9 +215,10 @@ type Mutation {
 # (Film.titleUppercase, Film.languageByService, Film.castMembers). A selection under a row graphitron
 # selected, under a table-bound type or a plain one nesting on its row, is keyed on its one hop's key
 # where that hop has no condition, and on the source's primary key otherwise.
-# Its origin is whose key the batch holds: the target's where the records handed over are the
-# target's own (a member's, a re-fetch's, a routine's re-read) or the one hop's key is on its arrival,
-# else the source's, a service's call included. Its query starts at its one need's first hop where
+# Whose key the batch holds is the source key's key_of: the target's where the records handed over
+# are the target's own (a member's, a re-fetch's, a routine's re-read) or the one hop's key is on its
+# arrival, else the source's, a service's call included. A service hands its source key to its call
+# and starts no query, so it has no lift. A lift's query starts at its one need's first hop where
 # that hop carries no condition and its columns on the key's side are exactly the key (Film.actors,
 # Language.films, Category.children), not where it carries one (Film.conditionedActors) or its columns
 # there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language), and not where the
@@ -231,59 +232,97 @@ type Mutation {
 # category_pkey, though the hop goes from category to category. A routine's re-read starts at its
 # hop from the routine's result into rental, whose arrival columns are rental's key
 # (Mutation.rentFilmPayload.rental), which is rental all the same.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: """
-  coordinate,                              read,     arity, key_table, key_constraint, origin, path_target_type, start
-  Query.filmDetailsBatch.language,         COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Language, KEY_TABLE
-  Query.filmDetailsBatch.inventories,      COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Inventory, KEY_TABLE
-  Query.filmDetailsBatch.conditionedActors, COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor, KEY_TABLE
-  Query.categoryKeys.parent,               COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category, KEY_TABLE
-  Query.categoryKeys.children,             COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category, KEY_TABLE
-  Query.recentlyCreatedFilmsBatched.films, ACCESSOR, MANY,  film,      film_pkey,      TARGET, Film, KEY_TABLE
-  Query.nestedRecentlyCreatedFilms.films,  ACCESSOR, MANY,  film,      film_pkey,      TARGET, Film, KEY_TABLE
-  Query.serviceFilmById.film,              COLUMNS,  ONE,   film,      film_pkey,      TARGET, Film, KEY_TABLE
-  Query.serviceFilmById.census,            COLUMNS,  ONE,   film,      film_pkey,      SOURCE, , KEY_TABLE
-  Query.filmKeySummaries.keyCensus,        ACCESSOR, ONE,   film,      film_pkey,      SOURCE, String, KEY_TABLE
-  Query.filmKeySummaries.languages,        ACCESSOR, ONE,   film,      film_pkey,      SOURCE, Language, KEY_TABLE
-  Query.occupantsBatch.occupants,          ACCESSOR, MANY,  address,   address_pkey,   SOURCE, AddressOccupant, KEY_TABLE
-  Query.schemaAEvents.events,              ACCESSOR, MANY,  event,     event_pkey,     TARGET, Event, KEY_TABLE
-  Query.referredFilm.referrer,             COLUMNS,  ONE,   film,      film_pkey,      SOURCE, , KEY_TABLE
-  Query.referredFilm.referrers,            COLUMNS,  ONE,   film,      film_pkey,      SOURCE, , KEY_TABLE
-  Query.handedReferredFilm.film,           ACCESSOR, ONE,   film,      film_pkey,      SOURCE, FilmReferrer, KEY_TABLE
-  Query.filmBox.details.language,          COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Language, KEY_TABLE
-  Film.titleUppercase,                     COLUMNS,  ONE,   film,      film_pkey,      SOURCE, , KEY_TABLE
-  Film.languageByService,                  COLUMNS,  ONE,   film,      film_pkey,      SOURCE, , KEY_TABLE
-  Film.castMembers,                        COLUMNS,  ONE,   film,      film_pkey,      SOURCE, , KEY_TABLE
-  FilmNode.languageByService,              COLUMNS,  ONE,   film,      film_pkey,      SOURCE, , KEY_TABLE
-  FilmNode.castMembers,                    COLUMNS,  ONE,   film,      film_pkey,      SOURCE, , KEY_TABLE
-  NamedCity.names.lowercase,               COLUMNS,  ONE,   city,      city_pkey,      SOURCE, , KEY_TABLE
-  Mutation.rentFilmPayload.rental,         COLUMNS,  ONE,   rental,    rental_pkey,    TARGET, Rental, FIRST_HOP
-  Film.languageSplit,                      COLUMNS,  ONE,   language,  language_pkey,  TARGET, Language, FIRST_HOP
-  Film.actors,                             COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Actor, FIRST_HOP
-  Film.conditionedActors,                  COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Actor, KEY_TABLE
-  Film.details.language,                   COLUMNS,  ONE,   language,  language_pkey,  TARGET, Language, FIRST_HOP
-  Language.films,                          COLUMNS,  ONE,   language,  language_pkey,  SOURCE, Film, FIRST_HOP
-  Customer.address,                        COLUMNS,  ONE,   customer,  customer_pkey,  SOURCE, Address, KEY_TABLE
-  Category.parent,                         COLUMNS,  ONE,   category,  category_pkey,  TARGET, Category, FIRST_HOP
-  Category.children,                       COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category, FIRST_HOP
-  Category.grandparent,                    COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category, KEY_TABLE
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key", rows: """
+  coordinate,                               read,     arity, key_table, key_constraint, key_of
+  Query.filmDetailsBatch.language,          COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Query.filmDetailsBatch.inventories,       COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Query.filmDetailsBatch.conditionedActors, COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Query.categoryKeys.parent,                COLUMNS,  ONE,   category,  category_pkey,  SOURCE
+  Query.categoryKeys.children,              COLUMNS,  ONE,   category,  category_pkey,  SOURCE
+  Query.recentlyCreatedFilmsBatched.films,  ACCESSOR, MANY,  film,      film_pkey,      TARGET
+  Query.nestedRecentlyCreatedFilms.films,   ACCESSOR, MANY,  film,      film_pkey,      TARGET
+  Query.serviceFilmById.film,               COLUMNS,  ONE,   film,      film_pkey,      TARGET
+  Query.serviceFilmById.census,             COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Query.filmKeySummaries.keyCensus,         ACCESSOR, ONE,   film,      film_pkey,      SOURCE
+  Query.filmKeySummaries.languages,         ACCESSOR, ONE,   film,      film_pkey,      SOURCE
+  Query.occupantsBatch.occupants,           ACCESSOR, MANY,  address,   address_pkey,   SOURCE
+  Query.schemaAEvents.events,               ACCESSOR, MANY,  event,     event_pkey,     TARGET
+  Query.referredFilm.referrer,              COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Query.referredFilm.referrers,             COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Query.handedReferredFilm.film,            ACCESSOR, ONE,   film,      film_pkey,      SOURCE
+  Query.filmBox.details.language,           COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Film.titleUppercase,                      COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Film.languageByService,                   COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Film.castMembers,                         COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  FilmNode.languageByService,               COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  FilmNode.castMembers,                     COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  NamedCity.names.lowercase,                COLUMNS,  ONE,   city,      city_pkey,      SOURCE
+  Mutation.rentFilmPayload.rental,          COLUMNS,  ONE,   rental,    rental_pkey,    TARGET
+  Film.languageSplit,                       COLUMNS,  ONE,   language,  language_pkey,  TARGET
+  Film.actors,                              COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Film.conditionedActors,                   COLUMNS,  ONE,   film,      film_pkey,      SOURCE
+  Film.details.language,                    COLUMNS,  ONE,   language,  language_pkey,  TARGET
+  Language.films,                           COLUMNS,  ONE,   language,  language_pkey,  SOURCE
+  Customer.address,                         COLUMNS,  ONE,   customer,  customer_pkey,  SOURCE
+  Category.parent,                          COLUMNS,  ONE,   category,  category_pkey,  TARGET
+  Category.children,                        COLUMNS,  ONE,   category,  category_pkey,  SOURCE
+  Category.grandparent,                     COLUMNS,  ONE,   category,  category_pkey,  SOURCE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
+  coordinate,                               path_target_type, start
+  Query.filmDetailsBatch.language,          Language,         KEY_TABLE
+  Query.filmDetailsBatch.inventories,       Inventory,        KEY_TABLE
+  Query.filmDetailsBatch.conditionedActors, Actor,            KEY_TABLE
+  Query.categoryKeys.parent,                Category,         KEY_TABLE
+  Query.categoryKeys.children,              Category,         KEY_TABLE
+  Query.recentlyCreatedFilmsBatched.films,  Film,             KEY_TABLE
+  Query.nestedRecentlyCreatedFilms.films,   Film,             KEY_TABLE
+  Query.serviceFilmById.film,               Film,             KEY_TABLE
+  Query.occupantsBatch.occupants,           AddressOccupant,  KEY_TABLE
+  Query.schemaAEvents.events,               Event,            KEY_TABLE
+  Query.referredFilm.referrer,              ,                 KEY_TABLE
+  Query.referredFilm.referrers,             ,                 KEY_TABLE
+  Query.handedReferredFilm.film,            FilmReferrer,     KEY_TABLE
+  Query.filmBox.details.language,           Language,         KEY_TABLE
+  Mutation.rentFilmPayload.rental,          Rental,           FIRST_HOP
+  Film.languageSplit,                       Language,         FIRST_HOP
+  Film.actors,                              Actor,            FIRST_HOP
+  Film.conditionedActors,                   Actor,            KEY_TABLE
+  Film.details.language,                    Language,         FIRST_HOP
+  Language.films,                           Film,             FIRST_HOP
+  Customer.address,                         Address,          KEY_TABLE
+  Category.parent,                          Category,         FIRST_HOP
+  Category.children,                        Category,         FIRST_HOP
+  Category.grandparent,                     Category,         KEY_TABLE
   """)
 
 # A lift read through a member states its columns as one read off columns does: the key's own columns
 # read off each record the member returns, bound where the query starts, here at the key's own table.
 # How the values are read is the one difference between the two.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column",
     where: "coordinate IN ('Query.recentlyCreatedFilmsBatched.films', 'Query.occupantsBatch.occupants')", rows: """
-  coordinate,                              read,     key_position, read_table, read_column, bound_table, bound_column
-  Query.recentlyCreatedFilmsBatched.films, ACCESSOR, 0,            film,       film_id,     film,        film_id
-  Query.occupantsBatch.occupants,          ACCESSOR, 0,            address,    address_id,  address,     address_id
+  coordinate,                              read,     key_position, read_table, read_column
+  Query.recentlyCreatedFilmsBatched.films, ACCESSOR, 0,            film,       film_id
+  Query.occupantsBatch.occupants,          ACCESSOR, 0,            address,    address_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column",
+    where: "coordinate IN ('Query.recentlyCreatedFilmsBatched.films', 'Query.occupantsBatch.occupants')", rows: """
+  coordinate,                              key_position, bound_table, bound_column
+  Query.recentlyCreatedFilmsBatched.films, 0,            film,        film_id
+  Query.occupantsBatch.occupants,          0,            address,     address_id
   """)
 
 # A child of a row graphitron selected is never a lift off records handed over. Film.details.language
 # sits under the film row a plain FilmSplitDetails passes on, its path taking a step, which is all the
 # handed rule's second arm asks besides records handed over; that arm starts at the key table, so were it
 # to admit a selected row, the lift would start at the film table instead of at its hop into language.
-extend schema @assertEmpty(relation: "graphitron_occurrence_producer_lift", where: """
-  coordinate = 'Film.details.language' AND (origin = 'SOURCE' OR start = 'KEY_TABLE')
+extend schema @assertEmpty(relation: "graphitron_occurrence_source_key", where: """
+  coordinate = 'Film.details.language' AND key_of = 'SOURCE'
+  """)
+extend schema @assertEmpty(relation: "graphitron_occurrence_lift", where: """
+  coordinate = 'Film.details.language' AND start = 'KEY_TABLE'
   """)
 extend schema @assertContains(relation: "graphitron_occurrence_source_table", rows: """
   coordinate,            basis
@@ -347,8 +386,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_first_hop", rows: "
 # they hold: the target's where they are of the field's table, the source's where the field returns
 # a union (Query.occupantsBatch.occupants, Query.handedReferredFilm.film) or a service takes them as
 # its keys (Query.filmKeySummaries), whatever the service returns.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_candidate", rows: """
-  coordinate,                              found_by, table_name, origin
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_candidate", rows: """
+  coordinate,                              found_by, table_name, key_of
   Query.filmKeySummaries.keyCensus,        RECORD,   film,       SOURCE
   Query.filmKeySummaries.languages,        RECORD,   film,       SOURCE
   Query.handedReferredFilm.film,           NAME,     film,       SOURCE
@@ -360,20 +399,20 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_candi
 
 # A key read through a member names the member, its one candidate: the record component the
 # payload's class offers, so the frame calls that member on the parent.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_accessor", rows: """
-  coordinate,                              slot_class_name,                                                            slot_method_name
-  Query.recentlyCreatedFilmsBatched.films, no.sikt.graphitron.rewrite.test.services.CreateFilmsPayload,                films
-  Query.nestedRecentlyCreatedFilms.films,  no.sikt.graphitron.rewrite.test.services.NestedFilmsPayloadHolder$Payload,  films
-  Query.filmKeySummaries.keyCensus,        no.sikt.graphitron.rewrite.test.services.FilmKeySummary,                    film
-  Query.filmKeySummaries.languages,        no.sikt.graphitron.rewrite.test.services.FilmKeySummary,                    film
-  Query.occupantsBatch.occupants,          no.sikt.graphitron.rewrite.test.services.OccupantsBatchPayload,             addresses
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_accessor", rows: """
+  coordinate,                              slot_class_name,                                                                      slot_method_name
+  Query.recentlyCreatedFilmsBatched.films, no.sikt.graphitron.rewrite.test.services.CreateFilmsPayload,                          films
+  Query.nestedRecentlyCreatedFilms.films,  no.sikt.graphitron.rewrite.test.services.NestedFilmsPayloadHolder$Payload,            films
+  Query.filmKeySummaries.keyCensus,        no.sikt.graphitron.rewrite.test.services.FilmKeySummary,                              film
+  Query.filmKeySummaries.languages,        no.sikt.graphitron.rewrite.test.services.FilmKeySummary,                              film
+  Query.occupantsBatch.occupants,          no.sikt.graphitron.rewrite.test.services.OccupantsBatchPayload,                       addresses
   Query.schemaAEvents.events,              no.sikt.graphitron.rewrite.test.services.MultiSchemaEventRecordService$SchemaAEvents, events
-  Query.handedReferredFilm.film,           no.sikt.graphitron.rewrite.test.services.HandedFilm,                        film
+  Query.handedReferredFilm.film,           no.sikt.graphitron.rewrite.test.services.HandedFilm,                                  film
   """)
 
 # The event key is multischema_a's, the schema the record class is generated under, and not
 # multischema_b's, whose table has the same bare name.
-extend schema @assertContains(relation: "graphitron_occurrence_producer_lift", rows: """
+extend schema @assertContains(relation: "graphitron_occurrence_source_key", rows: """
   coordinate,                 key_schema,    key_table, key_constraint
   Query.schemaAEvents.events, multischema_a, event,     event_pkey
   """)

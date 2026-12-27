@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_NAME_MATCHED_KEY_COLUMN;
@@ -25,7 +25,7 @@ import static no.sikt.graphitron.model.Tables.SQL_NAME_MATCHED_KEY_COLUMN;
  *
  * <p>One statement, at the grain of one key column of one re-reading occurrence: the routine
  * result's column of each name beside the primary-key column of that name on the table the
- * occurrence's fill names ({@code graphitron_occurrence_producer_lift}, read {@code COLUMNS}), in key
+ * occurrence's fill names ({@code graphitron_occurrence_source_key}, read {@code COLUMNS}), in key
  * order. {@code sql_name_matched_key_column} holds only total pairings, since a capture missing one
  * key column would filter on a partial key and re-read a row the routine did not return.
  */
@@ -39,7 +39,7 @@ public final class RoutineCaptureQuery {
      */
     public static Map<String, List<Pair>> pairs(StoreHandle store, Collection<String> reReading) {
         var co = GRAPHITRON_OCCURRENCE.as("re_reading");
-        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var kr = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
         var pr = GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
         var nm = SQL_NAME_MATCHED_KEY_COLUMN;
         var src = SQL_COLUMN.as("source_column");

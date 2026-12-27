@@ -8,7 +8,7 @@
 SELECT DISTINCT p.graph_name, p.coordinate, s.source_name AS slot_source_name, s.class_name AS slot_class_name,
        s.method_name AS slot_method_name, s.descriptor AS slot_descriptor, 'NAME' AS found_by,
        et.source_name AS table_source_name, et.table_schema, et.table_name,
-       CASE WHEN tt.kind IN ('INTERFACE', 'UNION') THEN 'SOURCE' ELSE 'TARGET' END AS origin
+       CASE WHEN tt.kind IN ('INTERFACE', 'UNION') THEN 'SOURCE' ELSE 'TARGET' END AS key_of
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

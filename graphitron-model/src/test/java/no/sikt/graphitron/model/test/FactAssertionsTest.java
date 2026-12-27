@@ -33,12 +33,12 @@ class FactAssertionsTest {
         var file = FactAssertions.read(write("holds.graphqls", """
             extend schema @factDocument(path: "scenarios/field-key-row")
 
-            extend schema @assertContains(relation: "graphitron_occurrence_producer_lift", rows: \"""
+            extend schema @assertContains(relation: "graphitron_occurrence_source_key", rows: \"""
               coordinate,                      read
               Query.filmDetailsBatch.language, COLUMNS
               \""")
 
-            extend schema @assertAbsent(relation: "graphitron_occurrence_producer_lift", rows: \"""
+            extend schema @assertAbsent(relation: "graphitron_occurrence_source_key", rows: \"""
               coordinate,                      read
               Query.filmDetailsBatch.language, ACCESSOR
               \""")
@@ -55,7 +55,7 @@ class FactAssertionsTest {
         var file = FactAssertions.read(write("false.graphqls", """
             extend schema @factDocument(path: "scenarios/field-key-row")
 
-            extend schema @assertContains(relation: "graphitron_occurrence_producer_lift", rows: \"""
+            extend schema @assertContains(relation: "graphitron_occurrence_source_key", rows: \"""
               coordinate,                      read
               Query.filmDetailsBatch.language, ACCESSOR
               \""")
@@ -69,7 +69,7 @@ class FactAssertionsTest {
         var file = FactAssertions.read(write("whole.graphqls", """
             extend schema @factDocument(path: "scenarios/field-key-row")
             extend schema @assertEmpty(relation: "graphitron_entry_defect")
-            extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: \"""
+            extend schema @expectEquals(relation: "graphitron_occurrence_source_key", rows: \"""
               coordinate
               Query.filmDetailsBatch.language
               \""")

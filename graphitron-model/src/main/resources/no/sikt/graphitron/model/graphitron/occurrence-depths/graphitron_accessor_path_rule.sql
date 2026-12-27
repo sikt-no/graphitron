@@ -4,7 +4,7 @@
 -- path calls, reaching the class the member delivers. Only for a field read by its own name: no
 -- @construct field, whose object passes through by graphitron_accessor_path_construct_rule, and no
 -- occurrence a construct's mapping binds, graphitron_occurrence_construct_bound. A producer that takes its keys through its one candidate member reads them there; its
--- member is the lift's, not a path's.
+-- member is the source key's, not a path's.
 SELECT n.graph_name,
        n.coordinate,
        n.target_type,
@@ -34,9 +34,9 @@ SELECT n.graph_name,
                       AND bc.kind = 'CONSTRUCT')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_construct_bound cb
                     WHERE cb.graph_name = o.graph_name AND cb.coordinate = o.coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift_candidate c
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key_candidate c
                     WHERE c.graph_name = n.graph_name AND c.coordinate = n.coordinate
-                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift_candidate c2
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key_candidate c2
                                        WHERE c2.graph_name = c.graph_name AND c2.coordinate = c.coordinate
                                          AND (c2.slot_source_name <> c.slot_source_name
                                               OR c2.slot_class_name <> c.slot_class_name

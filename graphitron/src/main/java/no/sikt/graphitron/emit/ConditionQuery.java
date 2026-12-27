@@ -60,7 +60,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FILTER_CONDI
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 
@@ -716,7 +716,7 @@ public final class ConditionQuery {
      * the key's table and its columns in key order.
      */
     private static Map<String, Keys> keys(StoreHandle store) {
-        var l = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var l = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
         var kc = SQL_CONSTRAINT_COLUMN;

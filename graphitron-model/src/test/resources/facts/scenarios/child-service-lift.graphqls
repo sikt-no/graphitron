@@ -43,19 +43,35 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer",
 
 # Each child is keyed on film's primary key, read off the records handed over, and starts at film:
 # the key's own table, the actors' included, whose first hop leaves on that key.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate LIKE 'Language.filmCards.%' OR coordinate LIKE 'Inventory.filmCard.%'", rows: """
-  coordinate,                  read,    arity, key_table, key_constraint, origin, path_target_type, start
-  Language.filmCards.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor, KEY_TABLE
-  Language.filmCards.language, COLUMNS, ONE,   film,      film_pkey,      SOURCE, Language, KEY_TABLE
-  Inventory.filmCard.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE, Actor, KEY_TABLE
+  coordinate,                  read,    arity, key_table, key_constraint, key_of
+  Language.filmCards.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE
+  Language.filmCards.language, COLUMNS, ONE,   film,      film_pkey,      SOURCE
+  Inventory.filmCard.actors,   COLUMNS, ONE,   film,      film_pkey,      SOURCE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift",
+    where: "coordinate LIKE 'Language.filmCards.%' OR coordinate LIKE 'Inventory.filmCard.%'", rows: """
+  coordinate,                  path_target_type, start
+  Language.filmCards.actors,   Actor,            KEY_TABLE
+  Language.filmCards.language, Language,         KEY_TABLE
+  Inventory.filmCard.actors,   Actor,            KEY_TABLE
   """)
 
 # The key binds at film's own key, not at film_actor's film_id the actors' first hop arrives on.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column",
     where: "coordinate LIKE 'Language.filmCards.%' OR coordinate LIKE 'Inventory.filmCard.%'", rows: """
-  coordinate,                  key_position, read_table, read_column, bound_table, bound_column
-  Language.filmCards.actors,   0,            film,       film_id,     film,        film_id
-  Language.filmCards.language, 0,            film,       film_id,     film,        film_id
-  Inventory.filmCard.actors,   0,            film,       film_id,     film,        film_id
+  coordinate,                  key_position, read_table, read_column
+  Language.filmCards.actors,   0,            film,       film_id
+  Language.filmCards.language, 0,            film,       film_id
+  Inventory.filmCard.actors,   0,            film,       film_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column",
+    where: "coordinate LIKE 'Language.filmCards.%' OR coordinate LIKE 'Inventory.filmCard.%'", rows: """
+  coordinate,                  key_position, bound_table, bound_column
+  Language.filmCards.actors,   0,            film,        film_id
+  Language.filmCards.language, 0,            film,        film_id
+  Inventory.filmCard.actors,   0,            film,        film_id
   """)

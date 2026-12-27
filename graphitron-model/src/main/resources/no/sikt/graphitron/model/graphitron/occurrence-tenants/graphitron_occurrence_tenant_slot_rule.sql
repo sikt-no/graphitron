@@ -155,7 +155,7 @@ SELECT s.graph_name,
           JOIN sql_column pc
             ON pc.source_name = dt.table_source_name AND pc.table_schema = dt.table_schema
            AND pc.table_name = dt.table_name AND pc.column_name = tf.parent_column
-          JOIN graphitron_occurrence_producer_lift kr
+          JOIN graphitron_occurrence_source_key kr
             ON kr.graph_name = p.graph_name AND kr.coordinate = p.coordinate AND kr.read = 'COLUMNS'
            AND kr.key_source_name = dt.table_source_name AND kr.key_schema = dt.table_schema
            AND kr.key_table = dt.table_name

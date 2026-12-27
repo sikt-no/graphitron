@@ -27,7 +27,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ERROR_HANDLER_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
@@ -40,7 +40,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * the rows written, lifted by their keys ({@code graphitron_occurrence_result_lift}, read through
  * {@link LiftQuery#writes}); their node ids ({@code graphitron_occurrence_node_id_type_over_table}); or a payload,
  * whose fields each read the rows written by the keys the store states read off them
- * ({@code graphitron_occurrence_producer_lift}, a child load {@link ChildLoadQuery} reads), encode
+ * ({@code graphitron_occurrence_source_key}, a child load {@link ChildLoadQuery} reads), encode
  * their node ids, or carry the errors ({@code graphitron_errors_field}).
  *
  * <p>Admission is those facts being present. Whether the schema is valid is the build's question,
@@ -275,7 +275,7 @@ public final class InsertQuery {
         static Answers read(StoreHandle store, String kind) {
             var lifts = new HashMap<String, LiftQuery.Row>();
             LiftQuery.writes(store).forEach(l -> lifts.put(l.coordinate(), l));
-            var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+            var kr = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
             var payloadLifts = java.util.Set.copyOf(store.dsl().select(kr.COORDINATE).from(kr)
                 .where(kr.GRAPH_NAME.eq(store.graphName())).fetch(kr.COORDINATE));
             var nodesByName = new HashMap<String, NodeIdEncoderQuery.Node>();

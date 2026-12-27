@@ -14,8 +14,8 @@ type Query {
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", where: "coordinate = 'Shelf.labelUppercase'", rows: """
-  coordinate,           read,    key_table,  key_constraint,  origin
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key", where: "coordinate = 'Shelf.labelUppercase'", rows: """
+  coordinate,           read,    key_table,  key_constraint,  key_of
   Shelf.labelUppercase, COLUMNS, film_shelf, film_shelf_pkey, SOURCE
   """)
 

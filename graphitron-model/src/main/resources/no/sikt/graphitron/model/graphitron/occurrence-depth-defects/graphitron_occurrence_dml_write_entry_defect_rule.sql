@@ -51,8 +51,8 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
   FROM graphitron_occurrence_producer_cardinality w
   JOIN graphitron_occurrence o
     ON o.graph_name = w.graph_name AND o.parent_coordinate = w.coordinate AND o.kind = 'FIELD'
-  JOIN graphitron_occurrence_producer_lift l
-    ON l.graph_name = o.graph_name AND l.coordinate = o.coordinate AND l.origin = 'TARGET'
+  JOIN graphitron_occurrence_source_key l
+    ON l.graph_name = o.graph_name AND l.coordinate = o.coordinate AND l.key_of = 'TARGET'
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
   LEFT JOIN graphitron_field_target ft

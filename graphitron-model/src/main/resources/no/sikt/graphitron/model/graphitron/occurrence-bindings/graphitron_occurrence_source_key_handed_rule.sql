@@ -1,4 +1,5 @@
--- Lift handed rule: the rows the occurrence-bindings stage writes into graphitron_occurrence_producer_lift
+-- Source key handed rule: the rows the occurrence-bindings stage writes into
+-- graphitron_occurrence_source_key, with the lift each starts,
 -- for a child selection under rows its parent handed over rather than selected: a re-fetch of the
 -- source's own rows, a selection whose path takes any step off the handed record, and a re-read of
 -- the target's rows out of a routine's result. A handed table record is sure to hold its primary key
@@ -28,7 +29,7 @@ SELECT p.graph_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
        k.constraint_name AS key_constraint,
-       'TARGET' AS origin,
+       'TARGET' AS key_of,
        (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
           FROM graphitron_path_need n
          WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) AS path_target_type,
@@ -82,7 +83,7 @@ SELECT p.graph_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
        k.constraint_name AS key_constraint,
-       'SOURCE' AS origin,
+       'SOURCE' AS key_of,
        -- The need the query walks: the one whose first hop leaves on the key, else the producer's one need.
        COALESCE(ck.target_type,
                 (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
@@ -180,7 +181,7 @@ SELECT p.graph_name,
        (SELECT k.constraint_name FROM sql_constraint k
          WHERE k.source_name = b.table_source_name AND k.table_schema = b.table_schema
            AND k.table_name = b.table_name AND k.constraint_type = 'PRIMARY KEY') AS key_constraint,
-       'TARGET' AS origin,
+       'TARGET' AS key_of,
        -- The need the query walks: the one its start hop is on.
        ck.target_type AS path_target_type,
        'FIRST_HOP' AS start

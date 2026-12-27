@@ -24,7 +24,7 @@ import java.util.stream.Stream;
  * <pre>{@code
  * extend schema @factDocument(path: "scenarios/field-key-row")
  *
- * extend schema @assertContains(relation: "graphitron_occurrence_producer_lift", rows: """
+ * extend schema @assertContains(relation: "graphitron_occurrence_source_key", rows: """
  *   coordinate,                       read
  *   Query.filmKeySummaries.keyCensus, ACCESSOR
  *   """)

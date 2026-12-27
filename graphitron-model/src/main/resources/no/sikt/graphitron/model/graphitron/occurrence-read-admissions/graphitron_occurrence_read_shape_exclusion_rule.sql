@@ -8,7 +8,7 @@ SELECT r.graph_name, r.coordinate, 'CONDITION' AS exclusion
   FROM graphitron_occurrence_read r
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate AND p.start = 'CHILD'
-  LEFT JOIN graphitron_occurrence_producer_lift kr
+  LEFT JOIN graphitron_occurrence_source_key kr
     ON kr.graph_name = p.graph_name AND kr.coordinate = p.coordinate
  WHERE r.graph_name = ?1
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_condition_signature cs
@@ -35,11 +35,11 @@ SELECT r.graph_name, r.coordinate, 'ROUTINE_STEP'
    AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
                     WHERE tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name)
 UNION ALL
--- KEY: no key read off the parent's value, off its columns or through a member, as the lift stores them.
+-- KEY: no key read off the parent's value, off its columns or through a member, as the source key stores them.
 SELECT r.graph_name, r.coordinate, 'KEY'
   FROM graphitron_occurrence_read r
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate AND p.start = 'CHILD'
  WHERE r.graph_name = ?1
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift_column lc
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key_column lc
                     WHERE lc.graph_name = p.graph_name AND lc.coordinate = p.coordinate)

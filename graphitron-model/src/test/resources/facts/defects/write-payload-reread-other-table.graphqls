@@ -117,16 +117,28 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer",
   Mutation.retitleFilmWithLanguage.language, LOOKUP, CHILD
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
-  coordinate,                                read,    arity, key_table, origin, path_target_type, start
-  Mutation.renameActorAsFilm.film,           COLUMNS, ONE,   actor,     SOURCE, Film, KEY_TABLE
-  Mutation.restockInventory.film,            COLUMNS, ONE,   inventory, SOURCE, Film, KEY_TABLE
-  Mutation.restockInventory.inventory,       COLUMNS, ONE,   inventory, TARGET, Inventory, KEY_TABLE
-  Mutation.retitleFilmWithActors.actors,     COLUMNS, ONE,   film,      SOURCE, Actor, KEY_TABLE
-  Mutation.retitleFilmWithActors.film,       COLUMNS, ONE,   film,      TARGET, Film, KEY_TABLE
-  Mutation.retitleFilmWithLanguage.film,     COLUMNS, ONE,   film,      TARGET, Film, KEY_TABLE
-  Mutation.retitleFilmWithLanguage.language, COLUMNS, ONE,   film,      SOURCE, Language, KEY_TABLE
+  coordinate,                                read,    arity, key_table, key_of
+  Mutation.renameActorAsFilm.film,           COLUMNS, ONE,   actor,     SOURCE
+  Mutation.restockInventory.film,            COLUMNS, ONE,   inventory, SOURCE
+  Mutation.restockInventory.inventory,       COLUMNS, ONE,   inventory, TARGET
+  Mutation.retitleFilmWithActors.actors,     COLUMNS, ONE,   film,      SOURCE
+  Mutation.retitleFilmWithActors.film,       COLUMNS, ONE,   film,      TARGET
+  Mutation.retitleFilmWithLanguage.film,     COLUMNS, ONE,   film,      TARGET
+  Mutation.retitleFilmWithLanguage.language, COLUMNS, ONE,   film,      SOURCE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                                path_target_type, start
+  Mutation.renameActorAsFilm.film,           Film,             KEY_TABLE
+  Mutation.restockInventory.film,            Film,             KEY_TABLE
+  Mutation.restockInventory.inventory,       Inventory,        KEY_TABLE
+  Mutation.retitleFilmWithActors.actors,     Actor,            KEY_TABLE
+  Mutation.retitleFilmWithActors.film,       Film,             KEY_TABLE
+  Mutation.retitleFilmWithLanguage.film,     Film,             KEY_TABLE
+  Mutation.retitleFilmWithLanguage.language, Language,         KEY_TABLE
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_reach",

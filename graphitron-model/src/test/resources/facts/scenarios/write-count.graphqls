@@ -108,7 +108,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write",
   Mutation.dropKeyedFilms,         DELETE, ANSWER_INPUT_KEY
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate LIKE 'Mutation.update%'", rows: """
   coordinate,                            arity
   Mutation.updateFilmPayload.film,       ONE

@@ -1,11 +1,12 @@
--- Lift selected rule: the rows the occurrence-bindings stage writes into graphitron_occurrence_producer_lift
+-- Source key selected rule: the rows the occurrence-bindings stage writes into
+-- graphitron_occurrence_source_key, with the lift each starts,
 -- for a child producer under a row graphitron selected, its declaring type's own or the one a
 -- nesting field above it reads off. Where its first hop is the whole path, keyed on the key the hop's
--- columns are exactly on its arrival, target origin, else on its departure, source origin, a list's
+-- columns are exactly on its arrival, the target's, else on its departure, the source's, a list's
 -- rows each its own key's; the step states either, by the columns, so a hop from a table to itself is
 -- read the right way round. A load states a primary or unique key, never the foreign key. Every
--- other has source origin on the source's primary key, stated only where the source has one: source
--- origin needs it, and a split from a table without one is left to the walk rather than refused
+-- other is keyed on the source's primary key, stated only where the source has one: a key of the
+-- source needs it, and a split from a table without one is left to the walk rather than refused
 -- here. The query starts at the first hop where it stated the key, else at the key's own table.
 -- Either way it walks the need its start hop is on, else the producer's one need.
 SELECT p.graph_name,
@@ -16,7 +17,7 @@ SELECT p.graph_name,
        COALESCE(ck.key_schema, src.table_schema) AS key_schema,
        COALESCE(ck.key_table, src.table_name) AS key_table,
        COALESCE(ck.key_constraint, pk.constraint_name) AS key_constraint,
-       CASE WHEN ck.side = 'TO' THEN 'TARGET' ELSE 'SOURCE' END AS origin,
+       CASE WHEN ck.side = 'TO' THEN 'TARGET' ELSE 'SOURCE' END AS key_of,
        -- The need the query walks: the one its start hop is on, else the producer's one need.
        COALESCE(ck.target_type,
                 (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END

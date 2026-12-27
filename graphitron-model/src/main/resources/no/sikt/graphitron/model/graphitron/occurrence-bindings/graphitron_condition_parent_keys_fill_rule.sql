@@ -14,7 +14,7 @@ SELECT DISTINCT pr.graph_name, pr.source_name, pr.source_line, pr.source_column,
    AND dp.position = cp.position AND dp.parameter_name = pr.target_name
   JOIN graphitron_occurrence_call_method cm
     ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call
-  JOIN graphitron_occurrence_producer_lift l
+  JOIN graphitron_occurrence_source_key l
     ON l.graph_name = o.graph_name AND l.coordinate = o.field_coordinate
  WHERE pr.graph_name = ?1 AND pr.directive_name = 'condition' AND pr.owner = 'condition'
    AND pr.target_kind = 'NAME' AND pr.bound_to = '$parentKeys'

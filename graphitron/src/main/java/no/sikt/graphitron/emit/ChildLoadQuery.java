@@ -27,9 +27,11 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COM
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_SLOT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_SLOT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -54,9 +56,10 @@ public final class ChildLoadQuery {
     private ChildLoadQuery() {}
 
     /**
-     * One column of the key a child's page is correlated by, as its lift states it
-     * ({@code graphitron_occurrence_producer_lift_column}): the column of the parent's table the value
-     * is read off, and the column of the table the page starts at that it equals.
+     * One column of the key a child's page is correlated by: the column of the parent's table the value
+     * is read off, as its source key states it ({@code graphitron_occurrence_source_key_column}), and
+     * the column of the table the page starts at that it equals, as its lift binds it
+     * ({@code graphitron_occurrence_lift_column}).
      */
     public record Correlation(ColumnRef key, ColumnRef base) {
         public Correlation {
@@ -80,7 +83,7 @@ public final class ChildLoadQuery {
      * order, the hops on from that table to the shared one, none where the page starts at it, its frame
      * and connection, whether its parent hands it several keys ({@code manyKeys}: a list of records, or a
      * member handing one) rather than one, and whether each key reaches at most one row
-     * ({@code slotted}, as {@code graphitron_occurrence_producer_lift_slot} states it), so that a list over several
+     * ({@code slotted}, as {@code graphitron_occurrence_lift_slot} states it), so that a list over several
      * keys answers one slot per key, null where a key reaches no row or a record was null, and otherwise
      * every row the keys reach in their order. A list's page has no page size and surfaces no facets:
      * each parent reads every row its keys reach.
@@ -229,23 +232,29 @@ public final class ChildLoadQuery {
         var ft = GRAPHITRON_FIELD_TARGET;
         var te = GRAPHITRON_TABLETYPE;
         var cc = GRAPHITRON_CONNECTION_CARRIER;
-        var kr = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var kr = GRAPHITRON_OCCURRENCE_LIFT;
+        var sk = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
         var ts = GRAPHITRON_TABLETYPE_SESSION;
         var m = STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
-        var lc = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
-        var lc0 = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN.as("child_load_first_key_column");
+        var lc = GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
+        var lb = GRAPHITRON_OCCURRENCE_LIFT_COLUMN;
+        var lc0 = GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN.as("child_load_first_key_column");
+        var lb0 = GRAPHITRON_OCCURRENCE_LIFT_COLUMN.as("child_load_first_bound_column");
         var fc = SQL_COLUMN.as("child_load_key_column");
         var tc = SQL_COLUMN.as("child_load_base_column");
-        // The key's columns as the lift states them, read off the parent and bound where the page starts, in key order.
+        // The key's columns, read off the parent as the source key states them and bound where the page
+        // starts as the lift does, in key order.
         var correlation = multiset(select(fc.COLUMN_NAME, fc.JOOQ_NAME, fc.BINDING_TYPE, fc.DATABASE_TYPE,
                     tc.COLUMN_NAME, tc.JOOQ_NAME, tc.BINDING_TYPE, tc.DATABASE_TYPE)
-                .from(lc)
+                .from(lb)
+                .join(lc).on(lc.GRAPH_NAME.eq(lb.GRAPH_NAME), lc.COORDINATE.eq(lb.COORDINATE),
+                    lc.KEY_POSITION.eq(lb.SOURCE_KEY_POSITION))
                 .join(fc).on(fc.SOURCE_NAME.eq(lc.READ_SOURCE_NAME), fc.TABLE_SCHEMA.eq(lc.READ_SCHEMA),
                     fc.TABLE_NAME.eq(lc.READ_TABLE), fc.COLUMN_NAME.eq(lc.READ_COLUMN))
-                .join(tc).on(tc.SOURCE_NAME.eq(lc.BOUND_SOURCE_NAME), tc.TABLE_SCHEMA.eq(lc.BOUND_SCHEMA),
-                    tc.TABLE_NAME.eq(lc.BOUND_TABLE), tc.COLUMN_NAME.eq(lc.BOUND_COLUMN))
-                .where(lc.GRAPH_NAME.eq(kr.GRAPH_NAME), lc.COORDINATE.eq(kr.COORDINATE))
-                .orderBy(lc.KEY_POSITION))
+                .join(tc).on(tc.SOURCE_NAME.eq(lb.BOUND_SOURCE_NAME), tc.TABLE_SCHEMA.eq(lb.BOUND_SCHEMA),
+                    tc.TABLE_NAME.eq(lb.BOUND_TABLE), tc.COLUMN_NAME.eq(lb.BOUND_COLUMN))
+                .where(lb.GRAPH_NAME.eq(kr.GRAPH_NAME), lb.COORDINATE.eq(kr.COORDINATE))
+                .orderBy(lb.KEY_POSITION))
             .convertFrom(rs -> rs.map(r -> new Correlation(new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
                 new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));
         // The hops on from the table the key binds, toward the need the lift walks: after the one the
@@ -279,15 +288,15 @@ public final class ChildLoadQuery {
         // admission lets a loaded child's condition be stated on.
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
         // Whether the lift answers each key in a slot of its own, as the store decides it.
-        var slot = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_SLOT;
+        var slot = GRAPHITRON_OCCURRENCE_LIFT_SLOT;
         var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
         var out = new LinkedHashMap<String, Load>();
         store.dsl()
             .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
                 te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lc0.READ_SOURCE_NAME, lc0.READ_SCHEMA, lc0.READ_TABLE, correlation,
                 m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
-                org.jooq.impl.DSL.row(lc0.BOUND_SOURCE_NAME, lc0.BOUND_SCHEMA, lc0.BOUND_TABLE), steps, res.SHAPE,
-                kr.ARITY, field(exists(selectOne().from(slot)
+                org.jooq.impl.DSL.row(lb0.BOUND_SOURCE_NAME, lb0.BOUND_SCHEMA, lb0.BOUND_TABLE), steps, res.SHAPE,
+                sk.ARITY, field(exists(selectOne().from(slot)
                     .where(slot.GRAPH_NAME.eq(kr.GRAPH_NAME), slot.COORDINATE.eq(kr.COORDINATE)))))
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
@@ -295,7 +304,10 @@ public final class ChildLoadQuery {
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
             .join(te).on(te.GRAPH_NAME.eq(o.GRAPH_NAME), te.TYPE_NAME.eq(item))
             .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE))
-            .leftJoin(lc0).on(lc0.GRAPH_NAME.eq(kr.GRAPH_NAME), lc0.COORDINATE.eq(kr.COORDINATE), lc0.KEY_POSITION.eq(0))
+            // The source key the lift starts from.
+            .join(sk).on(sk.GRAPH_NAME.eq(kr.GRAPH_NAME), sk.COORDINATE.eq(kr.SOURCE_KEY_COORDINATE))
+            .leftJoin(lc0).on(lc0.GRAPH_NAME.eq(sk.GRAPH_NAME), lc0.COORDINATE.eq(sk.COORDINATE), lc0.KEY_POSITION.eq(0))
+            .leftJoin(lb0).on(lb0.GRAPH_NAME.eq(kr.GRAPH_NAME), lb0.COORDINATE.eq(kr.COORDINATE), lb0.KEY_POSITION.eq(0))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
             .leftJoin(m).on(m.GRAPH_NAME.eq(o.GRAPH_NAME))
             .leftJoin(bt).on(bt.GRAPH_NAME.eq(o.GRAPH_NAME), bt.COORDINATE.eq(o.COORDINATE),

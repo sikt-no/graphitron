@@ -44,13 +44,22 @@ extend schema @expectEquals(relation: "graphitron_occurrence_connection",
   """)
 
 # Every field is lifted off the rows written, or encodes their node ids.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate LIKE 'Mutation.%.%'", rows: """
-  coordinate,                      read,    arity, key_table, origin, path_target_type, start
-  Mutation.renameFilms.films,      COLUMNS, MANY,  film,      TARGET, Film, KEY_TABLE
-  Mutation.renameFilms.languages,  COLUMNS, MANY,  film,      SOURCE, Language, KEY_TABLE
-  Mutation.retitleFilms.films,     COLUMNS, MANY,  film,      TARGET, Film, KEY_TABLE
-  Mutation.retitleFilms.languages, COLUMNS, MANY,  film,      SOURCE, Language, KEY_TABLE
+  coordinate,                      read,    arity, key_table, key_of
+  Mutation.renameFilms.films,      COLUMNS, MANY,  film,      TARGET
+  Mutation.renameFilms.languages,  COLUMNS, MANY,  film,      SOURCE
+  Mutation.retitleFilms.films,     COLUMNS, MANY,  film,      TARGET
+  Mutation.retitleFilms.languages, COLUMNS, MANY,  film,      SOURCE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate,                      path_target_type, start
+  Mutation.renameFilms.films,      Film,             KEY_TABLE
+  Mutation.renameFilms.languages,  Language,         KEY_TABLE
+  Mutation.retitleFilms.films,     Film,             KEY_TABLE
+  Mutation.retitleFilms.languages, Language,         KEY_TABLE
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type",

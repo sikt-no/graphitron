@@ -1,5 +1,5 @@
 # Where a child producer's key is read off its parent and what it binds, per position in the key
-# (graphitron_occurrence_producer_lift_column), each way the lift states its start. Every child here
+# (graphitron_occurrence_source_key_column, graphitron_occurrence_lift_column), each way the lift states its start. Every child here
 # is batched, so each is a producer with a lift.
 #
 # Language.films keys on language's primary key, the source's, and its query starts at its one hop:
@@ -37,10 +37,18 @@ type Query {
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_column", rows: """
-  coordinate,      key_position, read_table, read_column, bound_table, bound_column
-  Film.actors,     0,            film,       film_id,     film_actor,  film_id
-  Film.filmActors, 0,            film,       film_id,     film,        film_id
-  Film.language,   0,            film,       language_id, language,    language_id
-  Language.films,  0,            language,   language_id, film,        language_id
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column", rows: """
+  coordinate,      key_position, read_table, read_column
+  Film.actors,     0,            film,       film_id
+  Film.filmActors, 0,            film,       film_id
+  Film.language,   0,            film,       language_id
+  Language.films,  0,            language,   language_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column", rows: """
+  coordinate,      key_position, bound_table, bound_column
+  Film.actors,     0,            film_actor,  film_id
+  Film.filmActors, 0,            film,        film_id
+  Film.language,   0,            language,    language_id
+  Language.films,  0,            film,        language_id
   """)

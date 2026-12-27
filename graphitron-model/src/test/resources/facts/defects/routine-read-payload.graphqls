@@ -106,7 +106,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail",
 
 # The call hands many keys under the query root, whatever the field declares, and as many as the
 # field declares under a write.
-extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
     where: "coordinate IN ('Query.wrapped.films', 'Query.single.film', 'Query.singleNonNull.film', 'Mutation.rent.rental')", rows: """
   coordinate,               arity
   Query.wrapped.films,      MANY
@@ -115,4 +115,4 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
   Mutation.rent.rental,     ONE
   """)
 
-extend schema @assertEmpty(relation: "graphitron_occurrence_producer_lift", where: "coordinate = 'Query.langs.languages'")
+extend schema @assertEmpty(relation: "graphitron_occurrence_source_key", where: "coordinate = 'Query.langs.languages'")

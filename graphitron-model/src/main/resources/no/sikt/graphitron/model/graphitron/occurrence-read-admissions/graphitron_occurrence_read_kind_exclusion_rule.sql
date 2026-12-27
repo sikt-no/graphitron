@@ -8,7 +8,7 @@ SELECT r.graph_name, r.coordinate, 'LOOKUP' AS exclusion
   JOIN graphitron_occurrence_producer p ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
  WHERE r.graph_name = ?1
    AND (p.kind = 'LOOKUP'
-          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift kr
+          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key kr
                            WHERE kr.graph_name = p.graph_name AND kr.coordinate = p.coordinate)
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
                     WHERE lk.graph_name = p.graph_name AND lk.coordinate = p.coordinate))

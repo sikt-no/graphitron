@@ -29,7 +29,7 @@ SELECT DISTINCT m.graph_name,
     ON p.graph_name = o.graph_name AND p.coordinate = o.field_coordinate
    AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
   -- Its batch keyed on the parent's primary key, read off the parent's row.
-  JOIN graphitron_occurrence_producer_lift l
+  JOIN graphitron_occurrence_source_key l
     ON l.graph_name = p.graph_name AND l.coordinate = p.coordinate
    AND l.read = 'COLUMNS' AND l.key_constraint IS NOT NULL
   JOIN graphitron_occurrence_source_table st

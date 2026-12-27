@@ -58,7 +58,7 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
   JOIN graphitron_occurrence child
     ON child.graph_name = o.graph_name AND child.parent_coordinate = o.coordinate AND child.kind = 'FIELD'
-  JOIN graphitron_occurrence_producer_lift l
+  JOIN graphitron_occurrence_source_key l
     ON l.graph_name = child.graph_name AND l.coordinate = child.coordinate
   JOIN graphitron_field df ON df.graph_name = child.graph_name AND df.coordinate = child.element_coordinate
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND f.is_list AND df.is_list
@@ -152,13 +152,13 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r
     ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate AND r.shape = 'CONNECTION'
-  JOIN graphitron_occurrence_producer_lift l
+  JOIN graphitron_occurrence_source_key l
     ON l.graph_name = p.graph_name AND l.coordinate = p.coordinate
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE p.graph_name = ?1 AND p.start = 'CHILD'
    AND (l.arity = 'MANY'
-        OR l.origin = 'TARGET'
+        OR l.key_of = 'TARGET'
            AND (l.read = 'ACCESSOR'
                 OR EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
                             WHERE st.graph_name = p.graph_name AND st.coordinate = p.coordinate
