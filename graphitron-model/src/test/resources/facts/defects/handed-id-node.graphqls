@@ -1,0 +1,91 @@
+"An id field of an object a producer hands its records to encodes the node its own occurrence names: the occurrence's node id decisions say which, and an id naming several nodes, or a node whose table is not the records', is refused where it is written rather than left with no fetcher."
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  title: String
+}
+type Language implements Node @table(name: "language") @node {
+  id: ID!
+  name: String
+}
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  title: String! @field(name: "TITLE")
+}
+type FilmContent implements Content & Node @table(name: "content") @discriminator(value: "FILM") @node {
+  id: ID!
+  title: String! @field(name: "TITLE")
+}
+type ShortContent implements Content & Node @table(name: "content") @discriminator(value: "SHORT") @node {
+  id: ID!
+  title: String! @field(name: "TITLE")
+}
+
+input FilmInput @table(name: "film") { title: String }
+input ContentInput @table(name: "content") { title: String @field(name: "TITLE") }
+
+type FilmPayload {
+  "The written film's id, by the one node over film."
+  id: ID
+  "The same id, the node named."
+  named: ID @nodeId(typeName: "Film")
+  "Another node's id, over film's foreign key: no id of the written row."
+  languageId: ID @nodeId @reference(path: [{key: "film_language_id_fkey"}])
+  "Another node named, whose table is not film."
+  languageNamed: ID @nodeId(typeName: "Language")
+}
+
+type ContentPayload {
+  "One member of the shared table named: one node, whose ids its table alone tells apart from nothing else named."
+  filmContentId: ID @nodeId(typeName: "FilmContent")
+  "The discriminated interface named: both members, each told apart on the shared table by its value."
+  contentId: ID @nodeId(typeName: "Content")
+}
+
+type CarriedFilmPayload {
+  "The handed film's id, the node named."
+  named: ID @nodeId(typeName: "Film")
+  "Another node named, whose table is not film."
+  languageNamed: ID @nodeId(typeName: "Language")
+}
+
+type Query {
+  films: [Film!]!
+  carryFilm(id: Int!): CarriedFilmPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+}
+
+type Mutation {
+  createFilm(input: FilmInput!): FilmPayload @mutation(typeName: INSERT, table: "film")
+  createContent(input: ContentInput!): ContentPayload @mutation(typeName: INSERT, table: "content")
+}
+
+# Each id occurrence's own decisions: one node each, but the interface's id, whose two members share
+# content and name the container telling them apart.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_over_table",
+    where: "coordinate LIKE 'Mutation.%' OR coordinate LIKE 'Query.carryFilm.%'", rows: """
+  coordinate,                           node_type_name, basis,                   table_name, discriminating_container
+  Mutation.createFilm.id,               Film,           WRITTEN_TABLE_NODE_TYPE, film,
+  Mutation.createFilm.named,            Film,           EXPLICIT_TYPE_NAME,      film,
+  Mutation.createFilm.languageId,       Language,       TARGET_TABLE_NODE_TYPE,  language,
+  Mutation.createFilm.languageNamed,    Language,       EXPLICIT_TYPE_NAME,      language,
+  Mutation.createContent.filmContentId, FilmContent,    EXPLICIT_TYPE_NAME,      content,
+  Mutation.createContent.contentId,     FilmContent,    EXPLICIT_TYPE_NAME,      content,    Content
+  Mutation.createContent.contentId,     ShortContent,   EXPLICIT_TYPE_NAME,      content,    Content
+  Query.carryFilm.named,                Film,           EXPLICIT_TYPE_NAME,      film,
+  Query.carryFilm.languageNamed,        Language,       EXPLICIT_TYPE_NAME,      language,
+  """)
+
+# The interface's id has nothing to encode from, so it is refused at its @nodeId; an id of another
+# node than the records' is refused there too, and under a write as an id of another table.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "coordinate LIKE '%Payload.%'", rows: """
+  coordinate,                        code
+  ContentPayload.contentId,          NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  FilmPayload.languageId,            WRITE_ID_OF_ANOTHER_TABLE
+  FilmPayload.languageNamed,         NODE_ID_LANDS_ON_TABLE
+  FilmPayload.languageNamed,         WRITE_ID_OF_ANOTHER_TABLE
+  CarriedFilmPayload.languageNamed,  NODE_ID_LANDS_ON_TABLE
+  """)
