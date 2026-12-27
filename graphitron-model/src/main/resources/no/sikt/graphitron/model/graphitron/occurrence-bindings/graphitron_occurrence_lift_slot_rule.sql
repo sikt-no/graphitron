@@ -4,7 +4,8 @@
 -- one path and answers no slots. The re-read of records an occurrence returned that starts at their
 -- own table walks no path either, but binds that table by its primary key, one row per key.
 SELECT l.graph_name,
-       l.coordinate
+       l.coordinate,
+       l.landing_type
   FROM graphitron_occurrence_lift l
   LEFT JOIN graphitron_join_path jp
     ON jp.graph_name = l.graph_name AND jp.coordinate = l.coordinate AND jp.target_type = l.path_target_type

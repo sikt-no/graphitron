@@ -5,9 +5,13 @@
 -- re-read walks no path. A root routine write's records lift along the field's path when the path
 -- lands on the records' table and every step joins by column pairs: its rows are its function's, so
 -- the query starts at the path's first hop, whose arrival is keyed by the routine's columns matched to
--- it, and every later step is a hop after it.
-SELECT p.graph_name, p.coordinate, 'TARGET' AS origin, CAST(NULL AS VARCHAR) AS path_target_type,
-       'KEY_TABLE' AS start
+-- it, and every later step is a hop after it. Either lands as the field's type. A root service
+-- handing back records of an interface whose participants are on tables of their own lifts each
+-- participant's records from that participant's table, by its primary key, landing as the
+-- participant its table tells apart: one lift per participant table. Participants a discriminator
+-- tells apart share their table, and the interface's own lift reads it for all of them.
+SELECT p.graph_name, p.coordinate, ft.target_type_name AS landing_type, 'TARGET' AS origin,
+       FALSE AS walks_path, 'KEY_TABLE' AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r
     ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
@@ -21,7 +25,7 @@ SELECT p.graph_name, p.coordinate, 'TARGET' AS origin, CAST(NULL AS VARCHAR) AS 
    AND tt.table_name = r.table_name
  WHERE p.graph_name = ?1 AND p.kind IN ('SERVICE', 'INSERT', 'UPDATE') AND r.shape IN ('SINGLE_RECORD', 'RECORD_LIST')
 UNION ALL
-SELECT p.graph_name, p.coordinate, 'TARGET', s.target_type, 'FIRST_HOP'
+SELECT p.graph_name, p.coordinate, ft.target_type_name, 'TARGET', TRUE, 'FIRST_HOP'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r
     ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
@@ -47,3 +51,12 @@ SELECT p.graph_name, p.coordinate, 'TARGET', s.target_type, 'FIRST_HOP'
                       AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_column c
                                        WHERE c.graph_name = a.graph_name AND c.coordinate = a.coordinate
                                          AND c.target_type = a.target_type AND c.position = a.position))
+UNION ALL
+SELECT p.graph_name, p.coordinate, pt.participant_type, 'TARGET', FALSE, 'KEY_TABLE'
+  FROM graphitron_occurrence_producer p
+  JOIN graphitron_occurrence_producer_result r
+    ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
+  JOIN graphitron_occurrence_participant pt
+    ON pt.graph_name = p.graph_name AND pt.coordinate = p.coordinate AND pt.recognized_by = 'TABLE'
+ WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND p.start = 'ROOT'
+   AND r.shape IN ('SINGLE_RECORD', 'RECORD_LIST')

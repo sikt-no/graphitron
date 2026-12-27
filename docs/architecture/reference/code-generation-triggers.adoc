@@ -480,6 +480,11 @@ written rows, and a root routine write's rows along its path. Its derived table 
 records, so `graphitron_occurrence_lift_column` states the column each value is read off them as
 well; a routine's rows are read by the result columns the path's first step pairs with the key of
 the table it arrives at. A child service therefore has a source key and a lift at one coordinate.
+A lift is keyed by the type its rows land as (`landing_type`), so one row is always one query from
+one derived table: a plain lift lands as its field's type, and so does one over an interface whose
+participants a discriminator tells apart on the table they share, as that interface; a root
+`@service` handing back records of an interface whose participants are on tables of their own is
+one lift per participant table, landing as the participant the table tells apart.
 
 An output occurrence's source is the value its parent holds, as the parent's producer read it: a
 row of a table-bound parent's table, a table record as rows of its table, any other class as an

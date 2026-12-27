@@ -253,7 +253,7 @@ public final class ChildLoadQuery {
                     fc.TABLE_NAME.eq(lc.READ_TABLE), fc.COLUMN_NAME.eq(lc.READ_COLUMN))
                 .join(tc).on(tc.SOURCE_NAME.eq(lb.BOUND_SOURCE_NAME), tc.TABLE_SCHEMA.eq(lb.BOUND_SCHEMA),
                     tc.TABLE_NAME.eq(lb.BOUND_TABLE), tc.COLUMN_NAME.eq(lb.BOUND_COLUMN))
-                .where(lb.GRAPH_NAME.eq(kr.GRAPH_NAME), lb.COORDINATE.eq(kr.COORDINATE))
+                .where(lb.GRAPH_NAME.eq(kr.GRAPH_NAME), lb.COORDINATE.eq(kr.COORDINATE), lb.LANDING_TYPE.eq(kr.LANDING_TYPE))
                 .orderBy(lb.KEY_POSITION))
             .convertFrom(rs -> rs.map(r -> new Correlation(new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
                 new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));
@@ -297,7 +297,8 @@ public final class ChildLoadQuery {
                 m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
                 org.jooq.impl.DSL.row(lb0.BOUND_SOURCE_NAME, lb0.BOUND_SCHEMA, lb0.BOUND_TABLE), steps, res.SHAPE,
                 sk.ARITY, field(exists(selectOne().from(slot)
-                    .where(slot.GRAPH_NAME.eq(kr.GRAPH_NAME), slot.COORDINATE.eq(kr.COORDINATE)))))
+                    .where(slot.GRAPH_NAME.eq(kr.GRAPH_NAME), slot.COORDINATE.eq(kr.COORDINATE),
+                        slot.LANDING_TYPE.eq(kr.LANDING_TYPE)))))
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(res).on(res.GRAPH_NAME.eq(o.GRAPH_NAME), res.COORDINATE.eq(o.COORDINATE))
@@ -307,7 +308,8 @@ public final class ChildLoadQuery {
             // The source key the lift starts from.
             .join(sk).on(sk.GRAPH_NAME.eq(kr.GRAPH_NAME), sk.COORDINATE.eq(kr.SOURCE_KEY_COORDINATE))
             .leftJoin(lc0).on(lc0.GRAPH_NAME.eq(sk.GRAPH_NAME), lc0.COORDINATE.eq(sk.COORDINATE), lc0.KEY_POSITION.eq(0))
-            .leftJoin(lb0).on(lb0.GRAPH_NAME.eq(kr.GRAPH_NAME), lb0.COORDINATE.eq(kr.COORDINATE), lb0.KEY_POSITION.eq(0))
+            .leftJoin(lb0).on(lb0.GRAPH_NAME.eq(kr.GRAPH_NAME), lb0.COORDINATE.eq(kr.COORDINATE),
+                lb0.LANDING_TYPE.eq(kr.LANDING_TYPE), lb0.KEY_POSITION.eq(0))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
             .leftJoin(m).on(m.GRAPH_NAME.eq(o.GRAPH_NAME))
             .leftJoin(bt).on(bt.GRAPH_NAME.eq(o.GRAPH_NAME), bt.COORDINATE.eq(o.COORDINATE),

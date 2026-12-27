@@ -61,3 +61,32 @@ extend schema @assertContains(relation: "graphitron_occurrence_call_method", row
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: """
   coordinate IN ('Mutation.searchAllNullable', 'Mutation.searchAll')
   """)
+
+# Each root service re-reads the records it hands back from their own tables, one lift per
+# participant table, landing as the participant the table tells apart, keyed by that table's primary
+# key read off the records; none lands as Searchable, which no table binds.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
+  coordinate,                 landing_type, origin, path_target_type, start
+  Mutation.searchAll,         Actor,        TARGET, ,                 KEY_TABLE
+  Mutation.searchAll,         Film,         TARGET, ,                 KEY_TABLE
+  Mutation.searchAllNullable, Actor,        TARGET, ,                 KEY_TABLE
+  Mutation.searchAllNullable, Film,         TARGET, ,                 KEY_TABLE
+  Query.search,               Actor,        TARGET, ,                 KEY_TABLE
+  Query.search,               Film,         TARGET, ,                 KEY_TABLE
+  Query.searchOne,            Actor,        TARGET, ,                 KEY_TABLE
+  Query.searchOne,            Film,         TARGET, ,                 KEY_TABLE
+  Query.searchWithGone,       Actor,        TARGET, ,                 KEY_TABLE
+  Query.searchWithGone,       Film,         TARGET, ,                 KEY_TABLE
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column", where: "coordinate = 'Query.search'", rows: """
+  coordinate,   landing_type, key_position, bound_table, bound_column, read_table, read_column
+  Query.search, Actor,        0,            actor,       actor_id,     actor,      actor_id
+  Query.search, Film,         0,            film,        film_id,      film,       film_id
+  """)
+
+# Each re-read finds at most one row per key, by its table's primary key, so it answers in slots.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_slot", where: "coordinate = 'Query.search'", rows: """
+  coordinate,   landing_type
+  Query.search, Actor
+  Query.search, Film
+  """)

@@ -231,7 +231,7 @@ public final class LiftQuery {
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
-                ft.FIELD_NAME.eq(f.FIELD_NAME))
+                ft.FIELD_NAME.eq(f.FIELD_NAME), ft.TARGET_TYPE_NAME.eq(l.LANDING_TYPE))
             .join(t).on(t.SOURCE_NAME.eq(res.TABLE_SOURCE_NAME), t.TABLE_SCHEMA.eq(res.TABLE_SCHEMA),
                 t.TABLE_NAME.eq(res.TABLE_NAME))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
@@ -256,13 +256,14 @@ public final class LiftQuery {
             .select(p.COORDINATE, ft.TARGET_TYPE_NAME, res.SHAPE, p.START, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
                 t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME))
             .from(p)
-            // The store states which producers lift; the table they lift from is their records'.
+            // The store states which producers lift; the table they lift from is their records'. The lift
+            // landing as the field's type: one per participant table is the polymorphic lift's.
             .join(l).on(l.GRAPH_NAME.eq(p.GRAPH_NAME), l.COORDINATE.eq(p.COORDINATE), l.ORIGIN.eq("TARGET"))
             .join(res).on(res.GRAPH_NAME.eq(l.GRAPH_NAME), res.COORDINATE.eq(l.COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
-                ft.FIELD_NAME.eq(f.FIELD_NAME))
+                ft.FIELD_NAME.eq(f.FIELD_NAME), ft.TARGET_TYPE_NAME.eq(l.LANDING_TYPE))
             .join(t).on(t.SOURCE_NAME.eq(res.TABLE_SOURCE_NAME), t.TABLE_SCHEMA.eq(res.TABLE_SCHEMA),
                 t.TABLE_NAME.eq(res.TABLE_NAME))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
@@ -301,7 +302,7 @@ public final class LiftQuery {
             .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
-                ft.FIELD_NAME.eq(f.FIELD_NAME))
+                ft.FIELD_NAME.eq(f.FIELD_NAME), ft.TARGET_TYPE_NAME.eq(l.LANDING_TYPE))
             // The path's first step, whose followers are the hops.
             .join(first).on(first.GRAPH_NAME.eq(p.GRAPH_NAME), first.COORDINATE.eq(p.COORDINATE),
                 first.TARGET_TYPE.eq(ft.TARGET_TYPE_NAME), first.POSITION.eq(0))

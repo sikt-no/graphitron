@@ -91,3 +91,13 @@ extend schema @assertContains(relation: "graphitron_occurrence_call_method", row
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: """
   coordinate IN ('Query.contentSearchOne', 'Mutation.contentSearchManyNullable', 'Mutation.contentSearchMany')
   """)
+
+# A service handing back rows of a discriminated interface's table re-reads them in one query over
+# that table, landing as the interface, whichever participant each row's column names.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "origin = 'TARGET'", rows: """
+  coordinate,                         landing_type, path_target_type, start
+  Mutation.contentSearchMany,         Content,      ,                 KEY_TABLE
+  Mutation.contentSearchManyNullable, Content,      ,                 KEY_TABLE
+  Query.contentSearchOne,             Content,      ,                 KEY_TABLE
+  Query.fanItemsByService,            FanItem,      ,                 KEY_TABLE
+  """)

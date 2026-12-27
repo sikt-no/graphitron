@@ -98,17 +98,18 @@ extend schema @assertContains(relation: "graphitron_occurrence_producer_result",
 # Which producers lift, and from which table: each service whose field's type is bound to its
 # records' table, at a root or under an object, from Query and Mutation alike. The payload's data
 # field, the scalar and the records under a type no table binds lift nothing.
+# Each lands as its field's type, one lift per producer.
 extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "origin = 'TARGET'", rows: """
-  coordinate,             path_target_type, start
-  Film.castMembers,       ,                 KEY_TABLE
-  Film.languageByService, ,                 KEY_TABLE
-  Mutation.filmById,      ,                 KEY_TABLE
-  Mutation.filmsByIds,    ,                 KEY_TABLE
-  Query.filmActorsByIds,  ,                 KEY_TABLE
-  Query.filmById,         ,                 KEY_TABLE
-  Query.filmsAsIterable,  ,                 KEY_TABLE
-  Query.filmsAsSet,       ,                 KEY_TABLE
-  Query.filmsByIds,       ,                 KEY_TABLE
+  coordinate,             landing_type, path_target_type, start
+  Film.castMembers,       FilmActor,    ,                 KEY_TABLE
+  Film.languageByService, Language,     ,                 KEY_TABLE
+  Mutation.filmById,      Film,         ,                 KEY_TABLE
+  Mutation.filmsByIds,    Film,         ,                 KEY_TABLE
+  Query.filmActorsByIds,  FilmActor,    ,                 KEY_TABLE
+  Query.filmById,         Film,         ,                 KEY_TABLE
+  Query.filmsAsIterable,  Film,         ,                 KEY_TABLE
+  Query.filmsAsSet,       Film,         ,                 KEY_TABLE
+  Query.filmsByIds,       Film,         ,                 KEY_TABLE
   """)
 
 # A re-read binds its records' table's primary key at that table, reading each column off the records

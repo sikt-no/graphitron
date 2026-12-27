@@ -9,6 +9,9 @@ import org.jooq.impl.DSL;
 import java.util.Collections;
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_SLOT;
@@ -79,15 +82,25 @@ public final class OccurrenceLifts {
             "graphitron_occurrence_source_key_selected_rule");
         RuleText.fill(dsl, k, keyKey, ruleColumns, "graphitron", "occurrence-bindings", rules,
             Collections.nCopies(rules.size(), new Object[] {graph}));
-        var liftKey = List.of(l.GRAPH_NAME, l.COORDINATE);
-        var liftColumns = List.of(l.GRAPH_NAME, l.COORDINATE, l.ORIGIN, l.PATH_TARGET_TYPE, l.START);
-        var liftIdentity = List.of(l.GRAPH_NAME, l.COORDINATE, l.ORIGIN);
-        // Every source key whose rule states a start starts a query from it; a call's states none. The
-        // re-read of the records an occurrence's own call or write returned is its own rule's.
+        var liftKey = List.of(l.GRAPH_NAME, l.COORDINATE, l.LANDING_TYPE);
+        var liftColumns = List.of(l.GRAPH_NAME, l.COORDINATE, l.LANDING_TYPE, l.ORIGIN, l.WALKS_PATH, l.START);
+        var liftIdentity = List.of(l.GRAPH_NAME, l.COORDINATE, l.LANDING_TYPE, l.ORIGIN);
+        // Every source key whose rule states a start starts a query from it; a call's states none. It
+        // walks the need its rule names and lands as that need's type, else walks none and lands as
+        // its field's type. The re-read of the records an occurrence's own call or write returned is
+        // its own rule's.
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var ft = GRAPHITRON_FIELD_TARGET;
         RuleText.fill(dsl, l, List.of(), liftColumns, dsl
-            .select(List.<SelectField<?>>of(staged(k.GRAPH_NAME), staged(k.COORDINATE), inline("SOURCE"),
-                staged(l.PATH_TARGET_TYPE), staged(l.START)))
+            .select(List.<SelectField<?>>of(staged(k.GRAPH_NAME), staged(k.COORDINATE),
+                DSL.coalesce(staged(l.PATH_TARGET_TYPE), ft.TARGET_TYPE_NAME), inline("SOURCE"),
+                DSL.field(staged(l.PATH_TARGET_TYPE).isNotNull()), staged(l.START)))
             .from(RuleText.staged(k).as("s"))
+            .join(o).on(o.GRAPH_NAME.eq(staged(k.GRAPH_NAME)), o.COORDINATE.eq(staged(k.COORDINATE)))
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
+                ft.FIELD_NAME.eq(f.FIELD_NAME))
             .where(staged(l.START).isNotNull()));
         addRuleRows(dsl, l, liftColumns, "graphitron_occurrence_lift_result_rule", graph);
         RuleText.prune(dsl, l, liftIdentity, noCondition(), graph);
@@ -111,27 +124,31 @@ public final class OccurrenceLifts {
         columnRuleColumns.addAll(List.of(b.BOUND_SOURCE_NAME, b.BOUND_SCHEMA, b.BOUND_TABLE, b.BOUND_COLUMN));
         RuleText.fill(dsl, c, columnKey, columnRuleColumns, "graphitron", "occurrence-bindings",
             "graphitron_occurrence_source_key_column_rule", graph);
-        var boundKey = List.of(b.GRAPH_NAME, b.COORDINATE, b.KEY_POSITION);
-        var boundColumns = List.of(b.GRAPH_NAME, b.COORDINATE, b.ORIGIN, b.KEY_POSITION, b.BOUND_SOURCE_NAME,
-            b.BOUND_SCHEMA, b.BOUND_TABLE, b.BOUND_COLUMN, b.READ_SOURCE_NAME, b.READ_SCHEMA, b.READ_TABLE,
-            b.READ_COLUMN);
+        var boundKey = List.of(b.GRAPH_NAME, b.COORDINATE, b.LANDING_TYPE, b.KEY_POSITION);
+        var boundColumns = List.of(b.GRAPH_NAME, b.COORDINATE, b.LANDING_TYPE, b.ORIGIN, b.KEY_POSITION,
+            b.BOUND_SOURCE_NAME, b.BOUND_SCHEMA, b.BOUND_TABLE, b.BOUND_COLUMN, b.READ_SOURCE_NAME, b.READ_SCHEMA,
+            b.READ_TABLE, b.READ_COLUMN);
         Field<String> none = DSL.castNull(String.class);
+        // A bound column is the lift's that starts from the source key, landing as that lift does.
+        var sl0 = GRAPHITRON_OCCURRENCE_LIFT.as("source_lift");
         RuleText.fill(dsl, b, List.of(), boundColumns, dsl
-            .select(List.<SelectField<?>>of(staged(c.GRAPH_NAME), staged(c.COORDINATE), inline("SOURCE"),
-                staged(c.KEY_POSITION), staged(b.BOUND_SOURCE_NAME), staged(b.BOUND_SCHEMA), staged(b.BOUND_TABLE),
-                staged(b.BOUND_COLUMN), none, none, none, none))
+            .select(List.<SelectField<?>>of(staged(c.GRAPH_NAME), staged(c.COORDINATE), sl0.LANDING_TYPE,
+                inline("SOURCE"), staged(c.KEY_POSITION), staged(b.BOUND_SOURCE_NAME), staged(b.BOUND_SCHEMA),
+                staged(b.BOUND_TABLE), staged(b.BOUND_COLUMN), none, none, none, none))
             .from(RuleText.staged(c).as("s"))
+            .join(sl0).on(sl0.GRAPH_NAME.eq(staged(c.GRAPH_NAME)), sl0.COORDINATE.eq(staged(c.COORDINATE)),
+                sl0.ORIGIN.eq("SOURCE"))
             .where(staged(b.BOUND_COLUMN).isNotNull()));
         // A re-read's columns, read off the records returned, from its own rule over the lifts merged.
         addRuleRows(dsl, b, boundColumns, "graphitron_occurrence_lift_result_column_rule", graph);
-        var boundIdentity = List.of(b.GRAPH_NAME, b.COORDINATE, b.KEY_POSITION, b.ORIGIN);
+        var boundIdentity = List.of(b.GRAPH_NAME, b.COORDINATE, b.LANDING_TYPE, b.KEY_POSITION, b.ORIGIN);
         RuleText.prune(dsl, b, boundIdentity, noCondition(), graph);
         RuleText.prune(dsl, c, columnKey, noCondition(), graph);
         RuleText.merge(dsl, c, columnKey, columnKey, columnColumns, graph);
         RuleText.merge(dsl, b, boundKey, boundIdentity, boundColumns, graph);
         var sl = GRAPHITRON_OCCURRENCE_LIFT_SLOT;
-        RuleText.stage(dsl, sl, List.of(sl.GRAPH_NAME, sl.COORDINATE), List.of(sl.GRAPH_NAME, sl.COORDINATE),
-            noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_lift_slot_rule",
+        RuleText.stage(dsl, sl, List.of(sl.GRAPH_NAME, sl.COORDINATE, sl.LANDING_TYPE),
+            List.of(sl.GRAPH_NAME, sl.COORDINATE, sl.LANDING_TYPE), noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_lift_slot_rule",
             graph);
     }
 
