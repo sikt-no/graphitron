@@ -658,6 +658,23 @@ class FieldBuilder {
                 .forEach((path, resolved) -> nestedResolutions.computeIfAbsent(path, k -> new LinkedHashMap<>())
                     .put(participant.typeName(), resolved));
         }
+        // Temporary, until the walk is gone: a participant table no node of the id lands on, which
+        // the store accepts and its condition answers with no row, stands on a sibling
+        // participant's resolution, the walk asking only that the participant has a filter.
+        argResolutions.forEach((argName, byParticipant) -> {
+            var landed = byParticipant.values().stream()
+                .filter(r -> !(r instanceof NodeIdLeafResolver.Resolved.Rejected)).findFirst();
+            if (landed.isEmpty()) return;
+            byParticipant.replaceAll((participantName, resolved) -> {
+                if (!(resolved instanceof NodeIdLeafResolver.Resolved.Rejected)) return resolved;
+                var plan = plans.get(participantName);
+                var byArg = new LinkedHashMap<>(plan.byArgName());
+                byArg.put(argName, landed.get());
+                plans.put(participantName, new NodeIdArgPlan(Map.copyOf(byArg), plan.firstRequiredSameTableHit(),
+                    plan.dispatchedArgNames(), plan.participant()));
+                return landed.get();
+            });
+        });
         var targets = new LinkedHashMap<String, NodeIdArgTarget>();
         argResolutions.forEach((argName, byParticipant) -> {
             var decodes = decodesOf(byParticipant);

@@ -144,7 +144,7 @@ SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code,
 UNION ALL
 -- A polymorphic id graphitron does not generate yet, at the @nodeId: a valid id, decoded per member
 -- only at a @service parameter, where every member node decodes, and compared only by a filter on
--- the rows its field reads, where a member is on each of their tables. Anywhere else the value binds
+-- the rows its field reads, where each member lands on a table the field reads or on none. Anywhere else the value binds
 -- a predicate over a path or a @condition, is a lookup's key, or is encoded. A routine's
 -- parameter, a root's or a child's step, holds one key column's value, which names one node type, so
 -- it is no slot for a polymorphic id either. Quiet where the field runs an @externalField, whose
@@ -183,23 +183,41 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                                                           WHERE nt.graph_name = so.graph_name
                                                             AND nt.coordinate = so.coordinate
                                                             AND nt.node_type_name = m.member_type_name)))
-   -- A filter comparing the id on the rows its field reads: a member on every table the field reads,
-   -- its key compared there, an id of a member elsewhere answering no row. Not where a path or a
-   -- @condition takes the id, nor where it is a lookup's key.
+   -- A filter comparing the id on the rows its field reads: each member node on a table the field
+   -- reads, its key compared there; or reached from it over the one key that carries the member's key
+   -- back to it, graphitron_occurrence_node_id_carried's, compared on the field's own column; or
+   -- stopped where its own need starts, joined to that table by no key, so its ids answer no row, or
+   -- by several, which the stage refuses as ROUTE_AMBIGUOUS. A member reached over a key that carries
+   -- nothing back, or with no need of its own where the field reads several tables, is not compared
+   -- yet. Not where a path or a @condition takes the id, nor where it is a lookup's key.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_filter_term st
                     WHERE st.graph_name = o.graph_name AND st.coordinate = o.coordinate
                       -- A read's: a write, a routine's or a service's field compares nothing here.
                       AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer fp
                                        WHERE fp.graph_name = fo.graph_name AND fp.coordinate = fo.coordinate
                                          AND fp.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE', 'SERVICE'))
-                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_table rb
-                                       WHERE rb.graph_name = fo.graph_name AND rb.coordinate = fo.coordinate
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
+                                        JOIN graphitron_node mn
+                                          ON mn.graph_name = m.graph_name AND mn.type_name = m.member_type_name
+                                       WHERE m.graph_name = cl.graph_name AND m.container_name = cl.named
                                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_type nt
+                                                           JOIN graphitron_occurrence_binding_table rb
+                                                             ON rb.graph_name = fo.graph_name
+                                                            AND rb.coordinate = fo.coordinate
+                                                            AND rb.table_source_name = nt.table_source_name
+                                                            AND rb.table_schema = nt.table_schema
+                                                            AND rb.table_name = nt.table_name
                                                           WHERE nt.graph_name = o.graph_name
                                                             AND nt.coordinate = o.coordinate
-                                                            AND nt.table_source_name = rb.table_source_name
-                                                            AND nt.table_schema = rb.table_schema
-                                                            AND nt.table_name = rb.table_name))
+                                                            AND nt.node_type_name = m.member_type_name)
+                                         AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried cr
+                                                          WHERE cr.graph_name = o.graph_name
+                                                            AND cr.coordinate = o.coordinate
+                                                            AND cr.node_type_name = m.member_type_name)
+                                         AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_stop sp
+                                                          WHERE sp.graph_name = o.graph_name
+                                                            AND sp.coordinate = o.coordinate
+                                                            AND sp.target_type = m.member_type_name))
                       AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                                        WHERE p.graph_name = o.graph_name AND p.coordinate = o.element_coordinate
                                          AND p.directive_name IN ('reference', 'referenceFor', 'condition'))

@@ -8540,14 +8540,15 @@ CREATE TABLE graphitron_entry_defect_member (
   -- The codes each stage names members under, which its defect rule raises at the directive.
   CHECK ((stage = 'table-types' AND code IN ('DISCRIMINATOR_MISSING', 'TABLE_INTERFACE_PARTICIPANT_UNBOUND'))
       OR (stage = 'binding-claims' AND code = 'NODE_ID_MEMBER_NOT_NODE_TYPE')
-      OR (stage = 'occurrence-builds' AND code = 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER'))
+      OR (stage = 'occurrence-builds'
+          AND code IN ('NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', 'NODE_ID_LANDS_ON_TABLE', 'ROUTE_AMBIGUOUS')))
 );
 COMMENT ON TABLE graphitron_entry_defect_member IS 'One member a polymorphic @nodeId''s or a @discriminate''s defect names: one row per defect and member, the defect raised from these rows. For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws an Actor row reading NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, and the NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect at the @nodeId is raised from it.';
 COMMENT ON COLUMN graphitron_entry_defect_member.graph_name IS 'the owning graph''s partition, carried from the directive application';
 COMMENT ON COLUMN graphitron_entry_defect_member.source_name IS 'the file of the directive application, the first of the four columns that are its key in graphql_ast_directive_application_entry';
 COMMENT ON COLUMN graphitron_entry_defect_member.source_line IS 'the directive application''s line, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_member.source_column IS 'the directive application''s column, 1-based, completing its key and, with the two above, the position of the defect raised from this row';
-COMMENT ON COLUMN graphitron_entry_defect_member.code IS 'the defect''s code, NODE_ID_MEMBER_NOT_NODE_TYPE, NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, DISCRIMINATOR_MISSING or TABLE_INTERFACE_PARTICIPANT_UNBOUND; with the four columns before it and the stage, the defect''s key';
+COMMENT ON COLUMN graphitron_entry_defect_member.code IS 'the defect''s code, NODE_ID_MEMBER_NOT_NODE_TYPE, NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, NODE_ID_LANDS_ON_TABLE, ROUTE_AMBIGUOUS, DISCRIMINATOR_MISSING or TABLE_INTERFACE_PARTICIPANT_UNBOUND; with the four columns before it and the stage, the defect''s key';
 COMMENT ON COLUMN graphitron_entry_defect_member.stage IS 'the stage that names the member, which stages this row and prunes its own and raises the defect from it; with the position and the code, that defect''s key. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_member.member_type_name IS 'the member the defect names';
 
@@ -9201,7 +9202,7 @@ CREATE TABLE graphitron_path_need (
   CHECK (target_graph_ref IS NULL OR target_graph_ref = graph_name),
   CHECK (target_type_ref IS NULL OR target_type_ref = target_type)
 );
-COMMENT ON TABLE graphitron_path_need IS 'One type an occurrence must reach from its source: one row per occurrence and target type, with whether the path toward it starts on a table or on an object. For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film and Language, each from a table.';
+COMMENT ON TABLE graphitron_path_need IS 'One type an occurrence must reach from its source: one row per occurrence and target type, with whether the path toward it starts on a table or on an object. For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film and Language, each from a table, and Query.payments(party:), a @nodeId naming a union of Customer and Staff, needs each member from payment.';
 COMMENT ON COLUMN graphitron_path_need.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_path_need.coordinate IS 'the occurrence whose need this is, at its nested coordinate; with the graph, a reference into graphitron_occurrence, so a need goes with the occurrence';
 COMMENT ON COLUMN graphitron_path_need.target_type IS 'the type the occurrence reaches: a field''s target where it has a table or none, an interface carrying @discriminate included, whose page is read off its own table whether its participants share it or sit on tables of their own; each member with a table of a union or a multi-table interface, never that interface itself; for an argument or input field, each type its parent''s needs reach. With the coordinate the key, as a claim is keyed by its element and target type';
@@ -9275,7 +9276,7 @@ COMMENT ON COLUMN graphitron_path_need_table.start_table IS 'the source table th
 COMMENT ON COLUMN graphitron_path_need_table.landing_source_name IS 'the catalog partition of the table the path lands on, null with landing_table';
 COMMENT ON COLUMN graphitron_path_need_table.landing_schema IS 'the SQL schema of the table the path lands on, null with landing_table';
 COMMENT ON COLUMN graphitron_path_need_table.landing_table IS 'the table the path lands on: a table-bound target''s own table, the start table for a target bound to none, and null for a scalar whose declaration writes a path until its steps say where it lands. An attribute and not a key, so a need is one row however its landing is learnt';
-COMMENT ON COLUMN graphitron_path_need_table.rule IS 'the rule whose claim took effect, the one of smallest priority value in graphitron_path_need_precedence among those claiming the occurrence; with the graph, the coordinate and the type a reference to that claim, so the need''s table side goes with it';
+COMMENT ON COLUMN graphitron_path_need_table.rule IS 'the rule whose claim took effect, the one of smallest priority value in graphitron_path_need_precedence among those claiming the occurrence, or nodeIdMember for a member''s own need beside it; with the graph, the coordinate and the type a reference to that claim, so the need''s table side goes with it';
 COMMENT ON COLUMN graphitron_path_need_table.start_graph_ref IS 'the graph half of the start''s graphitron_occurrence_source_table key, nullable so the source table row''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_path_need_table.start_coordinate_ref IS 'the coordinate half of the start''s key, equal to coordinate while the source table row stands';
 COMMENT ON COLUMN graphitron_path_need_table.start_source_ref IS 'the catalog half of the start''s key, equal to start_source_name while the source table row stands';
@@ -14847,6 +14848,7 @@ CREATE TABLE graphitron_path_need_precedence (
   rule        VARCHAR NOT NULL,
   owner_stage VARCHAR NOT NULL,
   priority    INTEGER NOT NULL,
+  additive    BOOLEAN NOT NULL,
   PRIMARY KEY (rule),
   UNIQUE (priority),
   -- What a claim references, so a claim can only carry its rule's priority.
@@ -14854,19 +14856,21 @@ CREATE TABLE graphitron_path_need_precedence (
 );
 COMMENT ON TABLE graphitron_path_need_precedence IS 'One rule that claims what an occurrence must reach from its source, declared once: the stage writing its claims and its place in the order deciding between claims. For example recordParameter is written by occurrence-depths and wins over every other rule.';
 COMMENT ON COLUMN graphitron_path_need_precedence.rule IS 'the rule''s name, and the whole key; its claims are stated by a rule file of its owner stage named for it, which a gate holds to these rows';
+COMMENT ON COLUMN graphitron_path_need_precedence.additive IS 'whether the rule''s claims take effect beside those of the rule that answers at the occurrence rather than competing with them: its target types are no other rule''s, so it outranks none and none outranks it. For example nodeIdMember, the need of each member of the interface or union a @nodeId names, is additive';
 COMMENT ON COLUMN graphitron_path_need_precedence.owner_stage IS 'the stage that stages the rule''s claims and prunes them, a meta_stage key';
-COMMENT ON COLUMN graphitron_path_need_precedence.priority IS 'where the rule stands when several claim one occurrence, the smallest value winning at the occurrence, over every target type the others claim; unique, so one rule answers. A record a service call takes wins over every rule. Between rules no occurrence can meet twice, the shapes of what they read being disjoint, the order is arbitrary and decides nothing';
+COMMENT ON COLUMN graphitron_path_need_precedence.priority IS 'where the rule stands when several claim one occurrence, the smallest value winning at the occurrence, over every target type the others claim; unique, so one rule answers among the rules that are not additive. A record a service call takes wins over every rule. Between rules no occurrence can meet twice, the shapes of what they read being disjoint, the order is arbitrary and decides nothing';
 
 INSERT INTO graphitron_path_need_precedence VALUES
-  ('recordParameter', 'occurrence-depths', 10),
-  ('fieldTableBound', 'occurrence-depths', 20),
-  ('fieldMember', 'occurrence-depths', 30),
-  ('fieldUnbound', 'occurrence-depths', 40),
-  ('argumentCopy', 'occurrence-depths', 50),
-  ('argumentTableBound', 'occurrence-depths', 60),
-  ('argumentMember', 'occurrence-depths', 70),
-  ('argumentUnbound', 'occurrence-depths', 80),
-  ('inputFieldCopy', 'occurrence-depths', 90);
+  ('recordParameter', 'occurrence-depths', 10, FALSE),
+  ('fieldTableBound', 'occurrence-depths', 20, FALSE),
+  ('fieldMember', 'occurrence-depths', 30, FALSE),
+  ('fieldUnbound', 'occurrence-depths', 40, FALSE),
+  ('argumentCopy', 'occurrence-depths', 50, FALSE),
+  ('argumentTableBound', 'occurrence-depths', 60, FALSE),
+  ('argumentMember', 'occurrence-depths', 70, FALSE),
+  ('argumentUnbound', 'occurrence-depths', 80, FALSE),
+  ('inputFieldCopy', 'occurrence-depths', 90, FALSE),
+  ('nodeIdMember', 'occurrence-depths', 100, TRUE);
 
 CREATE TABLE graphitron_path_need_claim (
   graph_name          VARCHAR   NOT NULL,
@@ -18103,7 +18107,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('REREAD_OF_DELETED_ROWS', 'error', 'GRAPHITRON', 'GRAPHITRON_REREAD_OF_DELETED_ROWS',
    'A field re-reads the rows a delete removed, and they are gone once it runs: a delete hands back the keys of its rows, so return their ids.'),
   ('ROUTE_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTE_AMBIGUOUS',
-   'A step reaches its destination by more than one route, a chain link or a sort key''s path element naming a table two keys reach, or a field with no path written between two tables more than one foreign key joins, so the generator has a join to emit and nothing to pick it by; naming the foreign key settles it.'),
+   'A step reaches its destination by more than one route, a chain link or a sort key''s path element naming a table two keys reach, a field with no path written between two tables more than one foreign key joins, or a member of the interface or union a @nodeId names that more than one foreign key joins to the table its field reads, so the generator has a join to emit and nothing to pick it by; naming the foreign key settles it.'),
   ('REFERENCE_FOR_DUPLICATE_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_REFERENCE_FOR_DUPLICATE_TYPE',
    'Two @referenceFor applications on one field name the same type, and only the first one written is used.'),
   ('REFERENCE_FOR_MISPLACED', 'error', 'GRAPHITRON', 'GRAPHITRON_REFERENCE_FOR_MISPLACED',
@@ -18353,7 +18357,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('NODE_ID_SHADOWS_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_SHADOWS_COLUMN',
    'An id with no directive is read as a node''s id, and the node''s table also has a column of that name: the encoded id and the raw column are different values and the SDL has not said which is meant. Write @nodeId to select the node id, or @field(name:) to select the column.'),
   ('NODE_ID_LANDS_ON_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_LANDS_ON_TABLE',
-   'A node id reaches a table other than the node''s: a written path ending elsewhere, or no path where no one foreign key joins the slot''s table to the node''s, so the key the id carries is not on the rows read, nor on the columns of the jOOQ record it is decoded into. Write or correct the @reference path to end on the node''s table.'),
+   'A node id reaches a table other than the node''s: a written path ending elsewhere, or no path where no one foreign key joins the slot''s table to the node''s, so the key the id carries is not on the rows read, nor on the columns of the jOOQ record it is decoded into; or an id named for an interface or union whose members are neither on a table the field reads nor joined to one by a foreign key. Write or correct the @reference path to end on the node''s table.'),
   ('NODE_ID_LANDING_TYPE_DISAGREES', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_LANDING_TYPE_DISAGREES',
    'A @nodeId(typeName:) decodes into a key column of the node''s table that jOOQ binds as another Java type than the column of the slot''s table it lands on, so no predicate compares the two: give both columns the same binding, or write a @reference path to the node''s own table.'),
   ('NODE_ID_SLOT_SHAPE_MISMATCH', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_SLOT_SHAPE_MISMATCH',
@@ -18369,7 +18373,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('NODE_ID_COLUMN_UNNAMED', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_COLUMN_UNNAMED',
    'An argMapping path ends on a @nodeId, naming no key column of it, at a parameter that takes neither the node''s record nor a tuple of its key, or at a $tenant pair, read as the tenant column, and a key column is one the path names: add the column after the id, as filter.actorRef.actor_id. A node id is never handed on as sent; to pass the id as the client sent it, drop @nodeId from the argument.'),
   ('NODE_ID_CONTAINER_NOT_AT_A_SLOT', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_CONTAINER_NOT_AT_A_SLOT',
-   'A @nodeId(typeName:) names an interface or union, which a @nodeId may name anywhere, and here the value reaches no @service parameter or member, the one place graphitron decodes such an id per member yet: name one node type, or move the polymorphic id to the @service input.'),
+   'A @nodeId(typeName:) names an interface or union, which a @nodeId may name anywhere, and here the value reaches neither a @service parameter or member nor a filter each of whose members lands on a table the field reads or on none, the places graphitron decodes such an id per member yet: name one node type, or move the polymorphic id to the @service input or such a filter.'),
   ('NODE_ID_SINGLE_TABLE_CONTAINER', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_SINGLE_TABLE_CONTAINER',
    'A @nodeId(typeName:) names an interface or union that carries @table itself, so its id has one table and no members to decode against: name one of its node types, or make it a @node type.'),
   ('NODE_ID_MEMBER_NOT_NODE_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_MEMBER_NOT_NODE_TYPE',
@@ -18570,8 +18574,6 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A condition adds the predicate of the method it names by className and method, on a @condition or on a path element, and neither name has a default, so without both there is no predicate to add.'),
   ('NODE_ID_TABLE_WITHOUT_RECORD', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_TABLE_WITHOUT_RECORD',
    'A node id is decoded into its node''s key through the node table''s generated record, and jOOQ generated none for this table: generate records for it, or take the id somewhere it is not decoded.'),
-  ('NODE_ID_PARTICIPANT_WITHOUT_NODE', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_PARTICIPANT_WITHOUT_NODE',
-   'A node id filters a field over several tables, each participant decoding the ids of its own node, and one participant''s table has no node of the id, so the filter cannot say which of its rows an id names: give that participant a node, or filter it with a @condition of its own.'),
   ('FILTER_ENUM_COLUMN_NOT_ENUM', 'error', 'GRAPHITRON', 'GRAPHITRON_FILTER_ENUM_COLUMN_NOT_ENUM',
    'A filter argument or input field, or a lookup key, compares a column whose values a Java enum names, a type the database or a converter binds, and is not a GraphQL enum, so a client may send any value where the column holds a closed set: declare a GraphQL enum whose values are the constants of the column''s Java enum, or write a @condition on it with override: true that compares the value as you mean it.'),
   ('FILTER_SCALAR_AGAINST_ARRAY_COLUMN', 'error', 'UNSUPPORTED', 'GRAPHITRON_FILTER_SCALAR_AGAINST_ARRAY_COLUMN',
@@ -18894,7 +18896,7 @@ INSERT INTO meta_relation VALUES
    'The candidates the need writer evaluated as one union of arms, stored, one rule file per arm, so each is a statement H2 plans alone; the union was the costliest statement in the depth loop to plan. Which claim takes effect is the need rule file''s to state, a record a service call takes over every other rule on its occurrence. Written a depth at a time by the depth loop, every rule reading the occurrence''s own source at that depth.'),
   ('graphitron_path_need', 'path-need', 'graphitron',
    'One type an occurrence must reach from its source: one row per occurrence and target type, with whether the path toward it starts on a table or on an object.',
-   'For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film and Language, each from a table.',
+   'For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film and Language, each from a table, and Query.payments(party:), a @nodeId naming a union of Customer and Staff, needs each member from payment.',
    'The need the paths meet, whichever side its source is on: a join path meets a need starting on a table, an accessor path one starting on an object, so graphitron_path references the need and each start kind details it in a subtype of its own, the supertype holding the key, the kind and the target type. Staged by the occurrence-depths stage a depth at a time, the need derived from its staged subtypes; a need a reading no longer states is pruned, taking its subtype, path, steps and stop.'),
   ('graphitron_path_need_table', 'path-need', 'graphitron',
    'One type an occurrence with a table source must reach: one row per occurrence and target type, with the source table it starts on and the table it lands on.',

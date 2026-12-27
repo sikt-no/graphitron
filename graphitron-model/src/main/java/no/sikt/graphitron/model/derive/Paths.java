@@ -64,7 +64,9 @@ import static org.jooq.impl.DSL.when;
  * {@code @nodeId}, whose node is its {@code typeName} or else the type the need reaches, is
  * {@code INFERRED} where exactly one foreign key joins its start and the node's table, in either
  * direction, its target that table; one starting on the node's table, or joined to it by no key or
- * several, stays {@code EMPTY}, which an entry-defect rule judges. The one step it takes is {@link Steps}'s to
+ * several, stays {@code EMPTY}, which an entry-defect rule judges. A member of the interface or union
+ * a {@code @nodeId} names has a need of its own toward its node, inferred alike, and with no key or
+ * several has no path at all, {@link Steps} stopping it with the moves it found. The one step it takes is {@link Steps}'s to
  * write. Any other uncovered field between two tables, the same table included, is a defect the
  * stage holding its facts raises.
  *
@@ -86,6 +88,9 @@ public final class Paths {
     private static final String JOIN = "JOIN";
     private static final String EMPTY = "EMPTY";
     private static final String INFERRED = "INFERRED";
+
+    /** The need rule of a member of the interface or union a {@code @nodeId} names. */
+    static final String MEMBER = "nodeIdMember";
 
     /** The path's columns, its key, and the key with the kind, which a path cannot change in place. */
     static final List<Field<?>> PATH_COLUMNS = List.of(GRAPHITRON_PATH.GRAPH_NAME, GRAPHITRON_PATH.COORDINATE,
@@ -177,7 +182,10 @@ public final class Paths {
         Condition sameTable = n.START_SOURCE_NAME.eq(n.LANDING_SOURCE_NAME)
             .and(n.START_SCHEMA.eq(n.LANDING_SCHEMA))
             .and(n.START_TABLE.eq(n.LANDING_TABLE));
-        Condition empty = sameTable.and(o.KIND.in("FIELD_ARGUMENT", "INPUT_FIELD")
+        // A member of the interface or union a @nodeId names, its own need: inferred over the one key
+        // to its table, and otherwise no path at all, Steps stopping it where it stands.
+        Condition member = n.RULE.eq(MEMBER);
+        Condition empty = sameTable.andNot(member).and(o.KIND.in("FIELD_ARGUMENT", "INPUT_FIELD")
             .or(notExists(selectOne().from(GRAPHITRON_TABLETYPE)
                 .where(GRAPHITRON_TABLETYPE.GRAPH_NAME.eq(n.GRAPH_NAME),
                     GRAPHITRON_TABLETYPE.TYPE_NAME.eq(n.TARGET_TYPE))))
@@ -216,11 +224,11 @@ public final class Paths {
             .leftJoin(cl).on(cl.GRAPH_NAME.eq(o.GRAPH_NAME), cl.COORDINATE.eq(o.ELEMENT_COORDINATE),
                 cl.KIND.eq("NODE_ID"), o.KIND.in("FIELD_ARGUMENT", "INPUT_FIELD"))
             .leftJoin(gn).on(gn.GRAPH_NAME.eq(cl.GRAPH_NAME),
-                gn.TYPE_NAME.eq(coalesce(cl.NAMED, n.TARGET_TYPE)))
+                gn.TYPE_NAME.eq(when(member, n.TARGET_TYPE).otherwise(coalesce(cl.NAMED, n.TARGET_TYPE))))
             .leftJoin(nt).on(nt.GRAPH_NAME.eq(gn.GRAPH_NAME), nt.TYPE_NAME.eq(gn.TYPE_NAME))
             .where(n.GRAPH_NAME.eq(graph), n.LANDING_TABLE.isNotNull())
             .andNot(covered(o, n))
-            .and(empty.or(inferred).or(selfInferred));
+            .and(empty.or(inferred).or(selfInferred).or(member.and(nodeInferred)));
     }
 
     /**

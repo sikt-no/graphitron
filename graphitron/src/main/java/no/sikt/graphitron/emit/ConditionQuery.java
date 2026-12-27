@@ -44,6 +44,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_CONVE
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIST_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_CARRIED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
@@ -89,6 +90,9 @@ public final class ConditionQuery {
 
     private ConditionQuery() {}
 
+    /** The need rule of a member of the interface or union a node id names, toward its own node. */
+    private static final String MEMBER_NEED = "nodeIdMember";
+
     /** The column a term compares, where it binds one. */
     public record Column(String tableSqlName, String sqlName, String javaName, String bindingType) {
         public Column {
@@ -106,10 +110,11 @@ public final class ConditionQuery {
      * path's origin, the steps the path takes from the field's table
      * to the column's, none on an empty path, the record class of the table the path lands on,
      * which a node id decodes into, the list occurrences above it it is read once per element of,
-     * and for a node id binding the row's own table, the nodes it may be there, by type name, each with
-     * the type id an id must carry to be decoded as it on that table and, where a discriminated
-     * container's members share the table, the column and value that say a row is it; and the facet whose filter value it is, {@code null}
-     * where it is no facet's; and the occurrence's own {@code @condition} where it is applied over the
+     * and for a node id the nodes it may be on the row's table, on it or with their key carried back
+     * to a column of it, by type name, each with the type id an id must carry to be decoded as it on
+     * that table and, where a discriminated container's members share the table, the column and
+     * value that say a row is it; and the facet whose filter value it is, {@code null} where it is no
+     * facet's; and the occurrence's own {@code @condition} where it is applied over the
      * same need's steps, which the term and the call then share one {@code EXISTS} over, so both hold
      * on the same row the path reaches.
      */
@@ -422,15 +427,17 @@ public final class ConditionQuery {
         // where each decodes the id as a node of its own.
         var nodeIdBindings = field(select(countDistinct(n.BOUND)).from(n)
             .where(n.GRAPH_NAME.eq(o.GRAPH_NAME), n.COORDINATE.eq(o.COORDINATE)));
-        // The nodes a node id binds on the row's own table, each with the type id an id must carry to be
-        // decoded as it there, and where a discriminated container's members share the table, the
-        // column and value that say a row is it; none where it binds no node on that table.
+        // The nodes a node id binds on the row's own table, or whose key one foreign key carries back to
+        // a column of it, each with the type id an id must carry to be decoded as it there, and where a
+        // discriminated container's members share the table, the column and value that say a row is
+        // it; none where it binds no node on that table.
         var nk = GRAPHITRON_OCCURRENCE_NODE_ID.as("nk");
         var nt = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE.as("nt");
         var gn = GRAPHITRON_NODE;
         var dp = GRAPHITRON_DISCRIMINATED_PARTICIPANT;
         var dc = GRAPHITRON_DISCRIMINATE_COLUMN;
         var dcol = SQL_COLUMN.as("dcol");
+        var cr = GRAPHITRON_OCCURRENCE_NODE_ID_CARRIED.as("cr");
         var members = multiset(select(nt.NODE_TYPE_NAME, gn.TYPE_ID, dcol.JOOQ_NAME, dp.DISCRIMINATOR_VALUE)
                 .from(nk)
                 .join(nt).on(nt.GRAPH_NAME.eq(nk.GRAPH_NAME), nt.COORDINATE.eq(nk.COORDINATE),
@@ -442,7 +449,11 @@ public final class ConditionQuery {
                 .leftJoin(dcol).on(dcol.SOURCE_NAME.eq(dc.TABLE_SOURCE_NAME), dcol.TABLE_SCHEMA.eq(dc.TABLE_SCHEMA),
                     dcol.TABLE_NAME.eq(dc.TABLE_NAME), dcol.COLUMN_NAME.eq(dc.COLUMN_NAME))
                 .where(nk.GRAPH_NAME.eq(o.GRAPH_NAME), nk.COORDINATE.eq(o.COORDINATE), nk.POSITION.eq(0),
-                    nk.TABLE_SOURCE_NAME.eq(rbSource), nk.TABLE_SCHEMA.eq(rbSchema), nk.TABLE_NAME.eq(rbTable))
+                    nk.TABLE_SOURCE_NAME.eq(rbSource).and(nk.TABLE_SCHEMA.eq(rbSchema)).and(nk.TABLE_NAME.eq(rbTable))
+                        .or(exists(selectOne().from(cr).where(cr.GRAPH_NAME.eq(nk.GRAPH_NAME),
+                            cr.COORDINATE.eq(nk.COORDINATE), cr.NODE_TYPE_NAME.eq(nk.NODE_TYPE_NAME),
+                            cr.POSITION.eq(0), cr.TABLE_SOURCE_NAME.eq(rbSource), cr.TABLE_SCHEMA.eq(rbSchema),
+                            cr.TABLE_NAME.eq(rbTable)))))
                 .orderBy(nt.NODE_TYPE_NAME))
             .convertFrom(r -> r.map(m -> new Member(m.value1(), m.value2(), m.value3() == null ? Optional.empty()
                 : Optional.of(new Discriminator(m.value3(), m.value4())))));
@@ -469,9 +480,10 @@ public final class ConditionQuery {
                 p.ORIGIN, oc.TABLE_NAME, pn.TARGET_TYPE, lt.RECORD_CLASS_FQN, lists, members)
                 .from(o)
                 .join(st).on(st.GRAPH_NAME.eq(o.GRAPH_NAME), st.COORDINATE.eq(o.COORDINATE))
+                // The need toward the row's type, not one a member of a polymorphic id's has of its own.
                 .leftJoin(pn).on(pn.GRAPH_NAME.eq(o.GRAPH_NAME), pn.COORDINATE.eq(o.COORDINATE),
                     pn.START_SOURCE_NAME.eq(st.TABLE_SOURCE_NAME), pn.START_SCHEMA.eq(st.TABLE_SCHEMA),
-                    pn.START_TABLE.eq(st.TABLE_NAME))
+                    pn.START_TABLE.eq(st.TABLE_NAME), pn.RULE.ne(MEMBER_NEED))
                 .leftJoin(p).on(p.GRAPH_NAME.eq(pn.GRAPH_NAME), p.COORDINATE.eq(pn.COORDINATE),
                     p.TARGET_TYPE.eq(pn.TARGET_TYPE))
                 .leftJoin(jp).on(jp.GRAPH_NAME.eq(pn.GRAPH_NAME), jp.COORDINATE.eq(pn.COORDINATE),

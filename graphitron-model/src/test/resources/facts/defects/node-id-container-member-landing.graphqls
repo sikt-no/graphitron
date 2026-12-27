@@ -1,0 +1,120 @@
+# A filter by an id whose @nodeId(typeName:) names an interface or union, on a field reading a table no
+# member or not every member is on: each member not on that table has a need of its own toward its
+# node, met as a single node's is, over the one foreign key between the two tables. Where that key
+# carries the member's key back to the field's table, a member's id compares there, so a Customer id
+# filters payment.customer_id and a Staff id payment.staff_id.
+#
+# A member joined to the field's table by no key lands nowhere and its ids answer no row; an argument
+# no member lands on at all is the author's error, NODE_ID_LANDS_ON_TABLE, naming every member. A
+# member joined by several keys is ROUTE_AMBIGUOUS, naming the member. A member reached over a key
+# that does not carry its key back, and a member route written with @referenceFor, stay deferred as
+# NODE_ID_CONTAINER_NOT_AT_A_SLOT.
+
+type Customer @table(name: "customer") @node { firstName: String @field(name: "first_name") }
+type Staff @table(name: "staff") @node { firstName: String @field(name: "first_name") }
+type Store @table(name: "store") @node { storeId: Int @field(name: "store_id") }
+type Language @table(name: "language") @node { name: String }
+type Actor @table(name: "actor") @node { firstName: String @field(name: "first_name") }
+type Payment @table(name: "payment") { amount: Float }
+type Film @table(name: "film") { title: String }
+type Address @table(name: "address") { address: String }
+
+union AddressOccupant = Customer | Staff
+union CustomerOrStore = Customer | Store
+union Linguistic = Language | Actor
+
+input PaymentFilter { party: ID @nodeId(typeName: "AddressOccupant") }
+
+type Query {
+  # Each member over its one key from payment, carried back to payment's own column.
+  payments(party: ID @nodeId(typeName: "AddressOccupant")): [Payment!]!
+  paymentsOf(parties: [ID!] @nodeId(typeName: "AddressOccupant")): [Payment!]!
+  paymentsWhere(filter: PaymentFilter): [Payment!]!
+  # Customer on customer itself, Store over customer.store_id.
+  customers(place: ID @nodeId(typeName: "CustomerOrStore")): [Customer!]!
+  # No member reaches film by any key: the author's error.
+  films(occupant: ID @nodeId(typeName: "AddressOccupant")): [Film!]!
+  # Language reaches film by two keys: ambiguous. Actor by none.
+  filmsBy(by: ID @nodeId(typeName: "Linguistic")): [Film!]!
+  # Customer and Staff reach address over keys declared on their own tables, which carry nothing
+  # back to address: deferred.
+  addresses(occupant: ID @nodeId(typeName: "AddressOccupant")): [Address!]!
+  # A route written for one member: deferred.
+  paymentsByCustomerRoute(party: ID @nodeId(typeName: "AddressOccupant")
+      @referenceFor(type: "Customer", path: [{key: "payment_customer_id_fkey"}])): [Payment!]!
+}
+
+# A need per member off the field's table, inferred where one key joins them and stopped where none
+# or several do; none for a member on the table itself.
+extend schema @expectEquals(relation: "graphitron_path_need_table", where: "rule = 'nodeIdMember'", rows: """
+  coordinate,                        target_type, start_table
+  Query.addresses(occupant:),        Customer,    address
+  Query.addresses(occupant:),        Staff,       address
+  Query.customers(place:),           Store,       customer
+  Query.films(occupant:),            Customer,    film
+  Query.films(occupant:),            Staff,       film
+  Query.filmsBy(by:),                Actor,       film
+  Query.filmsBy(by:),                Language,    film
+  Query.payments(party:),            Customer,    payment
+  Query.payments(party:),            Staff,       payment
+  Query.paymentsOf(parties:),        Customer,    payment
+  Query.paymentsOf(parties:),        Staff,       payment
+  Query.paymentsWhere(filter.party:), Customer,   payment
+  Query.paymentsWhere(filter.party:), Staff,      payment
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path", where: """
+  coordinate IN ('Query.payments(party:)', 'Query.customers(place:)', 'Query.addresses(occupant:)')
+  """, rows: """
+  coordinate,                 target_type, target_table
+  Query.addresses(occupant:), Address,     address
+  Query.addresses(occupant:), Customer,    customer
+  Query.addresses(occupant:), Staff,       staff
+  Query.customers(place:),    Customer,    customer
+  Query.customers(place:),    Store,       store
+  Query.payments(party:),     Payment,     payment
+  Query.payments(party:),     Customer,    customer
+  Query.payments(party:),     Staff,       staff
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_stop", rows: """
+  coordinate,             target_type, position, moves
+  Query.films(occupant:), Customer,    0,        0
+  Query.films(occupant:), Staff,       0,        0
+  Query.filmsBy(by:),     Actor,       0,        0
+  Query.filmsBy(by:),     Language,    0,        2
+  """)
+
+# Where each member's key lands on the field's table: the column its one key pairs with it.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_carried", rows: """
+  coordinate,                         node_type_name, position, table_name, column_name
+  Query.customers(place:),            Store,          0,        customer,   store_id
+  Query.payments(party:),             Customer,       0,        payment,    customer_id
+  Query.payments(party:),             Staff,          0,        payment,    staff_id
+  Query.paymentsOf(parties:),         Customer,       0,        payment,    customer_id
+  Query.paymentsOf(parties:),         Staff,          0,        payment,    staff_id
+  Query.paymentsWhere(filter.party:), Customer,       0,        payment,    customer_id
+  Query.paymentsWhere(filter.party:), Staff,          0,        payment,    staff_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'NODE_ID_%' OR code LIKE 'ROUTE_%'", rows: """
+  coordinate,                            code
+  Query.addresses(occupant:),            NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Query.films(occupant:),                NODE_ID_LANDS_ON_TABLE
+  Query.filmsBy(by:),                    ROUTE_AMBIGUOUS
+  Query.paymentsByCustomerRoute(party:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_member", where: "code IN ('NODE_ID_LANDS_ON_TABLE', 'ROUTE_AMBIGUOUS')", rows: """
+  code,                   member_type_name
+  NODE_ID_LANDS_ON_TABLE, Customer
+  NODE_ID_LANDS_ON_TABLE, Staff
+  ROUTE_AMBIGUOUS,        Language
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('NODE_ID_LANDS_ON_TABLE', 'ROUTE_AMBIGUOUS')", rows: """
+  code,                   part, detail
+  NODE_ID_LANDS_ON_TABLE, 0,    public.film
+  ROUTE_AMBIGUOUS,        0,    Language film_language_id_fkey
+  ROUTE_AMBIGUOUS,        1,    Language film_original_language_id_fkey
+  """)

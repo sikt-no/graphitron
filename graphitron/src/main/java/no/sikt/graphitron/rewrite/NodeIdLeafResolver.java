@@ -307,8 +307,28 @@ final class NodeIdLeafResolver {
         if (typeNameInference.error() != null) {
             return new Resolved.Rejected(Rejection.structural(typeNameInference.error()));
         }
-        String refTypeName = memberOnTable(typeNameInference.typeName(), containingTable)
-            .orElse(typeNameInference.typeName());
+        var onTable = memberOnTable(typeNameInference.typeName(), containingTable);
+        if (onTable.isEmpty()) {
+            // Temporary, until the walk is gone: an interface or union with no member on this table
+            // stands for the first member, by name, whose route from it resolves, the condition the
+            // store renders comparing each member over its own key. One with none the store either
+            // refuses or answers empty on, which the walk reads as its first member's route.
+            Resolved first = null;
+            for (var member : members(typeNameInference.typeName())) {
+                var each = resolveAs(member, leaf, leafName, containingTable, participant, authorOwnedPredicate);
+                if (!(each instanceof Resolved.Rejected)) return each;
+                if (first == null) first = each;
+            }
+            if (first != null) return first;
+        }
+        return resolveAs(onTable.orElse(typeNameInference.typeName()), leaf, leafName, containingTable,
+            participant, authorOwnedPredicate);
+    }
+
+    /** {@link #resolve} with the node type settled as {@code refTypeName}. */
+    private Resolved resolveAs(String refTypeName, GraphQLDirectiveContainer leaf, String leafName,
+                               TableRef containingTable, ParticipantRef.TableBound participant,
+                               boolean authorOwnedPredicate) {
         if (!(ctx.schema.getType(refTypeName) instanceof GraphQLObjectType targetObj
                 && targetObj.hasAppliedDirective(DIR_TABLE))) {
             // A name no type carries, or a type no table stands for, is NODE_ID_TYPE_NAME_NOT_NODE;
@@ -426,6 +446,24 @@ final class NodeIdLeafResolver {
 
     private record TypeNameResult(String typeName, String error) {}
 
+    /** The members of an interface or union, as the schema states them; none for any other type. */
+    private List<? extends graphql.schema.GraphQLNamedOutputType> memberTypes(String typeName) {
+        return switch (ctx.schema.getType(typeName)) {
+            case graphql.schema.GraphQLUnionType union -> union.getTypes();
+            case graphql.schema.GraphQLInterfaceType iface -> ctx.schema.getImplementations(iface);
+            case null, default -> List.of();
+        };
+    }
+
+    /** The names of an interface's or union's members bound to a table, in name order. */
+    private List<String> members(String typeName) {
+        return memberTypes(typeName).stream()
+            .filter(m -> m instanceof GraphQLObjectType o && o.hasAppliedDirective(DIR_TABLE))
+            .map(graphql.schema.GraphQLNamedType::getName)
+            .sorted()
+            .toList();
+    }
+
     /**
      * For an interface or union named in {@code typeName:}, a member on {@code containingTable},
      * whose own key the id compares there: an id of another member answers no row on it, which the
@@ -436,12 +474,7 @@ final class NodeIdLeafResolver {
      * container's declaration before this reads them. Empty for a type that is no interface or union, or one with no member on the table.
      */
     private Optional<String> memberOnTable(String typeName, TableRef containingTable) {
-        List<? extends graphql.schema.GraphQLNamedOutputType> members = switch (ctx.schema.getType(typeName)) {
-            case graphql.schema.GraphQLUnionType union -> union.getTypes();
-            case graphql.schema.GraphQLInterfaceType iface -> ctx.schema.getImplementations(iface);
-            case null, default -> List.of();
-        };
-        var onTable = members.stream()
+        var onTable = memberTypes(typeName).stream()
             .filter(m -> m instanceof GraphQLObjectType o && o.hasAppliedDirective(DIR_TABLE)
                 && containingTable.sameTable(argString(o, DIR_TABLE, ARG_NAME).orElse(o.getName().toLowerCase())))
             .map(graphql.schema.GraphQLNamedType::getName)

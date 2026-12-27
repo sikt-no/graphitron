@@ -26,7 +26,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * compares their keys, an id of another member answering no row. Members a discriminator tells apart
  * on one table, {@code ContentEntry}'s {@code FilmEntry} and {@code ShortEntry} on {@code content}:
  * each member keeps its own ids and compares its key together with the discriminating column holding
- * its value.
+ * its value. Members on tables of their own that the filtered table references,
+ * {@code AddressOccupant} on {@code payment}: each member's key decodes onto the column its one
+ * foreign key carries it back to, a Customer id onto {@code payment.customer_id} and a Staff id onto
+ * {@code payment.staff_id}.
  */
 @UnitTier
 class PolymorphicIdFilterHelpersTest {
@@ -120,5 +123,29 @@ class PolymorphicIdFilterHelpersTest {
             .contains("\"content_id\" in (2)")
             .contains("\"content_type\" = cast('SHORT' as \"public\".\"content_kind\")")
             .doesNotContain("'FILM'");
+    }
+
+    @Test
+    void aMemberOverItsForeignKeyComparesThatKeysColumn() {
+        var customer = render(QueryConditions.paymentsByPartyCondition(Tables.PAYMENT,
+            args("party", NodeIdEncoder.encodeCustomer(7))));
+        assertThat(customer).contains("\"customer_id\" = 7").doesNotContain("staff_id");
+        var staff = render(QueryConditions.paymentsByPartyCondition(Tables.PAYMENT,
+            args("party", NodeIdEncoder.encodeStaff(7))));
+        assertThat(staff).contains("\"staff_id\" = 7").doesNotContain("customer_id");
+    }
+
+    @Test
+    void aListSplitsIdsByTheMemberEachForeignKeyCarries() {
+        var sql = render(QueryConditions.paymentsByPartiesCondition(Tables.PAYMENT,
+            args("parties", List.of(NodeIdEncoder.encodeCustomer(1), NodeIdEncoder.encodeStaff(2),
+                NodeIdEncoder.encodeCustomer(3)))));
+        assertThat(sql).contains("\"customer_id\" in (1, 3)").contains("\"staff_id\" in (2)");
+    }
+
+    @Test
+    void absentIdFiltersNoPayment() {
+        var sql = render(QueryConditions.paymentsByPartyCondition(Tables.PAYMENT, args("party", null)));
+        assertThat(sql).isEqualTo(render(DSL.noCondition()));
     }
 }

@@ -1486,6 +1486,16 @@ type Query {
     customersByOccupants(occupants: [ID!] @nodeId(typeName: "AddressOccupant")): [Customer!]!
         @defaultOrder(primaryKey: true)
     customersByOccupantFilter(filter: CustomerOccupantFilter): [Customer!]! @defaultOrder(primaryKey: true)
+    # The same id filtering payments, which neither member is on: a Customer id compares
+    # payment.customer_id and a Staff id payment.staff_id, each member over its own one foreign key.
+    paymentsByParty(party: ID @nodeId(typeName: "AddressOccupant")): [Payment!]!
+        @defaultOrder(primaryKey: true)
+    paymentsByParties(parties: [ID!] @nodeId(typeName: "AddressOccupant")): [Payment!]!
+        @defaultOrder(primaryKey: true)
+    paymentsByPartyFilter(filter: PaymentPartyFilter): [Payment!]! @defaultOrder(primaryKey: true)
+    # A bare id over a union one of whose participants is no node: a Customer or Staff id finds its
+    # row, and the store table, which no id names, answers none of its rows.
+    occupantsOrStoresByIds(ids: [ID!] @nodeId): [OccupantOrStore!]!
     # The same id over the union itself: each participant table keeps its own member's ids.
     occupantsByOccupants(occupants: [ID!] @nodeId(typeName: "AddressOccupant")): [AddressOccupant!]!
     # Its nullable-element twin: a null element is no id, so the matches-none guard skips it and
@@ -2604,6 +2614,20 @@ union AddressOccupant = Customer | Staff
 input CustomerOccupantFilter {
     occupant: ID @nodeId(typeName: "AddressOccupant")
 }
+
+input PaymentPartyFilter {
+    party: ID @nodeId(typeName: "AddressOccupant")
+}
+
+# A payment, filtered by the id of the customer or the staff member it is of.
+type Payment @table(name: "payment") {
+    paymentId:  Int! @field(name: "payment_id")
+    customerId: Int! @field(name: "customer_id")
+    staffId:    Int! @field(name: "staff_id")
+}
+
+# Two node participants and one that is no node.
+union OccupantOrStore = Customer | Staff | Store
 
 # The sort enum the ordered occupant roots dispatch over. Every value resolves per participant
 # against that participant's own table.

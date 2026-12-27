@@ -1,5 +1,9 @@
-Reported at the path element naming a table more than one key reaches, a `@reference` path's or a sort key's `path`, or at the field's declaration where no path is written, the detail then naming the two tables and the keys to choose between.
+Reported at the path element naming a table more than one key reaches, a `@reference` path's or a sort key's `path`, or at the field's declaration where no path is written, the detail then naming the two tables and the keys to choose between; or at a `@nodeId` naming an interface or union, naming each member more than one key joins to the table the field reads, a part of the detail per member and key.
 
 An element naming only a `table:`, and a field with no path written, leave graphitron to find the foreign key to join on, and it takes one only where exactly one joins the two tables, in either direction. `film` reaches `language` by `language_id` and by `original_language_id`, two joins with two different answers.
 
 *Next step.* Name the key with `{key:}` in xref:directives/reference.adoc[`@reference`], or, for one participant of an interface or union, in xref:directives/referenceFor.adoc[`@referenceFor`]. See xref:directives/reference.adoc#path-rules[Path rules].
+
+A filter by an id named for an interface or union compares each member over the one foreign key between its table and the table the field reads. A member that more than one key joins to that table has no one key its ids follow: `Language` reaches `film` by `language_id` and by `original_language_id`.
+
+*Instead.* Give that member its own path with xref:directives/referenceFor.adoc[`@referenceFor`]`(type: "<member>", path: [{key: ...}])` on the `@nodeId`, naming the key its ids follow. Graphitron does not generate a `@referenceFor` per member of such an id yet, and defers it (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`) until it does; name one node type in `typeName:` meanwhile. See xref:directives/nodeId.adoc#polymorphic-filter[Filtering by an id of any implementation].

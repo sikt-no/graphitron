@@ -57,8 +57,10 @@ import java.util.regex.Pattern;
  * of the field decodes as a node of its own is dispatched by the type id: each participant decodes
  * only the ids carrying its own type id, and an id of another participant's type answers no row there.
  * An id named for an interface or union is dispatched alike, by its member: the container's judgement
- * refuses an id of no member as the client's error, and a member on no table the row is of answers no
- * row.
+ * refuses an id of no member as the client's error, each member's key is compared on the row's table
+ * where it is on it or one foreign key carries it back to a column of it, and a member that lands on
+ * no table the row is of answers no row. A participant table no node of the id lands on answers no
+ * row wherever a value is given.
  *
  * <p>A list of input objects compares each element as one row, its fields grouped under the list the
  * store says they are read through: the column, or the row of columns, a member of the elements' rows
@@ -118,7 +120,7 @@ public final class ConditionEmitter {
          * A term is a node id the store cannot state a decode of on the row's table: no node of the id
          * on it, no path from it landing on the id's one node, or a node table without a record.
          */
-        NODE_ID("NODE_ID_LANDS_ON_TABLE", "NODE_ID_PARTICIPANT_WITHOUT_NODE", "NODE_ID_CONTAINER_NOT_AT_A_SLOT",
+        NODE_ID("NODE_ID_LANDS_ON_TABLE", "NODE_ID_CONTAINER_NOT_AT_A_SLOT",
             "NODE_ID_TABLE_WITHOUT_RECORD"),
         /**
          * A term is read through a list of input objects whose elements cannot be compared as rows: an
@@ -232,6 +234,10 @@ public final class ConditionEmitter {
         var helpers = new java.util.ArrayList<MethodSpec>();
         for (var term : plain) {
             var local = local(term, locals);
+            if (dispatched(term, decodes) && term.members().isEmpty()) {
+                noneHere(adds, term, decodes.container(term.coordinate()), local, locals, counter, runtime.decode());
+                continue;
+            }
             if (dispatched(term, decodes) && term.ownTypeId() == null && !term.members().isEmpty()) {
                 sharedParticipants(method, adds, helpers, term, memberDecodes(row, term, decodes).orElseThrow(),
                     decodes.container(term.coordinate()), name + "_" + local, local, locals, counter,
@@ -764,6 +770,9 @@ public final class ConditionEmitter {
     private static Optional<Reason> reasonFor(ConditionQuery.Row row, ConditionQuery.Term term,
                                               NodeIdDecodeQuery decodes) {
         if (term.nodeId()) {
+            if (dispatched(term, decodes) && term.members().isEmpty()) {
+                return Optional.empty();
+            }
             if (dispatched(term, decodes) && term.ownTypeId() == null && !term.members().isEmpty()) {
                 return memberDecodes(row, term, decodes).isPresent() ? Optional.empty()
                     : Optional.of(Reason.NODE_ID);
@@ -843,14 +852,16 @@ public final class ConditionEmitter {
 
     /**
      * Where a node id each participant decodes as a node of its own decodes on the row's table: onto
-     * the table itself, as the node the id binds there, which carries the type id an id must carry to
-     * be decoded there. Empty where the id binds no node on the row's table or the decode is not stated.
+     * the table itself, as the node the id binds there or whose key one foreign key carries back to it,
+     * which carries the type id an id must carry to be decoded there. Empty where the id binds no node
+     * on the row's table or the decode is not stated.
      */
     private static Optional<NodeIdDecodeQuery.Decode> participantDecode(ConditionQuery.Row row,
                                                                         ConditionQuery.Term term,
                                                                         NodeIdDecodeQuery decodes) {
         if (term.ownTypeId() == null) return Optional.empty();
-        return decodes.resolve(term.coordinate(), row.bound(), Optional.of(row.table().recordClassName()))
+        return decodes.resolveNode(term.coordinate(), term.members().getFirst().nodeTypeName(),
+                Optional.of(row.table().recordClassName()))
             instanceof NodeIdDecodeQuery.Resolution.Resolved own ? Optional.of(own.decode()) : Optional.empty();
     }
 
@@ -948,6 +959,33 @@ public final class ConditionEmitter {
         var predicate = CodeBlock.of("$L == null ? $T.falseCondition() : $L", local, DSL, compare);
         adds.addStatement(term.present() ? CodeBlock.of("conditions.add($L)", predicate)
             : CodeBlock.of("if ($L != null) conditions.add($L)", wire, predicate));
+    }
+
+    /**
+     * A node id term no node of which lands on the row's table: no row here has the key of any node
+     * the id may be, so a value given answers no row and an absent one, or a list empty on the wire,
+     * filters nothing. An id named for an interface or union is judged by its
+     * {@code memberOf<Container>} first, every id on the wire, so an id of no member is the client's
+     * error here as on any other table the field reads.
+     */
+    private static void noneHere(CodeBlock.Builder adds, ConditionQuery.Term term, Optional<String> container,
+                                 String local, Set<String> locals, int[] counter,
+                                 NodeIdDecodeEmitter.Runtime runtime) {
+        var wire = fresh(local + "Wire", locals);
+        adds.addStatement("$T $L = $L", Object.class, wire, read(term.names(), counter));
+        if (term.list()) {
+            adds.beginControlFlow("if ($L instanceof $T<?> ids && !ids.isEmpty())", wire,
+                ClassName.get("java.util", "Collection"));
+            container.ifPresent(c -> adds.beginControlFlow("for ($T element : ids)", Object.class)
+                .addStatement("if (element instanceof $T id) $T.$L(id)", String.class, runtime.nodeIdEncoder(),
+                    NodeIdHelperNames.memberOf(c))
+                .endControlFlow());
+        } else {
+            adds.beginControlFlow("if ($L instanceof $T id)", wire, String.class);
+            container.ifPresent(c -> adds.addStatement("$T.$L(id)", runtime.nodeIdEncoder(),
+                NodeIdHelperNames.memberOf(c)));
+        }
+        adds.addStatement("conditions.add($T.falseCondition())", DSL).endControlFlow();
     }
 
     /**

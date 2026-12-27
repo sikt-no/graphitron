@@ -319,8 +319,26 @@ type Query {
 }
 ----
 
-A `Customer` id finds its customer, a `Staff` id answers `[]`, and a `Film` id fails the field. The
-filter is generated where some participant is on every table the field reads. Participants sharing
+A `Customer` id finds its customer, a `Staff` id answers `[]`, and a `Film` id fails the field.
+
+A participant need not be on the table the field reads. One that the table references by exactly one
+foreign key is compared over that key, as an id naming that participant alone would be:
+
+[source,graphql]
+----
+type Query {
+    paymentsByParty(party: ID @nodeId(typeName: "AddressOccupant")): [Payment!]!
+}
+----
+
+`payment` references `customer` by `customer_id` and `staff` by `staff_id`, so a `Customer` id
+compares `payment.customer_id` and a `Staff` id `payment.staff_id`, each participant over its own key.
+A participant joined to the table by no key lands nowhere, and its ids answer no row. An argument no
+participant lands on at all compares nothing any id could match, and is refused
+(`NODE_ID_LANDS_ON_TABLE`, naming the participants). A participant joined to the table by several
+keys is refused (`ROUTE_AMBIGUOUS`, naming the participant and its keys): which key its ids follow is
+not something a `@nodeId` can say, and choosing it per participant with
+xref:referenceFor.adoc[`@referenceFor`] is not generated yet. Participants sharing
 one table are told apart there by a xref:discriminate.adoc[`@discriminate`] interface's column: an id
 of one compares its key together with the column holding its xref:discriminator.adoc[`@discriminator`]
 value, so an id whose row is another participant's matches nothing.
@@ -336,8 +354,10 @@ type Query {
 }
 ----
 
-A `FilmContent` id finds its row only where `content_type` is `FILM`. A field reading a table no
-participant is on is deferred (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`). Participants sharing a table that
+A `FilmContent` id finds its row only where `content_type` is `FILM`. Still deferred
+(`NODE_ID_CONTAINER_NOT_AT_A_SLOT`): a participant reached over a key declared on its own table, which
+does not carry its key to the field's table; one on no table a field over several tables reads; and an
+id with a `@reference`, `@referenceFor` or `@condition` of its own. Participants sharing a table that
 nothing tells apart never reach a slot: the union or interface itself is refused
 (`PARTICIPANTS_SHARE_A_TABLE`), a key alone not saying which of them it is.
 

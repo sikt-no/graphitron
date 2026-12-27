@@ -8,6 +8,7 @@ import org.jooq.Record;
 import org.jooq.Result;
 import org.jooq.Select;
 import org.jooq.Table;
+import org.jooq.impl.DSL;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -63,6 +64,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_WRITTEN_PR
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_FOLLOWED_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_INHERITED_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
@@ -486,7 +488,9 @@ public final class Steps {
      * The one step of each {@code INFERRED} path {@link Paths} stated for an occurrence at
      * {@code depth}: from the need's start to its landing over the one foreign key between them,
      * a table's one self-referencing key included, or, from a routine's derived table, by the
-     * landing's primary key matched by name.
+     * landing's primary key matched by name. A member's need {@link Paths} stated no path for, a
+     * member of the interface or union a {@code @nodeId} names joined to its start by no key or
+     * several, stops at its start with the keys it found as its moves.
      */
     private static void inferred(DSLContext dsl, String graph, int depth, Taken taken) {
         var p = GRAPHITRON_PATH.as("p");
@@ -530,6 +534,28 @@ public final class Steps {
                     .and(rc.REFERENCED_SCHEMA.eq(n.START_SCHEMA))
                     .and(rc.REFERENCED_TABLE.eq(n.START_TABLE))))
             .where(inferredHere)
+            .fetchArrays());
+
+        // A member of the interface or union a @nodeId names that Paths found no one key to: stopped
+        // where it starts, with the keys joining its start and its node's table, none or several.
+        var mt = GRAPHITRON_TABLETYPE.as("mt");
+        var mp = GRAPHITRON_PATH.as("mp");
+        var mc = SQL_REFERENTIAL_CONSTRAINT.as("mc");
+        var moves = DSL.selectCount().from(mc)
+            .where(mc.SOURCE_NAME.eq(n.START_SOURCE_NAME).and(mc.TABLE_SCHEMA.eq(n.START_SCHEMA))
+                    .and(mc.TABLE_NAME.eq(n.START_TABLE)).and(mc.REFERENCED_SOURCE_NAME.eq(mt.TABLE_SOURCE_NAME))
+                    .and(mc.REFERENCED_SCHEMA.eq(mt.TABLE_SCHEMA)).and(mc.REFERENCED_TABLE.eq(mt.TABLE_NAME))
+                .or(mc.SOURCE_NAME.eq(mt.TABLE_SOURCE_NAME).and(mc.TABLE_SCHEMA.eq(mt.TABLE_SCHEMA))
+                    .and(mc.TABLE_NAME.eq(mt.TABLE_NAME)).and(mc.REFERENCED_SOURCE_NAME.eq(n.START_SOURCE_NAME))
+                    .and(mc.REFERENCED_SCHEMA.eq(n.START_SCHEMA)).and(mc.REFERENCED_TABLE.eq(n.START_TABLE))))
+            .asField();
+        Collections.addAll(taken.stops(), dsl.select(n.GRAPH_NAME, n.COORDINATE, n.TARGET_TYPE, inline(0),
+                castNull(Integer.class), moves)
+            .from(n)
+            .join(mt).on(mt.GRAPH_NAME.eq(n.GRAPH_NAME), mt.TYPE_NAME.eq(n.TARGET_TYPE))
+            .where(n.GRAPH_NAME.eq(graph), n.RULE.eq(Paths.MEMBER), atDepth(n.GRAPH_NAME, n.COORDINATE, depth))
+            .andNotExists(selectOne().from(mp).where(mp.GRAPH_NAME.eq(n.GRAPH_NAME),
+                mp.COORDINATE.eq(n.COORDINATE), mp.TARGET_TYPE.eq(n.TARGET_TYPE)))
             .fetchArrays());
 
         // From a routine's derived table, which has no foreign key: the landing's primary key.

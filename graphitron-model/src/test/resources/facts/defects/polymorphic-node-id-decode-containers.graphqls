@@ -6,9 +6,10 @@
 # Naming a container is valid at every @nodeId, and every participant must be a node: a participant
 # bound to a table without @node (Rental) or to none (Ghost) is NODE_ID_MEMBER_NOT_NODE_TYPE at the
 # @nodeId, wherever it is written, each such participant a member row and a part of the detail.
-# Outside a @service's parameter or member, and a filter with a member on every table its field
-# reads, the container is NODE_ID_CONTAINER_NOT_AT_A_SLOT, a deferral: graphitron does not generate
-# that read yet.
+# Outside a @service's parameter or member, and a filter whose members each land on a table its
+# field reads or on none, the container is NODE_ID_CONTAINER_NOT_AT_A_SLOT, a deferral: graphitron
+# does not generate that read yet. A filter no member lands on is the author's error,
+# NODE_ID_LANDS_ON_TABLE, naming every member.
 
 type Customer implements Occupant @table(name: "customer") @node {
   firstName: String @field(name: "first_name")
@@ -129,7 +130,7 @@ type Query {
       film: ID @nodeId(typeName: "Film") @reference(path: [{key: "inventory_store_id_fkey"}])): [Inventory!]!
   # A filter on customer: Customer's key compared there, a Staff id answering no row.
   occupants(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
-  # No member is on film, so nothing is compared there: deferred.
+  # No member is on film or reaches it by a key, so no id names a film: the author's error.
   films(occupant: ID @nodeId(typeName: "AddressOccupant")): [Film!]!
   # A lookup's key: deferred.
   customersByKey(occupant: [ID!] @nodeId(typeName: "AddressOccupant") @lookupKey): [Customer]
@@ -159,7 +160,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Customer.occupantId,          NODE_ID_CONTAINER_NOT_AT_A_SLOT
   MediaFilter.itemId,           NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.customersByKey(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
-  Query.films(occupant:),       NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.anything(occupant:),    NODE_ID_MEMBER_NOT_NODE_TYPE
   Query.greet(userId:),         NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
   Query.inventories(item:),     NODE_ID_CONTAINER_NOT_AT_A_SLOT
@@ -176,6 +176,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
 # The members a per-member defect names, beneath it; the members sharing a table name none.
 extend schema @expectEquals(relation: "graphitron_entry_defect_member", rows: """
   code,                                 member_type_name
+  NODE_ID_LANDS_ON_TABLE,               Customer
+  NODE_ID_LANDS_ON_TABLE,               Staff
   NODE_ID_MEMBER_NOT_NODE_TYPE,         Ghost
   NODE_ID_MEMBER_NOT_NODE_TYPE,         Ghost
   NODE_ID_MEMBER_NOT_NODE_TYPE,         Rental
@@ -327,4 +329,10 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code =
   code,                       part, detail
   PARTICIPANTS_SHARE_A_TABLE, 0,    public.customer Customer
   PARTICIPANTS_SHARE_A_TABLE, 1,    public.customer CustomerAlias
+  """)
+
+# A filter by the union on film, which no member is on or reaches by a key: the author's error.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'NODE_ID_LANDS_ON_TABLE' AND coordinate LIKE 'Query.films%'", rows: """
+  coordinate,             code
+  Query.films(occupant:), NODE_ID_LANDS_ON_TABLE
   """)

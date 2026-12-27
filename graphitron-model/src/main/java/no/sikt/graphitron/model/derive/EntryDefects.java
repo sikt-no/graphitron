@@ -119,6 +119,13 @@ public final class EntryDefects {
         new Parts("binding-claims", "graphitron", "graphitron_binding_claim_member_entry_defect_part_rule");
 
     /**
+     * The occurrence-builds stage's parts: a polymorphic {@code @nodeId} no member lands on, the table
+     * its field reads, and a member joined to that table by several keys, a part per member and key.
+     */
+    public static final Parts BUILD_MEMBER_PARTS =
+        new Parts("occurrence-builds", "graphitron", "graphitron_occurrence_build_member_entry_defect_part_rule");
+
+    /**
      * The table-types stage's parts: a union or interface whose members share a table nothing tells
      * apart, a part per member on a shared table.
      */
