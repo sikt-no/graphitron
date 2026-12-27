@@ -222,8 +222,9 @@ type Mutation {
 # its source key starts at its one need's first hop where
 # that hop carries no condition and its columns on the key's side are exactly the key (Film.actors,
 # Language.films, Category.children), not where it carries one (Film.conditionedActors) or its columns
-# there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language), and not where the
-# producer has several needs (Query.referredFilm.referrer); else at the key's own table. A selection
+# there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language); else at the key's
+# own table. A producer with several needs, a union over several tables, takes its source key and
+# starts no lift, no one path reaching every member (Query.referredFilm.referrer). A selection
 # under a record handed over starts at the key's own table whatever its first hop and wherever the
 # producer handing it sits, the producer's output being given: the record is found by its key
 # before the path's first hop (Query.filmDetailsBatch.inventories, Query.categoryKeys.children under
@@ -293,8 +294,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "orig
   Query.serviceFilmById.film,               Film,             KEY_TABLE
   Query.occupantsBatch.occupants,           AddressOccupant,  KEY_TABLE
   Query.schemaAEvents.events,               Event,            KEY_TABLE
-  Query.referredFilm.referrer,              ,                 KEY_TABLE
-  Query.referredFilm.referrers,             ,                 KEY_TABLE
   Query.handedReferredFilm.film,            FilmReferrer,     KEY_TABLE
   Query.filmBox.details.language,           Language,         KEY_TABLE
   Mutation.rentFilmPayload.rental,          Rental,           FIRST_HOP

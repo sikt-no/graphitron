@@ -8,7 +8,9 @@
 -- other is keyed on the source's primary key, stated only where the source has one: a key of the
 -- source needs it, and a split from a table without one is left to the walk rather than refused
 -- here. The query starts at the first hop where it stated the key, else at the key's own table.
--- Either way it walks the need its start hop is on, else the producer's one need.
+-- Either way it walks the need its start hop is on, else the producer's one need. A producer with
+-- several needs, a union or an interface over several tables, starts no query here, no one path
+-- reaching them all: its source key is stated, its start NULL.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
@@ -23,7 +25,9 @@ SELECT p.graph_name,
                 (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
                    FROM graphitron_path_need n
                   WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
-       CASE WHEN ck.position IS NULL THEN 'KEY_TABLE' ELSE 'FIRST_HOP' END AS start
+       CASE WHEN (SELECT COUNT(*) FROM graphitron_path_need n
+                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) > 1 THEN NULL
+            WHEN ck.position IS NULL THEN 'KEY_TABLE' ELSE 'FIRST_HOP' END AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_occurrence_source_table src

@@ -12,7 +12,9 @@
 -- gone misses as a row the path reaches nothing from does. The one first-hop start is the third
 -- arm's, and it is given too: a re-read under a routine starts at the hop whose arrival columns are
 -- exactly the target's primary key, the routine's rows locating the target's key table; where no such
--- hop is found the arm writes no row, rather than a start it did not find.
+-- hop is found the arm writes no row, rather than a start it did not find. A producer with several
+-- needs, a union or an interface over several tables, starts no query, no one path reaching them
+-- all: its source key is stated, its start NULL.
 --
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
@@ -33,7 +35,8 @@ SELECT p.graph_name,
        (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
           FROM graphitron_path_need n
          WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) AS path_target_type,
-       'KEY_TABLE' AS start
+       CASE WHEN (SELECT COUNT(*) FROM graphitron_path_need n
+                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) > 1 THEN NULL ELSE 'KEY_TABLE' END AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -89,7 +92,8 @@ SELECT p.graph_name,
                 (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
                    FROM graphitron_path_need n
                   WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
-       'KEY_TABLE' AS start
+       CASE WHEN (SELECT COUNT(*) FROM graphitron_path_need n
+                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) > 1 THEN NULL ELSE 'KEY_TABLE' END AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_occurrence_source_table st

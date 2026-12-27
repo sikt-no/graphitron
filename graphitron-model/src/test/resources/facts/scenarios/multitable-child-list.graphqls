@@ -28,3 +28,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", wher
   Address.occupants, #tableKey, public.customer
   Address.occupants, #tableKey, public.staff
   """)
+
+# A child over several tables has a need per member and no one path reaching them all, so it takes
+# its source key off the address and starts no lift from it.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        read,    key_table, key_of
+  Address.occupants, COLUMNS, address,   SOURCE
+  """)
+extend schema @assertEmpty(relation: "graphitron_occurrence_lift", where: "coordinate = 'Address.occupants'")

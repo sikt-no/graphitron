@@ -1,8 +1,8 @@
 -- A lift whose query answers each key in a slot of its own: it walks one need's path, and that path
 -- reaches at most one row per key with no condition holding one back, or the need has no join path
--- and the query binds the key's own table by its primary key. A lift of one of several needs walks no
--- one path and answers no slots. The re-read of records an occurrence returned that starts at their
--- own table walks no path either, but binds that table by its primary key, one row per key.
+-- and the query binds the key's own table by its primary key. The re-read of records an occurrence
+-- returned that starts at their own table walks no path, but binds that table by its primary key,
+-- one row per key.
 SELECT l.graph_name,
        l.coordinate,
        l.landing_type
