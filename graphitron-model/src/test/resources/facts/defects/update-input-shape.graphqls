@@ -1,0 +1,80 @@
+# The shapes of an update's input and return the store refuses, each where it is written, beside the
+# near misses that draw nothing. Each code is shared with the other verbs; these are its update cases.
+#
+# - XlatChildInput.parent is an optional XlatParent id taken through xlat_child's one foreign key to
+#   xlat_parent, which references the parent's alternate unique alt_key rather than the node's key
+#   pk_id, so the decoded id has no column of xlat_child to land in: NODE_ID_LANDS_ON_TABLE.
+# - UnboundInput.nonsense names no column of film: COLUMN_UNRESOLVED.
+# - ListNestInput.details is a list of input objects inside the one input object an update takes,
+#   which names one row: GROUPING_LIST.
+# - Mutation.updateString returns a scalar other than ID: WRITE_RETURN_UNSUPPORTED, the detail the type.
+# - Mutation.updateIdNoTable returns an ID and names no table: WRITE_WITHOUT_TABLE.
+# - Mutation.updateUnknownTable names a table the catalog lacks: TABLE_UNRESOLVED.
+# - ConditionedPayload.film, the data field of the payload an update returns, carries a @condition:
+#   WRITE_DATA_FIELD_DIRECTIVE, the detail the directive.
+# - IdsConnPayload.ids, the ids a list update hands back, is a connection, which pages a read and has
+#   nothing to page over a handed-back result: CONNECTION_UNDER_HANDED_RESULT.
+#
+# The near misses draw nothing: Mutation.updateNest takes the same details as one nested object, whose
+# title the update sets beside the film_id it keys by; Mutation.updateId returns an ID and names film.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type XlatParent implements Node @table(name: "xlat_parent") @node { id: ID! @nodeId }
+type XlatChild @table(name: "xlat_child") { note: String }
+type ConditionedPayload {
+  film: Film @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "tilgangAdminOnly"})
+}
+
+type IdsConnPayload { ids: [ID!] @asConnection }
+
+type Query { films: [Film!]! }
+
+input XlatChildInput {
+  childId: String! @field(name: "child_id")
+  note: String
+  parent: ID @nodeId(typeName: "XlatParent") @reference(path: [{key: "xlat_child_parent_alt_key_fkey"}])
+}
+input UnboundInput { filmId: Int! @field(name: "film_id") nonsense: String }
+input Details { title: String }
+input ListNestInput { filmId: Int! @field(name: "film_id") details: [Details!] }
+input NestInput { filmId: Int! @field(name: "film_id") details: Details }
+input FilmTitleInput { filmId: Int! @field(name: "film_id") title: String }
+
+type Mutation {
+  updateXlatChild(in: XlatChildInput!): XlatChild @mutation(typeName: UPDATE)
+  updateUnbound(in: UnboundInput!): Film @mutation(typeName: UPDATE)
+  updateListNest(in: ListNestInput!): Film @mutation(typeName: UPDATE)
+  updateString(in: FilmTitleInput!): String @mutation(typeName: UPDATE, table: "film")
+  updateIdNoTable(in: FilmTitleInput!): ID @mutation(typeName: UPDATE)
+  updateUnknownTable(in: FilmTitleInput!): ID @mutation(typeName: UPDATE, table: "no_such_updated_table")
+  updateConditioned(in: FilmTitleInput!): ConditionedPayload @mutation(typeName: UPDATE, table: "film")
+  updateIdsConn(in: [FilmTitleInput!]!): IdsConnPayload @mutation(typeName: UPDATE, table: "film")
+
+  updateNest(in: NestInput!): Film @mutation(typeName: UPDATE)
+  updateId(in: FilmTitleInput!): ID @mutation(typeName: UPDATE, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                       coordinate
+  NODE_ID_LANDS_ON_TABLE,     XlatChildInput.parent
+  COLUMN_UNRESOLVED,          UnboundInput.nonsense
+  GROUPING_LIST,              ListNestInput.details
+  WRITE_RETURN_UNSUPPORTED,   Mutation.updateString
+  WRITE_WITHOUT_TABLE,        Mutation.updateIdNoTable
+  TABLE_UNRESOLVED,           Mutation.updateUnknownTable
+  WRITE_DATA_FIELD_DIRECTIVE, ConditionedPayload.film
+  CONNECTION_UNDER_HANDED_RESULT, IdsConnPayload.ids
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('WRITE_RETURN_UNSUPPORTED', 'WRITE_DATA_FIELD_DIRECTIVE')", rows: """
+  code,                       detail
+  WRITE_RETURN_UNSUPPORTED,   String
+  WRITE_DATA_FIELD_DIRECTIVE, condition
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_column", where: "coordinate = 'Mutation.updateNest'", rows: """
+  coordinate,          input_coordinate,                      column_name, role, kind
+  Mutation.updateNest, Mutation.updateNest(in.filmId:),       film_id,     KEY,  UPDATE
+  Mutation.updateNest, Mutation.updateNest(in.details.title:), title,      SET,  UPDATE
+  """)

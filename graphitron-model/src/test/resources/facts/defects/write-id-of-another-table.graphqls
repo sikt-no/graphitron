@@ -19,13 +19,16 @@ type Inventory implements Node @table(name: "inventory") @node {
 type Query { films: [Film!]! }
 
 input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
 input InventoryInput { filmId: Int! @field(name: "film_id") storeId: Int! @field(name: "store_id") }
 
 type BinIdPayload { id: ID @nodeId(typeName: "StorageBin") }
+type BinIdUpdatedPayload { id: ID @nodeId(typeName: "StorageBin") }
 type FilmIdPayload { id: ID @nodeId(typeName: "Film") }
 
 type Mutation {
   dropFilm(in: FilmKeyInput!): BinIdPayload @mutation(typeName: DELETE, table: "film")
+  updateFilm(in: FilmUpdateInput!): BinIdUpdatedPayload @mutation(typeName: UPDATE, table: "film")
   dropFilmNamed(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
   addInventory(in: InventoryInput!): Inventory @mutation(typeName: INSERT)
 }
@@ -33,10 +36,13 @@ type Mutation {
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'WRITE_ID_OF_ANOTHER_TABLE'", rows: """
   code,                      detail
   WRITE_ID_OF_ANOTHER_TABLE, storage_bin
+  WRITE_ID_OF_ANOTHER_TABLE, storage_bin
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,                      coordinate
   WRITE_ID_OF_ANOTHER_TABLE, BinIdPayload.id
   NODE_ID_LANDS_ON_TABLE,    BinIdPayload.id
+  WRITE_ID_OF_ANOTHER_TABLE, BinIdUpdatedPayload.id
+  NODE_ID_LANDS_ON_TABLE,    BinIdUpdatedPayload.id
   """)

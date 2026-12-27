@@ -8,9 +8,12 @@
 # table that reading takes it for a column named id, which neither table has: each of the three
 # payload id fields draws COLUMN_UNRESOLVED at itself too, as it would under a service handing the
 # table's records. The bare ID of Mutation.dropLanguage is the write's own and reads no column.
+# An update's payload id is read the same way: Mutation.updateLanguagePayload draws
+# NODE_ID_TARGET_UNRESOLVED and Mutation.updateCategoryPayload NODE_ID_TARGET_AMBIGUOUS, each payload
+# id field COLUMN_UNRESOLVED.
 #
-# The near miss draws nothing: Mutation.dropFilmPayload's payload id over film, which one node
-# declares itself over.
+# The near misses draw nothing: Mutation.dropFilmPayload's and Mutation.updateFilmPayload's payload id
+# over film, which one node declares itself over.
 
 interface Node { id: ID! }
 type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
@@ -23,19 +26,27 @@ input FilmKeyInput { filmId: Int! @field(name: "film_id") }
 input CategoryKeyInput { categoryId: Int! @field(name: "category_id") }
 input LanguageKeyInput { languageId: Int! @field(name: "language_id") }
 input LanguageInput { name: String! }
+input LanguageUpdateInput { languageId: Int! @field(name: "language_id") name: String }
+input CategoryUpdateInput { categoryId: Int! @field(name: "category_id") name: String }
+input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
 
 type LanguageIdPayload { id: ID }
 type LanguageAddedPayload { id: ID }
 type CategoryIdPayload { id: ID }
 type FilmIdPayload { id: ID }
+type LanguageUpdatedPayload { id: ID }
+type CategoryUpdatedPayload { id: ID }
 
 type Mutation {
   dropLanguage(in: LanguageKeyInput!): ID @mutation(typeName: DELETE, table: "language")
   dropLanguagePayload(in: LanguageKeyInput!): LanguageIdPayload @mutation(typeName: DELETE, table: "language")
   addLanguagePayload(in: LanguageInput!): LanguageAddedPayload @mutation(typeName: INSERT, table: "language")
   dropCategoryPayload(in: CategoryKeyInput!): CategoryIdPayload @mutation(typeName: DELETE, table: "category")
+  updateLanguagePayload(in: LanguageUpdateInput!): LanguageUpdatedPayload @mutation(typeName: UPDATE, table: "language")
+  updateCategoryPayload(in: CategoryUpdateInput!): CategoryUpdatedPayload @mutation(typeName: UPDATE, table: "category")
 
   dropFilmPayload(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
+  updateFilmPayload(in: FilmUpdateInput!): FilmIdPayload @mutation(typeName: UPDATE, table: "film")
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
@@ -44,7 +55,11 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   NODE_ID_TARGET_UNRESOLVED, Mutation.dropLanguagePayload
   NODE_ID_TARGET_UNRESOLVED, Mutation.addLanguagePayload
   NODE_ID_TARGET_AMBIGUOUS,  Mutation.dropCategoryPayload
+  NODE_ID_TARGET_UNRESOLVED, Mutation.updateLanguagePayload
+  NODE_ID_TARGET_AMBIGUOUS,  Mutation.updateCategoryPayload
   COLUMN_UNRESOLVED,         LanguageIdPayload.id
   COLUMN_UNRESOLVED,         LanguageAddedPayload.id
   COLUMN_UNRESOLVED,         CategoryIdPayload.id
+  COLUMN_UNRESOLVED,         LanguageUpdatedPayload.id
+  COLUMN_UNRESOLVED,         CategoryUpdatedPayload.id
   """)
