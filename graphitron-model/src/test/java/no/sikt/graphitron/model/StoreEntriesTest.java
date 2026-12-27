@@ -251,6 +251,22 @@ class StoreEntriesTest {
     }
 
     @Test
+    @DisplayName("the schema-file extensions in another order are the same configuration")
+    void theOrderOfTheExtensionsIsNoChange() {
+        withSeededStore(dsl -> {
+            seedGraph(dsl, GRAPH);
+            StoreEntries.write(dsl, GRAPH, withExtensions(".graphqls", ".graphql"), classpath());
+
+            assertThat(StoreEntries.write(dsl, GRAPH, withExtensions(".graphql", ".graphqls"), classpath()))
+                .as("the plugin takes them from a set, whose order can differ between JVMs")
+                .isTrue();
+            assertThat(StoreEntries.write(dsl, GRAPH, withExtensions(".graphqls"), classpath()))
+                .as("an extension the build stopped declaring is a change")
+                .isFalse();
+        });
+    }
+
+    @Test
     @DisplayName("one graph's reading leaves a sibling's configuration alone")
     void sweepsOnlyItsOwnPartition() {
         withSeededStore(dsl -> {
@@ -283,6 +299,15 @@ class StoreEntriesTest {
             OutboxConfig.from("outbox", "outbox_emit", java.util.Map.of("type", "event_type"),
                 java.util.Map.of("payload", "p_body"), "actor: $session.userId, operation: $scope.operationName",
                 true, "Context", "where: $scope.coordinate"));
+    }
+
+    /** {@link #everything} with its recipe accepting these schema-file extensions. */
+    private static SubjectConfig withExtensions(String... extensions) {
+        var everything = everything();
+        var recipe = new SchemaRecipe(recipe().buildFile(), recipe().bindings(), List.of(extensions));
+        return new SubjectConfig(Optional.of(recipe), everything.jooqPackage(), everything.supergraph(),
+            everything.output(), everything.tenantColumn(), everything.lint(), everything.sessionState(),
+            everything.maxAllowedPageSize(), everything.outbox());
     }
 
     /** One entry of each kind. */

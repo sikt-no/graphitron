@@ -99,12 +99,14 @@ public final class StoreEntries {
     }
 
     /**
-     * Everything {@link #gather} writes from, as one stamp. The lint's rule ids are a set, whose
-     * order can differ between JVMs, so they are sorted; every other part iterates in its declared
-     * order.
+     * Everything {@link #gather} writes from, as one stamp. The lint's rule ids and the recipe's
+     * schema-file extensions come from sets, whose order can differ between JVMs, so they are
+     * sorted; every other part iterates in its declared order.
      */
     private static String stampOf(SubjectConfig config, List<ClasspathEntry> classpath) {
-        var parts = List.of(config.recipe(), config.jooqPackage(), config.supergraph(), config.output(),
+        var recipe = config.recipe().map(declared ->
+            List.of(String.valueOf(declared.buildFile()), declared.bindings(), new TreeSet<>(declared.extensions())));
+        var parts = List.of(recipe, config.jooqPackage(), config.supergraph(), config.output(),
             config.tenantColumn(), new TreeSet<>(config.lint().disabledRuleIds()),
             config.lint().excludedTypePatterns(), config.sessionState(), config.maxAllowedPageSize(),
             config.outbox(), classpath);
