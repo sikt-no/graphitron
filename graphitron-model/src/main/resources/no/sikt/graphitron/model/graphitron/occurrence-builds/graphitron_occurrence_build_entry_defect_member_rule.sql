@@ -5,8 +5,8 @@
 -- each. Written with the stage ?2, before the stage raises the defect at the @nodeId from it.
 -- A member the id binds whose record the parameter or bean member cannot take, which is a member
 -- graphitron_occurrence_node_id_shape states no shape for at the slot: occurrence-builds' rule, beside
--- the slots it judges; an id's places under a @service are the ones
--- graphitron_occurrence_node_id_slot_service states, which the stage stores first. A member that is
+-- the slots it judges; an id's places under a @service or a @condition are the ones
+-- graphitron_occurrence_node_id_slot_call states at such a call, which the stage stores first. A member that is
 -- no node is binding-claims' NODE_ID_MEMBER_NOT_NODE_TYPE, raised there first.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER' AS code, CAST(?2 AS VARCHAR) AS stage,
@@ -25,9 +25,13 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND da.directive_name = 'nodeId'
  WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL AND s.kind IN ('PARAMETER', 'MEMBER') AND s.landing_class IS NOT NULL
    AND s.slot_shape <> 'MISMATCH'
-   -- A place under a @service.
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_slot_service ss
-                WHERE ss.graph_name = s.graph_name AND ss.coordinate = s.coordinate AND ss.slot = s.slot)
+   -- A place under a @service or a @condition.
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_slot_call ss
+                 JOIN graphitron_occurrence_call_parameter sc
+                   ON sc.graph_name = ss.graph_name AND sc.coordinate = ss.call_coordinate
+                  AND sc.call = ss.call AND sc.position = ss.position
+                WHERE ss.graph_name = s.graph_name AND ss.coordinate = s.coordinate AND ss.slot = s.slot
+                  AND sc.call_kind IN ('SERVICE', 'CONDITION'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ct
                     WHERE ct.graph_name = cl.graph_name AND ct.type_name = cl.named)
    -- A container with a member that is no node is refused on that member first.
@@ -60,6 +64,9 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_filter_term ft
                 WHERE ft.graph_name = o.graph_name AND ft.coordinate = o.coordinate)
+   -- Not where a @condition with override: true stands in for its predicate, which then answers for it.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_overridden ov
+                    WHERE ov.graph_name = o.graph_name AND ov.coordinate = o.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer fp
                     WHERE fp.graph_name = fo.graph_name AND fp.coordinate = fo.coordinate
                       AND fp.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE', 'SERVICE'))

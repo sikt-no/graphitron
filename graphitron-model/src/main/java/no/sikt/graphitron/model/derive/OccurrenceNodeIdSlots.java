@@ -14,7 +14,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_SERVICE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_CALL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_STEP_PARAMETER;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -100,9 +100,9 @@ public final class OccurrenceNodeIdSlots {
                 rc.COLUMN_SOURCE_NAME, rc.COLUMN_SCHEMA, rc.COLUMN_TABLE, rc.COLUMN_NAME),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_node_id_slot_record_column_rule", graph);
         // Read off the slots and parameters just merged, for the build defects judging them.
-        var ss = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_SERVICE;
-        var serviceKey = List.of(ss.GRAPH_NAME, ss.COORDINATE, ss.SLOT, ss.CALL_COORDINATE, ss.CALL, ss.POSITION);
-        RuleText.stage(dsl, ss, serviceKey, serviceKey, noCondition(), "graphitron", STAGE,
-            "graphitron_occurrence_node_id_slot_service_rule", graph);
+        var ss = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_CALL;
+        var callKey = List.of(ss.GRAPH_NAME, ss.COORDINATE, ss.SLOT, ss.CALL_COORDINATE, ss.CALL, ss.POSITION);
+        RuleText.stage(dsl, ss, callKey, callKey, noCondition(), "graphitron", STAGE,
+            "graphitron_occurrence_node_id_slot_call_rule", graph);
     }
 }

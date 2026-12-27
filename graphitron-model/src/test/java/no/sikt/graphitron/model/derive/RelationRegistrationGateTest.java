@@ -554,7 +554,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_value_slot_parameter", Arm.DERIVED);
         registrations.put("graphitron_occurrence_value_slot_member", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_slot_record_column", Arm.DERIVED);
-        registrations.put("graphitron_occurrence_node_id_slot_service", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_node_id_slot_call", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_parameter_defect", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_shape", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer", Arm.DERIVED);

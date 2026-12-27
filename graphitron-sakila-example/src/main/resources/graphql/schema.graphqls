@@ -1510,6 +1510,11 @@ type Query {
     customersByOccupants(occupants: [ID!] @nodeId(typeName: "AddressOccupant")): [Customer!]!
         @defaultOrder(primaryKey: true)
     customersByOccupantFilter(filter: CustomerOccupantFilter): [Customer!]! @defaultOrder(primaryKey: true)
+    # The same id handed to a @condition taking a record supertype both members' records have: the
+    # id arrives as its member's own record, and the method branches on the record's class.
+    customersLivingWith(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
+        @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.OccupantConditionFixtures", method: "livingWith"}, override: true)
+        @defaultOrder(primaryKey: true)
     # The same id filtering payments, which neither member is on: a Customer id compares
     # payment.customer_id and a Staff id payment.staff_id, each member over its own one foreign key.
     paymentsByParty(party: ID @nodeId(typeName: "AddressOccupant")): [Payment!]!

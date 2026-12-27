@@ -6,8 +6,8 @@
 # Naming a container is valid at every @nodeId, and every participant must be a node: a participant
 # bound to a table without @node (Rental) or to none (Ghost) is NODE_ID_MEMBER_NOT_NODE_TYPE at the
 # @nodeId, wherever it is written, each such participant a member row and a part of the detail.
-# Outside a @service's parameter or member, and a filter whose members each land on a table its
-# field reads or on none, the container is NODE_ID_CONTAINER_NOT_AT_A_SLOT, a deferral: graphitron
+# Outside a @service's parameter or member, a field's @condition's parameter, and a filter whose
+# members each land on a table its field reads or on none, the container is NODE_ID_CONTAINER_NOT_AT_A_SLOT, a deferral: graphitron
 # does not generate that read yet. A filter no member lands on is the author's error,
 # NODE_ID_LANDS_ON_TABLE, naming every member.
 
@@ -132,6 +132,19 @@ type Query {
   occupants(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
   # No member is on film or reaches it by a key, so no id names a film: the author's error.
   films(occupant: ID @nodeId(typeName: "AddressOccupant")): [Film!]!
+  # A field's @condition taking the id as a record supertype every member's record has: decoded per
+  # member, as at a @service's parameter.
+  customersLivingWith(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.OccupantConditionFixtures", method: "livingWith"}, override: true)
+  # The same on film, which no member is on: the condition answers for the whole predicate.
+  filmsRentedBy(occupant: ID @nodeId(typeName: "AddressOccupant")): [Film!]!
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.OccupantConditionFixtures", method: "rentedBy"}, override: true)
+  # The same at a parameter typed as Customer's record, which Staff's is not.
+  customersLivingWithCustomer(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.OccupantConditionFixtures", method: "livingWithCustomer"}, override: true)
+  # The id's own @condition, applied on its node's one table, which a container has none of: deferred.
+  customersByOwnCondition(occupant: ID @nodeId(typeName: "AddressOccupant")
+      @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.OccupantConditionFixtures", method: "livingWith"}, override: true)): [Customer!]!
   # A lookup's key: deferred.
   customersByKey(occupant: [ID!] @nodeId(typeName: "AddressOccupant") @lookupKey): [Customer]
   # A producer class the classpath census never reached: the verdict stands aside.
@@ -161,6 +174,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   MediaFilter.itemId,           NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.customersByKey(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.anything(occupant:),    NODE_ID_MEMBER_NOT_NODE_TYPE
+  Query.customersByOwnCondition(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Query.customersLivingWithCustomer(occupant:), NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
   Query.greet(userId:),         NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
   Query.inventories(item:),     NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.keyless(occupant:),     NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
@@ -185,6 +200,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_member", rows: ""
   NODE_ID_MEMBER_NOT_NODE_TYPE,         Rental
   NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, Customer
   NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, FilmListing
+  NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, Staff
   NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, Staff
   """)
 
@@ -217,6 +233,10 @@ extend schema @assertContains(relation: "graphitron_occurrence_node_id_shape", r
   Query.keylessTable(occupant:),                 FilmListing, SUPERTYPE
   Query.byInterface(occupant:),                  Customer, SUPERTYPE
   Query.byInterface(occupant:),                  Staff,    SUPERTYPE
+  Query.customersLivingWith(occupant:),          Customer, SUPERTYPE
+  Query.customersLivingWith(occupant:),          Staff,    SUPERTYPE
+  Query.filmsRentedBy(occupant:),                Customer, SUPERTYPE
+  Query.filmsRentedBy(occupant:),                Staff,    SUPERTYPE
   """)
 
 # Which claims name a container, an interface or union that is no node itself: at an argument and at

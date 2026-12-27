@@ -12336,10 +12336,10 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_schema
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_table IS 'the record''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_name IS 'the record column the key position lands in';
 
--- The @service parameter each node id's place is reached through: the call parameter a PARAMETER
--- slot is, or the parameter a MEMBER or RECORD slot's root argument fills. Stated once, so the build
+-- The call parameter each node id's place is reached through, of any call kind: the call parameter a
+-- PARAMETER slot is, or the parameter a MEMBER or RECORD slot's root argument fills. Stated once, so the build
 -- defects judging a polymorphic id and an id at no place read it rather than joining the fills again.
-CREATE TABLE graphitron_occurrence_node_id_slot_service (
+CREATE TABLE graphitron_occurrence_node_id_slot_call (
   graph_name      VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
   slot            VARCHAR   NOT NULL,
@@ -12353,13 +12353,13 @@ CREATE TABLE graphitron_occurrence_node_id_slot_service (
     REFERENCES graphitron_occurrence_call_parameter (graph_name, coordinate, call, position)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_occurrence_node_id_slot_service IS 'A @service call parameter a node id''s place is reached through: one row per node id slot and service parameter. For example Query.greetings(userId:) lands on the userId parameter of UserGreetingService.greet, its own, and Query.assignOccupantRecord(in.occupant:) fills a bean member under the parameter its root argument in fills.';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.coordinate IS 'the node id occurrence; with the slot, the place';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.slot IS 'the place, as the slot spells it';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.call_coordinate IS 'the occurrence making the service call; with call and position, the parameter';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.call IS 'which of its calls';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.position IS 'the parameter''s position: the slot''s own for a parameter, the one its root argument fills for a member or a record';
+COMMENT ON TABLE graphitron_occurrence_node_id_slot_call IS 'A call parameter a node id''s place is reached through: one row per node id slot and call parameter, whatever the call''s kind. For example Query.greetings(userId:) lands on the userId parameter of UserGreetingService.greet, its own, and Query.assignOccupantRecord(in.occupant:) fills a bean member under the parameter its root argument in fills.';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_call.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_call.coordinate IS 'the node id occurrence; with the slot, the place';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_call.slot IS 'the place, as the slot spells it';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_call.call_coordinate IS 'the occurrence making the call; with call and position, the parameter';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_call.call IS 'which of its calls';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_call.position IS 'the parameter''s position: the slot''s own for a parameter, the one its root argument fills for a member or a record';
 
 -- A call parameter a single node's id lands on that no extraction reaches, and the code it is refused
 -- by: written by occurrence-builds before its build defect rule, which raises each at the @nodeId or
@@ -16077,7 +16077,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-builds', 'graphitron_occurrence_node_id_slot_projection'),
   ('occurrence-builds', 'graphitron_occurrence_node_id_slot_record'),
   ('occurrence-builds', 'graphitron_occurrence_node_id_slot_record_column'),
-  ('occurrence-builds', 'graphitron_occurrence_node_id_slot_service'),
+  ('occurrence-builds', 'graphitron_occurrence_node_id_slot_call'),
   ('occurrence-builds', 'graphitron_occurrence_node_id_parameter_defect'),
   ('occurrence-depth-defects', 'graphitron_entry_defect'),
   ('occurrence-depth-defects', 'graphitron_defect'),
@@ -17429,8 +17429,8 @@ INSERT INTO meta_grain VALUES
   ('occurrence-node-id-slot-record-column',
    'one key position of one node type a node id lands in a built record''s column at, in one graph',
    'graph_name, coordinate, class_name, node_type_name, key_position', 'sdl'),
-  ('occurrence-node-id-slot-service',
-   'one @service parameter one node id''s place is reached through, in one graph',
+  ('occurrence-node-id-slot-call',
+   'one call parameter one node id''s place is reached through, in one graph',
    'graph_name, coordinate, slot, call_coordinate, call, position', 'sdl'),
   ('occurrence-node-id-shape',
    'one place one occurrence''s node id lands at, for one node type, in one graph',
@@ -18463,7 +18463,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('NODE_ID_COLUMN_UNNAMED', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_COLUMN_UNNAMED',
    'An argMapping path ends on a @nodeId, naming no key column of it, at a parameter that takes neither the node''s record nor a tuple of its key, or at a $tenant pair, read as the tenant column, and a key column is one the path names: add the column after the id, as filter.actorRef.actor_id. A node id is never handed on as sent; to pass the id as the client sent it, drop @nodeId from the argument.'),
   ('NODE_ID_CONTAINER_NOT_AT_A_SLOT', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_CONTAINER_NOT_AT_A_SLOT',
-   'A @nodeId(typeName:) names an interface or union, which a @nodeId may name anywhere, and here the value reaches neither a @service parameter or member nor a filter each of whose members lands on a table the field reads or on none, the places graphitron decodes such an id per member yet: name one node type, or move the polymorphic id to the @service input or such a filter.'),
+   'A @nodeId(typeName:) names an interface or union, which a @nodeId may name anywhere, and here the value reaches no @service parameter or member, no parameter of a field''s @condition, and no filter each of whose members lands on a table the field reads or on none, the places graphitron decodes such an id per member yet: name one node type, or move the polymorphic id to such a place.'),
   ('NODE_ID_SINGLE_TABLE_CONTAINER', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_SINGLE_TABLE_CONTAINER',
    'A @nodeId(typeName:) names an interface or union that carries @table itself, so its id has one table and no members to decode against: name one of its node types, or make it a @node type.'),
   ('NODE_ID_MEMBER_NOT_NODE_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_MEMBER_NOT_NODE_TYPE',
@@ -18880,10 +18880,10 @@ INSERT INTO meta_relation VALUES
    'The column of a built jOOQ record a key position of a node id lands in: one row per record landing, node type and key position.',
    'For example Query.countFilmRecordDatedDrafts(in.filmId:) lands film_id in the FilmRecord its input object is built into, and an actor id inside an input built into a FilmActorRecord lands in film_actor.actor_id, which film_actor_actor_id_fkey carries back from actor.actor_id.',
    'What a record landing receives of the id, position by position, a fact of the landing as a projection is (Alf, 2026-11-12): the decode shape and the record''s defect read it, where each would otherwise follow the path again. One step only, none of FS-plattform''s record landings writing a longer one (Alf, 2026-11-13).'),
-  ('graphitron_occurrence_node_id_slot_service', 'occurrence-node-id-slot-service', 'graphitron',
-   'A @service call parameter a node id''s place is reached through: one row per node id slot and service parameter.',
+  ('graphitron_occurrence_node_id_slot_call', 'occurrence-node-id-slot-call', 'graphitron',
+   'A call parameter a node id''s place is reached through: one row per node id slot and call parameter, whatever the call''s kind.',
    'For example Query.greetings(userId:) lands on the userId parameter of UserGreetingService.greet, its own, and Query.assignOccupantRecord(in.occupant:) fills a bean member under the parameter its root argument in fills.',
-   'Which node id places sit under a @service, stated once for the build defects: a polymorphic id''s container verdicts, its members'' verdicts and an id at no place each asked it, joining the slot to its own call parameter or to its root argument''s fill again. Keyed by the slot and the parameter, with a foreign key to each, so a slot or a fill the reading no longer states takes the row with it. Written by occurrence-builds after the slots it reads, and staged.'),
+   'Which call each node id place sits under, stated once for the build defects, each reader judging the call kinds it decodes at (a @service''s and a @condition''s parameter decode an id per member): a polymorphic id''s container verdicts, its members'' verdicts and an id at no place each asked it, joining the slot to its own call parameter or to its root argument''s fill again. Keyed by the slot and the parameter, with a foreign key to each, so a slot or a fill the reading no longer states takes the row with it. Written by occurrence-builds after the slots it reads, and staged.'),
   ('graphitron_occurrence_node_id_parameter_defect', 'occurrence-node-id-slot-parameter', 'graphitron',
    'A call parameter a single node''s id lands on that the id reaches no way: one row per such parameter, with the code it is refused by.',
    'For example Query.greetings(userId:), a Film id handed to the String userId parameter of UserGreetingService.greet, draws NODE_ID_KEY_ARITY_EXCEEDS_SLOT naming userId.',

@@ -29,7 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * its value. Members on tables of their own that the filtered table references,
  * {@code AddressOccupant} on {@code payment}: each member's key decodes onto the column its one
  * foreign key carries it back to, a Customer id onto {@code payment.customer_id} and a Staff id onto
- * {@code payment.staff_id}.
+ * {@code payment.staff_id}. And a field's {@code @condition} taking the id as a record supertype,
+ * {@code UpdatableRecord<?>}: the id arrives decoded into its member's own record.
  */
 @UnitTier
 class PolymorphicIdFilterHelpersTest {
@@ -147,5 +148,22 @@ class PolymorphicIdFilterHelpersTest {
     void absentIdFiltersNoPayment() {
         var sql = render(QueryConditions.paymentsByPartyCondition(Tables.PAYMENT, args("party", null)));
         assertThat(sql).isEqualTo(render(DSL.noCondition()));
+    }
+
+    @Test
+    void aConditionTakingARecordSupertypeReceivesTheMembersOwnRecord() {
+        var customer = render(QueryConditions.customersLivingWithCondition(Tables.CUSTOMER,
+            args("occupant", NodeIdEncoder.encodeCustomer(7))));
+        assertThat(customer).contains("\"customer_id\" = 7").doesNotContain("staff");
+        var staff = render(QueryConditions.customersLivingWithCondition(Tables.CUSTOMER,
+            args("occupant", NodeIdEncoder.encodeStaff(2))));
+        assertThat(staff).contains("\"staff_id\" = 2");
+    }
+
+    @Test
+    void aConditionTakingARecordSupertypeRefusesAnIdOfNoMember() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> QueryConditions.customersLivingWithCondition(
+                Tables.CUSTOMER, args("occupant", NodeIdEncoder.encodeFilm(1))))
+            .hasMessageContaining("expected an id of one of: Customer, Staff");
     }
 }

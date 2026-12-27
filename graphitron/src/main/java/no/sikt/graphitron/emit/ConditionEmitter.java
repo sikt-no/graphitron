@@ -76,7 +76,9 @@ import java.util.regex.Pattern;
  * {@code EXISTS}, so both hold on the same row the path reaches. A {@code @condition} applied at the
  * condition's own table is called whatever the value. A parameter a node id fills takes the
  * decoded key in the shape the store states at it: the node's record, a {@code RecordN} or
- * {@code RowN} of the key, or the one key column a pair projects; {@code null} where the id is absent.
+ * {@code RowN} of the key, or the one key column a pair projects, and an id named for an interface or
+ * union the record of the member its judgement names, the parameter taking a supertype of every
+ * member's; {@code null} where the id is absent.
  *
  * <p>A {@code @lookupKey} argument is the lookup's key, not a filter, and writes nothing here. What
  * this emitter does not write yet it says, and emits nothing for the occurrence: see {@link Reason}.
@@ -616,10 +618,15 @@ public final class ConditionEmitter {
     /**
      * How a node id fills a parameter, in the one shape the store states at it for its one node table:
      * the node's record, a {@code RecordN} or {@code RowN} of its key, or the projected key column's
-     * value; of a node a {@code @construct} builds, its key slots' tuple or one slot's value. Empty where
-     * no shape fits, the id is of several node types, or its decode is not stated.
+     * value; of a node a {@code @construct} builds, its key slots' tuple or one slot's value; of an id
+     * named for an interface or union, whichever member's record it names, the parameter taking a
+     * supertype of them all. Empty where no shape fits, the id is of several node types otherwise, or
+     * its decode is not stated.
      */
     private static Optional<BuildQuery.Result.Decoded> decoded(ConditionQuery.Fill fill, NodeIdDecodeQuery decodes) {
+        if (!fill.shapes().isEmpty() && fill.shapes().stream().allMatch(s -> "SUPERTYPE".equals(s.shape()))) {
+            return supertype(fill, decodes);
+        }
         if (fill.shapes().size() != 1) return Optional.empty();
         var landing = fill.shapes().getFirst();
         if (landing.constructedNode() != null) {
@@ -638,6 +645,28 @@ public final class ConditionEmitter {
             ? Optional.of(new BuildQuery.Result.Decoded(List.of(resolved.decode()), shape,
                 Optional.ofNullable(landing.projectedColumn()), landing.erasedClass()))
             : Optional.empty();
+    }
+
+    /**
+     * An id named for an interface or union at a parameter taking a record supertype of every member's
+     * record: one decode per member, in node type name order as a {@code @service}'s parameter has
+     * them, the container's {@code memberOf<Container>} judgement saying which applies. Empty where a
+     * member's decode is not stated or no container is named.
+     */
+    private static Optional<BuildQuery.Result.Decoded> supertype(ConditionQuery.Fill fill, NodeIdDecodeQuery decodes) {
+        var container = decodes.container(fill.landing());
+        if (container.isEmpty()) return Optional.empty();
+        var members = new ArrayList<NodeIdDecodeQuery.Decode>();
+        for (var landing : fill.shapes()) {
+            if (!(decodes.resolve(fill.landing(), landing.bound(), Optional.empty())
+                    instanceof NodeIdDecodeQuery.Resolution.Resolved resolved)) {
+                return Optional.empty();
+            }
+            members.add(resolved.decode());
+        }
+        members.sort(java.util.Comparator.comparing(NodeIdDecodeQuery.Decode::nodeTypeName));
+        return Optional.of(new BuildQuery.Result.Decoded(members, "SUPERTYPE", Optional.empty(),
+            fill.shapes().getFirst().erasedClass(), container));
     }
 
     /**

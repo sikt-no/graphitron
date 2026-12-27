@@ -144,9 +144,10 @@ SELECT rd.graph_name, rd.source_name, rd.source_line, rd.source_column, rd.code,
   ) rd
 UNION ALL
 -- A polymorphic id graphitron does not generate yet, at the @nodeId: a valid id, decoded per member
--- only at a @service parameter, where every member node decodes, and compared only by a filter on
--- the rows its field reads, where each member lands on a table the field reads or on none. Anywhere else the value binds
--- a predicate over a path or a @condition, is a lookup's key, or is encoded. A routine's
+-- only at a @service's or a field's @condition's parameter, where every member node decodes, and
+-- compared only by a filter on the rows its field reads, where each member lands on a table the field
+-- reads or on none. Anywhere else the value binds a predicate over a path or the id's own @condition,
+-- is a lookup's key, or is encoded. A routine's
 -- parameter, a root's or a child's step, holds one key column's value, which names one node type, so
 -- it is no slot for a polymorphic id either. Quiet where the field runs an @externalField, whose
 -- parameters are not stated here, and where its @service resolved to no method, whose own defect
@@ -171,9 +172,16 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_shared_table_member sm
                     WHERE sm.graph_name = cl.graph_name AND sm.container_name = cl.named)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence so
-                     JOIN graphitron_occurrence_node_id_slot_service ss
+                     JOIN graphitron_occurrence_node_id_slot_call ss
                        ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate
+                     JOIN graphitron_occurrence_call_parameter sc
+                       ON sc.graph_name = ss.graph_name AND sc.coordinate = ss.call_coordinate
+                      AND sc.call = ss.call AND sc.position = ss.position
                     WHERE so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate
+                      -- A @service's or a @condition's parameter, which decode an id per member;
+                      -- not a @condition the id carries itself, applied on its node's one table.
+                      AND (sc.call_kind = 'SERVICE'
+                           OR sc.call_kind = 'CONDITION' AND ss.call_coordinate <> so.coordinate)
                       -- Every member node decodes there: one sharing its table with another binds
                       -- none, the decode not knowing which of them a key names.
                       AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
@@ -258,24 +266,24 @@ SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
             ON cl.graph_name = k.graph_name AND cl.coordinate = k.coordinate AND cl.kind = k.kind
            AND cl.claimer = k.claimer
           JOIN graphitron_occurrence so ON so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate
-          JOIN graphitron_occurrence_node_id_slot_service ss
+          JOIN graphitron_occurrence_node_id_slot_call ss
             ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate
           JOIN graphitron_occurrence_call_declared_parameter cp
             ON cp.graph_name = ss.graph_name AND cp.coordinate = ss.call_coordinate AND cp.call = ss.call
            AND cp.position = ss.position
-         WHERE k.graph_name = ?1
+         WHERE k.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'CONDITION')
         UNION ALL
         SELECT k.graph_name, k.coordinate, cp.parameter_name, 'NODE_ID_SLOT_SHAPE_MISMATCH'
           FROM graphitron_binding_claim_container k
           JOIN graphitron_occurrence so ON so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate
-          JOIN graphitron_occurrence_node_id_slot_service ss
+          JOIN graphitron_occurrence_node_id_slot_call ss
             ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate
           JOIN graphitron_occurrence_node_id_slot s
             ON s.graph_name = ss.graph_name AND s.coordinate = ss.coordinate AND s.slot = ss.slot
           JOIN graphitron_occurrence_call_declared_parameter cp
             ON cp.graph_name = ss.graph_name AND cp.coordinate = ss.call_coordinate AND cp.call = ss.call
            AND cp.position = ss.position
-         WHERE k.graph_name = ?1 AND s.slot_shape = 'MISMATCH') v
+         WHERE k.graph_name = ?1 AND s.slot_shape = 'MISMATCH' AND cp.call_kind IN ('SERVICE', 'CONDITION')) v
   JOIN graphitron_directive_application_authored da
     ON da.graph_name = v.graph_name AND da.coordinate = v.element_coordinate
    AND da.directive_name = 'nodeId'
