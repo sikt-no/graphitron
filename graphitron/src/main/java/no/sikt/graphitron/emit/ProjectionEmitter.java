@@ -64,12 +64,16 @@ public final class ProjectionEmitter {
         /**
          * A child read inline down a path not rendered yet: one whose path is not one chain of
          * column-pair joins from the unit's row to its type's table, none joined or filtered by a
-         * condition method, whose type's unit is not
-         * emitted, a list with an order read against a table other than the one it lands on, or a
-         * single child looked up by a key the read does not render, a node id or an input object's
+         * condition method, a list with an order read against a table other than the one it lands on,
+         * or a single child looked up by a key the read does not render, a node id or an input object's
          * field.
          */
         INLINE_CHILD,
+        /**
+         * A child read inline whose shape renders, but whose type's unit is not emitted, so there is
+         * no unit to call: it closes when the callee's own refusals do.
+         */
+        CALLEE_NOT_EMITTED,
         /**
          * A list read inline that an argument other than its {@code @orderBy} or a
          * {@code @condition} narrows: the multiset renders no filter yet.
@@ -222,20 +226,21 @@ public final class ProjectionEmitter {
         var callable = new LinkedHashMap<>(units);
         boolean struck = true;
         while (struck) {
-            struck = callable.values().removeIf(unit -> !refusals(unit, callable).isEmpty());
+            struck = callable.values().removeIf(unit -> !refusals(unit, callable, units).isEmpty());
         }
         var results = new LinkedHashMap<String, Result>();
         for (var unit : units.values()) {
-            var refusals = refusals(unit, callable);
+            var refusals = refusals(unit, callable, units);
             results.put(unit.type(), refusals.isEmpty() ? new Result.Emitted(render(unit, callable, outputPackage))
                 : new Result.NotYet(refusals));
         }
         return results;
     }
 
-    private static List<Refusal> refusals(ProjectionQuery.Unit unit, Map<String, ProjectionQuery.Unit> callable) {
+    private static List<Refusal> refusals(ProjectionQuery.Unit unit, Map<String, ProjectionQuery.Unit> callable,
+                                          Map<String, ProjectionQuery.Unit> units) {
         var refusals = new ArrayList<Refusal>();
-        refuse(unit, unit.arms(), callable, refusals);
+        refuse(unit, unit.arms(), callable, units, refusals);
         return refusals;
     }
 
@@ -452,26 +457,27 @@ public final class ProjectionEmitter {
 
     /** Each arm beneath {@code arms} not yet rendered, with its reason, in the arms' order. */
     private static void refuse(ProjectionQuery.Unit unit, List<ProjectionQuery.Arm> arms,
-                               Map<String, ProjectionQuery.Unit> callable, List<Refusal> refusals) {
+                               Map<String, ProjectionQuery.Unit> callable, Map<String, ProjectionQuery.Unit> units,
+                               List<Refusal> refusals) {
         for (var arm : arms) {
-            var reason = reasonFor(arm, unit.key(), callable);
+            var reason = reasonFor(arm, unit.key(), callable, units);
             if (reason != null) {
                 refusals.add(new Refusal(arm.coordinate(), reason));
             } else if (nesting(arm)) {
-                refuse(unit, arm.nested(), callable, refusals);
+                refuse(unit, arm.nested(), callable, units, refusals);
             }
         }
     }
 
     /** Why {@code arm} is not rendered, or null where it is. */
     private static Reason reasonFor(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
-                                    Map<String, ProjectionQuery.Unit> callable) {
+                                    Map<String, ProjectionQuery.Unit> callable, Map<String, ProjectionQuery.Unit> units) {
         if (arm.pivot()) return Reason.PIVOT;
         if ("PRODUCER".equals(arm.side())) return handed(arm, unitTable) ? null : Reason.CHILD_PRODUCER_COLUMNS;
         if (arm.reads() == null) return Reason.UNSTATED;
         return switch (arm.reads()) {
             case "EXPRESSION" -> expression(arm, unitTable) != null ? null : Reason.UNSTATED;
-            case "NESTED" -> nesting(arm) ? null : inlineReason(arm, unitTable, callable);
+            case "NESTED" -> nesting(arm) ? null : inlineReason(arm, unitTable, callable, units);
             case "COLUMN" -> sameRow(arm) && !projected(arm, unitTable).isEmpty() || terminal(arm, unitTable) != null
                 ? null : Reason.SCALAR_PATH;
             default -> Reason.UNSTATED;
@@ -528,26 +534,30 @@ public final class ProjectionEmitter {
         return !step.pairs().isEmpty() && !step.conditioned();
     }
 
-    /** Why a child read inline down a path is not rendered, or null where it is. */
+    /**
+     * Why a child read inline down a path is not rendered, or null where it is: its own shape first,
+     * judged against its type's unit whether or not that unit is emitted, then whether the unit it
+     * calls is.
+     */
     private static Reason inlineReason(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
-                                       Map<String, ProjectionQuery.Unit> callable) {
-        if (arm.listDepth() > 0) {
-            return narrowed(arm) ? Reason.NARROWED_LIST : inlineList(arm, unitTable, callable) ? null : Reason.INLINE_CHILD;
-        }
-        return singleChild(arm, unitTable, callable) ? null : Reason.INLINE_CHILD;
+                                       Map<String, ProjectionQuery.Unit> callable, Map<String, ProjectionQuery.Unit> units) {
+        if (arm.listDepth() > 0 && narrowed(arm)) return Reason.NARROWED_LIST;
+        var target = units.get(arm.targetType());
+        boolean shaped = arm.listDepth() > 0 ? inlineList(arm, unitTable, target) : singleChild(arm, unitTable, target);
+        if (!shaped) return Reason.INLINE_CHILD;
+        return callable.containsKey(arm.targetType()) ? null : Reason.CALLEE_NOT_EMITTED;
     }
 
     /**
-     * A single object of a table-bound type read down one chain of column-pair joins to its type's
-     * table, nothing narrowing it but lookup keys its read renders, and its type's unit emitted.
+     * A single object of a table-bound type read down one chain of column-pair joins to the table of
+     * its type's unit {@code target}, nothing narrowing it but lookup keys its read renders.
      */
     private static boolean singleChild(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
-                                       Map<String, ProjectionQuery.Unit> callable) {
+                                       ProjectionQuery.Unit target) {
         var single = arm.single();
         if (!arm.targetTable() || single.narrowed() || single.otherKeys()) return false;
-        var callee = callable.get(arm.targetType());
         var landing = landing(arm, unitTable);
-        return callee != null && landing != null && landing.equals(callee.key())
+        return target != null && landing != null && landing.equals(target.key())
             && single.keys().stream().allMatch(k -> k.column().table().equals(landing));
     }
 
@@ -557,19 +567,18 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * A list of one table-bound type read inline down one chain of column-pair joins to that type's
-     * table, each of its orders read against that table, so its method takes the table the list
-     * lands on, and whose type's unit is emitted.
+     * A list of one table-bound type read inline down one chain of column-pair joins to the table of
+     * its type's unit {@code target}, each of its orders read against that table, so its method takes
+     * the table the list lands on.
      */
     private static boolean inlineList(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
-                                      Map<String, ProjectionQuery.Unit> callable) {
+                                      ProjectionQuery.Unit target) {
         var list = arm.list();
         if (arm.listDepth() != 1 || !arm.targetTable() || list == null || list.bounds().size() != 1) {
             return false;
         }
-        var callee = callable.get(arm.targetType());
         var landing = landing(arm, unitTable);
-        if (callee == null || landing == null || !landing.equals(callee.key())) return false;
+        if (target == null || landing == null || !landing.equals(target.key())) return false;
         return orders(list).stream().allMatch(order -> order.key().equals(landing));
     }
 

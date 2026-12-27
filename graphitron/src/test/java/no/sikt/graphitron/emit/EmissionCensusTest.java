@@ -377,13 +377,15 @@ class EmissionCensusTest {
         // not to re-pin.
         assertThat(refused)
             .containsEntry("INLINE_CHILD", List.of("Customer.addressByCondition",
-                "FanAlpha.probedTarget", "FanBeta.probedTarget", "Film.castActorsViaChain", "Film.filmDetails.language",
-                "Film.inlineBundle.language", "Film.inlineBundle.languageFiltered", "Film.original.language",
+                "FanAlpha.probedTarget", "FanBeta.probedTarget", "Film.inlineBundle.languageFiltered",
+                "SplitFilterParent.targetInline"))
+            .containsEntry("CALLEE_NOT_EMITTED", List.of("Film.castActorsViaChain", "Film.filmDetails.language",
+                "Film.inlineBundle.language", "Film.original.language",
                 "Film.sameRow", "Film.sameRowNested.row", "Film.spoken.language", "FilmActor.actor",
                 "FilmSameRow.film", "FilmSameRow.language", "HostLabelsWithFilms.languageFilms",
                 "Language.filmByKey", "Language.filmsInlineByOriginalLanguage",
                 "Language.filmsInlineByOriginalLanguageDesc", "PivotNestingHost.labelsWithFilms",
-                "PivotNestingHost.origin.language", "SplitFilterParent.targetInline", "Store.customers"))
+                "PivotNestingHost.origin.language", "Store.customers"))
             .containsEntry("NARROWED_LIST", List.of("Actor.filmCards", "Actor.films", "Actor.filmsNested", "Actor.recentFilms",
                 "Actor.recentFilmsInferred",
                 "FanAlpha.details", "FanAlpha.marks", "FanBeta.details", "FanBeta.marks", "FanItem.details",
@@ -398,7 +400,7 @@ class EmissionCensusTest {
                 "Language.ratingTextsByTitle"))
             .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId", "Customer.districtByCondition",
                 "Film.soleActorFirstName"))
-            .containsOnlyKeys("INLINE_CHILD", "NARROWED_LIST", "PIVOT", "SCALAR_PATH");
+            .containsOnlyKeys("INLINE_CHILD", "CALLEE_NOT_EMITTED", "NARROWED_LIST", "PIVOT", "SCALAR_PATH");
     }
 
     /**
