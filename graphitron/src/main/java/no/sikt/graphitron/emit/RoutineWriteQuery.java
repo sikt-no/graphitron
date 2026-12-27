@@ -21,7 +21,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_RESULT_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
@@ -307,7 +307,7 @@ public final class RoutineWriteQuery {
          * graph's types whose projection reads the session, {@code graphSessionProjections}. Every row has
          * a frame: a routine write is a root occurrence, which {@link FrameQuery} frames by
          * construction, so a row with none is drift between the two queries. Every records result has
-         * a lift, both this query and {@link LiftQuery} reading {@code graphitron_occurrence_result_lift}, so
+         * a lift, both this query and {@link LiftQuery} reading {@code graphitron_occurrence_lift}, so
          * one with none is a defect in one of them.
          */
         public Rows framed(List<FrameQuery.Row> graphFrames, Map<String, ConnectionQuery.Row> graphConnections,
@@ -470,7 +470,7 @@ public final class RoutineWriteQuery {
     }
 
     /**
-     * A records result the store states lifted ({@code graphitron_occurrence_result_lift}): its path lands on
+     * A records result the store states lifted ({@code graphitron_occurrence_lift}): its path lands on
      * the lift table, takes a first step out of the routine's result and joins every step by column
      * pairs, which {@link LiftQuery} reads the same row for.
      */
@@ -540,9 +540,9 @@ public final class RoutineWriteQuery {
         var anchorSchema = SQL_SCHEMA.as("anchor_schema");
         var child = GRAPHITRON_OCCURRENCE.as("encoding_child");
         var b = GRAPHITRON_OCCURRENCE_BINDING;
-        var lift = GRAPHITRON_OCCURRENCE_RESULT_LIFT;
+        var lift = GRAPHITRON_OCCURRENCE_LIFT;
         Field<Boolean> lifted = field(exists(selectOne().from(lift)
-            .where(lift.GRAPH_NAME.eq(p.GRAPH_NAME), lift.COORDINATE.eq(p.COORDINATE))));
+            .where(lift.GRAPH_NAME.eq(p.GRAPH_NAME), lift.COORDINATE.eq(p.COORDINATE), lift.ORIGIN.eq("TARGET"))));
         Field<Boolean> landsOnRoutineResult = field(exists(selectOne().from(jp)
             .where(jp.GRAPH_NAME.eq(p.GRAPH_NAME), jp.COORDINATE.eq(p.COORDINATE),
                 jp.TARGET_TYPE.eq(ft.TARGET_TYPE_NAME), jp.TARGET_SOURCE_NAME.eq(pr.ROUTINE_SOURCE_NAME),

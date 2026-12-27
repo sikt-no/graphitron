@@ -16,7 +16,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_RESULT_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
@@ -197,7 +197,7 @@ public final class LiftQuery {
     }
 
     /**
-     * The graph's lifting producers, by coordinate, as {@code graphitron_occurrence_result_lift} states
+     * The graph's lifting producers, by coordinate, as {@code graphitron_occurrence_lift}, its lifts of origin {@code TARGET} states
      * them: the services', then the routine writes'. Two statements, one per kind of producer, since a
      * routine write's row carries its path and a service's has none.
      */
@@ -209,29 +209,31 @@ public final class LiftQuery {
 
     /**
      * The inserts and updates on the mutation root whose rows the store states lifted
-     * ({@code graphitron_occurrence_result_lift}): the rows the write wrote, read off the written table by its
+     * ({@code graphitron_occurrence_lift}, its lifts of origin {@code TARGET}): the rows the write wrote, read off the written table by its
      * key, one or a list as the field returns them. Apart from {@link #read}, whose rows stay the
      * services' and the routine writes'.
      */
     public static List<Row> writes(StoreHandle store) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
-        var l = GRAPHITRON_OCCURRENCE_RESULT_LIFT;
+        var l = GRAPHITRON_OCCURRENCE_LIFT;
+        var res = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
         return store.dsl()
-            .select(w.COORDINATE, ft.TARGET_TYPE_NAME, l.SHAPE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
+            .select(w.COORDINATE, ft.TARGET_TYPE_NAME, res.SHAPE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
                 t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME))
             .from(w)
-            .join(l).on(l.GRAPH_NAME.eq(w.GRAPH_NAME), l.COORDINATE.eq(w.COORDINATE))
+            .join(l).on(l.GRAPH_NAME.eq(w.GRAPH_NAME), l.COORDINATE.eq(w.COORDINATE), l.ORIGIN.eq("TARGET"))
+            .join(res).on(res.GRAPH_NAME.eq(l.GRAPH_NAME), res.COORDINATE.eq(l.COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
                 ft.FIELD_NAME.eq(f.FIELD_NAME))
-            .join(t).on(t.SOURCE_NAME.eq(l.ANCHOR_SOURCE_NAME), t.TABLE_SCHEMA.eq(l.ANCHOR_SCHEMA),
-                t.TABLE_NAME.eq(l.ANCHOR_TABLE))
+            .join(t).on(t.SOURCE_NAME.eq(res.TABLE_SOURCE_NAME), t.TABLE_SCHEMA.eq(res.TABLE_SCHEMA),
+                t.TABLE_NAME.eq(res.TABLE_NAME))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.in("INSERT", "UPDATE"))
             .orderBy(w.COORDINATE)
@@ -243,24 +245,26 @@ public final class LiftQuery {
     /** The service producers lifting what their call hands back, by coordinate. */
     private static List<Row> services(StoreHandle store) {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var l = GRAPHITRON_OCCURRENCE_RESULT_LIFT;
+        var l = GRAPHITRON_OCCURRENCE_LIFT;
+        var res = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
         return store.dsl()
-            .select(p.COORDINATE, ft.TARGET_TYPE_NAME, l.SHAPE, p.START, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
+            .select(p.COORDINATE, ft.TARGET_TYPE_NAME, res.SHAPE, p.START, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
                 t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME))
             .from(p)
-            // The store states which producers lift and the table they lift from.
-            .join(l).on(l.GRAPH_NAME.eq(p.GRAPH_NAME), l.COORDINATE.eq(p.COORDINATE))
+            // The store states which producers lift; the table they lift from is their records'.
+            .join(l).on(l.GRAPH_NAME.eq(p.GRAPH_NAME), l.COORDINATE.eq(p.COORDINATE), l.ORIGIN.eq("TARGET"))
+            .join(res).on(res.GRAPH_NAME.eq(l.GRAPH_NAME), res.COORDINATE.eq(l.COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
                 ft.FIELD_NAME.eq(f.FIELD_NAME))
-            .join(t).on(t.SOURCE_NAME.eq(l.ANCHOR_SOURCE_NAME), t.TABLE_SCHEMA.eq(l.ANCHOR_SCHEMA),
-                t.TABLE_NAME.eq(l.ANCHOR_TABLE))
+            .join(t).on(t.SOURCE_NAME.eq(res.TABLE_SOURCE_NAME), t.TABLE_SCHEMA.eq(res.TABLE_SCHEMA),
+                t.TABLE_NAME.eq(res.TABLE_NAME))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE"))
             .orderBy(p.COORDINATE)
@@ -272,12 +276,13 @@ public final class LiftQuery {
 
     /**
      * The routine writes on the mutation root whose records the store states lifted
-     * ({@code graphitron_occurrence_result_lift}): the anchor its path's first step reaches, the hops the
+     * ({@code graphitron_occurrence_lift}, its lifts of origin {@code TARGET}): the anchor its path's first step reaches, the hops the
      * steps after it.
      */
     private static List<Row> routineWrites(StoreHandle store) {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var l = GRAPHITRON_OCCURRENCE_RESULT_LIFT;
+        var l = GRAPHITRON_OCCURRENCE_LIFT;
+        var res = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
@@ -286,12 +291,13 @@ public final class LiftQuery {
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
         return store.dsl()
-            .select(p.COORDINATE, ft.TARGET_TYPE_NAME, l.SHAPE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
+            .select(p.COORDINATE, ft.TARGET_TYPE_NAME, res.SHAPE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN,
                 t.JOOQ_NAME, t.RECORD_CLASS_FQN, key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), hops(first),
                 r.REACH, r.FILTERED)
             .from(p)
-            // The store states which routine writes lift and the anchor they lift from.
-            .join(l).on(l.GRAPH_NAME.eq(p.GRAPH_NAME), l.COORDINATE.eq(p.COORDINATE))
+            // The store states which routine writes lift, starting at their path's first hop.
+            .join(l).on(l.GRAPH_NAME.eq(p.GRAPH_NAME), l.COORDINATE.eq(p.COORDINATE), l.ORIGIN.eq("TARGET"))
+            .join(res).on(res.GRAPH_NAME.eq(l.GRAPH_NAME), res.COORDINATE.eq(l.COORDINATE))
             .join(o).on(o.GRAPH_NAME.eq(p.GRAPH_NAME), o.COORDINATE.eq(p.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
@@ -304,8 +310,8 @@ public final class LiftQuery {
             // path reaches what the hops after it do.
             .leftJoin(r).on(r.GRAPH_NAME.eq(first.GRAPH_NAME), r.COORDINATE.eq(first.COORDINATE),
                 r.TARGET_TYPE.eq(first.TARGET_TYPE))
-            .join(t).on(t.SOURCE_NAME.eq(l.ANCHOR_SOURCE_NAME), t.TABLE_SCHEMA.eq(l.ANCHOR_SCHEMA),
-                t.TABLE_NAME.eq(l.ANCHOR_TABLE))
+            .join(t).on(t.SOURCE_NAME.eq(first.TO_SOURCE_NAME), t.TABLE_SCHEMA.eq(first.TO_SCHEMA),
+                t.TABLE_NAME.eq(first.TO_TABLE))
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("ROUTINE"))
             .orderBy(p.COORDINATE)

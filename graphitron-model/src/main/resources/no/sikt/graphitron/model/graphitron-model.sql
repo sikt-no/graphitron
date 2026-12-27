@@ -12960,19 +12960,20 @@ CREATE TABLE graphitron_occurrence_lift (
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
   FOREIGN KEY (graph_name, source_key_coordinate)
     REFERENCES graphitron_occurrence_source_key (graph_name, coordinate) ON DELETE CASCADE,
-  -- Where the derived table comes from: the occurrence's source key, read off its parent's value.
-  CHECK (origin = 'SOURCE'),
+  -- Where the derived table comes from: the occurrence's source key, read off its parent's value, or
+  -- the records its own call or write returned.
+  CHECK (origin IN ('SOURCE', 'TARGET')),
   -- Where the keys are bound and a query starts: at the key's own table, or at the first hop of the
   -- need it walks; every later hop is reached by walking.
   CHECK (start IN ('KEY_TABLE', 'FIRST_HOP')),
   -- A query starts at a hop of the need it walks.
   CHECK (start = 'KEY_TABLE' OR path_target_type IS NOT NULL)
 );
-COMMENT ON TABLE graphitron_occurrence_lift IS 'A query an occurrence starts from a derived table of keys: one row per lifting occurrence, where its keys come from, where they are bound and the path it walks from there. For example Film.actorsConnection starts from its source key, film_id off each film, bound at film_actor.film_id, the first hop toward Actor; a call starts no query and has none.';
+COMMENT ON TABLE graphitron_occurrence_lift IS 'A query an occurrence starts from a derived table of keys: one row per lifting occurrence, where its keys come from, where they are bound and the path it walks from there. For example Film.actorsConnection starts from its source key, film_id off each film, bound at film_actor.film_id, and Query.filmsByIds, a @service handing back film records, re-reads them from film by their keys.';
 COMMENT ON COLUMN graphitron_occurrence_lift.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_lift.coordinate IS 'the lifting occurrence, the whole key: one lift per occurrence';
-COMMENT ON COLUMN graphitron_occurrence_lift.origin IS 'where the derived table''s keys come from: SOURCE, the occurrence''s source key, read off its parent''s value';
-COMMENT ON COLUMN graphitron_occurrence_lift.path_target_type IS 'the need whose path the query walks from where the keys are bound, where it has exactly one: Film.actorsConnection walks toward Actor over film_actor; NULL where the occurrence has several needs';
+COMMENT ON COLUMN graphitron_occurrence_lift.origin IS 'where the derived table''s keys come from: SOURCE, the occurrence''s source key, read off its parent''s value; or TARGET, the records the occurrence''s own call or write returned, re-read onto its field''s table-bound type: a service''s records, at a root or under an object, the rows an insert or an update wrote, and a root routine write''s rows along the field''s path';
+COMMENT ON COLUMN graphitron_occurrence_lift.path_target_type IS 'the need whose path the query walks from where the keys are bound, where it has exactly one: Film.actorsConnection walks toward Actor over film_actor; NULL where the occurrence has several needs, and for the re-read of a service''s or a write''s records, which walks none';
 COMMENT ON COLUMN graphitron_occurrence_lift.start IS 'where the keys are bound and the query starts: KEY_TABLE, at the key''s own table, every step of the path a hop after it, as a lift off records handed over always is, whatever hands them and wherever it sits, the output being given; or FIRST_HOP, at the arrival of the first hop of the need path_target_type names, chosen where the occurrence has one need whose first hop carries no condition and joins on columns that are exactly the key''s on the key''s side, the arrival''s for a key of the target and the departure''s for a key of the source, so the key table adds nothing, and given under a routine, whose rows locate the target''s key on that hop; decided by the columns, never the constraint''s name, so a self-referencing hop is read the right way round. A start a rule cannot find writes no row';
 COMMENT ON COLUMN graphitron_occurrence_lift.start_position IS 'derived from start: 0 where the query starts at the first hop, so the foreign key holds that hop to the need; absent where it starts at the key''s own table';
 COMMENT ON COLUMN graphitron_occurrence_lift.source_key_coordinate IS 'derived from origin: the coordinate where the lift starts from the occurrence''s source key, so the foreign key holds the lift to it';
@@ -12985,7 +12986,7 @@ CREATE TABLE graphitron_occurrence_lift_slot (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_lift (graph_name, coordinate) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_occurrence_lift_slot IS 'A lift whose query answers each key in a slot of its own: one row per lift whose query reaches at most one row per key and holds none back, so a key whose row is missing answers null in its place. For example Mutation.retitleFilms.originalLanguages reaches the one language each written film''s foreign key names; Mutation.retitleFilms.actors, several actors per film, and Mutation.retitleFilms.originalLanguagesButItalian, whose path a condition filters, have no row.';
+COMMENT ON TABLE graphitron_occurrence_lift_slot IS 'A lift whose query answers each key in a slot of its own: one row per lift whose query reaches at most one row per key and holds none back, so a key whose row is missing answers null in its place. For example Mutation.retitleFilms.originalLanguages reaches the one language each written film''s foreign key names; Mutation.retitleFilms.actors, several actors per film, has no row; the re-read of the films an insert wrote, by film''s primary key, has one.';
 COMMENT ON COLUMN graphitron_occurrence_lift_slot.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_lift_slot.coordinate IS 'the lifting occurrence, the whole key: one row per lift that answers in slots';
 
@@ -12998,6 +12999,10 @@ CREATE TABLE graphitron_occurrence_lift_column (
   bound_schema      VARCHAR   NOT NULL,
   bound_table       VARCHAR   NOT NULL,
   bound_column      VARCHAR   NOT NULL,
+  read_source_name  VARCHAR,
+  read_schema       VARCHAR,
+  read_table        VARCHAR,
+  read_column       VARCHAR,
   -- The source key's position the column binds, where the lift starts from the source key: derived
   -- from origin, so the foreign key below holds the bound column to the value it binds.
   source_key_position INT GENERATED ALWAYS AS (CASE WHEN origin = 'SOURCE' THEN key_position END),
@@ -13009,12 +13014,22 @@ CREATE TABLE graphitron_occurrence_lift_column (
     REFERENCES graphitron_occurrence_source_key_column (graph_name, coordinate, key_position) ON DELETE CASCADE,
   FOREIGN KEY (bound_source_name, bound_schema, bound_table, bound_column)
     REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  -- Where a target's key is read off the records the occurrence returned; a source key's is the
+  -- source key's own column.
+  FOREIGN KEY (read_source_name, read_schema, read_table, read_column)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  CHECK ((read_source_name IS NULL) = (origin = 'SOURCE') AND (read_schema IS NULL) = (origin = 'SOURCE')
+         AND (read_table IS NULL) = (origin = 'SOURCE') AND (read_column IS NULL) = (origin = 'SOURCE')),
   CHECK (key_position >= 0)
 );
 COMMENT ON TABLE graphitron_occurrence_lift_column IS 'Where a lift''s derived table is bound: one row per lift and position in its key. For example Film.actorsConnection binds film_id at film_actor.film_id, and Film.language the language_id it reads off the film at language.language_id.';
+COMMENT ON COLUMN graphitron_occurrence_lift_column.read_source_name IS 'for a lift of origin TARGET, the catalog entry of the column the value is read off the records the occurrence returned, with the schema, the table and the column a sql_column key: the bound column itself for a service''s or a write''s records, the routine result''s column the first step pairs with it for a routine write; NULL for SOURCE, whose value is the source key''s column at the same position';
+COMMENT ON COLUMN graphitron_occurrence_lift_column.read_schema IS 'that column''s table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_lift_column.read_table IS 'that column''s table: the records'' own, or the routine''s result';
+COMMENT ON COLUMN graphitron_occurrence_lift_column.read_column IS 'the column the value is read off';
 COMMENT ON COLUMN graphitron_occurrence_lift_column.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_lift_column.coordinate IS 'the lifting occurrence, with the key position the key: one row per position of its derived table';
-COMMENT ON COLUMN graphitron_occurrence_lift_column.origin IS 'the lift''s origin, carried so the foreign keys hold the row to the lift and, for SOURCE, to the source key''s column whose value it binds';
+COMMENT ON COLUMN graphitron_occurrence_lift_column.origin IS 'the lift''s origin, carried so the foreign keys hold the row to the lift and, for SOURCE, to the source key''s column whose value it binds, and so the check holds a read column to TARGET alone';
 COMMENT ON COLUMN graphitron_occurrence_lift_column.key_position IS 'the position in the key the value fills, so the derived table''s cells come in key order';
 COMMENT ON COLUMN graphitron_occurrence_lift_column.bound_source_name IS 'the catalog entry of the column the value is compared with, with the schema, the table and the column a sql_column key: on the arrival of the hop the query starts at, or on the key''s own table where it starts there';
 COMMENT ON COLUMN graphitron_occurrence_lift_column.bound_schema IS 'that column''s table''s schema';
@@ -13512,34 +13527,11 @@ COMMENT ON COLUMN graphitron_occurrence_producer_result.graph_name IS 'the ownin
 COMMENT ON COLUMN graphitron_occurrence_producer_result.coordinate IS 'the producing occurrence, the whole key: one result per producer';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.shape IS 'SINGLE_RECORD, RECORD_LIST, CONNECTION, OBJECT or SCALAR: a connection''s count, stated by the connection model, is a SCALAR and its facets an OBJECT';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.class_name IS 'the class its values are instances of: a record class, a write''s that of the table it writes under a payload as under a table-bound type, or the element class a @service method declares; NULL for a scalar, a connection and records of no single table';
-COMMENT ON COLUMN graphitron_occurrence_producer_result.table_source_name IS 'for records, the catalog entry of the table they are rows of, with the schema and the name a sql_table key; NULL for records of several tables or of none named. Whether they are lifted, re-read by their keys, is graphitron_occurrence_result_lift''s';
+COMMENT ON COLUMN graphitron_occurrence_producer_result.table_source_name IS 'for records, the catalog entry of the table they are rows of, with the schema and the name a sql_table key; NULL for records of several tables or of none named. Whether they are lifted, re-read by their keys, is graphitron_occurrence_lift''s';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_name IS 'that table, where the producer''s children''s source starts';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.class_source_ref IS 'the classpath entry half of the class''s code_class key, the first of the graph''s own entries by name where two declare it, so a reader joins the class''s members on their key; nullable so the class''s removal sets the reference null rather than cascading; null where none of the graph''s entries declares the class';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.class_name_ref IS 'the name half of the class''s key, equal to class_name while the class stands';
-
-CREATE TABLE graphitron_occurrence_result_lift (
-  graph_name         VARCHAR   NOT NULL,
-  coordinate         VARCHAR   NOT NULL,
-  shape              VARCHAR   NOT NULL,
-  anchor_source_name VARCHAR   NOT NULL,
-  anchor_schema      VARCHAR   NOT NULL,
-  anchor_table       VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, coordinate),
-  -- The producer's result, a records one.
-  FOREIGN KEY (graph_name, coordinate, shape)
-    REFERENCES graphitron_occurrence_producer_result (graph_name, coordinate, shape) ON DELETE CASCADE,
-  FOREIGN KEY (anchor_source_name, anchor_schema, anchor_table)
-    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
-  CHECK (shape IN ('SINGLE_RECORD', 'RECORD_LIST'))
-);
-COMMENT ON TABLE graphitron_occurrence_result_lift IS 'A producer whose records are lifted: one row per producer whose records are re-read by their keys from one anchor table onto its field''s table-bound type. For example Query.filmsByIds, a @service handing back film records under [Film!]!, lifts from film, a root @routine write whose path leaves its result for rental lifts from rental, and Mutation.addFilm @mutation(typeName: INSERT) returning Film lifts the row it inserted from film.';
-COMMENT ON COLUMN graphitron_occurrence_result_lift.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_result_lift.coordinate IS 'the producing occurrence, the whole key: one lift per producer';
-COMMENT ON COLUMN graphitron_occurrence_result_lift.shape IS 'SINGLE_RECORD or RECORD_LIST, the result''s, carried so the foreign key holds the row to a records result';
-COMMENT ON COLUMN graphitron_occurrence_result_lift.anchor_source_name IS 'the catalog entry of the table the records are re-read from; with the schema and the name a sql_table key';
-COMMENT ON COLUMN graphitron_occurrence_result_lift.anchor_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_occurrence_result_lift.anchor_table IS 'that table: the records'' own for a service, the table written for an insert or an update, the first step''s for a routine write along a path';
 
 CREATE TABLE graphitron_occurrence_producer_connection (
   graph_name           VARCHAR   NOT NULL,
@@ -16134,7 +16126,6 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depth-defects', 'graphitron_defect_detail'),
   ('occurrence-depth-defects', 'graphitron_occurrence_list_element_defect'),
   ('occurrence-depths', 'graphitron_join_path'),
-  ('occurrence-depths', 'graphitron_occurrence_result_lift'),
   ('occurrence-depths', 'graphitron_occurrence_reader'),
   ('occurrence-depths', 'graphitron_occurrence_table_facets'),
   ('occurrence-depths', 'graphitron_join_path_claimed'),
@@ -18975,16 +18966,16 @@ INSERT INTO meta_relation VALUES
    'Stated once so every reader of a child''s key takes the same columns: the frame reading the key off the parent''s row and the projection selecting it there. Read off the departure of the first hop where the occurrence''s lift starts at it, else off the key''s own columns; a source key read through a member reads the key''s own columns off the records the member returns, so the way the values are read is the one thing a reader forks on. A subtype of the source key. Written with it.'),
   ('graphitron_occurrence_lift', 'graph-occurrence', 'graphitron',
    'A query an occurrence starts from a derived table of keys: one row per lifting occurrence, where its keys come from, where they are bound and the path it walks from there.',
-   'For example Film.actorsConnection starts from its source key, film_id off each film, bound at film_actor.film_id, the first hop toward Actor; a call starts no query and has none.',
-   'A lift is a new query started from a derived table of keys, which a call is not: a call hands its source key over and starts nothing. Kept apart from the source key so the keys a child takes off its parent are stated once, whatever uses them, and a lift starting from them references them rather than restating them. Where its keys are bound and its query starts is stated by every arm, one that cannot find it writing no row. Written by occurrence-bindings with the source key, the same rules deciding both from the same path.'),
+   'For example Film.actorsConnection starts from its source key, film_id off each film, bound at film_actor.film_id, and Query.filmsByIds, a @service handing back film records, re-reads them from film by their keys.',
+   'A lift is a new query started from a derived table of keys, which a call is not: a call hands its source key over and starts nothing, and the re-read of what a call or a write returns is that occurrence''s lift, so a child @service has a source key and a lift at one coordinate. Kept apart from the source key so the keys a child takes off its parent are stated once, whatever uses them, and a lift starting from them references them rather than restating them. Where its keys are bound and its query starts is stated by every arm, one that cannot find it writing no row. Written by occurrence-bindings with the source key: a lift of origin SOURCE by the rules deciding the source key, from the same path, and one of origin TARGET by its own rule, once the depths have stated every path.'),
   ('graphitron_occurrence_lift_column', 'graph-occurrence-key-position', 'graphitron',
    'Where a lift''s derived table is bound: one row per lift and position in its key.',
    'For example Film.actorsConnection binds film_id at film_actor.film_id, and Film.language the language_id it reads off the film at language.language_id.',
    'Stated once so the keyed page correlates each value of its derived table with the column the query starts at, the arrival of the first hop where it starts there, else the key''s own column; a lift starting from the source key binds the source key''s column at the same position, which its foreign key holds. A subtype of the lift. Written with the lift.'),
   ('graphitron_occurrence_lift_slot', 'graph-occurrence', 'graphitron',
    'A lift whose query answers each key in a slot of its own: one row per lift whose query reaches at most one row per key and holds none back, so a key whose row is missing answers null in its place.',
-   'For example Mutation.retitleFilms.originalLanguages reaches the one language each written film''s foreign key names; Mutation.retitleFilms.actors, several actors per film, and Mutation.retitleFilms.originalLanguagesButItalian, whose path a condition filters, have no row.',
-   'Decided once from the path the lift walks, its reach and whether a condition filters it (graphitron_join_path_reach), so the keyed page reads whether a list over several keys answers one slot per key, null where a key reaches no row, rather than deriving it. A lift that walks no one path, one with several needs, answers no slots; one whose need has no join path binds the key''s own table by its primary key, one row per key. A subtype of the lift. Written with the lift.'),
+   'For example Mutation.retitleFilms.originalLanguages reaches the one language each written film''s foreign key names; Mutation.retitleFilms.actors, several actors per film, has no row; the re-read of the films an insert wrote, by film''s primary key, has one.',
+   'Decided once from the path the lift walks, its reach and whether a condition filters it (graphitron_join_path_reach), so the keyed page reads whether a list over several keys answers one slot per key, null where a key reaches no row, rather than deriving it. A lift that walks no one path, one with several needs, answers no slots; one whose need has no join path binds the key''s own table by its primary key, one row per key, and so does a re-read starting at the returned records'' own table. A subtype of the lift. Written with the lift.'),
   ('graphitron_occurrence_source_key_candidate', 'graph-occurrence-source-key-candidate', 'graphitron',
    'A member of the class a child producer''s source is an instance of that could hand it its source key: one row per producer and member.',
    'For example CreateFilmsPayload.films under a CreateFilmsPayload has its films() member, returning the film records it re-reads.',
@@ -19073,10 +19064,6 @@ INSERT INTO meta_relation VALUES
    'How one need is met: one row per need a path meets, with its kind and where it came from.',
    'For example Staff.homeAddress, inherited from Person.homeAddress, meets its need for Address by a JOIN path of origin INHERITED, and Film.title by an EMPTY one ending where it starts.',
    'One path per need, keyed by the need so the two cannot disagree on what was asked, in either world: a join path from a table source, an accessor path from an object source. The kind is carried into each subtype''s key so a subtype of the other kind cannot be written, and the origin says whether it was written, inherited, inferred or empty, so an empty path is never read as a failed inference.'),
-  ('graphitron_occurrence_result_lift', 'graph-occurrence', 'graphitron',
-   'A producer whose records are lifted: one row per producer whose records are re-read by their keys from one anchor table onto its field''s table-bound type.',
-   'For example Query.filmsByIds, a @service handing back film records under [Film!]!, lifts from film, a root @routine write whose path leaves its result for rental lifts from rental, and Mutation.addFilm @mutation(typeName: INSERT) returning Film lifts the row it inserted from film.',
-   'Decided once, where the emitter''s lift and the routine write''s admission each decided it in their own query and called a disagreement drift. Owned by occurrence-depths because a routine write''s lift reads the join path, which that stage writes, after the producers'' results are stated. Its own relation rather than a flag beside graphitron_occurrence_producer_result''s table, which also holds the table of records nothing lifts. A polymorphic service''s lift is per participant, a plain join of stored facts its reader states.'),
   ('graphitron_occurrence_reader', 'graph-occurrence', 'graphitron',
    'A field occurrence that reads from what its parent holds there, and how: one row per occurrence.',
    'For example Film.blurb.description reads a COLUMN of film''s row, and Query.filmBlurbHolder.blurb.description reads the FilmBlurb its parent hands over through an ACCESSOR.',

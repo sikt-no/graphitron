@@ -68,7 +68,7 @@ class LiftQueryTest {
 
     @Test
     void recordsForAPayloadsDataFieldOrAScalarAreNoLift() {
-        // Which producers lift is scenarios/service-lift's claim on graphitron_occurrence_result_lift.
+        // Which producers lift is scenarios/service-lift's claim on graphitron_occurrence_lift, origin TARGET.
         assertThat(rows).doesNotContainKeys("Query.filmsAsPayload", "Query.filmCount");
     }
 }

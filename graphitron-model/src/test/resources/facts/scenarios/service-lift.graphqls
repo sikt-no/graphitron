@@ -98,17 +98,27 @@ extend schema @assertContains(relation: "graphitron_occurrence_producer_result",
 # Which producers lift, and from which table: each service whose field's type is bound to its
 # records' table, at a root or under an object, from Query and Mutation alike. The payload's data
 # field, the scalar and the records under a type no table binds lift nothing.
-extend schema @expectEquals(relation: "graphitron_occurrence_result_lift", rows: """
-  coordinate,             shape,         anchor_table
-  Film.castMembers,       RECORD_LIST,   film_actor
-  Film.languageByService, SINGLE_RECORD, language
-  Mutation.filmById,      SINGLE_RECORD, film
-  Mutation.filmsByIds,    RECORD_LIST,   film
-  Query.filmActorsByIds,  RECORD_LIST,   film_actor
-  Query.filmById,         SINGLE_RECORD, film
-  Query.filmsAsIterable,  RECORD_LIST,   film
-  Query.filmsAsSet,       RECORD_LIST,   film
-  Query.filmsByIds,       RECORD_LIST,   film
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "origin = 'TARGET'", rows: """
+  coordinate,             path_target_type, start
+  Film.castMembers,       ,                 KEY_TABLE
+  Film.languageByService, ,                 KEY_TABLE
+  Mutation.filmById,      ,                 KEY_TABLE
+  Mutation.filmsByIds,    ,                 KEY_TABLE
+  Query.filmActorsByIds,  ,                 KEY_TABLE
+  Query.filmById,         ,                 KEY_TABLE
+  Query.filmsAsIterable,  ,                 KEY_TABLE
+  Query.filmsAsSet,       ,                 KEY_TABLE
+  Query.filmsByIds,       ,                 KEY_TABLE
+  """)
+
+# A re-read binds its records' table's primary key at that table, reading each column off the records
+# themselves, film_actor by both columns of its key.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column",
+    where: "coordinate IN ('Query.filmById', 'Film.castMembers')", rows: """
+  coordinate,       key_position, bound_table, bound_column, read_table, read_column
+  Film.castMembers, 0,            film_actor,  actor_id,     film_actor, actor_id
+  Film.castMembers, 1,            film_actor,  film_id,      film_actor, film_id
+  Query.filmById,   0,            film,        film_id,      film,       film_id
   """)
 
 # A Set or an Iterable of records is served as a List is: the call is made, and nothing is refused at

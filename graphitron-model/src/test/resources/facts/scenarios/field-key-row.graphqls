@@ -218,7 +218,8 @@ type Mutation {
 # Whose key the batch holds is the source key's key_of: the target's where the records handed over
 # are the target's own (a member's, a re-fetch's, a routine's re-read) or the one hop's key is on its
 # arrival, else the source's, a service's call included. A service hands its source key to its call
-# and starts no query, so it has no lift. A lift's query starts at its one need's first hop where
+# and starts no query from it; its lift is the re-read of what the call returns. A lift's query from
+# its source key starts at its one need's first hop where
 # that hop carries no condition and its columns on the key's side are exactly the key (Film.actors,
 # Language.films, Category.children), not where it carries one (Film.conditionedActors) or its columns
 # there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language), and not where the
@@ -269,7 +270,18 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_key", rows: 
   Category.grandparent,                     COLUMNS,  ONE,   category,  category_pkey,  SOURCE
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
+# A child service hands its source key to its call and re-reads what the call returns: its lift is of
+# origin TARGET, starting at the records' own table, the source key and the lift sharing a coordinate.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "origin = 'TARGET'", rows: """
+  coordinate,                        path_target_type, start
+  Film.castMembers,                  ,                 KEY_TABLE
+  Film.languageByService,            ,                 KEY_TABLE
+  FilmNode.castMembers,              ,                 KEY_TABLE
+  FilmNode.languageByService,        ,                 KEY_TABLE
+  Query.filmKeySummaries.languages,  ,                 KEY_TABLE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "origin = 'SOURCE'", rows: """
   coordinate,                               path_target_type, start
   Query.filmDetailsBatch.language,          Language,         KEY_TABLE
   Query.filmDetailsBatch.inventories,       Inventory,        KEY_TABLE

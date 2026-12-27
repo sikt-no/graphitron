@@ -69,12 +69,23 @@ type Mutation {
 
 # The rows an insert hands back are lifted from the table it writes, one or a list as its field
 # returns them; a payload, an ID and a type no table binds lift nothing here.
-extend schema @expectEquals(relation: "graphitron_occurrence_result_lift", rows: """
-  coordinate,           shape,         anchor_table
-  Mutation.addFilm,      SINGLE_RECORD, film
-  Mutation.addFilmActor, SINGLE_RECORD, film_actor
-  Mutation.addFilms,     RECORD_LIST,   film
-  Mutation.addInventoryRow, SINGLE_RECORD, inventory
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "origin = 'TARGET'", rows: """
+  coordinate,               path_target_type, start
+  Mutation.addFilm,         ,                 KEY_TABLE
+  Mutation.addFilmActor,    ,                 KEY_TABLE
+  Mutation.addFilms,        ,                 KEY_TABLE
+  Mutation.addInventoryRow, ,                 KEY_TABLE
+  """)
+
+# Each is bound at the written table's primary key and answers every row in its own slot.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column", where: "coordinate = 'Mutation.addFilm'", rows: """
+  coordinate,       key_position, bound_table, bound_column, read_table, read_column
+  Mutation.addFilm, 0,            film,        film_id,      film,       film_id
+  """)
+extend schema @assertContains(relation: "graphitron_occurrence_lift_slot", rows: """
+  coordinate
+  Mutation.addFilm
+  Mutation.addFilms
   """)
 
 # An ID the insert returns, or an ID field of the payload it returns, with neither @nodeId nor @field,

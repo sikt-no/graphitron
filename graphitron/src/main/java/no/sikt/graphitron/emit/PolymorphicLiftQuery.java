@@ -15,13 +15,14 @@ import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 
 /**
- * The polymorphic lift's query: every root service producer whose target is a union or interface
- * with members on tables of their own, each member with its table and key. The call hands back
- * records of any of the members' tables, and each is lifted onto the rows of its own table, which
- * its record's class tells apart.
+ * The polymorphic lift's query: every root service producer whose target is an interface with
+ * participants on tables of their own, each participant with its table and key. The call hands back
+ * records of any of the participants' tables, and each is lifted onto the rows of its own table,
+ * which identifies its participant and which its record's class tells apart. A service never returns
+ * a union, which Java has no type for and which carries no discriminator, so a union is no target here.
  *
- * <p>Participants told apart by a discriminating column, a single-table interface, are the
- * discriminated lift's, which reads one table for all of them.
+ * <p>Participants told apart by a column of the supertype's table, a single-table interface, are the
+ * discriminated lift's, which reads that one table for all of them.
  */
 public final class PolymorphicLiftQuery {
 

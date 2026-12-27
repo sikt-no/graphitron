@@ -473,7 +473,13 @@ states where the keys are bound and the path walked from there. The rules writin
 of one owner whose rows do not say which arm wrote them. Reading the values as columns or through a
 member is the one difference between two source keys: either way
 `graphitron_occurrence_source_key_column` states the column each value is read off, the parent's or
-the member's records', and `graphitron_occurrence_lift_column` the column a lift binds it at.
+the member's records', and `graphitron_occurrence_lift_column` the column a lift binds it at. The
+re-read of the records an occurrence's own call or write returns is that occurrence's lift too, of
+origin `TARGET`: a service's records, at a root or under an object, an insert's or an update's
+written rows, and a root routine write's rows along its path. Its derived table comes from those
+records, so `graphitron_occurrence_lift_column` states the column each value is read off them as
+well; a routine's rows are read by the result columns the path's first step pairs with the key of
+the table it arrives at. A child service therefore has a source key and a lift at one coordinate.
 
 An output occurrence's source is the value its parent holds, as the parent's producer read it: a
 row of a table-bound parent's table, a table record as rows of its table, any other class as an
@@ -487,7 +493,7 @@ them. Who cut is the source's basis, `SELECTED` where graphitron split and `HAND
 was handed over, on `graphitron_occurrence_source_key`; neither is a kind or a relation of its
 own.
 
-A lift's _origin_ in this section is whose key its batch holds, the target's or the source's, which the source key states as `key_of`; the lift's own `origin` column says where its derived table comes from, the source key. Where its query starts is a separate fact, stated on the lift. A restart has _target origin_ in one of two cases. The source hands over the
+A lift's _origin_ in this section is whose key its batch holds, the target's or the source's, which the source key states as `key_of`; the lift's own `origin` column says where its derived table comes from, the source key or the records the occurrence returned. Where its query starts is a separate fact, stated on the lift. A restart has _target origin_ in one of two cases. The source hands over the
 target's own records, directly or through a member of its class matching the producer field. Or its path is one hop with no condition on it and the source is a row graphitron
 selected that holds the hop's foreign key to the target, so the batch holds the key that foreign key
 references. A single hop skips no table, so a dangling or null key finds nothing exactly as the join

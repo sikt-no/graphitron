@@ -1,12 +1,13 @@
--- Records a producer hands back that are lifted: re-read by their keys from one anchor table onto the
--- field's table-bound type, stated once every depth's paths are. A service's records lift where the
--- field's type is bound to their table, the anchor that table, and so does an insert's or an update's,
--- the written table's rows it hands back; a root routine write's along the
--- field's path when the path lands on the records' table and every step joins by column pairs, the
--- anchor the table its first step leaves the routine's result for. A polymorphic service's lift is
--- per participant, a plain join of stored facts its reader states.
-SELECT p.graph_name, p.coordinate, r.shape, r.table_source_name AS anchor_source_name,
-       r.table_schema AS anchor_schema, r.table_name AS anchor_table
+-- Lift result rule: the lifts of origin TARGET, the re-read of the records an occurrence's own call or
+-- write returned, by their keys, onto its field's table-bound type. A service's records lift where
+-- the field's type is bound to their table, at a root or under an object, and so do an insert's or
+-- an update's, the written table's rows it hands back: their keys are bound at that table, and the
+-- re-read walks no path. A root routine write's records lift along the field's path when the path
+-- lands on the records' table and every step joins by column pairs: its rows are its function's, so
+-- the query starts at the path's first hop, whose arrival is keyed by the routine's columns matched to
+-- it, and every later step is a hop after it.
+SELECT p.graph_name, p.coordinate, 'TARGET' AS origin, CAST(NULL AS VARCHAR) AS path_target_type,
+       'KEY_TABLE' AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r
     ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
@@ -20,7 +21,7 @@ SELECT p.graph_name, p.coordinate, r.shape, r.table_source_name AS anchor_source
    AND tt.table_name = r.table_name
  WHERE p.graph_name = ?1 AND p.kind IN ('SERVICE', 'INSERT', 'UPDATE') AND r.shape IN ('SINGLE_RECORD', 'RECORD_LIST')
 UNION ALL
-SELECT p.graph_name, p.coordinate, r.shape, s.to_source_name, s.to_schema, s.to_table
+SELECT p.graph_name, p.coordinate, 'TARGET', s.target_type, 'FIRST_HOP'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r
     ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate

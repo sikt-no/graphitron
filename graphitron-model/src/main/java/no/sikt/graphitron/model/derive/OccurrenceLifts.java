@@ -3,6 +3,7 @@ package no.sikt.graphitron.model.derive;
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
+import org.jooq.SelectField;
 import org.jooq.impl.DSL;
 
 import java.util.Collections;
@@ -21,7 +22,8 @@ import static org.jooq.impl.DSL.noCondition;
 
 /**
  * What each child producer takes off its source's value, its source key, and the query an occurrence
- * starts from a derived table of keys, its lift: the members of the source's class that could hand a
+ * starts from a derived table of keys, its lift, from its source key or from the records its own call
+ * or write returned: the members of the source's class that could hand a
  * producer its source key, a depth at a time inside {@link OccurrenceDepths} after the depth's sources,
  * whose object names the class, since the accessor paths read them; then, in
  * {@link OccurrenceBindings}, each producer's source key and the lift its query starts from it, a
@@ -80,12 +82,14 @@ public final class OccurrenceLifts {
         var liftKey = List.of(l.GRAPH_NAME, l.COORDINATE);
         var liftColumns = List.of(l.GRAPH_NAME, l.COORDINATE, l.ORIGIN, l.PATH_TARGET_TYPE, l.START);
         var liftIdentity = List.of(l.GRAPH_NAME, l.COORDINATE, l.ORIGIN);
-        // Every source key whose rule states a start starts a query from it; a call's states none.
-        RuleText.fill(dsl, l, liftKey, liftColumns, dsl
-            .select(staged(k.GRAPH_NAME), staged(k.COORDINATE), inline("SOURCE"), staged(l.PATH_TARGET_TYPE),
-                staged(l.START))
+        // Every source key whose rule states a start starts a query from it; a call's states none. The
+        // re-read of the records an occurrence's own call or write returned is its own rule's.
+        RuleText.fill(dsl, l, List.of(), liftColumns, dsl
+            .select(List.<SelectField<?>>of(staged(k.GRAPH_NAME), staged(k.COORDINATE), inline("SOURCE"),
+                staged(l.PATH_TARGET_TYPE), staged(l.START)))
             .from(RuleText.staged(k).as("s"))
             .where(staged(l.START).isNotNull()));
+        addRuleRows(dsl, l, liftColumns, "graphitron_occurrence_lift_result_rule", graph);
         RuleText.prune(dsl, l, liftIdentity, noCondition(), graph);
         RuleText.prune(dsl, k, keyIdentity, noCondition(), graph);
         RuleText.merge(dsl, k, keyKey, keyIdentity, keyColumns, graph);
@@ -109,12 +113,17 @@ public final class OccurrenceLifts {
             "graphitron_occurrence_source_key_column_rule", graph);
         var boundKey = List.of(b.GRAPH_NAME, b.COORDINATE, b.KEY_POSITION);
         var boundColumns = List.of(b.GRAPH_NAME, b.COORDINATE, b.ORIGIN, b.KEY_POSITION, b.BOUND_SOURCE_NAME,
-            b.BOUND_SCHEMA, b.BOUND_TABLE, b.BOUND_COLUMN);
-        RuleText.fill(dsl, b, boundKey, boundColumns, dsl
-            .select(staged(c.GRAPH_NAME), staged(c.COORDINATE), inline("SOURCE"), staged(c.KEY_POSITION),
-                staged(b.BOUND_SOURCE_NAME), staged(b.BOUND_SCHEMA), staged(b.BOUND_TABLE), staged(b.BOUND_COLUMN))
+            b.BOUND_SCHEMA, b.BOUND_TABLE, b.BOUND_COLUMN, b.READ_SOURCE_NAME, b.READ_SCHEMA, b.READ_TABLE,
+            b.READ_COLUMN);
+        Field<String> none = DSL.castNull(String.class);
+        RuleText.fill(dsl, b, List.of(), boundColumns, dsl
+            .select(List.<SelectField<?>>of(staged(c.GRAPH_NAME), staged(c.COORDINATE), inline("SOURCE"),
+                staged(c.KEY_POSITION), staged(b.BOUND_SOURCE_NAME), staged(b.BOUND_SCHEMA), staged(b.BOUND_TABLE),
+                staged(b.BOUND_COLUMN), none, none, none, none))
             .from(RuleText.staged(c).as("s"))
             .where(staged(b.BOUND_COLUMN).isNotNull()));
+        // A re-read's columns, read off the records returned, from its own rule over the lifts merged.
+        addRuleRows(dsl, b, boundColumns, "graphitron_occurrence_lift_result_column_rule", graph);
         var boundIdentity = List.of(b.GRAPH_NAME, b.COORDINATE, b.KEY_POSITION, b.ORIGIN);
         RuleText.prune(dsl, b, boundIdentity, noCondition(), graph);
         RuleText.prune(dsl, c, columnKey, noCondition(), graph);
@@ -124,6 +133,25 @@ public final class OccurrenceLifts {
         RuleText.stage(dsl, sl, List.of(sl.GRAPH_NAME, sl.COORDINATE), List.of(sl.GRAPH_NAME, sl.COORDINATE),
             noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_lift_slot_rule",
             graph);
+    }
+
+    /**
+     * Adds one of the stage's rules' rows for {@code graph} to {@code target}'s stage table, filled
+     * just before: {@code columns}, by their names. The stage is keyless, the store's own key holding
+     * the rows apart when they merge, so a statement replayed over its own rows writes them again
+     * rather than colliding.
+     */
+    private static void addRuleRows(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> columns,
+                                    String rule, String graph) {
+        var rows = RuleText.table("graphitron", "occurrence-bindings", rule, graph).as("r");
+        dsl.insertInto(RuleText.staged(target))
+            .columns(columns.stream().map(col -> DSL.field(DSL.name(col.getName()))).toList())
+            .select(DSL.select(columns.stream()
+                    .<SelectField<?>>map(col -> DSL.field(DSL.name("r", col.getName().toUpperCase(
+                        java.util.Locale.ROOT)), col.getDataType()))
+                    .toList())
+                .from(rows))
+            .execute();
     }
 
     /** {@code column}, by its name, of a stage table under the alias {@link #write} gives it. */

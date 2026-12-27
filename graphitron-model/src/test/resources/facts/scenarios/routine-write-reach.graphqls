@@ -79,16 +79,31 @@ extend schema @expectEquals(relation: "graphitron_join_path_reach", where: "coor
   Mutation.rentFilmLatestPayment, Payment,     SEVERAL_BY_KEY, TRUE
   """)
 
-# Each write lifts its records from the table its path's first step reaches, film for films_for_actor's
-# and rental for rent_film's.
-extend schema @expectEquals(relation: "graphitron_occurrence_result_lift", rows: """
-  coordinate,                     shape,       anchor_table
-  Mutation.filmCategoriesNotRoot, RECORD_LIST, film
-  Mutation.filmCategoryChildren,  RECORD_LIST, film
-  Mutation.filmOriginalLanguages, RECORD_LIST, film
-  Mutation.filmStoreManagers,     RECORD_LIST, film
-  Mutation.rentFilmAnyPayment,    SINGLE_RECORD, rental
-  Mutation.rentFilmLatestPayment, SINGLE_RECORD, rental
+# Each write re-reads its records, its lift of origin TARGET, starting at its path's first hop: the
+# routine's rows are keyed onto the table that step reaches, film for films_for_actor's and rental for
+# rent_film's, by that table's primary key, each value read off the routine's column the step pairs
+# with it.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "origin = 'TARGET'", rows: """
+  coordinate,                     path_target_type, start
+  Mutation.filmCategoriesNotRoot, Category,         FIRST_HOP
+  Mutation.filmCategoryChildren,  Category,         FIRST_HOP
+  Mutation.filmOriginalLanguages, Language,         FIRST_HOP
+  Mutation.filmStoreManagers,     Staff,            FIRST_HOP
+  Mutation.rentFilmAnyPayment,    Payment,          FIRST_HOP
+  Mutation.rentFilmLatestPayment, Payment,          FIRST_HOP
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column",
+    where: "coordinate IN ('Mutation.filmOriginalLanguages', 'Mutation.rentFilmLatestPayment')", rows: """
+  coordinate,                     key_position, bound_table, bound_column, read_table,      read_column
+  Mutation.filmOriginalLanguages, 0,            film,        film_id,      films_for_actor, film_id
+  Mutation.rentFilmLatestPayment, 0,            rental,      rental_id,    rent_film,       rental_id
+  """)
+
+# Only filmOriginalLanguages's path reaches one row per record, unfiltered, so it alone answers in slots.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_slot", where: "coordinate LIKE 'Mutation.%'", rows: """
+  coordinate
+  Mutation.filmOriginalLanguages
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: """
