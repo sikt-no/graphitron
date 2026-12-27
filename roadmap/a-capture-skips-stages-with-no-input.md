@@ -50,7 +50,7 @@ passed and sakila generated the same files.
 |---|---|---|
 | `ScaledSchemaFixture`, 4 units, no jOOQ catalog, warm JVM, fresh store | 1,890 ms | 1,107 ms |
 | the `occurrence` document with a catalog, warm JVM, fresh store | 2.8 to 3.4 s | 2.5 to 2.6 s |
-| three documents, cold JVM: a consumer's build | 8.8 to 10.3 s | 8.7 to 9.8 s, 0 to 3% less |
+| two documents, cold JVM, the store a build opens, three runs each | 8.1 to 9.9 s | 7.6 to 8.6 s, 5 to 6% less |
 | the same, dev rounds after the first two | 0.3 to 0.7 s | 0.3 to 0.7 s |
 | sakila's generation, two runs each | 103 s, 103 s | 99 s, 98 s |
 | `FactExpectationTest` with `FirstReadingInsertTest` | 467 s | 471 s |
@@ -59,10 +59,10 @@ passed and sakila generated the same files.
 
 The first row is the only large saving, and its fixture reads no catalog, so most rules have no input.
 
-**Why so little.** Half of a cold capture, 4.5 s of 9.1 s, is spent outside statements. Planning the
-rules that yield nothing is 1.45 s of it, and the skip recovers about 0.5 s of that, since over half
-of those rules do have rows in every relation they need and still match none. A long-lived store keeps its
-statements, so its later rounds plan nothing anyway.
+**Why so little.** Planning the rules that yield nothing is 1.4 to 1.9 s of a cold capture, and the skip
+recovers about 0.5 s of that, since over half of those rules do have rows in every relation they need
+and still match none. More than half of the capture is spent outside statements. A long-lived store
+keeps its statements, so its later rounds plan nothing anyway.
 
 **What it would cost.** A scanner whose misreading silently drops facts, and for a defect rule that
 means accepting an invalid schema. The architect, consulted, called the design sound but asked for a
@@ -70,5 +70,11 @@ permanent run-everything mode, a cross-check of the scanner against jOOQ's parse
 class, and a change to the plan gate in `RulePlanGateTest`, which plans only the statements a capture
 ran and would lose the skipped ones silently.
 
-**What is worth looking at instead** is the 4.5 s a cold capture spends outside statements, with the
-1.9 s its store takes to open before it. Neither has been broken down.
+**What is worth looking at instead** is what a build pays before the schema matters. Measured on
+2026-12-27, `graphitron:generate` over a 188-line schema takes 18 s in a JVM of its own: Maven 3.1 s,
+creating the store 2.2 s, reading the classpath 6.3 s, the catalog and the Federation library 1.2 s,
+deriving graphitron's facts 4.0 s and generating 1.5 s. It does so on every build, changed or not,
+because the goal's store is in memory and dies with it.
+
+*Corrected 2026-12-27:* the cold figures first given here, 0 to 3%, were taken through the test
+harness's store, which also checks every rule's columns, a check no consumer runs.
