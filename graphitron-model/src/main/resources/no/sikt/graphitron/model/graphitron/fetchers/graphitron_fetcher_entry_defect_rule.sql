@@ -69,14 +69,11 @@ UNION ALL
 -- handed; an object of no class is not, and neither is an object whose class is a jOOQ record of any
 -- catalog (code_classpath_class.is_jooq_record), the graph's own tables' records among them, since the
 -- fetcher takes any Record it is handed for the row. A class whose chain leaves what the graph reads
--- is CLASS_SUPERTYPE_NOT_READ's below. Two producers break it too: a write's payload, holding the
--- records of the table the write writes, returned by a @service as well, whose object is a class of its
--- own: the payload's fields are rendered once, for the write or for the service, and
--- graphitron_result_class names no class for the write's records to tell the two apart by. Where the
--- type is also a row, the mix above is what is judged. An object of no table a root insert, update,
--- delete or routine hands its records to may be returned by any other producer as well: the store
--- renders each of its fields per occurrence, every producer reaching it an occurrence of its own. A
--- field no producer fetches is FIELD_WITHOUT_FETCHER's.
+-- is CLASS_SUPERTYPE_NOT_READ's below. An object of no table a root insert, update, delete, routine
+-- or service hands its records to may be returned by any other producer as well: the store renders
+-- each of its fields per occurrence, every producer reaching it an occurrence of its own, whether the
+-- key's values are read off the records' columns or through a member. A field no producer fetches is
+-- FIELD_WITHOUT_FETCHER's.
 -- A type only @construct fields return is not judged: its fields read the slots the construct fills,
 -- one type each across every parent (graphitron_construct_component), so only the construct field sees
 -- what its parent hands it, and a construct field handed both a row and an object is
@@ -103,21 +100,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
                                    JOIN code_classpath_class k
                                      ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND k.class_name = rc.class_name
                                   WHERE rc.graph_name = d.graph_name AND rc.type_name = d.name
-                                    AND k.is_jooq_record = TRUE)))
-    OR (EXISTS (SELECT 1 FROM graphitron_field wf
-                  JOIN graphitron_producer w
-                    ON w.graph_name = wf.graph_name AND w.type_name = wf.type_name AND w.field_name = wf.field_name
-                 WHERE wf.graph_name = d.graph_name AND wf.named_type = d.name
-                   AND w.kind IN ('INSERT', 'UPDATE', 'DELETE'))
-        AND EXISTS (SELECT 1 FROM graphitron_field sf
-                      JOIN graphitron_producer sp
-                        ON sp.graph_name = sf.graph_name AND sp.type_name = sf.type_name
-                       AND sp.field_name = sf.field_name
-                     WHERE sf.graph_name = d.graph_name AND sf.named_type = d.name AND sp.kind = 'SERVICE')
-        AND EXISTS (SELECT 1 FROM graphitron_result_class rc
-                     WHERE rc.graph_name = d.graph_name AND rc.type_name = d.name)
-        AND NOT EXISTS (SELECT 1 FROM graphitron_result x
-                         WHERE x.graph_name = d.graph_name AND x.type_name = d.name AND x.shape = 'ROW')))
+                                    AND k.is_jooq_record = TRUE))))
 UNION ALL
 -- A producer handing over an object of a class whose supertype chain reaches a class the graph reads
 -- no copy of, at the field: whether the object's fields are read through the Record API or by its

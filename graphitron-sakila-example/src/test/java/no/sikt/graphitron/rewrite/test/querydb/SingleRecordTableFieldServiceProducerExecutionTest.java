@@ -177,6 +177,28 @@ class SingleRecordTableFieldServiceProducerExecutionTest {
     }
 
     /**
+     * One payload type, two producers: {@code FilmServicePayload} is returned by the service and by
+     * an insert, both handing it film records, and one request selects both. Each occurrence of
+     * {@code film} is loaded by the key read off the record its own producer handed.
+     */
+    @Test
+    void serviceAndInsertSharingPayload_eachLoadTheirOwnFilm() {
+        String carried = randomMarker("shared-svc");
+        String created = randomMarker("shared-ins");
+        Integer id = insertFilm(carried);
+        Map<String, Object> data = execute("""
+            mutation {
+                serviceFilmById(id: %d) { film { title } }
+                createFilmServicePayload(in: {title: "%s", languageId: 1}) { film { title } }
+            }
+            """.formatted(id, created));
+        var fromService = (Map<String, Object>) ((Map<String, Object>) data.get("serviceFilmById")).get("film");
+        var fromInsert = (Map<String, Object>) ((Map<String, Object>) data.get("createFilmServicePayload")).get("film");
+        assertThat(fromService.get("title")).isEqualTo(carried);
+        assertThat(fromInsert.get("title")).isEqualTo(created);
+    }
+
+    /**
      * ONE-arm null source: the {@code @service} mutation returns {@code null} (unknown ID);
      * graphql-java does not traverse the payload type when the parent value is null,
      * so the entire {@code serviceFilmById} result is {@code null}. The data-field fetcher's

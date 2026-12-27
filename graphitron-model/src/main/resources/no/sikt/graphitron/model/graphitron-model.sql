@@ -3243,7 +3243,7 @@ COMMENT ON COLUMN graphitron_field.bound_name IS 'the name the field reads by: i
 COMMENT ON COLUMN graphitron_field.bound_name_upper IS 'the upper-cased form of bound_name, for the case-insensitive match against sql_column''s column_name_upper and jooq_name_upper. Generated, so nothing writes it';
 CREATE INDEX graphitron_field_name_ix ON graphitron_field (graph_name, field_name);
 CREATE INDEX graphitron_field_named_type_ix ON graphitron_field (graph_name, named_type);
-COMMENT ON INDEX graphitron_field_named_type_ix IS 'Serves a rule asking a graph for the fields returning one type, as the fetchers stage''s RESULT_SHAPES_CONFLICT asks of each declaration whether a write and a service both return it: without it, the rule probes the fields, or the producers they join, by graph alone, once per declaration.';
+COMMENT ON INDEX graphitron_field_named_type_ix IS 'Serves a rule asking a graph for the fields returning one type, as the fetchers stage''s RESULT_SHAPES_CONFLICT asks of each declaration whether only @construct fields return it: without it, the rule probes the fields, or the producers they join, by graph alone, once per declaration.';
 COMMENT ON INDEX graphitron_field_name_ix IS 'Serves a rule asking a graph for the fields of one name, as the Relay shape names its edges and node fields: without it, a rule filtered to one graph probes the fields by graph alone, and graphitron_edge_rule did so once per object type, 2.9 s on sis against 0.1 s with this index.';
 
 CREATE TABLE graphitron_enum_value (
@@ -18668,7 +18668,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('MUTATION_UPSERT', 'error', 'UNSUPPORTED', 'GRAPHITRON_MUTATION_UPSERT',
    '@mutation(typeName: UPSERT) is a write graphitron does not generate yet: the conflict target''s uniqueness and the bulk upsert are not designed.'),
   ('RESULT_SHAPES_CONFLICT', 'error', 'GRAPHITRON', 'GRAPHITRON_RESULT_SHAPES_CONFLICT',
-   'A type is reached both as a row of a statement and as an object in memory that is not a class graphitron reads by accessor, or as a write''s payload and as the object a @service returns, so its fields would be fetched two ways; give each its own type.'),
+   'A type is reached both as a row of a statement and as an object in memory that is not a class graphitron reads by accessor, so its fields would be fetched two ways; give each its own type.'),
   ('FIELD_WITHOUT_FETCHER', 'error', 'GRAPHITRON', 'GRAPHITRON_FIELD_WITHOUT_FETCHER',
    'A field neither runs anything nor reads from a result its parent holds, so graphitron has nothing to fetch it with.'),
   ('ERRORS_FIELD_MIXED_MEMBERS', 'error', 'GRAPHITRON', 'graphitron.error-channel.mixed-members',

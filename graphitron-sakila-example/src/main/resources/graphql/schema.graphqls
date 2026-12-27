@@ -6205,7 +6205,9 @@ type FilmsReturnDerivedPayload {
 # Execution-tier fixture: @service-backed carrier payload. The producer returns
 # List<FilmRecord> / FilmRecord verbatim; the carrier's data field classifies as a
 # record-sourced ChildField.BatchedTableField whose KeyLift.ProducedRecords reads the PKs
-# off the produced records; the response SELECT runs outside the service call.
+# off the produced records; the response SELECT runs outside the service call. An insert returns
+# it too (createFilmServicePayload), so its film field is loaded at each occurrence, keyed off the
+# record the service or the insert handed it.
 type FilmServicePayload {
     film: Film
 }
@@ -7159,6 +7161,8 @@ type Mutation {
             className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
             method: "filmById"
         })
+    # An insert returning the payload the service above returns: one type, two producers.
+    createFilmServicePayload(in: FilmCreateInput!): FilmServicePayload @mutation(typeName: INSERT, table: "film")
 
     # Carrier list fields over a service list with gaps: a null element (an id the table has no row
     # for, filmsByIdsWithNulls) or a key with no live row (filmsByIdsKeyOnly) drops from the list

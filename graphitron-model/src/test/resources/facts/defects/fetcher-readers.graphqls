@@ -93,7 +93,7 @@ type PlainProp implements Prop { label: String }
 interface Shelf @table(name: "film") { title: String }
 
 type AddFilmPayload { film: Film }
-"Returned by an insert, handing it film's records, and by a @service handing back its own FilmRecord: two producers its fields are rendered for once."
+"Returned by an insert, handing it film's records, and by a @service handing back its own FilmRecord: two producers, each an occurrence its fields are loaded at."
 type SharedFilmPayload { film: Film }
 "Returned by two writes, both building it."
 type WrittenFilmPayload { film: Film }
@@ -238,7 +238,6 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   Mutation.nothing, FIELD_WITHOUT_FETCHER
   RecordTexts,      RESULT_SHAPES_CONFLICT
   FilmRefTexts,     RESULT_SHAPES_CONFLICT
-  SharedFilmPayload, RESULT_SHAPES_CONFLICT
   Query.pagedProps, FIELD_WITHOUT_FETCHER
   Query.propList,   FIELD_WITHOUT_FETCHER
   Film.props,       FIELD_WITHOUT_FETCHER
@@ -262,16 +261,26 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   PivotTitles,  RESULT_SHAPES_CONFLICT
   WrittenFilmPayload, RESULT_SHAPES_CONFLICT
   CarriedFilmPayload, RESULT_SHAPES_CONFLICT
+  SharedFilmPayload, RESULT_SHAPES_CONFLICT
   Orphan.label, FIELD_WITHOUT_FETCHER
   Texts.en,     FIELD_WITHOUT_FETCHER
   """)
 
 # The insert and the service sharing SharedFilmPayload hand it the same source, film's records, so its
-# film field reads film under both; RESULT_SHAPES_CONFLICT above refuses the sharing because the
-# payload's fields are rendered once, for one of the two producers.
+# film field reads film under both, an occurrence each, and each is loaded by film's key read off the
+# records it is handed: the sharing is no RESULT_SHAPES_CONFLICT.
 extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
     where: "coordinate IN ('Mutation.createSharedFilm.film', 'Mutation.carrySharedFilm.film')", rows: """
   coordinate,                     table_name, basis
   Mutation.createSharedFilm.film, film,       HANDED
   Mutation.carrySharedFilm.film,  film,       HANDED
+  """)
+
+# Each occurrence of SharedFilmPayload.film takes film's primary key off the record its producer
+# handed, read off its columns, and its query starts at film.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift",
+    where: "coordinate IN ('Mutation.createSharedFilm.film', 'Mutation.carrySharedFilm.film')", rows: """
+  coordinate,                     read,    arity, key_table, origin, start
+  Mutation.createSharedFilm.film, COLUMNS, ONE,   film,      TARGET, KEY_TABLE
+  Mutation.carrySharedFilm.film,  COLUMNS, ONE,   film,      TARGET, KEY_TABLE
   """)
