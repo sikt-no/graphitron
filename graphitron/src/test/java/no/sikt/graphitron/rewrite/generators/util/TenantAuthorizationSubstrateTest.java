@@ -240,6 +240,132 @@ class TenantAuthorizationSubstrateTest {
         releaseAll(tc);
     }
 
+    // --- a fanned child's batch, keyed by its parents ---------------------------------------------
+
+    @Test
+    void fanOutLoad_mergesEachParentsRowsAcrossTenantsInDomainOrder_eachStampedWithItsTenant() throws Throwable {
+        Object tc = newOwnedConnections(orderedSource(List.of("B", "A")));
+        var env = fanOutEnv(tc);
+        // Tenant B answers parent 1 only, tenant A both; parent 3 is answered by neither.
+        Map<Object, List<Object>> merged = fanOutLoad(env, List.of(1, 2, 3), dsl -> switch (tenantOf(dsl)) {
+            case "B" -> Map.of(1, List.of("b1"));
+            case "A" -> Map.of(1, List.of("a1", "a1'"), 2, List.of("a2"));
+            default -> throw new IllegalStateException("no tenant " + tenantOf(dsl));
+        });
+
+        assertThat(merged.keySet()).containsExactly(1, 2, 3);
+        assertThat(stamped(merged.get(1))).containsExactly("b1@B", "a1@A", "a1'@A");
+        assertThat(stamped(merged.get(2))).containsExactly("a2@A");
+        assertThat(merged.get(3)).as("a parent no tenant answers gets its list, empty").isEmpty();
+        releaseAll(tc);
+    }
+
+    @Test
+    void fanOutLoad_aFailedTenant_addsOneSharedMarkerToEveryParentsList_afterTheRows() throws Throwable {
+        Object tc = newOwnedConnections(orderedSource(List.of("A", "B")));
+        var env = fanOutEnv(tc);
+        Map<Object, List<Object>> merged = fanOutLoad(env, List.of(1, 2), dsl -> {
+            if (tenantOf(dsl).equals("B")) {
+                throw new IllegalStateException("tenant B is down");
+            }
+            return Map.of(1, List.of("a1"));
+        });
+
+        Class<?> failure = harness.load(SCHEMA_PACKAGE + ".OwnedConnections$FanOutFailure");
+        assertThat(merged.get(1)).hasSize(2);
+        assertThat(stamped(merged.get(1).subList(0, 1))).containsExactly("a1@A");
+        assertThat(merged.get(1).get(1)).isInstanceOf(failure);
+        assertThat(merged.get(2)).singleElement().isInstanceOf(failure);
+        assertThat(merged.get(2).get(0)).as("one marker, shared by every parent").isSameAs(merged.get(1).get(1));
+        releaseAll(tc);
+    }
+
+    @Test
+    void fanOutLoad_narrowedToATenant_runsOnlyOnTheOneItNames() throws Throwable {
+        Object tc = newOwnedConnections(orderedSource(List.of("A", "B")));
+        var env = fanOutEnv(tc);
+        var ran = Collections.synchronizedList(new ArrayList<String>());
+        Map<Object, List<Object>> merged = fanOutLoad(env, List.of(1), dsl -> {
+            ran.add(tenantOf(dsl));
+            return Map.of(1, List.of("row"));
+        }, "B");
+
+        assertThat(ran).containsExactly("B");
+        assertThat(stamped(merged.get(1))).containsExactly("row@B");
+        releaseAll(tc);
+    }
+
+    /** The request source over tenants {@code A} and {@code B}, naming them in {@code order}. */
+    private Hosted orderedSource(List<String> order) throws Throwable {
+        Hosted hosted = newRuntime(Map.of("A", fakeDataSource("A"), "B", fakeDataSource("B")));
+        Object delegate = hosted.source();
+        Class<?> sourceInterface = harness.load(SCHEMA_PACKAGE + ".ConnectionSource");
+        Object ordered = Proxy.newProxyInstance(harness.classLoader(), new Class<?>[]{sourceInterface},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "tenants" -> new java.util.LinkedHashSet<>(order);
+                case "acquire" -> method.invoke(delegate, args);
+                case "hashCode" -> System.identityHashCode(proxy);
+                case "equals" -> proxy == args[0];
+                default -> "OrderedSource";
+            });
+        return new Hosted(hosted.runtime(), ordered);
+    }
+
+    /** {@link #envOver}, the field selecting nothing below it, so no tenant's connection is held after. */
+    private static graphql.schema.DataFetchingEnvironment fanOutEnv(Object tc) {
+        var selection = (graphql.schema.DataFetchingFieldSelectionSet) Proxy.newProxyInstance(
+            TenantAuthorizationSubstrateTest.class.getClassLoader(),
+            new Class<?>[]{graphql.schema.DataFetchingFieldSelectionSet.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getImmediateFields", "getFields" -> List.of();
+                default -> objectMethodOrDefault(proxy, method, args, "emptySelection");
+            });
+        return graphql.schema.DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+            .graphQLContext(graphql.GraphQLContext.of(Map.of(ownedConnectionsClass, tc)))
+            .selectionSet(selection)
+            .build();
+    }
+
+    /** The tenant a per-tenant body's context runs on, by the label of the pool its connection came from. */
+    private static String tenantOf(org.jooq.DSLContext dsl) {
+        var connection = dsl.configuration().connectionProvider().acquire();
+        try {
+            return connection.toString().replace("-conn", "");
+        } finally {
+            dsl.configuration().connectionProvider().release(connection);
+        }
+    }
+
+    /** Each element, a row the fan-out wrapped, as its value and the tenant whose key it hands down. */
+    private static List<String> stamped(List<Object> elements) {
+        return elements.stream().map(element -> {
+            var result = (graphql.execution.DataFetcherResult<?>) element;
+            var tenant = java.util.stream.Stream.of("A", "B")
+                .filter(t -> forTenant(t).equals(result.getLocalContext()))
+                .findFirst().orElse("?");
+            return result.getData() + "@" + tenant;
+        }).toList();
+    }
+
+    private static Object forTenant(String tenant) {
+        try {
+            return harness.load(SCHEMA_PACKAGE + ".ConnectionKey").getMethod("forTenant", String.class)
+                .invoke(null, tenant);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<Object, List<Object>> fanOutLoad(graphql.schema.DataFetchingEnvironment env, List<Object> keys,
+            java.util.function.Function<org.jooq.DSLContext, Map<Object, List<Object>>> perTenant, Object... narrowing)
+            throws Throwable {
+        return (Map<Object, List<Object>>) invoke(() -> ownedConnectionsClass
+            .getMethod("fanOutLoad", graphql.schema.DataFetchingEnvironment.class, java.util.Set.class,
+                java.util.function.Function.class, Object[].class)
+            .invoke(null, env, new java.util.LinkedHashSet<>(keys), perTenant, narrowing));
+    }
+
     // --- driving helpers -------------------------------------------------------------------------
 
     /** A runtime, paired with the request source over {@code tenantPools} and a default pool. */

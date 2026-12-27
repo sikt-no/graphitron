@@ -1,0 +1,5 @@
+Reported at the `@tenantFanOut` on a field returning one object, at the root or under an object.
+
+xref:directives/tenantFanOut.adoc[`@tenantFanOut`] reads every tenant the request may see and joins their rows into one list, so the field it marks must return a list. A field returning one object has nowhere to put a row from a second tenant.
+
+*Instead.* Return a list of the type, or remove the marker and route the field by an argument naming its tenant. xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping] covers how a field is routed.

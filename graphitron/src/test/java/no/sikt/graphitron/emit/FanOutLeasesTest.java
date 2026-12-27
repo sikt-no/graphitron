@@ -36,7 +36,8 @@ class FanOutLeasesTest {
     @Test
     void theMintersAreTheScattersAndTheProducersWithAKeyOfTheirOwn() {
         assertThat(leases.minters()).containsExactlyInAnyOrder(
-            "Query.films", "Query.filmsEverywhere", "Query.languages", "Language.films", "Language.servedBy");
+            "Query.films", "Query.filmsEverywhere", "Query.languages", "Language.films",
+            "Language.filmsNarrowable", "Language.servedBy");
     }
 
     @Test

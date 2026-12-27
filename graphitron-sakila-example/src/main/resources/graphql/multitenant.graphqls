@@ -149,6 +149,10 @@ type Language @table(name: "language") {
     # fetcher boundary (no @splitQuery needed), and the rows method runs one batch statement per
     # tenant per parent batch through the scatter helper.
     films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+    # The narrowed batched form: filmId names the tenant column but may be left out, so given, each
+    # batch runs only on the tenant it names; omitted, on every tenant the request may see.
+    filmsNarrowable(filmId: Int @field(name: "film_id")): [Film]
+        @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
 }
 
 # The node id key embeds the tenant column (position 1), so a nodes(ids:) batch spanning tenants

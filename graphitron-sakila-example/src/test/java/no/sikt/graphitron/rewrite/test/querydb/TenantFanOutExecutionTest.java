@@ -594,11 +594,15 @@ class TenantFanOutExecutionTest {
     }
 
     private static List<Object> filmsOf(List<Map<String, Object>> languages, String name) {
+        return titlesOf(languages, name, "films");
+    }
+
+    private static List<Object> titlesOf(List<Map<String, Object>> languages, String name, String field) {
         // sakila's language.name is CHAR(20): trim the padding before comparing.
         var language = languages.stream()
             .filter(l -> l.get("name") != null && name.equals(((String) l.get("name")).trim()))
             .findFirst().orElseThrow();
-        var films = (List<Map<String, Object>>) language.get("films");
+        var films = (List<Map<String, Object>>) language.get(field);
         return films.stream().map(f -> f.get("title")).toList();
     }
 
@@ -651,6 +655,34 @@ class TenantFanOutExecutionTest {
                 .isZero();
             assertThat(TENANT_2_OPENED.get()).isPositive();
         });
+    }
+
+    @Test
+    void narrowedFannedChild_withTheArgumentGiven_runsEachBatchOnlyOnTheTenantItNames() {
+        withTenantOwnedFilms(() -> {
+            var result = execute("{ languages { name filmsNarrowable(filmId: 2) { title } } }", List.of(1, 2));
+
+            assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+            var languages = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("languages");
+            assertThat(titlesOf(languages, "FanOutLangC", "filmsNarrowable")).containsExactly("T2 Own");
+            assertThat(titlesOf(languages, "FanOutLangA", "filmsNarrowable")).isEmpty();
+            assertThat(TENANT_1_OPENED.get())
+                .as("tenant 1 holds no row naming tenant 2, so no batch asks it")
+                .isZero();
+            assertThat(TENANT_2_OPENED.get()).isPositive();
+        });
+    }
+
+    @Test
+    void narrowedFannedChild_withTheArgumentOmitted_runsOnEveryDomainTenant() {
+        var result = execute("{ languages { name filmsNarrowable { title } } }", List.of(1, 2));
+
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        var languages = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("languages");
+        assertThat(titlesOf(languages, "FanOutLangA", "filmsNarrowable"))
+            .containsExactly("T1 Alpha", "T1 Beta", "T2 Gamma");
+        assertThat(TENANT_1_OPENED.get()).isPositive();
+        assertThat(TENANT_2_OPENED.get()).isPositive();
     }
 
     @Test

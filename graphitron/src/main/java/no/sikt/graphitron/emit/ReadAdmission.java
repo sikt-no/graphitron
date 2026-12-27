@@ -74,12 +74,6 @@ public final class ReadAdmission {
          */
         CONDITION,
         /**
-         * A read marked {@code @tenantFanOut}, run once on each tenant's key the request may see.
-         * One routed by its parent's tenant or its parent entity's voucher is loaded, its loader named by
-         * the response path and what routes it.
-         */
-        SCATTERED,
-        /**
          * No key the parent's value is read by: no lift read off its columns or through a member, as where
          * the parent's table has no primary key, or no key constraint.
          */

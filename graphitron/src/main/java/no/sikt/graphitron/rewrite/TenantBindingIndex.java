@@ -1012,22 +1012,24 @@ public record TenantBindingIndex(
                     + " @lookupKey, which the store refuses as TENANT_FAN_OUT_ON_LOOKUP before the"
                     + " walk reads it");
             }
-            // Connection-ness is a target-axis fact, deliberately not the paginate member: the
-            // member is gated on a carried window payload, and a connection-shaped coordinate
-            // without one (the batched polymorphic connection) must still reject on this rung.
+            // A marked field reaching these three is refused by the store first, as
+            // TENANT_FAN_OUT_ON_CONNECTION, TENANT_FAN_OUT_ON_POLYMORPHIC and TENANT_FAN_OUT_NOT_A_LIST; the
+            // verdicts answer whether an unmarked field would take the marker. Connection-ness is a
+            // target-axis fact, not the paginate member, which a connection without a window payload lacks.
             if (out.target().shape() instanceof TargetShape.Connection) {
                 return rejectFanOut(coordinate,
                     List.of(BuildContext.DIR_TENANT_FAN_OUT, BuildContext.DIR_AS_CONNECTION),
-                    "'" + coordinate + "' combines @tenantFanOut with @asConnection: pagination"
-                        + " across a cross-tenant union is deferred; return a plain list.");
+                    "'" + coordinate + "' is a connection, which @tenantFanOut does not page across tenants.");
             }
             var unwrapped = GraphQLTypeUtil.unwrapAll(fieldDef.getType());
             if (unwrapped instanceof GraphQLInterfaceType || unwrapped instanceof GraphQLUnionType) {
                 return rejectFanOut(coordinate, List.of(BuildContext.DIR_TENANT_FAN_OUT),
-                    "'" + coordinate + "' fans out an interface- or union-typed field: the"
-                        + " polymorphic family is rejected in v1 (a cross-tenant union does not"
-                        + " compose with multi-table dispatch staging). Fan out a concrete"
-                        + " tenant-scoped object type.");
+                    "'" + coordinate + "' returns an interface or a union, which @tenantFanOut does not read"
+                        + " once per tenant.");
+            }
+            if (!(GraphQLTypeUtil.unwrapNonNull(fieldDef.getType()) instanceof graphql.schema.GraphQLList)) {
+                return rejectFanOut(coordinate, List.of(BuildContext.DIR_TENANT_FAN_OUT),
+                    "'" + coordinate + "' is not a list, which @tenantFanOut joins every tenant's rows into.");
             }
             // The v1 emission surface: root fields, and children of table-backed parents (where
             // the marker forces the same fetcher boundary @splitQuery does). A class-, record-,
@@ -1043,12 +1045,6 @@ public record TenantBindingIndex(
                         + " @table-backed type: v1 supports @tenantFanOut on root fields and on"
                         + " fields of @table parents; class-, record-, and nesting-backed parents"
                         + " are deferred.");
-            }
-            if (!(GraphQLTypeUtil.unwrapNonNull(fieldDef.getType()) instanceof graphql.schema.GraphQLList)) {
-                return rejectFanOut(coordinate, List.of(BuildContext.DIR_TENANT_FAN_OUT),
-                    "'" + coordinate + "' is not list-shaped: fan-out unions per-tenant results"
-                        + " into one list, so the field must return a list of a tenant-scoped"
-                        + " type.");
             }
             // Reach here is single-table by construction: the polymorphic rung above rejected
             // every participant-set shape and the non-list/pivot rungs the attribute shapes, so

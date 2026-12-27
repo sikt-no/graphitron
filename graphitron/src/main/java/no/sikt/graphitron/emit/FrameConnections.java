@@ -78,8 +78,9 @@ public final class FrameConnections {
      * store states none, as in a graph with no tenant column, the key with an empty tenant part for a
      * read of global tables, and the routed key for one of a tenant's. A read under an object, a child
      * connection the store loads, inherits the key its parent handed down, or is routed by what it is
-     * reached from: the tenant its parent's row names, or the voucher its parent entity was handed. A
-     * root inherits no key, so an inherited one there is drift.
+     * reached from: the tenant its parent's row names, or the voucher its parent entity was handed; one
+     * marked {@code @tenantFanOut} runs once on each tenant's key the request may see. A root inherits
+     * no key, so an inherited one there is drift.
      */
     private static FrameEmitter.Connection read(FrameQuery.Row frame, Optional<ConnectionQuery.Row> stated,
                                                 Optional<String> tenantType, Routing routing,
@@ -100,8 +101,16 @@ public final class FrameConnections {
                 }
                 yield new FrameEmitter.Connection.Inherited(routing.ownedConnections());
             }
-            case SCATTER -> throw new IllegalStateException("Graphitron generator bug: the store states SCATTER"
-                + " for the read " + fieldCoordinate + ", which no frame runs; a fanned root is held back");
+            // Run once per tenant the request may see, narrowed to those its slots name; a fanned
+            // root is not run by a frame yet.
+            case SCATTER -> {
+                if (frame.root()) {
+                    throw new IllegalStateException("Graphitron generator bug: the store states SCATTER"
+                        + " for the root read " + fieldCoordinate + ", which no frame runs; a fanned root is held back");
+                }
+                yield new FrameEmitter.Connection.Scattered(routing.ownedConnections(),
+                    row.slots().stream().map(slot -> slotRead(slot, routing, "first")).toList());
+            }
         };
     }
 
@@ -135,7 +144,7 @@ public final class FrameConnections {
             ClassName.bestGuess(tenantType.orElseThrow(() -> new IllegalStateException(frame.coordinate()
                 + " is routed, but the graph's tenant columns agree on no one type, which the store refuses"))),
             routing.ownedConnections(), routing.connectionKey(),
-            row.slots().stream().map(slot -> slotRead(slot, routing)).toList(),
+            row.slots().stream().map(slot -> slotRead(slot, routing, "env")).toList(),
             noTenant(row, fieldCoordinate, routing));
     }
 
@@ -247,12 +256,12 @@ public final class FrameConnections {
      * is decoded leniently instead, each member's slot naming the tenant of an id of its own member
      * and none for any other, the id's own decode answering one that is no member's.
      */
-    private static CodeBlock slotRead(ConnectionQuery.Slot slot, Routing routing) {
+    private static CodeBlock slotRead(ConnectionQuery.Slot slot, Routing routing, String env) {
         var names = slot.names();
         // Read as an Object: inside the fold's varargs a bare generic read is inferred as the array.
         var read = names.size() == 1
-            ? CodeBlock.of("env.<$T>getArgument($S)", Object.class, names.getFirst())
-            : CodeBlock.of("$T.tenantSlot(env.getArgument($S), $L)", routing.ownedConnections(), names.getFirst(),
+            ? CodeBlock.of("$L.<$T>getArgument($S)", env, Object.class, names.getFirst())
+            : CodeBlock.of("$T.tenantSlot($L.getArgument($S), $L)", routing.ownedConnections(), env, names.getFirst(),
                 CodeBlock.join(names.subList(1, names.size()).stream().map(n -> CodeBlock.of("$S", n)).toList(),
                     ", "));
         if (slot.node().isEmpty()) {

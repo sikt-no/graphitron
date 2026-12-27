@@ -1450,6 +1450,10 @@ public class TypeFetcherGenerator {
         var call = new no.sikt.graphitron.emit.FrameEmitter.Body.Call(fetchers, bodyName);
         var frameConnection = no.sikt.graphitron.emit.FrameConnections.of(load.frame(), load.connection(), false,
             tenantType, routing(outputPackage), load.coordinate(), Optional.of(empty));
+        if (frameConnection instanceof no.sikt.graphitron.emit.FrameEmitter.Connection.Scattered) {
+            // Every tenant's rows, each stamped with its tenant, and a marker for each tenant that failed.
+            valueType = ParameterizedTypeName.get(ClassName.get(List.class), ClassName.get(Object.class));
+        }
         if (load.manyKeys()) {
             // Each record the parent hands is a key of its own, the answers gathered into the field's value.
             var gather = load.single() ? no.sikt.graphitron.emit.FrameEmitter.Gather.FIRST

@@ -28,16 +28,36 @@ UNION ALL
 -- And one on a field with a @lookupKey argument, root or child alike, TENANT_FAN_OUT_ON_LOOKUP: a
 -- lookup answers one row per key, and read once per tenant it answers up to one per tenant per key.
 -- Keyed on the argument rather than the LOOKUP producer, which a table-bound child of a record-backed
--- parent is too. One arm for both, the rule's chain being as deep as it may nest.
+-- parent is too.
+-- Then what the marker cannot fan out whatever answers the field, in this order, one code a marker:
+-- a connection, TENANT_FAN_OUT_ON_CONNECTION, since paging across tenants, each read by a statement of
+-- its own on its own database, needs one order over every tenant's rows, a cursor placed in each and
+-- an answer for a tenant that fails; a field returning an interface or a union,
+-- TENANT_FAN_OUT_ON_POLYMORPHIC, whose participants are not read once per tenant; and a field
+-- returning one object, TENANT_FAN_OUT_NOT_A_LIST, the marker joining every tenant's rows into one
+-- list. One arm for all, the rule's chain being as deep as it may nest.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        CASE WHEN EXISTS (SELECT 1 FROM graphitron_producer p
                           WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
                             AND p.field_name = f.field_name AND p.kind IN ('SERVICE', 'INSERT', 'UPDATE', 'DELETE'))
-            THEN 'TENANT_FAN_OUT_ON_SERVICE' ELSE 'TENANT_FAN_OUT_ON_LOOKUP' END AS code,
+            THEN 'TENANT_FAN_OUT_ON_SERVICE'
+            WHEN EXISTS (SELECT 1 FROM graphitron_argument a
+                           JOIN graphitron_directive_application k
+                             ON k.graph_name = a.graph_name AND k.coordinate = a.coordinate
+                            AND k.directive_name = 'lookupKey'
+                          WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
+                            AND a.field_name = f.field_name)
+            THEN 'TENANT_FAN_OUT_ON_LOOKUP'
+            WHEN ft.wrapper_type_name IS NOT NULL THEN 'TENANT_FAN_OUT_ON_CONNECTION'
+            WHEN tt.kind IN ('INTERFACE', 'UNION') THEN 'TENANT_FAN_OUT_ON_POLYMORPHIC'
+            ELSE 'TENANT_FAN_OUT_NOT_A_LIST' END AS code,
        CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_directive_application_authored da
   JOIN graphitron_field f
     ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
+  LEFT JOIN graphitron_field_target ft
+    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
+  LEFT JOIN graphitron_type tt ON tt.graph_name = f.graph_name AND tt.type_name = f.named_type
  WHERE da.graph_name = ?1 AND (da.directive_name = 'tenantFanOut'
    AND (EXISTS (SELECT 1 FROM graphitron_producer p
                  WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
@@ -47,7 +67,10 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                        ON k.graph_name = a.graph_name AND k.coordinate = a.coordinate
                       AND k.directive_name = 'lookupKey'
                     WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
-                      AND a.field_name = f.field_name)))
+                      AND a.field_name = f.field_name)
+        OR ft.wrapper_type_name IS NOT NULL
+        OR tt.kind IN ('INTERFACE', 'UNION')
+        OR NOT f.is_list))
 UNION ALL
 -- A paginated return on an insert, update or delete, at its @mutation: the write's rows are re-read
 -- by the keys it returned, which is not a page, as a @routine write's are.

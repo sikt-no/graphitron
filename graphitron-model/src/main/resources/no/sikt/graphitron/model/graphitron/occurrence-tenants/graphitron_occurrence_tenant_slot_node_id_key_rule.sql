@@ -30,6 +30,20 @@ SELECT n.graph_name,
                  WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate AND c.call_kind = 'SERVICE'
                    AND c.call = 'producer')
         OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP', 'INSERT', 'DELETE')
+        -- A fanned child read's narrows it, as its column arguments do, under the same routine exception.
+        OR p.start = 'CHILD' AND p.kind = 'SELECT'
+           AND EXISTS (SELECT 1 FROM graphitron_occurrence po
+                         JOIN graphitron_directive_application fo
+                           ON fo.graph_name = po.graph_name AND fo.coordinate = po.element_coordinate
+                          AND fo.directive_name = 'tenantFanOut'
+                        WHERE po.graph_name = p.graph_name AND po.coordinate = p.coordinate)
+                   AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_routine sr
+                                    WHERE sr.graph_name = p.graph_name AND sr.coordinate = p.coordinate
+                                      AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step b
+                                                       WHERE b.graph_name = sr.graph_name
+                                                         AND b.coordinate = sr.coordinate
+                                                         AND b.target_type = sr.target_type
+                                                         AND b.position < sr.position))
         -- An update's id routes only at the key positions it names the row by, never one it sets.
         OR p.start = 'ROOT' AND p.kind = 'UPDATE'
            AND EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_write_column ic

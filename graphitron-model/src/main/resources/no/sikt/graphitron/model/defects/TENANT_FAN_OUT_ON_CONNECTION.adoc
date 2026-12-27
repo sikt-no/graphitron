@@ -1,0 +1,5 @@
+Reported at the `@tenantFanOut` on a connection, a field written `@asConnection` or returning a connection type, at the root or under an object.
+
+xref:directives/tenantFanOut.adoc[`@tenantFanOut`] reads every tenant the request may see, each by a statement of its own on that tenant's database. A page across them needs one order over every tenant's rows, a cursor placed in each of them, and an answer for a page one of them failed to fill, and graphitron does not generate that yet.
+
+*Instead.* Return a plain list from the fanned field. xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping] covers how a field is routed.

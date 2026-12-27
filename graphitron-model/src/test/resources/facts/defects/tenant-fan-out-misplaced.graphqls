@@ -1,0 +1,55 @@
+# @tenantFanOut where no field answers it, under the tenant column film_id: the marker reads every
+# tenant the request may see, each with a statement of its own, and joins their rows into one list.
+# A connection would page across them, a field returning an interface or a union reads participants
+# that are not read once per tenant, and a field returning one object holds no list to join into,
+# so each such marker is refused at the marker, at the root and below it alike.
+# Query.filmPage pages films; Query.media returns a union of two tables; Query.subjects an interface
+# over one; Query.film and Language.firstFilm return one film each.
+#
+# The near miss draws nothing: Language.films is fanned out and returns a plain list of films.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Film @table(name: "film") {
+  title: String
+}
+
+type Inventory @table(name: "inventory") {
+  inventoryId: Int @field(name: "inventory_id")
+}
+
+union Media = Film | Inventory
+
+interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
+  subjectId: Int! @field(name: "jti_subject_id")
+}
+
+type AppAccount implements Subject @table(name: "jti_subject") @discriminator(value: "APP") {
+  subjectId: Int! @field(name: "jti_subject_id")
+}
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+  firstFilm: Film @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+}
+
+type Query {
+  languages: [Language!]!
+  filmPage: [Film] @asConnection @tenantFanOut
+  media: [Media!]! @tenantFanOut
+  subjects: [Subject!]! @tenantFanOut
+  film: Film @tenantFanOut
+}
+
+# Each misplaced marker under its own code, and not the near miss.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('TENANT_FAN_OUT_ON_CONNECTION', 'TENANT_FAN_OUT_ON_POLYMORPHIC', 'TENANT_FAN_OUT_NOT_A_LIST')",
+    rows: """
+  code,                          coordinate
+  TENANT_FAN_OUT_ON_CONNECTION,  Query.filmPage
+  TENANT_FAN_OUT_ON_POLYMORPHIC, Query.media
+  TENANT_FAN_OUT_ON_POLYMORPHIC, Query.subjects
+  TENANT_FAN_OUT_NOT_A_LIST,     Query.film
+  TENANT_FAN_OUT_NOT_A_LIST,     Language.firstFilm
+  """)

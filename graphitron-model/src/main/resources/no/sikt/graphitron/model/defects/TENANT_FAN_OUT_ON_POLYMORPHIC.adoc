@@ -1,0 +1,5 @@
+Reported at the `@tenantFanOut` on a field returning an interface or a union, at the root or under an object.
+
+xref:directives/tenantFanOut.adoc[`@tenantFanOut`] reads every tenant the request may see, once each. The participants of an interface or a union are read by a fetch of their own, which graphitron does not run once per tenant yet.
+
+*Instead.* Fan out a field returning an object type with a table, and reach the participants from it. xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping] covers how a field is routed.

@@ -2257,6 +2257,7 @@ public final class ConnectionRuntimeClassGenerator {
                 .addMethod(handDown(tenantKey, connectionKey))
                 .addMethod(fanOutRows(self, tenantKey))
                 .addMethod(fanOutBatchRows(self, tenantKey))
+                .addMethod(fanOutLoad(self))
                 .addMethod(collapseFanOut(self))
                 .addMethod(logFanOutFailure(self, errorRouter, true))
                 .addMethod(staticDslFor(self, tenantKey))
@@ -2711,7 +2712,7 @@ public final class ConnectionRuntimeClassGenerator {
      * {@code static <T> DataFetcherResult<T> handDown(T row, K tenantKey)}: the per-element tenant
      * stamp. Wraps one row as the field value graphql-java completes for it, carrying the row's
      * tenant as {@code localContext} so the subtree below that one element reads it back. Both
-     * per-row surfaces call it: the fan-out union ({@link #fanOutRows}, {@link #fanOutBatchRows})
+     * per-row surfaces call it: the fan-out union ({@link #fanOutRows}, {@link #fanOutBatchRows}, {@link #fanOutLoad})
      * and the node and entity dispatcher's per-tenant groups. Typed on the build's tenant key so
      * it is no general-purpose way into the slot.
      */
@@ -2840,6 +2841,66 @@ public final class ConnectionRuntimeClassGenerator {
     }
 
     /**
+     * {@code static <K, R> Map<K, List<Object>> fanOutLoad(env, keys, perTenant, narrowing...)}: a
+     * fanned child's batch, keyed by its parents. {@code perTenant} runs the child's load, its rows by
+     * the parent each lies under, once per tenant the request may see; each parent's rows merge across
+     * tenants in domain order, each stamped with its tenant, and a failed or timed-out tenant adds one
+     * shared marker to every parent's list, the failure hiding that tenant's rows for each of them.
+     * Each parent's fetcher collapses its own list against its own path.
+     */
+    private static MethodSpec fanOutLoad(ClassName self) {
+        var k = com.palantir.javapoet.TypeVariableName.get("K");
+        var r = com.palantir.javapoet.TypeVariableName.get("R");
+        var outcome = self.nestedClass("Outcome");
+        var mapOfListOfR = ParameterizedTypeName.get(MAP, k, ParameterizedTypeName.get(LIST, r));
+        var listOfObject = ParameterizedTypeName.get(LIST, ClassName.get(Object.class));
+        return MethodSpec.methodBuilder("fanOutLoad")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addTypeVariable(k)
+            .addTypeVariable(r)
+            .returns(ParameterizedTypeName.get(MAP, k, listOfObject))
+            .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
+            .addParameter(ParameterizedTypeName.get(SET, k), "keys")
+            .addParameter(ParameterizedTypeName.get(FUNCTION, DSL_CONTEXT, mapOfListOfR), "perTenant")
+            .addParameter(Object[].class, "narrowing")
+            .varargs()
+            .addStatement("$T<$T<$T>> outcomes = of(env).scatter(fanOutDomain(env, narrowing), perTenant,"
+                + " readsAfterFanOut(env))", LIST, outcome, mapOfListOfR)
+            .addStatement("$T<$T, $T> merged = new $T<>()", MAP, k, listOfObject, LINKED_HASH_MAP)
+            .beginControlFlow("for ($T key : keys)", k)
+            .addStatement("merged.put(key, new $T<>())", ARRAY_LIST)
+            .endControlFlow()
+            .beginControlFlow("for ($T<$T> outcome : outcomes)", outcome, mapOfListOfR)
+            .beginControlFlow("if (outcome instanceof Outcome.Success<$T> success)", mapOfListOfR)
+            .beginControlFlow("for ($T key : keys)", k)
+            .addStatement("$T<$T> rows = success.value().get(key)", LIST, r)
+            .beginControlFlow("if (rows != null)")
+            .beginControlFlow("for ($T row : rows)", r)
+            .addStatement("merged.get(key).add($L(row, success.key()))", HAND_DOWN_METHOD)
+            .endControlFlow()
+            .endControlFlow()
+            .endControlFlow()
+            .endControlFlow()
+            .endControlFlow()
+            .beginControlFlow("for ($T<$T> outcome : outcomes)", outcome, mapOfListOfR)
+            .beginControlFlow("if (!(outcome instanceof Outcome.Success))")
+            .addStatement("$T failure = logFanOutFailure(outcome, env)", self.nestedClass("FanOutFailure"))
+            .beginControlFlow("for ($T key : keys)", k)
+            .addStatement("merged.get(key).add(failure)")
+            .endControlFlow()
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return merged")
+            .addJavadoc("Runs a fanned child's load once per tenant the request may see and merges each\n"
+                + "parent's rows across tenants in domain order, each row stamped with its tenant. A failed\n"
+                + "tenant contributes one shared marker to every parent's list; each parent's fetcher\n"
+                + "collapses its list with {@link #collapseFanOut}.\n"
+                + "@param keys the batch's parents; {@code perTenant} answers each one's rows, any it omits having none\n"
+                + "@param narrowing the field's optional tenant slot values, read off the batch's environment\n")
+            .build();
+    }
+
+    /**
      * {@code static DataFetcherResult<List<Object>> collapseFanOut(env, items)}: turns a
      * marker-bearing element list into the fanned field's result. Every {@code FanOutFailure}
      * marker becomes one {@code null} element plus one error whose {@code path} points at that
@@ -2873,7 +2934,7 @@ public final class ConnectionRuntimeClassGenerator {
             .endControlFlow()
             .addStatement("return $T.<$T>newResult().data(elements).errors(errors).build()",
                 DATA_FETCHER_RESULT, listOfObject)
-            .addJavadoc("Collapses a {@link #fanOutRows} / {@link #fanOutBatchRows} element list into the\n"
+            .addJavadoc("Collapses a {@link #fanOutRows}, {@link #fanOutBatchRows} or {@link #fanOutLoad} element list into the\n"
                 + "fanned field's {@code DataFetcherResult}: markers become null elements plus\n"
                 + "path-bearing redacted errors (correlation-id reference in the message, classification\n"
                 + "in {@code extensions}); everything else passes through as the per-element\n"

@@ -13830,12 +13830,12 @@ CREATE TABLE graphitron_occurrence_read_exclusion (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_read (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (exclusion IN ('LOOKUP', 'ROUTINE', 'TABLE_PARTICIPANTS', 'SINGLE_RECORD', 'CONDITION',
-                       'SCATTERED', 'ROUTINE_STEP', 'TENANT_SLOT', 'KEY'))
+                       'ROUTINE_STEP', 'TENANT_SLOT', 'KEY'))
 );
 COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example Actor.filmsConnection is ROUTINE_STEP, a path ending in a table-valued routine''s rows, and a @splitQuery Customer.address is SINGLE_RECORD.';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.coordinate IS 'the read''s producer, a graphitron_occurrence_read key; with the exclusion, the key';
-COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'LOOKUP, a read by lookup keys, or a lookup taking no keys off its parent''s value, whose keys the keyed page does not read; ROUTINE, a routine''s rows; under an object only: TABLE_PARTICIPANTS, participants each on a table of their own; SINGLE_RECORD, one record off a row graphitron selected rather than a list or a connection, which the store loads with the inline single child, so a split field keeps answering as its inline form; CONDITION, a condition method taking the batch''s keys where the lift''s key is not the parent table''s primary key; SCATTERED, a read marked @tenantFanOut; ROUTINE_STEP, a path ending in a table-valued routine''s rows, read as a type bound to no table; TENANT_SLOT, routed by its parent row''s tenant where no key the parent is batched by names it; KEY, no key read off the parent''s value';
+COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'LOOKUP, a read by lookup keys, or a lookup taking no keys off its parent''s value, whose keys the keyed page does not read; ROUTINE, a routine''s rows; under an object only: TABLE_PARTICIPANTS, participants each on a table of their own; SINGLE_RECORD, one record off a row graphitron selected rather than a list or a connection, which the store loads with the inline single child, so a split field keeps answering as its inline form; CONDITION, a condition method taking the batch''s keys where the lift''s key is not the parent table''s primary key; ROUTINE_STEP, a path ending in a table-valued routine''s rows, read as a type bound to no table; TENANT_SLOT, routed by its parent row''s tenant where no key the parent is batched by names it; KEY, no key read off the parent''s value';
 
 CREATE TABLE graphitron_occurrence_condition (
   graph_name       VARCHAR   NOT NULL,
@@ -18401,6 +18401,12 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @tenantFanOut marks a field a @service answers or a @mutation(typeName: INSERT, UPDATE or DELETE) writes: the marker reads every tenant the request may see with a statement graphitron writes, and a service is called once and a write runs once, each on one connection, which is not generated once per tenant. Remove the marker, or read the rows with a field graphitron fetches and mark that.'),
   ('TENANT_FAN_OUT_ON_LOOKUP', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_ON_LOOKUP',
    'A @tenantFanOut marks a field with a @lookupKey argument: a lookup answers one row per key it is given, and read once per tenant the request may see it answers up to one row per tenant per key. Remove the marker, or drop @lookupKey and filter the rows by the argument instead.'),
+  ('TENANT_FAN_OUT_ON_CONNECTION', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_CONNECTION',
+   'A @tenantFanOut marks a connection: every tenant the request may see is read by a statement of its own on its own database, and a page across them needs one order over every tenant''s rows, a cursor placed in each and an answer for a tenant that fails, which is not generated. Return a plain list.'),
+  ('TENANT_FAN_OUT_ON_POLYMORPHIC', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_POLYMORPHIC',
+   'A @tenantFanOut marks a field returning an interface or a union, whose participants are not read once per tenant the request may see yet. Fan out a field returning an object type with a table.'),
+  ('TENANT_FAN_OUT_NOT_A_LIST', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_NOT_A_LIST',
+   'A @tenantFanOut marks a field returning one object: the marker joins the rows of every tenant the request may see into one list, so the field must return a list. Return a list, or remove the marker.'),
   ('SESSION_PROJECTION_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SESSION_PROJECTION_PATH_UNSUPPORTED',
    'A table-bound type whose fields read the session through a @condition is selected by a node fetcher, the entity dispatch or the fetch of a multi-table or discriminated interface or union, and the generated read of a type whose projection reads the session does not hand it the connection yet on this path: reach the type through a field returning it, or read the session-reading field by a query of its own.'),
   ('TENANT_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_SITE_UNSUPPORTED',

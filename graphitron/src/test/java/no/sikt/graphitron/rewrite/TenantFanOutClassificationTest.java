@@ -199,64 +199,6 @@ class TenantFanOutClassificationTest {
     }
 
     @Test
-    void markerOnConnectionFieldRejects() {
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type Query { films: [Film] @asConnection @tenantFanOut }
-            """);
-
-        assertFanOutRejection(schema, "Query.films",
-            "pagination across a cross-tenant union is deferred", "tenantFanOut", "asConnection");
-    }
-
-    @Test
-    void markerOnMultiTablePolymorphicFieldRejects() {
-        var schema = build("""
-            type Film @table(name: "film") { filmId: Int @field(name: "film_id") }
-            type Inventory @table(name: "inventory") { filmId: Int @field(name: "film_id") }
-            union Media = Film | Inventory
-            type Query {
-                media(filmId: Int! @field(name: "film_id")): [Media!]!
-                fannedMedia: [Media!]! @tenantFanOut
-            }
-            """);
-
-        assertFanOutRejection(schema, "Query.fannedMedia",
-            "polymorphic family is rejected in v1", "tenantFanOut");
-    }
-
-    @Test
-    void markerOnSingleTableInterfaceFieldRejects() {
-        // The single-table form has no UNION ALL staging conflict, but nothing motivates it and
-        // relaxing later is additive: v1 rejects the whole polymorphic family.
-        var schema = build("""
-            interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
-                subjectId: Int! @field(name: "jti_subject_id")
-                subjectKind: String! @field(name: "subject_kind")
-            }
-            type AppAccount implements Subject @table(name: "jti_subject") @discriminator(value: "APP") {
-                subjectId: Int! @field(name: "jti_subject_id")
-                subjectKind: String! @field(name: "subject_kind")
-            }
-            type Query { subjects: [Subject!]! @tenantFanOut }
-            """);
-
-        assertFanOutRejection(schema, "Query.subjects",
-            "polymorphic family is rejected in v1", "tenantFanOut");
-    }
-
-    @Test
-    void markerOnNonListFieldRejects() {
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type Query { film: Film @tenantFanOut }
-            """);
-
-        assertFanOutRejection(schema, "Query.film",
-            "must return a list", "tenantFanOut");
-    }
-
-    @Test
     void markerOnGlobalOnlyReachRejects() {
         var schema = build("""
             type Language @table(name: "language") { name: String }
