@@ -328,11 +328,13 @@ consider an sql query a private thing and each emitter should have its own").
     it. The first flip that changes an answer re-pins `TableChildNullContractExecutionTest` and
     changes `map-types-to-tables.adoc` § "When a single object resolves to `null`",
     `externalField.adoc`, `migrating-from-legacy.adoc` and `splitQuery.adoc`.
-  * **Which units the store emits is a stored verdict, and a construct under a unit it holds back is a deferral** `open`. Every input of `ProjectionFlip`'s verdict is a store fact (the units and their arms, which projections read the session, what hands each type its rows, the root reads, the emitter's refusals by arm), so it becomes a derived relation in the `graphitron_` family, not a scaffolding family like `rejection_` (Alf, 2026-12-17), and a `@construct` under a parent whose unit it holds back draws a stored deferral at the `@construct`: the generator refusing a schema the model admits is a bug in the model (Alf, 2026-12-14). Until then `ProjectionFlip.of` throws on such a construct as a model bug (R1232), and the editor and `validate` do not report it. Its landing deletes that guard, `requireEveryConstructEmitted`, and pins the deferral with a `defects/` document of a construct under a held unit.
-  * **ProjectionFlip admits a unit reached through the node fetcher, `_entities`, a connection and a payload lift** `blocked`,
-    on "Whether the entity dispatch and the node fetcher are emitted is stated once", R876's "Query.node and _entities resolve apart",
+  * **Which units the store emits is a stored verdict, and a construct under a unit it holds back is a deferral** `withdrawn` (Alf, 2026-12-27). `ProjectionFlip`'s verdict exists only so the walk's projection and the store's can render side by side, the generator choosing per unit; storing it would invest in scaffolding that "The walk's read path is gone" deletes. Alf, on reading what storing it would take (a stored root-read verdict, a relation of the emitter's refusals by arm, a stepped hold closure): "For meg virker det veldig rart at vi bruker så mye energi på denne flippen. Hva hindrer oss fra å ta alle projections i samme sleng?" The effort goes to the store emitter's missing capabilities instead, the nodes under "A child read inline is emitted from the store", "A narrowed inline list is emitted from the store", the pivot and a node id down a path, until the census of the emitter's refusals is empty and `ProjectionFlip` is deleted. The choice stays in `ProjectionFlip`'s code until then. A `@construct` under a unit it holds back keeps throwing as a model bug in `requireEveryConstructEmitted` for the transition; the guard goes with `ProjectionFlip`, not by a stored deferral.
+  * **ProjectionFlip admits a unit reached through the node fetcher, `_entities`, a connection and a payload lift** `withdrawn` (Alf, 2026-12-27),
+    on the same reasoning as "Which units the store emits is a stored verdict, and a construct under a unit it holds back is a deferral": admitting reaches one by one teaches `ProjectionFlip`, which goes, what the rendering nodes make true anyway.
+    What stays is the rendering: "Whether the entity dispatch and the node fetcher are emitted is stated once", R876's "Query.node and _entities resolve apart",
     "A connection's producer returns the connection, and its fields read it", "A connection-typed field's fetcher is emitted from the store, on its stated connection",
-    L6, L17 and "A batched child's fetcher is emitted from the store, on its stated connection".
+    L6, L17 and "A batched child's fetcher is emitted from the store, on its stated connection", each a node of its own, and once every reach renders from the store there is no reach left to admit.
+    The census below stays as the record of what Opptak's `@construct` waits on.
     `ProjectionFlip.of` strikes a unit unless every reach is the store's, and `reachedByStore`
     (`ProjectionFlip.java`, ~255-264) counts only a `RootQuery.Emitted` root that
     `RootReadEmitter.renders`, returning the type and taking no session, or a child read inline by a
@@ -340,10 +342,9 @@ consider an sql query a private thing and each emitter should have its own").
     `946fc4aa20`, graphitron `0bb92a3d4b`): of `Sak`'s 38 reaches only `Query.sakerV2` counts, the
     rest being 33 payload `@splitQuery` fields under `@service` mutations,
     `Query.sakerV2.edges.node` and `.nodes`, `Query.opptakNode` and `_entities`, and `Merknad` is
-    reached the same way, so `@construct` in Opptak waits on it. Each reach is admitted as the node
-    rendering it from the store lands: the node fetcher on the first, `_entities` on R876's, a
-    connection's `edges.node` and `nodes` on the two connection nodes, a payload lift on L6, L17
-    and the batched child's fetcher.
+    reached the same way, so `@construct` in Opptak waits on the nodes rendering those reaches:
+    the node fetcher on the first, `_entities` on R876's, a connection's `edges.node` and `nodes`
+    on the two connection nodes, a payload lift on L6, L17 and the batched child's fetcher.
   * **A projection unit is emitted from the store, censused** `open`. A `ProjectionQuery` and a
     `ProjectionEmitter`, additive and uncalled, render a type's unit from `graphitron_occurrence_column`,
     `graphitron_occurrence_node_id`, each occurrence's path and, for a scalar down a path, its join
