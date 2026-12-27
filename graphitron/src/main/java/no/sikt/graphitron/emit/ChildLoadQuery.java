@@ -31,7 +31,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -236,21 +235,17 @@ public final class ChildLoadQuery {
         var sk = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
         var ts = GRAPHITRON_TABLETYPE_SESSION;
         var m = STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
-        var lc = GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
         var lb = GRAPHITRON_OCCURRENCE_LIFT_COLUMN;
-        var lc0 = GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN.as("child_load_first_key_column");
         var lb0 = GRAPHITRON_OCCURRENCE_LIFT_COLUMN.as("child_load_first_bound_column");
         var fc = SQL_COLUMN.as("child_load_key_column");
         var tc = SQL_COLUMN.as("child_load_base_column");
-        // The key's columns, read off the parent as the source key states them and bound where the page
-        // starts as the lift does, in key order.
+        // The key's columns, read off the parent and bound where the page starts as the lift states them,
+        // in key order.
         var correlation = multiset(select(fc.COLUMN_NAME, fc.JOOQ_NAME, fc.BINDING_TYPE, fc.DATABASE_TYPE,
                     tc.COLUMN_NAME, tc.JOOQ_NAME, tc.BINDING_TYPE, tc.DATABASE_TYPE)
                 .from(lb)
-                .join(lc).on(lc.GRAPH_NAME.eq(lb.GRAPH_NAME), lc.COORDINATE.eq(lb.COORDINATE),
-                    lc.KEY_POSITION.eq(lb.SOURCE_KEY_POSITION))
-                .join(fc).on(fc.SOURCE_NAME.eq(lc.READ_SOURCE_NAME), fc.TABLE_SCHEMA.eq(lc.READ_SCHEMA),
-                    fc.TABLE_NAME.eq(lc.READ_TABLE), fc.COLUMN_NAME.eq(lc.READ_COLUMN))
+                .join(fc).on(fc.SOURCE_NAME.eq(lb.READ_SOURCE_NAME), fc.TABLE_SCHEMA.eq(lb.READ_SCHEMA),
+                    fc.TABLE_NAME.eq(lb.READ_TABLE), fc.COLUMN_NAME.eq(lb.READ_COLUMN))
                 .join(tc).on(tc.SOURCE_NAME.eq(lb.BOUND_SOURCE_NAME), tc.TABLE_SCHEMA.eq(lb.BOUND_SCHEMA),
                     tc.TABLE_NAME.eq(lb.BOUND_TABLE), tc.COLUMN_NAME.eq(lb.BOUND_COLUMN))
                 .where(lb.GRAPH_NAME.eq(kr.GRAPH_NAME), lb.COORDINATE.eq(kr.COORDINATE), lb.LANDING_TYPE.eq(kr.LANDING_TYPE))
@@ -293,7 +288,7 @@ public final class ChildLoadQuery {
         var out = new LinkedHashMap<String, Load>();
         store.dsl()
             .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
-                te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lc0.READ_SOURCE_NAME, lc0.READ_SCHEMA, lc0.READ_TABLE, correlation,
+                te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lb0.READ_SOURCE_NAME, lb0.READ_SCHEMA, lb0.READ_TABLE, correlation,
                 m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
                 org.jooq.impl.DSL.row(lb0.BOUND_SOURCE_NAME, lb0.BOUND_SCHEMA, lb0.BOUND_TABLE), steps, res.SHAPE,
                 sk.ARITY, field(exists(selectOne().from(slot)
@@ -307,7 +302,6 @@ public final class ChildLoadQuery {
             .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE))
             // The source key the lift starts from.
             .join(sk).on(sk.GRAPH_NAME.eq(kr.GRAPH_NAME), sk.COORDINATE.eq(kr.SOURCE_KEY_COORDINATE))
-            .leftJoin(lc0).on(lc0.GRAPH_NAME.eq(sk.GRAPH_NAME), lc0.COORDINATE.eq(sk.COORDINATE), lc0.KEY_POSITION.eq(0))
             .leftJoin(lb0).on(lb0.GRAPH_NAME.eq(kr.GRAPH_NAME), lb0.COORDINATE.eq(kr.COORDINATE),
                 lb0.LANDING_TYPE.eq(kr.LANDING_TYPE), lb0.KEY_POSITION.eq(0))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))

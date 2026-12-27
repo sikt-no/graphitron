@@ -318,11 +318,18 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column",
   Query.occupantsBatch.occupants,          ACCESSOR, 0,            address,    address_id
   """)
 
+# A lift states the column each value is read off as well as where it binds it, whatever its origin:
+# off its source key's column for a lift starting from it, so a reader takes the derived table's
+# cells from the lift alone. Film.actors reads film_id off the film and binds it a hop on, at
+# film_actor.film_id; Film.languageSplit reads the foreign key the film holds, language_id, and binds
+# it at language's own key.
 extend schema @expectEquals(relation: "graphitron_occurrence_lift_column",
-    where: "coordinate IN ('Query.recentlyCreatedFilmsBatched.films', 'Query.occupantsBatch.occupants')", rows: """
-  coordinate,                              key_position, bound_table, bound_column
-  Query.recentlyCreatedFilmsBatched.films, 0,            film,        film_id
-  Query.occupantsBatch.occupants,          0,            address,     address_id
+    where: "coordinate IN ('Query.recentlyCreatedFilmsBatched.films', 'Query.occupantsBatch.occupants', 'Film.actors', 'Film.languageSplit')", rows: """
+  coordinate,                              origin, key_position, read_table, read_column, bound_table, bound_column
+  Film.actors,                             SOURCE, 0,            film,       film_id,     film_actor,  film_id
+  Film.languageSplit,                      SOURCE, 0,            film,       language_id, language,    language_id
+  Query.recentlyCreatedFilmsBatched.films, SOURCE, 0,            film,       film_id,     film,        film_id
+  Query.occupantsBatch.occupants,          SOURCE, 0,            address,    address_id,  address,     address_id
   """)
 
 # A child of a row graphitron selected is never a lift off records handed over. Film.details.language

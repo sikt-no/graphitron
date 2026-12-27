@@ -128,20 +128,24 @@ public final class OccurrenceLifts {
         var boundColumns = List.of(b.GRAPH_NAME, b.COORDINATE, b.LANDING_TYPE, b.ORIGIN, b.KEY_POSITION,
             b.BOUND_SOURCE_NAME, b.BOUND_SCHEMA, b.BOUND_TABLE, b.BOUND_COLUMN, b.READ_SOURCE_NAME, b.READ_SCHEMA,
             b.READ_TABLE, b.READ_COLUMN);
-        Field<String> none = DSL.castNull(String.class);
-        // A bound column is the lift's that starts from the source key, landing as that lift does.
+        // A bound column is the lift's that starts from the source key, landing as that lift does, and
+        // reads its value off the source key's column.
         var sl0 = GRAPHITRON_OCCURRENCE_LIFT.as("source_lift");
         RuleText.fill(dsl, b, List.of(), boundColumns, dsl
             .select(List.<SelectField<?>>of(staged(c.GRAPH_NAME), staged(c.COORDINATE), sl0.LANDING_TYPE,
                 inline("SOURCE"), staged(c.KEY_POSITION), staged(b.BOUND_SOURCE_NAME), staged(b.BOUND_SCHEMA),
-                staged(b.BOUND_TABLE), staged(b.BOUND_COLUMN), none, none, none, none))
+                staged(b.BOUND_TABLE), staged(b.BOUND_COLUMN), staged(c.READ_SOURCE_NAME), staged(c.READ_SCHEMA),
+                staged(c.READ_TABLE), staged(c.READ_COLUMN)))
             .from(RuleText.staged(c).as("s"))
             .join(sl0).on(sl0.GRAPH_NAME.eq(staged(c.GRAPH_NAME)), sl0.COORDINATE.eq(staged(c.COORDINATE)),
                 sl0.ORIGIN.eq("SOURCE"))
             .where(staged(b.BOUND_COLUMN).isNotNull()));
         // A re-read's columns, read off the records returned, from its own rule over the lifts merged.
         addRuleRows(dsl, b, boundColumns, "graphitron_occurrence_lift_result_column_rule", graph);
-        var boundIdentity = List.of(b.GRAPH_NAME, b.COORDINATE, b.LANDING_TYPE, b.KEY_POSITION, b.ORIGIN);
+        // The read column is identity too: a source key's column read another way is pruned with the
+        // lift's column referencing it before the source key's column is merged.
+        var boundIdentity = List.of(b.GRAPH_NAME, b.COORDINATE, b.LANDING_TYPE, b.KEY_POSITION, b.ORIGIN,
+            b.READ_SOURCE_NAME, b.READ_SCHEMA, b.READ_TABLE, b.READ_COLUMN);
         RuleText.prune(dsl, b, boundIdentity, noCondition(), graph);
         RuleText.prune(dsl, c, columnKey, noCondition(), graph);
         RuleText.merge(dsl, c, columnKey, columnKey, columnColumns, graph);

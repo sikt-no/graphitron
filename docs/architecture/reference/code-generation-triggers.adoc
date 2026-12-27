@@ -473,7 +473,9 @@ states where the keys are bound and the path walked from there. The rules writin
 of one owner whose rows do not say which arm wrote them. Reading the values as columns or through a
 member is the one difference between two source keys: either way
 `graphitron_occurrence_source_key_column` states the column each value is read off, the parent's or
-the member's records', and `graphitron_occurrence_lift_column` the column a lift binds it at. The
+the member's records', and `graphitron_occurrence_lift_column` the column a lift binds it at, with
+the column it reads the value off restated from the source key, so a reader of a lift takes its
+derived table's cells from the lift alone, whatever its origin. The
 re-read of the records an occurrence's own call or write returns is that occurrence's lift too, of
 origin `TARGET`: a service's records, at a root or under an object, an insert's or an update's
 written rows, and a root routine write's rows along its path. Its derived table comes from those
