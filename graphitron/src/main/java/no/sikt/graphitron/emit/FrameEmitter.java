@@ -466,10 +466,7 @@ public final class FrameEmitter {
         }
         var constants = CodeBlock.of("$T.$L", ClassName.bestGuess(parent.constantsClassName()),
             parent.javaFieldName());
-        TypeName[] keyTypes = parent.key().stream()
-            .map(c -> (TypeName) ClassName.bestGuess(c.bindingType())).toArray(TypeName[]::new);
-        var keyType = ParameterizedTypeName.get(
-            ClassName.get("org.jooq", "Record" + keyTypes.length), keyTypes);
+        var keyType = KeyRecord.type(parent.key());
         var keyColumns = CodeBlock.join(parent.key().stream()
             .map(c -> CodeBlock.of("$L.$L", constants, c.javaName())).toList(), ", ");
         var declared = declared(row, valueType, runtime);
@@ -680,10 +677,7 @@ public final class FrameEmitter {
         var parent = row.parent().orElseThrow();
         var constants = CodeBlock.of("$T.$L", ClassName.bestGuess(parent.constantsClassName()),
             parent.javaFieldName());
-        TypeName[] keyTypes = parent.key().stream()
-            .map(c -> (TypeName) ClassName.bestGuess(c.bindingType())).toArray(TypeName[]::new);
-        var keyType = ParameterizedTypeName.get(
-            ClassName.get("org.jooq", "Record" + keyTypes.length), keyTypes);
+        var keyType = KeyRecord.type(parent.key());
         var keyColumns = CodeBlock.join(parent.key().stream()
             .map(c -> CodeBlock.of("$L.$L", constants, c.javaName())).toList(), ", ");
         var declared = declared(row, valueType, runtime);
@@ -748,7 +742,8 @@ public final class FrameEmitter {
         if (connection instanceof Connection.ParentRowRouted routed) {
             // The parent's column naming the tenant is a column of its key; one naming none answers
             // empty without a loader or a connection where the column may be null.
-            var value = CodeBlock.of("key.value$L()", routed.keyPosition() + 1);
+            var value = KeyRecord.cell(CodeBlock.of("key"), parent.key(), routed.keyPosition(),
+                KeyRecord.table(parent));
             if (routed.empty().isPresent()) {
                 method.addStatement("$T $L = $T.namedTenant($L)", routed.tenantType(), TENANT_LOCAL,
                         routed.ownedConnections(), value)

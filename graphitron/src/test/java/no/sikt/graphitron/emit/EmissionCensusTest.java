@@ -287,7 +287,8 @@ class EmissionCensusTest {
                 "Query.filmsByNodeIdArgWithLookupKey film", "Query.inventoryById inventory",
                 "Query.languageByKey language", "Query.languageBySingleKey language",
                 "Query.presenceDetailByKey presence_detail", "Query.storeById store",
-                "RoleHolder.rolesByCode role_assignment"))
+                "Query.tooWidesByKey too_wide", "RoleHolder.rolesByCode role_assignment",
+                "TooWide.childrenByKey too_wide_child", "TooWide.childrenByKeyInline too_wide_child"))
             .containsOnlyKeys(EMITTED, "NOTHING");
     }
 
@@ -372,7 +373,7 @@ class EmissionCensusTest {
             "SessionCustomer", "ShortContent", "ShortEntry", "SplitFilterParent", "SplitFilterTarget", "SplitKeyChild",
             "SplitKeyParent", "SplitParent", "SplitParentTag", "SquadMember", "Staff", "StockFilm",
             "StockInventory", "StorageBin", "StoreLocation", "StoreManager", "StudyLevel", "Subject",
-            "ValidityPeriod", "XlatChild", "XlatCompChild", "XlatCompParent", "XlatParent");
+            "TooWideChild", "ValidityPeriod", "XlatChild", "XlatCompChild", "XlatCompParent", "XlatParent");
         // Each line goes as its fact lands; an occurrence moving between lines is a change to look at,
         // not to re-pin.
         assertThat(refused)
@@ -391,7 +392,7 @@ class EmissionCensusTest {
                 "Film.inlineBundle.actorsByKey", "Film.inlineBundle.actorsByKeyViaJunctionCondition",
                 "Language.filmsByMixedFilter", "SessionStore.customersOfPrincipal",
                 "Store.customersByAddressDistrict", "Store.customersByFirstName", "Store.customersByNodeId",
-                "Store.customersByOccupant", "Store.customersFirstN"))
+                "Store.customersByOccupant", "Store.customersFirstN", "TooWide.childrenByKeyInline"))
             .containsEntry("PIVOT", List.of("Film.enumLiteralPivotFirst", "Film.prices", "Film.pricesSplit",
                 "Film.taglineTranslations", "Film.titleTranslations", "Film.titleTranslationsSplit",
                 "FilmActor.noteTranslations", "Language.enumLiteralPivotSecond", "Language.ratingIdsByTitle",
@@ -496,6 +497,7 @@ class EmissionCensusTest {
                 "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.categoryFilmCountsConnection",
                 "Actor.filmCountsByCategory", "Actor.recentFilmsConnection", "Actor.recentFilmsSplit",
                 "ActorMember.films", "ConverterOrg.campuses", "DivergedRefOrg.splitChildren", "EventStream.events",
+                "TooWide.children",
                 "EventStream.eventsTitled", "FanOwner.fanItemsConnection", "Film.actorsByCondition",
                 "Film.actorsConnection", "Film.actorsExceptEdFaceted", "Film.actorsFaceted",
                 "Film.actorsOrderedBySplit", "Film.actorsOrderedConnection", "Film.actorsViaJunctionCondition",
@@ -588,7 +590,7 @@ class EmissionCensusTest {
             // A lookup keyed by its argument, whose rows the keyed load does not narrow to the lookup's.
             .containsEntry("LOOKUP", List.of(
                 "Film.actorsBySplitLookup", "Film.actorsBySplitLookupGenerated", "Film.info.castByKey",
-                "Query.filmDetailsBatch.actorsByLookup", "RoleHolder.rolesByCode"))
+                "Query.filmDetailsBatch.actorsByLookup", "RoleHolder.rolesByCode", "TooWide.childrenByKey"))
             .containsOnlyKeys("SINGLE_RECORD", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "LOOKUP");
     }
 
@@ -688,7 +690,8 @@ class EmissionCensusTest {
                 "Query.recentFilmsForActorConnection", "Query.recentFilmsForActorInferred", "Query.rentalsByInventoryItem", "Query.roleAssignments", "Query.roleHolders", "Query.secureNotes", "Query.sessionStores",
                 "Query.splitFilterParents", "Query.splitFilterParentsByTargetLabel", "Query.splitParents",
                 "Query.squadMembers", "Query.storeById", "Query.stores", "Query.studyLevels",
-                "Query.tilganger", "Query.tilgangerAdmin", "Query.tilgangerConnection", "Query.tilgangerSortert", "Query.validityPeriodsByValidTo", "Query.validityPeriodsByValidToDesc",
+                "Query.tilganger", "Query.tilgangerAdmin", "Query.tilgangerConnection", "Query.tilgangerSortert", "Query.tooWidesByKey", "Query.tooWidesConnection",
+                "Query.validityPeriodsByValidTo", "Query.validityPeriodsByValidToDesc",
                 "Query.validityPeriodsByValidToDescList", "Query.validityPeriodsOrdered",
                 "Query.xlatChildByParentId", "Query.xlatChildrenByFilter", "Query.xlatChildrenByParentIds",
                 "Query.xlatCompChildrenByParentIds");
@@ -720,6 +723,8 @@ class EmissionCensusTest {
             .sorted().toList();
         org.assertj.core.api.SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(written).as("the order methods the store's orders are written as").containsExactly(
+                "nodeidfixture.TooWideChildOrders#tableKey",
+                "nodeidfixture.TooWideOrders#query$tooWidesConnection", "nodeidfixture.TooWideOrders#tableKey",
                 "public_.ActorCategoryFilmCountKeyedOrders#actor$filmCountsByCategory",
                 "public_.ActorCategoryFilmCountOrders#actor$categoryFilmCounts",
                 "public_.ActorCategoryFilmCountOrders#actor$categoryFilmCountsConnection",
@@ -984,6 +989,7 @@ class EmissionCensusTest {
                 "Query.studyLevels query$studyLevels", "Query.tilganger query$tilganger",
                 "Query.tilgangerAdmin query$tilgangerAdmin", "Query.tilgangerConnection query$tilgangerConnection",
                 "Query.tilgangerSortert query$tilgangerSortert",
+                "Query.tooWidesConnection query$tooWidesConnection",
                 "Query.validityPeriodsByValidTo query$validityPeriodsByValidTo",
                 "Query.validityPeriodsByValidToDesc query$validityPeriodsByValidToDesc",
                 "Query.validityPeriodsByValidToDescList query$validityPeriodsByValidToDescList",

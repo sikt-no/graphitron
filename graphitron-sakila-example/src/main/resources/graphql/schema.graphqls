@@ -705,6 +705,12 @@ type Query {
     customersByAddressKey(key: [CustomerAddressKey!]! @lookupKey): [Customer]!
     customersByEmailAndAddress(key: [CustomerEmailAddressKey!]! @lookupKey): [Customer]!
     filmActorsByIdKey(key: [FilmActorIdKey!]! @lookupKey): [FilmActor]!
+    # A key wider than jOOQ's typed rows carry beside the key's index: nodeidfixture.too_wide has 23
+    # key columns, so the keys are joined as untyped rows, each cell read back by its column.
+    tooWidesByKey(key: [TooWideKey!]! @lookupKey): [TooWide]!
+    # The same table's records handed back by a service and lifted by their 23-column key.
+    tooWidesFromService: [TooWide!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.TooWideService", method: "ordered"})
     # R79 compilation-tier regression guard: composite-PK NodeId on a *non-lookupKey* arg, fed
     # through the consumer-resolved input type. Reaches FieldBuilder.compositeImplicitBodyParam →
     # BodyParam.RowIn → the condition glue's typed `DSL.row(table.c1, table.c2).in(ids)`
@@ -8266,4 +8272,53 @@ type SessionStore @table(name: "store") {
 
 type SessionCustomer @table(name: "customer") {
     firstName: String! @field(name: "FIRST_NAME")
+}
+
+# A table whose primary key has 23 columns, wider than jOOQ's typed rows and records, and a child table
+# referencing it by the whole key. Each read keyed by it, the root lookup, the batched child load, the
+# child lookups and the service's lift, binds its keys as untyped rows and reads each cell by its column.
+# The table's rows paged in its 23-column key order, wider than a typed seek, through the untyped order
+# carrier.
+extend type Query {
+    tooWidesConnection: [TooWide!]! @asConnection @defaultOrder(primaryKey: true)
+}
+
+type TooWide @table(name: "nodeidfixture.too_wide") {
+    k1: String
+    k23: String
+    children: [TooWideChild!]! @splitQuery
+    childrenInline: [TooWideChild!]!
+    childrenByKey(child_id: [Int!] @lookupKey): [TooWideChild]! @splitQuery
+    childrenByKeyInline(child_id: [Int!] @lookupKey): [TooWideChild]!
+}
+
+type TooWideChild @table(name: "nodeidfixture.too_wide_child") {
+    childId: Int! @field(name: "child_id")
+    note: String
+}
+
+input TooWideKey {
+    k1: String!
+    k2: String!
+    k3: String!
+    k4: String!
+    k5: String!
+    k6: String!
+    k7: String!
+    k8: String!
+    k9: String!
+    k10: String!
+    k11: String!
+    k12: String!
+    k13: String!
+    k14: String!
+    k15: String!
+    k16: String!
+    k17: String!
+    k18: String!
+    k19: String!
+    k20: String!
+    k21: String!
+    k22: String!
+    k23: String!
 }

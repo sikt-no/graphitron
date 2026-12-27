@@ -111,13 +111,17 @@ public final class ChildLoadEmitter {
     }
 
     /**
-     * The key a parent is loaded by: one typed record of the parent key's columns, as the frame reads
-     * it off the parent's row.
+     * The key a parent is loaded by: a record of the parent key's columns ({@link KeyRecord}), as the
+     * frame reads it off the parent's row.
      */
     public static TypeName keyType(ChildLoadQuery.Load load) {
-        var key = load.frame().parent().orElseThrow().key();
-        return ParameterizedTypeName.get(ClassName.get("org.jooq", "Record" + key.size()),
-            key.stream().map(c -> (TypeName) ClassName.bestGuess(c.bindingType())).toArray(TypeName[]::new));
+        return KeyRecord.type(load.frame().parent().orElseThrow().key());
+    }
+
+    /** The cell at {@code position} of the parent key {@code record}, read as {@link KeyRecord#cell} reads it. */
+    private static CodeBlock keyCell(ChildLoadQuery.Load load, String record, int position) {
+        var parent = load.frame().parent().orElseThrow();
+        return KeyRecord.cell(CodeBlock.of("$L", record), parent.key(), position, KeyRecord.table(parent));
     }
 
     /** The body and the participants' helpers beside it. */
@@ -166,7 +170,7 @@ public final class ChildLoadEmitter {
             ARRAY_LIST);
         var cells = new ArrayList<CodeBlock>();
         for (int i = 0; i < parentKey.size(); i++) {
-            cells.add(CodeBlock.of("k.value$L()", i + 1));
+            cells.add(keyCell(load, "k", i));
         }
         method.addStatement("for ($T k : parents) $L.add($L)", keyType, RootReadEmitter.KEY_ROWS, values.keyRow(cells));
         method.addCode(values.declare(INPUT, CodeBlock.of("parents.size()"), CodeBlock.of("i"), RootReadEmitter.KEY_ROWS));
@@ -293,8 +297,8 @@ public final class ChildLoadEmitter {
         for (int i = 0; i < load.correlation().size(); i++) {
             var pair = load.correlation().get(i);
             var element = ClassName.bestGuess(key.get(i).bindingType());
-            method.addStatement("$T[] batchValues$L = parents.stream().map(k -> k.value$L()).toArray($T[]::new)",
-                element, i, i + 1, element);
+            method.addStatement("$T[] batchValues$L = parents.stream().map(k -> $L).toArray($T[]::new)",
+                element, i, keyCell(load, "k", i), element);
             restriction.add(ColumnComparison.membershipAgainstValues(anchor, pair.base(), pair.key(),
                 load.parentTable(), CodeBlock.of("batchValues$L", i)));
         }

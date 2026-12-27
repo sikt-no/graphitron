@@ -682,15 +682,9 @@ public final class RootReadEmitter {
                 }
             }
         }
-        if (cells.size() > KeyedValues.MAX_KEY_COLUMNS) {
-            throw new IllegalStateException("Graphitron generator bug (root read): the lookup " + root.coordinate()
-                + " keys on " + cells.size() + " columns, more than jOOQ's typed rows carry beside the key's index,"
-                + " which the store refuses");
-        }
-
-        // One typed key row per position, its decodes first, then the derived table collected from
-        // them, its index column first, each key column labelled by the SQL name of the column it
-        // lands on.
+        // One key row per position, typed up to the widest typed row and a RowN past it, its decodes
+        // first, then the derived table collected from them, its index column first, each key column
+        // labelled by the SQL name of the column it lands on.
         var input = new KeyedValues(root.fieldName() + "Input", CodeBlock.of("$L", table),
             cells.stream().map(KeyCell::column).toList());
         declarations.addStatement("$T<$T> keys = new $T<>(n)", LIST, input.keyRowType(), ARRAY_LIST);

@@ -65,7 +65,8 @@ public record SourceKey(
     }
 
     /**
-     * The DataLoader key element type ({@code RowN<...>}, {@code RecordN<...>}, or the
+     * The DataLoader key element type ({@code Row<n><...>}, {@code Record<n><...>}, untyped past
+     * jOOQ's widest typed one ({@link #wide}), or the
      * developer-declared {@code TableRecord} subclass) derived from {@link #wrap()} and
      * {@link #columns()}.
      */
@@ -87,7 +88,18 @@ public record SourceKey(
         };
     }
 
+    /**
+     * Whether a key of {@code columns} is wider than jOOQ's typed rows and records, so its element is
+     * the untyped {@code RowN} or {@code Record}, whose cells are read by index or by column.
+     */
+    public static boolean wide(List<ColumnRef> columns) {
+        return no.sikt.graphitron.emit.KeyRecord.wide(columns.size());
+    }
+
     private static TypeName jooqShape(String shape, List<ColumnRef> cols) {
+        if (wide(cols)) {
+            return ClassName.get("org.jooq", "Row".equals(shape) ? "RowN" : "Record");
+        }
         ClassName container = ClassName.get("org.jooq", shape + cols.size());
         TypeName[] args = cols.stream()
             .map(CatalogRefs::columnType)

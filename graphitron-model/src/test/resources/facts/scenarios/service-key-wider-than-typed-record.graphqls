@@ -1,0 +1,19 @@
+# A @service handing back records of a table whose primary key is wider than jOOQ's typed records:
+# nodeidfixture.too_wide has a 23-column primary key. Its records are read back through a derived table
+# of their positions and keys as untyped rows, each cell read by its column, so a service handing back
+# its records, one or a list, is lifted as one keyed on a narrower key is.
+
+type TooWide @table(name: "nodeidfixture.too_wide") { k1: String }
+
+type Query {
+  wides: [TooWide!]! @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.TooWideService", method: "all"})
+  wide: TooWide @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.TooWideService", method: "one"})
+}
+
+extend schema @assertContains(relation: "graphitron_occurrence_producer_result", rows: """
+  coordinate,  shape,         table_name
+  Query.wides, RECORD_LIST,   too_wide
+  Query.wide,  SINGLE_RECORD, too_wide
+  """)

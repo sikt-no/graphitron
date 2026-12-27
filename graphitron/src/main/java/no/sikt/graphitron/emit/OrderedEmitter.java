@@ -61,15 +61,18 @@ import java.util.stream.IntStream;
  * term's type; a missing cursor gives the no-op fields the seek ignores, and a malformed one, of the
  * wrong arity included, the client error {@code decodeCursor} throws.
  *
- * <p>jOOQ types a row and a seek up to 22 columns, so no carrier is wider.
+ * <p>jOOQ types a row and a seek up to 22 columns, so no typed carrier is wider. An order of more keys,
+ * a table's key order past that width, is the one untyped carrier {@code OfN}: its terms and cursor
+ * columns as lists, sought with jOOQ's untyped {@code seek(Field<?>...)}, an {@code Ordered.Page} as
+ * every carrier is.
  */
 public final class OrderedEmitter {
 
     /** The class's simple name. */
     public static final String CLASS_NAME = "Ordered";
 
-    /** The widest order jOOQ types a seek for. */
-    public static final int MAX_ARITY = 22;
+    /** The widest order jOOQ types a seek for; a wider one is the untyped {@link #untypedCarrier}. */
+    public static final int MAX_ARITY = KeyRecord.MAX_TYPED_DEGREE;
 
     /**
      * Every carrier's accessor of its sort fields in order as one list, for a caller that orders by
@@ -97,23 +100,36 @@ public final class OrderedEmitter {
 
     private OrderedEmitter() {}
 
-    /** The carrier of an order with {@code arity} keys, in the util package. */
+    /** The typed carrier of an order with {@code arity} keys, up to {@link #MAX_ARITY}, in the util package. */
     public static ClassName carrier(String utilPackage, int arity) {
         return ClassName.get(utilPackage, CLASS_NAME, "Of" + arity);
     }
 
-    /** The class, with a carrier for each arity from one to {@code maxArity}. */
+    /** The untyped carrier of an order wider than {@link #MAX_ARITY}, in the util package. */
+    public static ClassName untypedCarrier(String utilPackage) {
+        return ClassName.get(utilPackage, CLASS_NAME, UNTYPED);
+    }
+
+    private static final String UNTYPED = "OfN";
+
+    /**
+     * The class, with a typed carrier for each arity from one to {@code maxArity}, or to {@link #MAX_ARITY}
+     * and the untyped one where an order is wider.
+     */
     public static TypeSpec render(int maxArity, ClassName connectionHelper) {
-        if (maxArity < 1 || maxArity > MAX_ARITY) {
+        if (maxArity < 1) {
             throw new IllegalArgumentException("Graphitron generator bug (ordered carrier): an order of " + maxArity
-                + " keys; the store states orders of one to " + MAX_ARITY + " keys");
+                + " keys; the store states orders of one key or more");
         }
         var cls = TypeSpec.classBuilder(CLASS_NAME)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build())
             .addType(pageInterface());
-        for (int arity = 1; arity <= maxArity; arity++) {
+        for (int arity = 1; arity <= Math.min(maxArity, MAX_ARITY); arity++) {
             cls.addType(carrier(arity, connectionHelper));
+        }
+        if (maxArity > MAX_ARITY) {
+            cls.addType(untypedCarrier(connectionHelper));
         }
         var columnValues = ColumnValuesRef.inUtilPackage(connectionHelper.packageName());
         return cls.addMethod(reverse()).addMethod(narrow()).addMethod(cursorField(columnValues)).build();
@@ -202,6 +218,66 @@ public final class OrderedEmitter {
                 CodeBlock.join(seekValues, ", "))
             .build());
         return cls.build();
+    }
+
+    /**
+     * {@code OfN}: an order wider than a typed seek, its terms and cursor columns as lists. It reverses,
+     * writes its cursor and seeks as a typed carrier does, the cursor decoded against its terms' own
+     * fields and sought with jOOQ's untyped {@code seek(Field<?>...)}.
+     */
+    private static TypeSpec untypedCarrier(ClassName connectionHelper) {
+        var self = ClassName.get("", UNTYPED);
+        var sortFieldWildcard = ParameterizedTypeName.get(SORT_FIELD, WildcardTypeName.subtypeOf(Object.class));
+        var arrayList = ClassName.get("java.util", "ArrayList");
+        var r = TypeVariableName.get("R", RECORD);
+        return TypeSpec.classBuilder(UNTYPED)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+            .addSuperinterface(ClassName.get("", PAGE))
+            .addField(SORT_FIELD_LIST, "terms", Modifier.PRIVATE, Modifier.FINAL)
+            .addField(FIELD_LIST, "columns", Modifier.PRIVATE, Modifier.FINAL)
+            .addMethod(MethodSpec.constructorBuilder()
+                .addModifiers(Modifier.PUBLIC)
+                .addParameter(SORT_FIELD_LIST, "terms")
+                .addParameter(FIELD_LIST, "columns")
+                .addStatement("this.terms = terms")
+                .addStatement("this.columns = columns")
+                .build())
+            .addMethod(MethodSpec.methodBuilder(SORT_FIELDS)
+                .addAnnotation(Override.class)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(SORT_FIELD_LIST)
+                .addStatement("return terms")
+                .build())
+            .addMethod(MethodSpec.methodBuilder("reversed")
+                .addModifiers(Modifier.PUBLIC)
+                .returns(self)
+                .addStatement("$T reversed = new $T<>(terms.size())", SORT_FIELD_LIST, arrayList)
+                .addStatement("for ($T term : terms) reversed.add(reverse(term))", sortFieldWildcard)
+                .addStatement("return new $T(reversed, columns)", self)
+                .build())
+            .addMethod(MethodSpec.methodBuilder("cursorFields")
+                .addAnnotation(Override.class)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(FIELD_LIST)
+                .addStatement("$T fields = new $T<>(terms.size())", FIELD_LIST, arrayList)
+                .addStatement("for (int i = 0; i < terms.size(); i++) fields.add(cursorField(terms.get(i), columns.get(i)))")
+                .addStatement("return fields")
+                .build())
+            .addMethod(MethodSpec.methodBuilder("page")
+                .addAnnotation(Override.class)
+                .addModifiers(Modifier.PUBLIC)
+                .addTypeVariable(r)
+                .returns(ParameterizedTypeName.get(SELECT_SEEK_LIMIT_STEP, r))
+                .addParameter(ParameterizedTypeName.get(SELECT_ORDER_BY_STEP, r), "select")
+                .addParameter(boolean.class, "backward")
+                .addParameter(String.class, "cursor")
+                .addStatement("$T order = backward ? reversed() : this", self)
+                .addStatement("$T fields = new $T<>(order.terms.size())", FIELD_LIST, arrayList)
+                .addStatement("for ($T term : order.terms) fields.add(term.$$field())", sortFieldWildcard)
+                .addStatement("$T[] from = $T.decodeCursor(cursor, fields)", FIELD_WILDCARD, connectionHelper)
+                .addStatement("return select.orderBy(order.terms).seek(from)")
+                .build())
+            .build();
     }
 
     /**

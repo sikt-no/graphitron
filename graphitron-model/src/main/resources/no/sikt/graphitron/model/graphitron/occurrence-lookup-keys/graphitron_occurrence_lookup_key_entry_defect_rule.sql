@@ -5,8 +5,7 @@
 -- path's one foreign key does not carry every key position back to the list's table, either narrowing
 -- by nothing; an argument of a root lookup that binds no key of the table it reads at all; and a node
 -- id the keys do state, read off an input object's field, on a list below the root, whose read does
--- not decode it yet; and keys the list states but cannot join, more key columns than a typed row
--- holds. A node id named for an interface or union binds a node per member: one site, the detail the
+-- not decode it yet. A node id named for an interface or union binds a node per member: one site, the detail the
 -- first member's table by name.
 SELECT t.graph_name, da.source_name, da.source_line, da.source_column,
        'LOOKUP_KEY_OFF_TABLE' AS code, MIN(n.bound) AS detail, 'occurrence-lookup-keys' AS stage
@@ -94,26 +93,6 @@ SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer p
                     WHERE p.graph_name = lk.graph_name AND p.coordinate = lk.coordinate
                       AND p.start = 'ROOT')
-UNION ALL
--- A list narrowed by more key columns than the rows its keys are joined to can hold, at the field, at
--- the root and below it alike: the keys are joined as typed jOOQ rows of an index and one value per key
--- column, a column key one and a node id one per key position of its node, and jOOQ types rows up to
--- the widest RowN only. Counted per table the list reads, and reported once at the field, every
--- occurrence and every table it reads answering one site. The detail is the widest count.
-SELECT w.graph_name, w.source_name, w.source_line, w.source_column,
-       'LOOKUP_KEY_TOO_WIDE_UNSUPPORTED', CAST(MAX(w.width) AS VARCHAR), 'occurrence-lookup-keys'
-  FROM (SELECT lk.graph_name, el.source_name, el.source_line, el.source_column, COUNT(*) AS width
-          FROM graphitron_occurrence_lookup_key lk
-          JOIN graphitron_occurrence o ON o.graph_name = lk.graph_name AND o.coordinate = lk.coordinate
-          JOIN graphql_ast_element_entry el
-            ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
-          LEFT JOIN graphitron_occurrence_node_id n
-            ON lk.key_kind = 'NODE_ID' AND n.graph_name = lk.graph_name AND n.coordinate = lk.key_coordinate
-           AND n.bound = lk.key_bound
-         WHERE lk.graph_name = ?1
-         GROUP BY lk.graph_name, lk.coordinate, lk.bound, el.source_name, el.source_line, el.source_column) w
- WHERE w.graph_name = ?1 AND w.width + 1 > (SELECT MAX(t.degree) FROM code_tuple_class t WHERE t.kind = 'ROW')
- GROUP BY w.graph_name, w.source_name, w.source_line, w.source_column
 UNION ALL
 -- A root @lookupKey read whose records are rows of no one table, at the field: a union or an
 -- interface whose participants are told apart by their tables, an interface naming a @table of its

@@ -64,6 +64,7 @@ public final class OrderMethodEmitter {
 
     private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
     private static final ClassName SORT_ORDER = ClassName.get("org.jooq", "SortOrder");
+    private static final ClassName LIST = ClassName.get("java.util", "List");
 
     /** The table passed to every method. */
     private static final String TABLE = "table";
@@ -128,6 +129,9 @@ public final class OrderMethodEmitter {
      * the method's result declares it as this.
      */
     public static TypeName returnType(String utilPackage, List<ColumnRef> columns) {
+        if (columns.size() > OrderedEmitter.MAX_ARITY) {
+            return OrderedEmitter.untypedCarrier(utilPackage);
+        }
         return ParameterizedTypeName.get(OrderedEmitter.carrier(utilPackage, columns.size()),
             columns.stream().map(column -> CatalogRefs.columnType(column).box()).toArray(TypeName[]::new));
     }
@@ -174,10 +178,6 @@ public final class OrderMethodEmitter {
 
     private static MethodSpec method(Order order, String utilPackage, boolean directed) {
         int arity = arity(order);
-        if (arity > OrderedEmitter.MAX_ARITY) {
-            throw new IllegalStateException("Graphitron generator bug (order method): " + order.choice() + " sorts by "
-                + arity + " keys; jOOQ types a seek over at most " + OrderedEmitter.MAX_ARITY);
-        }
         var columns = new ArrayList<ColumnRef>();
         var terms = new ArrayList<CodeBlock>();
         var cursorColumns = new ArrayList<CodeBlock>();
@@ -195,7 +195,6 @@ public final class OrderMethodEmitter {
             terms.add(term(value, false, order.completionDirection(), directed));
             cursorColumns.add(value);
         }
-        var carrier = OrderedEmitter.carrier(utilPackage, arity);
         var method = MethodSpec.methodBuilder(methodName(order.choice()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(returnType(utilPackage, columns))
@@ -203,8 +202,13 @@ public final class OrderMethodEmitter {
         if (directed) {
             method.addParameter(SORT_ORDER, "dir");
         }
-        return method.addStatement("return new $T<>($L, $L)", carrier, CodeBlock.join(terms, ", "),
-            CodeBlock.join(cursorColumns, ", ")).build();
+        if (arity > OrderedEmitter.MAX_ARITY) {
+            // Wider than a typed seek: the untyped carrier, its terms and cursor columns as lists.
+            return method.addStatement("return new $T($T.of($L), $T.of($L))", OrderedEmitter.untypedCarrier(utilPackage),
+                LIST, CodeBlock.join(terms, ", "), LIST, CodeBlock.join(cursorColumns, ", ")).build();
+        }
+        return method.addStatement("return new $T<>($L, $L)", OrderedEmitter.carrier(utilPackage, arity),
+            CodeBlock.join(terms, ", "), CodeBlock.join(cursorColumns, ", ")).build();
     }
 
     /**

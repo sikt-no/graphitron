@@ -989,10 +989,8 @@ public final class ServiceEmission {
 
     /** The batch's keys as the frame hands them over: records of the parent's key, off its table. */
     private static CallEmitter.FrameKey frameKey(FrameQuery.ParentTable parent) {
-        TypeName[] keyTypes = parent.key().stream()
-            .map(c -> (TypeName) ClassName.bestGuess(c.bindingType())).toArray(TypeName[]::new);
-        return new CallEmitter.FrameKey(ParameterizedTypeName.get(ClassName.get("org.jooq", "Record" + keyTypes.length),
-            keyTypes), ClassName.bestGuess(parent.constantsClassName()), parent.javaFieldName());
+        return new CallEmitter.FrameKey(KeyRecord.type(parent.key()), ClassName.bestGuess(parent.constantsClassName()),
+            parent.javaFieldName());
     }
 
     /**

@@ -4,6 +4,7 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
+import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.render.ColumnComparison;
@@ -28,7 +29,10 @@ import java.util.List;
  *
  * <p>A key is one typed row per position, built where it is read, so its columns stay a tuple; the
  * table is collected from those rows by jOOQ's typed {@code Rows.toRowArray}, so no generic array is
- * created and nothing is cast. The cells and the join predicate are spelled here alone, and every
+ * created and nothing is cast. A key wider than jOOQ's typed rows carry beside the index
+ * ({@link #MAX_KEY_COLUMNS}) is a {@code RowN} per position instead and the table a
+ * {@code Table<Record>} of {@code RowN}s, still without a cast; a reader reads such a table's cells by
+ * their columns, never by position. The cells and the join predicate are spelled here alone, and every
  * {@code VALUES} cell in the generator binds through {@link #cell}.
  *
  * @param alias the derived table's alias
@@ -45,32 +49,48 @@ public record KeyedValues(String alias, CodeBlock table, List<ColumnRef> key) {
     public static final String INDEX = "__idx__";
 
     /**
-     * jOOQ's typed rows and records stop at 22 cells, and the index takes one, so a key carries at
-     * most 21 columns.
+     * The widest key a typed row carries: jOOQ's typed rows and records stop at 22 cells, and the index
+     * takes one. A wider key is a {@code RowN}.
      */
-    public static final int MAX_KEY_COLUMNS = 21;
+    public static final int MAX_KEY_COLUMNS = KeyRecord.MAX_TYPED_DEGREE - 1;
 
     private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
+    private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
+    private static final ClassName ROW_N = ClassName.get("org.jooq", "RowN");
+    private static final ClassName STREAM = ClassName.get("java.util.stream", "Stream");
+    private static final ClassName INT_STREAM = ClassName.get("java.util.stream", "IntStream");
+    private static final TypeName WILDCARD_FIELD = ParameterizedTypeName.get(FIELD,
+        WildcardTypeName.subtypeOf(Object.class));
 
     public KeyedValues {
         key = List.copyOf(key);
         if (key.isEmpty()) {
             throw new IllegalArgumentException("the derived table " + alias + " has no key columns");
         }
-        if (key.size() > MAX_KEY_COLUMNS) {
-            throw new IllegalArgumentException("the derived table " + alias + " keys on " + key.size()
-                + " columns, more than jOOQ's typed rows carry beside the index");
-        }
     }
 
-    /** {@code Row<k><T1..Tk>}: one position's key, its columns' bound types. */
+    /** Whether the key is wider than a typed row carries beside the index, so its rows are {@code RowN}s. */
+    public boolean wide() {
+        return key.size() > MAX_KEY_COLUMNS;
+    }
+
+    /** {@code Row<k><T1..Tk>}: one position's key, its columns' bound types; {@code RowN} for a {@link #wide} key. */
     public TypeName keyRowType() {
+        if (wide()) {
+            return ROW_N;
+        }
         return ParameterizedTypeName.get(ClassName.get("org.jooq", "Row" + key.size()),
             key.stream().map(CatalogRefs::columnType).toArray(TypeName[]::new));
     }
 
-    /** {@code Table<Record<k+1><Integer, T1..Tk>>}: the derived table. */
+    /**
+     * {@code Table<Record<k+1><Integer, T1..Tk>>}: the derived table; {@code Table<Record>} for a
+     * {@link #wide} key.
+     */
     public TypeName tableType() {
+        if (wide()) {
+            return ParameterizedTypeName.get(ClassName.get("org.jooq", "Table"), ClassName.get("org.jooq", "Record"));
+        }
         var types = new ArrayList<TypeName>();
         types.add(ClassName.get(Integer.class));
         key.forEach(column -> types.add(CatalogRefs.columnType(column)));
@@ -92,6 +112,10 @@ public record KeyedValues(String alias, CodeBlock table, List<ColumnRef> key) {
         for (int i = 0; i < key.size(); i++) {
             cells.add(cell(table, key.get(i), values.get(i)));
         }
+        if (wide()) {
+            // An array, so the call is DSL.row(SelectField<?>...) and answers a RowN at any width.
+            return CodeBlock.of("$T.row(new $T[] {$L})", DSL, WILDCARD_FIELD, CodeBlock.join(cells, ", "));
+        }
         return CodeBlock.of("$T.row($L)", DSL, CodeBlock.join(cells, ", "));
     }
 
@@ -102,16 +126,29 @@ public record KeyedValues(String alias, CodeBlock table, List<ColumnRef> key) {
      * not be empty, since {@code VALUES} takes no empty set of rows.
      */
     public CodeBlock declare(String local, CodeBlock count, CodeBlock index, String keys) {
+        var labels = CodeBlock.builder().add("$S, $S", alias, INDEX);
+        key.forEach(column -> labels.add(", $S", column.sqlName()));
+        if (wide()) {
+            // One RowN per position, its index cell then its key's cells, collected into a RowN[],
+            // which is no generic array, so nothing is cast.
+            return CodeBlock.builder()
+                .add("$T $L = $T.values($T.range(0, $L)\n", tableType(), local, DSL, INT_STREAM, count)
+                .indent().indent()
+                .add(".mapToObj(i -> $T.row($T.<$T>concat($T.of($T.val($L)), $L.get(i).fieldStream()).toArray($T[]::new)))\n",
+                    DSL, STREAM, WILDCARD_FIELD, STREAM, DSL, index, keys, WILDCARD_FIELD)
+                .add(".toArray($T[]::new))\n", ROW_N)
+                .unindent()
+                .add(".as($L);\n", labels.build())
+                .unindent()
+                .build();
+        }
         var columns = new ArrayList<CodeBlock>();
         columns.add(CodeBlock.of("i -> $T.val($L)", DSL, index));
         for (int i = 0; i < key.size(); i++) {
             columns.add(CodeBlock.of("i -> $L.get(i).field$L()", keys, i + 1));
         }
-        var labels = CodeBlock.builder().add("$S, $S", alias, INDEX);
-        key.forEach(column -> labels.add(", $S", column.sqlName()));
         return CodeBlock.builder()
-            .add("$T $L = $T.values($T.range(0, $L).boxed()\n", tableType(), local, DSL,
-                ClassName.get("java.util.stream", "IntStream"), count)
+            .add("$T $L = $T.values($T.range(0, $L).boxed()\n", tableType(), local, DSL, INT_STREAM, count)
             .indent().indent()
             .add(".collect($T.toRowArray($L)))\n", ClassName.get("org.jooq", "Rows"), CodeBlock.join(columns, ", "))
             .unindent()

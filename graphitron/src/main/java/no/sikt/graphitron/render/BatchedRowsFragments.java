@@ -710,7 +710,7 @@ public final class BatchedRowsFragments {
         TypeName keyElement = sourceKey.keyElementType();
         CodeBlock ownerExpr = CodeBlock.of("$T.$L", CatalogRefs.constantsClass(ownerTable), ownerTable.javaFieldName());
         var input = new KeyedValues(PARENT_INPUT, ownerExpr, pkCols);
-        var valueExpr = parentKeyValue(sourceKey);
+        var valueExpr = parentKeyValue(sourceKey, ownerExpr);
 
         body.addStatement("$T<$T> $L = new $T<>(keys.size())", LIST_CN, input.keyRowType(), PARENT_KEYS, ARRAY_LIST);
         // The key restriction's arrays, one per key column, filled in the same loop through the
@@ -749,15 +749,23 @@ public final class BatchedRowsFragments {
      * The extraction of one key column's scalar out of the batch key {@code k}, read by the
      * parent-input VALUES cells and the key restriction's arrays alike, so the two cannot read
      * different values. It forks on {@link SourceKey.Wrap}: {@code Record} keys read
-     * {@code k.valueN()}; {@code Row} keys recover the value from the bind {@code Param} via the
-     * per-class {@code parentKeyCellValue} helper; {@code TableRecord} keys never reach the
+     * {@code k.valueN()}, or {@code k.get(<owner>.<COLUMN>)} where the key is wider than a typed record;
+     * {@code Row} keys recover the value from the bind {@code Param} via the per-class
+     * {@code parentKeyCellValue} helper, the cell {@code k.fieldN()}, or {@code k.field(<index>)} of a
+     * {@code RowN} where the key is wider than a typed row; {@code TableRecord} keys never reach the
      * parent-input seam. The VALUES cells bind each value at the column's registered
      * {@code DataType} through {@link KeyedValues#keyRow}, the single VALUES-cell authority.
      */
-    private static java.util.function.BiFunction<ColumnRef, Integer, CodeBlock> parentKeyValue(SourceKey sourceKey) {
+    private static java.util.function.BiFunction<ColumnRef, Integer, CodeBlock> parentKeyValue(SourceKey sourceKey,
+            CodeBlock ownerExpr) {
+        boolean wide = SourceKey.wide(sourceKey.columns());
         return switch (sourceKey.wrap()) {
-            case SourceKey.Wrap.Record ignored -> (col, i) -> CodeBlock.of("k.value$L()", i + 1);
-            case SourceKey.Wrap.Row ignored -> (col, i) -> CodeBlock.of("parentKeyCellValue(k.field$L())", i + 1);
+            case SourceKey.Wrap.Record ignored -> wide
+                ? (col, i) -> CodeBlock.of("k.get($L.$L)", ownerExpr, col.javaName())
+                : (col, i) -> CodeBlock.of("k.value$L()", i + 1);
+            case SourceKey.Wrap.Row ignored -> wide
+                ? (col, i) -> CodeBlock.of("parentKeyCellValue(k.field($L))", i)
+                : (col, i) -> CodeBlock.of("parentKeyCellValue(k.field$L())", i + 1);
             case SourceKey.Wrap.TableRecord tr -> throw new IllegalStateException(
                 "SourceKey.Wrap.TableRecord (" + tr.className() + ") cannot reach the parent-input "
                 + "VALUES seam; TableRecord-keyed variants do not emit a parent-input rows method.");

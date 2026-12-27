@@ -81,26 +81,3 @@ SELECT DISTINCT p.graph_name,
    AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
                     WHERE pk.source_name = r.table_source_name AND pk.table_schema = r.table_schema
                       AND pk.table_name = r.table_name)
-UNION ALL
--- A @service handing back records of a table whose primary key is too wide to lift them by, at the
--- field: the records are read back through a derived table holding each one's position and its key,
--- a typed record of the key's columns and one more, and jOOQ types records up to the widest RecordN
--- only. The detail is the table.
-SELECT DISTINCT p.graph_name,
-       el.source_name,
-       el.source_line,
-       el.source_column,
-       'SERVICE_KEY_TOO_WIDE_UNSUPPORTED',
-       r.table_name,
-       'occurrence-producers'
-  FROM graphitron_occurrence_producer p
-  JOIN graphitron_occurrence_producer_result r ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
-  JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
-  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
-  JOIN sql_primary_key pk
-    ON pk.source_name = r.table_source_name AND pk.table_schema = r.table_schema AND pk.table_name = r.table_name
- WHERE p.graph_name = ?1 AND p.kind = 'SERVICE'
-   AND (SELECT COUNT(*) FROM sql_constraint_column kc
-         WHERE kc.source_name = pk.source_name AND kc.table_schema = pk.table_schema
-           AND kc.table_name = pk.table_name AND kc.constraint_name = pk.constraint_name) + 1
-       > (SELECT MAX(t.degree) FROM code_tuple_class t WHERE t.kind = 'RECORD')

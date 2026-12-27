@@ -1,0 +1,62 @@
+# A lookup keyed by more columns than jOOQ's typed rows carry beside the key's index. Query.widesByKey
+# is keyed by an input object naming 22 columns of nodeidfixture.too_wide; its keys are joined to its rows
+# as untyped rows, each cell read back by its column, so the store states each of its 22 keys and refuses
+# nothing.
+
+type TooWide @table(name: "nodeidfixture.too_wide") { k1: String }
+
+input WideKey {
+    k1: String!
+    k2: String!
+    k3: String!
+    k4: String!
+    k5: String!
+    k6: String!
+    k7: String!
+    k8: String!
+    k9: String!
+    k10: String!
+    k11: String!
+    k12: String!
+    k13: String!
+    k14: String!
+    k15: String!
+    k16: String!
+    k17: String!
+    k18: String!
+    k19: String!
+    k20: String!
+    k21: String!
+    k22: String!
+}
+
+type Query {
+    widesByKey(key: [WideKey!]! @lookupKey): [TooWide]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", where: "coordinate = 'Query.widesByKey'",
+    rows: """
+  key_coordinate,                 key_kind, argument_ordinal, field_ordinal
+  Query.widesByKey(key.k1:), COLUMN,   0,                0
+  Query.widesByKey(key.k2:), COLUMN,   0,                1
+  Query.widesByKey(key.k3:), COLUMN,   0,                2
+  Query.widesByKey(key.k4:), COLUMN,   0,                3
+  Query.widesByKey(key.k5:), COLUMN,   0,                4
+  Query.widesByKey(key.k6:), COLUMN,   0,                5
+  Query.widesByKey(key.k7:), COLUMN,   0,                6
+  Query.widesByKey(key.k8:), COLUMN,   0,                7
+  Query.widesByKey(key.k9:), COLUMN,   0,                8
+  Query.widesByKey(key.k10:), COLUMN,   0,                9
+  Query.widesByKey(key.k11:), COLUMN,   0,                10
+  Query.widesByKey(key.k12:), COLUMN,   0,                11
+  Query.widesByKey(key.k13:), COLUMN,   0,                12
+  Query.widesByKey(key.k14:), COLUMN,   0,                13
+  Query.widesByKey(key.k15:), COLUMN,   0,                14
+  Query.widesByKey(key.k16:), COLUMN,   0,                15
+  Query.widesByKey(key.k17:), COLUMN,   0,                16
+  Query.widesByKey(key.k18:), COLUMN,   0,                17
+  Query.widesByKey(key.k19:), COLUMN,   0,                18
+  Query.widesByKey(key.k20:), COLUMN,   0,                19
+  Query.widesByKey(key.k21:), COLUMN,   0,                20
+  Query.widesByKey(key.k22:), COLUMN,   0,                21
+  """)
