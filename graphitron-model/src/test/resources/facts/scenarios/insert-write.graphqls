@@ -69,7 +69,7 @@ type Mutation {
 
 # The rows an insert hands back are lifted from the table it writes, one or a list as its field
 # returns them; a payload, an ID and a type no table binds lift nothing here.
-extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
+extend schema @expectEquals(relation: "graphitron_occurrence_result_lift", rows: """
   coordinate,           shape,         anchor_table
   Mutation.addFilm,      SINGLE_RECORD, film
   Mutation.addFilmActor, SINGLE_RECORD, film_actor

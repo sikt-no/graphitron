@@ -6,7 +6,7 @@ import org.jooq.DSLContext;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_RESULT_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TABLE_FACETS;
@@ -75,11 +75,11 @@ public final class OccurrenceDepths {
         Steps.writeDefects(dsl, graph, defects);
 
         // Which producers lift their records, once every depth's paths are stated.
-        var lift = GRAPHITRON_OCCURRENCE_LIFT;
+        var lift = GRAPHITRON_OCCURRENCE_RESULT_LIFT;
         RuleText.stage(dsl, lift, List.of(lift.GRAPH_NAME, lift.COORDINATE),
             List.of(lift.GRAPH_NAME, lift.COORDINATE, lift.SHAPE, lift.ANCHOR_SOURCE_NAME, lift.ANCHOR_SCHEMA,
                 lift.ANCHOR_TABLE),
-            noCondition(), "graphitron", STAGE, "graphitron_occurrence_lift_rule", graph);
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_result_lift_rule", graph);
         // How each field occurrence reads, once every depth's sources are stated.
         var reader = GRAPHITRON_OCCURRENCE_READER;
         RuleText.stage(dsl, reader, List.of(reader.GRAPH_NAME, reader.COORDINATE),

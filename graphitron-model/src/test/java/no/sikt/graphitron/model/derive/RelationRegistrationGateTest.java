@@ -568,7 +568,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_producer_service", Arm.DERIVED);
         registrations.put("graphitron_occurrence_mutation_writer", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_node", Arm.DERIVED);
-        registrations.put("graphitron_occurrence_lift", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_result_lift", Arm.DERIVED);
         registrations.put("graphitron_occurrence_reader", Arm.DERIVED);
         registrations.put("graphitron_occurrence_table_facets", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_routine", Arm.DERIVED);

@@ -37,7 +37,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * builds into the written table's jOOQ record and what it hands back. The store states the write
  * ({@code graphitron_occurrence_producer_write}, kind {@code INSERT}), the record the argument is built
  * into ({@code graphitron_occurrence_built_class}, read through {@link BuildQuery#writes}), and the answer:
- * the rows written, lifted by their keys ({@code graphitron_occurrence_lift}, read through
+ * the rows written, lifted by their keys ({@code graphitron_occurrence_result_lift}, read through
  * {@link LiftQuery#writes}); their node ids ({@code graphitron_occurrence_node_id_type_over_table}); or a payload,
  * whose fields each read the rows written by the keys the store states read off them
  * ({@code graphitron_occurrence_producer_lift}, a child load {@link ChildLoadQuery} reads), encode

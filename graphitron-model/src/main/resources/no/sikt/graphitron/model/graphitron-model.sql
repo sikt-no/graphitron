@@ -13462,13 +13462,13 @@ COMMENT ON COLUMN graphitron_occurrence_producer_result.graph_name IS 'the ownin
 COMMENT ON COLUMN graphitron_occurrence_producer_result.coordinate IS 'the producing occurrence, the whole key: one result per producer';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.shape IS 'SINGLE_RECORD, RECORD_LIST, CONNECTION, OBJECT or SCALAR: a connection''s count, stated by the connection model, is a SCALAR and its facets an OBJECT';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.class_name IS 'the class its values are instances of: a record class, a write''s that of the table it writes under a payload as under a table-bound type, or the element class a @service method declares; NULL for a scalar, a connection and records of no single table';
-COMMENT ON COLUMN graphitron_occurrence_producer_result.table_source_name IS 'for records, the catalog entry of the table they are rows of, with the schema and the name a sql_table key; NULL for records of several tables or of none named. Whether they are lifted, re-read by their keys, is graphitron_occurrence_lift''s';
+COMMENT ON COLUMN graphitron_occurrence_producer_result.table_source_name IS 'for records, the catalog entry of the table they are rows of, with the schema and the name a sql_table key; NULL for records of several tables or of none named. Whether they are lifted, re-read by their keys, is graphitron_occurrence_result_lift''s';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_name IS 'that table, where the producer''s children''s source starts';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.class_source_ref IS 'the classpath entry half of the class''s code_class key, the first of the graph''s own entries by name where two declare it, so a reader joins the class''s members on their key; nullable so the class''s removal sets the reference null rather than cascading; null where none of the graph''s entries declares the class';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.class_name_ref IS 'the name half of the class''s key, equal to class_name while the class stands';
 
-CREATE TABLE graphitron_occurrence_lift (
+CREATE TABLE graphitron_occurrence_result_lift (
   graph_name         VARCHAR   NOT NULL,
   coordinate         VARCHAR   NOT NULL,
   shape              VARCHAR   NOT NULL,
@@ -13483,13 +13483,13 @@ CREATE TABLE graphitron_occurrence_lift (
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
   CHECK (shape IN ('SINGLE_RECORD', 'RECORD_LIST'))
 );
-COMMENT ON TABLE graphitron_occurrence_lift IS 'A producer whose records are lifted: one row per producer whose records are re-read by their keys from one anchor table onto its field''s table-bound type. For example Query.filmsByIds, a @service handing back film records under [Film!]!, lifts from film, a root @routine write whose path leaves its result for rental lifts from rental, and Mutation.addFilm @mutation(typeName: INSERT) returning Film lifts the row it inserted from film.';
-COMMENT ON COLUMN graphitron_occurrence_lift.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_lift.coordinate IS 'the producing occurrence, the whole key: one lift per producer';
-COMMENT ON COLUMN graphitron_occurrence_lift.shape IS 'SINGLE_RECORD or RECORD_LIST, the result''s, carried so the foreign key holds the row to a records result';
-COMMENT ON COLUMN graphitron_occurrence_lift.anchor_source_name IS 'the catalog entry of the table the records are re-read from; with the schema and the name a sql_table key';
-COMMENT ON COLUMN graphitron_occurrence_lift.anchor_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_occurrence_lift.anchor_table IS 'that table: the records'' own for a service, the table written for an insert or an update, the first step''s for a routine write along a path';
+COMMENT ON TABLE graphitron_occurrence_result_lift IS 'A producer whose records are lifted: one row per producer whose records are re-read by their keys from one anchor table onto its field''s table-bound type. For example Query.filmsByIds, a @service handing back film records under [Film!]!, lifts from film, a root @routine write whose path leaves its result for rental lifts from rental, and Mutation.addFilm @mutation(typeName: INSERT) returning Film lifts the row it inserted from film.';
+COMMENT ON COLUMN graphitron_occurrence_result_lift.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_result_lift.coordinate IS 'the producing occurrence, the whole key: one lift per producer';
+COMMENT ON COLUMN graphitron_occurrence_result_lift.shape IS 'SINGLE_RECORD or RECORD_LIST, the result''s, carried so the foreign key holds the row to a records result';
+COMMENT ON COLUMN graphitron_occurrence_result_lift.anchor_source_name IS 'the catalog entry of the table the records are re-read from; with the schema and the name a sql_table key';
+COMMENT ON COLUMN graphitron_occurrence_result_lift.anchor_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_result_lift.anchor_table IS 'that table: the records'' own for a service, the table written for an insert or an update, the first step''s for a routine write along a path';
 
 CREATE TABLE graphitron_occurrence_producer_connection (
   graph_name           VARCHAR   NOT NULL,
@@ -16084,7 +16084,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depth-defects', 'graphitron_defect_detail'),
   ('occurrence-depth-defects', 'graphitron_occurrence_list_element_defect'),
   ('occurrence-depths', 'graphitron_join_path'),
-  ('occurrence-depths', 'graphitron_occurrence_lift'),
+  ('occurrence-depths', 'graphitron_occurrence_result_lift'),
   ('occurrence-depths', 'graphitron_occurrence_reader'),
   ('occurrence-depths', 'graphitron_occurrence_table_facets'),
   ('occurrence-depths', 'graphitron_join_path_claimed'),
@@ -19013,7 +19013,7 @@ INSERT INTO meta_relation VALUES
    'How one need is met: one row per need a path meets, with its kind and where it came from.',
    'For example Staff.homeAddress, inherited from Person.homeAddress, meets its need for Address by a JOIN path of origin INHERITED, and Film.title by an EMPTY one ending where it starts.',
    'One path per need, keyed by the need so the two cannot disagree on what was asked, in either world: a join path from a table source, an accessor path from an object source. The kind is carried into each subtype''s key so a subtype of the other kind cannot be written, and the origin says whether it was written, inherited, inferred or empty, so an empty path is never read as a failed inference.'),
-  ('graphitron_occurrence_lift', 'graph-occurrence', 'graphitron',
+  ('graphitron_occurrence_result_lift', 'graph-occurrence', 'graphitron',
    'A producer whose records are lifted: one row per producer whose records are re-read by their keys from one anchor table onto its field''s table-bound type.',
    'For example Query.filmsByIds, a @service handing back film records under [Film!]!, lifts from film, a root @routine write whose path leaves its result for rental lifts from rental, and Mutation.addFilm @mutation(typeName: INSERT) returning Film lifts the row it inserted from film.',
    'Decided once, where the emitter''s lift and the routine write''s admission each decided it in their own query and called a disagreement drift. Owned by occurrence-depths because a routine write''s lift reads the join path, which that stage writes, after the producers'' results are stated. Its own relation rather than a flag beside graphitron_occurrence_producer_result''s table, which also holds the table of records nothing lifts. A polymorphic service''s lift is per participant, a plain join of stored facts its reader states.'),

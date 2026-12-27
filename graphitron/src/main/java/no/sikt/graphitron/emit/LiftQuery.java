@@ -16,7 +16,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_RESULT_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
@@ -199,7 +199,7 @@ public final class LiftQuery {
     }
 
     /**
-     * The graph's lifting producers, by coordinate, as {@code graphitron_occurrence_lift} states
+     * The graph's lifting producers, by coordinate, as {@code graphitron_occurrence_result_lift} states
      * them: the services', then the routine writes'. Two statements, one per kind of producer, since a
      * routine write's row carries its path and a service's has none.
      */
@@ -211,13 +211,13 @@ public final class LiftQuery {
 
     /**
      * The inserts and updates on the mutation root whose rows the store states lifted
-     * ({@code graphitron_occurrence_lift}): the rows the write wrote, read off the written table by its
+     * ({@code graphitron_occurrence_result_lift}): the rows the write wrote, read off the written table by its
      * key, one or a list as the field returns them. Apart from {@link #read}, whose rows stay the
      * services' and the routine writes'.
      */
     public static List<Row> writes(StoreHandle store) {
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
-        var l = GRAPHITRON_OCCURRENCE_LIFT;
+        var l = GRAPHITRON_OCCURRENCE_RESULT_LIFT;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
@@ -245,7 +245,7 @@ public final class LiftQuery {
     /** The service producers lifting what their call hands back, by coordinate. */
     private static List<Row> services(StoreHandle store) {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var l = GRAPHITRON_OCCURRENCE_LIFT;
+        var l = GRAPHITRON_OCCURRENCE_RESULT_LIFT;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
@@ -274,12 +274,12 @@ public final class LiftQuery {
 
     /**
      * The routine writes on the mutation root whose records the store states lifted
-     * ({@code graphitron_occurrence_lift}): the anchor its path's first step reaches, the hops the
+     * ({@code graphitron_occurrence_result_lift}): the anchor its path's first step reaches, the hops the
      * steps after it.
      */
     private static List<Row> routineWrites(StoreHandle store) {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var l = GRAPHITRON_OCCURRENCE_LIFT;
+        var l = GRAPHITRON_OCCURRENCE_RESULT_LIFT;
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;

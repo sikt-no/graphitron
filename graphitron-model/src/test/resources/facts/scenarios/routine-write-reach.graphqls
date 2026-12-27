@@ -81,7 +81,7 @@ extend schema @expectEquals(relation: "graphitron_join_path_reach", where: "coor
 
 # Each write lifts its records from the table its path's first step reaches, film for films_for_actor's
 # and rental for rent_film's.
-extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
+extend schema @expectEquals(relation: "graphitron_occurrence_result_lift", rows: """
   coordinate,                     shape,       anchor_table
   Mutation.filmCategoriesNotRoot, RECORD_LIST, film
   Mutation.filmCategoryChildren,  RECORD_LIST, film
