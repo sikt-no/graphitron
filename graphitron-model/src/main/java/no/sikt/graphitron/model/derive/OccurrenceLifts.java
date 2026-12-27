@@ -10,6 +10,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIF
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_SLOT;
 import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -20,7 +21,8 @@ import static org.jooq.impl.DSL.noCondition;
  * {@link OccurrenceBindings}, the key each producer is filled with and the member an
  * {@code ACCESSOR} fill reads through, a selection's batch key and a service's key parameter alike,
  * the keys from the stage's rule file for each way of taking them, the rest each from the rule file
- * of its name: the member an accessor reads through, and the columns a key is read off and bound at.
+ * of its name: the member an accessor reads through, the columns a key is read off and bound at, and
+ * whether the lift's query answers each key in a slot of its own.
  *
  * <p>Each is staged, so a member, key or accessor this reading no longer states is gone before
  * anything reads it.
@@ -74,6 +76,10 @@ public final class OccurrenceLifts {
             List.of(k.GRAPH_NAME, k.COORDINATE, k.READ, k.KEY_POSITION, k.READ_SOURCE_NAME, k.READ_SCHEMA,
                 k.READ_TABLE, k.READ_COLUMN, k.BOUND_SOURCE_NAME, k.BOUND_SCHEMA, k.BOUND_TABLE, k.BOUND_COLUMN),
             noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_column_rule",
+            graph);
+        var sl = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_SLOT;
+        RuleText.stage(dsl, sl, List.of(sl.GRAPH_NAME, sl.COORDINATE), List.of(sl.GRAPH_NAME, sl.COORDINATE),
+            noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_slot_rule",
             graph);
     }
 }

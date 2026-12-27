@@ -12923,6 +12923,18 @@ COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_class_name I
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_method_name IS 'the member''s method';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_descriptor IS 'the member''s method descriptor';
 
+CREATE TABLE graphitron_occurrence_producer_lift_slot (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  -- The lift it describes, so a lift that stops being stated takes it with it.
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_producer_lift (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_producer_lift_slot IS 'A lift whose query answers each key in a slot of its own: one row per lift whose query reaches at most one row per key and holds none back, so a key whose row is missing answers null in its place. For example Mutation.retitleFilms.originalLanguages reaches the one language each written film''s foreign key names; Mutation.retitleFilms.actors, several actors per film, and Mutation.retitleFilms.originalLanguagesButItalian, whose path a condition filters, have no row.';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift_slot.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift_slot.coordinate IS 'the lift''s producer, the whole key: one row per lift that answers in slots';
+
 CREATE TABLE graphitron_occurrence_producer_lift_column (
   graph_name        VARCHAR   NOT NULL,
   coordinate        VARCHAR   NOT NULL,
@@ -16211,6 +16223,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_producer_lift'),
   ('occurrence-bindings', 'graphitron_occurrence_producer_lift_accessor'),
   ('occurrence-bindings', 'graphitron_occurrence_producer_lift_column'),
+  ('occurrence-bindings', 'graphitron_occurrence_producer_lift_slot'),
   ('occurrence-bindings', 'graphitron_entry_defect_key_column'),
   ('occurrence-depths', 'graphitron_occurrence_producer_lift_candidate'),
   ('occurrence-producers', 'graphitron_occurrence_producer_connection'),
@@ -18907,6 +18920,10 @@ INSERT INTO meta_relation VALUES
    'Where a lift''s key is read and what it binds: one row per lift and position in its key, whichever way it is read.',
    'For example Film.actorsConnection keys on film_id read off the parent''s film row, bound at film_actor.film_id, and CreateFilmsPayload.films on film_id read off each film record its films() member returns, bound at film.film_id.',
    'Stated once so every reader of a load''s key takes the same columns: the frame reading the key off the parent''s row, the projection selecting it there, and the keyed page correlating it with the table its query starts at. Read off the first hop where the query starts at it, else off the key''s own columns; a lift read through a member reads the key''s own columns off the records the member returns, so the way the values are read is the one thing a reader forks on. A subtype of the lift. Written with the lift.'),
+  ('graphitron_occurrence_producer_lift_slot', 'graph-occurrence', 'graphitron',
+   'A lift whose query answers each key in a slot of its own: one row per lift whose query reaches at most one row per key and holds none back, so a key whose row is missing answers null in its place.',
+   'For example Mutation.retitleFilms.originalLanguages reaches the one language each written film''s foreign key names; Mutation.retitleFilms.actors, several actors per film, and Mutation.retitleFilms.originalLanguagesButItalian, whose path a condition filters, have no row.',
+   'Decided once from the path the lift walks, its reach and whether a condition filters it (graphitron_join_path_reach), so the keyed page reads whether a list over several keys answers one slot per key, null where a key reaches no row, rather than deriving it. A lift that walks no one path, a call''s or one with several needs, answers no slots; one whose need has no join path binds the key''s own table by its primary key, one row per key. A subtype of the lift. Written with the lift.'),
   ('graphitron_occurrence_producer_lift_candidate', 'graph-occurrence-lift-candidate', 'graphitron',
    'A member of the class a child producer''s source is an instance of that could hand it its keys: one row per producer and member.',
    'For example CreateFilmsPayload.films under a CreateFilmsPayload has its films() member, returning the film records it re-reads.',

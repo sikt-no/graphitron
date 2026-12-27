@@ -16,8 +16,6 @@ import java.util.OptionalInt;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION_CARRIER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
@@ -31,6 +29,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -81,7 +80,7 @@ public final class ChildLoadQuery {
      * order, the hops on from that table to the shared one, none where the page starts at it, its frame
      * and connection, whether its parent hands it several keys ({@code manyKeys}: a list of records, or a
      * member handing one) rather than one, and whether each key reaches at most one row
-     * ({@code slotted}: a path reaching one row, no condition filtering it), so that a list over several
+     * ({@code slotted}, as {@code graphitron_occurrence_producer_lift_slot} states it), so that a list over several
      * keys answers one slot per key, null where a key reaches no row or a record was null, and otherwise
      * every row the keys reach in their order. A list's page has no page size and surfaces no facets:
      * each parent reads every row its keys reach.
@@ -279,8 +278,8 @@ public final class ChildLoadQuery {
         // The condition method the shared table has, where the field filters it: the one table the
         // admission lets a loaded child's condition be stated on.
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-        var reach = GRAPHITRON_JOIN_PATH_REACH;
-        var jp = GRAPHITRON_JOIN_PATH;
+        // Whether the lift answers each key in a slot of its own, as the store decides it.
+        var slot = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_SLOT;
         var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
         var out = new LinkedHashMap<String, Load>();
         store.dsl()
@@ -288,13 +287,8 @@ public final class ChildLoadQuery {
                 te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lc0.READ_SOURCE_NAME, lc0.READ_SCHEMA, lc0.READ_TABLE, correlation,
                 m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
                 org.jooq.impl.DSL.row(lc0.BOUND_SOURCE_NAME, lc0.BOUND_SCHEMA, lc0.BOUND_TABLE), steps, res.SHAPE,
-                org.jooq.impl.DSL.row(kr.ARITY,
-                    // A lift with several needs follows no one path, and is never one row per key; one no
-                    // path follows binds the key's own table by its primary key, one row per key, unfiltered.
-                    org.jooq.impl.DSL.when(kr.PATH_TARGET_TYPE.isNull(), org.jooq.impl.DSL.inline("SEVERAL"))
-                        .when(jp.COORDINATE.isNull(), org.jooq.impl.DSL.inline("ONE"))
-                        .else_(reach.REACH),
-                    org.jooq.impl.DSL.coalesce(reach.FILTERED, org.jooq.impl.DSL.inline(false))))
+                kr.ARITY, field(exists(selectOne().from(slot)
+                    .where(slot.GRAPH_NAME.eq(kr.GRAPH_NAME), slot.COORDINATE.eq(kr.COORDINATE)))))
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(res).on(res.GRAPH_NAME.eq(o.GRAPH_NAME), res.COORDINATE.eq(o.COORDINATE))
@@ -302,10 +296,6 @@ public final class ChildLoadQuery {
             .join(te).on(te.GRAPH_NAME.eq(o.GRAPH_NAME), te.TYPE_NAME.eq(item))
             .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE))
             .leftJoin(lc0).on(lc0.GRAPH_NAME.eq(kr.GRAPH_NAME), lc0.COORDINATE.eq(kr.COORDINATE), lc0.KEY_POSITION.eq(0))
-            .leftJoin(jp).on(jp.GRAPH_NAME.eq(kr.GRAPH_NAME), jp.COORDINATE.eq(kr.COORDINATE),
-                jp.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE))
-            .leftJoin(reach).on(reach.GRAPH_NAME.eq(kr.GRAPH_NAME), reach.COORDINATE.eq(kr.COORDINATE),
-                reach.TARGET_TYPE.eq(kr.PATH_TARGET_TYPE))
             .leftJoin(cc).on(cc.GRAPH_NAME.eq(f.GRAPH_NAME), cc.COORDINATE.eq(f.COORDINATE))
             .leftJoin(m).on(m.GRAPH_NAME.eq(o.GRAPH_NAME))
             .leftJoin(bt).on(bt.GRAPH_NAME.eq(o.GRAPH_NAME), bt.COORDINATE.eq(o.COORDINATE),
@@ -329,13 +319,8 @@ public final class ChildLoadQuery {
                         + " admits " + coordinate + ", producing " + row.value20() + ", where the admission holds"
                         + " back every child producing neither records nor a connection");
                 };
-                var keys = row.value21();
-                boolean manyKeys = "MANY".equals(keys.value1());
-                if (keys.value2() == null) {
-                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
-                        + coordinate + " along a path whose reach it does not state");
-                }
-                boolean slotted = "ONE".equals(keys.value2()) && !Boolean.TRUE.equals(keys.value3());
+                boolean manyKeys = "MANY".equals(row.value21());
+                boolean slotted = Boolean.TRUE.equals(row.value22());
                 // A connection is read in an order; a list is where it may reach several rows per key and
                 // states one, else in its terminal table's key order; one row per key needs none.
                 if (table == null || parent == null || anchor == null || row.value12().isEmpty()

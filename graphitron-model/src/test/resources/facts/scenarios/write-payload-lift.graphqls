@@ -115,3 +115,17 @@ extend schema @expectEquals(relation: "graphitron_join_path_reach",
   Mutation.retitleFilms.originalLanguages, Language,    ONE,            FALSE
   Mutation.retitleFilms.originalLanguagesButItalian, Language, ONE,     TRUE
   """)
+
+# The lifts answering each key in a slot of their own: those whose path reaches one row unfiltered.
+# The paths through film_actor and to a category's children reach several, and the one a condition
+# filters may hold its row back, so none of them answers in slots.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_slot",
+    where: "coordinate LIKE 'Mutation.%.%'", rows: """
+  coordinate
+  Mutation.addFilmWithActors.film
+  Mutation.refileInventory.film
+  Mutation.refileInventory.inventory
+  Mutation.renameCategory.category
+  Mutation.retitleFilms.films
+  Mutation.retitleFilms.originalLanguages
+  """)
