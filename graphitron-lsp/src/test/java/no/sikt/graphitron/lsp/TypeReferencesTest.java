@@ -51,7 +51,7 @@ class TypeReferencesTest {
                 "KeylessOccupant", "SharedOccupant")
             .map(union -> doc.at(doc.lineOf("union " + union + " ="), "Customer"));
         var fields = Stream.of("customers(occupant:", "occupants(occupant:", "occupantsWithRental(occupant:",
-                "customersByKey(occupant:", "customersLivingWith(occupant:",
+                "customersByKey(occupant:", "customersByIds(ids:", "customersByKey(ids:", "customersLivingWith(occupant:",
                 "customersLivingWithCustomer(occupant:", "customersByOwnCondition(occupant:", "filtered(filter:",
                 "sharedCustomers(occupant:")
             .map(field -> doc.at(doc.lineOf(field), field));

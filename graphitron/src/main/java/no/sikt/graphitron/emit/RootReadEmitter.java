@@ -25,6 +25,7 @@ import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -651,8 +652,8 @@ public final class RootReadEmitter {
                     atColumn(scalar.conversion(), table, scalar.column(), element, local, columnValues, used)));
                 case LookupArg.NodeId nodeId -> {
                     String record = localFor(local + "Record", used);
-                    decoded.add(decode(nodeId.decode(), element, local + "Wire", record, true, encoder,
-                        clientException, used));
+                    decoded.add(decode(nodeId.decode(), nodeId.container(), element, local + "Wire", record, true,
+                        encoder, clientException, used));
                     var columns = nodeId.decode().keyColumns();
                     for (int j = 0; j < columns.size(); j++) {
                         cells.add(new KeyCell(columns.get(j), CodeBlock.of("$L == null ? null : $L.value$L()",
@@ -669,8 +670,8 @@ public final class RootReadEmitter {
                                 atColumn(column.conversion(), table, column.column(), wire, stem, columnValues, used)));
                             case FieldKey.NodeId nodeId -> {
                                 String record = localFor(stem + "Record", used);
-                                decoded.add(decode(nodeId.decode(), wire, stem + "Wire", record, false, encoder,
-                                    clientException, used));
+                                decoded.add(decode(nodeId.decode(), nodeId.container(), wire, stem + "Wire", record,
+                                    false, encoder, clientException, used));
                                 for (int j = 0; j < nodeId.targetColumns().size(); j++) {
                                     cells.add(new KeyCell(nodeId.targetColumns().get(j), CodeBlock.of(
                                         "$L == null ? null : $L.value$L()", record, record, j + 1)));
@@ -722,9 +723,14 @@ public final class RootReadEmitter {
      * decoder on the generated encoder. A {@code required} id fails the field where it is absent or
      * does not decode; another fails it only where it is present and does not decode, its record
      * {@code null} where it is absent.
+     *
+     * <p>An id named for an interface or union, {@code container}, is judged by its
+     * {@code memberOf<Container>} first, which fails the field for an id of no member; an id of the
+     * member on the lookup's table decodes, and another member's leaves {@code record} {@code null},
+     * keying no row, so its position answers {@code null}.
      */
-    private static CodeBlock decode(NodeDecode decode, CodeBlock element, String wireStem, String record,
-            boolean required, ClassName encoder, ClassName clientException, Set<String> used) {
+    private static CodeBlock decode(NodeDecode decode, Optional<String> container, CodeBlock element, String wireStem,
+            String record, boolean required, ClassName encoder, ClassName clientException, Set<String> used) {
         String wire = localFor(wireStem, used);
         String text = localFor(wire + "String", used);
         // The refusal declares these two off the wire local's name.
@@ -732,6 +738,21 @@ public final class RootReadEmitter {
         used.add(wire + "Peeked");
         var recordType = ParameterizedTypeName.get(ClassName.get("org.jooq", "Record" + decode.keyColumns().size()),
             decode.keyColumns().stream().map(CatalogRefs::columnType).toArray(TypeName[]::new));
+        if (container.isPresent()) {
+            var member = CodeBlock.builder()
+                .addStatement("$T $L = $L", Object.class, wire, element)
+                .addStatement("$T $L = $L instanceof $T $L && $S.equals($T.$L($L)) ? $T.$L($L) : null", recordType,
+                    record, wire, String.class, text, decode.nodeType(), encoder,
+                    NodeIdHelperNames.memberOf(container.get()), text, encoder, NodeIdHelperNames.decode(decode.nodeType()),
+                    text);
+            if (required) {
+                member.beginControlFlow("if (!($L instanceof $T))", wire, String.class)
+                    .add(NodeIdDecodeFailure.throwStatement(clientException, encoder, decode.typeId(), decode.nodeType(),
+                        wire))
+                    .endControlFlow();
+            }
+            return member.build();
+        }
         return CodeBlock.builder()
             .addStatement("$T $L = $L", Object.class, wire, element)
             .addStatement("$T $L = $L instanceof $T $L ? $T.$L($L) : null", recordType, record, wire, String.class,

@@ -6,9 +6,10 @@
 -- by nothing; an argument of a root lookup that binds no key of the table it reads at all; and a node
 -- id the keys do state, read off an input object's field, on a list below the root, whose read does
 -- not decode it yet; and keys the list states but cannot join, more key columns than a typed row
--- holds.
-SELECT DISTINCT t.graph_name, da.source_name, da.source_line, da.source_column,
-       'LOOKUP_KEY_OFF_TABLE' AS code, n.bound AS detail, 'occurrence-lookup-keys' AS stage
+-- holds. A node id named for an interface or union binds a node per member: one site, the detail the
+-- first member's table by name.
+SELECT t.graph_name, da.source_name, da.source_line, da.source_column,
+       'LOOKUP_KEY_OFF_TABLE' AS code, MIN(n.bound) AS detail, 'occurrence-lookup-keys' AS stage
   FROM graphitron_occurrence_binding_table t
   JOIN graphitron_occurrence k
     ON k.graph_name = t.graph_name AND k.parent_coordinate = t.coordinate AND k.kind = 'FIELD_ARGUMENT'
@@ -20,9 +21,10 @@ SELECT DISTINCT t.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE t.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
                     WHERE lk.graph_name = t.graph_name AND lk.coordinate = t.coordinate
                       AND lk.bound = t.bound AND lk.key_coordinate = k.coordinate)
+ GROUP BY t.graph_name, da.source_name, da.source_line, da.source_column
 UNION ALL
-SELECT DISTINCT t.graph_name, da.source_name, da.source_line, da.source_column,
-       'LOOKUP_KEY_OFF_TABLE', n.bound, 'occurrence-lookup-keys'
+SELECT t.graph_name, da.source_name, da.source_line, da.source_column,
+       'LOOKUP_KEY_OFF_TABLE', MIN(n.bound), 'occurrence-lookup-keys'
   FROM graphitron_occurrence_binding_table t
   JOIN graphitron_occurrence k
     ON k.graph_name = t.graph_name AND k.parent_coordinate = t.coordinate AND k.kind = 'FIELD_ARGUMENT'
@@ -36,6 +38,7 @@ SELECT DISTINCT t.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE t.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
                     WHERE lk.graph_name = t.graph_name AND lk.coordinate = t.coordinate
                       AND lk.bound = t.bound AND lk.key_coordinate = i.coordinate)
+ GROUP BY t.graph_name, da.source_name, da.source_line, da.source_column
 UNION ALL
 -- A @lookupKey argument of a root lookup that states no key at all, at the application: neither the
 -- argument nor any field of the input object it takes binds a column or a node id of the table the

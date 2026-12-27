@@ -304,11 +304,11 @@ is written. It says the id is one of the participants' ids, so every participant
 type; the build names one that is not. Every such id is judged first against the interface or
 union: an id of a node outside it, a malformed id, or a participant's id whose key does not decode
 fails the request as a client error naming every participant. Graphitron generates the rest at a
-xref:service.adoc[`@service`] slot or a field's xref:condition.adoc[`@condition`] parameter and at a
-filter, below, and refuses it elsewhere as a shape it does not generate yet
-(`NODE_ID_CONTAINER_NOT_AT_A_SLOT`): under a xref:reference.adoc[`@reference`] path, with a
-`@condition` of the id's own, as a `@lookupKey`, on an output field, in a mutation and at a
-xref:routine.adoc[`@routine`] parameter.
+xref:service.adoc[`@service`] slot or a field's xref:condition.adoc[`@condition`] parameter, at a
+filter and as a root lookup's key, below, and refuses it elsewhere as a shape it does not generate
+yet (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`): under a xref:reference.adoc[`@reference`] path, with a
+`@condition` of the id's own, as a lookup's key below the root, on an output field, in a mutation and
+at a xref:routine.adoc[`@routine`] parameter.
 
 At a `@service` slot the id of any `@table` implementation is accepted, and the Java
 side is typed as something every implementation's generated record is: `org.jooq.Record`,
@@ -416,10 +416,32 @@ type Query {
 }
 ----
 
-A `FilmContent` id finds its row only where `content_type` is `FILM`. Still deferred
+A `FilmContent` id finds its row only where `content_type` is `FILM`.
+
+[#polymorphic-lookup-key]
+=== Looking rows up by an id of any implementation
+
+A root xref:lookupKey.adoc[`@lookupKey`] may take such an id where a participant is on the table
+the lookup reads. A lookup answers one position per key, in key order: an id of that participant
+answers its row, an id of another participant is valid and answers `null` at its position, and an id
+of no participant fails the field.
+
+[source,graphql]
+----
+type Query {
+    customersByIds(ids: [ID!]! @nodeId(typeName: "AddressOccupant") @lookupKey): [Customer]!
+}
+----
+
+A lookup returning the interface or union itself has no one table for its keys
+(`LOOKUP_KEY_ON_UNBOUND_TYPE`), and one on a table no participant is on keys nothing
+(`LOOKUP_KEY_OFF_TABLE`).
+
+Still deferred
 (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`): a participant reached over a key declared on its own table, which
 does not carry its key to the field's table; one on no table a field over several tables reads; and an
-id with a `@reference`, `@referenceFor` or `@condition` of its own. Participants sharing a table that
+id with a `@reference`, `@referenceFor` or `@condition` of its own; a lookup's key below the root,
+or on a table participants a discriminator tells apart share. Participants sharing a table that
 nothing tells apart never reach a slot: the union or interface itself is refused
 (`PARTICIPANTS_SHARE_A_TABLE`), a key alone not saying which of them it is.
 
@@ -482,7 +504,7 @@ either resolves or is refused by name, and no arm hands the wire format on.
 == Constraints
 
 * The named or inferred type must be a node type: either it carries xref:node.adoc[`@node`], or it declares `implements Node` over a table whose jOOQ class publishes node metadata. A federation stub, an entity another subgraph owns, is one too when it is declared xref:node.adoc#federation-stubs[`@node(resolvable: false)`]: the ID decodes against its `typeId` and key columns, though this subgraph does not fetch it by id. That holds wherever the decoded key binds a table predicate or a DML column, or loads a jOOQ record handed to a xref:service.adoc[`@service`], and not at a `@service` parameter that receives the decoded key value itself, which still needs a node this subgraph resolves. The build fails when `typeName:` resolves to a type that is neither, and names the fix when it is a xref:table.adoc[`@table`] type over a table publishing node metadata with no `@node`: declare it a stub.
-* `typeName:` may instead name a multitable interface or union, at any `@nodeId`, and every one of its participants must then be a node type (`NODE_ID_MEMBER_NOT_NODE_TYPE`, naming the participant). Graphitron decodes such an id into a xref:service.adoc[`@service`] slot or a field's xref:condition.adoc[`@condition`] parameter, and compares it in a filter on the rows a field reads, an id of a participant on another table answering no row, and defers it anywhere else (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`); an id of no participant is a client error. The slot must be typed as a supertype of every implementation's generated record (`org.jooq.Record`, `TableRecord<?>`, `UpdatableRecord<?>` over primary-keyed tables), never one implementation's record or a scalar. A single-table xref:discriminate.adoc[`@discriminate`] interface that is not itself a node type is refused here: name one of its object types, or make it a node type. See <<polymorphic-record-slot,the record-supertype section>>.
+* `typeName:` may instead name a multitable interface or union, at any `@nodeId`, and every one of its participants must then be a node type (`NODE_ID_MEMBER_NOT_NODE_TYPE`, naming the participant). Graphitron decodes such an id into a xref:service.adoc[`@service`] slot or a field's xref:condition.adoc[`@condition`] parameter, compares it in a filter on the rows a field reads, an id of a participant on another table answering no row, and keys a root xref:lookupKey.adoc[`@lookupKey`] by it, an id of another participant answering `null` at its position, and defers it anywhere else (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`); an id of no participant is a client error. The slot must be typed as a supertype of every implementation's generated record (`org.jooq.Record`, `TableRecord<?>`, `UpdatableRecord<?>` over primary-keyed tables), never one implementation's record or a scalar. A single-table xref:discriminate.adoc[`@discriminate`] interface that is not itself a node type is refused here: name one of its object types, or make it a node type. See <<polymorphic-record-slot,the record-supertype section>>.
 * `typeName:` is required when neither inference rule fires: when the field's type is not the containing type and no `@reference` provides an unambiguous target table. At an argument feeding a producer parameter by name, or an input field filling a bean member, that is a parameter or member taking no table's jOOQ record under a field that neither returns a table-bound type nor names a table with xref:mutation.adoc[`@mutation`]`(table:)`, or a record or table several node types declare themselves over, or none does; see <<named-parameter-decode,the producer-parameter section>>.
 * `@nodeId` does not stand alone on a non-node type as its identity, except as the id of another subgraph's node written with `typeId:` and `keyColumns:` (<<foreign-node-id>>). Use it on the `id: ID!` field of a node type, or on slots that *reference* a node from elsewhere. On a node's own `id:` field the directive is optional: that field is a node ID by construction, and `typeName:` is rejected there because the containing type has already answered which node it is.
 * The directive is likewise optional at an input field or argument *named for the target's own `id`*: `id` on an input consumed against a node-backed table, or on an argument of a field returning a node type, reads as that node's global ID. The name is what carries it, so a differently-named slot (`ids`, `customerId`) still needs the directive; graphitron does not guess at plurals or suffixes. Where the target table backs more than one node type the build fails and asks for `typeName:` rather than picking one.

@@ -146,8 +146,8 @@ UNION ALL
 -- A polymorphic id graphitron does not generate yet, at the @nodeId: a valid id, decoded per member
 -- only at a @service's or a field's @condition's parameter, where every member node decodes, and
 -- compared only by a filter on the rows its field reads, where each member lands on a table the field
--- reads or on none. Anywhere else the value binds a predicate over a path or the id's own @condition,
--- is a lookup's key, or is encoded. A routine's
+-- reads or on none, and keying a root lookup on its table. Anywhere else the value binds a predicate
+-- over a path or the id's own @condition, keys a lookup below the root, or is encoded. A routine's
 -- parameter, a root's or a child's step, holds one key column's value, which names one node type, so
 -- it is no slot for a polymorphic id either. Quiet where the field runs an @externalField, whose
 -- parameters are not stated here, and where its @service resolved to no method, whose own defect
@@ -235,6 +235,30 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
                                           ON p.graph_name = ao.graph_name AND p.coordinate = ao.element_coordinate
                                        WHERE ao.graph_name = o.graph_name AND ao.coordinate = o.argument_coordinate
                                          AND p.directive_name = 'lookupKey'))
+   -- A root lookup's key on the table the lookup reads, where one member is the node over it: the
+   -- key's binding is that member's, and an id of another member keys no row, its position answering
+   -- null. Not where members a discriminator tells apart share the table, the key's columns then not
+   -- saying which of them a row is, nor below the root, whose read does not decode it yet.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
+                     JOIN graphitron_occurrence_producer lp
+                       ON lp.graph_name = lk.graph_name AND lp.coordinate = lk.coordinate AND lp.start = 'ROOT'
+                    WHERE lk.graph_name = o.graph_name AND lk.key_coordinate = o.coordinate
+                      AND lk.key_kind = 'NODE_ID'
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n1
+                                        JOIN graphitron_occurrence_node_id n2
+                                          ON n2.graph_name = n1.graph_name AND n2.coordinate = n1.coordinate
+                                         AND n2.bound = n1.bound AND n2.node_type_name <> n1.node_type_name
+                                       WHERE n1.graph_name = lk.graph_name AND n1.coordinate = lk.key_coordinate
+                                         AND n1.bound = lk.key_bound))
+   -- A root lookup's key argument the lookup states on no table it reads, no member being on one,
+   -- which the lookup's own rule refuses as LOOKUP_KEY_OFF_TABLE.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer lp
+                     JOIN graphitron_directive_application p
+                       ON p.graph_name = o.graph_name AND p.coordinate = o.element_coordinate
+                      AND p.directive_name = 'lookupKey'
+                    WHERE lp.graph_name = fo.graph_name AND lp.coordinate = fo.coordinate AND lp.start = 'ROOT'
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
+                                       WHERE lk.graph_name = o.graph_name AND lk.key_coordinate = o.coordinate))
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = fo.graph_name AND p.coordinate = fo.element_coordinate
                       AND p.directive_name = 'externalField')

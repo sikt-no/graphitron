@@ -41,6 +41,8 @@ union SharedOccupant = Customer | CustomerAlias
 # A child list of customers, filtered by the container as a root list is.
 type Store @table(name: "store") {
   customers(occupant: ID @nodeId(typeName: "AddressOccupant")): [Customer!]!
+  # A child lookup's key: deferred.
+  customersByKey(ids: [ID!]! @nodeId(typeName: "AddressOccupant") @lookupKey): [Customer]!
 }
 
 # A single-table interface: the container binds a table itself.
@@ -145,8 +147,14 @@ type Query {
   # The id's own @condition, applied on its node's one table, which a container has none of: deferred.
   customersByOwnCondition(occupant: ID @nodeId(typeName: "AddressOccupant")
       @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.OccupantConditionFixtures", method: "livingWith"}, override: true)): [Customer!]!
-  # A lookup's key: deferred.
+  # A root lookup's key on customer: Customer's key there, a Staff id keying no row and answering
+  # null at its position.
   customersByKey(occupant: [ID!] @nodeId(typeName: "AddressOccupant") @lookupKey): [Customer]
+  customersByIds(ids: [ID!]! @nodeId(typeName: "AddressOccupant") @lookupKey): [Customer]!
+  # A lookup on film, which no member is on: the key binds nothing there.
+  filmsByOccupantKey(ids: [ID!]! @nodeId(typeName: "AddressOccupant") @lookupKey): [Film]!
+  # A lookup returning the union itself has no one table for its keys.
+  occupantsByKey(ids: [ID!]! @nodeId(typeName: "AddressOccupant") @lookupKey): [AddressOccupant]!
   # A producer class the classpath census never reached: the verdict stands aside.
   unread(occupant: ID @nodeId(typeName: "AddressOccupant")): String
     @service(service: {className: "no.example.Svc", method: "get"})
@@ -172,7 +180,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   coordinate,                   code
   Customer.occupantId,          NODE_ID_CONTAINER_NOT_AT_A_SLOT
   MediaFilter.itemId,           NODE_ID_CONTAINER_NOT_AT_A_SLOT
-  Query.customersByKey(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
+  Store.customersByKey(ids:),    NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.anything(occupant:),    NODE_ID_MEMBER_NOT_NODE_TYPE
   Query.customersByOwnCondition(occupant:), NODE_ID_CONTAINER_NOT_AT_A_SLOT
   Query.customersLivingWithCustomer(occupant:), NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
@@ -202,6 +210,27 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_member", rows: ""
   NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, FilmListing
   NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, Staff
   NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, Staff
+  """)
+
+# A root lookup's key on a table no member is on keys nothing there, and a lookup returning the union
+# has no one table for its keys: each the lookup's own refusal, and the only finding there.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  coordinate IN ('Query.filmsByOccupantKey', 'Query.filmsByOccupantKey(ids:)', 'Query.occupantsByKey',
+                 'Query.occupantsByKey(ids:)', 'Query.customersByIds', 'Query.customersByIds(ids:)',
+                 'Query.customersByKey', 'Query.customersByKey(occupant:)')
+  """, rows: """
+  coordinate,                     code
+  Query.filmsByOccupantKey(ids:), LOOKUP_KEY_OFF_TABLE
+  Query.occupantsByKey,           LOOKUP_KEY_ON_UNBOUND_TYPE
+  """)
+
+# Customer's key is the lookup's on customer; Staff, on no table the lookup reads, keys nothing.
+extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", where: """
+  coordinate IN ('Query.customersByIds', 'Query.customersByKey')
+  """, rows: """
+  coordinate,           key_coordinate,                  key_bound,       key_kind
+  Query.customersByIds, Query.customersByIds(ids:),      public.customer, NODE_ID
+  Query.customersByKey, Query.customersByKey(occupant:), public.customer, NODE_ID
   """)
 
 # A container id inside a @service's input reaches a slot, and its members' records are the member's

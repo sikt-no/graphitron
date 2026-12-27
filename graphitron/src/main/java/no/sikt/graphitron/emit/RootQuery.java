@@ -14,9 +14,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION_CARRIER;
@@ -369,8 +372,18 @@ public final class RootQuery {
             }
         }
 
-        /** An argument whose value is a node id, decoded to its node's key columns. */
-        record NodeId(String argument, boolean list, NodeDecode decode) implements LookupArg {}
+        /**
+         * An argument whose value is a node id, decoded to its node's key columns. Where the id is
+         * named for an interface or union, {@code container} names it: its judgement says which member
+         * an id is, and {@code decode} is the member's on the lookup's table, an id of another member
+         * keying no row.
+         */
+        record NodeId(String argument, boolean list, NodeDecode decode, Optional<String> container)
+                implements LookupArg {
+            public NodeId {
+                Objects.requireNonNull(container, "container");
+            }
+        }
     }
 
     /** One key field of an input object a lookup's argument takes, by its name. */
@@ -384,11 +397,14 @@ public final class RootQuery {
          * A field whose value is a node id: how it decodes to its node's key columns, and per key
          * position the column of the lookup's table the decoded value lands on, the node's own key
          * column where the node is on that table and the column its foreign key carries it back to
-         * where it is not.
+         * where it is not. {@code container} names the interface or union the id is named for, as at
+         * an argument.
          */
-        record NodeId(String field, NodeDecode decode, List<ColumnRef> targetColumns) implements FieldKey {
+        record NodeId(String field, NodeDecode decode, List<ColumnRef> targetColumns, Optional<String> container)
+                implements FieldKey {
             public NodeId {
                 targetColumns = List.copyOf(targetColumns);
+                Objects.requireNonNull(container, "container");
             }
         }
     }
@@ -1238,10 +1254,10 @@ public final class RootQuery {
                             + " with a type id on a table with a generated class has");
                     }
                     if (!field) {
-                        args.add(new LookupArg.NodeId(argument, list, decode.decode()));
+                        args.add(new LookupArg.NodeId(argument, list, decode.decode(), decode.container()));
                         return;
                     }
-                    key = new FieldKey.NodeId(row.value7(), decode.decode(), decode.targetColumns());
+                    key = new FieldKey.NodeId(row.value7(), decode.decode(), decode.targetColumns(), decode.container());
                 } else {
                     if (row.value10() == null || row.value9() == null) {
                         throw new IllegalStateException("Graphitron generator bug (lookup key): the store states "
@@ -1269,8 +1285,11 @@ public final class RootQuery {
         return out;
     }
 
-    /** How a root lookup's node-id key decodes, and per key position the lookup's column it lands on. */
-    private record KeyDecode(NodeDecode decode, List<ColumnRef> targetColumns) {}
+    /**
+     * How a root lookup's node-id key decodes, per key position the lookup's column it lands on, and
+     * the interface or union the id is named for, if any.
+     */
+    private record KeyDecode(NodeDecode decode, List<ColumnRef> targetColumns, Optional<String> container) {}
 
     /**
      * How each root lookup's node-id key decodes, by the lookup and the key's occurrence, an argument
@@ -1279,7 +1298,9 @@ public final class RootQuery {
      * itself where the node is on the lookup's table, and otherwise the column
      * {@code graphitron_occurrence_node_id_carried} carries it back to, which the lookup key rule
      * states for every position of such a key. A node with no type id or a table with no generated
-     * class decodes to nothing here.
+     * class decodes to nothing here. An id named for an interface or union binds a node per member,
+     * and the key's binding is the member's on the lookup's table, which the read decodes; the
+     * container is the claim the key's element names.
      */
     private static Map<List<String>, KeyDecode> lookupDecodes(StoreHandle store) {
         var lk = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
@@ -1290,13 +1311,17 @@ public final class RootQuery {
         var gn = GRAPHITRON_NODE;
         var c = SQL_COLUMN;
         var cc = SQL_COLUMN.as("cc");
+        var ko = GRAPHITRON_OCCURRENCE.as("ko");
+        var kc = GRAPHITRON_BINDING_CLAIM_CONTAINER;
+        var cl = GRAPHITRON_BINDING_CLAIM;
         record Read(String nodeType, String typeId, String source, String schema, String table, boolean own,
-                    ColumnRef column, ColumnRef carried) {}
+                    ColumnRef column, ColumnRef carried, String container) {}
         var byKey = new LinkedHashMap<List<String>, List<Read>>();
         store.dsl()
             .select(lk.COORDINATE, lk.KEY_COORDINATE, ni.NODE_TYPE_NAME, gn.TYPE_ID, ni.TABLE_SOURCE_NAME,
                 ni.TABLE_SCHEMA, ni.TABLE_NAME, field(lk.KEY_BOUND.eq(lk.BOUND)), c.COLUMN_NAME, c.JOOQ_NAME,
-                c.BINDING_TYPE, c.DATABASE_TYPE, cc.COLUMN_NAME, cc.JOOQ_NAME, cc.BINDING_TYPE, cc.DATABASE_TYPE)
+                c.BINDING_TYPE, c.DATABASE_TYPE, cc.COLUMN_NAME, cc.JOOQ_NAME, cc.BINDING_TYPE, cc.DATABASE_TYPE,
+                cl.NAMED)
             .from(lk)
             .join(p).on(p.GRAPH_NAME.eq(lk.GRAPH_NAME), p.COORDINATE.eq(lk.COORDINATE), p.START.eq("ROOT"))
             .join(t).on(t.GRAPH_NAME.eq(lk.GRAPH_NAME), t.COORDINATE.eq(lk.COORDINATE), t.BOUND.eq(lk.BOUND))
@@ -1310,12 +1335,17 @@ public final class RootQuery {
             .leftJoin(cc).on(cc.SOURCE_NAME.eq(cr.TABLE_SOURCE_NAME), cc.TABLE_SCHEMA.eq(cr.TABLE_SCHEMA),
                 cc.TABLE_NAME.eq(cr.TABLE_NAME), cc.COLUMN_NAME.eq(cr.COLUMN_NAME))
             .leftJoin(gn).on(gn.GRAPH_NAME.eq(ni.GRAPH_NAME), gn.TYPE_NAME.eq(ni.NODE_TYPE_NAME))
+            .join(ko).on(ko.GRAPH_NAME.eq(lk.GRAPH_NAME), ko.COORDINATE.eq(lk.KEY_COORDINATE))
+            .leftJoin(kc).on(kc.GRAPH_NAME.eq(ko.GRAPH_NAME), kc.COORDINATE.eq(ko.ELEMENT_COORDINATE))
+            .leftJoin(cl).on(cl.GRAPH_NAME.eq(kc.GRAPH_NAME), cl.COORDINATE.eq(kc.COORDINATE), cl.KIND.eq(kc.KIND),
+                cl.CLAIMER.eq(kc.CLAIMER))
             .where(lk.GRAPH_NAME.eq(store.graphName()), lk.KEY_KIND.eq("NODE_ID"))
             .orderBy(lk.COORDINATE, lk.KEY_COORDINATE, ni.POSITION)
             .forEach(r -> byKey.computeIfAbsent(List.of(r.value1(), r.value2()), k -> new ArrayList<>())
                 .add(new Read(r.value3(), r.value4(), r.value5(), r.value6(), r.value7(),
                     Boolean.TRUE.equals(r.value8()), new ColumnRef(r.value9(), r.value10(), r.value11(), r.value12()),
-                    r.value13() == null ? null : new ColumnRef(r.value13(), r.value14(), r.value15(), r.value16()))));
+                    r.value13() == null ? null : new ColumnRef(r.value13(), r.value14(), r.value15(), r.value16()),
+                    r.value17())));
         var out = new LinkedHashMap<List<String>, KeyDecode>();
         byKey.forEach((key, reads) -> {
             var targets = new ArrayList<ColumnRef>();
@@ -1333,7 +1363,7 @@ public final class RootQuery {
             var table = tableRef(store, first.source(), first.schema(), first.table());
             if (first.typeId() != null && table != null) {
                 out.put(key, new KeyDecode(new NodeDecode(first.nodeType(), first.typeId(), table,
-                    reads.stream().map(Read::column).toList()), targets));
+                    reads.stream().map(Read::column).toList()), targets, Optional.ofNullable(first.container())));
             }
         });
         return out;
