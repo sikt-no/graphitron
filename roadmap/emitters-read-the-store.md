@@ -66,6 +66,7 @@ The walk's read path is gone
     │   ├── A single child is looked up by its keys
     │   └── An inline child whose path step is joined by a condition method is emitted from the store
     ├── A narrowed inline list is emitted from the store
+    ├── A node id down a path is projected from the store
     ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
     │   ├── A root list in its default order calls its order's method (done)
@@ -610,7 +611,16 @@ consider an sql query a private thing and each emitter should have its own").
     `NARROWED_LIST` only approximately; the node tells the two apart, a narrowing being a filter term
     and a routine argument a call parameter. The line's other members are lists limited by a `first`
     argument, lists with a `@lookupKey`, and lists narrowed by a filter or a `@condition`, which
-    `graphitron_occurrence_taken` already tells apart.
+    `graphitron_occurrence_taken` already tells apart. A narrowed single child is this node's too
+    (Alf, 2026-12-27): it reads the same facts, `graphitron_occurrence_condition` and
+    `graphitron_occurrence_filter_term`, and is the one `INLINE_CHILD` refusal no other node covered,
+    `Film.inlineBundle.languageFiltered`, whose argument condition makes the single child narrowed.
+  * **A node id down a path is projected from the store** `open` (filed on Alf's ruling, 2026-12-27).
+    A scalar `@nodeId` read down a join path, the census's `SCALAR_PATH` member `Customer.addressNodeId`,
+    is the "node id down a path" the projection unit node leaves: the store emitter renders a column
+    down a path as a correlated subselect over the steps' column pairs, but not a node id's key
+    columns there. `Store.customers` waits on it, being an inline child whose callee, Customer's unit,
+    refuses only on it and on the condition step, and so does every unit that waits on Store's.
   * **A pivot is stated at its occurrence and projected inline** `open`. A `@pivot` is the census's
     `PIVOT` line, held back because the only pivot fact is the field-grain `graphitron_result_pivot`,
     which L12 marks deprecated with nothing at the occurrence to replace it; `Film` and `FilmActor`
