@@ -1374,7 +1374,9 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
             // business and nobody else's. The pass captures into it and the generator is handed a
             // reader over it: a goal that grows a second pass shares this store with it instead of
             // opening another, and no pass can open one at all.
-            try (var captured = GraphitronStore.captured(ctx)) {
+            var kept = System.getProperty("graphitron.spike.keep", "off");
+            var stored = kept.equals("off") ? ctx : ctx.withStoreDirectory(ctx.basedir().resolve("target/graphitron-generate"));
+            try (var captured = GraphitronStore.captured(stored)) {
                 call.invoke(new GraphQLRewriteGenerator(ctx, captured.handle(), captured.schema()));
             } catch (SchemaProblem e) {
                 var loaded = loadedSchemaFiles(ctx);

@@ -104,7 +104,7 @@ public final class StoreEntries {
      * order.
      */
     private static String stampOf(SubjectConfig config, List<ClasspathEntry> classpath) {
-        var parts = List.of(config.recipe(), config.jooqPackage(), config.supergraph(), config.output(),
+        var parts = List.of(config.recipe().map(r -> List.of(r.buildFile(), r.bindings(), new TreeSet<>(r.extensions()))), config.jooqPackage(), config.supergraph(), config.output(),
             config.tenantColumn(), new TreeSet<>(config.lint().disabledRuleIds()),
             config.lint().excludedTypePatterns(), config.sessionState(), config.maxAllowedPageSize(),
             config.outbox(), classpath);

@@ -108,7 +108,15 @@ public final class ModelCapture {
             GraphQLAstCapture.capture(writing, graph, documents);
             FederationCapture.capture(writing, graph.name(), readAt);
 
-            GraphitronAstCapture.capture(writing, graph, documents, readAt);
+            boolean same = "all".equals(System.getProperty("graphitron.spike.keep")) && !first
+                && configured && catalogued
+                && classes.sources().stream().allMatch(ModelCapture::unchanged)
+                && documents.stream().allMatch(ModelCapture::unchanged);
+            if (same) {
+                System.err.println("SPIKE derivation skipped for " + graph.name());
+            } else {
+                GraphitronAstCapture.capture(writing, graph, documents, readAt);
+            }
             // The last gatherer that transcribes one document at a time has committed.
             GraphQLSourceCapture.vouch(writing, graph.name(), documents);
             // The composition hands federation-jvm the link the anchor just settled.
