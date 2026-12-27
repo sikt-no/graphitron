@@ -64,7 +64,7 @@ The walk's read path is gone
     ├── A child read inline is emitted from the store
     │   ├── An inline list is emitted from the store in its stated or chosen order
     │   ├── A single child is looked up by its keys
-    │   └── An inline child whose path step is joined by a condition method is emitted from the store
+    │   └── An inline child whose path step is joined by a condition method is emitted from the store (done)
     ├── A narrowed inline list is emitted from the store
     ├── A node id down a path is projected from the store
     ├── A pivot is stated at its occurrence and projected inline
@@ -357,8 +357,11 @@ consider an sql query a private thing and each emitter should have its own").
     stated. A scalar's column down a path is a correlated subselect over its steps'
     column pairs, capped at one row, named by today's result-key formula with its owner stamped from
     the declaring type, so a discriminated participant writes an interface's field under the
-    interface's name and a lift can pass no shared fields. Left (`SCALAR_PATH`): a path stepping by a
-    condition method or a routine, and a node id down a path. A child read inline is its own
+    interface's name and a lift can pass no shared fields. A step a condition method joins or filters
+    renders since
+    "An inline child whose path step is joined by a condition method is emitted from the store".
+    Left (`SCALAR_PATH`): a path stepping by a routine, and a node id down a path, which is
+    "A node id down a path is projected from the store". A child read inline is its own
     node below. A child producer's parent columns are projected off its lift, stated under a row
     graphitron selected as under a record.
     `ProjectionQuery` decides a field's alias owner itself, the declaring interface where a
@@ -442,8 +445,12 @@ consider an sql query a private thing and each emitter should have its own").
     own node's decoded through `NodeIdDecodeEmitter` from the projection query's own read, one
     carried back from another table's node read from `graphitron_occurrence_node_id_carried`;
     closes before the flip.
-  * **An inline child whose path step is joined by a condition method is emitted from the store** `open`.
-    `ProjectionEmitter.landing` finds no table where a step is not `pairsOnly`, one a condition
+  * **An inline child whose path step is joined by a condition method is emitted from the store** `done`.
+    Each step now carries the method the store states for it, and `ProjectionEmitter.on` renders a
+    step's correlation or `ON` condition, its column pairs, its method called with the two tables, or
+    both, for the scalar subselect, the list multiset and the single row alike; the census's four
+    condition-hop `INLINE_CHILD` refusals and two of its three `SCALAR_PATH` ones closed, and
+    `SplitFilterParent` is emitted, no unit flipping with it. Before it, `ProjectionEmitter.landing` found no table where a step is not `pairsOnly`, one a condition
     method joins or filters beside its column pairs (`step.conditioned()`), so `inlineReason`
     refuses such a child, single or list, as `INLINE_CHILD` (`ProjectionEmitter.java`, ~364-378); no
     node named it, the "Left" of `SCALAR_PATH` under "A projection unit is emitted from the store, censused" being the same hop under a scalar.

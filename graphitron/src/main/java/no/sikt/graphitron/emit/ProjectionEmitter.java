@@ -62,9 +62,9 @@ public final class ProjectionEmitter {
          */
         CHILD_PRODUCER_COLUMNS,
         /**
-         * A child read inline down a path not rendered yet: one whose path is not one chain of
-         * column-pair joins from the unit's row to its type's table, none joined or filtered by a
-         * condition method, a list with an order read against a table other than the one it lands on,
+         * A child read inline down a path not rendered yet: one whose path is not one chain of steps
+         * from the unit's row to its type's table, each joined on its column pairs, by its condition
+         * method or both, a list with an order read against a table other than the one it lands on,
          * or a single child looked up by a key the read does not render, a node id or an input object's
          * field.
          */
@@ -80,9 +80,9 @@ public final class ProjectionEmitter {
          */
         NARROWED_LIST,
         /**
-         * A scalar whose column lies down a path that is not one subselect of column-pair joins
-         * from the unit's row: a step joining by a condition method or a routine, a step a condition
-         * method filters beside its column pairs, or a node id down a path.
+         * A scalar whose column lies down a path that is not one subselect of steps from the unit's
+         * row, each joined on its column pairs, by its condition method or both: a step joining by a
+         * routine, or a node id down a path.
          */
         SCALAR_PATH,
         /** A {@code @pivot}: held back until the store states the pivot at its occurrence. */
@@ -495,43 +495,62 @@ public final class ProjectionEmitter {
 
     /**
      * The column a scalar down a path reads where its steps land, or null where they cannot be
-     * rendered as one correlated subselect: no steps, a step joining on no column pair or carrying
-     * a condition method, steps not chained from the unit's table, a node id, or not one column on
-     * the last step's table.
+     * rendered as one correlated subselect: steps that are no chain from the unit's table
+     * ({@link #landing}), a node id, or not one column on the last step's table.
      */
     private static ProjectionQuery.Column terminal(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable) {
-        var steps = arm.steps();
-        if (steps.isEmpty() || !arm.nodeKeys().isEmpty()) return null;
-        var from = unitTable;
-        for (var step : steps) {
-            if (!pairsOnly(step) || !step.from().equals(from)) return null;
-            from = step.to();
-        }
-        var landing = from;
+        if (!arm.nodeKeys().isEmpty()) return null;
+        var landing = landing(arm, unitTable);
+        if (landing == null) return null;
         var columns = arm.columns().stream().filter(c -> c.table().equals(landing)).toList();
         return columns.size() == 1 ? columns.get(0) : null;
     }
 
     /**
-     * The table a path lands on where it is one chain of column-pair joins from the unit's table,
-     * else null.
+     * The table a path lands on where it is one chain of rendered steps from the unit's table, each
+     * stepping from where the one before reached, else null: no steps, or a step that
+     * {@link #renders} not or that steps from another table.
      */
     private static ProjectionQuery.TableKey landing(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable) {
         if (arm.steps().isEmpty()) return null;
         var from = unitTable;
         for (var step : arm.steps()) {
-            if (!pairsOnly(step) || !step.from().equals(from)) return null;
+            if (!renders(step) || !step.from().equals(from)) return null;
             from = step.to();
         }
         return from;
     }
 
     /**
-     * A step joined on its column pairs alone: one a condition method joins, or filters beside its
-     * pairs, is not rendered yet, so the hop is refused rather than rendered without its condition.
+     * A step {@link #on} renders: one joined on its column pairs, by its condition method, or on
+     * its pairs with the method filtering beside them. A step joining by neither, a routine's, is
+     * not rendered yet.
      */
-    private static boolean pairsOnly(ProjectionQuery.Step step) {
-        return !step.pairs().isEmpty() && !step.conditioned();
+    private static boolean renders(ProjectionQuery.Step step) {
+        return !step.pairs().isEmpty() || step.method() != null;
+    }
+
+    /**
+     * What {@code step} joins on, from the table aliased {@code from} to the one aliased {@code to}:
+     * its column pairs, its condition method called with the two tables, or both, as the store states
+     * them. The one place a step's correlation or {@code ON} condition is rendered, for a scalar's
+     * subselect, a list's multiset and a single child's row alike.
+     */
+    static CodeBlock on(ProjectionQuery.Step step, String from, String to) {
+        var parts = new ArrayList<CodeBlock>();
+        if (!step.pairs().isEmpty()) {
+            parts.add(pairs(step.pairs(), from, to));
+        }
+        if (step.method() != null) {
+            parts.add(CodeBlock.of("$T.$L($L, $L)", ClassName.bestGuess(step.method().className()),
+                step.method().methodName(), from, to));
+        }
+        if (parts.isEmpty()) {
+            // landing refuses such a step, so no rendered shape reaches here.
+            throw new IllegalStateException("A join path step from " + step.from() + " to " + step.to()
+                + " states neither column pairs nor a condition method");
+        }
+        return parts.size() == 1 ? parts.get(0) : CodeBlock.of("$T.and($L)", DSL, CodeBlock.join(parts, ", "));
     }
 
     /**
@@ -549,7 +568,7 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * A single object of a table-bound type read down one chain of column-pair joins to the table of
+     * A single object of a table-bound type read down one chain of rendered steps to the table of
      * its type's unit {@code target}, nothing narrowing it but lookup keys its read renders.
      */
     private static boolean singleChild(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
@@ -567,7 +586,7 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * A list of one table-bound type read inline down one chain of column-pair joins to the table of
+     * A list of one table-bound type read inline down one chain of rendered steps to the table of
      * its type's unit {@code target}, each of its orders read against that table, so its method takes
      * the table the list lands on.
      */
@@ -678,8 +697,8 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * A scalar down a path as one correlated subselect: the steps joined in order, each on its
-     * column pairs, the first correlated to the unit's row, selecting the column the last step
+     * A scalar down a path as one correlated subselect: the steps joined in order, each as
+     * {@link #on} renders it, the first correlated to the unit's row, selecting the column the last step
      * lands on, at most one row of it, named for the field's result key under its owner.
      */
     private static CodeBlock subselect(ProjectionQuery.Arm arm, ProjectionQuery.Column terminal) {
@@ -692,19 +711,19 @@ public final class ProjectionEmitter {
         }
         var select = CodeBlock.builder().add("$T.select(x$L.$L).from(x0)", DSL, steps.size() - 1, terminal.javaName());
         for (int i = 1; i < steps.size(); i++) {
-            select.add(".join(x$L).on($L)", i, pairs(steps.get(i).pairs(), "x" + (i - 1), "x" + i));
+            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
         }
         // One row, as a scalar takes: a path that fans out reads its first row rather than failing
         // the statement it is selected into.
-        select.add(".where($L)$L.limit(1)", pairs(steps.get(0).pairs(), "table", "x0"), rowGate(arm));
+        select.add(".where($L)$L.limit(1)", on(steps.get(0), "table", "x0"), rowGate(arm));
         body.addStatement("fields.add($T.field($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         return body.unindent().add("}\n").build();
     }
 
     /**
-     * A list read inline as one correlated multiset: the steps joined in order, each on its column
-     * pairs, the first correlated to the unit's row, selecting the listed type's unit over the
+     * A list read inline as one correlated multiset: the steps joined in order, each as {@link #on}
+     * renders it, the first correlated to the unit's row, selecting the listed type's unit over the
      * table the last step lands on, in the order the client picks or else the default, each the
      * sort fields its order's method returns over that table, named for the field's result key under
      * its owner. Each step's alias is one nesting level deeper than the
@@ -734,9 +753,9 @@ public final class ProjectionEmitter {
         }
         var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL, callee(arm, occurrences, listed, outputPackage));
         for (int i = 1; i < steps.size(); i++) {
-            select.add(".join(x$L).on($L)", i, pairs(steps.get(i).pairs(), "x" + (i - 1), "x" + i));
+            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
         }
-        select.add(".where($L)$L", pairs(steps.get(0).pairs(), "table", "x0"), rowGate(arm));
+        select.add(".where($L)$L", on(steps.get(0), "table", "x0"), rowGate(arm));
         if (dispatch != null) {
             select.add(".orderBy($L.$L())", OrderDispatchEmitter.ORDERED, OrderedEmitter.SORT_FIELDS);
         }
@@ -769,9 +788,9 @@ public final class ProjectionEmitter {
         }
         var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL, callee(arm, occurrences, listed, outputPackage));
         for (int i = 1; i < steps.size(); i++) {
-            select.add(".join(x$L).on($L)", i, pairs(steps.get(i).pairs(), "x" + (i - 1), "x" + i));
+            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
         }
-        select.add(".where($L)$L", pairs(steps.get(0).pairs(), "table", "x0"), rowGate(arm));
+        select.add(".where($L)$L", on(steps.get(0), "table", "x0"), rowGate(arm));
         for (var key : keys) {
             // The key is a client's wire value, coerced at its column behind the size bound.
             select.add(".and($L.$L.eq($T.val($T.fromWire($L.$L.getDataType(), sf.getArguments().get($S)), $L.$L)))",

@@ -67,6 +67,11 @@ class ProjectionEmitterExecutionTest {
     private static final String GATED = "gated";
     private static EmittedCodeHarness gatedHarness;
     private static Method projectFanAlpha;
+    private static final String STEPPED = "stepped";
+    private static EmittedCodeHarness steppedHarness;
+    private static Method projectSteppedCustomer;
+    private static Method projectSteppedFilm;
+    private static Method projectSteppedFanAlpha;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -104,6 +109,16 @@ class ProjectionEmitterExecutionTest {
         gatedHarness = compile(GATED, ProjectionEmitter.emitAll(fans.units(), GATED), fans.orders(), "FanAlpha",
             "FanDetail", "FanTarget");
         projectFanAlpha = gatedHarness.load(GATED + ".types.FanAlpha").getMethod("$project", Map.class,
+            Tables.FAN_BASE.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        // Paths stepping by a condition method, alone, beside a key's pairs, and on a later step.
+        var stepped = read("scenarios/projection-condition-step");
+        steppedHarness = compile(STEPPED, ProjectionEmitter.emitAll(stepped.units(), STEPPED), stepped.orders(),
+            "Customer", "Address", "Film", "Actor", "FanAlpha", "FanTarget");
+        projectSteppedCustomer = steppedHarness.load(STEPPED + ".types.Customer").getMethod("$project", Map.class,
+            Tables.CUSTOMER.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        projectSteppedFilm = steppedHarness.load(STEPPED + ".types.Film").getMethod("$project", Map.class,
+            FILM.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        projectSteppedFanAlpha = steppedHarness.load(STEPPED + ".types.FanAlpha").getMethod("$project", Map.class,
             Tables.FAN_BASE.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
     }
 
@@ -172,6 +187,7 @@ class ProjectionEmitterExecutionTest {
         if (lookingHarness != null) lookingHarness.close();
         if (handedHarness != null) handedHarness.close();
         if (gatedHarness != null) gatedHarness.close();
+        if (steppedHarness != null) steppedHarness.close();
     }
 
     @Test
@@ -189,6 +205,88 @@ class ProjectionEmitterExecutionTest {
             .hasSize(2);
         assertThat(fanRow(alpha, 1, field("note")).get("__rk_FanAlpha$note"))
             .as("and an ALPHA row reads its own note").isNotNull();
+    }
+
+    @Test
+    @DisplayName("a step a condition method joins alone reads the row the method reaches, as an object and as a scalar")
+    void aStepJoinedByAConditionMethod() throws Exception {
+        var district = TestDatabase.dsl().select(Tables.ADDRESS.DISTRICT).from(Tables.ADDRESS).join(Tables.CUSTOMER)
+            .on(Tables.CUSTOMER.ADDRESS_ID.eq(Tables.ADDRESS.ADDRESS_ID)).where(Tables.CUSTOMER.CUSTOMER_ID.eq(1))
+            .fetchOne(Tables.ADDRESS.DISTRICT);
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectSteppedCustomer.invoke(null,
+            grouped(field("district"), field("address", field("district"))), Tables.CUSTOMER, null,
+            org.jooq.impl.DSL.noCondition());
+        var row = TestDatabase.dsl().select(fields).from(Tables.CUSTOMER).where(Tables.CUSTOMER.CUSTOMER_ID.eq(1))
+            .fetchOne();
+        assertThat(row.get("__rk_district")).as("the scalar").isEqualTo(district);
+        var address = (org.jooq.Result<?>) row.get("__rk_address");
+        assertThat(address).as("the object, one row").hasSize(1);
+        assertThat(address.get(0).get("district", String.class)).isEqualTo(district);
+    }
+
+    @Test
+    @DisplayName("a method on a later step joins from the step before it, and one first reads the key after it")
+    void aConditionMethodOnEitherStep() throws Exception {
+        var fa = Tables.FILM_ACTOR;
+        var a = Tables.ACTOR;
+        // A film with one actor, so both reads have one row to read, whichever comes first.
+        int film = TestDatabase.dsl().select(fa.FILM_ID).from(fa).groupBy(fa.FILM_ID)
+            .having(org.jooq.impl.DSL.count().eq(1)).orderBy(fa.FILM_ID).limit(1).fetchOne(fa.FILM_ID);
+        var name = TestDatabase.dsl().select(a.FIRST_NAME).from(a).join(fa).on(fa.ACTOR_ID.eq(a.ACTOR_ID))
+            .where(fa.FILM_ID.eq(film)).fetchOne(a.FIRST_NAME);
+        var row = steppedFilm(film, field("soleActorFirstName"), field("castLead", field("firstName")));
+        assertThat(row.get("__rk_soleActorFirstName")).as("method, then key").isEqualTo(name);
+        var lead = (org.jooq.Result<?>) row.get("__rk_castLead");
+        assertThat(lead).as("key, then method").hasSize(1);
+        assertThat(lead.get(0).get("first_name", String.class)).isEqualTo(name);
+    }
+
+    @Test
+    @DisplayName("a list whose step a method filters beside its key reads the rows both admit, in its order")
+    void aListFilteredBesideItsKey() throws Exception {
+        var fa = Tables.FILM_ACTOR;
+        var a = Tables.ACTOR;
+        // A film ED CHASE plays in, so the filter has a row to drop.
+        int film = TestDatabase.dsl().select(fa.FILM_ID).from(fa).join(a).on(a.ACTOR_ID.eq(fa.ACTOR_ID))
+            .where(a.FIRST_NAME.eq("ED")).orderBy(fa.FILM_ID).limit(1).fetchOne(fa.FILM_ID);
+        var cast = TestDatabase.dsl().select(a.FIRST_NAME).from(a).join(fa).on(fa.ACTOR_ID.eq(a.ACTOR_ID))
+            .where(fa.FILM_ID.eq(film), a.FIRST_NAME.ne("ED")).orderBy(a.ACTOR_ID).fetch(a.FIRST_NAME);
+        var row = steppedFilm(film, field("castExceptEd", field("firstName")));
+        assertThat(((org.jooq.Result<?>) row.get("__rk_castExceptEd")).map(r -> r.get("first_name", String.class)))
+            .isEqualTo(cast).doesNotContain("ED");
+    }
+
+    @Test
+    @DisplayName("a participant's own condition step runs for its rows alone under the gate, and would raise for another's")
+    void aParticipantsConditionStepIsGated() throws Exception {
+        var alpha = Tables.FAN_BASE.FAN_KIND.eq("ALPHA");
+        var label = TestDatabase.dsl().select(Tables.FAN_TARGET.TARGET_LABEL).from(Tables.FAN_TARGET)
+            .join(Tables.FAN_BASE).on(Tables.FAN_BASE.ALPHA_TARGET_ID.eq(Tables.FAN_TARGET.FAN_TARGET_ID))
+            .where(Tables.FAN_BASE.FAN_BASE_ID.eq(1)).fetchOne(Tables.FAN_TARGET.TARGET_LABEL);
+        var own = (org.jooq.Result<?>) probed(alpha, 1).get("__rk_FanAlpha$probedTarget");
+        assertThat(own).as("an ALPHA row reads its target").hasSize(1);
+        assertThat(own.get(0).get("target_label", String.class)).isEqualTo(label);
+        assertThat((org.jooq.Result<?>) probed(alpha, 2).get("__rk_FanAlpha$probedTarget"))
+            .as("gated, a BETA row reads none and the probe never runs").isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> probed(org.jooq.impl.DSL.noCondition(), 2))
+            .as("ungated, the probe raises for the BETA row, so the gate is what keeps it out")
+            .hasStackTraceContaining("fan_kind_probe");
+    }
+
+    private static Record probed(org.jooq.Condition rowGate, int id) throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectSteppedFanAlpha.invoke(null,
+            grouped(field("probedTarget", field("targetLabel"))), Tables.FAN_BASE, null, rowGate);
+        return TestDatabase.dsl().select(fields).from(Tables.FAN_BASE).where(Tables.FAN_BASE.FAN_BASE_ID.eq(id))
+            .fetchOne();
+    }
+
+    private static Record steppedFilm(int id, SelectedField... selected) throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectSteppedFilm.invoke(null, grouped(selected), FILM, null,
+            org.jooq.impl.DSL.noCondition());
+        return TestDatabase.dsl().select(fields).from(FILM).where(FILM.FILM_ID.eq(id)).fetchOne();
     }
 
     /** The fan_base row {@code id} as {@code FanAlpha}'s unit projects {@code selected} under {@code rowGate}. */

@@ -104,12 +104,19 @@ public final class ProjectionQuery {
     public record Pair(String fromJavaName, String toJavaName, String fromType, String toType) {}
 
     /**
+     * The condition method a step calls, by its declaring class and name: it takes the step's two
+     * tables, the one stepped from and the one reached, and no other parameter.
+     */
+    public record StepMethod(String className, String methodName) {}
+
+    /**
      * One step of a join path, in path order: the table it steps from, the table it reaches with
      * the constants class and field that reach it, the column pairs it joins on, none for a step
-     * joining otherwise, and whether a condition method joins it or, beside its pairs, filters it.
+     * joining otherwise, and the condition method that joins it or, beside its pairs, filters it,
+     * null where none is stated.
      */
     public record Step(int position, TableKey from, TableKey to, String constantsClassName, String javaFieldName,
-                       List<Pair> pairs, boolean conditioned) {
+                       List<Pair> pairs, StepMethod method) {
         public Step {
             pairs = List.copyOf(pairs);
         }
@@ -622,7 +629,7 @@ public final class ProjectionQuery {
 
     /**
      * The occurrence's join path steps in path order, each with the column pairs it joins on and
-     * whether a condition method is stated for it.
+     * the condition method stated for it, the one overload taking the step's two tables.
      */
     private static Field<List<Step>> steps(Field<String> graph, Field<String> coordinate) {
         var js = GRAPHITRON_JOIN_PATH_STEP;
@@ -645,9 +652,10 @@ public final class ProjectionQuery {
                             sc.TARGET_TYPE.eq(js.TARGET_TYPE), sc.POSITION.eq(js.POSITION))
                         .orderBy(sc.ORDINAL))
                         .convertFrom(rs -> rs.map(Records.mapping(Pair::new))),
-                    exists(selectOne().from(sm).where(sm.GRAPH_NAME.eq(js.GRAPH_NAME),
-                        sm.COORDINATE.eq(js.COORDINATE), sm.TARGET_TYPE.eq(js.TARGET_TYPE),
-                        sm.POSITION.eq(js.POSITION))))
+                    multiset(select(sm.METHOD_CLASS_NAME, sm.METHOD_NAME).from(sm)
+                        .where(sm.GRAPH_NAME.eq(js.GRAPH_NAME), sm.COORDINATE.eq(js.COORDINATE),
+                            sm.TARGET_TYPE.eq(js.TARGET_TYPE), sm.POSITION.eq(js.POSITION)))
+                        .convertFrom(rs -> rs.map(Records.mapping(StepMethod::new))))
                 .from(js)
                 .join(st).on(st.SOURCE_NAME.eq(js.TO_SOURCE_NAME), st.TABLE_SCHEMA.eq(js.TO_SCHEMA),
                     st.TABLE_NAME.eq(js.TO_TABLE))
@@ -656,7 +664,19 @@ public final class ProjectionQuery {
                 .orderBy(js.POSITION))
             .convertFrom(rs -> rs.map(r -> new Step(r.value1(),
                 new TableKey(r.value2(), r.value3(), r.value4()), new TableKey(r.value5(), r.value6(), r.value7()),
-                r.value8(), r.value9(), r.value10(), Boolean.TRUE.equals(r.value11()))));
+                r.value8(), r.value9(), r.value10(), method(r.value11()))));
+    }
+
+    /**
+     * The one condition method stated for a step, or null where none is: the store states at most one
+     * overload per step, the one taking the step's two tables.
+     */
+    private static StepMethod method(List<StepMethod> methods) {
+        if (methods.size() > 1) {
+            throw new IllegalStateException("Graphitron model bug (projection): a join path step states "
+                + methods.size() + " condition methods, " + methods);
+        }
+        return methods.isEmpty() ? null : methods.get(0);
     }
 
     /**

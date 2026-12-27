@@ -369,16 +369,14 @@ class EmissionCensusTest {
             "PresenceDetailNode", "PresenceHost", "PresenceHostRefs", "PresenceItem", "Project",
             "ProjectEvent", "ProjectNote", "Rental", "RoleAssignment", "RoleHolder",
             "ScopeDeferredChild", "ScopeMarker", "SecureNote",
-            "SessionCustomer", "ShortContent", "ShortEntry", "SplitFilterTarget", "SplitKeyChild",
+            "SessionCustomer", "ShortContent", "ShortEntry", "SplitFilterParent", "SplitFilterTarget", "SplitKeyChild",
             "SplitKeyParent", "SplitParent", "SplitParentTag", "SquadMember", "Staff", "StockFilm",
             "StockInventory", "StorageBin", "StoreLocation", "StoreManager", "StudyLevel", "Subject",
             "ValidityPeriod", "XlatChild", "XlatCompChild", "XlatCompParent", "XlatParent");
         // Each line goes as its fact lands; an occurrence moving between lines is a change to look at,
         // not to re-pin.
         assertThat(refused)
-            .containsEntry("INLINE_CHILD", List.of("Customer.addressByCondition",
-                "FanAlpha.probedTarget", "FanBeta.probedTarget", "Film.inlineBundle.languageFiltered",
-                "SplitFilterParent.targetInline"))
+            .containsEntry("INLINE_CHILD", List.of("Film.inlineBundle.languageFiltered"))
             .containsEntry("CALLEE_NOT_EMITTED", List.of("Film.castActorsViaChain", "Film.filmDetails.language",
                 "Film.inlineBundle.language", "Film.original.language",
                 "Film.sameRow", "Film.sameRowNested.row", "Film.spoken.language", "FilmActor.actor",
@@ -398,8 +396,7 @@ class EmissionCensusTest {
                 "Film.taglineTranslations", "Film.titleTranslations", "Film.titleTranslationsSplit",
                 "FilmActor.noteTranslations", "Language.enumLiteralPivotSecond", "Language.ratingIdsByTitle",
                 "Language.ratingTextsByTitle"))
-            .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId", "Customer.districtByCondition",
-                "Film.soleActorFirstName"))
+            .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId"))
             .containsOnlyKeys("INLINE_CHILD", "CALLEE_NOT_EMITTED", "NARROWED_LIST", "PIVOT", "SCALAR_PATH");
     }
 

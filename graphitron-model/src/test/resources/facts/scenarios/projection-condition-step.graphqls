@@ -1,0 +1,75 @@
+"Projection units whose paths step by a condition method. Customer reads its address and that address's district by a method alone on the first step. Film reads its cast lead down a key and then a method, its sole actor's first name down a method and then a key, and its cast but ED down two keys, the second filtered by a method beside its pairs. The two participants of a discriminated interface each read a target by a method of their own, which raises when it runs for the other participant's row."
+
+type Customer @table(name: "customer") {
+  customerId: Int! @field(name: "customer_id")
+  "A condition-only first step, read as an object."
+  address: Address @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "customerToAddress"}}])
+  "A condition-only first step, read as a scalar."
+  district: String @field(name: "district") @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "customerToAddressConcrete"}}])
+}
+
+type Address @table(name: "address") { district: String! @field(name: "district") }
+
+type Film @table(name: "film") {
+  filmId: Int! @field(name: "film_id")
+  "A key first, then a condition method on the later step."
+  castLead: Actor @reference(path: [
+    {key: "film_actor_film_id_fkey"},
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "filmActorJunctionToActor"}}])
+  "A condition method first, then a key, read as a scalar."
+  soleActorFirstName: String @field(name: "first_name") @reference(path: [
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "filmToFilmActor"}},
+    {table: "actor"}])
+  "A key the method filters beside its pairs on the later step, read as a list."
+  castExceptEd: [Actor!]! @reference(path: [
+    {key: "film_actor_film_id_fkey"},
+    {key: "film_actor_actor_id_fkey", condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "actorIsNotEd"}}]) @defaultOrder(primaryKey: true)
+}
+
+type Actor @table(name: "actor") { firstName: String! @field(name: "first_name") }
+
+interface FanItem @table(name: "fan_base") @discriminate(on: "fan_kind") {
+  fanBaseId: Int! @field(name: "fan_base_id")
+}
+
+type FanAlpha implements FanItem @table(name: "fan_base") @discriminator(value: "ALPHA") {
+  fanBaseId: Int! @field(name: "fan_base_id")
+  "A participant's own condition-only step, which raises for a BETA row."
+  probedTarget: FanTarget @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.FanProbeConditions", method: "alphaTarget"}}])
+}
+
+type FanBeta implements FanItem @table(name: "fan_base") @discriminator(value: "BETA") {
+  fanBaseId: Int! @field(name: "fan_base_id")
+  probedTarget: FanTarget @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.FanProbeConditions", method: "betaTarget"}}])
+}
+
+type FanTarget @table(name: "fan_target") { targetLabel: String! @field(name: "target_label") }
+
+type Query {
+  customers: [Customer!]!
+  films: [Film!]!
+  fanItems: [FanItem!]!
+}
+
+# One method per step it is stated for, the overload taking the step's two tables; a step with
+# column pairs beside it is filtered by the method, one without is joined by it.
+extend schema @expectEquals(relation: "graphitron_join_path_step_method", rows: """
+  coordinate,               position, method_name
+  Customer.address,         0,        customerToAddress
+  Customer.district,        0,        customerToAddressConcrete
+  Film.castExceptEd,        1,        actorIsNotEd
+  Film.castLead,            1,        filmActorJunctionToActor
+  Film.soleActorFirstName,  0,        filmToFilmActor
+  FanAlpha.probedTarget,    0,        alphaTarget
+  FanBeta.probedTarget,     0,        betaTarget
+  """)
