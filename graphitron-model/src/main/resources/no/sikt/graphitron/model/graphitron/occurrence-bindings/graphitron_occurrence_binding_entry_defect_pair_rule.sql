@@ -32,8 +32,9 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
                         AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP'))
   UNION ALL
   -- A batch keyed on another table than the parent's, through a member handing over records, or on
-  -- no primary key: a load or lift whose key table is not the one the field's values are read from,
-  -- one read through a member, or none stated at all. The detail is the table the batch is keyed on,
+  -- a key other than the parent's primary key: a load or lift whose key table is not the one the
+  -- field's values are read from, one read through a member, one keyed on a unique key a one-hop path
+  -- leaves the parent by, or none stated at all. The detail is the table the batch is keyed on,
   -- none where no load or lift is stated.
   SELECT u.graph_name, u.source_name, u.source_line, u.source_column, u.position,
          'CONDITION_PARENT_KEYS_NOT_PARENT_KEY', l.key_table
@@ -54,6 +55,9 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
                         AND cp.call_kind = 'CONDITION' AND cp.fill = 'SOURCE'
                         AND dp.parameter_name = u.target_name)
      AND (l.coordinate IS NULL OR l.read <> 'COLUMNS' OR l.key_constraint IS NULL
+      OR NOT EXISTS (SELECT 1 FROM sql_primary_key pk
+                      WHERE pk.source_name = l.key_source_name AND pk.table_schema = l.key_schema
+                        AND pk.table_name = l.key_table AND pk.constraint_name = l.key_constraint)
       OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
                       WHERE st.graph_name = l.graph_name AND st.coordinate = l.coordinate
                         AND st.table_source_name = l.key_source_name AND st.table_schema = l.key_schema

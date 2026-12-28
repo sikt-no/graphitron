@@ -3,7 +3,8 @@
 -- only where such a batch is keyed on the parent's own primary key: the field the call folds into,
 -- the call's own occurrence or the field an argument or input field is under, is a child producer
 -- whose statement graphitron builds over a table, a SELECT or a LOOKUP, and its load reads the key
--- columns off the parent's row, of the table the field's values are read from. Elsewhere the rule
+-- columns off the parent's row, of the table the field's values are read from, and they are that
+-- table's primary key, not a unique key a one-hop path leaves it by. Elsewhere the rule
 -- writes nothing, and the stage's defect rule raises the refusal at the pair it finds unfilled.
 SELECT DISTINCT m.graph_name,
        m.coordinate,
@@ -36,4 +37,7 @@ SELECT DISTINCT m.graph_name,
     ON st.graph_name = l.graph_name AND st.coordinate = l.coordinate
    AND st.table_source_name = l.key_source_name AND st.table_schema = l.key_schema
    AND st.table_name = l.key_table
+  JOIN sql_primary_key pk
+    ON pk.source_name = l.key_source_name AND pk.table_schema = l.key_schema
+   AND pk.table_name = l.key_table AND pk.constraint_name = l.key_constraint
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'

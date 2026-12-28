@@ -7,6 +7,7 @@ import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.Record1;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * its condition called once with the batch's actors, and the same holds under a nesting type.
  */
 @ExecutionTier
+// Shares ParentKeyConditionFixtures.RECEIVED, which each test clears and reads.
+@ResourceLock("ParentKeyConditionFixtures.RECEIVED")
 @SuppressWarnings("unchecked") // GraphQL responses are Map<String, Object>
 class ConditionParentKeysExecutionTest {
 

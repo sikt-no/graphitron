@@ -65,15 +65,6 @@ public final class ReadAdmission {
          */
         SINGLE_RECORD,
         /**
-         * A field whose condition method takes the keys of the batch ({@code $parentKeys}) where the
-         * lift's key is not its parent table's primary key, the key the page holds the batch by. Any
-         * other condition method, stated on the table the participants share (a child binds that table
-         * alone), is called inside each parent's page: the field's own {@code @condition}, its
-         * arguments' and input fields' and the comparisons they write, handed the batch's keys where it
-         * takes them.
-         */
-        CONDITION,
-        /**
          * No key the parent's value is read by: no lift read off its columns or through a member, as where
          * the parent's table has no primary key, or no key constraint.
          */

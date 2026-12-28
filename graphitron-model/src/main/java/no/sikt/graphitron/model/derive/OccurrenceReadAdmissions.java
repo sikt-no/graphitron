@@ -18,7 +18,7 @@ import static org.jooq.impl.DSL.noCondition;
  * the generator and in the store, reads these rows.
  *
  * <p>Runs after {@link OccurrenceRoutes}, off the connections it states and their parts, the lifts and
- * their key columns, the orderings, the condition signatures, the lookup keys and the tenant slots.
+ * their key columns, the orderings, the lookup keys and the tenant slots.
  */
 public final class OccurrenceReadAdmissions {
 

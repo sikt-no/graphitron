@@ -5,6 +5,7 @@ import no.sikt.graphitron.rewrite.test.jooq.public_.tables.ActorCategoryFilmCoun
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmActor;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Language;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.SplitParentTag;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.ActorRecord;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord;
 import org.jooq.Condition;
@@ -114,6 +115,15 @@ public final class ParentKeyConditionFixtures {
      * a language is keyed on the language, which {@code $parentKeys} does not name.
      */
     public static Condition languagesOfBatch(Language language, Set<Record1<Integer>> parents) {
+        RECEIVED.add(parents);
+        return DSL.noCondition();
+    }
+
+    /**
+     * Tags filtered by nothing the keys say: a field leaving its parent by a unique key, not its
+     * primary key, is batched on that key, which {@code $parentKeys} does not name.
+     */
+    public static Condition tagsOfBatch(SplitParentTag tag, Set<Record1<String>> parents) {
         RECEIVED.add(parents);
         return DSL.noCondition();
     }

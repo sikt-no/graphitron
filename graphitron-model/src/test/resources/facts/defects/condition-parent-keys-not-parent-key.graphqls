@@ -2,7 +2,9 @@
 # language in one hop, so its batch is keyed on language's key, the values the film already holds,
 # and the condition there is refused, naming the table the batch is keyed on. Film.castCategoryFilmCounts
 # takes two hops, to the cast and on to each actor's counts, so its batch is keyed on film's own key
-# and the same sigil is filled.
+# and the same sigil is filled. SplitParent.tags leaves split_parent by its unique parent_code, not
+# its primary key, so its batch is keyed on that unique key and the sigil is refused there too,
+# naming split_parent: $parentKeys means the primary key alone.
 
 type Film @table(name: "film") {
   title: String
@@ -21,18 +23,30 @@ type ActorCategoryFilmCount @table(name: "actor_category_film_count") {
   categoryId: Int! @field(name: "category_id")
 }
 
-type Query { films: [Film!]! }
+type SplitParent @table(name: "split_parent") {
+  label: String!
+  tags: [SplitParentTag!]! @splitQuery
+    @reference(path: [{key: "split_parent_tag_parent_code_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "tagsOfBatch", argMapping: "parents: $parentKeys"})
+    @defaultOrder(primaryKey: true)
+}
+
+type SplitParentTag @table(name: "split_parent_tag") { tag: String! }
+
+type Query { films: [Film!]! splitParents: [SplitParent!]! }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code LIKE 'CONDITION_PARENT_KEYS_%'", rows: """
   code,                                 coordinate
   CONDITION_PARENT_KEYS_NOT_PARENT_KEY, Film.language
+  CONDITION_PARENT_KEYS_NOT_PARENT_KEY, SplitParent.tags
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('CONDITION_PARENT_KEYS_NOT_PARENT_KEY')",
     rows: """
   code,                                 detail
   CONDITION_PARENT_KEYS_NOT_PARENT_KEY, language
+  CONDITION_PARENT_KEYS_NOT_PARENT_KEY, split_parent
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
