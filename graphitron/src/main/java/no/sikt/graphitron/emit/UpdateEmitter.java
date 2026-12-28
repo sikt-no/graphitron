@@ -85,21 +85,16 @@ public final class UpdateEmitter {
     private static final TypeName FIELDS = ParameterizedTypeName.get(LIST,
         ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class)));
 
-    /**
-     * What the generated code around the update supplies, and which types' projections read the
-     * session, each taking the statement's connection after its environment.
-     */
+    /** What the generated code around the update supplies. */
     public record Runtime(String outputPackage, ClassName selectionOccurrences,
                           Function<String, ClassName> projectionOf, NodeIdDecodeEmitter.Runtime decode,
-                          OutboxEmitter.Runtime outbox, java.util.function.Predicate<String> projectsWithSession,
-                          RootReadEmitter.Names names) {
+                          OutboxEmitter.Runtime outbox, RootReadEmitter.Names names) {
         public Runtime {
             Objects.requireNonNull(outputPackage, "outputPackage");
             Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
             Objects.requireNonNull(projectionOf, "projectionOf");
             Objects.requireNonNull(decode, "decode");
             Objects.requireNonNull(outbox, "outbox");
-            Objects.requireNonNull(projectsWithSession, "projectsWithSession");
             Objects.requireNonNull(names, "names");
         }
 

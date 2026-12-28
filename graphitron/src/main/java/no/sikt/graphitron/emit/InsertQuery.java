@@ -104,15 +104,9 @@ public final class InsertQuery {
          * interface whose participants a column of the written table tells apart, each row re-read as
          * the participant it names, its load selecting those participants ({@link PageValues.Participants}).
          */
-        record Records(ChildLoadQuery.Load load, Optional<DiscriminatedQuery.Row> discriminated) implements Answer {
+        record Records(ChildLoadQuery.Load load) implements Answer {
             public Records {
                 Objects.requireNonNull(load, "load");
-                Objects.requireNonNull(discriminated, "discriminated");
-                if (discriminated.isPresent() != load.page().selection() instanceof PageValues.Participants) {
-                    throw new IllegalArgumentException(load.coordinate() + " re-reads its rows "
-                        + (discriminated.isPresent() ? "told apart by a column" : "as one type")
-                        + ", and its load reads them otherwise");
-                }
             }
 
             /** Whether the write answers a list of the rows written rather than one. */
@@ -165,25 +159,23 @@ public final class InsertQuery {
 
     /**
      * Every insert with what its fetchers are rendered from beside it: the frames, the connections
-     * the store states, the tenant column's Java type, and the types whose projection reads the session.
+     * the store states, and the tenant column's Java type.
      * {@code fields} is every insert's field by its coordinate, those the store refuses among them, which
      * state no row: whatever the store states about an insert, its field is the store's to judge.
      */
     public record Rows(List<Row> rows, Set<String> fields, Map<String, FrameQuery.Row> frames,
-                       Map<String, ConnectionQuery.Row> connections, Optional<String> tenantType,
-                       Set<String> sessionProjections) {
+                       Map<String, ConnectionQuery.Row> connections, Optional<String> tenantType) {
         public Rows {
             rows = List.copyOf(rows);
             fields = Set.copyOf(fields);
             frames = Map.copyOf(frames);
             connections = Map.copyOf(connections);
             Objects.requireNonNull(tenantType, "tenantType");
-            sessionProjections = Set.copyOf(sessionProjections);
         }
 
         /** No insert, for a caller with no store. */
         public static Rows empty() {
-            return new Rows(List.of(), Set.of(), Map.of(), Map.of(), Optional.empty(), Set.of());
+            return new Rows(List.of(), Set.of(), Map.of(), Map.of(), Optional.empty());
         }
 
         /** The insert at {@code typeName.fieldName}, where there is one. */
@@ -214,8 +206,7 @@ public final class InsertQuery {
         FrameQuery.read(store).forEach(f -> frames.put(f.coordinate(), f));
         var fields = new java.util.HashSet<String>();
         inserts(store).forEach(i -> fields.add(i.coordinate()));
-        return new Rows(read(store), fields, frames, ConnectionQuery.read(store), ConnectionQuery.tenantType(store),
-            ProjectionSessionQuery.read(store));
+        return new Rows(read(store), fields, frames, ConnectionQuery.read(store), ConnectionQuery.tenantType(store));
     }
 
     /**
@@ -265,20 +256,17 @@ public final class InsertQuery {
         private final Map<String, NodeIdEncoderQuery.Node> nodesByName;
         private final Map<String, String> nodes;
         private final Map<String, List<PayloadField>> fields;
-        private final Map<String, DiscriminatedQuery.Row> discriminated;
         private final String kind;
 
         private Answers(Map<String, ChildLoadQuery.Load> rereads,
                         java.util.Set<String> payloadLifts,
                         Map<String, NodeIdEncoderQuery.Node> nodesByName, Map<String, String> nodes,
-                        Map<String, List<PayloadField>> fields,
-                        Map<String, DiscriminatedQuery.Row> discriminated, String kind) {
+                        Map<String, List<PayloadField>> fields, String kind) {
             this.rereads = rereads;
             this.payloadLifts = payloadLifts;
             this.nodesByName = nodesByName;
             this.nodes = nodes;
             this.fields = fields;
-            this.discriminated = discriminated;
             this.kind = kind;
         }
 
@@ -295,13 +283,9 @@ public final class InsertQuery {
             var writes = store.dsl().select(w.COORDINATE).from(w)
                 .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.in("INSERT", "UPDATE")).fetch(w.COORDINATE);
             var rereads = new HashMap<String, ChildLoadQuery.Load>();
-            var targets = new HashMap<String, String>();
-            ChildLoadQuery.lifts(store, writes).forEach(load -> {
-                rereads.put(load.coordinate(), load);
-                targets.put(load.coordinate(), load.page().returnType());
-            });
+            ChildLoadQuery.lifts(store, writes).forEach(load -> rereads.put(load.coordinate(), load));
             return new Answers(rereads, payloadLifts, nodesByName, nodeTypes(store), payloadFields(store, kind),
-                DiscriminatedQuery.read(store, targets), kind);
+                kind);
         }
 
         /**
@@ -313,10 +297,9 @@ public final class InsertQuery {
             boolean polymorphic = typeKind.equals("INTERFACE") || typeKind.equals("UNION");
             Answer answer = switch (shape) {
                 case "SINGLE_RECORD", "RECORD_LIST" -> !rereads.containsKey(coordinate)
-                        || polymorphic && !discriminated.containsKey(coordinate)
+                        || polymorphic && !(rereads.get(coordinate).page().selection() instanceof PageValues.Participants)
                     ? null
-                    : new Answer.Records(rereads.get(coordinate),
-                        Optional.ofNullable(polymorphic ? discriminated.get(coordinate) : null));
+                    : new Answer.Records(rereads.get(coordinate));
                 case "SCALAR" -> nodes.containsKey(coordinate)
                     ? new Answer.Ids(node(nodes, nodesByName, coordinate), list)
                     : null;

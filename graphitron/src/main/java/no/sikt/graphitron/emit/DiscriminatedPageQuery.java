@@ -46,8 +46,8 @@ import static org.jooq.impl.DSL.selectOne;
 /**
  * The discriminated root page's query: for every query-root read whose rows a column of one table
  * tells apart, what the page reads off that table and what it hands each participant. One base, many
- * views: this is the page's own read of the participant facts, beside the lift's
- * ({@link DiscriminatedQuery}) and the participant lookup's ({@link ParticipantLookupQuery}).
+ * views: this is the page's own read of the participant facts, beside the participant lookup's
+ * ({@link ParticipantLookupQuery}).
  *
  * <p>Per root it states the discriminating column, each participant on the shared table with its
  * value and the fields it reads one step off that table, each participant on a table of its own with

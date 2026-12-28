@@ -1102,7 +1102,9 @@ class EmissionCensusTest {
             var targets = new ArrayList<String>();
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
                 targets.add(records.load().page().returnType());
-                records.discriminated().ifPresent(d -> d.participants().forEach(p -> targets.add(p.typeName())));
+                if (records.load().page().selection() instanceof PageValues.Participants told) {
+                    targets.addAll(told.told().participantTypes());
+                }
             }
             targets.forEach(t -> units.putIfAbsent("census." + t, EmissionStubs.projectionStub(t)));
         }
@@ -1218,7 +1220,7 @@ class EmissionCensusTest {
         var runtime = new UpdateEmitter.Runtime("census", ClassName.get("census", "SelectionOccurrences"),
             target -> ClassName.get("census", target),
             new NodeIdDecodeEmitter.Runtime(ClassName.get("census.util", NodeIdEncoderClassGenerator.CLASS_NAME), "census"),
-            outbox, t -> false, HandedLoadHarness.names("census"));
+            outbox, HandedLoadHarness.names("census"));
         var emitted = new java.util.TreeSet<String>();
         for (var row : updates.rows()) {
             // Without its @outbox companions, which the outbox emitters' own censuses cover.
@@ -1229,7 +1231,9 @@ class EmissionCensusTest {
             var targets = new ArrayList<String>();
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
                 targets.add(records.load().page().returnType());
-                records.discriminated().ifPresent(d -> d.participants().forEach(p -> targets.add(p.typeName())));
+                if (records.load().page().selection() instanceof PageValues.Participants told) {
+                    targets.addAll(told.told().participantTypes());
+                }
             }
             targets.forEach(t -> units.putIfAbsent("census." + t, EmissionStubs.projectionStub(t)));
         }

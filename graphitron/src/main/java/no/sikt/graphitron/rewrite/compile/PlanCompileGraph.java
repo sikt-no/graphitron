@@ -804,8 +804,9 @@ public final class PlanCompileGraph {
                 switch (row.answer()) {
                     case no.sikt.graphitron.emit.InsertQuery.Answer.Records records -> {
                         precise(owner, units.typeClass(records.load().page().returnType()));
-                        records.discriminated().ifPresent(d -> d.participants()
-                            .forEach(p -> precise(owner, units.typeClass(p.typeName()))));
+                        if (records.load().page().selection() instanceof no.sikt.graphitron.emit.PageValues.Participants told) {
+                            told.told().participantTypes().forEach(type -> precise(owner, units.typeClass(type)));
+                        }
                     }
                     case no.sikt.graphitron.emit.InsertQuery.Answer.Ids ids ->
                         precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
@@ -860,8 +861,9 @@ public final class PlanCompileGraph {
                 switch (row.answer()) {
                     case no.sikt.graphitron.emit.InsertQuery.Answer.Records records -> {
                         precise(owner, units.typeClass(records.load().page().returnType()));
-                        records.discriminated().ifPresent(d -> d.participants()
-                            .forEach(p -> precise(owner, units.typeClass(p.typeName()))));
+                        if (records.load().page().selection() instanceof no.sikt.graphitron.emit.PageValues.Participants told) {
+                            told.told().participantTypes().forEach(type -> precise(owner, units.typeClass(type)));
+                        }
                     }
                     case no.sikt.graphitron.emit.InsertQuery.Answer.Ids ids ->
                         precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));

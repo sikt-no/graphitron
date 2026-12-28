@@ -139,25 +139,23 @@ public final class UpdateQuery {
 
     /**
      * Every update with what its fetchers are rendered from beside it: the frames, the connections the
-     * store states, the tenant column's Java type, and the types whose projection reads the session.
+     * store states and the tenant column's Java type.
      * {@code fields} is every update's field by its coordinate, those the store refuses among them,
      * which state no row.
      */
     public record Rows(List<Row> rows, Set<String> fields, Map<String, FrameQuery.Row> frames,
-                       Map<String, ConnectionQuery.Row> connections, Optional<String> tenantType,
-                       Set<String> sessionProjections) {
+                       Map<String, ConnectionQuery.Row> connections, Optional<String> tenantType) {
         public Rows {
             rows = List.copyOf(rows);
             fields = Set.copyOf(fields);
             frames = Map.copyOf(frames);
             connections = Map.copyOf(connections);
             Objects.requireNonNull(tenantType, "tenantType");
-            sessionProjections = Set.copyOf(sessionProjections);
         }
 
         /** No update, for a caller with no store. */
         public static Rows empty() {
-            return new Rows(List.of(), Set.of(), Map.of(), Map.of(), Optional.empty(), Set.of());
+            return new Rows(List.of(), Set.of(), Map.of(), Map.of(), Optional.empty());
         }
 
         /** The update at {@code typeName.fieldName}, where there is one. */
@@ -188,8 +186,7 @@ public final class UpdateQuery {
         FrameQuery.read(store).forEach(f -> frames.put(f.coordinate(), f));
         var fields = new java.util.HashSet<String>();
         updates(store).forEach(u -> fields.add(u.coordinate()));
-        return new Rows(read(store), fields, frames, ConnectionQuery.read(store), ConnectionQuery.tenantType(store),
-            ProjectionSessionQuery.read(store));
+        return new Rows(read(store), fields, frames, ConnectionQuery.read(store), ConnectionQuery.tenantType(store));
     }
 
     /**

@@ -79,29 +79,17 @@ public final class InsertEmitter {
     private static final ClassName STRING = ClassName.get(String.class);
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
 
-    /**
-     * What the generated code around the insert supplies, and which types' projections read the
-     * session, each taking the statement's connection after its environment.
-     */
+    /** What the generated code around the insert supplies. */
     public record Runtime(String outputPackage, ClassName selectionOccurrences,
                           Function<String, ClassName> projectionOf, NodeIdDecodeEmitter.Runtime decode,
-                          OutboxEmitter.Runtime outbox, java.util.function.Predicate<String> projectsWithSession,
-                          RootReadEmitter.Names names) {
+                          OutboxEmitter.Runtime outbox, RootReadEmitter.Names names) {
         public Runtime {
             Objects.requireNonNull(outputPackage, "outputPackage");
             Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
             Objects.requireNonNull(projectionOf, "projectionOf");
             Objects.requireNonNull(decode, "decode");
             Objects.requireNonNull(outbox, "outbox");
-            Objects.requireNonNull(projectsWithSession, "projectsWithSession");
             Objects.requireNonNull(names, "names");
-        }
-
-        /** A runtime where no type's projection reads the session. */
-        public Runtime(String outputPackage, ClassName selectionOccurrences,
-                       Function<String, ClassName> projectionOf, NodeIdDecodeEmitter.Runtime decode,
-                       OutboxEmitter.Runtime outbox, RootReadEmitter.Names names) {
-            this(outputPackage, selectionOccurrences, projectionOf, decode, outbox, type -> false, names);
         }
     }
 

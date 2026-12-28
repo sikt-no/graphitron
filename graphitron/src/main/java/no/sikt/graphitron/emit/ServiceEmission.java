@@ -145,8 +145,6 @@ public final class ServiceEmission {
      * the field's write, committed as soon as it returns.
      */
     private final Set<String> writing;
-    /** The lifting occurrences whose rows a column of one shared table tells apart, by coordinate. */
-    private final Map<String, DiscriminatedQuery.Row> discriminated;
     /** The services whose rows a column of one shared table tells apart, lifting or not. */
     private final Set<String> toldApart;
     /** Each producer's connection in a graph whose connection key has a part, by coordinate. */
@@ -167,7 +165,6 @@ public final class ServiceEmission {
                             Map<String, ChildLoadQuery.Load> rereads,
                             Map<String, List<ChildLoadQuery.Load>> polymorphic,
                             Set<String> validating, Set<String> serviceControlled, Set<String> writing,
-                            Map<String, DiscriminatedQuery.Row> discriminated,
                             Set<String> toldApart,
                             Map<String, ConnectionQuery.Row> connections, Optional<String> tenantType,
                             Set<String> unkeyed, Set<String> sessionProjections) {
@@ -191,7 +188,6 @@ public final class ServiceEmission {
         this.validating = validating;
         this.serviceControlled = serviceControlled;
         this.writing = writing;
-        this.discriminated = discriminated;
         this.toldApart = toldApart;
         this.connections = connections;
         this.tenantType = tenantType;
@@ -207,8 +203,7 @@ public final class ServiceEmission {
         return new ServiceEmission(false, Set.of(), Set.of(), Set.of(), RoutinePayloadQuery.Rows.empty(),
             InsertQuery.Rows.empty(), Set.of(), DeleteQuery.Rows.empty(), UpdateQuery.Rows.empty(),
             HandedChildQuery.Rows.empty(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-            Set.of(), Set.of(),
-            Set.of(), Map.of(),
+            Set.of(), Set.of(), Set.of(),
             Set.of(), Map.of(), Optional.empty(), Set.of(), Set.of());
     }
 
@@ -226,8 +221,6 @@ public final class ServiceEmission {
         // The services' re-reads, each landing as its field's type: a routine write's is rendered beside its
         // own body.
         var rereads = byCoordinate(ChildLoadQuery.lifts(store, services), ChildLoadQuery.Load::coordinate);
-        var targets = new HashMap<String, String>();
-        rereads.forEach((coordinate, load) -> targets.put(coordinate, load.page().returnType()));
         var owned = owned(store);
         var routineReads = routineReads(store);
         var payloads = RoutinePayloadQuery.read(store);
@@ -270,7 +263,6 @@ public final class ServiceEmission {
             validating(store),
             serviceControlled(store),
             writing(store),
-            DiscriminatedQuery.read(store, targets),
             toldApart(store),
             graphConnections,
             ConnectionQuery.tenantType(store),
@@ -708,11 +700,6 @@ public final class ServiceEmission {
             // The records the call hands back re-read by their keys, every parent's in one statement,
             // each as the field's type or, where a column of the shared table tells its participants
             // apart, as the participant its value names.
-            if (discriminated.containsKey(coordinate) != load.page().selection() instanceof PageValues.Participants) {
-                throw new IllegalStateException("Graphitron generator bug (service): the store states "
-                    + coordinate + " a re-read of the records its call hands back reading them otherwise than"
-                    + " its participants are told apart");
-            }
             var reread = ChildLoadEmitter.reread(load, runtime.names(), liftName,
                 ChildLoadEmitter.Handed.of(frameKey.isEmpty(), load.list()));
             methods.add(reread.body());
