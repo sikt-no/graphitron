@@ -125,7 +125,8 @@ final class ConditionResolver {
         }
         var bindingResult = ArgBindingMap.of(FieldBuilder.argSlotTypes(fieldDef), cond.argMapping());
         if (bindingResult instanceof ArgBindingMap.Result.Failure f) {
-            return new FieldConditionResult.Rejected(Rejection.structural("field '" + fieldDef.getName() + "' @condition: " + f.message()));
+            throw new IllegalStateException("field '" + parentTypeName + "." + fieldDef.getName() + "' @condition: "
+                + f.message() + ", which the store refuses as ARGMAPPING_PATH_UNRESOLVED before the walk reads it");
         }
         var argBindings = ((ArgBindingMap.Result.Ok) bindingResult).map();
         var result = svc.reflectTableMethod(cond.className(), cond.methodName(),

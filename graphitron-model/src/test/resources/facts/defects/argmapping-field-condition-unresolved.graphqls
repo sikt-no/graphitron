@@ -1,0 +1,33 @@
+# A field's @condition argMapping path starts at one of the field's arguments and walks the input
+# types under it, as a @service's does, and one that names nothing does not land, refused at the
+# field as ARGMAPPING_PATH_UNRESOLVED: Query.filmsNoArgument names no argument of the field, and
+# Query.filmsNoField no field of TitleFilter. The near miss, Query.filmsLanding, names its argument's
+# title and draws nothing of the kind.
+
+type Film @table(name: "film") { title: String }
+
+input TitleFilter { title: String }
+
+type Query {
+  filmsNoArgument(title: String): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmTitlePrefixCondition", argMapping: "titlePrefix: nope"}, override: true)
+  filmsNoField(where: TitleFilter): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmTitlePrefixCondition", argMapping: "titlePrefix: where.nope"}, override: true)
+  filmsLanding(where: TitleFilter): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmTitlePrefixCondition", argMapping: "titlePrefix: where.title"}, override: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'ARGMAPPING_PATH_UNRESOLVED'", rows: """
+  coordinate,            code
+  Query.filmsNoArgument, ARGMAPPING_PATH_UNRESOLVED
+  Query.filmsNoField,    ARGMAPPING_PATH_UNRESOLVED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ARGMAPPING_PATH_UNRESOLVED'", rows: """
+  code,                       detail
+  ARGMAPPING_PATH_UNRESOLVED, nope
+  ARGMAPPING_PATH_UNRESOLVED, where.nope
+  """)

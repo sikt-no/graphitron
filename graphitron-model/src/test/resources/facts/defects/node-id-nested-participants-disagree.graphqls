@@ -1,0 +1,28 @@
+# A bare @nodeId on an input field under a union's filter takes its node from each participant's
+# table, and where the participants are different nodes the one input field would mean a different
+# id on each, so it is refused where it is written, NODE_ID_TARGET_AMBIGUOUS: OccupantFilter.id, read
+# by Query.occupants over Customer and Staff. The near miss draws nothing: an argument, as
+# Query.occupantsById's id, may stand for any participant, decided per table.
+
+interface Node { id: ID! }
+
+type Customer implements Node @table(name: "customer") @node { id: ID! }
+type Staff implements Node @table(name: "staff") @node { id: ID! }
+union Occupant = Customer | Staff
+
+input OccupantFilter { id: ID @nodeId }
+
+type Query {
+  occupants(where: OccupantFilter): [Occupant!]!
+  occupantsById(id: ID @nodeId): [Occupant!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'NODE_ID_%'", rows: """
+  coordinate,        code
+  OccupantFilter.id, NODE_ID_TARGET_AMBIGUOUS
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NODE_ID_TARGET_AMBIGUOUS'", rows: """
+  code,                     detail
+  NODE_ID_TARGET_AMBIGUOUS, Query.occupants(where.id:)
+  """)

@@ -3450,14 +3450,12 @@ class BuildContext {
                 // owns the whole WHERE contribution, so there is no implicit predicate for the
                 // generator to bind, and with no route resolved the carrier's resolvedColumn is
                 // empty. The decode still happens, in the glue, and rides the condition's own bound
-                // parameter. A condition build that
-                // fails here leaves the field unresolved rather than silently dropping to an unbound
-                // carrier the resolver has already ruled out.
+                // parameter.
                 if (condition.isEmpty()) {
-                    return unresolved(field, name, Rejection.structural(
-                        "input field '" + parentTypeName + "." + name + "': @condition(override:"
-                        + " true) owns this @nodeId leaf's predicate, but the condition method could"
-                        + " not be resolved."));
+                    throw new IllegalStateException("input field '" + parentTypeName + "." + name
+                        + "': the @condition(override: true) owning this @nodeId leaf's predicate does not"
+                        + " resolve, which the store refuses at the @condition, as CODE_REFERENCE_METHOD_NOT_FOUND"
+                        + " for a method the class lacks, before the walk reads it");
                 }
                 return new InputFieldResolution.Resolved(new InputField.ConditionOwnedField(
                     parentTypeName, name, locationOf(field), typeName, nonNull, list, condition.get(),

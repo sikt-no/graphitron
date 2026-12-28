@@ -586,14 +586,9 @@ class FieldBuilder {
 
     /**
      * Outcome of {@link #resolveNodeIdArgTargets}: the per-participant argument plans (built once
-     * here so the participant loop does not resolve the same leaves twice), the per-argument verdict,
-     * and the nested-leaf rejection when a nested-input {@code @nodeId} leaf diverges.
+     * here so the participant loop does not resolve the same leaves twice) and the per-argument
+     * verdict.
      *
-     * @param nestedDivergence non-{@code null} when a nested-input bare {@code @nodeId} leaf resolves
-     *        different node types per participant. That is the same defect through different plumbing
-     *        (the leaf reaches the branch through a Map traversal rather than a top-level argument),
-     *        and it rejects at classification time rather than dispatching; lifting it to dispatch is
-     *        a later change if a consumer asks for it.
      * @param mixedContract non-{@code null} when one {@code @nodeId} leaf resolves a generated route
      *        on some branches and hands its predicate to the author's method on others. Nothing
      *        downstream fails on that split: the condition method's first parameter is
@@ -608,7 +603,6 @@ class FieldBuilder {
     private record NodeIdParticipantTargets(
             Map<String, NodeIdArgPlan> plansByParticipant,
             Map<String, NodeIdArgTarget> targetsByArgName,
-            Rejection nestedDivergence,
             Rejection mixedContract,
             Rejection authoredDivergence) {
 
@@ -680,8 +674,8 @@ class FieldBuilder {
             var decodes = decodesOf(byParticipant);
             if (!decodes.isEmpty()) targets.put(argName, verdictOf(decodes));
         });
+        assertNestedLeavesAgree(nestedResolutions);
         return new NodeIdParticipantTargets(Map.copyOf(plans), Map.copyOf(targets),
-            firstNestedDivergence(nestedResolutions),
             firstMixedContract(argResolutions, nestedResolutions),
             firstAuthoredDivergence(fieldDef, argResolutions));
     }
@@ -700,9 +694,8 @@ class FieldBuilder {
      * shape rule rather than a policy about {@code @nodeId}, which is why a routed leaf an authored
      * condition binds refuses here too.
      *
-     * <p>Nested-input leaves need no arm of their own: {@link #firstNestedDivergence} already rejects
-     * every divergent nested leaf, authored binding or not, because per-branch dispatch is a top-level
-     * argument capability.
+     * <p>Nested-input leaves need no arm of their own: the store refuses every divergent nested leaf,
+     * authored binding or not, because per-branch dispatch is a top-level argument capability.
      */
     private Rejection firstAuthoredDivergence(
             GraphQLFieldDefinition fieldDef,
@@ -869,26 +862,19 @@ class FieldBuilder {
     }
 
     /**
-     * The nested-leaf backstop: the first nested-input {@code @nodeId} leaf whose participants
-     * disagree on the node type, as an author error naming the leaf, the participants, and the node
-     * types they resolved. A shared-target nested leaf is silent and keeps working unchanged.
+     * A nested-input bare {@code @nodeId} leaf whose participants resolve different node types would
+     * mean a different id on each branch; the store refuses it as {@code NODE_ID_TARGET_AMBIGUOUS}
+     * before the walk reads the field.
      */
-    private static Rejection firstNestedDivergence(
+    private static void assertNestedLeavesAgree(
             Map<String, SequencedMap<String, NodeIdLeafResolver.Resolved>> nestedResolutions) {
         for (var entry : nestedResolutions.entrySet()) {
-            var byParticipant = decodesOf(entry.getValue());
-            if (Set.copyOf(byParticipant.values()).size() < 2) continue;
-            var perParticipant = byParticipant.entrySet().stream()
-                .map(e -> e.getKey() + " resolves '" + e.getValue().targetTypeName() + "'")
-                .collect(Collectors.joining(", "));
-            return Rejection.structural(
-                "input field '" + entry.getKey() + "': a bare @nodeId on a nested filter input of a"
-                + " multitable interface/union infers its node type from each participant's own table,"
-                + " and the participants disagree (" + perParticipant + "), so the leaf would mean a"
-                + " different id on each branch. Pin one node type with @nodeId(typeName: ...);"
-                + " per-branch dispatch is supported on top-level arguments only.");
+            if (Set.copyOf(decodesOf(entry.getValue()).values()).size() >= 2) {
+                throw new IllegalStateException("input field '" + entry.getKey() + "': a bare @nodeId whose"
+                    + " participants resolve different node types, which the store refuses as"
+                    + " NODE_ID_TARGET_AMBIGUOUS before the walk reads it");
+            }
         }
-        return null;
     }
 
     /**
@@ -914,9 +900,6 @@ class FieldBuilder {
             .map(p -> (ParticipantRef.TableBound) p)
             .toList();
         var targets = resolveNodeIdArgTargets(fieldDef, tableBound);
-        if (targets.nestedDivergence() != null) {
-            return new ParticipantFiltersResult.Rejected(targets.nestedDivergence());
-        }
         if (targets.mixedContract() != null) {
             return new ParticipantFiltersResult.Rejected(targets.mixedContract());
         }

@@ -1,0 +1,32 @@
+# A @nodeId input field whose own @condition(override: true) owns its predicate, nothing joining film
+# to actor, still needs that method to exist: FilmByActorFilter.actorId names a method the class does
+# not have and is refused at its @condition, CODE_REFERENCE_METHOD_NOT_FOUND. The near miss,
+# FilmByActorFilter.actorIdNamed, names one the class has and draws nothing of the kind.
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node { id: ID! }
+type Actor implements Node @table(name: "actor") @node { id: ID! }
+
+input FilmByActorFilter {
+  actorId: ID @nodeId(typeName: "Actor") @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "noSuchCondition"}, override: true)
+  actorIdNamed: ID @nodeId(typeName: "Actor") @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmTitlePrefixCondition"}, override: true)
+}
+
+type Query {
+  films(where: FilmByActorFilter): [Film!]!
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                            coordinate
+  CODE_REFERENCE_METHOD_NOT_FOUND, FilmByActorFilter.actorId
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                            coordinate
+  CODE_REFERENCE_METHOD_NOT_FOUND, FilmByActorFilter.actorIdNamed
+  """)

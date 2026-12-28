@@ -470,28 +470,6 @@ class MultiTableFilterLoweringTest {
     }
 
     @Test
-    void bareNodeIdOnDivergentNestedInputLeaf_rejects() {
-        // Same defect, different plumbing: a nested-input bare @nodeId leaf would also mean a
-        // different id per branch. Dispatch covers top-level arguments, so this shape rejects at
-        // classification time with an author error naming the leaf and the participants' answers
-        // rather than misbinding silently.
-        var schema = TestSchemaHelper.buildSchema(NODE_BACKED_CUSTOMER_STAFF + """
-            input OccupantIdFilter { occupantId: ID @nodeId }
-            union Occupant = Customer | Staff
-            type Query { occupants(filter: OccupantIdFilter): [Occupant!]! }
-            """);
-        var field = schema.field("Query", "occupants");
-        assertThat(field).isInstanceOf(GraphitronField.UnclassifiedField.class);
-        var unc = (GraphitronField.UnclassifiedField) field;
-        assertThat(unc.kind()).isEqualTo(RejectionKind.AUTHOR_ERROR);
-        assertThat(unc.reason())
-            .contains("filter.occupantId")
-            .contains("Customer")
-            .contains("Staff")
-            .contains("@nodeId(typeName:");
-    }
-
-    @Test
     void bareNodeIdOnSharedTargetNestedInputLeaf_lowersUnchanged() {
         // The shared-target nested leaf keeps working: both participants FK to `address`, the
         // explicit typeName pins one node type, and the leaf lowers as it did before.
