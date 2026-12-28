@@ -140,7 +140,11 @@ would read the previous reading's rows. A rule reading several stages' facts bel
 them, and a rule whose codes judge different stages' facts splits by code along them, each group going
 to the stage its own inputs end at: the argMapping pair defects' session, context and scope codes read
 only early relations, their path codes read what `argmapping-landings` writes, and only the outbox
-check waits for `outbox` (Alf, 2026-11-14). A stage whose own run has to stay lean writes no defects: its codes go to a stage of their own
+check waits for `outbox` (Alf, 2026-11-14). A defect saying a derived relation cannot hold a row
+belongs to the stage that writes that relation, even where the facts it reads are in earlier: the
+defect and the relation it guards change together, as `NODE_ID_READS_A_COLUMN` is raised by
+`nodes-served-by-id`, the stage writing `graphitron_node_served_by_id`, though what it judges is
+bound at `occurrence-bindings`. A stage whose own run has to stay lean writes no defects: its codes go to a stage of their own
 straight after it, which writes nothing but those defects, as `occurrence-depth-defects` does for the
 depth loop's `occurrence-depths` (Alf, 2026-11-12). The defects of one stage are a subtype of the
 relation, `stage` the column identifying it (Alf, 2026-12-02), so each stage writes only its own. A
