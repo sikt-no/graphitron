@@ -1553,7 +1553,7 @@ the store is not, each emitter's query being its own.
       counts two statements for four payloads and `AccessorDerivedSourceTest` one for two, the loader
       named by the response path without its list indices. Only a `@service` answers a list of
       payloads; a write or a routine doing so is refused (`LIST_OVER_ONE_VALUE`, `MANY_KEYS_INTO_ONE`,
-      `ROUTINE_READ_PAYLOAD_IN_A_LIST`), so R1300 has no shape left, checked by a run on 2026-12-28.
+      `ROUTINE_READ_PAYLOAD_IN_A_LIST`), so R1300 had no shape left and was discarded on 2026-12-28 (Alf), `defects/list-over-one-value` pinning a write that declares a list of payloads as refused.
     * **A DML write's transaction body is emitted from the store** `done`. `OwnedTransactionBody`
       renders the `OwnedScope.transactionResult` body of every DML write and of a graphitron-owned
       service write, the walk handing in its statement through `renderTransactionalKeyFetch` and
