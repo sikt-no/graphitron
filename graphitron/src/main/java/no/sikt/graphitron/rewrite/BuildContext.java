@@ -3227,13 +3227,9 @@ class BuildContext {
                             parentTypeName, name, locationOf(field), typeName, nonNull, list,
                             cond, Optional.empty())));
                 })
-                .orElseGet(() -> unresolved(field, name, Rejection.unknownColumn(
-                    "no column '" + columnName + "' reachable via @reference path",
-                    columnName,
-                    // The candidate space is the path's terminal table, which is where the author's
-                    // column was looked for; the resolving table is only the walk's start.
-                    catalog.columnJavaNamesOf(
-                        svc.terminalTableForReference(path.elements(), resolvedTable).tableName()))));
+                .orElseThrow(() -> new IllegalStateException("input field '" + parentTypeName + "." + name
+                    + "' names no column '" + columnName + "' where its @reference path lands, which the"
+                    + " store refuses as COLUMN_UNRESOLVED before the walk reads it"));
         }
         // Nesting: field type is an input object. @table on it is deprecated and inert, so it does
         // not gate the descent; a nested @table grouping input flattens exactly as its

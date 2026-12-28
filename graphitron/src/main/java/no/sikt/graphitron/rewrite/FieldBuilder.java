@@ -2440,10 +2440,10 @@ class FieldBuilder {
      * <p>Unlike the plain filter path, a {@code @lookupKey} column that does not resolve on
      * {@code rt} is a hard defect, not a deferred-to-consumption {@link InputField.UnboundField}:
      * the lookup shape is a VALUES-join over exactly these columns, so an unbound carrier has no
-     * binding to emit. Both the non-column-miss failure ({@code resolveInputFields} returning
-     * {@code Failed}) and the column-miss case (a resolved {@code UnboundField}, or any
-     * non-{@link InputField.LookupKeyField} carrier) reject as {@link ArgumentRef.UnclassifiedArg}
-     * naming the consumer's table.
+     * binding to emit. The non-column-miss failure ({@code resolveInputFields} returning
+     * {@code Failed}) rejects as {@link ArgumentRef.UnclassifiedArg}; the column miss (a resolved
+     * {@code UnboundField}, or any non-{@link InputField.LookupKeyField} carrier) is the store's
+     * {@code COLUMN_UNRESOLVED}, refused before the walk reads the field.
      */
     private ArgumentRef classifyPlainLookupKeyArg(
         GraphQLInputObjectType iot, String name, String typeName, boolean nonNull, boolean list,
@@ -2466,10 +2466,9 @@ class FieldBuilder {
             .map(InputField::name)
             .toList();
         if (!unbound.isEmpty()) {
-            return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                Rejection.structural("@lookupKey argument '" + name + "': input field(s) '"
-                + String.join("', '", unbound) + "' do not resolve to a lookup column on table '"
-                + rt.tableName() + "'"));
+            throw new IllegalStateException("@lookupKey argument '" + name + "': input field(s) '"
+                + String.join("', '", unbound) + "' name no column of table '" + rt.tableName()
+                + "', which the store refuses as COLUMN_UNRESOLVED before the walk reads it");
         }
         // The lookup rail's binding gate. A LookupKeyField's admissibility used to be a type fact,
         // but a reference carrier now qualifies per instance: the lookup shape is a VALUES join over

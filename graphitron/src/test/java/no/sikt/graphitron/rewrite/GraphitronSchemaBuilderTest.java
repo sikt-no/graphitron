@@ -3619,26 +3619,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     /**
-     * The validator-mirror obligation for the consumer-derived {@code @lookupKey} path: a plain
-     * input consumed by a {@code @lookupKey} argument, one of whose fields does not resolve to a
-     * column on the consuming field's table, is a classify-time rejection naming that table, never a silent no-op (the lookup is a
-     * VALUES-join over exactly these columns, so an unbound carrier has no binding to emit).
-     */
-    @Test
-    void plainInput_argLevelLookupKey_unresolvableAgainstConsumerTable_rejectsNamingTable() {
-        var schema = build("""
-            input PlainKey { code: String @field(name: "no_such_column") }
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
-            type Query { filmByKey(key: PlainKey @lookupKey): [Film!]! }
-            """);
-        var uf = (UnclassifiedField) schema.field("Query", "filmByKey");
-        assertThat(uf.reason())
-            .contains("@lookupKey argument 'key'")
-            .contains("'code'")
-            .contains("table 'film'");
-    }
-
-    /**
      * The headline behavior of consumer-derived input resolution: one directiveless input
      * consumed by fields on two different tables resolves independently per consumer. Both
      * consumers classify when the column exists on both tables; there is no whole-type table
@@ -4115,7 +4095,7 @@ class GraphitronSchemaBuilderTest {
         IMPLICIT_TABLE_CONFLICT(
             "input type used on fields with different return tables → PojoInputType (unbound)",
             """
-            input SharedInput { id: Int! }
+            input SharedInput { lastUpdate: String! @field(name: "last_update") }
             type Customer @table(name: "customer") { customerId: Int! @field(name: "customer_id") }
             type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
             type Query {

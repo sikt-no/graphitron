@@ -1,0 +1,28 @@
+# An input field naming no column is refused where it names it, COLUMN_UNRESOLVED, under a @lookupKey
+# argument as under a filter: FilmKey.bogus names no column of film, the lookup's table, so the lookup
+# has no column to join its value on; LanguageNameFilter.bogus names no column of language, where its
+# @reference path from film lands, so no predicate compares its value. The near misses draw nothing:
+# FilmKey.filmId and LanguageNameFilter.name name columns of the tables they are read on.
+
+type Film @table(name: "film") { title: String }
+
+input FilmKey {
+  filmId: Int @field(name: "film_id")
+  bogus: Int @field(name: "no_such_column")
+}
+
+input LanguageNameFilter {
+  name: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])
+  bogus: String @field(name: "no_such_column") @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Query {
+  filmsByKey(key: [FilmKey] @lookupKey): [Film]!
+  filmsByLanguage(where: LanguageNameFilter): [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'COLUMN_UNRESOLVED'", rows: """
+  coordinate,               code
+  FilmKey.bogus,            COLUMN_UNRESOLVED
+  LanguageNameFilter.bogus, COLUMN_UNRESOLVED
+  """)

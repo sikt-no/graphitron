@@ -39,8 +39,10 @@ class InputFieldFanInDiagnosticsTest {
         // rejection got less structured as the schema got more broken.
         var schema = TestSchemaHelper.buildSchema("""
             input PlainFilter {
-              aCol: String @field(name: "no_such_a") @reference(path: [{key: "film_language_id_fkey"}])
-              bCol: String @field(name: "no_such_b") @reference(path: [{key: "film_language_id_fkey"}])
+              aCol: Int @field(name: "film_id")
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.NoSuchClassA", method: "nope"})
+              bCol: Int @field(name: "film_id")
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.NoSuchClassB", method: "nope"})
             }
             """ + FILM + """
             type Query { films(filter: PlainFilter): [Film!]! }
@@ -51,24 +53,17 @@ class InputFieldFanInDiagnosticsTest {
         assertThat(a).hasSize(1);
         assertThat(b).hasSize(1);
 
-        assertThat(a.getFirst().rejection()).isInstanceOf(Rejection.AuthorError.UnknownName.class);
-        assertThat(b.getFirst().rejection()).isInstanceOf(Rejection.AuthorError.UnknownName.class);
-        assertThat((Rejection.AuthorError.UnknownName) a.getFirst().rejection())
-            .satisfies(un -> {
-                assertThat(un.attemptKind()).isEqualTo(Rejection.AttemptKind.COLUMN);
-                assertThat(un.attempt()).isEqualTo("no_such_a");
-                // Candidates come from the path's terminal table, where the column was looked for.
-                assertThat(un.candidates()).anyMatch(c -> c.equalsIgnoreCase("name"));
-            });
-        assertThat(((Rejection.AuthorError.UnknownName) b.getFirst().rejection()).attempt())
-            .isEqualTo("no_such_b");
+        assertThat(a.getFirst().rejection()).isInstanceOf(ReflectionError.ClassNotLoaded.class);
+        assertThat(b.getFirst().rejection()).isInstanceOf(ReflectionError.ClassNotLoaded.class);
+        assertThat(a.getFirst().message()).contains("NoSuchClassA").doesNotContain("NoSuchClassB");
+        assertThat(b.getFirst().message()).contains("NoSuchClassB").doesNotContain("NoSuchClassA");
 
         // The consuming field states the consequence and counts the causes; it does not repeat them.
         var consumer = (UnclassifiedField) schema.field("Query", "films");
         assertThat(consumer.reason())
             .contains("plain input type 'PlainFilter'")
             .contains("2 input fields could not be resolved")
-            .doesNotContain("no_such_a");
+            .doesNotContain("NoSuchClassA");
     }
 
     @Test
@@ -77,8 +72,10 @@ class InputFieldFanInDiagnosticsTest {
         // squiggle on the consuming field. Nothing pinned this before.
         String sdl = """
             input PlainFilter {
-              aCol: String @field(name: "no_such_a") @reference(path: [{key: "film_language_id_fkey"}])
-              bCol: String @field(name: "no_such_b") @reference(path: [{key: "film_language_id_fkey"}])
+              aCol: Int @field(name: "film_id")
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.NoSuchClassA", method: "nope"})
+              bCol: Int @field(name: "film_id")
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.NoSuchClassB", method: "nope"})
             }
             """ + FILM + """
             type Query { films(filter: PlainFilter): [Film!]! }
@@ -89,7 +86,7 @@ class InputFieldFanInDiagnosticsTest {
         assertThat(diagnosticsFor(schema, "PlainFilter.aCol").getFirst().location().getLine())
             .isEqualTo(prelude + 2);
         assertThat(diagnosticsFor(schema, "PlainFilter.bCol").getFirst().location().getLine())
-            .isEqualTo(prelude + 3);
+            .isEqualTo(prelude + 4);
     }
 
     @Test
@@ -99,7 +96,8 @@ class InputFieldFanInDiagnosticsTest {
         // collapse at the mint boundary.
         var schema = TestSchemaHelper.buildSchema("""
             input PlainFilter {
-              aCol: String @field(name: "no_such_a") @reference(path: [{key: "film_language_id_fkey"}])
+              aCol: Int @field(name: "film_id")
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.NoSuchClassA", method: "nope"})
             }
             """ + FILM + """
             type Query {
@@ -165,7 +163,7 @@ class InputFieldFanInDiagnosticsTest {
         // already-joined prose inside the outer level's join.
         var schema = TestSchemaHelper.buildSchema("""
             input Inner {
-              aCol: String @field(name: "no_such_a") @reference(path: [{key: "film_language_id_fkey"}])
+              aCol: String @field(name: "name") @reference(path: [{table: "language"}])
             }
             input PlainFilter { inner: Inner }
             """ + FILM + """
@@ -173,14 +171,14 @@ class InputFieldFanInDiagnosticsTest {
             """);
 
         assertThat(diagnosticsFor(schema, "Inner.aCol")).hasSize(1);
-        assertThat(diagnosticsFor(schema, "Inner.aCol").getFirst().rejection())
-            .isInstanceOf(Rejection.AuthorError.UnknownName.class);
+        assertThat(diagnosticsFor(schema, "Inner.aCol").getFirst().message())
+            .contains("multiple foreign keys found");
 
         var nesting = diagnosticsFor(schema, "PlainFilter.inner");
         assertThat(nesting).hasSize(1);
         assertThat(nesting.getFirst().message())
             .contains("nested input type 'Inner' has 1 unresolvable field")
-            .doesNotContain("no_such_a");
+            .doesNotContain("multiple foreign keys");
 
         assertThat(((UnclassifiedField) schema.field("Query", "films")).reason())
             .contains("1 input field could not be resolved");
@@ -231,15 +229,6 @@ class InputFieldFanInDiagnosticsTest {
      */
     private static List<ProducerCase> producerPartition() {
         return List.of(
-            new ProducerCase("@reference column miss",
-                """
-                input PlainFilter {
-                  aCol: String @field(name: "no_such_a") @reference(path: [{key: "film_language_id_fkey"}])
-                }
-                """ + FILM + "type Query { films(filter: PlainFilter): [Film!]! }\n",
-                "PlainFilter.aCol", "no column 'no_such_a' reachable",
-                Rejection.AuthorError.UnknownName.class, null),
-
             new ProducerCase("@condition reflection failure",
                 """
                 input PlainFilter {
@@ -263,7 +252,7 @@ class InputFieldFanInDiagnosticsTest {
             new ProducerCase("nesting consequence",
                 """
                 input Inner {
-                  aCol: String @field(name: "no_such_a") @reference(path: [{key: "film_language_id_fkey"}])
+                  aCol: String @field(name: "name") @reference(path: [{table: "language"}])
                 }
                 input PlainFilter { inner: Inner }
                 """ + FILM + "type Query { films(filter: PlainFilter): [Film!]! }\n",
