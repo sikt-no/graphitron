@@ -483,7 +483,20 @@ consider an sql query a private thing and each emitter should have its own").
     from, is a relation the lookup keys' stage writes, read by `RootQuery` and the single child each
     with a query of its own, so neither decides own or carried; a node id named for an interface or a
     union renders on the single child as at the root. What the single child does not render when it
-    closes is a stored defect, not handed to the walk.
+    closes is a stored defect, not handed to the walk. Landed 2026-12-28: `graphitron_occurrence_lookup_key_landing`,
+    one row per key position, states the reading table's column a key value lands on, own or carried, and the node a
+    node id decodes from; `RootQuery.lookups` and the read-order rule's `LOOKUP_KEY_NOT_IDENTIFYING` arm read it,
+    `lookupDecodes` going, the sakila output byte-identical; the single child renders a key on an input object's field,
+    its own node's id and one carried back, an id named for a union or interface gated by membership as at the root,
+    through `NodeIdDecodeEmitter` and the stored conversions, pinned by `defects/single-child-lookup-key` and
+    `SingleChildLookupKeyExecutionTest`; `LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED` narrows to lists below the root, a child
+    list still not decoding an id inside an input object. The document sits in `defects/` because the walk refuses a
+    looked-up single child at classification until the flip. No shape is left to defer.
+  * **A list-typed lookup key on a field returning one object is refused** `open` (filed 2026-12-28). The store states
+    no defect and a landing row for `cityByIds(id: [ID!]! @nodeId(typeName: "City")): City`,
+    `cityByIdList(city_id: [Int!]!): City` and `cityByKeys(key: [CityKey!]!): City`, measured with a throwaway
+    document; a root renders a list key as a keyed list, and a single object has no such shape, so the store refuses it
+    at the argument.
   * **An inline child whose path step is joined by a condition method is emitted from the store** `done`.
     Each step now carries the method the store states for it, and `ProjectionEmitter.on` renders a
     step's correlation or `ON` condition, its column pairs, its method called with the two tables, or
@@ -1680,6 +1693,13 @@ the store is not, each emitter's query being its own.
     to a parameter of the node's own record, refused as a bare binding and accepted by the store as
     the whole key landing on the record, as it is where the parameter is reached by name. Alf ruled
     it accepted (2026-12-12), and the document holds it as a near miss.
+
+* **A filter term's and an input build's node id land through a stored fact** `open` (filed 2026-12-28). Where a key
+  value lands, the reading table's own column or one `graphitron_occurrence_node_id_carried` carries back, is stored
+  for lookup keys alone, in `graphitron_occurrence_lookup_key_landing`; `ConditionQuery` still decides it for filter
+  terms, and `NodeIdDecodeQuery.resolve` / `carriedBack` trace join paths in Java to decide it for input builds and
+  refuse at emit time. Both move onto a stored landing, the relation widened to filter terms and builds or a sibling
+  beside it, so no emitter decides own or carried.
 
 ## The order model (2026-12-02)
 
