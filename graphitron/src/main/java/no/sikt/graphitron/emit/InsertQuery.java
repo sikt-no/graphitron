@@ -100,9 +100,9 @@ public final class InsertQuery {
     public sealed interface Answer {
 
         /**
-         * The rows written, lifted onto the field's table-bound type, one or a list; where that type is an
-         * interface whose participants a column of the written table tells apart, each row lifted onto
-         * the participant it names.
+         * The rows written, re-read as the field's table-bound type, one or a list; where that type is an
+         * interface whose participants a column of the written table tells apart, each row re-read as
+         * the participant it names, its load selecting those participants ({@link PageValues.Participants}).
          */
         record Records(LiftQuery.Row lift, Optional<DiscriminatedQuery.Row> discriminated,
                        Optional<ChildLoadQuery.Load> reread) implements Answer {
@@ -110,9 +110,14 @@ public final class InsertQuery {
                 Objects.requireNonNull(lift, "lift");
                 Objects.requireNonNull(discriminated, "discriminated");
                 Objects.requireNonNull(reread, "reread");
-                if (discriminated.isEmpty() && reread.isEmpty()) {
+                if (reread.isEmpty()) {
                     throw new IllegalArgumentException(lift.coordinate() + " re-reads its rows as "
                         + lift.targetType() + " and states no load re-reading them");
+                }
+                if (discriminated.isPresent() != reread.get().page().selection() instanceof PageValues.Participants) {
+                    throw new IllegalArgumentException(lift.coordinate() + " re-reads its rows "
+                        + (discriminated.isPresent() ? "told apart by a column" : "as one type")
+                        + ", and its load reads them otherwise");
                 }
             }
 

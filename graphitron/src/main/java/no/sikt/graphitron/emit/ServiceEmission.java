@@ -47,8 +47,8 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
  * choosing among them by the execution path ({@link OccurrenceDispatch}). An
  * owned field whose parts do not hold is a generator bug, and {@link #emit} throws naming what
  * failed rather than leave the field to the classified model's emitters. A discriminated
- * interface's rows are told apart by its column where {@link DiscriminatedQuery} states every
- * participant. A field whose call uses no jOOQ context takes none, so it opens no connection.
+ * interface's rows are re-read through the child load's participants ({@link PageValues.Participants}),
+ * told apart by its column. A field whose call uses no jOOQ context takes none, so it opens no connection.
  */
 public final class ServiceEmission {
 
@@ -687,22 +687,20 @@ public final class ServiceEmission {
         if (lift.isPresent()) {
             var row = lift.get();
             String liftName = fieldName + "Lift";
-            var told = discriminated.get(coordinate);
-            if (told != null) {
-                methods.add(LiftEmitter.discriminatedLift(row, told, liftName, runtime.projectionClass(),
-                    runtime.selectionOccurrences(), sessionProjections::contains));
-            } else {
-                // The records the call hands back re-read by their keys, every parent's in one statement.
-                var load = rereads.get(coordinate);
-                if (load == null) {
-                    throw new IllegalStateException("Graphitron generator bug (service): the store states "
-                        + coordinate + " a lift and no re-read of the records its call hands back");
-                }
-                var reread = ChildLoadEmitter.reread(load, runtime.names(), liftName,
-                    ChildLoadEmitter.Handed.of(frameKey.isEmpty(), load.list()));
-                methods.add(reread.body());
-                methods.addAll(reread.helpers());
+            // The records the call hands back re-read by their keys, every parent's in one statement,
+            // each as the field's type or, where a column of the shared table tells its participants
+            // apart, as the participant its value names.
+            var load = rereads.get(coordinate);
+            if (load == null || discriminated.containsKey(coordinate)
+                    != load.page().selection() instanceof PageValues.Participants) {
+                throw new IllegalStateException("Graphitron generator bug (service): the store states "
+                    + coordinate + " a lift and no re-read of the records its call hands back, or one reading"
+                    + " them otherwise than its participants are told apart");
             }
+            var reread = ChildLoadEmitter.reread(load, runtime.names(), liftName,
+                ChildLoadEmitter.Handed.of(frameKey.isEmpty(), load.list()));
+            methods.add(reread.body());
+            methods.addAll(reread.helpers());
             liftRef = Optional.of(new CallEmitter.Lift(runtime.fetchersClass(), liftName, row.list()));
         }
         // A record that may be a row of several members' tables is lifted by its own member's lift,

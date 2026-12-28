@@ -54,8 +54,8 @@ import java.util.function.Function;
  *
  * <p>The write commits as soon as the statement is done ({@link OwnedScope#committedWrite}), its
  * {@code @outbox} messages with it, and every read after it runs in a fresh transaction. What the body
- * hands back is the field's: the rows written, re-read by their keys as the field's type in one
- * statement ({@link ChildLoadEmitter#reread}); their node ids; or, for a payload, the written records themselves, which
+ * hands back is the field's: the rows written, re-read by their keys as the field's type, or as the
+ * participant a column of the written table names, in one statement ({@link ChildLoadEmitter#reread}); their node ids; or, for a payload, the written records themselves, which
  * the payload's fields read as children of them, a data field loaded by their keys
  * ({@link ChildLoadEmitter}) and an id or errors field read off them ({@link HandedChildEmitter}). A row
  * written that a read after the commit does not
@@ -209,24 +209,16 @@ public final class InsertEmitter {
             case Answer.Records records -> {
                 var lift = records.lift();
                 String liftName = row.name() + "Lift";
-                if (records.discriminated().isPresent()) {
-                    // An interface or union over the written table lifts each row onto the member its
-                    // discriminator column names.
-                    helpers.add(LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName,
-                        runtime.projectionOf(), runtime.selectionOccurrences(), runtime.projectsWithSession()));
-                    body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
-                        liftName);
-                } else {
-                    // The rows written re-read by their keys, one statement for every row. A row written
-                    // that the read after the commit does not find, deleted or hidden by row-level
-                    // security, answers null in its place, in the input's order.
-                    var reread = ChildLoadEmitter.reread(records.load(), runtime.names(), liftName,
-                        lift.list() ? ChildLoadEmitter.Handed.LIST : ChildLoadEmitter.Handed.ONE);
-                    helpers.add(reread.body());
-                    helpers.addAll(reread.helpers());
-                    body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
-                        liftName);
-                }
+                // The rows written re-read by their keys, one statement for every row, each as the field's
+                // type or, over a table whose rows a column tells apart, as the participant its value
+                // names. A row written that the read after the commit does not find, deleted or hidden by
+                // row-level security, answers null in its place, in the input's order.
+                var reread = ChildLoadEmitter.reread(records.load(), runtime.names(), liftName,
+                    lift.list() ? ChildLoadEmitter.Handed.LIST : ChildLoadEmitter.Handed.ONE);
+                helpers.add(reread.body());
+                helpers.addAll(reread.helpers());
+                body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
+                    liftName);
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
                 ? CodeBlock.of("return rows.stream().map(r -> $L).toList()", encode(row, ids.node(), "r", runtime))

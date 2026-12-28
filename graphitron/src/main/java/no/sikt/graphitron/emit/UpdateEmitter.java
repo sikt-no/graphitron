@@ -297,22 +297,17 @@ public final class UpdateEmitter {
             case Answer.Records records -> {
                 var lift = records.lift();
                 String liftName = row.name() + "Lift";
-                if (records.discriminated().isPresent()) {
-                    helpers.add(LiftEmitter.discriminatedLift(lift, records.discriminated().get(), liftName,
-                        runtime.projectionOf(), runtime.selectionOccurrences(), runtime.projectsWithSession()));
-                    body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
-                        liftName);
-                } else {
-                    // The rows written re-read by their keys, one statement for every row. An input whose
-                    // key matched no row, or whose row the read after the commit does not find, deleted or
-                    // hidden by row-level security, answers null in its place, in the input's order.
-                    var reread = ChildLoadEmitter.reread(records.load(), runtime.names(), liftName,
-                        lift.list() ? ChildLoadEmitter.Handed.LIST : ChildLoadEmitter.Handed.ONE);
-                    helpers.add(reread.body());
-                    helpers.addAll(reread.helpers());
-                    body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
-                        liftName);
-                }
+                // The rows written re-read by their keys, one statement for every row, each as the field's
+                // type or, over a table whose rows a column tells apart, as the participant its value
+                // names. An input whose key matched no row, or whose row the read after the commit does
+                // not find, deleted or hidden by row-level security, answers null in its place, in the
+                // input's order.
+                var reread = ChildLoadEmitter.reread(records.load(), runtime.names(), liftName,
+                    lift.list() ? ChildLoadEmitter.Handed.LIST : ChildLoadEmitter.Handed.ONE);
+                helpers.add(reread.body());
+                helpers.addAll(reread.helpers());
+                body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
+                    liftName);
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
                 ? CodeBlock.of("return rows.stream().map(r -> r == null ? null : $L).toList()",

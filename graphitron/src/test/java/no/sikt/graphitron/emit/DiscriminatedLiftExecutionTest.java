@@ -33,9 +33,10 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The lift of a @service's records onto a single-table discriminated interface, emitted from the
- * store's facts and run against PostgreSQL, its participants' projection units stubbed so the fold
- * itself is what is checked: each participant's selection is restricted keeping the names whose
+ * The re-read of a @service's records as a single-table discriminated interface, rendered by
+ * {@link ChildLoadEmitter#reread} over the participants its load selects ({@link PageValues.Participants})
+ * and run against PostgreSQL, its participants' projection units stubbed so the fold itself is what
+ * is checked: each participant's selection is restricted keeping the names whose
  * terms land under an alias no participant qualifies, a term every participant projects lands in
  * the select once, a participant's own terms ride beside it, a scalar one step off the shared table
  * is read for that participant's rows alone and only where the selection asks for it, and the rows
@@ -51,26 +52,27 @@ class DiscriminatedLiftExecutionTest {
     private static final String PACKAGE = "discriminatedlift";
     private static final String COORDINATE = "Query.fanItemsByService";
 
-    private static DiscriminatedQuery.Row discriminated;
+    private static RootQuery.Discriminated told;
     private static EmittedCodeHarness harness;
     private static Method lift;
     private static Class<?> occurrences;
 
     @BeforeAll
     static void emit() throws Exception {
-        var row = FACTS.read("scenarios/discriminated-service-lift", graph -> LiftQuery.read(graph.handle())).stream()
-            .filter(r -> r.coordinate().equals(COORDINATE)).findFirst().orElseThrow();
-        discriminated = FACTS.read("scenarios/discriminated-service-lift",
-            graph -> DiscriminatedQuery.read(graph.handle(), Map.of(COORDINATE, row.targetType()))).get(COORDINATE);
+        var load = FACTS.read("scenarios/discriminated-service-lift",
+            graph -> ChildLoadQuery.lifts(graph.handle(), List.of(COORDINATE))).getFirst();
+        assertThat(load.page().selection()).as("the re-read selects the participants a column tells apart")
+            .isInstanceOf(PageValues.Participants.class);
+        told = ((PageValues.Participants) load.page().selection()).told();
         var units = new HashMap<String, TypeSpec>();
-        for (var participant : discriminated.participants()) {
+        for (var participant : told.participants()) {
             units.put(PACKAGE + "." + participant.typeName(), projectionStub(participant.typeName()));
         }
         units.put(PACKAGE + ".SelectionOccurrences", selectionStub());
+        var reread = ChildLoadEmitter.reread(load, HandedLoadHarness.names(PACKAGE), "fanItems",
+            ChildLoadEmitter.Handed.LIST);
         units.put(PACKAGE + ".Lifts", TypeSpec.classBuilder("Lifts").addModifiers(Modifier.PUBLIC)
-            .addMethod(LiftEmitter.discriminatedLift(row, discriminated, "fanItems",
-                type -> ClassName.get(PACKAGE, type), ClassName.get(PACKAGE, "SelectionOccurrences")))
-            .build());
+            .addMethod(reread.body()).addMethods(reread.helpers()).build());
         harness = EmittedCodeHarness.compile(units);
         lift = java.util.Arrays.stream(harness.load(PACKAGE + ".Lifts").getDeclaredMethods())
             .filter(m -> m.getName().equals("fanItems")).findFirst().orElseThrow();
@@ -117,7 +119,7 @@ class DiscriminatedLiftExecutionTest {
 
     @Test
     void theStoreStatesWhichNamesEveryParticipantKeeps() {
-        assertThat(discriminated.sharedAliasFieldNames())
+        assertThat(told.sharedFields())
             .as("each nesting field, and the child the interface declares; never a participant's own child")
             .containsExactly("alphaPlacement", "betaPlacement", "details");
     }
