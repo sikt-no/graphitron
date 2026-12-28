@@ -33,3 +33,32 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   WRITE_RESULT_HOLDS_ONLY_KEYS, FilmReread.film
   WRITE_RESULT_HOLDS_ONLY_KEYS, FilmReread.id
   """)
+
+# A field typed as an object a class backs reads a member as well: Holder, which a @service hands back
+# at Query.holder, read under an update's payload and under a @routine write's, each refused at the
+# field. Where the @service hands it back, it draws nothing.
+type Holder { note: String }
+type FilmHolderPayload { holder: Holder }
+type RentalHolderPayload { holder: Holder }
+
+extend type Query {
+  holder(filmId: Int): Holder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
+}
+
+extend type Mutation {
+  updateFilmHolder(title: String): FilmHolderPayload @mutation(typeName: UPDATE, table: "film")
+  rentFilmHolder(inventoryId: Int!, customerId: Int!): RentalHolderPayload
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  WRITE_RESULT_HOLDS_ONLY_KEYS, FilmHolderPayload.holder
+  WRITE_RESULT_HOLDS_ONLY_KEYS, RentalHolderPayload.holder
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  WRITE_RESULT_HOLDS_ONLY_KEYS, Holder.note
+  """)

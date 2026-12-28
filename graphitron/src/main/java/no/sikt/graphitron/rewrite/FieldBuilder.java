@@ -3848,12 +3848,10 @@ class FieldBuilder {
             String parentTypeName, String name, SourceLocation location,
             String payloadName, ReturnTypeRef returnType, BuildContext.DmlPayloadScan.Admit admit) {
         if (admit.element() instanceof BuildContext.DmlElementKind.RecordElement re) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                "@routine mutation field '" + name + "' returns carrier '" + payloadName
-                + "' with a record-element data field ('" + re.fieldName() + "'); a routine "
-                + "carrier requires an @table-element data field, since the payload is re-read "
-                + "post-commit from a catalog table. Use a @service mutation for record-element "
-                + "carriers"));
+            throw new IllegalStateException("@routine mutation field '" + parentTypeName + "." + name
+                + "' returns carrier '" + payloadName + "' whose data field '" + re.fieldName()
+                + "' reads an object of a class, which the store refuses as WRITE_RESULT_HOLDS_ONLY_KEYS"
+                + " before the walk reads it");
         }
         if (!(admit.element() instanceof BuildContext.DmlElementKind.Table tableElement)) {
             // IdElement is unreachable: the ROUTINE carrier family refuses it at the scan.
@@ -4802,9 +4800,8 @@ class FieldBuilder {
         }
 
         // Structural DML-payload scan: admit a plain SDL Object wrapping exactly one @table-element
-        // data field; reject record-element / ID-element shapes. An ID-element data field is the
-        // primary-key echo only an INSERT or a DELETE hands, both rendered from the store; a
-        // record-element needs @service.
+        // data field; reject the ID-element shape, the primary-key echo only an INSERT or a DELETE
+        // hands, both rendered from the store.
         var scan = ctx.scanStructuralDmlPayload(returnType.returnTypeName());
         if (scan instanceof BuildContext.DmlPayloadScan.Reject scanReject) {
             return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(scanReject.reason()));
@@ -4812,13 +4809,10 @@ class FieldBuilder {
         var admit = (BuildContext.DmlPayloadScan.Admit) scan;
         var element = admit.element();
         if (element instanceof BuildContext.DmlElementKind.RecordElement re) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                "@mutation(typeName: " + DmlKind.UPDATE + ") field '" + name
-                + "' returns single-record carrier '" + returnType.returnTypeName()
-                + "' with a record-element data field ('" + re.fieldName()
-                + "'); DML mutations require an @table-element or ID-scalar data field. Use a "
-                + "@service mutation for record-element carriers, or change the data field's element "
-                + "type to the input table's @table type / ID"));
+            throw new IllegalStateException("@mutation(typeName: UPDATE) field '" + parentTypeName + "."
+                + name + "' returns carrier '" + returnType.returnTypeName() + "' whose data field '"
+                + re.fieldName() + "' reads an object of a class, which the store refuses as"
+                + " WRITE_RESULT_HOLDS_ONLY_KEYS before the walk reads it");
         }
         if (element instanceof BuildContext.DmlElementKind.IdElement) {
             return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
@@ -5980,6 +5974,11 @@ class FieldBuilder {
                 .map(am -> (AccessorMatch.CardinalityMismatch) am)
                 .toList();
             if (cmms.isEmpty()) return new AccessorDerivation.None();
+            if (!fieldIsList) {
+                throw new IllegalStateException("single field '" + fieldName + "' over a member of '"
+                    + parentFqClassName + "' delivering a collection, which the store refuses as"
+                    + " MANY_KEYS_INTO_ONE before the walk reads it");
+            }
             String joined = cmms.stream().map(AccessorMatch.CardinalityMismatch::message)
                 .collect(Collectors.joining("; "));
             return new AccessorDerivation.CardinalityMismatch(joined);

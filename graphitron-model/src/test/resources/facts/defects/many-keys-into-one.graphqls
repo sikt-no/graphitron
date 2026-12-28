@@ -38,3 +38,29 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   MANY_KEYS_INTO_ONE, FilmsInserted.films
   NO_KEY_FROM_PARENT, FilmsCreated.keyCensus
   """)
+
+# A @table field under that type reads its rows by the keys the parent's member of its name holds, the
+# same films() returning a list of film records: FilmsCreatedOne.films, declaring one row, takes many
+# keys off one parent and draws the defect. The near miss, FilmsCreatedMany.films declaring a list over
+# the same member, draws nothing.
+type FilmsCreatedOne { films: Film }
+type FilmsCreatedMany { films: [Film] }
+
+extend type Query {
+  createdOne: [FilmsCreatedOne!]! @service(service: {
+    className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService",
+    method: "recentlyCreatedFilmsBatched"})
+  createdMany: [FilmsCreatedMany!]! @service(service: {
+    className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService",
+    method: "recentlyCreatedFilmsBatched"})
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,               coordinate
+  MANY_KEYS_INTO_ONE, FilmsCreatedOne.films
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,               coordinate
+  MANY_KEYS_INTO_ONE, FilmsCreatedMany.films
+  """)

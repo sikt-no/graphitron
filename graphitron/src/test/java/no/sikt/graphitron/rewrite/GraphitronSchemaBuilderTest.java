@@ -6171,31 +6171,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void mutationRoutineCarrierRecordElementDataFieldRejectsWithRoutineWording() {
-        // A record-element data field (a class-backed non-@table element; here Details is
-        // record-bound through the @service producer) rejects at this seat with routine
-        // wording: the payload is re-read post-commit from a catalog table, which a record
-        // element does not have.
-        var schema = build("""
-            type Details { note: String }
-            type DetailsPayload { details: Details }
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query {
-              rental: Rental
-              d: Details @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makeDummyRecord"})
-            }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): DetailsPayload
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.reason())
-            .contains("record-element data field ('details')")
-            .contains("@routine mutation field 'rentFilm'");
-    }
-
-    @Test
     void mutationRoutineCarrierIdElementDataFieldRejectsWithRoutineWording() {
         // The ID-element data field is the DELETE PK-echo permit; a routine write has no
         // PK-echo shape, so the ROUTINE carrier family refuses the element outright.
