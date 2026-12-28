@@ -245,15 +245,14 @@ public final class ConditionQuery {
      * a value is coerced into it, an argument's as {@code graphitron_occurrence_binding_extraction}
      * states it, {@code AS_SENT} for any other fill, the fill, and for an {@code ARGUMENT} the occurrence it takes, that
      * occurrence's path of names from its argument, its type's kind and whether it is a node id; for a
-     * {@code CONTEXT_KEY} the key, for a {@code SESSION_MEMBER} the member; the class the parameter
-     * delivers once its containers are peeled off, as the census states it; whether the occurrence
+     * {@code CONTEXT_KEY} the key, for a {@code SESSION_MEMBER} the member; whether the occurrence
      * it takes is read once per element of a list above it; for a node id, how it lands at the
      * parameter per node table, none where no shape fits; and for an {@code ARGUMENT} the container
      * the values are gathered in, as the binding's extraction states it.
      */
     public record Fill(int position, String parameterType, String extraction, String fill, String landing,
                        ArgumentPath path, String landingKind, boolean landingNodeId, String contextKey,
-                       String sessionMember, String element, boolean throughList, List<NodeIdShape> shapes,
+                       String sessionMember, boolean throughList, List<NodeIdShape> shapes,
                        String container) {
         public Fill {
             Objects.requireNonNull(parameterType, "parameterType");
@@ -572,7 +571,6 @@ public final class ConditionQuery {
                     coalesce(cp.FILL, inline("UNFILLED")),
                     bp.COORDINATE, lty.KIND,
                     field(coalesce(be.EXTRACTION, inline("")).eq("NODE_ID_RECORD")), cw.CONTEXT_KEY, csm.MEMBER_NAME,
-                    coalesce(mp.ELEMENT_CLASS, mp.ERASED_CLASS),
                     field(exists(selectOne().from(GRAPHITRON_OCCURRENCE_LIST_ELEMENT)
                         .where(GRAPHITRON_OCCURRENCE_LIST_ELEMENT.GRAPH_NAME.eq(cp.GRAPH_NAME),
                             GRAPHITRON_OCCURRENCE_LIST_ELEMENT.COORDINATE.eq(bp.COORDINATE)))),
@@ -652,8 +650,8 @@ public final class ConditionQuery {
                 for (var k : r.value9()) {
                     var filled = k.value7().map(x -> new Fill(x.value1(), x.value2(), x.value3(),
                         x.value4(), x.value5(), x.value5() == null ? null : paths.get(x.value5()), x.value6(),
-                        Boolean.TRUE.equals(x.value7()), x.value8(), x.value9(), x.value10(),
-                        Boolean.TRUE.equals(x.value11()), x.value12(), x.value13()));
+                        Boolean.TRUE.equals(x.value7()), x.value8(), x.value9(),
+                        Boolean.TRUE.equals(x.value10()), x.value11(), x.value12()));
                     if (!seen.add(List.of(k.value1(), k.value9()))) continue;
                     var reached = k.value8() == null ? List.<Step>of()
                         : steps.getOrDefault(List.of(k.value1(), k.value8()), List.of());

@@ -21,8 +21,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * straight to the declared parameter type, so a parameter typed as a consumer class compiled and
  * threw {@code ClassCastException} on every request. The declared type is now decided against the
  * slot by the decision the {@code @service} input-bean path makes, under the condition's policy: a
- * {@code Map}-shaped parameter passes through, a bean is built from the map where the consuming
- * coordinate is known, and everything else is a build error naming what to declare.
+ * bean is built from the map where the consuming coordinate is known, and everything else is a
+ * build error naming what to declare. A {@code Map} or {@code Object} parameter is the store's
+ * {@code INPUT_AS_MAP}, stated by the fact document {@code defects/input-as-map}.
  *
  * <p>All three slot-typed entry points are covered, since all three reach the decision through
  * {@link ServiceCatalog#reflectTableMethod}: field-level (here via {@code argMapping}),
@@ -41,44 +42,6 @@ class ConditionParameterCarrierPipelineTest {
         input CarrierNestedFilter { title: String inner: CarrierFilter }
         input CarrierInnerOnly { inner: CarrierFilter }
         """;
-
-    // ===== Map shapes pass through =====
-
-    @Test
-    void mapShapedParametersPassThroughAsDirect() {
-        for (var method : List.of("carrierMap", "carrierWildcardMap", "carrierObject")) {
-            var cf = fieldCondition(fieldLevel("filter: CarrierFilter", method, "input: filter"));
-            assertThat(argExtraction(cf, "input"))
-                .as("%s: graphql-java delivers a Map, which this type takes as it is", method)
-                .isInstanceOf(CallSiteExtraction.Direct.class);
-        }
-    }
-
-    @Test
-    void aListOfMapsOnAListSlotPassesThroughAsDirect() {
-        var cf = fieldCondition(fieldLevel("filter: [CarrierFilter!]", "carrierMapList", "input: filter"));
-        assertThat(argExtraction(cf, "input")).isInstanceOf(CallSiteExtraction.Direct.class);
-    }
-
-    @Test
-    void aMapAtAnInputFieldConditionPassesThroughAsDirect() {
-        var schema = TestSchemaHelper.buildSchema(TYPES + """
-            input FilmWrap {
-              inner: CarrierFilter @condition(condition: {className: "%s", method: "carrierMapInner"}, override: true)
-            }
-            type Query { films(wrap: FilmWrap): [Film!]! }
-            """.formatted(STUB));
-        assertThat(schema.field("Query", "films")).isNotInstanceOf(UnclassifiedField.class);
-    }
-
-    @Test
-    void aDottedPathToAnInputObjectTakesAMap() {
-        var cf = fieldCondition(fieldLevel("outer: CarrierInnerOnly", "carrierMap", "input: outer.inner"));
-        var extraction = argExtraction(cf, "input");
-        assertThat(extraction).isInstanceOf(CallSiteExtraction.NestedInputField.class);
-        assertThat(((CallSiteExtraction.NestedInputField) extraction).leaf())
-            .isInstanceOf(CallSiteExtraction.Direct.class);
-    }
 
     // ===== A bean is built where the consuming coordinate is known =====
 
@@ -173,14 +136,6 @@ class ConditionParameterCarrierPipelineTest {
         var a = assignability(schema.field("Query", "films"));
         assertThat(a.declaredType()).isEqualTo("java.lang.String");
         assertThat(a.site()).contains("parameter 'input' of condition method 'carrierString'");
-    }
-
-    @Test
-    void listShapesThatAreNotAListOfMapsAreRefused() {
-        assertThat(assignability(fieldLevel("filter: [CarrierFilter!]", "carrierMapSet", "input: filter"))
-            .coercionOutputType()).isEqualTo("java.util.List<" + MAP + ">");
-        assertThat(assignability(fieldLevel("filter: [CarrierFilter!]", "carrierMap", "input: filter"))
-            .declaredType()).isEqualTo("java.util.Map<java.lang.String, java.lang.Object>");
     }
 
     // ===== helpers =====

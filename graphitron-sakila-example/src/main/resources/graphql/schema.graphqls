@@ -1165,7 +1165,7 @@ type Query {
     projectNotesByPlainFilterConnection(filter: ProjectNotePlainFilter): [ProjectNote!]! @asConnection(defaultFirstValue: 10)
     # R330: the opptak shim shape exactly — a field-level @condition(override) on the query
     # *and* an FK-target @nodeId + @condition(override) input field. The generated QueryConditions
-    # shim accumulates two terms: the field-level customersActiveOnly(table, ...) against the root
+    # shim accumulates two terms: the field-level customersActiveOnly(table) against the root
     # customer table, and the FK-target EXISTS handing addressDistrictAlberta an aliased Address.
     # Guards the multi-filter accumulation in buildConditionMethod where soknadsmangeltyper failed.
     customersByAddressDistrictActive(filter: CustomerAddressNodeFilter!): [Customer!]!

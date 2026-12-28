@@ -77,15 +77,15 @@ public final class InputFieldConditionFixtures {
     }
 
     /**
-     * Outer field-level {@code @condition(override: true)} method. Reads the enclosing
-     * {@code filter} input argument as a Map and produces {@code film.film_id >= 2}. Paired
+     * Outer field-level {@code @condition(override: true)} method. Takes the enclosing
+     * {@code filter} input argument as a record and produces {@code film.film_id >= 2}. Paired
      * with an inner {@code filmIdCondition} method via {@code filter.filmId = "1"}, the combined
      * WHERE is {@code (film_id >= 2) AND (film_id = 1)} which matches zero rows, pinning the
      * rewrite's override semantics (inner explicit methods survive across an outer override)
      * against the legacy "outer owns everything" rule that would drop the inner predicate and
      * return films 2..5.
      */
-    public static Condition outerOverrideMethod(Table<?> table, Map<String, Object> filter) {
+    public static Condition outerOverrideMethod(Table<?> table, FilmIdFilter filter) {
         return table.field(Film.FILM.FILM_ID).ge(2);
     }
 
@@ -116,7 +116,7 @@ public final class InputFieldConditionFixtures {
      * customers; combined with {@code addressDistrictAlberta} the shim is
      * {@code (customer.activebool = true) AND EXISTS(address district = 'Alberta')}.
      */
-    public static Condition customersActiveOnly(Customer table, Map<String, Object> filter) {
+    public static Condition customersActiveOnly(Customer table) {
         return table.ACTIVEBOOL.eq(true);
     }
 

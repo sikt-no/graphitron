@@ -69,10 +69,6 @@ final class InputBeanResolver {
      * delivers, and which of those a directive admits is the directive's.
      *
      * <ul>
-     *   <li>{@link MapPassThrough}: the declared type is one graphql-java's value is assignable to,
-     *       at matching cardinality: {@code Map} or {@code Object} on a single slot, a
-     *       {@code List} of either (or a type a {@code List} is assignable to) on a list slot. The
-     *       raw cast is wire-safe.</li>
      *   <li>{@link Bean}: a consumer class to build from the map, through {@link #buildBean}.</li>
      *   <li>{@link Rejected}: the declared type is no carrier for an input object at all (not
      *       loadable, a JDK / jOOQ / enum / array type, a {@code Map} shape graphql-java does not
@@ -85,7 +81,6 @@ final class InputBeanResolver {
      * resolve, so a caller that refuses an arm must not build it first.
      */
     sealed interface SlotCarrier {
-        record MapPassThrough() implements SlotCarrier {}
         record Bean(Class<?> beanClass, GraphQLInputObjectType inputType) implements SlotCarrier {}
         record Rejected() implements SlotCarrier {}
     }
@@ -121,8 +116,10 @@ final class InputBeanResolver {
         if (elementClass == null) {
             return new SlotCarrier.Rejected();
         }
-        if (isWireMapShape(declaredTypeName, elt, elementClass, sdl.list())) {
-            return new SlotCarrier.MapPassThrough();
+        if (!elt.elementTypeName().equals("?") && (elementClass == Map.class || elementClass == Object.class)) {
+            throw new IllegalStateException("a parameter declared '" + declaredTypeName + "' takes the"
+                + " input object " + iot.getName() + " as the map graphql-java delivers, which the store"
+                + " refuses as INPUT_AS_MAP before the walk reads it");
         }
         if (Map.class.isAssignableFrom(elementClass) || elementClass.isAssignableFrom(Map.class)
                 || !looksLikeBeanCandidate(elementClass)
@@ -133,24 +130,6 @@ final class InputBeanResolver {
         // site: the same input type a @service builds into a jOOQ record is built into this
         // parameter's bean here.
         return new SlotCarrier.Bean(elementClass, iot);
-    }
-
-    /**
-     * Whether the declared type is one graphql-java's input-object value is assignable to, at the
-     * slot's cardinality: on a single slot a supertype of {@code Map}; on a list slot a
-     * {@code java.util.List} whose element is a supertype of {@code Map}, or a single type a
-     * {@code List} is assignable to ({@code Object}, {@code Collection}). A {@code Set} is not:
-     * graphql-java delivers a {@code List}.
-     */
-    private static boolean isWireMapShape(String declaredTypeName, JavaElement elt,
-            Class<?> elementClass, boolean sdlList) {
-        if (!sdlList) {
-            return !elt.list() && elementClass.isAssignableFrom(Map.class);
-        }
-        if (!elt.list()) {
-            return elementClass.isAssignableFrom(List.class);
-        }
-        return declaredTypeName.startsWith("java.util.List<") && elementClass.isAssignableFrom(Map.class);
     }
 
     /** Outcome of building a decided carrier: the extraction to install, or why it cannot be built. */
@@ -514,14 +493,11 @@ final class InputBeanResolver {
                 return new FieldResult.Fail(unlinkable.rejection());
             }
             Class<?> nestedClass = nestedLoad.loadedOrNull();
-            if (nestedClass != null && nestedClass.isAssignableFrom(Map.class)) {
-                // A member a Map is assignable to takes the delivered value whole, which the store
-                // accepts and the bean build does not carry out.
-                return new FieldResult.Fail(Rejection.structural(
-                    "parameter '" + paramName + "' on method '" + methodName + "' in class '"
-                    + className + "': nested field '" + fieldPath + "' has SDL input-object"
-                    + " type but the Java member type '" + javaElementTypeName
-                    + "' is not a viable bean class"));
+            if (nestedClass == Map.class || nestedClass == Object.class) {
+                throw new IllegalStateException("parameter '" + paramName + "' on method '"
+                    + methodName + "' in class '" + className + "': nested field '" + fieldPath
+                    + "' is an input object filling member type '" + javaElementTypeName
+                    + "', which the store refuses as INPUT_AS_MAP before the walk reads it");
             }
             if (nestedClass == null || !looksLikeBeanCandidate(nestedClass)) {
                 throw new IllegalStateException("parameter '" + paramName + "' on method '"

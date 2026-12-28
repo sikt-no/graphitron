@@ -79,11 +79,6 @@ class ConditionOverrideReaderPipelineTest {
     }
 
     @Test
-    void aMapParameterReadsTheWholeInput() {
-        assertBuilds(build("", "filter: ReaderTwo", "wholeMap", "input: filter", true));
-    }
-
-    @Test
     void aDottedPathReadsTheFieldItEndsOn() {
         assertBuilds(build("", "filter: ReaderOne", "oneString", "value: filter.title", true));
     }

@@ -662,16 +662,6 @@ public class TestServiceStub {
     }
 
     /**
-     * Takes a raw {@code Map<String, Object>} for what the SDL declares as an input-object slot.
-     * The generator rejects this shape as an anti-pattern at generation time: the only safe outcome for an
-     * input-object SDL arg is a populated typed bean. Legitimate open-ended-JSON use cases route
-     * through {@code @scalarType} on a custom scalar instead.
-     */
-    public static String runWithMapInput(java.util.Map<String, Object> input) {
-        throw new UnsupportedOperationException();
-    }
-
-    /**
      * Takes a self-referential record bean. The generator rejects recursive shapes at generation time
      * (the walker would otherwise infinite-loop).
      */

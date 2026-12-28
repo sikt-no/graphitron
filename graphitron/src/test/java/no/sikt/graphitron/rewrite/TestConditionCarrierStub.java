@@ -4,37 +4,15 @@ import org.jooq.Condition;
 import org.jooq.Table;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
  * Fixtures for the carrier a {@code @condition} parameter bound to a GraphQL input-object slot
- * receives: the {@code Map} shapes graphql-java delivers, the beans built from it, and the types
- * that are neither. Every method is a binding-shape fixture only; none is called.
+ * receives: the beans built from the map graphql-java delivers, and the types that are not one. Every method is a binding-shape fixture only; none is called.
  */
 public final class TestConditionCarrierStub {
 
     private TestConditionCarrierStub() {}
-
-    public static Condition carrierMap(Table<?> table, Map<String, Object> input) {
-        throw new UnsupportedOperationException();
-    }
-
-    public static Condition carrierWildcardMap(Table<?> table, Map<?, ?> input) {
-        throw new UnsupportedOperationException();
-    }
-
-    public static Condition carrierObject(Table<?> table, Object input) {
-        throw new UnsupportedOperationException();
-    }
-
-    public static Condition carrierMapList(Table<?> table, List<Map<String, Object>> input) {
-        throw new UnsupportedOperationException();
-    }
-
-    public static Condition carrierMapSet(Table<?> table, Set<Map<String, Object>> input) {
-        throw new UnsupportedOperationException();
-    }
 
     public static Condition carrierString(Table<?> table, String input) {
         throw new UnsupportedOperationException();
@@ -57,10 +35,13 @@ public final class TestConditionCarrierStub {
         throw new UnsupportedOperationException();
     }
 
-    /** Input-field-level twin of {@link #carrierMap}, named after the input field it sits on. */
-    public static Condition carrierMapInner(Table<?> table, Map<String, Object> inner) {
+    /** A list of records, one per element of a list of input objects an input field holds. */
+    public static Condition carrierPairList(Table<?> table, List<PairRecord> input) {
         throw new UnsupportedOperationException();
     }
+
+    /** A record mirroring {@code PairInput { actorId: Int filmId: Int! }}. */
+    public record PairRecord(Integer actorId, Integer filmId) {}
 
     public static Condition carrierSetterBean(Table<?> table, CarrierSetterBean input) {
         throw new UnsupportedOperationException();

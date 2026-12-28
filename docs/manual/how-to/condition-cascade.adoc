@@ -128,7 +128,7 @@ The second regression-fence fixture exercises the same override shape on a secon
 
 == Nested-input record conventions
 
-What a `@condition` method parameter receives for an input object is a separate matter, covered in xref:../reference/directives/condition.adoc#input-object-parameter[Input-object parameters]: the delivered `Map`, or a bean built from it that belongs to the parameter and backs no type. This section is about the input type's own carrier.
+What a `@condition` method parameter receives for an input object is a separate matter, covered in xref:../reference/directives/condition.adoc#input-object-parameter[Input-object parameters]: a record or bean built from it that belongs to the parameter and backs no type. This section is about the input type's own carrier.
 
 GraphQL input types classify into one of four carriers in the rewrite. For class-backed carriers, the backing class is reflected from the `@service` method parameter the input flows into:
 

@@ -1,43 +1,54 @@
 -- Parameter build defect rule: the rows the occurrence-builds stage writes into
--- graphitron_entry_defect. For example a @service parameter taking an input object as the map graphql-
--- java delivers gives one SERVICE_INPUT_AS_MAP row at the parameter.
--- A @service parameter taking an input object as the map graphql-java delivers, or as Object, or a
--- list of either: a map at the service boundary is a permanent anti-pattern, the service taking a
--- typed bean, or, for open-ended JSON, a custom scalar. A @condition takes the map. At the argument or
--- input field, the detail the parameter's type as declared.
-SELECT cp.graph_name,
+-- graphitron_entry_defect. For example a @service or a @condition parameter taking an input object as
+-- the map graphql-java delivers gives one INPUT_AS_MAP row at the argument.
+-- A parameter of a @service's or a @condition's call, or a member of a class either builds, taking an
+-- input object as the map graphql-java delivers, as Object, or as a list or set of either: what
+-- arrives is judged by graphitron_occurrence_value_slot, whose element class is the place's with its
+-- container peeled off, and a map has no members to check against the input object, so the place
+-- takes a record or a bean mirroring it. A root @routine's parameter bound to an input object is
+-- PARAMETER_MISMATCH whatever its type. At the argument or input field, the detail the parameter's
+-- or the member's type as declared.
+SELECT el.graph_name,
        el.source_name,
        el.source_line,
        el.source_column,
-       'SERVICE_INPUT_AS_MAP' AS code,
-       MIN(mp.parameter_type) AS detail,
+       'INPUT_AS_MAP' AS code,
+       MIN(dc.declared_class) AS detail,
        'occurrence-builds' AS stage
-  FROM graphitron_occurrence_binding_parameter cp
-  JOIN graphitron_occurrence_call_method s
-    ON s.graph_name = cp.graph_name AND s.coordinate = cp.call_coordinate AND s.call = cp.call
-   AND s.call_kind = 'SERVICE'
-  JOIN code_method_parameter mp
-    ON mp.source_name = s.method_source_name AND mp.class_name = s.method_class_name
-   AND mp.method_name = s.method_name AND mp.descriptor = s.method_descriptor
-   AND mp.position = cp.position
-  JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.coordinate
+  FROM graphitron_occurrence_value_slot vs
+  JOIN graphitron_occurrence_value_slot_parameter vp
+    ON vp.graph_name = vs.graph_name AND vp.coordinate = vs.coordinate AND vp.slot = vs.slot
+  JOIN graphitron_occurrence_call_declared_parameter_class dc
+    ON dc.graph_name = vp.graph_name AND dc.coordinate = vp.call_coordinate AND dc.call = vp.call
+   AND dc.position = vp.position
+  JOIN graphitron_occurrence_input_type it
+    ON it.graph_name = vs.graph_name AND it.coordinate = vs.coordinate AND it.type_kind = 'INPUT_OBJECT'
+  JOIN graphitron_occurrence o ON o.graph_name = vs.graph_name AND o.coordinate = vs.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
-  -- The occurrence's element is an argument or an input field, never both, so at most one of these
-  -- matches; the type it names must be an input object. Joined rather than tested in a correlated
-  -- EXISTS over a union, which H2 re-ran per candidate pair once the stage's graph filter was pushed in.
-  LEFT JOIN graphitron_argument a ON a.graph_name = o.graph_name AND a.coordinate = o.element_coordinate
-  LEFT JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-  JOIN graphitron_type t
-    ON t.graph_name = o.graph_name AND t.type_name = COALESCE(a.named_type, f.named_type)
-   AND t.kind = 'INPUT_OBJECT'
- WHERE cp.graph_name = ?1
-   -- The map or Object itself, whatever it holds, or a list of either.
-   AND (mp.erased_class IN ('java.util.Map', 'java.lang.Object')
-        OR mp.element_class IN ('java.util.Map', 'java.lang.Object'))
- GROUP BY cp.graph_name, el.source_name, el.source_line, el.source_column
+ WHERE vs.graph_name = ?1 AND vs.kind = 'PARAMETER' AND vs.stated_by IN ('SERVICE', 'CONDITION')
+   AND vs.element_class IN ('java.util.Map', 'java.lang.Object')
+ GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
--- A @condition's parameter taking a jOOQ record, built from an input object: a condition takes the
--- delivered map or a bean, a record being a row to write rather than a filter's values. At the
+-- The same at a member of a built class, an input field filling it with an input object.
+SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+       'INPUT_AS_MAP', MIN(ws.slot_type), 'occurrence-builds'
+  FROM graphitron_occurrence_value_slot vs
+  JOIN graphitron_occurrence_binding_member bm
+    ON bm.graph_name = vs.graph_name AND bm.coordinate = vs.coordinate AND bm.bound = vs.slot
+  JOIN code_write_slot ws
+    ON ws.source_name = bm.slot_source_name AND ws.class_name = bm.class_name
+   AND ws.method_name = bm.slot_method_name AND ws.descriptor = bm.slot_descriptor
+   AND ws.position = bm.slot_position
+  JOIN graphitron_occurrence_input_type it
+    ON it.graph_name = vs.graph_name AND it.coordinate = vs.coordinate AND it.type_kind = 'INPUT_OBJECT'
+  JOIN graphitron_occurrence o ON o.graph_name = vs.graph_name AND o.coordinate = vs.coordinate
+  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
+ WHERE vs.graph_name = ?1 AND vs.kind = 'MEMBER' AND vs.stated_by IN ('SERVICE', 'CONDITION')
+   AND vs.element_class IN ('java.util.Map', 'java.lang.Object')
+ GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
+UNION ALL
+-- A @condition's parameter taking a jOOQ record, built from an input object: a condition takes a
+-- record or a bean, a jOOQ record being a row to write rather than a filter's values. At the
 -- argument, the detail the record class.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
        'CONDITION_PARAMETER_RECORD', MIN(b.class_name), 'occurrence-builds'

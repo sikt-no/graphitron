@@ -3815,7 +3815,7 @@ class GraphitronSchemaBuilderTest {
             type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
             type Query {
               films(filter: PlainFilter
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "wholeFilter"}, override: true)
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "fooFilter"}, override: true)
               ): [Film!]!
             }
             """);
@@ -3885,7 +3885,7 @@ class GraphitronSchemaBuilderTest {
             type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
             type Query {
               films(filter: Outer
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "wholeFilter"}, override: true)
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "outerFilter"}, override: true)
               ): [Film!]!
             }
             """);
@@ -3937,7 +3937,7 @@ class GraphitronSchemaBuilderTest {
             type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
             type Query {
               films(filter: PlainFilter
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "wholeFilter"}, override: true)
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "fooFilter"}, override: true)
               ): [Film!]!
             }
             """,

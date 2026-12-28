@@ -617,7 +617,7 @@ static method needs no holder.
     by-type rules drifted apart by the uses they were first written for, not by what a service or a
     condition is: one rule pairs a still-open parameter with a still-open argument by the class the
     value arrives as at that place, read off `graphitron_occurrence_value_place`, so a service's input
-    object built into a record and a condition's `Map` or bean are two arriving classes, not two
+    object built into a record and a condition's record or bean are two arriving classes, not two
     rules. Either kind unfolds an input object one level, binding a parameter to the one field inside
     it with the parameter's name and type, only where exactly one unbound argument can be unfolded:
     an input object no earlier step bound, and none graphitron consumes itself (a connection's
@@ -633,12 +633,6 @@ static method needs no holder.
     vektingstallIntervall.tilVerdi"` onto `(Table t, BigDecimal fra, BigDecimal til)` is the first
     of the two typed forms. A fact document and a sakila execution test show it emitted from the
     store.
-  * **A parameter declaring `Map` or `Object` for an input object is refused** `open`, G's.
-    A stored defect, basis `GRAPHITRON` since graphitron does not mean to generate the shape, its
-    remedy naming the two typed forms, owned per defects-as-facts § Ownership. The walk's `Map`
-    pass-through goes, and typed-rejection.adoc says so. Breaking
-    for utdanningsregisteret's `searchVektingstallRange` and `filterUtdanningsinstanserByVarighet`,
-    so it lands after the typed forms, with a `BREAKING-CHANGE` footer naming the migration.
 * **A sort key's table element infers its key at the element** `open`. A sort key's `path:`
   element written `{table: ...}` names a table and leaves the foreign key to infer; the walk accepts
   one with no condition, so it still generates at the flip. Today only the join path step rules
@@ -3324,10 +3318,19 @@ not surviving the harvest, so they are recorded here as they land rather than fo
 
 ## Retired vocabulary
 
-**`ConditionBeanAtInputField`** (2026-12-29). The walk's refusal of a record or bean at an input
-field's `@condition`, a false positive: the store builds the bean at each field consuming the input
-and `ConditionEmitter` emits it, pinned by `GraphQLQueryTest`'s `inputFieldConditionRecord_*`. The
-`WireCoercionError` permit, its residue samples and its `typed-rejection.adoc` sentence went with it.
+**`SESSION_BINDING_TYPE_MISMATCH`** (2026-12-28). The defect code, its `graphitron_defect_type` row,
+its reference page and its `SessionIdentityDefects` entry and message. The argmapping-pairs arm judging
+a `$session` value against its parameter raises `PARAMETER_MISMATCH`, an `Object` parameter now
+taking the value whole; `defects/parameter-mismatch-session` claims it.
+
+**`SERVICE_INPUT_AS_MAP`, `MapPassThrough`, `takesMap` and `ConditionBeanAtInputField`**
+(2026-12-28). The `@service`-only refusal of an input object taken as a map, its reference page and
+`graphitron_defect_type` row, became `INPUT_AS_MAP`, raised from `graphitron_occurrence_value_slot`
+at every `@service` and `@condition` parameter and built member; `defects/input-as-map` claims it.
+With it went the walk's `InputBeanResolver.SlotCarrier.MapPassThrough` and `isWireMapShape`, the
+condition emitter's `ConditionEmitter.takesMap` and `ConditionQuery.Fill.element`, and
+`WireCoercionError.ConditionBeanAtInputField`: an input field's `@condition` takes a record or a bean
+the store builds at each consuming field.
 
 **`LIST_INTO_SET_UNSUPPORTED`** (2026-12-28). The deferral of a list taken as a `Set` at a
 `@condition` parameter or a member of a built class: the code, its two arms of the member fill entry

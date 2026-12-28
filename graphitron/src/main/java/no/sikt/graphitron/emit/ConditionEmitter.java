@@ -105,7 +105,7 @@ public final class ConditionEmitter {
      */
     public enum Reason {
         /** A {@code @condition} takes an input object as a bean the store states no way to build. */
-        AUTHORED_BEAN("CONDITION_PARAMETER_RECORD", "BUILT_CLASS_UNBUILDABLE", "MEMBER_UNKNOWN", "MEMBER_UNFILLED",
+        AUTHORED_BEAN("INPUT_AS_MAP", "CONDITION_PARAMETER_RECORD", "BUILT_CLASS_UNBUILDABLE", "MEMBER_UNKNOWN", "MEMBER_UNFILLED",
             "MEMBER_FILLED_TWICE", "GROUPING_LIST"),
         /**
          * A {@code @condition} is applied to a node id's table the store states no join path to, or
@@ -584,7 +584,7 @@ public final class ConditionEmitter {
                     if (fill.throughList()) {
                         return Optional.of(Reason.THROUGH_LIST);
                     }
-                    if ("INPUT_OBJECT".equals(fill.landingKind()) && !takesMap(fill)
+                    if ("INPUT_OBJECT".equals(fill.landingKind())
                             && !(builds.get(new BuildQuery.Root(call.coordinate(), fill.position(), fill.landing()))
                                 instanceof BuildQuery.Result.Built)) {
                         return Optional.of(Reason.AUTHORED_BEAN);
@@ -606,14 +606,6 @@ public final class ConditionEmitter {
             }
         }
         return Optional.empty();
-    }
-
-    /**
-     * Whether an input object's parameter takes the map graphql-java delivers rather than a bean: the
-     * class it delivers, its list peeled off, is a map or any object.
-     */
-    private static boolean takesMap(ConditionQuery.Fill fill) {
-        return "java.util.Map".equals(fill.element()) || "java.lang.Object".equals(fill.element());
     }
 
     /**
@@ -718,7 +710,7 @@ public final class ConditionEmitter {
             element = new ArgumentConversion.Element.NodeIdRecord(helper);
         } else if ("BUILT".equals(fill.extraction())
                 && builds.get(new BuildQuery.Root(call.coordinate(), fill.position(), fill.landing()))
-                    instanceof BuildQuery.Result.Built made && !takesMap(fill)) {
+                    instanceof BuildQuery.Result.Built made) {
             // An input object a bean takes: the map made into it by a helper of its own, before the call.
             var helper = name + "_build" + counter[0];
             helpers.addAll(BuildEmitter.helpers(made.build(), helper, runtime.decode()));

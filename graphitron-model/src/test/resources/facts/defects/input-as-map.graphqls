@@ -1,0 +1,116 @@
+# An input object taken as the map graphql-java delivers, as Object, or as a list or set of maps, is
+# INPUT_AS_MAP at the argument or input field, wherever it binds: a @service parameter, a @condition
+# parameter on a field, a @condition on an input field, and a member of a class a @condition builds.
+# A map has no members to check the input object against, so the place takes a record or a bean.
+# The near misses: the same input objects taken as a bean at a @service and as records at a
+# @condition, the input field's own condition taking a record, and a scalar list taken as Object,
+# which takes any scalar value whole.
+
+input ReviewDetails {
+  filmId: Int!
+  rating: Int!
+  comment: String
+}
+
+input TitleFilter { title: String }
+
+input WrappedTitle { title: String inner: TitleFilter }
+
+input InnerByMap {
+  inner: TitleFilter @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputAsMapConditionFixtures",
+      method: "innerByMap"}, override: true)
+}
+
+input InnerByRecord {
+  inner: TitleFilter @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputAsMapConditionFixtures",
+      method: "innerByRecord"}, override: true)
+}
+
+type Payload { ok: String }
+
+type Film @table(name: "film") { title: String @field(name: "title") }
+
+type Query {
+  asMap(in: ReviewDetails!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ServiceInputAsMapFixtures", method: "byMap"})
+  asObject(in: ReviewDetails!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ServiceInputAsMapFixtures", method: "byObject"})
+  asMaps(in: [ReviewDetails!]!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ServiceInputAsMapFixtures", method: "byMaps"})
+  asBean(details: ReviewDetails!): Payload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService", method: "submitWithDetails"})
+
+  filmsByMap(filter: TitleFilter): [Film!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputAsMapConditionFixtures",
+      method: "byMap"}, override: true)
+  filmsByObject(filter: TitleFilter): [Film!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputAsMapConditionFixtures",
+      method: "byObject"}, override: true)
+  filmsByMaps(filters: [TitleFilter!]): [Film!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputAsMapConditionFixtures",
+      method: "byMaps"}, override: true)
+  filmsByMapSet(filters: [TitleFilter!]): [Film!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputAsMapConditionFixtures",
+      method: "byMapSet"}, override: true)
+  filmsByMapMember(filter: WrappedTitle): [Film!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputAsMapConditionFixtures",
+      method: "byMapMember"}, override: true)
+  filmsByInnerMap(filter: InnerByMap): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByInnerRecord(filter: InnerByRecord): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByRecord(filter: TitleFilter): [Film!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmTitleRecord"}, override: true)
+  filmsByRecords(titles: [TitleFilter!]): [Film!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmTitlesRecordList"}, override: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'INPUT_AS_MAP'", rows: """
+  coordinate,                code
+  InnerByMap.inner,          INPUT_AS_MAP
+  Query.asMap(in:),          INPUT_AS_MAP
+  Query.asMaps(in:),         INPUT_AS_MAP
+  Query.asObject(in:),       INPUT_AS_MAP
+  Query.filmsByMap(filter:), INPUT_AS_MAP
+  Query.filmsByMapSet(filters:), INPUT_AS_MAP
+  Query.filmsByMaps(filters:), INPUT_AS_MAP
+  Query.filmsByObject(filter:), INPUT_AS_MAP
+  WrappedTitle.inner,        INPUT_AS_MAP
+  """)
+
+# The near misses draw no INPUT_AS_MAP.
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", where: "code = 'INPUT_AS_MAP'", rows: """
+  coordinate
+  Query.asBean(details:)
+  Query.filmsByRecord(filter:)
+  Query.filmsByRecords(titles:)
+  InnerByRecord.inner
+  """)
+
+# Nor any other defect at the conditions taking records.
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  coordinate
+  Query.filmsByRecord
+  Query.filmsByRecord(filter:)
+  Query.filmsByRecords
+  Query.filmsByRecords(titles:)
+  Query.filmsByInnerRecord
+  InnerByRecord.inner
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'INPUT_AS_MAP'",
+    rows: """
+  code,         detail
+  INPUT_AS_MAP, "java.util.Map<java.lang.String, java.lang.Object>"
+  INPUT_AS_MAP, "java.util.Map<java.lang.String, java.lang.Object>"
+  INPUT_AS_MAP, "java.util.Map<java.lang.String, java.lang.Object>"
+  INPUT_AS_MAP, "java.util.Map<java.lang.String, java.lang.Object>"
+  INPUT_AS_MAP, java.lang.Object
+  INPUT_AS_MAP, java.lang.Object
+  INPUT_AS_MAP, "java.util.List<java.util.Map<java.lang.String, java.lang.Object>>"
+  INPUT_AS_MAP, "java.util.List<java.util.Map<java.lang.String, java.lang.Object>>"
+  INPUT_AS_MAP, "java.util.Set<java.util.Map<java.lang.String, java.lang.Object>>"
+  """)

@@ -4,7 +4,6 @@ import org.jooq.Condition;
 import org.jooq.Table;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * Fixtures for which filter slots a {@code @condition(override: true)} reads: beans bound by the
@@ -29,10 +28,6 @@ public final class TestConditionReaderStub {
     }
 
     public static Condition titleOnly(Table<?> table, TitleOnlyBean input) {
-        throw new UnsupportedOperationException();
-    }
-
-    public static Condition wholeMap(Table<?> table, Map<String, Object> input) {
         throw new UnsupportedOperationException();
     }
 

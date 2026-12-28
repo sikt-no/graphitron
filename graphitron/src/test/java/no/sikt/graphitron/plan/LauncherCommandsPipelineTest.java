@@ -489,7 +489,7 @@ class LauncherCommandsPipelineTest {
             }
             type Query {
                 films(filter: FilmFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
-                    @condition(condition: {className: "%s", method: "wholeFilter"}, override: true)
+                    @condition(condition: {className: "%s", method: "ratingFilter"}, override: true)
             }
             """.formatted(STUB));
         var conditions = ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE);

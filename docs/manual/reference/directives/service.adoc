@@ -128,10 +128,11 @@ the `@service`, and one names what the client sends:
   `argMapping` paths take an argument in part, as `fra: range.fraVerdi` does, an input field none of
   them reaches, `range.tilVerdi`, is reported at that field, once, at the outermost such field: the
   value a client sends there would go nowhere. Bind it, or remove it.
-* *Taken as a map* (`SERVICE_INPUT_AS_MAP`): an input object it takes as a `Map`, an `Object` or a
-  list of either. A map at the service boundary is a permanent anti-pattern: take a typed bean, a
+* *Taken as a map* (`INPUT_AS_MAP`): an input object it takes as a `Map`, an `Object`, or a list
+  or set of either. A map has no members to check the input object against: take a typed bean, a
   record or a class with a public no-arg constructor mirroring the input object, or, for open-ended
-  JSON, declare a custom scalar with `@scalarType` and take its Java type. A `@condition` takes the map.
+  JSON, declare a custom scalar with `@scalarType` and take its Java type. A `@condition` and a
+  member of a built class are refused alike.
 
 An input object a parameter takes as a table's jOOQ record (`FilmRecord`) is built column by
 column, each input field writing the column it binds on that table:

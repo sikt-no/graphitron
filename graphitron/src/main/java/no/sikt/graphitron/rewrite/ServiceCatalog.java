@@ -855,8 +855,6 @@ class ServiceCatalog {
      * the condition's:
      *
      * <ul>
-     *   <li>{@link InputBeanResolver.SlotCarrier.MapPassThrough} keeps {@link CallSiteExtraction.Direct}.
-     *       graphql-java delivers exactly that type, so the cast is wire-safe.</li>
      *   <li>{@link InputBeanResolver.SlotCarrier.Bean} is built into a
      *       {@link CallSiteExtraction.InputBean} at a {@link ConditionSite.Consuming} site, keyed on
      *       the consuming coordinate the bound path descends from. At a {@link ConditionSite.InputField}
@@ -898,8 +896,6 @@ class ServiceCatalog {
         var beans = new InputBeanResolver(ctx);
         var slot = new InputBeanResolver.SlotSite(paramName, methodName, className);
         return switch (beans.decideCarrier(typeName, leafType)) {
-            case InputBeanResolver.SlotCarrier.MapPassThrough ignored ->
-                new ArgExtraction.Resolved(new CallSiteExtraction.Direct());
             case InputBeanResolver.SlotCarrier.Rejected ignored -> assignability(leafType, typeName, where);
             case InputBeanResolver.SlotCarrier.Bean bean -> {
                 if (InputBeanResolver.isJooqRecord(bean.beanClass())) {

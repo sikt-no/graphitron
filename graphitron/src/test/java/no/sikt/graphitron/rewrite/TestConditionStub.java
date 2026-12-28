@@ -69,8 +69,7 @@ class TestConditionStub {
     /**
      * Input-field-level {@code @condition} for a {@code NestingField} named {@code details}.
      */
-    public static Condition inputNestingCondition(org.jooq.Table<?> table,
-            java.util.Map<String, Object> details) {
+    public static Condition inputNestingCondition(org.jooq.Table<?> table, TitleRecord details) {
         throw new UnsupportedOperationException();
     }
 
@@ -107,11 +106,51 @@ class TestConditionStub {
         throw new UnsupportedOperationException();
     }
 
+    /** A record mirroring an input object with one {@code title} field. */
+    public record TitleRecord(String title) {}
+
+    /** A record mirroring an input object with one {@code foo} field. */
+    public record FooFilter(String foo) {}
+
+    /** A record mirroring an input object whose {@code details} field nests one {@code bar}. */
+    public record OuterFilter(InnerFilter details) {}
+
+    public record InnerFilter(String bar) {}
+
+    /** A record mirroring a filter of one {@code rating} list. */
+    public record RatingFilter(java.util.List<String> rating) {}
+
+    /** A record mirroring a filter of {@code pairs}, each a last name and a title. */
+    public record PairsByName(java.util.List<PairByName> pairs) {}
+
+    public record PairByName(String lastName, String title) {}
+
+    /** A record mirroring a filter of {@code pairs}, each an actor id and film ids. */
+    public record PairsByIds(java.util.List<PairByIds> pairs) {}
+
+    public record PairByIds(Integer actorId, java.util.List<Integer> filmIds) {}
+
     /**
-     * An {@code override: true} fixture that reads the whole {@code filter} argument as the delivered
-     * map, so every filter slot the override suppresses has a reader.
+     * {@code override: true} fixtures that read the whole {@code filter} argument as a record, so every
+     * filter slot the override suppresses has a reader.
      */
-    public static Condition wholeFilter(org.jooq.Table<?> table, java.util.Map<String, Object> filter) {
+    public static Condition fooFilter(org.jooq.Table<?> table, FooFilter filter) {
+        throw new UnsupportedOperationException();
+    }
+
+    public static Condition outerFilter(org.jooq.Table<?> table, OuterFilter filter) {
+        throw new UnsupportedOperationException();
+    }
+
+    public static Condition ratingFilter(org.jooq.Table<?> table, RatingFilter filter) {
+        throw new UnsupportedOperationException();
+    }
+
+    public static Condition pairsByName(org.jooq.Table<?> table, PairsByName filter) {
+        throw new UnsupportedOperationException();
+    }
+
+    public static Condition pairsByIds(org.jooq.Table<?> table, PairsByIds filter) {
         throw new UnsupportedOperationException();
     }
 
@@ -326,7 +365,7 @@ class TestConditionStub {
      */
     public static Condition tableSlotNamedLikeAnArgument(
             no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film film,
-            java.util.Map<String, Object> kriterier) {
+            TitleRecord kriterier) {
         throw new UnsupportedOperationException();
     }
 

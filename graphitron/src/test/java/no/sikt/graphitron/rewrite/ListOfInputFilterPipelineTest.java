@@ -436,7 +436,7 @@ class ListOfInputFilterPipelineTest {
             input PairFilter { pairs: [PairInput] }
             """.formatted(ACTOR_KEY) + FILM_ACTOR + """
             type Query {
-                filmActors(filter: PairFilter @condition(condition: {className: "%s", method: "wholeFilter"}, override: true)): [FilmActor!]!
+                filmActors(filter: PairFilter @condition(condition: {className: "%s", method: "pairsByName"}, override: true)): [FilmActor!]!
             }
             """.formatted(STUB));
 
@@ -455,7 +455,7 @@ class ListOfInputFilterPipelineTest {
             input PairFilter { pairs: [PairInput] }
             """ + FILM_ACTOR + """
             type Query {
-                filmActors(filter: PairFilter @condition(condition: {className: "%s", method: "wholeFilter"}, override: true)): [FilmActor!]!
+                filmActors(filter: PairFilter @condition(condition: {className: "%s", method: "pairsByIds"}, override: true)): [FilmActor!]!
             }
             """.formatted(STUB));
 
@@ -472,7 +472,7 @@ class ListOfInputFilterPipelineTest {
                 filmId: Int! @field(name: "film_id")
             }
             input PairFilter {
-                pairs: [PairInput] @condition(condition: {className: "%s", method: "carrierMapList", argMapping: "input: pairs"}, override: true)
+                pairs: [PairInput] @condition(condition: {className: "%s", method: "carrierPairList", argMapping: "input: pairs"}, override: true)
             }
             """.formatted(CARRIER_STUB) + FILM_ACTOR + """
             type Query { filmActors(filter: PairFilter): [FilmActor!]! }
