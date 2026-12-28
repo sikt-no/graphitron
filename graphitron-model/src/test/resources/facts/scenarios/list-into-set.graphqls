@@ -1,0 +1,51 @@
+# A list arrives as a java.util.List, and a parameter or a member taking it as a Set receives its
+# elements copied into one, in the list's order: at a @condition parameter and a @service parameter,
+# of beans and of strings, and at a member of the class an input object is built into, at a @condition
+# and at a @service alike. A list taken as a List is the near miss. scenarios/binding-container states
+# the same for enum constants and arrays.
+
+type Film @table(name: "film") { title: String }
+input FilmTitleInput { title: String }
+input FilmTitleSetInput { titles: [String!] }
+
+type Query {
+  filmsByTitleBeanSet(titles: [FilmTitleInput!] @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmTitlesRecordSet"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByTitleSet(titles: [String!] @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmTitlesSet"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByTitleSetBean(filter: FilmTitleSetInput @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmTitleSetBean"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByTitleBeans(titles: [FilmTitleInput!] @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmTitlesRecordList"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+  filmTitleEchoSet(by: [FilmTitleInput!]): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmTitleEchoService", method: "echoSet"})
+  filmTitleSet(titles: [String!]): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmTitleEchoService", method: "titleSet"})
+  filmTitleEchoSetBean(by: FilmTitleSetInput): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmTitleEchoService", method: "echoSetBean"})
+}
+
+# The store states the container each binding gathers its values in, a Set's as SET.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
+    where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                                 kind,      extraction, container
+  Query.filmsByTitleBeanSet(titles:),         PARAMETER, BUILT,      SET
+  Query.filmsByTitleBeanSet(titles.title:),   MEMBER,    AS_SENT,    SINGLE
+  Query.filmsByTitleSet(titles:),             PARAMETER, AS_SENT,    SET
+  Query.filmsByTitleSetBean(filter:),         PARAMETER, BUILT,      SINGLE
+  Query.filmsByTitleSetBean(filter.titles:),  MEMBER,    AS_SENT,    SET
+  Query.filmsByTitleBeans(titles:),           PARAMETER, BUILT,      LIST
+  Query.filmsByTitleBeans(titles.title:),     MEMBER,    AS_SENT,    SINGLE
+  Query.filmTitleEchoSet(by:),                PARAMETER, BUILT,      SET
+  Query.filmTitleEchoSet(by.title:),          MEMBER,    AS_SENT,    SINGLE
+  Query.filmTitleSet(titles:),                PARAMETER, AS_SENT,    SET
+  Query.filmTitleEchoSetBean(by:),            PARAMETER, BUILT,      SINGLE
+  Query.filmTitleEchoSetBean(by.titles:),     MEMBER,    AS_SENT,    SET
+  """)
+
+# None of them is refused.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

@@ -3330,6 +3330,13 @@ not surviving the harvest, so they are recorded here as they land rather than fo
 
 ## Retired vocabulary
 
+**`LIST_INTO_SET_UNSUPPORTED`** (2026-12-28). The deferral of a list taken as a `Set` at a
+`@condition` parameter or a member of a built class: the code, its two arms of the member fill entry
+defect rule, its `graphitron_defect_type` row and its reference page, and the walk's
+`IllegalStateException` naming it in `ServiceCatalog.conditionCarrier`. `ArgumentConversion` copies
+a list into a `Set` at every call, fill and build, so `scenarios/list-into-set` claims the shapes
+accepted.
+
 **`LIST_TO_ARRAY` and `ENUM_VALUE_OF_EACH`** (2026-12-28). The two values of
 `graphitron_occurrence_binding_extraction.extraction` that said a container: each binding states what
 each value is turned into (`AS_SENT`, `ENUM_VALUE_OF`, `NODE_ID_RECORD`, `BUILT`, `SCALAR_COMPONENT`)

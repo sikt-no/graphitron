@@ -1,5 +1,0 @@
-Reported at the argument or input field, naming the declared type. Valid: a `Set` of what a list's elements arrive as fits the list.
-
-A GraphQL list arrives as a `java.util.List`. A `@service` parameter declared as a `Set` receives the list's elements copied into one, and so does a parameter taking a list of Java enum constants. The generated read of a `@condition` parameter, and the build of a class an input object is made into, do not copy into a `Set` yet, so the value would arrive as the list and fail the cast.
-
-*Instead.* Take a `List` at a `@condition` parameter or a built class's member, or take the `Set` at a `@service` parameter.

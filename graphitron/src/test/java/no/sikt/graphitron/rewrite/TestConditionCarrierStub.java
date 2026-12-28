@@ -48,6 +48,10 @@ public final class TestConditionCarrierStub {
         throw new UnsupportedOperationException();
     }
 
+    public static Condition carrierRecordSet(Table<?> table, Set<CarrierRecord> input) {
+        throw new UnsupportedOperationException();
+    }
+
     /** Input-field-level twin of {@link #carrierRecord}, named after the input field it sits on. */
     public static Condition carrierRecordInner(Table<?> table, CarrierRecord inner) {
         throw new UnsupportedOperationException();
