@@ -132,9 +132,8 @@ public class GeneratorCoverageTest {
      * exactly one of {@link ParentSourceBinding#BINDING_SEAM_LEAVES} (reads the parent's backing
      * object through an outcome-answering seam), {@link ParentSourceBinding#NO_PARENT_SOURCE_LEAVES}
      * (reads no parent backing object), or {@link ParentSourceBinding#WRAPPER_INADMISSIBLE_LEAVES}
-     * (reads the parent without the seam, so
-     * {@code GraphitronSchemaValidator.validateWrapperArmSiblingPosture} forbids it beside a
-     * {@code WrapperArm} errors field). Exhaustive and disjoint, so a new field leaf fails this
+     * (reads the parent without the seam, so the store refuses it beside a {@code WrapperArm}
+     * errors field as ERRORS_IN_A_ROW). Exhaustive and disjoint, so a new field leaf fails this
      * build until its author answers the outcome question.
      */
     @Test

@@ -62,7 +62,7 @@ public class GraphitronSchemaValidator {
         schema.fields().values().forEach(field -> validateField(field, schema, types, errors));
         validateNestingParentCompat(schema, errors);
         validateOutcomeChildArmSwitch(schema, errors);
-        validateWrapperArmSiblingPosture(schema, errors);
+        requireNoRowLeafBesideErrors(schema);
         validateSessionConditionsUnderFanOut(schema, errors);
         validateTenantBindings(schema, errors);
         validateConditionEmitImplemented(schema, errors);
@@ -1497,18 +1497,14 @@ public class GraphitronSchemaValidator {
     }
 
     /**
-     * The posture-partition sibling of {@link #validateOutcomeChildArmSwitch}. That rule covers
-     * the {@code PropertyDataFetcher} registration-escape family; this one covers graphitron's
-     * own emit paths: a leaf declared in
+     * The posture-partition sibling of {@link #validateOutcomeChildArmSwitch}: a leaf declared in
      * {@link no.sikt.graphitron.rewrite.generators.ParentSourceBinding#WRAPPER_INADMISSIBLE_LEAVES}
      * reads its parent's backing object without the parent-source binding seam, so under the
-     * {@code Outcome} wrapper transport its read would land on the {@code Outcome} object itself
-     * ({@code ClassCastException} on every request). Rejecting the combination here turns "cannot
-     * appear under a wrapper payload" from folklore into a build-time rejection. First-bucket
-     * leaves need no rule (obtaining the binding is how their builders get a source expression at
-     * all), and {@code UnclassifiedField} stays with the registration-escape rule above.
+     * {@code Outcome} wrapper its read would land on the {@code Outcome} itself. Those leaves only
+     * classify on a type read off a row, and an errors field on such a type is the store's
+     * ERRORS_IN_A_ROW, so the combination never reaches the walk; meeting one is a bug.
      */
-    private void validateWrapperArmSiblingPosture(GraphitronSchema schema, List<ValidationError> errors) {
+    private static void requireNoRowLeafBesideErrors(GraphitronSchema schema) {
         for (var f : schema.fields().values()) {
             if (!(f instanceof ChildField.ErrorsField ef)) continue;
             for (var sib : schema.fieldsOf(ef.parentTypeName())) {
@@ -1518,17 +1514,10 @@ public class GraphitronSchemaValidator {
                         .WRAPPER_INADMISSIBLE_LEAVES.contains(sib.getClass())) {
                     continue;
                 }
-                errors.add(new ValidationError(
-                    sib.qualifiedName(),
-                    Rejection.structural("Field '" + sib.qualifiedName() + "' ("
-                        + sib.getClass().getSimpleName() + ") reads its parent's backing object "
-                        + "without unwrapping the Outcome wrapper, so it cannot sit beside the "
-                        + "errors field '" + ef.qualifiedName() + "' (WrapperArm transport): at "
-                        + "run time env.getSource() is the Outcome itself and the read would "
-                        + "throw ClassCastException on every request. Move the field off the "
-                        + "errors-bearing payload, or drop the errors field from this type."),
-                    sib.location()
-                ));
+                throw new IllegalStateException("Field '" + sib.qualifiedName() + "' ("
+                    + sib.getClass().getSimpleName() + ") reads its parent's row beside the errors field '"
+                    + ef.qualifiedName() + "', which the store refuses as ERRORS_IN_A_ROW before the walk"
+                    + " reads it");
             }
         }
     }

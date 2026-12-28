@@ -17,9 +17,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the typed {@code Outcome} wrapper, the transport root {@code @service} payloads already use. The
  * error arm renders a nullable data field {@code null} and a non-null plain list {@code []}, so the
  * error-arm rule (a data field must be nullable or a non-null plain list) applies to these carriers
- * exactly as it does to {@code @service} ones, and the sibling rules keyed on the
- * {@code WrapperArm} transport ({@code validateOutcomeChildArmSwitch},
- * {@code validateWrapperArmSiblingPosture}) govern the carrier's data fields.
+ * exactly as it does to {@code @service} ones, and the sibling rule keyed on the
+ * {@code WrapperArm} transport ({@code validateOutcomeChildArmSwitch}) governs the carrier's data
+ * fields.
  */
 @UnitTier
 class CarrierPayloadErrorChannelValidationTest {

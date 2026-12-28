@@ -7,7 +7,17 @@ type Film @table(name: "film") {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
   "Errors in a row of a statement, which holds no exception."
   problems: [FilmFailure]
+  "A plain type read off the film's row, its title beside its errors: the errors are as much the row's."
+  details: FilmDetails
 }
+
+type FilmDetails { title: String, errors: [FilmFailure] }
+
+"A table-bound type a catching producer returns: the producer catches into it, and its errors are a row's all the same."
+type FilmRowOutcome @table(name: "film") { title: String, errors: [FilmFailure] }
+
+"A table-bound type a write returns, read again by the keys the write hands over."
+type FilmWriteRowOutcome @table(name: "film") { title: String, errors: [FilmFailure] }
 
 input FilmInput @table(name: "film") { title: String }
 
@@ -88,7 +98,20 @@ type Mutation {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
   note: NotePayload
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+  filmRow(id: Int): FilmRowOutcome
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierWithErrorsService", method: "filmById"})
+  addFilmRow(input: FilmInput): FilmWriteRowOutcome @mutation(typeName: INSERT, table: "film")
 }
+
+# Errors beside a leaf read off a row are refused at the errors field, a row-read type's whoever
+# returns it: a plain type copied off a table's row, a table-bound type a catching service returns, and
+# one a write returns. The leaf beside them is not where the refusal lands.
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,                code
+  FilmDetails.title,         ERRORS_IN_A_ROW
+  FilmRowOutcome.title,      ERRORS_IN_A_ROW
+  FilmWriteRowOutcome.title, ERRORS_IN_A_ROW
+  """)
 
 # Every field whose value is a list of errors, whoever returns its type: the child service's and the
 # row's included, both of the type with two, and the list of one @error type. None of the five that
@@ -105,6 +128,9 @@ extend schema @expectEquals(relation: "graphitron_errors_field", rows: """
   TwicePayload,       problems,   FilmFailure
   DirectPayload,      errors,     FilmInvalid
   ConnectionOutcome,  errors,     FilmFailure
+  FilmDetails,        errors,     FilmFailure
+  FilmRowOutcome,     errors,     FilmFailure
+  FilmWriteRowOutcome, errors,    FilmFailure
   """)
 
 # The producers returning an outcome, the child service among them, and nothing else: not the type
@@ -118,6 +144,8 @@ extend schema @expectEquals(relation: "graphitron_producer_outcome", rows: """
   Film,      review,      SERVICE, ReviewPayload,      errors
   Mutation,  direct,      SERVICE, DirectPayload,      errors
   Mutation,  connectionOutcome, SERVICE, ConnectionOutcome, errors
+  Mutation,  filmRow,     SERVICE, FilmRowOutcome,     errors
+  Mutation,  addFilmRow,  INSERT,  FilmWriteRowOutcome, errors
   """)
 
 # An errors field under an object reads through an accessor, an outcome's and a nested value's alike.
@@ -145,4 +173,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   StrictValueOutcome.title,            OUTCOME_FIELD_NON_NULL
   ConnectionOutcome.films,             OUTCOME_FIELD_NON_NULL
   Film.problems,                       ERRORS_IN_A_ROW
+  FilmDetails.errors,                  ERRORS_IN_A_ROW
+  FilmRowOutcome.errors,               ERRORS_IN_A_ROW
+  FilmWriteRowOutcome.errors,          ERRORS_IN_A_ROW
   """)

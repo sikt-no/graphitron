@@ -280,9 +280,9 @@ public sealed interface ParentSourceBinding {
      * therefore cannot appear beside a {@code WrapperArm} errors field. Most are
      * inventory-absent under a class-backed payload by classifier construction (the
      * table-projection family needs a SELECT-projected parent, so
-     * {@code FieldBuilder.classifyChildFieldOnResultType} never mints them), and
-     * {@code GraphitronSchemaValidator.validateWrapperArmSiblingPosture} turns any combination
-     * into a build-time rejection rather than a request-time {@code ClassCastException}.
+     * {@code FieldBuilder.classifyChildFieldOnResultType} never mints them), and the store refuses
+     * any combination as ERRORS_IN_A_ROW before the walk reads it, rather than a request-time
+     * {@code ClassCastException}.
      * {@link GraphitronField.UnclassifiedField} belongs here for completeness; the
      * {@code PropertyDataFetcher} registration-escape family it heads is rejected by the
      * separate {@code validateOutcomeChildArmSwitch} invariant.
