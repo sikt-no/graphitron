@@ -522,7 +522,7 @@ public final class GraphitronSchemaClassGenerator {
     }
 
     /**
-     * Whether the store states a resolvable node over a table, a node whose id reads a column included:
+     * Whether the store states a resolvable node over a table, every one of which is served by its id:
      * whether the graph has the node fetcher, which registers the Node resolver.
      */
     private static boolean servesNodes(no.sikt.graphitron.model.read.StoreHandle store) {

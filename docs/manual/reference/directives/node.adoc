@@ -157,24 +157,19 @@ The build refuses a legacy shape that leaves out a `keyColumns` column, holds ex
 
 === When the table has its own `id` column
 
-A table can publish node metadata *and* have a column literally named `id`. Graphitron will not choose for you: `id` could mean the encoded global ID or the column's own value, both are legitimate, and the two are different values on the wire. The build fails until you say which:
+A table can publish node metadata *and* have a column literally named `id`. Graphitron will not choose for you: `id` could mean the encoded global ID or the column's own value, and the two are different values on the wire. The build fails until you say which. A node's own `id` is its encoded global ID, so write `@nodeId` on it, and expose the column under another field name:
 
 [source,graphql]
 ----
-type Doc implements Node @table(name: "doc") { id: ID! @nodeId }             # the global ID
-type Doc implements Node @table(name: "doc") { id: ID! @field(name: "id") }  # the raw column
+type Doc implements Node @table(name: "doc") {
+  id: ID! @nodeId                 # the global ID
+  rawId: ID! @field(name: "id")   # the raw column
+}
 ----
 
-This applies wherever a node's own `id` names a column that exists, whether the identity parameters were inferred or written in `@node`. xref:field.adoc[`@field`] is the escape hatch for exposing the column itself; note that a type whose `Node.id` is a raw column cannot round-trip through `Query.node(id:)`.
+This applies wherever a node's own `id` names a column that exists, whether the identity parameters were inferred or written in `@node` (`NODE_ID_SHADOWS_COLUMN`).
 
-The error names both remedies, so you do not need this page to resolve it:
-
-[source]
-----
-[author-error] field 'Doc.id': table 'doc' has a column named 'id' and also publishes node
-metadata, so 'id' is ambiguous. Add `@nodeId` to publish the global ID, or `@field(name: "id")`
-to expose the raw column.
-----
+A node's own `id` never reads a column: a node is a type fetched by its id, and an `id` carrying xref:field.adoc[`@field`] encodes no node id for `Query.node(id:)` to fetch it by. Such an `id` is refused at the field (`NODE_ID_READS_A_COLUMN`), on a stub and on a node inferred from its table's metadata alike. Drop `@field`, or, if the type is not meant to be a node, drop `@node` and `implements Node`.
 
 [#federation-stubs]
 === Nodes this subgraph does not resolve
@@ -234,7 +229,7 @@ An id of such a node taken in, an argument or input field written `@nodeId(typeN
 * A root operation type cannot carry `@node` (`ROOT_OPERATION_TYPE_TABLE_BOUND`), as it cannot carry `@table`: the root has no row whose key an id could encode. The roots are what the schema states, not what a type is called; see the constraints of xref:table.adoc[`@table`]. The rulings (Alf, 2026-12-01): "@table or @node on a root operation type is a refusal. Note that we can't check on the type names here. We must check on what the schema says are the root types." and "If we specify the root operation type name for Query then we must specify all root operation types."
 * The type must implement the `Node` interface (`type X implements Node ...`). Without the interface, `Query.node(id:)` cannot return the type, and `@node` alone is rejected, `@node(resolvable: false)` included; see <<federation-stubs>>.
 * `@node` itself is *optional* when the bound jOOQ class publishes node metadata. `implements Node @table(name: "x")` is then a complete node declaration and takes both values from the catalog; see <<Inferring the identity parameters>>. Write `@node` when the generator has published nothing, or to override either value.
-* The node's own `id: ID!` field does not need xref:nodeId.adoc[`@nodeId`]. The `id` field satisfying the `Node` interface on a node type is a node ID by construction. Elsewhere an `ID` slot needs the directive, except an input field or argument named for the target's own `id`, which reads as that node's ID; see the constraints of xref:nodeId.adoc[`@nodeId`]. This holds for a node a `@construct` builds too, whose `id: ID!` reads its key slots with or without `@nodeId`. The one exception is a bound table that also has a column named `id`: there the field is ambiguous and the build fails until you write `@nodeId` or `@field`; see <<When the table has its own `id` column>>.
+* The node's own `id: ID!` field does not need xref:nodeId.adoc[`@nodeId`]. The `id` field satisfying the `Node` interface on a node type is a node ID by construction. Elsewhere an `ID` slot needs the directive, except an input field or argument named for the target's own `id`, which reads as that node's ID; see the constraints of xref:nodeId.adoc[`@nodeId`]. This holds for a node a `@construct` builds too, whose `id: ID!` reads its key slots with or without `@nodeId`. The one exception is a bound table that also has a column named `id`: there the field is ambiguous and the build fails until you write `@nodeId`; see <<When the table has its own `id` column>>.
 * On a node over a table, `keyColumns` must form a primary key or another unique key on the bound table. The build fails if the columns don't form a unique constraint. On a node a `@construct` builds, `keyColumns` names slots, not columns, and is required: there is no table to check uniqueness against, so the key's uniqueness is the author's to guarantee (<<constructed-nodes>>).
 * `keyColumns` ordering matters and is part of the ID's wire format; reordering breaks already-issued IDs.
 * `typeId` collisions across types are rejected at build time, whether the `typeId` is written, defaulted, or taken from catalog metadata, and whether the types are stubs or not. If two types share a `typeId`, an id carrying it names either.

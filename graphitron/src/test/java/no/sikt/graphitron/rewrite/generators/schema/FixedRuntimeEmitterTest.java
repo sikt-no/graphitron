@@ -66,17 +66,6 @@ class FixedRuntimeEmitterTest {
             .containsExactly(GlobalUnitKind.NODE_ID_LIMIT, GlobalUnitKind.KEY_LIMITS);
     }
 
-    /**
-     * The node lookup is gated on the store's resolvable nodes, which counts a node whose id reads a
-     * column; its nodes served by id do not. The limit follows the lookup, so it is written
-     * here too, where no node is served by id, and the document's generated code compiles.
-     */
-    @Test
-    void aBuildWhoseOnlyNodeReadsItsIdFromAColumnStillHasTheNodeIdLimit() {
-        assertThat(keyLimitKinds("scenarios/node-served-by-column-id-only"))
-            .containsExactly(GlobalUnitKind.NODE_ID_LIMIT, GlobalUnitKind.KEY_LIMITS);
-    }
-
     @Test
     void aBuildWithNeitherLookupHasNoKeyLimit() {
         assertThat(FixedRuntimeEmitter.renderKeyLimits("com.example.gen", KeyLimitsEmitter.Lookups.none())).isEmpty();

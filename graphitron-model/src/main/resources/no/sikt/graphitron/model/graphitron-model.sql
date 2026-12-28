@@ -5480,7 +5480,7 @@ COMMENT ON COLUMN graphitron_node.graph_name IS 'the owning graph''s partition, 
 COMMENT ON COLUMN graphitron_node.type_name IS 'the type that is a node. A node is a row of a table or a value a @construct builds, and nothing else: @node takes effect on a type that also carries @table, or on one with no @table that some field''s @construct returns, the subtype for its backing carrying the reference that source needs, graphitron_node_over_table into graphitron_tabletype and graphitron_node_constructed into graphitron_constructed_type. A @node written on a type that is neither is a @node application in graphql_directive_application and no row here, and the anti-join between the two is where an author is told so';
 COMMENT ON COLUMN graphitron_node.type_id IS 'the wire type id this node answers to, resolved rather than as written: what the author declared where they declared one, what the backing class publishes where they did not, and the type''s own name where neither says. Never null, the last of those three always answering, so a reader encoding an id needs no fallback of its own';
 COMMENT ON COLUMN graphitron_node.type_id_origin IS 'which of the three answered, in the order they are tried: SDL_DECLARED from @node(typeId:), JOOQ_METADATA from the backing class''s __NODE_TYPE_ID, TYPE_NAME from the type itself. Carried because a diagnostic that says an id collides has to say where each came from, and because the tiers are a precedence a reader must not re-derive. The key columns'' own origin is a separate column on a separate relation, the two axes being independent: an author may declare the id and leave the columns to the catalog, or the reverse';
-COMMENT ON COLUMN graphitron_node.resolvable IS 'the resolvability the author wrote: false where the type''s first @node says resolvable: false, true otherwise, a node the backing class publishes included. A node that is not resolvable is one another subgraph owns, and a node like any other: it implements Node, its id binds, encodes and decodes like any node''s and its type id counts towards the graph''s uniqueness, and federation gets no key minted for it. Whether this subgraph fetches the node by its id is not this column alone, an id carrying @field encoding no node id: graphitron_node_served_by_id states that. A constructed node is never resolvable, having no table to fetch it from, so its row is false whatever is written, and a resolvable: true written on one is NODE_CONSTRUCTED_RESOLVABLE';
+COMMENT ON COLUMN graphitron_node.resolvable IS 'the resolvability the author wrote: false where the type''s first @node says resolvable: false, true otherwise, a node the backing class publishes included. A node that is not resolvable is one another subgraph owns, and a node like any other: it implements Node, its id binds, encodes and decodes like any node''s and its type id counts towards the graph''s uniqueness, and federation gets no key minted for it. Whether this subgraph fetches the node by its id is graphitron_node_served_by_id''s to state; an id carrying @field, which encodes no node id, is NODE_ID_READS_A_COLUMN. A constructed node is never resolvable, having no table to fetch it from, so its row is false whatever is written, and a resolvable: true written on one is NODE_CONSTRUCTED_RESOLVABLE';
 COMMENT ON COLUMN graphitron_node.backing IS 'what backs the node: TABLE, a row of the table its type is bound to, graphitron_node_over_table; CONSTRUCTED, the record a @construct builds, graphitron_node_constructed. Each backing has a subtype carrying the reference its source needs, so a reader that needs the table joins the table subtype and a constructed node drops out of it';
 CREATE INDEX graphitron_node_type_id_ix ON graphitron_node (graph_name, type_id);
 COMMENT ON INDEX graphitron_node_type_id_ix IS 'Serves the nodes stage''s entry defects, which look each node''s type id up among the graph''s other nodes to say two answer to one id, and the refusal of a foreign @nodeId(typeId:) a node of this subgraph carries.';
@@ -13074,7 +13074,7 @@ CREATE TABLE graphitron_node_served_by_id (
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_node_served_by_id IS 'A node this subgraph fetches by its id: one row per node type that is resolvable and whose own id binds the node id at its table. For example a Customer carrying @node over customer, its id unadorned, draws a row, while a @node(resolvable: false) stub and a node whose id carries @field draw none.';
+COMMENT ON TABLE graphitron_node_served_by_id IS 'A node this subgraph fetches by its id: one row per node type that is resolvable and whose own id binds the node id at its table. For example a Customer carrying @node over customer, its id unadorned, draws a row, while a @node(resolvable: false) stub draws none.';
 COMMENT ON COLUMN graphitron_node_served_by_id.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_node_served_by_id.type_name IS 'the node type, with the graph the whole key: a node is served by id or it is not. Cascading from graphitron_node, so a type that stops being a node stops being served';
 COMMENT ON COLUMN graphitron_node_served_by_id.table_source_name IS 'the catalog source of the node''s table';
@@ -13162,7 +13162,7 @@ CREATE TABLE graphitron_key_field_binding (
   -- The node id binds only as a key's sole field; the rule writes the "sole" half, which spans rows.
   CHECK (kind <> 'NODE_ID' OR position = 0)
 );
-COMMENT ON TABLE graphitron_key_field_binding IS 'One field a federation key selects on a table-bound object type, authored or synthesised, and how it binds at that type''s own table. For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row, or a COLUMN row where its id carries @field.';
+COMMENT ON TABLE graphitron_key_field_binding IS 'One field a federation key selects on a table-bound object type, authored or synthesised, and how it binds at that type''s own table. For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row.';
 COMMENT ON COLUMN graphitron_key_field_binding.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_key_field_binding.type_name IS 'the entity type the key is applied to, the coordinate of its directive application';
 COMMENT ON COLUMN graphitron_key_field_binding.directive_name IS 'always key; carried so the row references its directive application whole';
@@ -16349,6 +16349,9 @@ INSERT INTO meta_stage_write VALUES
   ('entity-key-alternatives', 'graphitron_entity_key'),
   ('entity-key-alternatives', 'graphitron_accept_shape'),
   ('nodes-served-by-id', 'graphitron_node_served_by_id'),
+  ('nodes-served-by-id', 'graphitron_entry_defect'),
+  ('nodes-served-by-id', 'graphitron_defect'),
+  ('nodes-served-by-id', 'graphitron_defect_detail'),
   ('outbox', 'graphitron_entry_defect'),
   ('outbox', 'graphitron_configuration_defect'),
   ('outbox', 'graphitron_defect'),
@@ -16885,6 +16888,7 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-tenants', 'graphitron_entry_defect', 'stage', 'occurrence-tenants'),
   ('occurrence-read-admissions', 'graphitron_entry_defect', 'stage', 'occurrence-read-admissions'),
   ('occurrence-depth-defects', 'graphitron_entry_defect', 'stage', 'occurrence-depth-defects'),
+  ('nodes-served-by-id', 'graphitron_entry_defect', 'stage', 'nodes-served-by-id'),
   ('entity-key-alternatives', 'graphitron_entry_defect', 'stage', 'entity-key-alternatives'),
   ('occurrence-values', 'graphitron_entry_defect', 'stage', 'occurrence-values'),
   ('outbox', 'graphitron_entry_defect', 'stage', 'outbox'),
@@ -18532,7 +18536,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('NODE_ID_TARGET_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_TARGET_AMBIGUOUS',
    'A node id inferred from a table binds against a table several node types declare themselves over, or under participants that resolve different nodes where one id cannot stand for all, so which node the id names is not said: name the node type.'),
   ('NODE_ID_SHADOWS_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_SHADOWS_COLUMN',
-   'An id with no directive is read as a node''s id, and the node''s table also has a column of that name: the encoded id and the raw column are different values and the SDL has not said which is meant. Write @nodeId to select the node id, or @field(name:) to select the column.'),
+   'An id with no directive is read as a node''s id, and the node''s table also has a column of that name: the encoded id and the raw column are different values and the SDL has not said which is meant. Write @nodeId to select the node id, or, other than on a node''s own id, @field(name:) to select the column.'),
   ('NODE_ID_LANDS_ON_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_LANDS_ON_TABLE',
    'A node id reaches a table other than the node''s: a written path ending elsewhere, or no path where no one foreign key joins the slot''s table to the node''s, so the key the id carries is not on the rows read, nor on the columns of the jOOQ record it is decoded into; or an id named for an interface or union whose members are neither on a table the field reads nor joined to one by a foreign key. Write or correct the @reference path to end on the node''s table.'),
   ('NODE_ID_LANDING_TYPE_DISAGREES', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_LANDING_TYPE_DISAGREES',
@@ -18585,6 +18589,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A type carries @node and does not implement the Relay Node interface, which is the contract @node publishes to clients, a node this subgraph does not resolve included, so the type cannot be promoted to a node: add implements Node.'),
   ('NODE_WITHOUT_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_WITHOUT_TABLE',
    'A type carries @node and no @table, and no @construct returns it. A node is a row of a table or a value a @construct builds, its id encoding that row''s or that value''s key, so a type with neither has nothing to be a node of.'),
+  ('NODE_ID_READS_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_READS_A_COLUMN',
+   'A node''s own id carries @field and reads a column, so it is no encoded node id and nothing can fetch the node by it, though a node is a type fetched by its id: drop @field so the id is the node''s encoded id, or drop @node so the type is no node.'),
   ('NODE_CONSTRUCTED_RESOLVABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_CONSTRUCTED_RESOLVABLE',
    'A node a @construct builds writes resolvable: true, and it has no table this subgraph could fetch it from by id, so it is never resolvable here: remove resolvable: true.'),
   ('NODE_CONSTRUCTED_KEY_MISSING', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_CONSTRUCTED_KEY_MISSING',
@@ -20363,11 +20369,11 @@ INSERT INTO meta_relation VALUES
    'The one node over a table stated once: the node id binding''s inferring rules, the target defects and the outbox''s node table each counted the nodes over a table themselves and probed for a second. Keyed by the table, which no reference it reads covers, so it is stored rather than a view the rules would read.'),
   ('graphitron_node_served_by_id', 'node-type', 'graphitron',
    'A node this subgraph fetches by its id: one row per node type that is resolvable and whose own id binds the node id at its table.',
-   'For example a Customer carrying @node over customer, its id unadorned, draws a row, while a @node(resolvable: false) stub and a node whose id carries @field draw none.',
+   'For example a Customer carrying @node over customer, its id unadorned, draws a row, while a @node(resolvable: false) stub draws none.',
    'Which nodes the node lookup serves, stated once for its two readers: the node fetcher judges an id against these nodes alone, and the entity dispatch gives each of them the node id alternative. A fact two uses need is a relation both read, so neither carries the predicate as a condition of its own. It is not a column on graphitron_node, whose stage runs before the occurrence bindings it reads exist; it is written from the rule beside it in a stage after them, referencing the id''s node id binding so that a node whose id stops carrying one stops being served.'),
   ('graphitron_key_field_binding', 'key-field', 'graphitron',
    'One field a federation key selects on a table-bound object type, authored or synthesised, and how it binds at that type''s own table.',
-   'For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row, or a COLUMN row where its id carries @field.',
+   'For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row.',
    'The one fact an entity key alternative needs that no other relation states: which of the type''s occurrence bindings each key field resolves to at the entity''s table. Everything else an alternative carries, the column, the node''s type id and key columns, the resolvability and whether the key binds in full (graphitron_entity_key), is stated elsewhere, so only the binding is stored and a reader composes the rest from the relations that state it. Keyed by the key''s directive application and the field''s place in the parse, since a key on an extension can name a field declared in another file; referencing the application, the occurrence binding (which carries the kind) and the type''s table, so a row is a binding at the type''s own table by construction. A selection with no row binds nothing there, which is the entity key stage''s refusal.'),
   ('graphitron_entity_key', 'entity-key', 'graphitron',
    'One federation key applied to a table-bound object type, authored or minted, with whether this subgraph resolves the entity by it and whether it binds in full.',

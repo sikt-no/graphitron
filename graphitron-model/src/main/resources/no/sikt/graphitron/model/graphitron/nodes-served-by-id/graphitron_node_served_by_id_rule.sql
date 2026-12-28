@@ -1,6 +1,7 @@
 -- A node this subgraph fetches by its id: resolvable, and its own id binding the node id at the
--- node's table. An id carrying @field reads a column instead and encodes no node id, so its node is
--- not fetched by id; a stub another subgraph owns is not either.
+-- node's table. A stub another subgraph owns is not fetched here. An id carrying @field reads a column
+-- and encodes no node id; the stage refuses it beside this rule, so every resolvable node over a table
+-- of a graph with no defects is served.
 SELECT n.graph_name,
        n.type_name,
        tt.table_source_name,

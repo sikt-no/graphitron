@@ -1,8 +1,7 @@
 # The nodes a subgraph fetches by their id, which Query.node judges an id against: a node that is
 # resolvable and whose own id binds the node id at its table. A stub another subgraph owns is a node
-# like any other but is not fetched here, and a node whose id carries @field reads a column, so no
-# node id is decoded for it. Generated under the output package it states, which the node lookup's
-# emitter reads.
+# like any other but is not fetched here. Generated under the output package it states, which the
+# node lookup's emitter reads.
 
 extend schema @withConfiguration(
   outputPackage: "no.sikt.graphitron.generated.facts.node_served_by_id",
@@ -21,16 +20,11 @@ type Film implements Node @table(name: "film") @node(typeId: "F") { id: ID! @nod
 # A stub: its id binds and decodes like any node's, but this subgraph does not fetch it.
 type Level implements Node @table(name: "study_level") @node(resolvable: false) { id: ID! }
 
-# Resolvable, but its id reads the address_id column: no node id to fetch it by. graphitron_node.resolvable
-# alone would count it.
-type Address implements Node @table(name: "address") @node { id: ID! @field(name: "address_id") }
-
 type Query {
   node(id: ID!): Node
   customers: [Customer!]!
   films: [Film!]!
   levels: [Level!]!
-  addresses: [Address!]!
 }
 
 extend schema @expectEquals(relation: "graphitron_node_served_by_id", rows: """
@@ -41,7 +35,6 @@ extend schema @expectEquals(relation: "graphitron_node_served_by_id", rows: """
 
 extend schema @expectEquals(relation: "graphitron_node", rows: """
   type_name, type_id,  resolvable
-  Address,   Address,  TRUE
   Customer,  Customer, TRUE
   Film,      F,        TRUE
   Level,     StudyLevel, FALSE

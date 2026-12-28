@@ -33,7 +33,7 @@ class NestedInputFieldEffectiveNonNullPipelineTest {
     void nullableEnclosingArg_nonNullInnerField_isNotEffectiveNonNull() {
         var schema = TestSchemaHelper.buildSchema("""
             type Film implements Node @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) {
-                id: ID! @field(name: "film_id")
+                id: ID!
             }
             input HentFilm {
                 filmIds: [Int!]! @field(name: "film_id")
@@ -54,7 +54,7 @@ class NestedInputFieldEffectiveNonNullPipelineTest {
     void nonNullEnclosingArg_nonNullInnerField_stayEffectiveNonNull() {
         var schema = TestSchemaHelper.buildSchema("""
             type Film implements Node @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) {
-                id: ID! @field(name: "film_id")
+                id: ID!
             }
             input HentFilm {
                 filmIds: [Int!]! @field(name: "film_id")
@@ -75,7 +75,7 @@ class NestedInputFieldEffectiveNonNullPipelineTest {
     void nonNullEnclosingArg_nullableNestingFieldWrapper_isNotEffectiveNonNull() {
         var schema = TestSchemaHelper.buildSchema("""
             type Film implements Node @table(name: "film") @node(typeId: "Film", keyColumns: ["film_id"]) {
-                id: ID! @field(name: "film_id")
+                id: ID!
             }
             input WrapperInput {
                 filmIds: [Int!]! @field(name: "film_id")

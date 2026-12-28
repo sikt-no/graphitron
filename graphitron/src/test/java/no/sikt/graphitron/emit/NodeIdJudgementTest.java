@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * over the {@code scenarios/node-served-by-id} fact document and run: an id of a node served by id
  * answers its typename, under its declared type id where it has one; an id that cannot be read as a
  * node id, and one of a served node whose key does not decode, are the client error; an id of a stub,
- * of a node whose id reads a column, or of a type the graph does not declare is {@code null}.
+ * or of a type the graph does not declare, is {@code null}.
  */
 @PipelineTier
 class NodeIdJudgementTest {
@@ -129,8 +129,6 @@ class NodeIdJudgementTest {
         // A stub another subgraph owns, its key whatever it is.
         assertThat(judged(id("StudyLevel", "BACHELOR"))).isNull();
         assertThat(judged(id("StudyLevel", "a", "b", "c"))).isNull();
-        // A node whose id reads a column, so no id of it is fetched by.
-        assertThat(judged(id("Address", 1))).isNull();
         // A type this graph does not declare.
         assertThat(judged(id("Elsewhere", 1))).isNull();
     }

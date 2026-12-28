@@ -1,0 +1,5 @@
+Reported at the node's `id` field.
+
+A node is a type fetched by its id: its own `id` carries the encoded node id, which `Query.node` and `Query.nodes` decode back into the node's key to find its row. An `id` carrying xref:directives/field.adoc[`@field(name:)`] reads a column instead, so it is no encoded node id and nothing can fetch the node by it. This holds for a type declaring `@node`, a stub declaring `@node(resolvable: false)`, and a type implementing `Node` over a table that publishes node metadata alike.
+
+*Next step.* Drop `@field` from `id`, so it is the node's encoded id, and expose the column under another field name if you need it. Or, if the type is not meant to be a node, drop `@node` (and `implements Node`); a federation entity keyed by the column is then written `@key(fields: "id")` on the type itself. See xref:directives/node.adoc[`@node`].

@@ -2,7 +2,7 @@
 -- federation synthesises alike. A field binds there when it is
 -- a single-segment selection whose occurrence binds a column of that table, or when it is the key's
 -- only field and the node's own id, which binds the node id (the id-contract ruling in
--- fact-model.adoc: an id carrying @field(name:) binds a column instead). A selection that binds
+-- fact-model.adoc; a node's id carrying @field(name:) is NODE_ID_READS_A_COLUMN). A selection that binds
 -- nothing there draws no row, which is the entity key stage's refusal. The key's entries are reached
 -- through the authored application's written position, probed on their whole key.
 SELECT a.graph_name,

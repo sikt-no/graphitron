@@ -1,4 +1,4 @@
-"A federation entity is resolved by selecting its row from its table, matching the values a key carries against that table's columns. So a resolvable @key needs a table-bound object type, selects at least one field, and every field it selects reads a column of the entity's own table, the one exception being a key whose only field is the node's own id, which carries an encoded node id the generator decodes. Each refusal is at the @key that breaks it. Whether a key is the id contract is how the id binds: an id with no @field on a node is the node's own, and one carrying @field(name:) is a column, so a key over it matches the column. An authored key spelling id is the type's id key either way, so federation mints no node key beside it."
+"A federation entity is resolved by selecting its row from its table, matching the values a key carries against that table's columns. So a resolvable @key needs a table-bound object type, selects at least one field, and every field it selects reads a column of the entity's own table, the one exception being a key whose only field is the node's own id, which carries an encoded node id the generator decodes. Each refusal is at the @key that breaks it. A node's id is always its own, never carrying @field, so a key spelling id on a node is the id contract, and federation mints no node key beside it."
 # A resolvable key on a type with no table: nothing to select it from.
 type Plain @key(fields: "plainId") {
   plainId: Int
@@ -80,10 +80,9 @@ type Staff @table(name: "staff") @node @key(fields: "id firstName") {
   firstName: String @field(name: "first_name")
 }
 
-# An id carrying @field reads a column: the key over it matches the column, accepted, and as a key
-# spelling id it stands the node key down.
+# The node another key references by its id, keyed by its own id as Actor is.
 type Rental @table(name: "rental") @node @key(fields: "id") {
-  id: ID @field(name: "rental_id")
+  id: ID
 }
 
 # An @nodeId reference carries another node's encoded id, not a column value.
@@ -138,8 +137,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   KEY_TYPE_NOT_TABLE_BOUND, Plain
   """)
 
-# A key spelling id stands the node key down whatever the id reads, Actor's node id and Rental's
-# column alike; Staff's compound key does not spell id, so it is given the node key after its own.
+# A key spelling id stands the node key down, Actor's and Rental's alike; Staff's compound key does not spell id, so it is given the node key after its own.
 extend schema @expectEquals(relation: "graphitron_minted_key", rows: """
   type_name, role, fields, resolvable, ordinal
   Staff,     NODE, id,     TRUE,       1
@@ -157,7 +155,7 @@ extend schema @expectEquals(relation: "graphitron_key_field_binding", rows: """
   Film,          0,       0,        filmId,     COLUMN
   FilmReference, 0,       0,        filmId,     COLUMN
   FilmReference, 1,       0,        filmId,     COLUMN
-  Rental,        0,       0,        id,         COLUMN
+  Rental,        0,       0,        id,         NODE_ID
   Staff,         0,       1,        firstName,  COLUMN
   Staff,         1,       0,        id,         NODE_ID
   Store,         0,       0,        storeId,    COLUMN

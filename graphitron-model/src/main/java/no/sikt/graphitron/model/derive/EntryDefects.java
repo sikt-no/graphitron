@@ -522,6 +522,10 @@ public final class EntryDefects {
     /** The table-types stage's rule, {@link TableTypes}: what a binding's table answers about it. */
     public static final Rule TABLE_TYPES = Rule.file("graphitron", "table-types", "graphitron_table_type_entry_defect_rule");
 
+    /** The nodes-served-by-id stage's rule, {@link NodesServedById}: a node whose own id reads a column. */
+    public static final Rule NODES_SERVED_BY_ID =
+        Rule.file("graphitron", "nodes-served-by-id", "graphitron_node_served_by_id_entry_defect_rule");
+
     /** The nodes stage's rule, {@link Nodes}. */
     public static final Rule NODES = Rule.file("graphitron", "nodes", "graphitron_node_entry_defect_rule");
 

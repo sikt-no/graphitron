@@ -122,8 +122,8 @@ public final class EntityResolutionBuilder {
     /**
      * The alternative one {@code @key} resolves to, or {@code null} where it resolves to none,
      * which the store refuses where the key is resolvable and lets pass where it is not. The node's
-     * own id alone, which carries an encoded node id, is the node-id alternative; an {@code id} carrying {@code @field(name:)} reads a column like any
-     * other field, so a key over it is direct (the id-contract ruling in {@code docs/architecture/explanation/fact-model.adoc}).
+     * own id alone, which carries an encoded node id, is the node-id alternative; an {@code id} carrying {@code @field(name:)}
+     * on a type that is no node reads a column like any other field, so a key over it is direct.
      */
     private static KeyAlternative buildAlternative(
         String typeName,

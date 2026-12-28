@@ -128,17 +128,13 @@ class EmitPlanTest {
     }
 
     /**
-     * The node fetcher exists exactly where the store states a resolvable node over a table: a node
-     * served by id, and a node whose id reads a column too, which Query.node answers for by finding
-     * nothing; never for a graph whose nodes another subgraph owns, nor for a plan with no store.
+     * The node fetcher exists exactly where the store states a resolvable node over a table, a node
+     * served by id; never for a graph whose nodes another subgraph owns, nor for a plan with no store.
      */
     @Test
     void queryNodeFetcherRow_appearsExactlyWhereTheStoreStatesAResolvableNode() {
         var served = TestSchemaHelper.documentPlan(FACTS, "scenarios/node-served-by-id");
         assertThat(unitNames(served, GlobalUnitKind.QUERY_NODE_FETCHER)).containsExactly("QueryNodeFetcher");
-
-        assertThat(kinds(TestSchemaHelper.documentPlan(FACTS, "scenarios/node-served-by-column-id-only")))
-            .contains(GlobalUnitKind.QUERY_NODE_FETCHER);
 
         assertThat(kinds(TestSchemaHelper.documentPlan(FACTS, "scenarios/node-stub-only")))
             .doesNotContain(GlobalUnitKind.QUERY_NODE_FETCHER);

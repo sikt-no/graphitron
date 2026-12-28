@@ -1,0 +1,44 @@
+# A node is a type fetched by its id, so its own id is its encoded node id. An id carrying @field reads
+# a column instead and encodes no node id, so nothing could fetch the node by it: NODE_ID_READS_A_COLUMN
+# at the id, on a resolvable node, a stub, and a node inferred from its table's node metadata alike.
+# Customer, the near miss, has an unadorned id, which is its encoded node id, and is served by it; and
+# Payment, no node, may call a column id.
+
+interface Node { id: ID! }
+
+# A resolvable node whose id reads the address_id column.
+type Address implements Node @table(name: "address") @node { id: ID! @field(name: "address_id") }
+
+# A stub: its id encodes and decodes like any node's, so it reads no column either.
+type Store implements Node @table(name: "store") @node(resolvable: false) { id: ID! @field(name: "store_id") }
+
+# A node by its table's node metadata, no @node written.
+type Level implements Node @table(name: "study_level") { id: ID! @field(name: "code") }
+
+# The near miss: the node's own id, unadorned.
+type Customer implements Node @table(name: "customer") @node { id: ID! }
+
+# No node: an id over a column is a field like any other.
+type Payment @table(name: "payment") { id: ID! @field(name: "payment_id") }
+
+type Query {
+  node(id: ID!): Node
+  nodes(ids: [ID!]!): [Node]
+  addresses: [Address!]!
+  stores: [Store!]!
+  levels: [Level!]!
+  customers: [Customer!]!
+  payments: [Payment!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'NODE_ID_READS_A_COLUMN'", rows: """
+  type_name, field_name, code
+  Address,   id,         NODE_ID_READS_A_COLUMN
+  Level,     id,         NODE_ID_READS_A_COLUMN
+  Store,     id,         NODE_ID_READS_A_COLUMN
+  """)
+
+extend schema @expectEquals(relation: "graphitron_node_served_by_id", rows: """
+  type_name, table_name
+  Customer,  customer
+  """)

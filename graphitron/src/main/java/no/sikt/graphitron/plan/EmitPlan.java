@@ -214,8 +214,8 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             units.singleton(GeneratedUnits.SUB_SCHEMA, "GraphitronConnectionInstrumentation")));
         globals.add(one(GlobalUnitKind.ERROR_MAPPINGS, units.errorMappings()));
         globals.add(one(GlobalUnitKind.SCHEMA_CLASS, units.singleton(GeneratedUnits.SUB_SCHEMA, "GraphitronSchema")));
-        // The node fetcher exists exactly where the store states a resolvable node over a table, a node
-        // whose id reads a column included: Query.node and Query.nodes answer for it, finding no node.
+        // The node fetcher exists exactly where the store states a resolvable node over a table, every
+        // one of which is served by its id, a node whose id reads a column being refused.
         if (store != null && servesNodes(store)) {
             globals.add(one(GlobalUnitKind.QUERY_NODE_FETCHER, units.queryNodeFetcher()));
         }

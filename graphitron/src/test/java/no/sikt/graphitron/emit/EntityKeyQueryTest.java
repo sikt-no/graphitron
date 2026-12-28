@@ -18,7 +18,8 @@ import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * {@link EntityKeyQuery}'s entities and the order of their key alternatives: over
- * {@code scenarios/entity-key-alternatives}, keys over columns, an authored id key, minted node keys
+ * {@code scenarios/entity-key-alternatives}, keys over columns, an authored id key, a key over a column
+ * a type that is no node calls id, minted node keys
  * and a compound key beside one this subgraph does not resolve by; over
  * {@code scenarios/node-id-decode-record}, a graph with nodes and no federation, which states no
  * entity, {@code Query.node} resolving its nodes apart; over
@@ -91,23 +92,13 @@ class EntityKeyQueryTest {
     }
 
     @Test
-    void aNodeWhoseIdIsAColumnIsKeyedByThatColumnAndNeverDecoded() {
+    void anEntityWhoseIdIsAColumnIsKeyedByThatColumnAndNeverDecoded() {
         var payment = entity(federated, "Payment");
         assertThat(payment.alternatives()).singleElement().isInstanceOf(Alternative.Direct.class);
         var key = (Alternative.Direct) payment.alternatives().getFirst();
         assertThat(key.identity()).isEqualTo(new Identity.Key(0));
         assertThat(key.fields()).extracting(f -> f.fieldName(), f -> f.column().columnName())
             .containsExactly(tuple("id", "payment_id"));
-    }
-
-    @Test
-    void theSynthesisedKeyOverAColumnIdMatchesTheColumn() {
-        var address = entity(federated, "Address");
-        assertThat(address.alternatives()).singleElement().isInstanceOf(Alternative.Direct.class);
-        var key = (Alternative.Direct) address.alternatives().getFirst();
-        assertThat(key.identity()).isEqualTo(new Identity.Key(0));
-        assertThat(key.fields()).extracting(f -> f.fieldName(), f -> f.column().columnName())
-            .containsExactly(tuple("id", "address_id"));
     }
 
     @Test

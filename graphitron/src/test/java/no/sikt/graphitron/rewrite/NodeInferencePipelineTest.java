@@ -221,10 +221,10 @@ class NodeInferencePipelineTest {
 
     // ===== The shadowed `id` column =====
     //
-    // Five rows, all over metadata-carrying tables. Rows 1 and 4 are the rejection: a `Node.id`
+    // Four rows, all over metadata-carrying tables. Rows 1 and 4 are the rejection: a `Node.id`
     // over a table that also has an `id` column names two different wire values, and the SDL does
-    // not choose between them, so the build refuses instead of picking. Rows 2 and 3 are the two
-    // ways to choose, and both already worked before this rule existed.
+    // not choose between them, so the build refuses instead of picking. Row 2 is the way to choose;
+    // a `@field` on a node's own id is the store's NODE_ID_READS_A_COLUMN.
 
     @Test
     void row1_bazBareIdIsAmbiguousAndRejects() {
@@ -258,19 +258,6 @@ class NodeInferencePipelineTest {
         assertThat(new GraphitronSchemaValidator().validate(schema))
             .as("the author stated the choice; nothing left to reject")
             .isEmpty();
-    }
-
-    @Test
-    void row3_fieldDirectiveExposesTheRawColumn() {
-        var schema = schema("""
-            type Baz implements Node @table(name: "baz") @node { id: ID! @field(name: "id") }
-            type Query { baz: Baz }
-            """);
-
-        var id = (ChildField.ColumnBackedField) schema.field("Baz", "id");
-        assertThat(id.compaction()).isInstanceOf(CallSiteCompaction.Direct.class);
-        assertThat(id.columns()).extracting(ColumnRef::sqlName).containsExactly("id");
-        assertThat(new GraphitronSchemaValidator().validate(schema)).isEmpty();
     }
 
     @Test
@@ -452,7 +439,7 @@ class NodeInferencePipelineTest {
     void theShadowedColumnNeedNotBeAKeyColumn() {
         // `keyed_elsewhere` keys its node id on `key_x` and separately has a column named `id`, so
         // the two readings are different columns rather than two encodings of one. Same rejection,
-        // and both remedies resolve it to visibly different values.
+        // and @nodeId resolves it to the key column, not the column named id.
         var ambiguous = schema("""
             type Ke implements Node @table(name: "keyed_elsewhere") { id: ID! name: String }
             type Query { ke: Ke }
@@ -467,14 +454,6 @@ class NodeInferencePipelineTest {
         var enc = (ChildField.ColumnBackedField) encoded.field("Ke", "id");
         assertThat(enc.compaction()).isInstanceOf(CallSiteCompaction.NodeIdEncodeKeys.class);
         assertThat(enc.columns()).extracting(ColumnRef::sqlName).containsExactly("key_x");
-
-        var pinned = schema("""
-            type Ke implements Node @table(name: "keyed_elsewhere") { id: ID! @field(name: "id") name: String }
-            type Query { ke: Ke }
-            """);
-        var raw = (ChildField.ColumnBackedField) pinned.field("Ke", "id");
-        assertThat(raw.compaction()).isInstanceOf(CallSiteCompaction.Direct.class);
-        assertThat(raw.columns()).extracting(ColumnRef::sqlName).containsExactly("id");
     }
 
     // ===== The non-goal: no metadata, no inference =====

@@ -562,7 +562,10 @@ query-root field returning the `Node` interface, as `Query.node` and `Query.node
 exception (Alf, 2026-11-04; Filip, 2026-11-20): it asks whether an id resolves in this subgraph at
 all, so a well-formed id whose type id names no node this subgraph serves by id (the nodes
 `graphitron_node_served_by_id` states: resolvable, and the `id` binding the node id) answers `null`, as an
-id of no row does, and only an id that is not well formed is the client error. A subgraph cannot tell
+id of no row does, and only an id that is not well formed is the client error. The node fetcher
+answering them is emitted where the graph has a resolvable node over a table, `@node` or inferred
+from its table's node metadata, and every such node is served by id: a node whose `id` carries
+`@field` reads a column, encodes no node id, and is refused (`NODE_ID_READS_A_COLUMN`). A subgraph cannot tell
 another subgraph's type from one that exists nowhere, and a gateway asking every subgraph for one id
 hears `null` from those that do not own it. Where
 a field answers node ids by position, as `Query.nodes` does, a malformed id fails its own position

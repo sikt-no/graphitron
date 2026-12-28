@@ -11,7 +11,7 @@ An entity is resolved by selecting its row from its table: `_entities` matches t
 [#numeric-value-size]
 A value too large to read is refused on its size, before anything parses it: on a numeric column, a number with more than 1000 fraction digits, or text longer than 2016 characters. The same bound holds for a tenant value, where a refused value is a client error (xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping]).
 
-A key over the node's own `id` is decoded rather than matched: the representation's `id` is a global node ID, decoded into the node's key columns as `Query.node` decodes it. The node's own `id` is an `id` field on a node type with no `@field`; an `id` carrying `@field(name:)` reads a column like any other field.
+A key over the node's own `id` is decoded rather than matched: the representation's `id` is a global node ID, decoded into the node's key columns as `Query.node` decodes it. The node's own `id` is the `id` field of a node type, which never carries `@field` (`NODE_ID_READS_A_COLUMN`); an `id` carrying `@field(name:)` on a type that is no node reads a column like any other field.
 
 [#representation-limit]
 A request may give `_entities` ten thousand representations. Past that the field answers `null` with a client error and reads none of them. A router sends one representation per distinct entity the query reached, so a subgraph behind large pages may need more: `Graphitron.runtime(...).withRepresentationLimit(env -> 50_000)` (xref:runtime-api.adoc#runtime-hooks[`RepresentationLimit`]).

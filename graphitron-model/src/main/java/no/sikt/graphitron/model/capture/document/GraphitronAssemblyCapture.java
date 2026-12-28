@@ -225,9 +225,9 @@ public final class GraphitronAssemblyCapture {
         // The member each occurrence with an object source reads, off the accessor paths above.
         new AnchorStage("occurrence-values", OccurrenceValues.class,
             OccurrenceValues::derive),
-        // The nodes this subgraph fetches by their id, off the node id bindings stated above.
-        new AnchorStage("nodes-served-by-id", NodesServedById.class,
-            (dsl, graph, readAt) -> NodesServedById.derive(dsl, graph)),
+        // The nodes this subgraph fetches by their id, off the node id bindings stated above, and the
+        // refusal of a node whose id reads a column.
+        new AnchorStage("nodes-served-by-id", NodesServedById.class, NodesServedById::derive),
         // The federation @key refusals, off how each key field binds at its entity's table, which the
         // two stages above state between them.
         new AnchorStage("entity-key-alternatives", EntityKeyAlternatives.class,

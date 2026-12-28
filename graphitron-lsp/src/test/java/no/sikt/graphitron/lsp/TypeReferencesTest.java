@@ -65,7 +65,7 @@ class TypeReferencesTest {
         var uses = referencesTo(doc, "Node { id");
 
         // `node` on Query, and the `Node` token of each implements.
-        var implementers = Stream.of("Customer", "Film", "Level", "Address")
+        var implementers = Stream.of("Customer", "Film", "Level")
             .map(type -> {
                 int line = doc.lineOf("type " + type + " implements Node");
                 return tuple(line, doc.column(line, "implements Node") + "implements ".length());

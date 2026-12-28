@@ -161,7 +161,8 @@ consider an sql query a private thing and each emitter should have its own").
 * **Whether the entity dispatch and the node fetcher are emitted is stated once** `done` (8686a36964;
   Alf, 2026-12-27, "Use the store for resolvable"). The entity dispatch is read from
   `graphitron_entity_key`, the node fetcher from a resolvable `graphitron_node` over a table, by
-  `EmitPlan` and `GraphitronSchemaClassGenerator` each, a node whose id reads a column included; the
+  `EmitPlan` and `GraphitronSchemaClassGenerator` each (a node whose id reads a column is refused, so
+  every such node is served by id); the
   tenant fold's node dispatch reads `graphitron_node_served_by_id`, and `NodeType.resolvable()` is gone.
 * **A read across a tenant's tables and global ones is decided in the store** `open`. A root read
   across a tenant's tables and global ones is refused by the store already (`TENANT_READ_ACROSS_SCOPES`),
