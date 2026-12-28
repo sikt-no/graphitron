@@ -710,14 +710,14 @@ public final class Steps {
     }
 
     /**
-     * The first hop of each occurrence at {@code depth} with one need, off the stage's first hop rule
-     * file: a row per such occurrence whose need's path opens on a step joining on columns with no
-     * condition, read after the steps, their columns and their methods are merged.
+     * The first hop of each need of the occurrences at {@code depth}, off the stage's first hop rule
+     * file: a row per need whose path opens on a step joining on columns with no condition, read
+     * after the steps, their columns and their methods are merged.
      */
     private static void firstHop(DSLContext dsl, String graph, int depth) {
         var h = GRAPHITRON_OCCURRENCE_FIRST_HOP;
-        List<Field<?>> key = List.of(h.GRAPH_NAME, h.COORDINATE);
-        RuleText.stage(dsl, h, key, with(key, h.TARGET_TYPE, h.POSITION, h.HOPS), atDepth(h, depth),
+        List<Field<?>> key = List.of(h.GRAPH_NAME, h.COORDINATE, h.TARGET_TYPE);
+        RuleText.stage(dsl, h, key, with(key, h.POSITION, h.HOPS), atDepth(h, depth),
             "graphitron", STAGE, "graphitron_occurrence_first_hop_rule", graph, depth);
     }
 

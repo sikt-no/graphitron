@@ -1,6 +1,7 @@
 -- Source key column rule: where a source key's value is read, per position in its key, whichever way
--- its values are read, and, where the occurrence's lift starts from it, where the lift binds that
--- value. Where the lift starts at its first hop, each of the hop's column pairs: its arrival bound,
+-- its values are read, and, for each lift the occurrence starts from it, the type the lift lands as
+-- and where it binds that value: a row per lift and position, the read column the same on every
+-- lift's row, since the lifts of one occurrence start from its one source key. Where the lift starts at its first hop, each of the hop's column pairs: its arrival bound,
 -- at the position in the key the pair's key side fills, the arrival for a key of the target and the
 -- departure for a key of the source; read off the parent's row or record, its departure, for a
 -- COLUMNS source key, and off each record a member returns, the pair's key side, for an ACCESSOR
@@ -19,6 +20,7 @@ SELECT k.graph_name,
          AS read_table,
        CASE WHEN k.read = 'ACCESSOR' AND k.key_of = 'TARGET' THEN sc.to_column ELSE sc.from_column END
          AS read_column,
+       l.landing_type,
        sc.to_source_name AS bound_source_name,
        sc.to_schema AS bound_schema,
        sc.to_table AS bound_table,
@@ -41,6 +43,7 @@ SELECT k.graph_name,
        k.read,
        kc.position AS key_position,
        k.key_source_name, k.key_schema, k.key_table, kc.column_name,
+       l.landing_type,
        CASE WHEN l.coordinate IS NOT NULL THEN k.key_source_name END,
        CASE WHEN l.coordinate IS NOT NULL THEN k.key_schema END,
        CASE WHEN l.coordinate IS NOT NULL THEN k.key_table END,

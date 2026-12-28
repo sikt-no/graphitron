@@ -77,3 +77,18 @@ extend schema @expectEquals(relation: "graphitron_ast_connection_entry", rows: "
   default_first_value, connection_name
   5,
   """)
+
+# A connection over a union of members on tables of their own pages each address's occupants in a
+# query of its own all the same: one source key off the address and a lift per member, landing as
+# that member, each starting at its hop from the address, whose columns leave on exactly address_id.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "coordinate = 'Address.occupantsConnection'", rows: """
+  coordinate,                  landing_type, origin, walks_path, path_target_type, start
+  Address.occupantsConnection, Customer,     SOURCE, TRUE,       Customer,         FIRST_HOP
+  Address.occupantsConnection, Staff,        SOURCE, TRUE,       Staff,            FIRST_HOP
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column", where: "coordinate = 'Address.occupantsConnection'", rows: """
+  coordinate,                  landing_type, key_position, read_table, read_column, bound_table, bound_column
+  Address.occupantsConnection, Customer,     0,            address,    address_id,  customer,    address_id
+  Address.occupantsConnection, Staff,        0,            address,    address_id,  staff,       address_id
+  """)
+extend schema @assertEmpty(relation: "graphitron_occurrence_lift_slot", where: "coordinate = 'Address.occupantsConnection'")

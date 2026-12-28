@@ -59,10 +59,11 @@ public final class OccurrenceLifts {
     /**
      * The source keys the producers take and the lifts their queries start from them, then the source
      * keys' members, columns and slots. A rule file per way of taking the keys states each source key
-     * with the start and path of the query it starts, none for a call: the source keys are staged off
-     * those rows, and the lifts off the ones that start a query. Pruned leaf to root and merged root to
-     * leaf, so a lift that no longer starts from its source key, or a source key no longer read the way
-     * its details say, takes them with it.
+     * with the start and path of each query it starts, a row per need the producer walks, or one row
+     * walking none, a call's starting nothing: the lifts are staged off the rows that start a query,
+     * one per need, and the source keys are those rows' source keys, each once. Pruned leaf to root
+     * and merged root to leaf, so a lift that no longer starts from its source key, or a source key no
+     * longer read the way its details say, takes them with it.
      */
     public static void write(DSLContext dsl, String graph) {
         var k = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
@@ -71,7 +72,8 @@ public final class OccurrenceLifts {
         var keyColumns = List.of(k.GRAPH_NAME, k.COORDINATE, k.READ, k.ARITY, k.KEY_SOURCE_NAME, k.KEY_SCHEMA,
             k.KEY_TABLE, k.KEY_CONSTRAINT, k.KEY_OF);
         var keyIdentity = List.of(k.GRAPH_NAME, k.COORDINATE, k.READ);
-        // The rules' rows: each source key, with the path and start of the lift starting from it.
+        // The rules' rows: each source key, with the path and start of a lift starting from it, a row
+        // per lift, so the stage is keyless until each source key is left once below.
         var ruleColumns = new java.util.ArrayList<Field<?>>(keyColumns);
         ruleColumns.add(l.PATH_TARGET_TYPE);
         ruleColumns.add(l.START);
@@ -80,15 +82,15 @@ public final class OccurrenceLifts {
         var rules = List.of("graphitron_occurrence_source_key_member_rule",
             "graphitron_occurrence_source_key_handed_rule", "graphitron_occurrence_source_key_service_rule",
             "graphitron_occurrence_source_key_selected_rule");
-        RuleText.fill(dsl, k, keyKey, ruleColumns, "graphitron", "occurrence-bindings", rules,
+        RuleText.fill(dsl, k, List.of(), ruleColumns, "graphitron", "occurrence-bindings", rules,
             Collections.nCopies(rules.size(), new Object[] {graph}));
         var liftKey = List.of(l.GRAPH_NAME, l.COORDINATE, l.LANDING_TYPE);
         var liftColumns = List.of(l.GRAPH_NAME, l.COORDINATE, l.LANDING_TYPE, l.ORIGIN, l.WALKS_PATH, l.START);
         var liftIdentity = List.of(l.GRAPH_NAME, l.COORDINATE, l.LANDING_TYPE, l.ORIGIN);
-        // Every source key whose rule states a start starts a query from it; a call's states none. It
-        // walks the need its rule names and lands as that need's type, else walks none and lands as
-        // its field's type. The re-read of the records an occurrence's own call or write returned is
-        // its own rule's.
+        // Every row whose rule states a start starts a query from its source key; a call's states none.
+        // It walks the need its rule names and lands as that need's type, a lift per need, else walks
+        // none and lands as its field's type. The re-read of the records an occurrence's own call or
+        // write returned is its own rule's.
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
@@ -103,6 +105,9 @@ public final class OccurrenceLifts {
                 ft.FIELD_NAME.eq(f.FIELD_NAME))
             .where(staged(l.START).isNotNull()));
         addRuleRows(dsl, l, liftColumns, "graphitron_occurrence_lift_result_rule", graph);
+        // Each source key once: the lifts of one producer start from its one source key, so its rows
+        // state it alike and all but one go. Rows stating it otherwise stay, and collide on its key.
+        once(dsl, k, keyColumns, l.PATH_TARGET_TYPE);
         RuleText.prune(dsl, l, liftIdentity, noCondition(), graph);
         RuleText.prune(dsl, k, keyIdentity, noCondition(), graph);
         RuleText.merge(dsl, k, keyKey, keyIdentity, keyColumns, graph);
@@ -113,33 +118,35 @@ public final class OccurrenceLifts {
                 a.SLOT_DESCRIPTOR),
             noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_source_key_accessor_rule",
             graph);
-        // Each source key's columns, with where its lift binds each, none for a call: the source key's
-        // columns staged off the rule's rows, the lift's off the ones it binds.
+        // Each source key's columns, with where each of its lifts binds each, none for a call: a row
+        // per lift and position, the source key's columns left once off the rule's rows, the lifts'
+        // off the ones they bind.
         var c = GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
         var b = GRAPHITRON_OCCURRENCE_LIFT_COLUMN;
         var columnKey = List.of(c.GRAPH_NAME, c.COORDINATE, c.KEY_POSITION);
         var columnColumns = List.of(c.GRAPH_NAME, c.COORDINATE, c.READ, c.KEY_POSITION, c.READ_SOURCE_NAME,
             c.READ_SCHEMA, c.READ_TABLE, c.READ_COLUMN);
         var columnRuleColumns = new java.util.ArrayList<Field<?>>(columnColumns);
-        columnRuleColumns.addAll(List.of(b.BOUND_SOURCE_NAME, b.BOUND_SCHEMA, b.BOUND_TABLE, b.BOUND_COLUMN));
-        RuleText.fill(dsl, c, columnKey, columnRuleColumns, "graphitron", "occurrence-bindings",
+        columnRuleColumns.addAll(List.of(b.LANDING_TYPE, b.BOUND_SOURCE_NAME, b.BOUND_SCHEMA, b.BOUND_TABLE,
+            b.BOUND_COLUMN));
+        RuleText.fill(dsl, c, List.of(), columnRuleColumns, "graphitron", "occurrence-bindings",
             "graphitron_occurrence_source_key_column_rule", graph);
         var boundKey = List.of(b.GRAPH_NAME, b.COORDINATE, b.LANDING_TYPE, b.KEY_POSITION);
         var boundColumns = List.of(b.GRAPH_NAME, b.COORDINATE, b.LANDING_TYPE, b.ORIGIN, b.KEY_POSITION,
             b.BOUND_SOURCE_NAME, b.BOUND_SCHEMA, b.BOUND_TABLE, b.BOUND_COLUMN, b.READ_SOURCE_NAME, b.READ_SCHEMA,
             b.READ_TABLE, b.READ_COLUMN);
-        // A bound column is the lift's that starts from the source key, landing as that lift does, and
-        // reads its value off the source key's column.
-        var sl0 = GRAPHITRON_OCCURRENCE_LIFT.as("source_lift");
+        // A bound column is the lift's that starts from the source key, landing as the rule's row says,
+        // and reads its value off the source key's column.
         RuleText.fill(dsl, b, List.of(), boundColumns, dsl
-            .select(List.<SelectField<?>>of(staged(c.GRAPH_NAME), staged(c.COORDINATE), sl0.LANDING_TYPE,
+            .select(List.<SelectField<?>>of(staged(c.GRAPH_NAME), staged(c.COORDINATE), staged(b.LANDING_TYPE),
                 inline("SOURCE"), staged(c.KEY_POSITION), staged(b.BOUND_SOURCE_NAME), staged(b.BOUND_SCHEMA),
                 staged(b.BOUND_TABLE), staged(b.BOUND_COLUMN), staged(c.READ_SOURCE_NAME), staged(c.READ_SCHEMA),
                 staged(c.READ_TABLE), staged(c.READ_COLUMN)))
             .from(RuleText.staged(c).as("s"))
-            .join(sl0).on(sl0.GRAPH_NAME.eq(staged(c.GRAPH_NAME)), sl0.COORDINATE.eq(staged(c.COORDINATE)),
-                sl0.ORIGIN.eq("SOURCE"))
             .where(staged(b.BOUND_COLUMN).isNotNull()));
+        // Each source key column once: every lift of a producer reads its values off the one source
+        // key's columns, so its rows state each alike and all but one go.
+        once(dsl, c, columnColumns, b.LANDING_TYPE);
         // A re-read's columns, read off the records returned, from its own rule over the lifts merged.
         addRuleRows(dsl, b, boundColumns, "graphitron_occurrence_lift_result_column_rule", graph);
         // The read column is identity too: a source key's column read another way is pruned with the
@@ -154,6 +161,31 @@ public final class OccurrenceLifts {
         RuleText.stage(dsl, sl, List.of(sl.GRAPH_NAME, sl.COORDINATE, sl.LANDING_TYPE),
             List.of(sl.GRAPH_NAME, sl.COORDINATE, sl.LANDING_TYPE), noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_lift_slot_rule",
             graph);
+    }
+
+    /**
+     * Leaves each of {@code target}'s staged rows once where the stage holds it a row per lift:
+     * deletes a staged row where another states the same {@code columns} and a lesser {@code by},
+     * the column telling one lift's row from another's. A row whose {@code by} is null, stated where
+     * nothing is lifted, is the only row of its kind. Rows that differ in any of {@code columns} all
+     * stay, so a disagreement collides on the target's key at its merge rather than one of them being
+     * kept unseen.
+     */
+    private static void once(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> columns,
+                             Field<String> by) {
+        var stage = RuleText.staged(target);
+        java.util.function.BiFunction<org.jooq.Name, String, Field<Object>> at =
+            (table, column) -> DSL.field(table.append(column), Object.class);
+        var other = DSL.name("o");
+        dsl.deleteFrom(stage)
+            .whereExists(DSL.selectOne().from(stage.as(other))
+                .where(columns.stream()
+                    .map(col -> at.apply(other, col.getName()).isNotDistinctFrom(
+                        at.apply(stage.getQualifiedName(), col.getName())))
+                    .toList())
+                .and(DSL.field(other.append(by.getName()), String.class)
+                    .lt(DSL.field(stage.getQualifiedName().append(by.getName()), String.class))))
+            .execute();
     }
 
     /**

@@ -6,9 +6,10 @@
 -- KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field; no reader takes a key off it.
 -- The query starts at the first hop where the hop's columns on the key's side, the arrival for the
 -- target's key and the departure for the source's, are exactly that key; else at the key's own
--- table. A service starts no query, so it states no lift, its start and path NULL; nor does a
--- producer with several needs, a union or an interface over several tables, no one path reaching
--- them all.
+-- table. Every need of a producer starts a query of its own from the one source key: a row per need,
+-- the source key the same on each, so a union or an interface over several tables states one lift
+-- per participant's need. A producer with no need states one row, walking none. A service starts no
+-- query, so it states one row and no lift, its start and path NULL.
 SELECT p.graph_name,
        p.coordinate,
        'ACCESSOR' AS read,
@@ -18,16 +19,8 @@ SELECT p.graph_name,
        c.table_name AS key_table,
        k.constraint_name AS key_constraint,
        c.key_of,
-       -- The need the query walks: the one its start hop is on, else the producer's one need.
-       CASE WHEN p.kind <> 'SERVICE'
-            THEN COALESCE(ck.target_type,
-                          (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
-                             FROM graphitron_path_need n
-                            WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) END
-         AS path_target_type,
+       n.target_type AS path_target_type,
        CASE WHEN p.kind = 'SERVICE' THEN NULL
-            WHEN (SELECT COUNT(*) FROM graphitron_path_need n
-                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) > 1 THEN NULL
             WHEN ck.position IS NULL THEN 'KEY_TABLE' ELSE 'FIRST_HOP' END
          AS start
   FROM graphitron_occurrence_producer p
@@ -39,8 +32,11 @@ SELECT p.graph_name,
   LEFT JOIN sql_constraint k
     ON k.source_name = c.table_source_name AND k.table_schema = c.table_schema
    AND k.table_name = c.table_name AND k.constraint_type = 'PRIMARY KEY'
+  -- Each need the query walks; a service walks none.
+  LEFT JOIN graphitron_path_need n
+    ON n.graph_name = p.graph_name AND n.coordinate = p.coordinate AND p.kind <> 'SERVICE'
   LEFT JOIN graphitron_join_path_step_column_key ck
-    ON ck.graph_name = p.graph_name AND ck.coordinate = p.coordinate AND p.kind <> 'SERVICE'
+    ON ck.graph_name = n.graph_name AND ck.coordinate = n.coordinate AND ck.target_type = n.target_type
    AND ck.side = CASE WHEN c.key_of = 'TARGET' THEN 'TO' ELSE 'FROM' END
    AND ck.key_source_name = c.table_source_name AND ck.key_schema = c.table_schema
    AND ck.key_table = c.table_name AND ck.key_constraint = k.constraint_name

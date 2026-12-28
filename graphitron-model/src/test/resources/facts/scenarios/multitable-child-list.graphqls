@@ -29,10 +29,32 @@ extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", wher
   Address.occupants, #tableKey, public.staff
   """)
 
-# A child over several tables has a need per member and no one path reaching them all, so it takes
-# its source key off the address and starts no lift from it.
+# A child over several tables has a need per member, each reached from the address by a path of its
+# own, so it takes one source key off the address, the source's primary key every need's path leaves
+# from, and starts a lift from it per need, landing as that need's participant. Each first hop leaves
+# on exactly address_id, so each lift starts at its hop, binding the address's key on the
+# participant's own foreign key column. An address has many of either, so no lift answers in slots.
 extend schema @expectEquals(relation: "graphitron_occurrence_source_key", where: "coordinate = 'Address.occupants'", rows: """
   coordinate,        read,    key_table, key_of
   Address.occupants, COLUMNS, address,   SOURCE
   """)
-extend schema @assertEmpty(relation: "graphitron_occurrence_lift", where: "coordinate = 'Address.occupants'")
+extend schema @expectEquals(relation: "graphitron_occurrence_first_hop", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        target_type, position, hops
+  Address.occupants, Customer,    0,        1
+  Address.occupants, Staff,       0,        1
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        landing_type, origin, walks_path, path_target_type, start
+  Address.occupants, Customer,     SOURCE, TRUE,       Customer,         FIRST_HOP
+  Address.occupants, Staff,        SOURCE, TRUE,       Staff,            FIRST_HOP
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        read,    key_position, read_table, read_column
+  Address.occupants, COLUMNS, 0,            address,    address_id
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        landing_type, origin, key_position, read_table, read_column, bound_table, bound_column
+  Address.occupants, Customer,     SOURCE, 0,            address,    address_id,  customer,    address_id
+  Address.occupants, Staff,        SOURCE, 0,            address,    address_id,  staff,       address_id
+  """)
+extend schema @assertEmpty(relation: "graphitron_occurrence_lift_slot", where: "coordinate = 'Address.occupants'")

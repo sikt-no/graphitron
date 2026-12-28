@@ -12,9 +12,9 @@
 -- gone misses as a row the path reaches nothing from does. The one first-hop start is the third
 -- arm's, and it is given too: a re-read under a routine starts at the hop whose arrival columns are
 -- exactly the target's primary key, the routine's rows locating the target's key table; where no such
--- hop is found the arm writes no row, rather than a start it did not find. A producer with several
--- needs, a union or an interface over several tables, starts no query, no one path reaching them
--- all: its source key is stated, its start NULL.
+-- hop is found the arm writes no row, rather than a start it did not find. Every need of a producer
+-- starts a query of its own from the one source key: a row per need, the source key the same on
+-- each, so a union or an interface over several tables states one lift per participant's need.
 --
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
@@ -32,14 +32,12 @@ SELECT p.graph_name,
        st.table_name AS key_table,
        k.constraint_name AS key_constraint,
        'TARGET' AS key_of,
-       (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
-          FROM graphitron_path_need n
-         WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) AS path_target_type,
-       CASE WHEN (SELECT COUNT(*) FROM graphitron_path_need n
-                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) > 1 THEN NULL ELSE 'KEY_TABLE' END AS start
+       n.target_type AS path_target_type,
+       'KEY_TABLE' AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphitron_path_need n ON n.graph_name = p.graph_name AND n.coordinate = p.coordinate
   JOIN graphitron_occurrence_source_table st
     ON st.graph_name = p.graph_name AND st.coordinate = p.coordinate
   LEFT JOIN sql_constraint k
@@ -59,13 +57,11 @@ SELECT p.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source os
                     WHERE os.graph_name = st.graph_name AND os.coordinate = st.coordinate
                       AND os.tables = 'MANY')
-   AND EXISTS (SELECT 1 FROM graphitron_path_need n
-                WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_path_need n
+   AND NOT EXISTS (SELECT 1 FROM graphitron_path_need n2
                      LEFT JOIN graphitron_path pa
-                       ON pa.graph_name = n.graph_name AND pa.coordinate = n.coordinate
-                      AND pa.target_type = n.target_type
-                    WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate
+                       ON pa.graph_name = n2.graph_name AND pa.coordinate = n2.coordinate
+                      AND pa.target_type = n2.target_type
+                    WHERE n2.graph_name = p.graph_name AND n2.coordinate = p.coordinate
                       AND (pa.origin IS NULL OR pa.origin <> 'EMPTY'))
 UNION ALL
 -- A selection under a record handed over whose path takes a step, whatever key it rides, or whose
@@ -87,13 +83,9 @@ SELECT p.graph_name,
        st.table_name AS key_table,
        k.constraint_name AS key_constraint,
        'SOURCE' AS key_of,
-       -- The need the query walks: the one whose first hop leaves on the key, else the producer's one need.
-       COALESCE(ck.target_type,
-                (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(n.target_type) END
-                   FROM graphitron_path_need n
-                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)) AS path_target_type,
-       CASE WHEN (SELECT COUNT(*) FROM graphitron_path_need n
-                  WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate) > 1 THEN NULL ELSE 'KEY_TABLE' END AS start
+       -- The need the query walks, each in a row of its own; none where the producer has no need.
+       n.target_type AS path_target_type,
+       'KEY_TABLE' AS start
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_occurrence_source_table st
@@ -103,13 +95,7 @@ SELECT p.graph_name,
    AND k.table_name = st.table_name AND k.constraint_type = 'PRIMARY KEY'
   LEFT JOIN graphitron_occurrence_producer_cardinality pc
     ON pc.graph_name = o.graph_name AND pc.coordinate = o.parent_coordinate
-  LEFT JOIN graphitron_join_path_step_column_key ck
-    ON ck.graph_name = p.graph_name AND ck.coordinate = p.coordinate AND ck.side = 'FROM'
-   AND ck.key_source_name = st.table_source_name AND ck.key_schema = st.table_schema
-   AND ck.key_table = st.table_name AND ck.key_constraint = k.constraint_name
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_first_hop fh
-                WHERE fh.graph_name = ck.graph_name AND fh.coordinate = ck.coordinate
-                  AND fh.target_type = ck.target_type AND fh.position = ck.position)
+  LEFT JOIN graphitron_path_need n ON n.graph_name = p.graph_name AND n.coordinate = p.coordinate
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
    -- The field is declared on a type bound to no table.
    AND EXISTS (SELECT 1 FROM graphitron_field f

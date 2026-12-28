@@ -1,6 +1,6 @@
 -- First hop rule: the rows the occurrence-depths stage writes into graphitron_occurrence_first_hop.
--- For each occurrence at the depth ?2 with exactly one need, the first step of that need's path where
--- it joins on columns and carries no condition, and how many steps the path takes.
+-- For each need of each occurrence at the depth ?2, the first step of the need's path where it joins
+-- on columns and carries no condition, and how many steps the path takes.
 SELECT n.graph_name, n.coordinate, n.target_type, s.position,
        (SELECT COUNT(*) FROM graphitron_join_path_step a
          WHERE a.graph_name = n.graph_name AND a.coordinate = n.coordinate
@@ -12,9 +12,6 @@ SELECT n.graph_name, n.coordinate, n.target_type, s.position,
     ON s.graph_name = n.graph_name AND s.coordinate = n.coordinate AND s.target_type = n.target_type
    AND s.position = 0
  WHERE n.graph_name = ?1
-   AND NOT EXISTS (SELECT 1 FROM graphitron_path_need n2
-                    WHERE n2.graph_name = n.graph_name AND n2.coordinate = n.coordinate
-                      AND n2.target_type <> n.target_type)
    AND EXISTS (SELECT 1 FROM graphitron_join_path_step_column c
                 WHERE c.graph_name = s.graph_name AND c.coordinate = s.coordinate
                   AND c.target_type = s.target_type AND c.position = s.position)

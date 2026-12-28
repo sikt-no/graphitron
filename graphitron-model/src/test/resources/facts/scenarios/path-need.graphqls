@@ -281,3 +281,25 @@ extend schema @expectEquals(relation: "graphitron_path_need_table",
   Query.filmsByLanguageName(name:), Film,        ,              language,      Language
   Query.languages(id:),             Language,    language,      language,      Language
   """)
+
+# The union's needs share one source key, the film_actor row's primary key every need's path leaves
+# from, and each starts a lift from it landing as its member. Alone, Film's one hop would key on
+# film's own key, the arrival's, and start at the hop; beside Language that key is not one both share,
+# and the hop does not leave on exactly film_actor's two-column key, so each lift starts at the key's
+# own table and walks its whole path.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key", where: "coordinate = 'FilmActor.credits'", rows: """
+  coordinate,        read,    arity, key_table,  key_constraint,  key_of
+  FilmActor.credits, COLUMNS, ONE,   film_actor, film_actor_pkey, SOURCE
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "coordinate = 'FilmActor.credits'", rows: """
+  coordinate,        landing_type, origin, walks_path, path_target_type, start
+  FilmActor.credits, Film,         SOURCE, TRUE,       Film,             KEY_TABLE
+  FilmActor.credits, Language,     SOURCE, TRUE,       Language,         KEY_TABLE
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column", where: "coordinate = 'FilmActor.credits'", rows: """
+  coordinate,        landing_type, key_position, read_table, read_column, bound_table, bound_column
+  FilmActor.credits, Film,         0,            film_actor, actor_id,    film_actor,  actor_id
+  FilmActor.credits, Film,         1,            film_actor, film_id,     film_actor,  film_id
+  FilmActor.credits, Language,     0,            film_actor, actor_id,    film_actor,  actor_id
+  FilmActor.credits, Language,     1,            film_actor, film_id,     film_actor,  film_id
+  """)

@@ -223,8 +223,9 @@ type Mutation {
 # that hop carries no condition and its columns on the key's side are exactly the key (Film.actors,
 # Language.films, Category.children), not where it carries one (Film.conditionedActors) or its columns
 # there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language); else at the key's
-# own table. A producer with several needs, a union over several tables, takes its source key and
-# starts no lift, no one path reaching every member (Query.referredFilm.referrer). A selection
+# own table. A producer with several needs, a union over several tables, takes one source key and
+# starts a lift from it per need, landing as that need's member (Query.referredFilm.referrer, one
+# record, and Query.referredFilm.referrers, a list, each landing as Content and as Inventory). A selection
 # under a record handed over starts at the key's own table whatever its first hop and wherever the
 # producer handing it sits, the producer's output being given: the record is found by its key
 # before the path's first hop (Query.filmDetailsBatch.inventories, Query.categoryKeys.children under
@@ -295,6 +296,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "orig
   Query.occupantsBatch.occupants,           AddressOccupant,  KEY_TABLE
   Query.schemaAEvents.events,               Event,            KEY_TABLE
   Query.handedReferredFilm.film,            FilmReferrer,     KEY_TABLE
+  Query.referredFilm.referrer,              Content,          KEY_TABLE
+  Query.referredFilm.referrer,              Inventory,        KEY_TABLE
+  Query.referredFilm.referrers,             Content,          KEY_TABLE
+  Query.referredFilm.referrers,             Inventory,        KEY_TABLE
   Query.filmBox.details.language,           Language,         KEY_TABLE
   Mutation.rentFilmPayload.rental,          Rental,           FIRST_HOP
   Film.languageSplit,                       Language,         FIRST_HOP
@@ -331,6 +336,26 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lift_column",
   Query.recentlyCreatedFilmsBatched.films, SOURCE, 0,            film,       film_id,     film,        film_id
   Query.occupantsBatch.occupants,          SOURCE, 0,            address,    address_id,  address,     address_id
   """)
+
+# A lift per member of a union under a record handed over, each starting at the key's own table, the
+# film the record is: each binds film_id there, read off the record, and walks on to its member's
+# table. The source key's column is one, whichever lift reads it.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key_column",
+    where: "coordinate LIKE 'Query.referredFilm.%'", rows: """
+  coordinate,                   read,    key_position, read_table, read_column
+  Query.referredFilm.referrer,  COLUMNS, 0,            film,       film_id
+  Query.referredFilm.referrers, COLUMNS, 0,            film,       film_id
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_column",
+    where: "coordinate LIKE 'Query.referredFilm.%'", rows: """
+  coordinate,                   landing_type, origin, key_position, read_table, read_column, bound_table, bound_column
+  Query.referredFilm.referrer,  Content,      SOURCE, 0,            film,       film_id,     film,        film_id
+  Query.referredFilm.referrer,  Inventory,    SOURCE, 0,            film,       film_id,     film,        film_id
+  Query.referredFilm.referrers, Content,      SOURCE, 0,            film,       film_id,     film,        film_id
+  Query.referredFilm.referrers, Inventory,    SOURCE, 0,            film,       film_id,     film,        film_id
+  """)
+# A film has many inventory items and many contents, so neither lift answers in slots.
+extend schema @assertEmpty(relation: "graphitron_occurrence_lift_slot", where: "coordinate LIKE 'Query.referredFilm.%'")
 
 # A child of a row graphitron selected is never a lift off records handed over. Film.details.language
 # sits under the film row a plain FilmSplitDetails passes on, its path taking a step, which is all the
@@ -380,9 +405,9 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_reach",
   Query.categoryKeys.children, Category,    0,        KEY_MANY
   """)
 
-# The first hop of an occurrence with one need, where it joins on columns with no condition, and how
-# many steps its path takes. Film.conditionedActors' first hop carries a condition and
-# Query.referredFilm.referrer has several needs, so neither has a row.
+# The first hop of each need of an occurrence, where it joins on columns with no condition, and how
+# many steps its path takes. Film.conditionedActors' first hop carries a condition, so it has no row;
+# Query.referredFilm.referrer has a need per member, each opening on a hop from film, so a row each.
 extend schema @expectEquals(relation: "graphitron_occurrence_first_hop", rows: """
   coordinate,                       target_type, position, hops
   Category.children,                Category,    0,        1
@@ -398,6 +423,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_first_hop", rows: "
   Query.filmBox.details.language,   Language,    0,        1
   Query.filmDetailsBatch.inventories, Inventory, 0,        1
   Query.filmDetailsBatch.language,  Language,    0,        1
+  Query.referredFilm.referrer,      Content,     0,        1
+  Query.referredFilm.referrer,      Inventory,   0,        1
+  Query.referredFilm.referrers,     Content,     0,        1
+  Query.referredFilm.referrers,     Inventory,   0,        1
   """)
 
 # A member that could hand a producer its keys states the table its records are of and whose key

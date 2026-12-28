@@ -233,7 +233,14 @@ public final class ChildLoadQuery {
             .forEach(row -> frames.put(row.coordinate(), row));
         var out = new LinkedHashMap<String, Load>();
         for (var load : query(store, admitted, false, true, frames, overParticipants, discriminated)) {
-            out.put(load.coordinate(), load);
+            // One load per admitted read: an occurrence lifting a query per participant table is
+            // TABLE_PARTICIPANTS, never admitted, so a second lift of origin SOURCE at an admitted
+            // coordinate is a drift a later load would silently replace.
+            if (out.put(load.coordinate(), load) != null) {
+                throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                    + load.coordinate() + " and states it more than one lift from its source key; only a read"
+                    + " over participants on tables of their own lifts several, and the admission holds those back");
+            }
         }
         if (!out.keySet().equals(admitted)) {
             var missing = new java.util.TreeSet<>(admitted);
