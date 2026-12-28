@@ -482,6 +482,7 @@ public class RuleGraph {
             case "--path" -> g.path(g.known(args[1]), g.known(args[2]));
             case "--edges" -> { g.edges.forEach(e -> System.out.println("EDGE " + e.from() + " " + e.to() + " " + e.by()));
                 g.rules.forEach(r -> System.out.println("RULE " + r.name() + " " + r.target() + " " + String.join(",", r.reads().relations()) + (r.told() ? " told" : " guess"))); }
+            case "--columns" -> { g.rules.forEach(r -> System.out.println(r.name() + " " + String.join(",", r.reads().columns()))); g.relations.values().forEach(r -> r.columns().forEach(c -> System.err.println(r.name() + " " + c))); }
             case "--reach" -> { for (var r : g.relations.keySet()) System.out.println("REACH " + r + " " + String.join(",", g.walk(r, true, true).keySet())); }
             default -> g.show(low(args[0]));
         }

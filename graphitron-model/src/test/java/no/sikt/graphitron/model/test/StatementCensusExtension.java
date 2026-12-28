@@ -79,6 +79,14 @@ public final class StatementCensusExtension implements BeforeAllCallback {
         }
     };
 
+    /** Each distinct statement text from each place: how often it ran and the most rows it touched. */
+    private static final Map<String, Trace> TRACES = new ConcurrentHashMap<>();
+
+    private static final class Trace {
+        final LongAdder executions = new LongAdder();
+        final java.util.concurrent.atomic.AtomicInteger rows = new java.util.concurrent.atomic.AtomicInteger();
+    }
+
     private static final class Cost {
         final LongAdder executions = new LongAdder();
         final LongAdder prepares = new LongAdder();
@@ -104,6 +112,7 @@ public final class StatementCensusExtension implements BeforeAllCallback {
 
         private static final String PREPARING = StatementCensusExtension.class.getName() + ".preparing";
         private static final String EXECUTING = StatementCensusExtension.class.getName() + ".executing";
+        private static final String TRACED = StatementCensusExtension.class.getName() + ".traced";
         private static final String COST = StatementCensusExtension.class.getName() + ".cost";
 
         @Override
@@ -133,6 +142,16 @@ public final class StatementCensusExtension implements BeforeAllCallback {
         @Override
         public void executeStart(ExecuteContext ctx) {
             String origin = origin();
+            String text = ctx.sql() != null ? ctx.sql() : ctx.batchSQL().length > 0 ? ctx.batchSQL()[0] : null;
+            if (text != null) {
+                var trace = TRACES.computeIfAbsent(origin + "\t" + site() + "\t"
+                    + text.replaceAll("--[^\n]*", " ").replaceAll("\\s+", " "), s -> new Trace());
+                trace.executions.increment();
+                if (origin.equals("main") && ctx.query() != null && text.indexOf('?') >= 0) {
+                    RuleArms.ask(ctx.connection(), text, ctx.query().getBindValues());
+                }
+                ctx.data(TRACED, trace);
+            }
             if (ctx.batchSQL().length > 1) {
                 for (String sql : ctx.batchSQL()) {
                     record(origin, sql);
@@ -149,10 +168,33 @@ public final class StatementCensusExtension implements BeforeAllCallback {
         }
 
         @Override
+        public void resultEnd(ExecuteContext ctx) {
+            if (ctx.data(TRACED) instanceof Trace trace && ctx.result() != null) {
+                trace.rows.accumulateAndGet(ctx.result().size(), Math::max);
+            }
+        }
+
+        @Override
         public void end(ExecuteContext ctx) {
+            if (ctx.data(TRACED) instanceof Trace trace) {
+                trace.rows.accumulateAndGet(ctx.rows(), Math::max);
+                for (int rows : ctx.batchRows()) {
+                    trace.rows.accumulateAndGet(rows, Math::max);
+                }
+            }
             if (ctx.data(COST) instanceof Cost cost && ctx.data(EXECUTING) instanceof Long started) {
                 cost.executeNanos.add(System.nanoTime() - started);
             }
+        }
+
+        /** The statement's place: the first two frames outside the libraries and the rule writer. */
+        private static String site() {
+            return WALKER.walk(frames -> frames
+                .filter(frame -> !library(frame.getClassName())
+                    && !frame.getClassName().startsWith("no.sikt.graphitron.model.rules.RuleText"))
+                .limit(2)
+                .map(frame -> frame.getClassName() + "#" + frame.getMethodName() + ":" + frame.getLineNumber())
+                .collect(java.util.stream.Collectors.joining(" ")));
         }
 
         private static String origin() {
@@ -210,10 +252,15 @@ public final class StatementCensusExtension implements BeforeAllCallback {
                 .append('\t').append(cost.executeNanos.sum() / 1_000_000)
                 .append(key, tab, key.length()).append('\n');
         });
+        var traces = new StringBuilder();
+        TRACES.forEach((key, trace) -> traces.append(trace.executions.sum()).append('\t').append(trace.rows.get())
+            .append('\t').append(key).append('\n'));
         String module = Path.of(System.getProperty("user.dir")).getFileName().toString();
         String suffix = module + "-" + ProcessHandle.current().pid() + ".tsv";
         try {
             Files.createDirectories(directory);
+            Files.writeString(directory.resolve("traces-" + suffix), traces, StandardCharsets.UTF_8);
+            Files.writeString(directory.resolve("arms-" + suffix), RuleArms.report(), StandardCharsets.UTF_8);
             Files.writeString(directory.resolve("statements-" + suffix), lines, StandardCharsets.UTF_8);
             Files.writeString(directory.resolve("prepares-" + suffix), costs, StandardCharsets.UTF_8);
         } catch (IOException e) {

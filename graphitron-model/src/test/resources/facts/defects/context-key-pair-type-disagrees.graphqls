@@ -1,0 +1,19 @@
+# context-key-type-disagrees with the key written in argMapping: brukerId fills a Long and a long,
+# each by a $context pair, so each pair is refused, the detail as contextArguments states it.
+
+type Query {
+  brukerBoxed: Int @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SessionMemberService",
+      method: "brukerOf", argMapping: "brukerId: $context.brukerId"})
+  brukerPrimitive: Int @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SessionMemberService",
+      method: "brukerOfPrimitive", argMapping: "brukerId: $context.brukerId"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code = 'CONTEXT_KEY_TYPE_DISAGREES'
+  """, rows: """
+  coordinate
+  Query.brukerBoxed
+  Query.brukerPrimitive
+  """)

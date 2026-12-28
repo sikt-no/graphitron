@@ -23,3 +23,17 @@ What to trust:
 - **What a rule writes** is exact unless the answer says it is guessed from the rule's columns.
 - **What Java reads and writes** is read off the text: a relation passed around as a variable is missed, and
   what Java derives is listed as possible, apart from the rest.
+
+## What the tests run
+
+`Census.java` reads what a test run recorded and says which rule files ran, which arms of their unions
+never yielded a row, and which tables no query of main code reads, with the plan weight
+`ViewComplexityTest` gives each such arm. H2 parses every statement over the store's own DDL.
+
+```bash
+mvn install -Plocal-db -T 1C -Dgraphitron.statementCensus=$DIR
+java -cp <h2.jar>:<graphitron-store-functions.jar> .claude/skills/rule-graph/Census.java $DIR report.html
+```
+
+It also writes `report.html.edges`, `.readers` and `.cost.tsv`. An arm it lists is one no test makes
+yield: write the fact document that does, or delete the arm if nothing can.
