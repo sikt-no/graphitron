@@ -115,7 +115,7 @@ the `@service`, and one names what the client sends:
   input objects.
 * *Primitive taking null* (`PRIMITIVE_BOUND_TO_NULLABLE`): the argument or input field a primitive
   parameter or bean member takes, an `int` or a `boolean`, is nullable, or is read through an input
-  object that is, and a primitive has no null to take. Make the argument non-null, or declare the
+  object that is (for a member, a grouping inside the bean), and a primitive has no null to take. Make the argument non-null, or declare the
   boxed type, `Integer` for `int`.
 * *Missing constant* (`ENUM_CONSTANT_MISSING`): a GraphQL enum value it takes as a Java enum constant
   names no constant the enum declares, its `@field(name:)` or else its own name, so `Enum.valueOf`

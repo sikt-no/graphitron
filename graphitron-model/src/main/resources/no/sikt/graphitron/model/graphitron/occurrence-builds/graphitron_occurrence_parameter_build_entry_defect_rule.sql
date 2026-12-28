@@ -106,7 +106,10 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- The same at a member of the class an input object is built into: an input field of a nullable type
--- filling a primitive record component or setter. At the input field, the detail the member's type.
+-- filling a primitive record component or setter, or one read through a nullable grouping inside the
+-- object, any step below the occurrence the object is built at. A step above it leaves the whole
+-- object absent, which a primitive member never meets. At the input field, the detail the member's
+-- type.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
        'PRIMITIVE_BOUND_TO_NULLABLE', MIN(ws.slot_type), 'occurrence-builds'
   FROM graphitron_occurrence_binding_member bm
@@ -114,11 +117,16 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
     ON ws.source_name = bm.slot_source_name AND ws.class_name = bm.class_name
    AND ws.method_name = bm.slot_method_name AND ws.descriptor = bm.slot_descriptor
    AND ws.position = bm.slot_position
+  JOIN graphitron_occurrence_built_class bc
+    ON bc.graph_name = bm.graph_name AND bc.coordinate = bm.parent_coordinate AND bc.class_name = bm.class_name
   JOIN graphitron_occurrence o ON o.graph_name = bm.graph_name AND o.coordinate = bm.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE bm.graph_name = ?1
    AND ws.slot_type IN ('boolean', 'byte', 'char', 'short', 'int', 'long', 'float', 'double')
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
+                 JOIN graphitron_occurrence_argument_step b0
+                   ON b0.graph_name = st.graph_name AND b0.coordinate = st.coordinate
+                  AND b0.step_coordinate = bc.built_at
                 WHERE st.graph_name = bm.graph_name AND st.coordinate = bm.coordinate
-                  AND st.step_coordinate = bm.coordinate AND NOT st.non_null)
+                  AND st.depth > b0.depth AND NOT st.non_null)
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column

@@ -365,8 +365,8 @@ public final class BuildEmitter {
     /**
      * A member's value, read off its map and made into what the member takes by
      * {@link ArgumentConversion}, as the binding's stored extraction and container say: the statements
-     * declaring it are added to {@code method}, and the value is answered. A primitive member taking
-     * the value as sent and left out takes its type's default.
+     * declaring it are added to {@code method}, and the value is answered. A primitive member is
+     * never left out: the store refuses one a nullable value reaches as PRIMITIVE_BOUND_TO_NULLABLE.
      */
     private static CodeBlock value(MethodSpec.Builder method, BuildQuery.Member member, String name,
                                    NodeIdDecodeEmitter.Runtime runtime, int[] counter, List<MethodSpec> out) {
@@ -377,14 +377,6 @@ public final class BuildEmitter {
             throw bug.apply("has no extraction the store states");
         }
         var container = ArgumentConversion.container(member.container(), bug);
-        if ("AS_SENT".equals(member.extraction()) && container == ArgumentConversion.Container.SINGLE
-                && slotType.isPrimitive()) {
-            var maps = maps(member.path(), counter);
-            var read = CodeBlock.of("$L.get($S)", maps.last(), member.path().getLast());
-            var made = CodeBlock.of("$L instanceof $T number$L ? number$L : $L", read, slotType.box(), ++counter[0],
-                counter[0], defaultOf(slotType));
-            return maps.guard().isEmpty() ? made : CodeBlock.of("($L ? $L : $L)", maps.guard(), made, defaultOf(slotType));
-        }
         ArgumentConversion.Element element = switch (member.extraction()) {
             case "NODE_ID_RECORD" -> {
                 // Decoded as a parameter is: a list of node ids each into a record of its own.
@@ -431,17 +423,4 @@ public final class BuildEmitter {
         }
         return new Maps(CodeBlock.join(conditions, " && "), at);
     }
-
-    /** What a member no field fills is made with: zero or false for a primitive, else null. */
-    private static CodeBlock defaultOf(TypeName type) {
-        if (TypeName.BOOLEAN.equals(type)) return CodeBlock.of("false");
-        if (TypeName.CHAR.equals(type)) return CodeBlock.of("'\\0'");
-        if (TypeName.INT.equals(type)) return CodeBlock.of("0");
-        if (TypeName.LONG.equals(type)) return CodeBlock.of("0L");
-        if (TypeName.FLOAT.equals(type)) return CodeBlock.of("0F");
-        if (TypeName.DOUBLE.equals(type)) return CodeBlock.of("0D");
-        if (type.isPrimitive()) return CodeBlock.of("($T) 0", type);
-        return CodeBlock.of("null");
-    }
-
 }
