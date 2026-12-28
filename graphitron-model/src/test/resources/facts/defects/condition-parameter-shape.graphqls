@@ -6,11 +6,14 @@
 # and filmsMatchingAny's list of Int, which matchingAny's Object takes whole. byHeldMember's parameter
 # is a member of a parameterised class, Holder<String>.Inner, which the condition cannot declare a
 # local of yet: PARAMETER_TYPE_UNSPELLED. filmsByHeld's String is no Holder<String>.Inner either, so
-# the fit refuses it too.
+# the fit refuses it too. An input object is no String either: filmsByTitleInput fills titled's title
+# with one, PARAMETER_MISMATCH.
 
 enum MpaaRating { G PG PG_13 R NC_17 }
 
 type Film @table(name: "film") { title: String }
+
+input FilmTitleInput { title: String }
 
 type Query {
   filmsByRatings(rating: [MpaaRating!]): [Film!]! @condition(condition: {
@@ -28,6 +31,9 @@ type Query {
   filmsMatchingAny(values: [Int!]): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.ConditionParameterShapeFixtures",
       method: "matchingAny"}, override: true)
+  filmsByTitleInput(title: FilmTitleInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionParameterShapeFixtures",
+      method: "titled"}, override: true)
   filmsByHeld(held: String): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.ConditionParameterShapeFixtures",
       method: "byHeldMember"}, override: true)
@@ -46,6 +52,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   PARAMETER_MISMATCH, Query.filmsByRatings
   PARAMETER_MISMATCH, Query.filmsByLength
   PARAMETER_MISMATCH, Query.filmsByHeld
+  PARAMETER_MISMATCH, Query.filmsByTitleInput
   """)
 
 # Whether each value fits where it lands, which each mismatch above reads.

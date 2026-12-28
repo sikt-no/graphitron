@@ -200,34 +200,6 @@ class ServiceCatalog {
     }
 
     /**
-     * Post-reflection typo guard for {@code argMapping} overrides: verifies each explicit
-     * override target ({@code javaTarget} differs from the path head) is among the parameter names
-     * a binding may target. Returns a failure message naming the directive site, the target, and
-     * that name set, or {@code null} when every target resolves. On the {@code @condition} path the
-     * set is the admitted shape's bindable names, table slots excluded, so the message lists only
-     * names an {@code argMapping} entry may actually name.
-     *
-     * <p>Identity entries skip the guard: an unresolved identity entry produces the per-parameter
-     * "does not match any GraphQL argument" error in the main loop, which is already actionable.
-     */
-    private static String checkOverrideTargets(Map<String, PathExpr> argByJavaName,
-                                               Set<String> paramNames,
-                                               String methodName, String className) {
-        for (var entry : argByJavaName.entrySet()) {
-            String javaTarget = entry.getKey();
-            PathExpr path = entry.getValue();
-            if (path.isHead() && javaTarget.equals(path.headName())) continue;
-            if (!paramNames.contains(javaTarget)) {
-                return "argMapping entry '" + javaTarget + ": " + path.asString()
-                    + "' references Java parameter '" + javaTarget
-                    + "', but method '" + methodName + "' in class '" + className
-                    + "' has parameters " + formatNameSet(paramNames);
-            }
-        }
-        return null;
-    }
-
-    /**
      * The binding shape a set of same-named {@code @condition} declarations agrees on, and the
      * only thing {@link #reflectTableMethod} reads past admission. Built exclusively by
      * {@link #admitConditionShape} from declarations that agree on arity, static-ness and return
@@ -598,18 +570,17 @@ class ServiceCatalog {
             emitParametersWarning();
         }
         String tableTypoGuard = checkConditionOverrideTargets(argByJavaName,
-            shape.bindableParamNames(), shape.reservedTableSlotNames(), methodName, className);
+            shape.reservedTableSlotNames(), methodName, className);
         if (tableTypoGuard != null) {
             return new ServiceReflectionResult(null, Rejection.structural(tableTypoGuard));
         }
         for (var entry : sessionBound.entrySet()) {
             if (!shape.bindableParamNames().contains(entry.getKey())) {
-                return new ServiceReflectionResult(null, Rejection.structural(
-                    "argMapping entry '" + entry.getKey() + ": " + entry.getValue().raw()
-                        + "' names no bindable parameter of method '" + methodName + "' in class '"
-                        + className + "'" + (shape.reservedTableSlotNames().contains(entry.getKey())
-                            ? " — the Table<?> slot is reserved" : "")
-                        + "; available parameter names are " + shape.bindableParamNames()));
+                throw new IllegalStateException("argMapping entry '" + entry.getKey() + ": "
+                    + entry.getValue().raw() + "' names no bindable parameter of method '" + methodName
+                    + "' in class '" + className + "', which the store refuses as"
+                    + " ARGMAPPING_PARAMETER_UNKNOWN (SESSION_BINDING_TYPE_MISMATCH at the table"
+                    + " parameter) before the walk reads it");
             }
         }
         var params = new ArrayList<MethodRef.Param>();
@@ -622,8 +593,9 @@ class ServiceCatalog {
             var bindable = (ShapeSlot.Bindable) slot;
             String pName = bindable.name();
             if (pName == null) {
-                return new ServiceReflectionResult(null,
-                    new ReflectionError.ParameterNamesMissing(className, methodName));
+                throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                    + "' was compiled without parameter names, which the store refuses as"
+                    + " PARAMETER_NAMES_MISSING before the walk reads it");
             }
             String typeName = bindable.typeName();
             TypeName javaType = bindable.javaType();
@@ -777,9 +749,9 @@ class ServiceCatalog {
         var javaMethod = ((MethodPick.Picked) pick).method();
         int mods = javaMethod.getModifiers();
         if (!java.lang.reflect.Modifier.isStatic(mods) || !java.lang.reflect.Modifier.isPublic(mods)) {
-            return new ServiceReflectionResult(null,
-                Rejection.structural("method '" + methodName + "' in class '" + className
-                + "' must be public static"));
+            throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                + "' is not public static, which the store refuses as CODE_REFERENCE_METHOD_UNFIT"
+                + " (CODE_REFERENCE_METHOD_NOT_FOUND where it is not public) before the walk reads it");
         }
         if (javaMethod.getParameterCount() != 1
                 || !org.jooq.Table.class.isAssignableFrom(javaMethod.getParameterTypes()[0])
@@ -866,17 +838,15 @@ class ServiceCatalog {
 
     /**
      * Override-target check for {@link #reflectTableMethod}'s {@code @condition} callers:
-     * rejects argMapping entries that target a reserved {@code Table<?>} parameter slot, then
-     * defers to {@link #checkOverrideTargets} for missing-parameter detection.
+     * rejects argMapping entries that target a reserved {@code Table<?>} parameter slot. An entry
+     * naming no parameter at all the store refuses as {@code ARGMAPPING_PARAMETER_UNKNOWN} before
+     * the walk reads it.
      *
      * <p>The one place a table slot's <em>name</em> is read set-wide. {@code reservedTableSlotNames}
      * is the union across every admitted declaration, so a target hitting any admitted table slot
-     * renders the reserved-slot message no matter which declaration named the slot; the
-     * fall-through below receives {@code bindableParamNames} instead, so its message lists only
-     * names an {@code argMapping} entry may actually target.
+     * renders the reserved-slot message no matter which declaration named the slot.
      */
     private static String checkConditionOverrideTargets(Map<String, PathExpr> argByJavaName,
-                                                        Set<String> bindableParamNames,
                                                         Set<String> reservedTableSlotNames,
                                                         String methodName, String className) {
         var tableParamNames = reservedTableSlotNames;
@@ -891,7 +861,7 @@ class ServiceCatalog {
                     + " bound to a GraphQL argument";
             }
         }
-        return checkOverrideTargets(argByJavaName, bindableParamNames, methodName, className);
+        return null;
     }
 
     private void emitParametersWarning() {
@@ -1401,13 +1371,6 @@ class ServiceCatalog {
             return Optional.of(new ContainerSplit(ContainerKind.SINGLE, cls));
         }
         return Optional.empty();
-    }
-
-    /** Formats a set of names as a sorted bracketed list, or {@code (none)} when empty. */
-    private static String formatNameSet(Set<String> names) {
-        return names.isEmpty()
-            ? "(none)"
-            : names.stream().sorted().collect(Collectors.joining(", ", "[", "]"));
     }
 
     // ===== Result container =====

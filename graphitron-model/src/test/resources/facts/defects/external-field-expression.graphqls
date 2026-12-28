@@ -3,7 +3,8 @@
 # whose one parameter the table fills. On a table-bound type the table is the type's own; on a nesting
 # type, an object type with no @table read off its parent's row, it is the parent's, the chain's
 # anchor. The refusals sit beside them: a reference resolving to a method @externalField cannot
-# call, at the code-references stage; a method typed on a table the field's values are not rows of,
+# call, at the code-references stage, an instance method among them, and one not public, which is no
+# method the reading reads; a method typed on a table the field's values are not rows of,
 # at the occurrence-bindings stage, by its class or by its record argument; and a written @reference
 # path beside it, which that stage defers.
 # A method typed on any table is the near miss.
@@ -23,6 +24,12 @@ type Film @table(name: "film") {
   "combine(Film, Film) takes two tables."
   combine: String
     @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmFields"})
+  "instanceTitle(Film) is a lifter but no static method."
+  instanceTitle: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.UnfitLifters"})
+  "hiddenTitle(Film) is a static lifter but not public, which the reading does not read."
+  hiddenTitle: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.UnfitLifters"})
   "fromName(String) has a lifter's shape but takes no table."
   fromName: String
     @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmFields"})
@@ -64,6 +71,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "k
   Film.englishByLanguage, public.film
   Film.fromName,          public.film
   Film.helper,            public.film
+  Film.hiddenTitle,       public.film
+  Film.instanceTitle,     public.film
   Film.isEnglish,         public.film
   Film.labels.lowerTitle, public.film
   Film.nameOfActor,       public.film
@@ -110,6 +119,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   CODE_REFERENCE_METHOD_UNFIT,     Film,      combine
   CODE_REFERENCE_METHOD_UNFIT,     Film,      helper
   CODE_REFERENCE_METHOD_UNFIT,     Film,      fromName
+  CODE_REFERENCE_METHOD_UNFIT,     Film,      instanceTitle
+  CODE_REFERENCE_METHOD_NOT_FOUND, Film,      hiddenTitle
   EXTERNAL_FIELD_PATH_UNSUPPORTED, Film,      englishByLanguage
   PARAMETER_MISMATCH,              Actor,     isEnglish
   PARAMETER_MISMATCH,              Film,      nameOfActor
@@ -122,6 +133,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   CODE_REFERENCE_METHOD_UNFIT,     takes 2 parameters
   CODE_REFERENCE_METHOD_UNFIT,     returns java.lang.String
   CODE_REFERENCE_METHOD_UNFIT,     takes no table
+  CODE_REFERENCE_METHOD_UNFIT,     not static
   EXTERNAL_FIELD_PATH_UNSUPPORTED, Film.englishByLanguage
   PARAMETER_MISMATCH,              public.actor
   PARAMETER_MISMATCH,              public.film

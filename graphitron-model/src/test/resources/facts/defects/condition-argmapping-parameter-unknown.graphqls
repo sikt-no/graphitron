@@ -1,0 +1,46 @@
+# A @condition's argMapping entry is judged by the name on its left as a @service's or a root
+# @routine's is (occurrence-call-parameter-unfilled), here at the condition's call:
+# customerOfPrincipal takes a customer table and a String principal, and an entry naming principals,
+# from an argument or from the session, names no parameter of it and leaves principal unfilled, the
+# argument then bound to nothing. A session member naming the table parameter does not fit it, the
+# table taking no String. The near misses name principal.
+
+extend schema @withConfiguration(
+  sessionState: true,
+  sessionHandle: "no.sikt.graphitron.rewrite.test.jooq.public_.udt.records.SessionHandleRecord"
+)
+
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+
+type Query {
+  customersNamed(name: String!): [Customer!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "customerOfPrincipal", argMapping: "principal: name"}, override: true)
+  customersMisnamed(name: String!): [Customer!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "customerOfPrincipal", argMapping: "principals: name"}, override: true)
+  customersOfPrincipal: [Customer!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "customerOfPrincipal", argMapping: "principal: $session.principal"})
+  customersOfMisnamedPrincipal: [Customer!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "customerOfPrincipal", argMapping: "principals: $session.principal"})
+  customersOfPrincipalIntoTable: [Customer!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "customerOfPrincipal", argMapping: "table: $session.principal, principal: $session.principal"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,                          code
+  Query.customersMisnamed,             ARGMAPPING_PARAMETER_UNKNOWN
+  Query.customersMisnamed,             PARAMETER_UNFILLED
+  Query.customersMisnamed(name:),      ARGUMENT_UNBOUND
+  Query.customersOfMisnamedPrincipal,  ARGMAPPING_PARAMETER_UNKNOWN
+  Query.customersOfMisnamedPrincipal,  PARAMETER_UNFILLED
+  Query.customersOfPrincipalIntoTable, SESSION_BINDING_TYPE_MISMATCH
+  """)

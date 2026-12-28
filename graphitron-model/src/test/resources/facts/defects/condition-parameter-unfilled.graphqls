@@ -9,6 +9,9 @@
 # occupantsByStore applies one Table<?> declaration to customer and staff, two calls, each leaving
 # its String firstName unfilled by an Int argument. filmsByTitleMapped is the near miss: argMapping
 # names the argument filmsByTitle leaves.
+# filmsByNamelessTitle calls a condition compiled without -parameters, whose String parameter has no
+# name an argument could match: PARAMETER_NAMES_MISSING, the build's to fix. filmsByNamelessTable is
+# its near miss: the same class's condition taking only the table, which needs no name.
 
 type Film @table(name: "film") { title: String }
 type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
@@ -38,6 +41,12 @@ type Query {
   filmsByTitleMapped(description: String): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
       method: "filmTitlePrefixCondition", argMapping: "titlePrefix: description"}, override: true)
+  filmsByNamelessTitle(title: String): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.nameless.NamelessConditions",
+      method: "titled"}, override: true)
+  filmsByNamelessTable(title: String): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.nameless.NamelessConditions",
+      method: "any"}, override: true)
 }
 
 extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
@@ -46,12 +55,14 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   PARAMETER_UNFILLED, Query.occupantsByStore
   PARAMETER_UNFILLED, Query.filmsByTitle
   PARAMETER_UNFILLED, Query.filmsByNested
+  PARAMETER_NAMES_MISSING, Query.filmsByNamelessTitle
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   coordinate
   Query.filmsByTitleMapped
   Query.filmsByNestedMapped
+  Query.filmsByNamelessTable
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter_defect", rows: """
@@ -61,4 +72,5 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter_defe
   PARAMETER_UNFILLED, Query.occupantsByStore, condition:public.staff,    1,        firstName
   PARAMETER_UNFILLED, Query.filmsByTitle,     condition:public.film,     1,        titlePrefix
   PARAMETER_UNFILLED, Query.filmsByNested,    condition:public.film,     1,        titlePrefix
+  PARAMETER_NAMES_MISSING, Query.filmsByNamelessTitle, condition:public.film, 1,
   """)
