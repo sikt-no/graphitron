@@ -1286,9 +1286,9 @@ class TypeBuilder {
         if (hasDirective) {
             String scalarFqn = argString(scalarType, DIR_SCALAR_TYPE, ARG_SCALAR).orElse("");
             if (scalarFqn.isBlank()) {
-                return new UnclassifiedType(name, location, Rejection.structural(
-                    "@" + DIR_SCALAR_TYPE + " requires a non-blank scalar reference of the form "
-                        + "'fully.qualified.Class.FIELD' pointing at a public static final GraphQLScalarType."));
+                throw new IllegalStateException("scalar '" + name + "': @" + DIR_SCALAR_TYPE
+                    + " names no constant, which the store refuses as SCALAR_TYPE_REFERENCE_MALFORMED"
+                    + " before the walk reads it");
             }
             var resolution = ScalarTypeResolver.resolveFromDirectiveValue(
                 scalarFqn, name, ctx.codegenLoader(), ctx.nameability());
@@ -1357,23 +1357,25 @@ class TypeBuilder {
                 "scalar '" + scalarName + "': @scalarType references class '" + r.fqn()
                     + "', not on the codegen classpath, which the store refuses as"
                     + " SCALAR_TYPE_CLASS_NOT_READ before the walk reads it");
-            case ScalarResolution.Rejected.UndeclaredClass r -> Rejection.structural(
-                "scalar '" + scalarName + "': @scalarType " + r.reason());
+            case ScalarResolution.Rejected.UndeclaredClass r -> throw new IllegalStateException(
+                "scalar '" + scalarName + "': @scalarType references class '" + r.fqn()
+                    + "', in no entry the build declares, which the store refuses as"
+                    + " SCALAR_TYPE_CLASS_NOT_READ before the walk reads it");
             case ScalarResolution.Rejected.FieldNotFound r -> throw new IllegalStateException(
                 "scalar '" + scalarName + "': @scalarType references field '" + r.fieldName()
                     + "' on '" + r.className() + "', which does not exist, which the store refuses"
                     + " as SCALAR_TYPE_CONSTANT_NOT_FOUND before the walk reads it");
-            case ScalarResolution.Rejected.FieldNotAccessible r -> Rejection.structural(
+            case ScalarResolution.Rejected.FieldNotAccessible r -> throw new IllegalStateException(
                 "scalar '" + scalarName + "': @scalarType references '" + r.className() + "."
-                    + r.fieldName() + "' which is not public static (isPublic=" + r.isPublic()
-                    + ", isStatic=" + r.isStatic() + ").");
+                    + r.fieldName() + "', which is not public static, which the store refuses as"
+                    + " SCALAR_TYPE_CONSTANT_NOT_FOUND before the walk reads it");
             case ScalarResolution.Rejected.NullAtCodegen r -> Rejection.structural(
                 "scalar '" + scalarName + "': @scalarType references '" + r.className() + "."
                     + r.fieldName() + "' which evaluates to null at codegen.");
-            case ScalarResolution.Rejected.NotAScalarType r -> Rejection.structural(
+            case ScalarResolution.Rejected.NotAScalarType r -> throw new IllegalStateException(
                 "scalar '" + scalarName + "': @scalarType references '" + r.className() + "."
-                    + r.fieldName() + "' whose type is '" + r.actualTypeFqn()
-                    + "', not graphql.schema.GraphQLScalarType.");
+                    + r.fieldName() + "', which is not declared as a GraphQLScalarType, which the"
+                    + " store refuses as SCALAR_TYPE_CONSTANT_NOT_FOUND before the walk reads it");
             case ScalarResolution.Rejected.CoercingErased r -> Rejection.structural(
                 "scalar '" + scalarName + "': the Coercing on '" + r.coercingClass()
                     + "' has erased type parameters (" + r.declarationKind()

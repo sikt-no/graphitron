@@ -15,11 +15,34 @@ scalar Unread @scalarType(scalar: "no.example.Absent.SCALAR")
 # No class in the reference at all, so nothing to look for.
 scalar Bare @scalarType(scalar: "SCALAR")
 
+# Nothing written in the reference, which names no class either.
+scalar Blank @scalarType(scalar: "")
+
+# A class every build can load, graphql-java's own, in no entry this graph reads: no reading read it,
+# so it is unread here however loadable it is.
+scalar Undeclared @scalarType(scalar: "graphql.Scalars.GraphQLInt")
+
+# A class the reading read, naming fields it declares that are no public static GraphQLScalarType:
+# one no other package may read, one of an instance, and a public static constant of another type.
+# Each is the reference naming no constant there is.
+scalar Hidden @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.MisdeclaredScalars.HIDDEN")
+scalar PerInstance @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.MisdeclaredScalars.perInstance")
+scalar NotAScalar @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.MisdeclaredScalars.NOT_A_SCALAR")
+
+# The class's sibling declares the constant the reference names, so this is no row.
+scalar Money @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.Scalars.MONEY")
+
 type Query {
   decimal: Decimal
   misspelt: Misspelt
   unread: Unread
   bare: Bare
+  blank: Blank
+  undeclared: Undeclared
+  hidden: Hidden
+  perInstance: PerInstance
+  notAScalar: NotAScalar
+  money: Money
 }
 
 # The scalar-type defects, all of them. The root fields only reach the scalars, and nothing fetches
@@ -29,12 +52,23 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   SCALAR_TYPE_CONSTANT_NOT_FOUND,  Misspelt,
   SCALAR_TYPE_CLASS_NOT_READ,      Unread,
   SCALAR_TYPE_REFERENCE_MALFORMED, Bare,
+  SCALAR_TYPE_REFERENCE_MALFORMED, Blank,
+  SCALAR_TYPE_CLASS_NOT_READ,      Undeclared,
+  SCALAR_TYPE_CONSTANT_NOT_FOUND,  Hidden,
+  SCALAR_TYPE_CONSTANT_NOT_FOUND,  PerInstance,
+  SCALAR_TYPE_CONSTANT_NOT_FOUND,  NotAScalar,
   """)
 
-extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('SCALAR_TYPE_CLASS_NOT_READ', 'SCALAR_TYPE_CONSTANT_NOT_FOUND', 'SCALAR_TYPE_REFERENCE_MALFORMED')",
+# Each with the reference as written, or the class part where the class is what is missing; the blank
+# reference's detail is the empty string it wrote, which a cell cannot spell.
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('SCALAR_TYPE_CLASS_NOT_READ', 'SCALAR_TYPE_CONSTANT_NOT_FOUND', 'SCALAR_TYPE_REFERENCE_MALFORMED') AND detail <> ''",
     rows: """
   code,                            detail
   SCALAR_TYPE_CONSTANT_NOT_FOUND,  graphql.scalars.ExtendedScalars.GraphQLBigDecimel
   SCALAR_TYPE_CLASS_NOT_READ,      no.example.Absent
   SCALAR_TYPE_REFERENCE_MALFORMED, SCALAR
+  SCALAR_TYPE_CLASS_NOT_READ,      graphql.Scalars
+  SCALAR_TYPE_CONSTANT_NOT_FOUND,  no.sikt.graphitron.rewrite.test.scalars.MisdeclaredScalars.HIDDEN
+  SCALAR_TYPE_CONSTANT_NOT_FOUND,  no.sikt.graphitron.rewrite.test.scalars.MisdeclaredScalars.perInstance
+  SCALAR_TYPE_CONSTANT_NOT_FOUND,  no.sikt.graphitron.rewrite.test.scalars.MisdeclaredScalars.NOT_A_SCALAR
   """)
