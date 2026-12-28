@@ -295,7 +295,12 @@ public final class ChildLoadEmitter {
         /** One record per parent, answering one row or null per parent. */
         ONE_PER_PARENT,
         /** A list of records per parent, answering a list per parent, null where a parent had none. */
-        LIST_PER_PARENT
+        LIST_PER_PARENT;
+
+        /** What a call at a root, or under an object, answering a list or one record, hands its re-read. */
+        public static Handed of(boolean root, boolean list) {
+            return root ? (list ? LIST : ONE) : (list ? LIST_PER_PARENT : ONE_PER_PARENT);
+        }
     }
 
     /**

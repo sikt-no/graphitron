@@ -2261,7 +2261,7 @@ public class TypeFetcherGenerator {
         return new no.sikt.graphitron.emit.ServiceEmission.Runtime(frame, fill, validation,
             className(units.fetchers(ctx.parentTypeName())),
             no.sikt.graphitron.render.ProjectionCall.selectionOccurrencesClass(outputPackage),
-            typeName -> className(units.typeClass(typeName)), routing);
+            typeName -> className(units.typeClass(typeName)), routing, rootReadNames(units, outputPackage));
     }
 
     /** {@code Outcome<X>} in the run's schema-support package, boxing primitive {@code X}.*/

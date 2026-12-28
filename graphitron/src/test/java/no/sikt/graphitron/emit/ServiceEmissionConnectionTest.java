@@ -49,7 +49,7 @@ class ServiceEmissionConnectionTest {
         new FrameConnections.Routing(generated("OwnedConnections"), generated("ConnectionKey"),
             generated("ClientException"), generated("NodeIdEncoder"),
             generated("OwnedConnections").nestedClass("VouchedSet"), ClassName.get(PACKAGE + ".util", "EntityFetcherDispatch"),
-            type -> "admit" + type + "Voucher"));
+            type -> "admit" + type + "Voucher"), HandedLoadHarness.names(PACKAGE));
 
     private static Optional<ServiceEmission.Emitted> emit(String document, String typeName, String fieldName) {
         return FACTS.read(document, graph -> ServiceEmission.read(graph.handle())

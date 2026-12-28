@@ -232,7 +232,7 @@ public final class ChildLoadQuery {
         FrameQuery.read(store, admitted).stream().filter(row -> admitted.contains(row.coordinate()))
             .forEach(row -> frames.put(row.coordinate(), row));
         var out = new LinkedHashMap<String, Load>();
-        for (var load : query(store, admitted, false, frames, overParticipants, discriminated)) {
+        for (var load : query(store, admitted, false, true, frames, overParticipants, discriminated)) {
             out.put(load.coordinate(), load);
         }
         if (!out.keySet().equals(admitted)) {
@@ -253,19 +253,33 @@ public final class ChildLoadQuery {
      * returned row one, and reads each answer back in the rows' order.
      */
     public static List<Load> lifts(StoreHandle store, java.util.Collection<String> coordinates) {
+        return targets(store, coordinates, true);
+    }
+
+    /**
+     * {@link #lifts}, of the lifts landing as a type other than their field's: one per participant on a
+     * table of its own of the interface a call's records are handed back as, landing as that participant.
+     */
+    public static List<Load> participantLifts(StoreHandle store, java.util.Collection<String> coordinates) {
+        return targets(store, coordinates, false);
+    }
+
+    private static List<Load> targets(StoreHandle store, java.util.Collection<String> coordinates, boolean asField) {
         if (coordinates.isEmpty()) {
             return List.of();
         }
-        return query(store, java.util.Set.copyOf(coordinates), true, Map.of(), java.util.Set.of(),
+        return query(store, java.util.Set.copyOf(coordinates), true, asField, Map.of(), java.util.Set.of(),
             DiscriminatedPageQuery.read(store));
     }
 
     /**
-     * The loads of {@code coordinates}, the lifts of origin {@code TARGET} where {@code target} and of
-     * origin {@code SOURCE} otherwise, each source load in its frame out of {@code frames}.
+     * The loads of {@code coordinates}, the lifts of origin {@code TARGET} where {@code target}, those
+     * landing as their field's type where {@code asField} and the others otherwise, and of origin
+     * {@code SOURCE} where not {@code target}, each source load in its frame out of {@code frames}.
      */
     private static List<Load> query(StoreHandle store, java.util.Set<String> coordinates, boolean target,
-                                    Map<String, FrameQuery.Row> frames, java.util.Set<String> overParticipants,
+                                    boolean asField, Map<String, FrameQuery.Row> frames,
+                                    java.util.Set<String> overParticipants,
                                     Map<String, RootQuery.Discriminated> discriminated) {
         var connections = ConnectionQuery.read(store);
         var orders = OrderDispatchQuery.read(store);
@@ -356,7 +370,9 @@ public final class ChildLoadQuery {
                 bt.TABLE_SOURCE_NAME.eq(te.TABLE_SOURCE_NAME), bt.TABLE_SCHEMA.eq(te.TABLE_SCHEMA),
                 bt.TABLE_NAME.eq(te.TABLE_NAME))
             .leftJoin(cs).on(cs.GRAPH_NAME.eq(bt.GRAPH_NAME), cs.COORDINATE.eq(bt.COORDINATE), cs.BOUND.eq(bt.BOUND))
-            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(coordinates))
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(coordinates),
+                !target ? org.jooq.impl.DSL.noCondition() : asField ? kr.LANDING_TYPE.eq(ft.TARGET_TYPE_NAME)
+                    : kr.LANDING_TYPE.ne(ft.TARGET_TYPE_NAME))
             .orderBy(o.COORDINATE, kr.LANDING_TYPE)
             .forEach(row -> {
                 String coordinate = row.value1();
@@ -364,7 +380,9 @@ public final class ChildLoadQuery {
                 var parent = row.value9() == null ? null : RootQuery.tableRef(store, row.value9(), row.value10(), row.value11());
                 var bound = row.value18();
                 var anchor = bound.value3() == null ? null : RootQuery.tableRef(store, bound.value1(), bound.value2(), bound.value3());
-                var order = orders.get(coordinate);
+                // A re-read keeps the order of the records it is handed, the rows one record reaches in its
+                // table's key order; a field's own order is for the rows it reads.
+                var order = target ? null : orders.get(coordinate);
                 var shape = switch (row.value20()) {
                     case "RECORD_LIST" -> Shape.LIST;
                     case "SINGLE_RECORD" -> Shape.SINGLE;

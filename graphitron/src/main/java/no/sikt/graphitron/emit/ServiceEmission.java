@@ -61,7 +61,8 @@ public final class ServiceEmission {
      */
     public record Runtime(FrameEmitter.Runtime frame, FillEmitter.Runtime fill, ValidationEmitter.Runtime validation,
                           ClassName fetchersClass, ClassName selectionOccurrences,
-                          Function<String, ClassName> projectionClass, FrameConnections.Routing routing) {
+                          Function<String, ClassName> projectionClass, FrameConnections.Routing routing,
+                          RootReadEmitter.Names names) {
 
         public Runtime {
             Objects.requireNonNull(routing, "routing");
@@ -71,6 +72,7 @@ public final class ServiceEmission {
             Objects.requireNonNull(fetchersClass, "fetchersClass");
             Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
             Objects.requireNonNull(projectionClass, "projectionClass");
+            Objects.requireNonNull(names, "names");
         }
     }
 
@@ -127,6 +129,8 @@ public final class ServiceEmission {
     private final Map<String, FillQuery.Row> fills;
     private final Map<String, Map<Integer, BuildQuery.Result>> builds;
     private final Map<String, LiftQuery.Row> lifts;
+    /** The services' re-reads of the records their calls hand back, as their field's type, by coordinate. */
+    private final Map<String, ChildLoadQuery.Load> rereads;
     private final Map<String, PolymorphicLiftQuery.Row> polymorphic;
     /** The services whose outcome claims validation, by coordinate. */
     private final Set<String> validating;
@@ -156,7 +160,8 @@ public final class ServiceEmission {
                             UpdateQuery.Rows updates, HandedChildQuery.Rows handedChildren, Set<String> silenced,
                             Map<String, FrameQuery.Row> frames, Map<String, CallQuery.Row> calls,
                             Map<String, FillQuery.Row> fills, Map<String, Map<Integer, BuildQuery.Result>> builds,
-                            Map<String, LiftQuery.Row> lifts, Map<String, PolymorphicLiftQuery.Row> polymorphic,
+                            Map<String, LiftQuery.Row> lifts, Map<String, ChildLoadQuery.Load> rereads,
+                            Map<String, PolymorphicLiftQuery.Row> polymorphic,
                             Set<String> validating, Set<String> serviceControlled, Set<String> writing,
                             Map<String, DiscriminatedQuery.Row> discriminated,
                             Set<String> toldApart,
@@ -178,6 +183,7 @@ public final class ServiceEmission {
         this.fills = fills;
         this.builds = builds;
         this.lifts = lifts;
+        this.rereads = rereads;
         this.polymorphic = polymorphic;
         this.validating = validating;
         this.serviceControlled = serviceControlled;
@@ -197,7 +203,8 @@ public final class ServiceEmission {
     public static ServiceEmission none() {
         return new ServiceEmission(false, Set.of(), Set.of(), Set.of(), RoutinePayloadQuery.Rows.empty(),
             InsertQuery.Rows.empty(), Set.of(), DeleteQuery.Rows.empty(), UpdateQuery.Rows.empty(),
-            HandedChildQuery.Rows.empty(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Set.of(),
+            HandedChildQuery.Rows.empty(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+            Set.of(), Set.of(),
             Set.of(), Map.of(),
             Set.of(), Map.of(), Optional.empty(), Set.of(), Set.of());
     }
@@ -257,6 +264,7 @@ public final class ServiceEmission {
             byCoordinate(FillQuery.read(store), FillQuery.Row::coordinate),
             builds,
             lifts,
+            byCoordinate(ChildLoadQuery.lifts(store, lifts.keySet()), ChildLoadQuery.Load::coordinate),
             byCoordinate(PolymorphicLiftQuery.read(store), PolymorphicLiftQuery.Row::coordinate),
             validating(store),
             serviceControlled(store),
@@ -680,11 +688,21 @@ public final class ServiceEmission {
             var row = lift.get();
             String liftName = fieldName + "Lift";
             var told = discriminated.get(coordinate);
-            methods.add(told != null
-                ? LiftEmitter.discriminatedLift(row, told, liftName, runtime.projectionClass(),
-                    runtime.selectionOccurrences(), sessionProjections::contains)
-                : LiftEmitter.lift(row, liftName, runtime.projectionClass().apply(row.targetType()),
-                runtime.selectionOccurrences(), Optional.empty(), sessionProjections.contains(row.targetType())));
+            if (told != null) {
+                methods.add(LiftEmitter.discriminatedLift(row, told, liftName, runtime.projectionClass(),
+                    runtime.selectionOccurrences(), sessionProjections::contains));
+            } else {
+                // The records the call hands back re-read by their keys, every parent's in one statement.
+                var load = rereads.get(coordinate);
+                if (load == null) {
+                    throw new IllegalStateException("Graphitron generator bug (service): the store states "
+                        + coordinate + " a lift and no re-read of the records its call hands back");
+                }
+                var reread = ChildLoadEmitter.reread(load, runtime.names(), liftName,
+                    ChildLoadEmitter.Handed.of(frameKey.isEmpty(), load.list()));
+                methods.add(reread.body());
+                methods.addAll(reread.helpers());
+            }
             liftRef = Optional.of(new CallEmitter.Lift(runtime.fetchersClass(), liftName, row.list()));
         }
         // A record that may be a row of several members' tables is lifted by its own member's lift,

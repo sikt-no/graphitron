@@ -30,14 +30,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A service call's body with its lift composed in, emitted from the store's rows for the
  * {@code scenarios/service-lift} fact document and run against PostgreSQL: at a root the records the
- * service hands back are lifted to their rows, one or a list in the service's order; under an object
- * every parent's records are lifted in one statement and each parent's rows come back under its key,
+ * service hands back are re-read by their keys through the child load's batch, one or a list in the
+ * service's order; under an object every parent's records are re-read in one statement and each parent's rows come back under its key,
  * one row per parent or a list per parent.
  */
 @ExecutionTier
@@ -65,25 +66,36 @@ class CallLiftExecutionTest {
 
     @BeforeAll
     static void emit() throws Exception {
-        record Read(List<LiftQuery.Row> lifts, List<CallQuery.Row> calls, List<FillQuery.Row> fills) {}
-        var read = FACTS.read("scenarios/service-lift", graph -> new Read(
-            LiftQuery.read(graph.handle()), CallQuery.read(graph.handle()), FillQuery.read(graph.handle())));
+        record Read(List<ChildLoadQuery.Load> lifts, List<CallQuery.Row> calls, List<FillQuery.Row> fills,
+                    Set<String> roots) {}
+        var read = FACTS.read("scenarios/service-lift", graph -> {
+            var calls = CallQuery.read(graph.handle());
+            return new Read(ChildLoadQuery.lifts(graph.handle(), calls.stream().map(CallQuery.Row::coordinate).toList()),
+                calls, FillQuery.read(graph.handle()), FrameQuery.read(graph.handle()).stream()
+                    .filter(FrameQuery.Row::root).map(FrameQuery.Row::coordinate).collect(Collectors.toSet()));
+        });
         var lifts = read.lifts();
         var calls = read.calls();
         var fills = read.fills();
         var liftHost = ClassName.get(PACKAGE, "Lifts");
         var selection = ClassName.get(PACKAGE, "SelectionOccurrences");
+        var names = HandedLoadHarness.names(PACKAGE);
         var liftType = TypeSpec.classBuilder(liftHost).addModifiers(Modifier.PUBLIC);
         var bodyType = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
         for (var lift : lifts) {
-            units.putIfAbsent(PACKAGE + "." + lift.targetType(), LiftEmitterPipelineTest.projectionStub(lift.targetType()));
-            liftType.addMethod(LiftEmitter.lift(lift, name(lift.coordinate()),
-                ClassName.get(PACKAGE, lift.targetType()), selection));
+            var type = lift.page().returnType();
+            // A call on a root hands back its records alone; one under an object, a batch's.
+            boolean root = read.roots().contains(lift.coordinate());
+            units.putIfAbsent(PACKAGE + "." + type, LiftEmitterPipelineTest.projectionStub(type));
+            var reread = ChildLoadEmitter.reread(lift, names, name(lift.coordinate()),
+                ChildLoadEmitter.Handed.of(root, lift.list()));
+            liftType.addMethod(reread.body());
+            reread.helpers().forEach(liftType::addMethod);
             var call = calls.stream().filter(c -> c.coordinate().equals(lift.coordinate())).findFirst().orElseThrow();
             var filled = fills.stream().filter(f -> f.coordinate().equals(lift.coordinate())).findFirst().orElseThrow();
             var result = CallEmitter.body(call, filled, Map.of(), RUNTIME, "call" + name(lift.coordinate()),
-                lift.root() ? Optional.empty() : Optional.of(FILM_KEY),
+                root ? Optional.empty() : Optional.of(FILM_KEY),
                 Optional.of(new CallEmitter.Lift(liftHost, name(lift.coordinate()), lift.list())));
             assertThat(result).as(lift.coordinate()).isInstanceOf(CallEmitter.Result.Emitted.class);
             var emitted = (CallEmitter.Result.Emitted) result;

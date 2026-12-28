@@ -301,9 +301,7 @@ public final class InsertQuery {
             lifts.forEach((coordinate, lift) -> targets.put(coordinate, lift.targetType()));
             // Each write's re-read of its rows as the field's type, as its lift landing there states it.
             var rereads = new HashMap<String, ChildLoadQuery.Load>();
-            ChildLoadQuery.lifts(store, lifts.keySet()).stream()
-                .filter(load -> load.page().returnType().equals(targets.get(load.coordinate())))
-                .forEach(load -> rereads.put(load.coordinate(), load));
+            ChildLoadQuery.lifts(store, lifts.keySet()).forEach(load -> rereads.put(load.coordinate(), load));
             return new Answers(lifts, rereads, payloadLifts, nodesByName, nodeTypes(store), payloadFields(store, kind),
                 DiscriminatedQuery.read(store, targets), kind);
         }
