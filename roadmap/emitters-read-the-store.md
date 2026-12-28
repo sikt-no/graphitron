@@ -7,7 +7,7 @@ priority: 1
 theme: model-cleanup
 depends-on: []
 created: 2026-12-01
-last-updated: 2026-12-12
+last-updated: 2026-12-28
 ---
 
 # Generated code is emitted from the store, each emitter owning its query and its side of every seam
@@ -41,7 +41,7 @@ is refused or answers differently, so this item changes behaviour and is not a r
 
 **Done when** these nodes are `done`, each naming what it deletes: "The walk's read path is gone",
 "No emitter reads a leaf", "The generator builds no schema", "The generator writes nothing to the
-store", "The shadow tests go with their walk side", "The corpus goes" and "`emit` imports no
+store", "The walk's joined-table route is deleted", "The shadow tests go with their walk side", "The corpus goes" and "`emit` imports no
 `render` class". Two tests measure the distance until then: `EmissionCensusTest` censuses what the
 store emits for the sakila example and why each of the rest stays with the classified model's
 emitters, and `CommandSeamRatchetTest` counts the generator entry points that take the classified
@@ -959,11 +959,11 @@ consider an sql query a private thing and each emitter should have its own").
       derived table with its own index label; `ReservedAliases.IDX` is `KeyedValues.INDEX`, and every
       reader takes the index by that label. The rows carry no unchecked cast; the key restriction's
       per-column arrays still do. Pinned where it runs, by the existing execution tests of each shape.
-  * **L3. A batched list or single child is loaded from the store** `blocked`, taken by R1274's
-    landing 7 (Alf, 2026-12-17: the store takes every child shape, plain `@table` children included,
-    the discriminated load being the plain load with its participants' restriction, selection and
-    lookups), which lands it as 7b to 7j and re-points this node as each lands. The list is on trunk
-    (landing 7i): one statement for the batch, `KeyedValues` joined to the rows its key reaches, ordered
+  * **L3. A batched list or single child is loaded from the store** `blocked`, on "A child read
+    inline is emitted from the store", for the single child alone (Alf, 2026-12-17: the store takes
+    every child shape, plain `@table` children included, the discriminated load being the plain load
+    with its participants' restriction, selection and lookups). The list is on trunk (R1274's
+    landing 7i): one statement for the batch, `KeyedValues` joined to the rows its key reaches, ordered
     by `__idx__` then the order's sort fields, bucketed per parent, each restricted bound column also
     compared to the batch's values for the planner. The single child moves with the inline single
     child's flip, in the same commit (R1274's ruling AJ). It reads its parent's key off whatever row fetched the parent, so it does not wait on
@@ -973,14 +973,93 @@ consider an sql query a private thing and each emitter should have its own").
     with equal arguments and different selections do not share a projection. Whether a field read off
     its parent under one occurrence and loaded under another dispatches or is refused is decided
     here.
-  * **L4. A child connection page is a `LATERAL` load** `blocked`, taken by R1274's landing 7. Its
+  * **L4. A child connection page is a `LATERAL` load** `open`: what is left is the connections
+    "Every child read the walk still loads is the store's" names. Its
     first slice is on trunk (`a675653f71`): a discriminated child connection, single- or
     joined-table, is one keyed page per field through `KeyedValues`, cut per parent by `LATERAL`,
     ordered by a `row_number()` ordinal, `totalCount` grouped on `__idx__`, admitted by one query
     (`DiscriminatedAdmission`) naming each exclusion; plain children, conditions, routing,
-    multi-hop paths, `@orderBy` and per-parent facets follow in 7b to 7j. It reads the ordering relations S1 wrote, never
+    multi-hop paths, `@orderBy` and per-parent facets followed in R1274's landings 7b to 7i. It reads the ordering relations S1 wrote, never
     `graphitron_occurrence_order`, which S4 deleted, and its per-parent order is asserted on its own,
     not against the walk's windowed page, which has no outer order and is not fixed.
+  * **Every child read the walk still loads is the store's** `open`. Absorbed from R1274 (Alf,
+    2026-12-28: "Absorber delene av R1274 som handler om å fase ut walken inn i R1228"), which keeps
+    what its consumer needed and landed as its landings 1 to 7i; the session that drove those
+    landings goes on with the nodes below until Alf says otherwise. The read admission is a stored
+    verdict, and `ReadAdmission.Exclusion` names what the walk still loads: `ROUTINE_STEP`,
+    `TABLE_PARTICIPANTS` and `SINGLE_RECORD`, each with a node below or elsewhere in this graph, and
+    `LOOKUP`, `ROUTINE` and `KEY`. Each landing deletes an exclusion and the walk pieces it was the
+    last reader of, and `EmissionCensusTest` counts the remainder by reason. The rulings that came
+    with the work, all on R1274: no child shape is refused to empty the walk, the store takes every
+    shape the walk still reads (S); the load is not discriminator-specific, a discriminated child
+    being the plain load plus the participant restriction, selection and lookups (T); a walk piece
+    goes when no stored exclusion can still route a shape to it, not when the example's census shows
+    none on it (AK); a child page over a path keeps the path's join, so a target row reached twice
+    is answered twice (AA); a tenant fan-out on a field a routine answers is deferred as
+    `TENANT_FAN_OUT_ON_ROUTINE` (AO). `batchedRow` and `LaunchSource.CorrelatedChain` outlive these
+    nodes while `@lookupKey` children and the `@splitQuery` pivot read them (R1228's nodes).
+    * **A child whose path ends in a routine's rows is loaded.** `open`. R1274's landing 7j2, ruling
+      AF. A path stepping on from the routine to a table is loaded already, the routine called per
+      row it departs; `ROUTINE_STEP` holds a path ending in a table-valued routine's rows, read as a
+      type bound to no table, whose projection the keyed page does not select. As planned: Children
+      stepping through a table-valued routine (AF), connection and list: each parent's page calls
+      the routine with the parent's values for the parameters its path binds, keyed per parent as
+      7a's page is, and joins on from the routine's rows as the path states; the order, condition
+      and facets of 7b to 7g read as they do over a table. `ROUTINE_STEP` goes, and with it the
+      walk's batched routine child reads. R1299 (a connection node over a routine's rows has no
+      `graphitron_occurrence_source`) may touch it.
+    * **A child over participants on tables of their own is one narrow `UNION ALL` page per
+      parent.** `open`. R1274's landing 7k, ruling Z; it is the slice of L5's page a keyed load
+      needs. each parent's page a narrow `UNION ALL` keyed per parent, one branch per participant
+      table answering the participant's type, its key on its own table and the order's columns, the
+      slice of R1228's L5 page a keyed load needs; the participant selection and lookups are 7a's
+      unchanged. `TABLE_PARTICIPANTS` goes, and with it the walk's multi-table child reads. The
+      store half is on trunk from R1228: `graphitron_occurrence_lift` holds one `SOURCE` lift per
+      need, keyed by (graph, coordinate, `landing_type`) with the participant as `landing_type`,
+      every lift of a coordinate binding its one source key (the parent's primary key where there
+      are several needs, `KEY_TABLE_WITHOUT_PRIMARY_KEY` where the parent has none), starting
+      `FIRST_HOP` only where the need's first hop leaves by that key and `KEY_TABLE` otherwise (both
+      branches of `FilmActor.credits` start at film_actor); a lift row is one branch, and a
+      coordinate's lifts are one page rendered as one statement. No reader renders them yet, and
+      `ChildLoadQuery`'s refusal of an admitted coordinate with more than one `SOURCE` lift goes
+      when `TABLE_PARTICIPANTS` does, rather than widening. Two things 7k settles that are not
+      stored: the order among participants, whose tie-break on type name lives only in
+      `MultiTablePolymorphicEmitter` and wants stating as a fact the page and the walk read alike
+      before the walk's half goes; and whether `PARTICIPANT_KEYS_DIFFER_IN_ARITY`, which misses
+      `@service`, `Node` and a field with a `DISCRIMINATOR` participant, is still needed. The shared
+      source key settles the parent side, but each branch also selects its participant's own key for
+      the lookups, and one `UNION ALL` needs those columns to line up, so the refusal, or a padding
+      the page states, stays the question for the participant side.
+    * **The inline discriminated child is the load.** `blocked`, on "A child read inline is emitted
+      from the store" for the single child. R1274's landing 7j: the inline discriminated child steps
+      aside: the store already states it as a child producer, so it is the load of 7i, and
+      `buildTableInterfaceFieldFetcher` with `buildJoinPathCondition` goes once its last reader has;
+      a single inline discriminated child flips with every single child in one commit (AJ). A
+      `feat`: one statement per parent becomes a load.
+    * **The exclusions `LOOKUP`, `ROUTINE` and `KEY` hold nothing.** `open`. `LOOKUP` is a child
+      `@lookupKey`, whose nodes are this graph's; `ROUTINE` is rows a routine returns, deferred as a
+      polymorphic return; `KEY` is a producer no source-key rule states, such as a path stepping
+      through a routine under a parent with no primary key, a handed record whose path finds no
+      start, or a source over several tables. Each is taken or refused by a stored defect, so none
+      is left to the walk.
+    * **The walk's joined-table route is deleted.** `blocked`, on every node above and on "A child
+      read inline is emitted from the store", which flips split and inline single children together
+      (R1274's ruling AJ). R1274's landings 8 and 9. The re-read after a DML write is a child load
+      since this item's merged step 3, and `discriminatedReentrySource` goes when its last caller
+      does. The route goes once a root, a batched child, an inline child and the re-read after a
+      write over a joined-table interface are all the store's and nothing else reads it:
+      `JoinedTableReprojection`, `GraphitronSchemaValidator.validateJoinedTableReprojection`,
+      `GraphitronSchema.joinedTableReprojectionOf`, `ParticipantRef.JoinedTableBound`,
+      `LaunchSource.DiscriminatedTable.Branch.JoinedDetail`, the joined branches of
+      `DiscriminatedTableFragments` and `BatchedRowsFragments.joinedDetailJoins`, and
+      `TypeBuilder.resolveJoinedTableParticipant` with the refusals ruling I made non-fatal. A
+      participant on another table is then classified by the walk as an ordinary table type with a
+      `$project`, which is what the store's lookups call. R752 (the reprojection's first-wins fold)
+      is discarded with it; R1253 is unaffected. Until then R1274's rulings I and M hold: a
+      participant's walk error is silenced only where the participant has a stored join and every
+      field returning a joined-table interface it belongs to is admitted by the store's page read;
+      `DiscriminatedPageQuery.pageOnlyParticipants`, `DiscriminatedPageQuery.joinedRoutes` and the
+      page-only filter in `GraphQLRewriteGenerator.capturedFrom` go with the route.
   * **L5. A multi-table page is a narrow `UNION ALL`, then its participants' lookups** `blocked`, on
     "A root over several tables is rendered from its own query" and the participant decision in "The
     projection units are rendered from the store". An interface or union whose members live on tables of
@@ -1377,7 +1456,7 @@ the store is not, each emitter's query being its own.
     A slot over a database enum column read as `String` or `ID` answers the value the database stores;
     the emitted fetcher takes `ColumnValues.literal` by the slot's value column class, as P2 notes.
   * **A batched child's fetcher is emitted from the store, on its stated connection** `blocked`,
-    on L3 and L4, which render it, both R1274's landing 7; this node retires most of `BatchedRowsFragments` once they land.
+    on L3 and L4, which render it; this node retires most of `BatchedRowsFragments` once they land.
     It does not wait for the projection units: its `$project` stays the walk's until that tier flips, as
     the store-emitted roots' does (Alf, 2026-11-25). A child `@routine` arrives as the first step of the
     split's join path, never as a `ROUTINE` producer: a split child routine is a `SELECT` producer
@@ -1709,6 +1788,15 @@ read every incoming `chore(R1228)` commit before acting, since rulings arrive re
 ## Retired vocabulary
 
 Recorded as each node lands.
+
+* With the walk's joined-table route, absorbed from R1274: `JoinedTableReprojection`,
+  `GraphitronSchemaValidator.validateJoinedTableReprojection`,
+  `GraphitronSchema.joinedTableReprojectionOf`, `ParticipantRef.JoinedTableBound`,
+  `LaunchSource.DiscriminatedTable.Branch.JoinedDetail`, `BatchedRowsFragments.joinedDetailJoins`,
+  `TypeBuilder.resolveJoinedTableParticipant` and its diagnostic wording "has no base-resident field
+  carrying @reference to name the base->detail join", `DiscriminatedPageQuery.pageOnlyParticipants`,
+  `DiscriminatedPageQuery.joinedRoutes` and the page-only filter in
+  `GraphQLRewriteGenerator.capturedFrom`.
 
 * _lookup_ for a re-read of a handed record or a payload's keys: a lift.
 * _load_ for restarting a child's query from its parents' keys: that is a lift; the load is the
