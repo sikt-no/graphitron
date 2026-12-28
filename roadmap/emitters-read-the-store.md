@@ -14,12 +14,16 @@ last-updated: 2026-12-12
 
 ## Goal
 
-**Every class graphitron generates is emitted from the fact store, by an emitter that owns its query, and reads well where a consumer looks for it.**
-Today the root reads are mostly rendered from the store, while the projection units, the child reads,
-the field registrations, the schema classes and the fixed runtime are still planned from the walk's
-classification and rendered through the plan's command rows. When this lands, the walk's read path,
-the command relations and `GeneratedUnits` are gone, and a consumer reading the generated sources
-finds:
+**The walk dissolves: every class graphitron generates is emitted from the fact store, for reads and
+writes alike, and the classification walk is deleted with everything that exists only to serve it**
+(Alf, 2026-12-28: "Målet for R1228 er at walken dissolves.").
+The walk is the generator's older pass: it builds a schema of its own from the SDL and the jOOQ
+catalog, classifies every type and field into a sealed model, and plans the generated code from that
+model through command rows. The fact store states the same things as relations, and an emitter is a
+class that reads them with a query of its own and renders one kind of generated unit. While both
+run, one fact has two statements and a consumer can meet either.
+
+A consumer reading the generated sources then finds:
 
 * every field's fetcher at `<TypeName>Fetchers.<field>`, a `public static` method its registration
   only names, with no registered lambda and no `PropertyDataFetcher` (`emitter-conventions.adoc`
@@ -30,6 +34,26 @@ finds:
 * one generated unit calling another the same way at both ends: a fetcher its body, a body its
   projection unit, its condition and its order, each seam read from the store by the emitters on
   either side of it, so the two sides cannot drift apart.
+
+Where the walk and the store disagree on what a schema means, the store's stated rule is the
+contract. Each such change is a `feat` on the node that makes it, breaking where a schema that built
+is refused or answers differently, so this item changes behaviour and is not a refactoring alone.
+
+**Done when** these nodes are `done`, each naming what it deletes: "The walk's read path is gone",
+"No emitter reads a leaf", "The generator builds no schema", "The generator writes nothing to the
+store", "The shadow tests go with their walk side", "The corpus goes" and "`emit` imports no
+`render` class". Two tests measure the distance until then: `EmissionCensusTest` censuses what the
+store emits for the sakila example and why each of the rest stays with the classified model's
+emitters, and `CommandSeamRatchetTest` counts the generator entry points that take the classified
+model and the sites that dispatch on its leaves; the first holds nothing back and the second counts
+none before the walk is deleted.
+
+**Where it stands (2026-12-28).** Emitted from the store: root reads over one table, discriminated
+and faceted roots, Query-root routine reads, the node fetcher, the order methods and their dispatch,
+`INSERT`, `DELETE` and `UPDATE` with their re-reads, and the schema-shape classes. Still the walk's:
+the projection units and the child reads inline, narrowed lists, pivots, batched children, a root
+over several tables, routine writes, the fixed runtime's planning, and the schema the generator
+builds for itself.
 
 Spun off from R876 on 2026-12-01 (Alf: "We'll take the entire emitter part of R876 and extract it to a
 spin off that we work on focused with a handful of sub agents."). R876's emission destination, its
