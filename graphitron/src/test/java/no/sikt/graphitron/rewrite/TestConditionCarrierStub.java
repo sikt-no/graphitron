@@ -66,15 +66,7 @@ public final class TestConditionCarrierStub {
         throw new UnsupportedOperationException();
     }
 
-    public static Condition carrierNoNoArgConstructor(Table<?> table, CarrierNoNoArgConstructor input) {
-        throw new UnsupportedOperationException();
-    }
-
     public static Condition carrierRecordExtraComponent(Table<?> table, CarrierRecordExtraComponent input) {
-        throw new UnsupportedOperationException();
-    }
-
-    public static Condition carrierInterface(Table<?> table, CarrierInterface input) {
         throw new UnsupportedOperationException();
     }
 
@@ -101,18 +93,5 @@ public final class TestConditionCarrierStub {
 
         public void setTitle(String title) { this.title = title; }
         public String getTitle() { return title; }
-    }
-
-    /** A class with setters but no public no-arg constructor. */
-    public static class CarrierNoNoArgConstructor {
-        private String title;
-
-        public CarrierNoNoArgConstructor(String title) { this.title = title; }
-        public void setTitle(String title) { this.title = title; }
-    }
-
-    /** An interface: nothing to instantiate. */
-    public interface CarrierInterface {
-        void setTitle(String title);
     }
 }

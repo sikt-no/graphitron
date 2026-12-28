@@ -150,14 +150,6 @@ class ConditionParameterCarrierPipelineTest {
     }
 
     @Test
-    void unbuildableBeansAreRefusedWithTheSharedMessages() {
-        assertThat(refusal(fieldLevel("filter: CarrierFilter", "carrierNoNoArgConstructor", "input: filter")))
-            .contains("has no public no-arg constructor");
-        assertThat(refusal(fieldLevel("filter: CarrierFilter", "carrierInterface", "input: filter")))
-            .contains("is abstract or an interface");
-    }
-
-    @Test
     void aSetOfBeansIsRefusedAsAssignability() {
         assertThat(assignability(fieldLevel("filter: [CarrierFilter!]", "carrierRecordSet", "input: filter"))
             .coercionOutputType()).isEqualTo("java.util.List<" + MAP + ">");
@@ -208,11 +200,6 @@ class ConditionParameterCarrierPipelineTest {
         var rejection = ((UnclassifiedField) field).rejection();
         assertThat(rejection).isInstanceOf(WireCoercionError.Assignability.class);
         return (WireCoercionError.Assignability) rejection;
-    }
-
-    private static String refusal(GraphitronField field) {
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-        return ((UnclassifiedField) field).rejection().message();
     }
 
     private static CallSiteExtraction.InputBean inputBean(ConditionFilter cf, String paramName) {

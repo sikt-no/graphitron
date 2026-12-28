@@ -1,0 +1,54 @@
+# A @condition's bean member a node id is decoded into is judged as a @service's is, at the input
+# field: film's own id lands whole in a FilmRecord member, and draws nothing; a film-actor id does
+# not fit the same member, another table's record, and a film id does not fit a String member, which
+# holds one value: each NODE_ID_KEY_ARITY_EXCEEDS_SLOT. An Int with no @nodeId does not fit the
+# FilmRecord member either: PARAMETER_MISMATCH. An AddressOccupant id, Customer or Staff, lands in a
+# TableRecord<?> member, a supertype of both records, and draws nothing; in a CustomerRecord member,
+# which Staff's record is not, it is NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! title: String }
+type FilmActor implements Node @table(name: "film_actor") @node { id: ID! filmId: Int @field(name: "film_id") }
+type Customer implements Node @table(name: "customer") @node { id: ID! firstName: String @field(name: "first_name") }
+type Staff implements Node @table(name: "staff") @node { id: ID! firstName: String @field(name: "first_name") }
+union AddressOccupant = Customer | Staff
+
+input FilmByOwnIdInput { film: ID @nodeId(typeName: "Film") }
+input FilmByActorIdInput { film: ID @nodeId(typeName: "FilmActor") }
+input FilmByBareIdInput { film: Int }
+input FilmTitleByIdInput { title: ID @nodeId(typeName: "Film") }
+input OccupantByCustomerInput { occupant: ID @nodeId(typeName: "AddressOccupant") }
+input OccupantByAnyRecordInput { occupant: ID @nodeId(typeName: "AddressOccupant") }
+
+type Query {
+  node(id: ID!): Node
+  filmsByOwnId(filter: FilmByOwnIdInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionBeanShapeFixtures",
+      method: "byFilmRecord"}, override: true)
+  filmsByActorId(filter: FilmByActorIdInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionBeanShapeFixtures",
+      method: "byFilmRecord"}, override: true)
+  filmsByBareId(filter: FilmByBareIdInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionBeanShapeFixtures",
+      method: "byFilmRecord"}, override: true)
+  filmsByTitleId(search: FilmTitleByIdInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmSearchBean"}, override: true)
+  customersByOccupant(filter: OccupantByCustomerInput): [Customer!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionBeanShapeFixtures",
+      method: "byCustomerRecord"}, override: true)
+  customersByAnyOccupant(filter: OccupantByAnyRecordInput): [Customer!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionBeanShapeFixtures",
+      method: "byTableRecord"}, override: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code IN ('NODE_ID_KEY_ARITY_EXCEEDS_SLOT', 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', 'PARAMETER_MISMATCH',
+           'NODE_ID_SLOT_SHAPE_MISMATCH', 'BUILT_CLASS_UNBUILDABLE')
+  """, rows: """
+  coordinate,                       code
+  FilmByActorIdInput.film,          NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  FilmTitleByIdInput.title,         NODE_ID_KEY_ARITY_EXCEEDS_SLOT
+  FilmByBareIdInput.film,           PARAMETER_MISMATCH
+  OccupantByCustomerInput.occupant, NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER
+  """)

@@ -221,11 +221,9 @@ final class InputBeanResolver {
                                       String paramName, String methodName, String className,
                                       Set<String> visited, ClassifyContext.UseSite useSite) {
         if (!Modifier.isPublic(beanClass.getModifiers())) {
-            return new Built.Fail(Rejection.structural(
-                "parameter '" + paramName + "' on method '" + methodName + "' in class '"
-                + className + "': bean class '" + beanClass.getName() + "' is not public; the"
-                + " generated fetcher lives in a different package and needs public access to"
-                + " construct the bean — mark the class public"));
+            throw new IllegalStateException("parameter '" + paramName + "' on method '" + methodName
+                + "' in class '" + className + "': bean class '" + beanClass.getName() + "' is not"
+                + " public, which the store refuses as BUILT_CLASS_UNBUILDABLE before the walk reads it");
         }
         CallSiteExtraction.InputBean.Target target;
         Map<String, JavaMember> javaMembersByName;
@@ -235,9 +233,10 @@ final class InputBeanResolver {
         } else {
             String ctorReason = checkJavaBeanShape(beanClass);
             if (ctorReason != null) {
-                return new Built.Fail(Rejection.structural(
-                    "parameter '" + paramName + "' on method '" + methodName + "' in class '"
-                    + className + "': bean class '" + beanClass.getName() + "' " + ctorReason));
+                throw new IllegalStateException("parameter '" + paramName + "' on method '"
+                    + methodName + "' in class '" + className + "': bean class '" + beanClass.getName()
+                    + "' " + ctorReason + ", which the store refuses as BUILT_CLASS_UNBUILDABLE before"
+                    + " the walk reads it");
             }
             target = CallSiteExtraction.InputBean.Target.JAVA_BEAN;
             javaMembersByName = indexJavaBeanSetters(beanClass);
@@ -346,10 +345,10 @@ final class InputBeanResolver {
                     ? null
                     : classifyCtx.useSite().descending(iot.getName(), f.getName())));
             if (prior != null) {
-                return Rejection.structural(where + ": SDL input fields '"
+                throw new IllegalStateException(where + ": SDL input fields '"
                     + dottedPath(prior.path()) + "' and '" + dottedPath(path)
-                    + "' both bind to Java member '" + key + "' on bean class '" + beanClass.getName()
-                    + "' by name; two input fields cannot populate one member, so rename one field");
+                    + "' both fill member '" + key + "' of bean class '" + beanClass.getName()
+                    + "', which the store refuses as MEMBER_FILLED_TWICE before the walk reads it");
             }
         }
         return null;
@@ -374,12 +373,9 @@ final class InputBeanResolver {
                 + " NODE_ID_NOT_ID_TYPE before the walk reads it");
         }
         if (list) {
-            return Rejection.structural(where + ": nested input field '" + dottedPath(path)
-                + "' is list-shaped (a list of '" + nestedIot.getName() + "') and matches no member of"
-                + " bean class '" + beanClass.getName() + "', so it would flatten onto the bean — but"
-                + " a list of groups has no flat member to land on. Make the field singular, or add a"
-                + " member named '" + f.getName() + "' typed as a list of a bean mirroring '"
-                + nestedIot.getName() + "'");
+            throw new IllegalStateException(where + ": nested input field '" + dottedPath(path)
+                + "' is a list matching no member of bean class '" + beanClass.getName() + "', which"
+                + " the store refuses as GROUPING_LIST before the walk reads it");
         }
         // Cycle detection on SDL grouping-input type names: a flattened group is not built by
         // buildInputBean, whose visited set it never enters, so without this an input type reaching
@@ -518,12 +514,21 @@ final class InputBeanResolver {
                 return new FieldResult.Fail(unlinkable.rejection());
             }
             Class<?> nestedClass = nestedLoad.loadedOrNull();
-            if (nestedClass == null || !looksLikeBeanCandidate(nestedClass)) {
+            if (nestedClass != null && nestedClass.isAssignableFrom(Map.class)) {
+                // A member a Map is assignable to takes the delivered value whole, which the store
+                // accepts and the bean build does not carry out.
                 return new FieldResult.Fail(Rejection.structural(
                     "parameter '" + paramName + "' on method '" + methodName + "' in class '"
                     + className + "': nested field '" + fieldPath + "' has SDL input-object"
                     + " type but the Java member type '" + javaElementTypeName
                     + "' is not a viable bean class"));
+            }
+            if (nestedClass == null || !looksLikeBeanCandidate(nestedClass)) {
+                throw new IllegalStateException("parameter '" + paramName + "' on method '"
+                    + methodName + "' in class '" + className + "': nested field '" + fieldPath
+                    + "' is an input object filling member type '" + javaElementTypeName
+                    + "', no bean, which the store refuses as PARAMETER_MISMATCH before the walk"
+                    + " reads it");
             }
             Built nested = buildInputBean(nestedClass, nestedIot, paramName, methodName,
                 className, visited, at);
@@ -572,11 +577,10 @@ final class InputBeanResolver {
                     ctx.decodeLedger().recordSlot(at.here(), leaf);
                 }
             } else if (sdlField.hasAppliedDirective(DIR_NODE_ID)) {
-                var deferral = singleValuedMemberDeferral(fieldPath, paramName, methodName, className);
-                if (at != null) {
-                    ctx.decodeLedger().recordRefusal(at.here(), deferral);
-                }
-                return new FieldResult.Fail(deferral);
+                throw new IllegalStateException("field '" + fieldPath + "' on the bean for parameter '"
+                    + paramName + "' of method '" + methodName + "' in class '" + className
+                    + "' decodes a node id into a member that is not a jOOQ record, which the store"
+                    + " refuses as NODE_ID_KEY_ARITY_EXCEEDS_SLOT before the walk reads it");
             } else {
                 // A scalar SDL field bound to a consumer-declared Java type lands on Direct only
                 // once the wire-coercion predicate confirms graphql-java's coercion output for the
@@ -600,30 +604,6 @@ final class InputBeanResolver {
             accessPath, member.javaName(), leaf, listShape, javaElementTypeName, definition));
     }
 
-    /**
-     * The refusal for {@code @nodeId} on a bean member the decoded value cannot be loaded into yet:
-     * a member that is not a jOOQ record, so the tuple would have to be projected onto a single
-     * value. Deferred rather than structural because the schema is one graphitron means to carry
-     * out. At a one-column key the projection is well defined and is the same one a producer
-     * parameter already receives; what is missing is the emitter, on this side of the bean boundary,
-     * and not the author's understanding.
-     *
-     * <p>Refusing rather than resolving is the point. The arm this replaces let the member reach
-     * {@code CallSiteExtraction.Direct}, which handed the bean the opaque id and the consumer a
-     * value it never asked for, with nothing in the build saying so. Both remedies below keep the
-     * invariant that a consumer never receives the wire format, and the deferral names them rather
-     * than leaving an author to find one.
-     */
-    private static Rejection singleValuedMemberDeferral(String fieldPath, String paramName,
-            String methodName, String className) {
-        return Rejection.deferred("field '" + fieldPath + "' on the bean for parameter '" + paramName
-            + "' of method '" + methodName + "' in class '" + className + "' carries @nodeId, and"
-            + " decoding into a member that is not a jOOQ record does not emit yet; until it does,"
-            + " declare the member as the generated record of that node type's own table, which"
-            + " takes the whole decoded key, or take the id at the producer's own parameter, where"
-            + " one key column's value is what the parameter receives");
-    }
-
     // ===== jOOQ-record member (@nodeId decode) =====
 
     /**
@@ -642,8 +622,7 @@ final class InputBeanResolver {
      * materialization data through {@link BuildContext#resolveNodeIdRecordDecode}. The leaf is
      * arity- and shape-agnostic: composite keys and list-valued members are supported (list-ness
      * rides on the enclosing {@link CallSiteExtraction.FieldBinding}), so the only rejections are
-     * malformed-directive cases: no {@code @nodeId} on the member, {@code @nodeId} without
-     * {@code typeName:}, or a {@code typeName:} naming no known NodeType.
+     * {@code @nodeId} without {@code typeName:} and a {@code typeName:} naming no known NodeType.
      */
     private RecordLeaf buildJooqRecordLeaf(GraphQLInputObjectField sdlField, String fieldPath,
             String recordTypeName, boolean nonNull,
@@ -652,10 +631,8 @@ final class InputBeanResolver {
             + " bean for parameter '" + paramName + "' of method '" + methodName + "' in class '"
             + className + "'";
         if (!sdlField.hasAppliedDirective(DIR_NODE_ID)) {
-            return new RecordLeaf.Fail(Rejection.structural(where
-                + ": a jOOQ-record-typed input-bean member must carry @nodeId(typeName:) so the"
-                + " wire-format ID can be decoded into the record — add @nodeId(typeName: \"<NodeType>\")"
-                + " to the SDL field"));
+            throw new IllegalStateException(where + ": a scalar with no @nodeId fills a jOOQ-record"
+                + " member, which the store refuses as PARAMETER_MISMATCH before the walk reads it");
         }
         var typeName = argString(sdlField, DIR_NODE_ID, ARG_TYPE_NAME);
         if (typeName.isEmpty()) {
@@ -678,12 +655,9 @@ final class InputBeanResolver {
         // consumer's generated fetchers, not as a graphitron rejection; catch it at classification.
         String nodeTableRecord = CatalogRefs.recordClass(resolved.table()).toString();
         if (!nodeTableRecord.equals(recordTypeName)) {
-            return new RecordLeaf.Fail(Rejection.structural(where
-                + ": the member is typed as jOOQ record '" + recordTypeName + "', but"
-                + " @nodeId(typeName: \"" + typeName.get() + "\") decodes into '" + nodeTableRecord
-                + "' (the record of that type's own @table). A NodeId cannot be decoded into a"
-                + " different record type — declare the member as '" + nodeTableRecord + "', or point"
-                + " @nodeId at the NodeType whose @table backs '" + recordTypeName + "'"));
+            throw new IllegalStateException(where + ": @nodeId(typeName: \"" + typeName.get()
+                + "\") decodes into '" + nodeTableRecord + "', not the member's record, which the store"
+                + " refuses as NODE_ID_KEY_ARITY_EXCEEDS_SLOT before the walk reads it");
         }
         return new RecordLeaf.Ok(new CallSiteExtraction.NodeIdDecodeRecord(
             resolved.encoderClass(), resolved.typeName(), resolved.typeId(),
@@ -704,7 +678,9 @@ final class InputBeanResolver {
             String recordTypeName, boolean nonNull, String where) {
         var admission = ctx.admitPolymorphicSlotType(poly, recordTypeName);
         if (admission instanceof BuildContext.PolymorphicSlotAdmission.Refused refused) {
-            return new RecordLeaf.Fail(Rejection.structural(where + ": " + refused.message()));
+            throw new IllegalStateException(where + ": " + refused.message() + ", which the store"
+                + " refuses as NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER (or NODE_ID_TABLE_WITHOUT_RECORD)"
+                + " before the walk reads it");
         }
         if (admission instanceof BuildContext.PolymorphicSlotAdmission.Unlinkable unlinkable) {
             return new RecordLeaf.Fail(unlinkable.rejection());

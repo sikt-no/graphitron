@@ -24,6 +24,12 @@
 # node id decoded into it or with a deprecated alias beside them, is written twice; the alias is no
 # writer. A list cannot group onto a record either. A setter bean fills a member twice as a record
 # component does. And @field(name:) names a member only when it names one: an empty name is no name.
+#
+# A @condition's bean is built by the same rules as a @service's: a package-private or abstract bean
+# is unbuildable, a grouped field and a top-level one filling one member fill it twice, a list
+# matching no member cannot group, and an input object filling a String member does not fit it, nor
+# is a String a class it can be built into.
+# filmsByGroupedSearch, the same bean built, draws none of these.
 
 interface Node { id: ID! }
 type Film implements Node @table(name: "film") @node { id: ID! title: String }
@@ -91,6 +97,13 @@ input FilmSurveyTwiceInput { count: Int, tally: Int @field(name: "count") }
 input FilmDraftBlankNameInput { title: String @field(name: "") }
 input PrivateDraftInput { title: String }
 input PlainRecordDraftInput { title: String }
+input FilmPrivateFilterInput { title: String }
+input FilmSearchTitleGroupInput { title: String }
+input FilmSearchTwiceInput { title: String, naming: FilmSearchTitleGroupInput }
+input FilmSearchTitleCellInput { title: String }
+input FilmSearchListGroupInput { title: String, namings: [FilmSearchTitleCellInput!] }
+input FilmSearchTitleValueInput { title: String }
+input FilmSearchNestedTitleInput { title: FilmSearchTitleValueInput }
 
 type Query {
   periodsByEmbeddable(in: [PeriodByEmbeddable!]!): String
@@ -189,6 +202,25 @@ type Query {
     @routine(name: "films_for_actor",
              argMapping: "pActorId: filter.actorId, pMinLength: filter.minLength")
     @defaultOrder(fields: [{name: "film_id"}])
+  # ConditionBeanShapeFixtures.PrivateFilter is package-private, and AbstractFilmDraft abstract.
+  filmsByPrivateFilter(filter: FilmPrivateFilterInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionBeanShapeFixtures",
+      method: "byPrivate"}, override: true)
+  filmsByAbstractDraft(draft: AbstractDraftInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionBeanShapeFixtures",
+      method: "byAbstract"}, override: true)
+  # title, and naming's title grouped beside it, both fill FilmSearchFilter's title.
+  filmsBySearchTwice(search: FilmSearchTwiceInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmSearchBean"}, override: true)
+  # namings, a list, matches no member of FilmSearchFilter and cannot group.
+  filmsBySearchListGroup(search: FilmSearchListGroupInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmSearchBean"}, override: true)
+  # title, an input object, fills FilmSearchFilter's String title.
+  filmsBySearchNestedTitle(search: FilmSearchNestedTitleInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
+      method: "filmSearchBean"}, override: true)
   filmsByColumnSearch(search: FilmSearchColumnInput): [Film!]! @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
       method: "filmSearchBean"})
@@ -203,6 +235,11 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Query.countAbstractDraft(in:),       BUILT_CLASS_UNBUILDABLE
   Query.countPrivateDraft(in:),        BUILT_CLASS_UNBUILDABLE
   Query.countPlainRecordDraft(in:),    BUILT_CLASS_UNBUILDABLE
+  Query.filmsByPrivateFilter(filter:), BUILT_CLASS_UNBUILDABLE
+  Query.filmsByAbstractDraft(draft:),  BUILT_CLASS_UNBUILDABLE
+  FilmSearchTwiceInput.title,          MEMBER_FILLED_TWICE
+  FilmSearchNestedTitleInput.title,    BUILT_CLASS_UNBUILDABLE
+  FilmSearchListGroupInput.namings,    GROUPING_LIST
   Query.filmsByRecord(by:),            CONDITION_PARAMETER_RECORD
   FilmDraftExtraInput.subtitle,        MEMBER_UNKNOWN
   FilmSearchMisspeltInput.Length,      MEMBER_UNKNOWN
@@ -242,6 +279,10 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.services.AbstractFilmDraft
   BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.services.PrivateDraftService$PrivateDraft
   BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.services.PlainRecordDraft
+  BUILT_CLASS_UNBUILDABLE,    no.sikt.graphitron.rewrite.test.conditions.ConditionBeanShapeFixtures$PrivateFilter
+  BUILT_CLASS_UNBUILDABLE,    java.lang.String
+  MEMBER_FILLED_TWICE,        no.sikt.graphitron.rewrite.test.conditions.FilmSearchFilter#title
+  GROUPING_LIST,              no.sikt.graphitron.rewrite.test.conditions.FilmSearchFilter
   CONDITION_PARAMETER_RECORD, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
   MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.services.FilmDraft
   MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.conditions.FilmSearchFilter
@@ -263,4 +304,10 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.services.FilmDraft#title
   MEMBER_UNFILLED,            no.sikt.graphitron.rewrite.test.conditions.FilmTitleFilter#title
   MEMBER_UNKNOWN,             no.sikt.graphitron.rewrite.test.conditions.FilmTitleFilter
+  """)
+
+# An input object filling a String member does not fit it, at the input field.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'PARAMETER_MISMATCH'", rows: """
+  coordinate,                       code
+  FilmSearchNestedTitleInput.title, PARAMETER_MISMATCH
   """)
