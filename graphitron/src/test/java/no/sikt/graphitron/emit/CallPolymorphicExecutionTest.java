@@ -40,10 +40,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A root service call answering a multitable interface, its body emitted from the store's rows and
- * run against PostgreSQL: each record the service hands back is lifted onto its own table's row,
- * told apart by its class, carrying its type name for the resolver, in the service's order. Each
- * member's projection is handed only its own occurrences of the fetched field's selection, through
- * the generated selection adapter, so a field another member's fragment selects never reaches it.
+ * run against PostgreSQL: each record the service hands back is re-read off its own table's row by
+ * its member's load ({@link ChildLoadQuery#participantLifts}, rendered by {@link ChildLoadEmitter#reread}
+ * over {@link PageValues.Typed}), told apart by its class, carrying its type name for the resolver, in
+ * the service's order. Each member's projection is handed only its own occurrences of the fetched
+ * field's selection, through the generated selection adapter, so a field another member's fragment
+ * selects never reaches it.
  * Read over the {@code scenarios/multitable-interface} fact document.
  */
 @ExecutionTier
@@ -63,37 +65,43 @@ class CallPolymorphicExecutionTest {
 
     @BeforeAll
     static void emit() throws Exception {
-        record Read(List<PolymorphicLiftQuery.Row> rows, List<CallQuery.Row> calls, List<FillQuery.Row> fills) {}
+        var coordinates = List.of("Mutation.searchAll", "Mutation.searchAllNullable", "Query.search",
+            "Query.searchOne", "Query.searchWithGone");
+        record Read(List<ChildLoadQuery.Load> loads, List<CallQuery.Row> calls, List<FillQuery.Row> fills) {}
         var read = FACTS.read("scenarios/multitable-interface", graph -> new Read(
-            PolymorphicLiftQuery.read(graph.handle()), CallQuery.read(graph.handle()), FillQuery.read(graph.handle())));
-        var rows = read.rows();
+            ChildLoadQuery.participantLifts(graph.handle(), coordinates), CallQuery.read(graph.handle()),
+            FillQuery.read(graph.handle())));
+        var byCoordinate = new java.util.LinkedHashMap<String, List<ChildLoadQuery.Load>>();
+        read.loads().forEach(load -> byCoordinate.computeIfAbsent(load.coordinate(), k -> new ArrayList<>()).add(load));
+        assertThat(byCoordinate.keySet()).containsExactlyInAnyOrderElementsOf(coordinates);
         var calls = read.calls();
         var fills = read.fills();
-        assertThat(rows).extracting(PolymorphicLiftQuery.Row::coordinate)
-            .contains("Mutation.searchAll", "Mutation.searchAllNullable", "Query.search", "Query.searchOne");
         var liftHost = ClassName.get(PACKAGE, "Lifts");
-        var selection = ClassName.get(PACKAGE + ".util", "SelectionOccurrences");
+        var names = names(ClassName.get(PACKAGE + ".util", "SelectionOccurrences"));
         var liftType = TypeSpec.classBuilder(liftHost).addModifiers(Modifier.PUBLIC);
         var bodyType = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
-        for (var row : rows) {
-            var name = row.coordinate().substring(row.coordinate().indexOf('.') + 1);
+        for (var entry : byCoordinate.entrySet()) {
+            var coordinate = entry.getKey();
+            var name = coordinate.substring(coordinate.indexOf('.') + 1);
             var members = new ArrayList<CallEmitter.Polymorphic.Member>();
-            for (var participant : row.participants()) {
-                units.putIfAbsent(PACKAGE + "." + participant.typeName(), recordingProjection(participant.typeName()));
-                var liftRow = new LiftQuery.Row(row.coordinate(), participant.typeName(), true, true,
-                    participant.table(), participant.key());
-                var method = name + participant.typeName();
-                liftType.addMethod(LiftEmitter.lift(liftRow, method,
-                    ClassName.get(PACKAGE, participant.typeName()), selection, Optional.of(participant.typeName())));
-                members.add(new CallEmitter.Polymorphic.Member(participant.typeName(),
-                    ClassName.bestGuess(participant.table().recordClassName()), liftHost, method));
+            for (var load : entry.getValue()) {
+                assertThat(load.page().selection()).as(coordinate + " as " + load.page().returnType())
+                    .isInstanceOf(PageValues.Typed.class);
+                var type = ((PageValues.Typed) load.page().selection()).typeName();
+                units.putIfAbsent(PACKAGE + "." + type, recordingProjection(type));
+                var method = name + type;
+                var reread = ChildLoadEmitter.reread(load, names, method, ChildLoadEmitter.Handed.LIST);
+                liftType.addMethod(reread.body());
+                reread.helpers().forEach(liftType::addMethod);
+                members.add(new CallEmitter.Polymorphic.Member(type,
+                    ClassName.bestGuess(load.parentTable().recordClassName()), liftHost, method));
             }
-            var call = calls.stream().filter(c -> c.coordinate().equals(row.coordinate())).findFirst().orElseThrow();
-            var filled = fills.stream().filter(f -> f.coordinate().equals(row.coordinate())).findFirst().orElseThrow();
+            var call = calls.stream().filter(c -> c.coordinate().equals(coordinate)).findFirst().orElseThrow();
+            var filled = fills.stream().filter(f -> f.coordinate().equals(coordinate)).findFirst().orElseThrow();
             var result = CallEmitter.body(call, filled, Map.of(), RUNTIME, name, Optional.empty(), Optional.empty(),
-                Optional.of(new CallEmitter.Polymorphic(row.list(), members)));
-            assertThat(result).as(row.coordinate()).isInstanceOf(CallEmitter.Result.Emitted.class);
+                Optional.of(new CallEmitter.Polymorphic(entry.getValue().getFirst().list(), members)));
+            assertThat(result).as(coordinate).isInstanceOf(CallEmitter.Result.Emitted.class);
             var emitted = (CallEmitter.Result.Emitted) result;
             bodyType.addMethod(emitted.body());
             emitted.helpers().forEach(bodyType::addMethod);
@@ -108,6 +116,43 @@ class CallPolymorphicExecutionTest {
         }
         harness = EmittedCodeHarness.compileStrictly(units);
         bodies = harness.methods(PACKAGE + ".Bodies");
+    }
+
+    /**
+     * The names the re-reads call by: {@link HandedLoadHarness#names}, the selection scaffold the generated
+     * one compiled under {@code selection}.
+     */
+    private static RootReadEmitter.Names names(ClassName selection) {
+        var names = HandedLoadHarness.names(PACKAGE);
+        return new RootReadEmitter.Names() {
+            @Override public String launcherMethod(String parentType, String fieldName) {
+                return names.launcherMethod(parentType, fieldName);
+            }
+            @Override public ClassName conditionsClass(String parentType) {
+                return names.conditionsClass(parentType);
+            }
+            @Override public String conditionMethod(String parentType, String fieldName) {
+                return names.conditionMethod(parentType, fieldName);
+            }
+            @Override public String facetBaseConditionMethod(String parentType, String fieldName) {
+                return names.facetBaseConditionMethod(parentType, fieldName);
+            }
+            @Override public String facetConditionMethod(String parentType, String fieldName, String facet) {
+                return names.facetConditionMethod(parentType, fieldName, facet);
+            }
+            @Override public ClassName projectionUnit(String typeName) {
+                return names.projectionUnit(typeName);
+            }
+            @Override public ClassName selectionOccurrences() {
+                return selection;
+            }
+            @Override public ClassName connectionHelper() {
+                return names.connectionHelper();
+            }
+            @Override public String outputPackage() {
+                return names.outputPackage();
+            }
+        };
     }
 
     @AfterAll

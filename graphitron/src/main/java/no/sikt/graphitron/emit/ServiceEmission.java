@@ -8,6 +8,7 @@ import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.render.CatalogRefs;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -131,7 +132,11 @@ public final class ServiceEmission {
     private final Map<String, LiftQuery.Row> lifts;
     /** The services' re-reads of the records their calls hand back, as their field's type, by coordinate. */
     private final Map<String, ChildLoadQuery.Load> rereads;
-    private final Map<String, PolymorphicLiftQuery.Row> polymorphic;
+    /**
+     * The root services' re-reads of the records their calls hand back as each participant on a table
+     * of its own of the interface they answer, by coordinate, in participant order.
+     */
+    private final Map<String, List<ChildLoadQuery.Load>> polymorphic;
     /** The services whose outcome claims validation, by coordinate. */
     private final Set<String> validating;
     /** The services that own their transactions ({@code transactionControl: SERVICE}), by coordinate. */
@@ -161,7 +166,7 @@ public final class ServiceEmission {
                             Map<String, FrameQuery.Row> frames, Map<String, CallQuery.Row> calls,
                             Map<String, FillQuery.Row> fills, Map<String, Map<Integer, BuildQuery.Result>> builds,
                             Map<String, LiftQuery.Row> lifts, Map<String, ChildLoadQuery.Load> rereads,
-                            Map<String, PolymorphicLiftQuery.Row> polymorphic,
+                            Map<String, List<ChildLoadQuery.Load>> polymorphic,
                             Set<String> validating, Set<String> serviceControlled, Set<String> writing,
                             Map<String, DiscriminatedQuery.Row> discriminated,
                             Set<String> toldApart,
@@ -265,7 +270,7 @@ public final class ServiceEmission {
             builds,
             lifts,
             byCoordinate(ChildLoadQuery.lifts(store, lifts.keySet()), ChildLoadQuery.Load::coordinate),
-            byCoordinate(PolymorphicLiftQuery.read(store), PolymorphicLiftQuery.Row::coordinate),
+            participantLifts(store, graphFrames, services),
             validating(store),
             serviceControlled(store),
             writing(store),
@@ -420,6 +425,23 @@ public final class ServiceEmission {
     private static <R> Map<String, R> byCoordinate(List<R> rows, Function<R, String> coordinate) {
         var out = new LinkedHashMap<String, R>();
         rows.forEach(r -> out.put(coordinate.apply(r), r));
+        return out;
+    }
+
+    /**
+     * The root services' re-reads of their records as each participant of the interface they answer
+     * that sits on a table of its own, by coordinate: one load per participant, landing as it
+     * ({@link ChildLoadQuery#participantLifts}). The store refuses such a service under an object
+     * ({@code SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED}), so only a root's are read.
+     */
+    private static Map<String, List<ChildLoadQuery.Load>> participantLifts(StoreHandle store,
+                                                                          List<FrameQuery.Row> frames,
+                                                                          Set<String> services) {
+        var roots = frames.stream().filter(f -> f.root() && services.contains(f.coordinate()))
+            .map(FrameQuery.Row::coordinate).toList();
+        var out = new LinkedHashMap<String, List<ChildLoadQuery.Load>>();
+        ChildLoadQuery.participantLifts(store, roots)
+            .forEach(load -> out.computeIfAbsent(load.coordinate(), k -> new ArrayList<>()).add(load));
         return out;
     }
 
@@ -703,23 +725,28 @@ public final class ServiceEmission {
             methods.addAll(reread.helpers());
             liftRef = Optional.of(new CallEmitter.Lift(runtime.fetchersClass(), liftName, row.list()));
         }
-        // A record that may be a row of several members' tables is lifted by its own member's lift,
+        // A record that may be a row of several members' tables is re-read by its own member's load,
         // each row carrying its type's name and projecting only its type's occurrences.
         Optional<CallEmitter.Polymorphic> members = Optional.empty();
-        var poly = polymorphic.get(coordinate);
-        if (poly != null) {
+        var poly = polymorphic.getOrDefault(coordinate, List.of());
+        if (!poly.isEmpty()) {
             var each = new ArrayList<CallEmitter.Polymorphic.Member>();
-            for (var participant : poly.participants()) {
-                String liftName = fieldName + participant.typeName() + "Lift";
-                var liftRow = new LiftQuery.Row(coordinate, participant.typeName(), true, true,
-                    participant.table(), participant.key());
-                methods.add(LiftEmitter.lift(liftRow, liftName,
-                    runtime.projectionClass().apply(participant.typeName()), runtime.selectionOccurrences(),
-                    Optional.of(participant.typeName()), sessionProjections.contains(participant.typeName())));
-                each.add(new CallEmitter.Polymorphic.Member(participant.typeName(),
-                    ClassName.bestGuess(participant.table().recordClassName()), runtime.fetchersClass(), liftName));
+            for (var load : poly) {
+                // The call places each member's rows back at its records' positions, so each record
+                // answers a slot of its own.
+                if (!load.answersRowPerKey() || !(load.page().selection() instanceof PageValues.Typed typed)) {
+                    throw new IllegalStateException("Graphitron generator bug (service): the store states "
+                        + coordinate + " a re-read as " + load.page().returnType() + " answering no row per record"
+                        + " or not as that participant");
+                }
+                String liftName = fieldName + typed.typeName() + "Lift";
+                var reread = ChildLoadEmitter.reread(load, runtime.names(), liftName, ChildLoadEmitter.Handed.LIST);
+                methods.add(reread.body());
+                methods.addAll(reread.helpers());
+                each.add(new CallEmitter.Polymorphic.Member(typed.typeName(),
+                    CatalogRefs.recordClass(load.parentTable()), runtime.fetchersClass(), liftName));
             }
-            members = Optional.of(new CallEmitter.Polymorphic(poly.list(), each));
+            members = Optional.of(new CallEmitter.Polymorphic(poly.getFirst().list(), each));
         }
         boolean validates = validating.contains(coordinate);
         boolean wrapsCall = outbox.map(Outbox::wrapsCall).orElse(false);

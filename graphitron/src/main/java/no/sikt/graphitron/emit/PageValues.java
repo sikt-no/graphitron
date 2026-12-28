@@ -36,11 +36,13 @@ public record PageValues(String coordinate, String parentType, String fieldName,
     }
 
     /**
-     * What a read selects off its rows: one type's projection, or participants a discriminator tells
-     * apart. The query building the read decides which, from whether the store states the occurrence
-     * participants recognised by a discriminator.
+     * What a read selects off its rows: one type's projection, participants a discriminator tells
+     * apart, or one participant of an interface whose participants sit on tables of their own. The
+     * query building the read decides which, from whether the store states the occurrence participants
+     * recognised by a discriminator, and whether the read lands as its field's type or as one of those
+     * participants.
      */
-    public sealed interface Selection permits Projected, Participants {
+    public sealed interface Selection permits Projected, Participants, Typed {
         /** The types whose {@code $project} this read hands its rows to, where the store emits that projection. */
         List<String> projectedTypes();
     }
@@ -58,6 +60,26 @@ public record PageValues(String coordinate, String parentType, String fieldName,
          * The one type, where its projection reads no session: a unit reading the session is held
          * from the flip on that ground alone.
          */
+        @Override
+        public List<String> projectedTypes() {
+            return takesSession ? List.of() : List.of(typeName);
+        }
+    }
+
+    /**
+     * The rows are {@code typeName}'s, one participant of an interface whose participants sit on
+     * tables of their own: its projection handed only {@code typeName}'s occurrences of the fetched
+     * field's selection, so a field another participant's fragment selects under the same key never
+     * reaches it, and each row carrying {@code typeName} as the constant column
+     * {@link no.sikt.graphitron.command.ReservedAliases#TYPENAME}, which the type resolver reads. The
+     * projection takes the executing {@code DSLContext} where it reads the session.
+     */
+    public record Typed(String typeName, boolean takesSession) implements Selection {
+        public Typed {
+            Objects.requireNonNull(typeName, "typeName");
+        }
+
+        /** The one type, where its projection reads no session, as {@link Projected#projectedTypes}. */
         @Override
         public List<String> projectedTypes() {
             return takesSession ? List.of() : List.of(typeName);

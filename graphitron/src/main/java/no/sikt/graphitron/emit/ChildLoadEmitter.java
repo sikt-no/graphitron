@@ -6,6 +6,7 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
+import no.sikt.graphitron.command.ReservedAliases;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.render.ColumnComparison;
 
@@ -29,7 +30,9 @@ import java.util.List;
  * page order. What the page selects is its {@link PageValues.Selection}'s: one type's projection, or
  * participants a discriminator tells apart, kept to their values and selected as the discriminated
  * page selects them ({@link DiscriminatedRootEmitter#selection}), those on tables of their own looked
- * up once over every parent's rows ({@link DiscriminatedRootEmitter#participantHelpers}). Each
+ * up once over every parent's rows ({@link DiscriminatedRootEmitter#participantHelpers}); or one
+ * participant of an interface whose participants sit on tables of their own, its projection handed
+ * only its own occurrences and each row carrying its type's name ({@link PageValues.Typed}). Each
  * parent's {@code totalCount} reads its
  * slot of one count grouped by parent, under the same condition, run the first time any parent's is read,
  * and where the connection surfaces facets, each parent's buckets its slot of one statement grouped by
@@ -195,6 +198,7 @@ public final class ChildLoadEmitter {
         var slot = switch (root.selection()) {
             case PageValues.Projected projected -> projected(root, projected, names, table, scope);
             case PageValues.Participants(var told) -> participants(root, told, participantsName, names, table, scope);
+            case PageValues.Typed typed -> typed(root, typed, names, table, scope);
         };
         method.addCode(slot.condition());
         var on = new ArrayList<CodeBlock>();
@@ -491,6 +495,29 @@ public final class ChildLoadEmitter {
             CodeBlock.builder().addStatement("$T condition = $L", CONDITION, condition).build(), null,
             CodeBlock.builder().addStatement("$T<$T> fields = new $T<>($L)", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET,
                 RootReadEmitter.projection(projected, names, scope, table)).build(),
+            List.of(), CodeBlock.of("flat"));
+    }
+
+    /**
+     * One participant's rows, of an interface whose participants sit on tables of their own: its
+     * projection handed only its own occurrences of the selection, under the field's condition method
+     * alone, each row carrying the participant's name as the constant column the type resolver reads.
+     */
+    private static Slot typed(PageValues page, PageValues.Typed typed, RootReadEmitter.Names names,
+                              String table, ProjectionCalls.SelectionScope scope) {
+        var condition = page.condition() == null
+            ? CodeBlock.of("$T.noCondition()", DSL)
+            : RootReadEmitter.conditionCall(page, names, table);
+        var own = CodeBlock.of("$T.restrictTo($L, $S)", names.selectionOccurrences(),
+            ProjectionCalls.envSelection(names.selectionOccurrences(), scope), typed.typeName());
+        return new Slot(
+            CodeBlock.builder().addStatement("$T condition = $L", CONDITION, condition).build(), null,
+            CodeBlock.builder()
+                .addStatement("$T<$T> fields = new $T<>($L)", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET,
+                    ProjectionCalls.fromGrouped(names.projectionUnit(typed.typeName()), own, CodeBlock.of("$L", table),
+                        ProjectionCalls.NO_ROW_GATE, typed.takesSession()))
+                .addStatement("fields.add($T.inline($S).as($S))", DSL, typed.typeName(), ReservedAliases.TYPENAME)
+                .build(),
             List.of(), CodeBlock.of("flat"));
     }
 

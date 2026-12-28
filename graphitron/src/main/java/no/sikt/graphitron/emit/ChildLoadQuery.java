@@ -258,7 +258,8 @@ public final class ChildLoadQuery {
 
     /**
      * {@link #lifts}, of the lifts landing as a type other than their field's: one per participant on a
-     * table of its own of the interface a call's records are handed back as, landing as that participant.
+     * table of its own of the interface a call's records are handed back as, landing as that participant,
+     * whose rows it selects as that participant's ({@link PageValues.Typed}).
      */
     public static List<Load> participantLifts(StoreHandle store, java.util.Collection<String> coordinates) {
         return targets(store, coordinates, false);
@@ -416,8 +417,12 @@ public final class ChildLoadQuery {
                     throw new IllegalStateException("Graphitron generator bug (child load): the admission and the"
                         + " discriminated page disagree on whether " + coordinate + " reads participants");
                 }
-                PageValues.Selection selection = told != null ? new PageValues.Participants(told)
-                    : new PageValues.Projected(row.value4(), Boolean.TRUE.equals(row.value14()));
+                // A re-read landing as a participant rather than its field's type is that participant's,
+                // its rows carrying their type's name.
+                boolean takesSession = Boolean.TRUE.equals(row.value14());
+                PageValues.Selection selection = target && !asField ? new PageValues.Typed(row.value4(), takesSession)
+                    : told != null ? new PageValues.Participants(told)
+                    : new PageValues.Projected(row.value4(), takesSession);
                 var frame = Optional.ofNullable(frames.get(coordinate));
                 if (!target && frame.isEmpty()) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
