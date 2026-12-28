@@ -24,10 +24,9 @@ import java.util.Optional;
  * {@code PaginationSpec}, {@code LookupMapping}) by separate projection helpers
  * ({@code projectForFilter}, {@code projectForLookup}) and never reach the generators directly.
  *
- * <p>The exception is {@link InputTypeArg.TableInputArg}, which is carried verbatim on
- * {@link no.sikt.graphitron.rewrite.model.MutationField.DmlTableField} so the mutation emitters
- * can read its {@code inputTable}, {@code fieldBindings}, and {@code fields} directly. It is
- * the only argument-classification type that crosses the model/generator boundary.
+ * <p>The exception is {@link InputTypeArg.TableInputArg}, whose {@code inputTable},
+ * {@code fieldBindings} and {@code fields} the lookup emitters read directly. It is the only
+ * argument-classification type that crosses the model/generator boundary.
  *
  * <p>See {@code docs/architecture/reference/argument-resolution.adoc} for the design and projection semantics.
  *
@@ -275,12 +274,9 @@ public sealed interface ArgumentRef {
          * the consuming field (a {@code @mutation} write target, or the lookup's return-type
          * table), never from a {@code @table} on the input type, which is deprecated and ignored.
          *
-         * <p>{@code lookupKeyFields} / {@code setFields} are the typed partition of {@code fields}.
-         * The only verbs constructing a {@code TableInputArg} are INSERT and the query-side
-         * composite-key lookup (UPDATE rides its walker carrier, and a DELETE is the store's); for both,
-         * {@code setFields} is empty and every admissible input field flows into
-         * {@code lookupKeyFields}. Both lists are sealed on {@link InputField.LookupKeyField} /
-         * {@link InputField.SetField} respectively; each permits the value carrier
+         * <p>{@code lookupKeyFields} is the typed partition of {@code fields}: every admissible
+         * input field of the query-side composite-key lookup. The list is sealed on
+         * {@link InputField.LookupKeyField}, which permits the value carrier
          * ({@code ColumnBackedField}) and the FK-target reference carrier
          * ({@code ColumnBackedReferenceField}). Admissibility of a reference carrier is per-instance
          * rather than per-type: only a {@link FilterBinding.Local} one has own-table columns to bind,
@@ -304,35 +300,24 @@ public sealed interface ArgumentRef {
             List<InputColumnBindingGroup> fieldBindings,
             Optional<ArgConditionRef> argCondition,
             List<InputField> fields,
-            List<InputField.LookupKeyField> lookupKeyFields,
-            List<InputField.SetField> setFields
+            List<InputField.LookupKeyField> lookupKeyFields
         ) implements InputTypeArg {
 
             public TableInputArg {
                 fieldBindings = List.copyOf(fieldBindings);
                 fields = List.copyOf(fields);
                 lookupKeyFields = List.copyOf(lookupKeyFields);
-                setFields = List.copyOf(setFields);
             }
 
             /**
-             * Factory: every top-level admissible carrier goes to {@code lookupKeyFields}, with an
-             * empty {@code setFields}. The only callers are INSERT and the query-side composite-key
-             * lookup (UPDATE rides its walker carrier, and a DELETE is the store's); neither has a SET partition,
-             * and INSERT walks {@code fields()} directly for VALUES emit, so an empty
-             * {@code setFields} is correct.
+             * Factory: every top-level admissible carrier goes to {@code lookupKeyFields}.
              *
              * <p>A nested non-{@code @table} grouping input ({@link InputField.NestingField})
              * is admitted by flattening onto the outer table, but {@code lookupKeyFields} is left as
              * the top-level carrier filter (a {@code NestingField} is not a {@code LookupKeyField}, so
-             * it does not appear here). The flat leaf partition that carries the nested wire access
-             * path lives where it is actually consumed: on the {@code UpdateRows}
-             * walker carrier ({@code SetColumn} / {@code KeyColumn}, whose broad {@code extraction}
-             * slot holds the {@link CallSiteExtraction.NestedInputField}) for UPDATE, and
-             * recomputed at emit from the {@code fields()} envelope for INSERT VALUES. Reusing
-             * {@code List<LookupKeyField>} as a path-bearing flat view would be only half-honest: the
-             * composite arms narrow their {@code extraction} to {@code NodeIdDecodeKeys} and cannot
-             * carry a {@code NestedInputField}, so the path is parked on the truthful carriers instead.
+             * it does not appear here). Reusing {@code List<LookupKeyField>} as a path-bearing flat view
+             * would be only half-honest: the composite arms narrow their {@code extraction} to
+             * {@code NodeIdDecodeKeys} and cannot carry a {@link CallSiteExtraction.NestedInputField}.
              */
             public static TableInputArg of(
                 String name,
@@ -348,10 +333,9 @@ public sealed interface ArgumentRef {
                     .filter(f -> f instanceof InputField.LookupKeyField)
                     .map(f -> (InputField.LookupKeyField) f)
                     .toList();
-                List<InputField.SetField> setFields = List.of();
                 return new TableInputArg(
                     name, typeName, nonNull, list, inputTable, fieldBindings,
-                    argCondition, fields, lookupKeyFields, setFields);
+                    argCondition, fields, lookupKeyFields);
             }
         }
 

@@ -7,7 +7,6 @@ import no.sikt.graphitron.rewrite.generators.GeneratorCoverageTest;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.InputField;
-import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.OutputField;
 
@@ -120,15 +119,6 @@ public final class ExemptionRegistry {
     private static final String SYNTHESISED_CONNECTION_FIELDS_NOT_COORDINATES =
         "synthesised connection fields (totalCount, facets) as classified coordinates (R562)";
 
-    /**
-     * The walk's UPDATE leaves: an UPDATE is a store-owned field, its fetcher and its payload's
-     * rendered by {@link no.sikt.graphitron.emit.UpdateEmitter}, so the classifier mints none of them.
-     */
-    private static final Exemption UPDATE_IS_THE_STORES = new Exemption.Retired(
-        no.sikt.graphitron.emit.UpdateQuery.class,
-        "An UPDATE is classified as a store-owned field; the walk leaves that modelled it stay until "
-        + "the walk's update path is deleted.");
-
     // ===== The exemption maps, one per obligation =====
 
     /**
@@ -137,10 +127,7 @@ public final class ExemptionRegistry {
      * {@link #ENUM_NO_CASE_REQUIRED}.
      */
     public static final Map<Class<?>, Exemption> CORPUS_NO_CASE_REQUIRED = Map.ofEntries(
-        Map.entry(ChildField.ErrorsField.class, ERRORS_FIELD_PENDING),
-        Map.entry(MutationField.DmlTableField.class, UPDATE_IS_THE_STORES),
-        Map.entry(MutationField.MutationDmlRecordField.class, UPDATE_IS_THE_STORES),
-        Map.entry(MutationField.MutationBulkDmlRecordField.class, UPDATE_IS_THE_STORES));
+        Map.entry(ChildField.ErrorsField.class, ERRORS_FIELD_PENDING));
 
     /**
      * Input-field leaves without a {@code GraphitronSchemaBuilderTest} enum classification case.
@@ -151,7 +138,7 @@ public final class ExemptionRegistry {
 
     /**
      * {@link OperationMember} leaf arms no declared-and-agreeing {@code operations:} corpus row
-     * reaches: the five modeled-but-unpopulated arms and the retired UPSERT, each with its blocker
+     * reaches: the modeled-but-unpopulated arms, each with its blocker
      * story. An arm leaves this map the moment a fixture
      * declares-and-agrees on it (the ratchet); an unreached arm not listed here fails the
      * completeness check.
@@ -170,16 +157,7 @@ public final class ExemptionRegistry {
             SYNTHESISED_CONNECTION_FIELDS_NOT_COORDINATES,
             "A synthesised connection type's facets field is not a classified coordinate in "
             + "the fact base, so no fixture can land a coordinate carrying the Facet member; "
-            + "R562 owns the synthesised-fields-as-coordinates model question."),
-        OperationMember.Write.Update.class, UPDATE_IS_THE_STORES,
-        OperationMember.Write.UpdateMatching.class, new Exemption.Unimplemented(
-            "condition-matched UPDATE",
-            "The condition-matched write verbs are declared ahead of implementation; the "
-            + "validator-mirror-gaps item owns the per-arm verdicts."),
-        OperationMember.Write.DeleteMatching.class, new Exemption.Unimplemented(
-            "condition-matched DELETE",
-            "The condition-matched write verbs are declared ahead of implementation; the "
-            + "validator-mirror-gaps item owns the per-arm verdicts."));
+            + "R562 owns the synthesised-fields-as-coordinates model question."));
 
     /**
      * Concrete {@link ChildField} leaves the corpus source-shape walk (top-level coordinates

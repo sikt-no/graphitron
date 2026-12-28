@@ -12,38 +12,30 @@ import no.sikt.graphitron.model.config.RunContext;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 
 /**
- * The rails that refuse a translated FK-target {@code @nodeId} carrier, and the one cause the walk's
- * rails all report.
+ * The rail that refuses a translated FK-target {@code @nodeId} carrier, and the cause it reports.
  *
  * <p>The read side supports the shape: the decoded key binds the target's key column inside a
  * correlated {@code EXISTS} (pinned by {@code NodeIdPipelineTest}'s translated-FK cases). Writing
  * such a carrier is a different problem. The value the statement would need is an FK-column value on
  * the row's own table, and the client supplied a key of the target row instead, so an INSERT, an
  * UPDATE SET, a DELETE key or a {@code @lookupKey} VALUES join would each need a subquery converting
- * one into the other. That is unimplemented, and each rail says so at its own gate:
- * {@code UpdateRowsWalker.classifyInto} (UPDATE) and {@code FieldBuilder.classifyPlainLookupKeyArg}
- * (the query-side lookup).
- *
- * <p>The rails do not share an error channel: the lookup mints a {@code Rejection.Deferred}, the
- * UPDATE walker reports through its own {@code UnsupportedInputFieldShape} arm (whose type is a
- * sibling {@code Rejection.AuthorError} that a {@code Deferred} cannot inhabit). What they share is
- * the message text, and that sharing is the property worth pinning: an author who hits this on one
- * verb must not have to relearn it on the next. Every case below asserts the same substring.
+ * one into the other. That is unimplemented, and the walk's one remaining rail,
+ * {@code FieldBuilder.classifyPlainLookupKeyArg} (the query-side lookup), says so at its own gate.
  *
  * <p>Fixture: {@code nodeidfixture.child_ref.parent_alt_key} references
  * {@code parent_node(alt_key)}, a non-PK unique column, while {@code ParentNode}'s node key is
  * {@code pk_id}. A decoded {@code ParentNode} id therefore yields a {@code pk_id} value that no
  * {@code child_ref} column holds.
  *
- * <p>The INSERT and DELETE rails are the store's: an id whose node's key no column of the written
- * table holds is {@code NODE_ID_LANDS_ON_TABLE}, which the fact documents
- * {@code defects/insert-node-reference-unbuilt} and {@code defects/delete-node-reference-unmatched}
- * pin on both shapes below; the other rails are pinned here.
+ * <p>The INSERT, UPDATE and DELETE rails are the store's: an id whose node's key no column of the
+ * written table holds is {@code NODE_ID_LANDS_ON_TABLE}, which the fact documents
+ * {@code defects/insert-node-reference-unbuilt}, {@code defects/update-input-shape} and
+ * {@code defects/delete-node-reference-unmatched} pin; the lookup rail is pinned here.
  *
- * <p>Each rail is pinned twice, once on that single-hop carrier and once on a junction chain
+ * <p>The rail is pinned twice, once on that single-hop carrier and once on a junction chain
  * through sakila's {@code film_category}. The two arrive at the remote binding for different
  * reasons, an FK pointing at the wrong unique key versus a pairing that exists only in a junction
- * row, and a rail that reported the shared cause for one shape but not the other would be a rail
+ * row, and a rail that reported the cause for one shape but not the other would be a rail
  * gating on the path rather than on the binding.
  */
 @PipelineTier
@@ -57,7 +49,7 @@ class TranslatedFkTargetRailGatesPipelineTest {
         DEFAULT_JOOQ_PACKAGE
     );
 
-    /** The shared cause every rail reports, minted by {@code FilterBinding.remoteBindingUnsupported}. */
+    /** The cause the rail reports, minted by {@code FilterBinding.remoteBindingUnsupported}. */
     private static final String SHARED_CAUSE =
         "needs a key-to-FK-column subquery, which is not implemented";
 

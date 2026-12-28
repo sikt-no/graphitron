@@ -14,33 +14,17 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Emitter unit-tier tests for {@link ChannelCatchArmEmitter} and
- * {@link ChannelEarlyReturnEmitter}. Renders {@code CodeBlock.toString()} once per arm to anchor
- * the structural intent (the {@code Mapped} mapping-walk that returns an
- * {@code Outcome.ErrorList} and falls through to the no-channel disposition, and the validator-pre-step early
- * return) without pinning the full generated body. The emitter takes
- * {@link ErrorChannel.Mapped} directly; the no-channel disposition emits through
- * {@code TypeFetcherGenerator}'s catch-arm seams, whose output the pipeline tier pins.
+ * Emitter unit-tier test for {@link ChannelEarlyReturnEmitter}. Renders
+ * {@code CodeBlock.toString()} to anchor the structural intent (the validator-pre-step early
+ * return) without pinning the full generated body.
  */
 @UnitTier
-class ChannelCatchArmEmitterTest {
+class ChannelEarlyReturnEmitterTest {
 
     private static final String OUTPUT_PACKAGE = "com.example.gen";
     private static final TypeName OUTCOME_OF_RECORD = ParameterizedTypeName.get(
         ClassName.get(OUTPUT_PACKAGE + ".schema", "Outcome"),
         ClassName.get("com.example", "SakRecord"));
-
-    @Test
-    void emit_mappedChannel_claimsAgainstItsMappingsAndReturnsErrorList() {
-        var code = ChannelCatchArmEmitter.emit("FILM_PAYLOAD", OUTCOME_OF_RECORD, OUTPUT_PACKAGE).toString();
-
-        assertThat(code)
-            .contains(".FILM_PAYLOAD")
-            .contains("ErrorList<>(")
-            .as("unmapped fall-through is the no-channel disposition")
-            .contains("ErrorRouter.surfaceClientErrorOrRedact(e, env);")
-            .doesNotContain("ErrorRouter.redact(e, env)");
-    }
 
     @Test
     void earlyReturn_wrapsViolationsLocalInErrorList() {

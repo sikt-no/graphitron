@@ -147,18 +147,6 @@ class DomainReturnTypeCoverageTest {
         assertThat(new DomainReturnType.NoClaim().toString()).isEqualTo("makes no source-type claim");
     }
 
-    /** {@link MutationField.MutationDmlRecordField} answers {@link DomainReturnType.Record} from its resolved write target. */
-    @Test
-    void mutationDmlRecordField_answersRecordArm() {
-        // Validator's load-bearing assumption: DML mutation producer hands a sparse Record at
-        // env.getSource(). This unit-tier pin is the canonical assertion for the domain-return-type
-        // conflict half against a service-produced payload record.
-        var permit = mutationDmlPermitFixture();
-        assertThat(permit.domainReturnType()).isInstanceOf(DomainReturnType.Record.class);
-        assertThat(((DomainReturnType.Record) permit.domainReturnType()).table().tableName())
-            .isEqualTo("film");
-    }
-
     private static TableRef stubFilmTable() {
         return new TableRef(
             "film",
@@ -168,27 +156,6 @@ class DomainReturnTypeCoverageTest {
             "com.example.jooq.Tables",
             List.of(),
             List.of());
-    }
-
-    private static MutationField.MutationDmlRecordField mutationDmlPermitFixture() {
-        var tableRef = stubFilmTable();
-        var filmId = new no.sikt.graphitron.model.jooq.ColumnRef("film_id", "FILM_ID", "java.lang.Integer");
-        var update = new OperationMember.Write.Update(
-            new no.sikt.graphitron.rewrite.model.InputArgRef("in", "FilmInput", tableRef, false),
-            new no.sikt.graphitron.rewrite.model.UpdateRows.Identified(
-                new no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey(List.of(filmId), "film_pkey"),
-                List.of(new no.sikt.graphitron.rewrite.model.SetColumn(
-                    "title", new no.sikt.graphitron.model.jooq.ColumnRef("title", "TITLE", "java.lang.String"),
-                    new no.sikt.graphitron.rewrite.model.CallSiteExtraction.Direct(), 0,
-                    no.sikt.graphitron.rewrite.model.ColumnWriteBound.Unbounded.INSTANCE)),
-                List.of(new no.sikt.graphitron.rewrite.model.KeyColumn(
-                    "filmId", filmId, new no.sikt.graphitron.rewrite.model.CallSiteExtraction.Direct(), 0)),
-                List.of(), List.of(), List.of()));
-        return new MutationField.MutationDmlRecordField(
-            "Mutation", "updateFilm", null,
-            new ReturnTypeRef.ResultReturnType("FilmPayload", new FieldWrapper.Single(true), null, null),
-            update,
-            no.sikt.graphitron.rewrite.model.Returning.primaryKeyOf(tableRef), java.util.Optional.empty());
     }
 
     private static List<Class<?>> collectLeaves(Class<?> sealed) {

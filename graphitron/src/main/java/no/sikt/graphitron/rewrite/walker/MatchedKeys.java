@@ -1,24 +1,16 @@
 package no.sikt.graphitron.rewrite.walker;
 
 import no.sikt.graphitron.model.jooq.JooqCatalog;
-import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.model.diagnostics.MatchedKey;
 import no.sikt.graphitron.model.jooq.TableRef;
 
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 /**
- * The PK-or-UK matcher {@link UpdateRowsWalker} calls. Extracts UpdateRowsWalker's original Stages 4-5 (candidate-
- * key enumeration + PK-first subset match + {@link MatchedKey} lift) so the row-identification logic
- * lives once. The match itself is verb-neutral: it asks "which catalog key does this input cover?".
- * What is verb-specific (UPDATE partitions into SET/WHERE around the key) stays in the walker.
- *
- * <p>This is the seam for a future shared {@code PredicateCarrier.LookupRows}
- * carrier (if a third consumer makes the shared contract clearest): it grows from this helper plus the
- * verb-neutral {@link MatchedKey} / {@code KeyColumn} types, without foreclosing it now.
+ * Which catalog key a set of columns covers: the table's row-identifying candidate keys, primary
+ * key first, matched against a column set. {@code OrderByResolver} reads it to tell whether a join
+ * hop is to-one.
  */
 public final class MatchedKeys {
 
@@ -26,20 +18,18 @@ public final class MatchedKeys {
 
     /**
      * Enumerate the table's row-identifying candidate keys (PK first, then unique keys in jOOQ
-     * declaration order, deduplicated on column set), each lifted into a {@link MatchedKey} arm.
-     * The empty list is the degenerate keyless-table case the {@code NoUniqueKeyCoverage} diagnostics
-     * report.
+     * declaration order, deduplicated on column set).
      *
      * <p>The table resolves by the ref's class identity ({@link JooqCatalog#findTable(TableRef)}),
      * not its bare name, so a table whose name another schema shares reads its own keys. A ref no
      * generated table answers to is not a keyless table and is not reported as one: every ref
      * classification holds was built from the catalog, so a miss is a generator bug and throws.
      */
-    public static List<MatchedKey> candidates(JooqCatalog catalog, TableRef table) {
+    public static List<JooqCatalog.KeyEntry> candidates(JooqCatalog catalog, TableRef table) {
         var entry = catalog.findTable(table).orElseThrow(() -> new IllegalStateException(
             "no generated jOOQ table has class '" + table.tableClassName() + "' (table '"
                 + table.tableName() + "'); a TableRef is built from the catalog"));
-        return catalog.candidateKeys(entry.table()).stream().map(MatchedKeys::toMatchedKey).toList();
+        return catalog.candidateKeys(entry.table());
     }
 
     /**
@@ -47,27 +37,12 @@ public final class MatchedKeys {
      * {@code coveredSqlNames}; {@link Optional#empty()} when no key is covered. The PK-first ordering
      * of {@link #candidates} makes the PK the tiebreaker when both a PK and a UK are covered.
      */
-    public static Optional<MatchedKey> firstCovered(JooqCatalog catalog, TableRef table, Set<String> coveredSqlNames) {
+    public static Optional<JooqCatalog.KeyEntry> firstCovered(JooqCatalog catalog, TableRef table, Set<String> coveredSqlNames) {
         for (var key : candidates(catalog, table)) {
-            if (coveredSqlNames.containsAll(sqlNameSet(key.columns()))) {
+            if (key.columns().stream().allMatch(c -> coveredSqlNames.contains(c.sqlName()))) {
                 return Optional.of(key);
             }
         }
         return Optional.empty();
-    }
-
-    private static MatchedKey toMatchedKey(JooqCatalog.KeyEntry key) {
-        var columns = key.columns().stream()
-            .map(e -> new ColumnRef(e.sqlName(), e.javaName(), e.columnClass(), e.databaseType()))
-            .toList();
-        return key.primary()
-            ? new MatchedKey.PrimaryKey(columns, key.keyName())
-            : new MatchedKey.UniqueKey(columns, key.keyName());
-    }
-
-    private static Set<String> sqlNameSet(List<ColumnRef> columns) {
-        var out = new LinkedHashSet<String>();
-        for (var c : columns) out.add(c.sqlName());
-        return out;
     }
 }

@@ -92,23 +92,5 @@ public record LauncherCommand(
                     + " invariant); got " + result.getClass().getSimpleName());
             }
         }
-        // The reentry arms and the ReturningKeyed delivery imply each other in both directions:
-        // the keys parameter only makes sense against
-        // a key-restricted source, and no other delivery can hand captured RETURNING keys in.
-        boolean reentrySource = source instanceof LaunchSource.Reentry;
-        if (reentrySource != invocation instanceof Invocation.ReturningKeyed) {
-            throw new IllegalArgumentException(
-                "the reentry arms and the ReturningKeyed delivery imply each other; got "
-                + source.getClass().getSimpleName() + " with "
-                + invocation.getClass().getSimpleName());
-        }
-        if (reentrySource) {
-            // Never a connection (no paginating mutation payload exists).
-            if (result instanceof ResultShape.Connection) {
-                throw new IllegalArgumentException(
-                    "a reentry companion answers the written records themselves; got "
-                    + result.getClass().getSimpleName());
-            }
-        }
     }
 }

@@ -5842,7 +5842,7 @@ input FilmCreateReturnDerivedInput {
     rentalDuration: Int     @field(name: "rental_duration")
 }
 
-# R258 fixture: minimal UPDATE input, partitioned by the UpdateRowsWalker's PK-or-UK
+# R258 fixture: minimal UPDATE input, partitioned by the store's PK-or-UK
 # matched-key membership. `filmId` covers the single-column PK, so it lands in the WHERE clause;
 # the non-key columns `title` and `description` land in the SET clause. This input type is shared
 # by the direct-return UPDATEs (`updateFilm` / `updateFilms`, R246) and the payload-returning
@@ -6211,23 +6211,17 @@ type CatalogueItemsPayload {
     items: [CatalogueItem!]
 }
 
-# Single-record DML carrier payload type. The SDL author authors no Java class —
-# the classifier binds the type to its RETURNING table's JooqTableRecordType; the data field
-# classifies as a record-sourced ChildField.BatchedTableField; the mutation classifies as
-# MutationField.MutationDmlRecordField with a PK-only RETURNING in a tight transaction.
-# The data field's @table (film) is the mutation's write target, carried structurally
-# by ProducerBinding.DmlEmitted's compact-constructor invariant.
+# Single-record DML carrier payload type. The SDL author authors no Java class: the store
+# renders the write with a PK-only RETURNING in a tight transaction and re-reads the data field
+# by those keys. The data field's @table (film) is the mutation's write target.
 type FilmPayload {
     film: Film
 }
 
 # Bulk-input single-payload carrier wrapping a list-shaped @table data field. The SDL
-# author authors no Java class — the classifier binds the type to its RETURNING table's
-# JooqTableRecordType; the data field classifies as a record-sourced ChildField.BatchedTableField
-# with Arity.MANY (the data field's wrapper is list-shaped); the mutation
-# classifies as MutationField.MutationBulkDmlRecordField with batched per-row DML inside one
-# transaction. The data field's @table (film) is the mutation's write target, carried
-# structurally by ProducerBinding.DmlEmitted's compact-constructor invariant.
+# author authors no Java class: the store renders the write inside one transaction and re-reads
+# the list-shaped data field by the written keys. The data field's @table (film) is the
+# mutation's write target.
 type FilmsPayload {
     films: [Film!]
 }
@@ -6543,12 +6537,8 @@ type DeletedFilmCategoryNodesPayload {
 }
 
 # R514 execution-tier fixture: a payload-returning single-row DELETE whose write target is named on
-# the consuming field with @mutation(table: "storage_bin"). Before the
-# DmlEmitted @mutation(table:) grounding, the binding grounder had no field-relative write-target
-# source, so a field-derived payload-returning DELETE grounded no producer binding, the
-# payload never registered as a producer-backed carrier, and the field rejected with the generic
-# "return type not yet supported". It now classifies as a MutationDmlRecordField carrying a Delete write arm; deletedId echoes
-# the deleted bin_id through the StorageBin @node encoder. See deleteStorageBinByCodePayload.
+# the consuming field with @mutation(table: "storage_bin"). deletedId echoes the deleted bin_id
+# through the StorageBin @node encoder. See deleteStorageBinByCodePayload.
 type DeletedStorageBinPayload {
     deletedId: ID
 }
@@ -6976,8 +6966,7 @@ type Mutation {
     # R514 execution-tier proof: the payload-returning analogue of deleteStorageBinByCode. Same
     # field-named @mutation(table:) write target and UK-covering WHERE, but the carrier wraps the
     # PK-echo in DeletedStorageBinPayload rather than returning a bare ID. Pins that a field-derived
-    # payload-returning DELETE survives classification (the DmlEmitted @mutation(table:) grounding)
-    # and executes end-to-end. Reuses StorageBinDeleteByCodeInput (no @table; code resolves against
+    # payload-returning DELETE executes end-to-end. Reuses StorageBinDeleteByCodeInput (no @table; code resolves against
     # the field-named table).
     """Delete a storage bin matched by its unique code, returning the deleted bin's NodeId in a payload."""
     deleteStorageBinByCodePayload(in: StorageBinDeleteByCodeInput!): DeletedStorageBinPayload
@@ -7014,8 +7003,8 @@ type Mutation {
     createFilmActor(in: FilmActorCreateInput!): FilmActor @mutation(typeName: INSERT)
     # upsertFilmPayload retired under R144 (UPSERT lifts via R145).
 
-    # R186: nested non-@table grouping inputs on @mutation fields, one per classifying verb plus
-    # both UPDATE walker paths (direct-@table return + payload return, single + bulk). The leaves
+    # R186: nested non-@table grouping inputs on @mutation fields, one per verb plus
+    # both UPDATE shapes (direct-@table return + payload return, single + bulk). The leaves
     # flatten onto the outer `film` table; the emitter descends the wire map and honors the
     # absent-vs-null contract at every nesting layer. These drive the compilation tier (the
     # access-path walk must produce code that compiles under Java 17) and the execution tier
@@ -7031,8 +7020,8 @@ type Mutation {
     updateFilmsNestedPayload(in: [FilmUpdateNestedInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
     deleteFilmNested(in: FilmDeleteNestedInput!): ID @mutation(typeName: DELETE, table: "film")
 
-    # R141: bulk-input single-carrier list-data-field DML mutations. The classifier routes the
-    # bulk-input + list-shaped @table-element data field case to MutationBulkDmlRecordField; the
+    # R141: bulk-input single-carrier list-data-field DML mutations. For the
+    # bulk-input + list-shaped @table-element data field case the
     # emitter batches per-row DML inside one dsl.transactionResult(...), collects PKs in input
     # order, and lets the data field's BatchedTableField fetcher (Arity.MANY) run the
     # follow-up response SELECT against those PKs outside the transaction. The order-preservation

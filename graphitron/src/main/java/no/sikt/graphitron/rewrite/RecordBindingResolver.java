@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite;
 
-import graphql.language.EnumValue;
 import graphql.language.SourceLocation;
 import graphql.schema.GraphQLAppliedDirective;
 import graphql.schema.GraphQLArgument;
@@ -18,7 +17,6 @@ import graphql.schema.GraphQLTypeUtil;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.rewrite.model.AccessorProbe;
 import no.sikt.graphitron.model.diagnostics.Arity;
-import no.sikt.graphitron.rewrite.model.DmlKind;
 import no.sikt.graphitron.rewrite.model.ProducerBinding;
 import no.sikt.graphitron.model.jooq.TableRef;
 
@@ -41,7 +39,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE_NAME;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_EXTERNAL_FIELD_REF;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_EXTERNAL_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_FIELD;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_MUTATION;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_NODE_ID;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_ROUTINE;
@@ -86,25 +83,17 @@ final class RecordBindingResolver {
     private final Map<String, Class<?>> inputMemo = new LinkedHashMap<>();
 
     /**
-     * DML mutation payload bindings, observed for the payload SDL type of every DML
-     * {@code @mutation} field whose payload is a non-{@code @table} SDL Object. A dedicated axis
-     * (not result/input) so the record-binding fold and the {@code recordBackingClasses} pump in
-     * {@link TypeBuilder#prepareForWalk()} ignore it, keeping the DML-emitted shape isolated from
-     * reflection-derived class bindings.
-     */
-    private final Map<String, ProducerBinding.DmlEmitted> dmlEmittedMemo = new LinkedHashMap<>();
-
-    /**
      * Dedicated map for {@link ProducerBinding.ServiceEmitted} observations from
-     * {@code @service} mutation fields with payload-returning shapes. Mirrors
-     * {@link #dmlEmittedMemo}.
+     * {@code @service} mutation fields with payload-returning shapes. A dedicated axis (not
+     * result/input) so the record-binding fold and the {@code recordBackingClasses} pump in
+     * {@link TypeBuilder#prepareForWalk()} ignore it.
      */
     private final Map<String, ProducerBinding.ServiceEmitted> serviceEmittedMemo = new LinkedHashMap<>();
 
     /**
      * Dedicated map for {@link ProducerBinding.RoutineEmitted} observations from hop-less
      * {@code @routine} Mutation fields with carrier-shaped payloads. Mirrors
-     * {@link #dmlEmittedMemo}.
+     * {@link #serviceEmittedMemo}.
      */
     private final Map<String, ProducerBinding.RoutineEmitted> routineEmittedMemo = new LinkedHashMap<>();
 
@@ -172,19 +161,9 @@ final class RecordBindingResolver {
     }
 
     /**
-     * DML mutation payload binding for an SDL type. Carries the inner {@link TableRef}
-     * the DML producer emits rows for, the {@link DmlKind}, and the producer-side cardinality
-     * lifted from the input {@code @table} arg. Held on a dedicated axis so the existing fold
-     * and the {@link TypeBuilder#prepareForWalk()} {@code recordBackingClasses} pump don't see it.
-     */
-    Optional<ProducerBinding.DmlEmitted> resolveDmlEmitted(String sdlTypeName) {
-        return Optional.ofNullable(dmlEmittedMemo.get(sdlTypeName));
-    }
-
-    /**
      * Resolves the optional {@link ProducerBinding.ServiceEmitted} observation
      * for an SDL payload type whose producer is an {@code @service} mutation field with a
-     * carrier-shaped payload. Mirrors {@link #resolveDmlEmitted}.
+     * carrier-shaped payload.
      */
     Optional<ProducerBinding.ServiceEmitted> resolveServiceEmitted(String sdlTypeName) {
         return Optional.ofNullable(serviceEmittedMemo.get(sdlTypeName));
@@ -193,7 +172,7 @@ final class RecordBindingResolver {
     /**
      * Resolves the optional {@link ProducerBinding.RoutineEmitted} observation for an SDL
      * payload type whose producer is a hop-less {@code @routine} Mutation field with a
-     * carrier-shaped payload. Mirrors {@link #resolveDmlEmitted}.
+     * carrier-shaped payload. Mirrors {@link #resolveServiceEmitted}.
      */
     Optional<ProducerBinding.RoutineEmitted> resolveRoutineEmitted(String sdlTypeName) {
         return Optional.ofNullable(routineEmittedMemo.get(sdlTypeName));
@@ -246,7 +225,7 @@ final class RecordBindingResolver {
             // An input's backing class comes from its consumers alone.
         });
 
-        // @service and @externalField (ComputedField) on field definitions. The DML @mutation
+        // @service and @externalField (ComputedField) on field definitions. The routine carrier
         // grounding is not here: its carrier scan reads the ErrorIndex, so it runs from
         // groundIndexDependentBindings once the classification indices exist.
         ctx.schema.getAllTypesAsList().forEach(named -> {
@@ -564,76 +543,6 @@ final class RecordBindingResolver {
     }
 
     /**
-     * Grounds a {@link ProducerBinding.DmlEmitted} observation on its own dedicated axis (see
-     * {@link #resolveDmlEmitted}) for the payload SDL type of every DML {@code @mutation} field
-     * whose payload is a non-{@code @table} SDL Object. Reads the {@code @mutation(typeName:)} arg
-     * to derive {@link DmlKind}, resolves the write-target table by the shared precedence
-     * {@link MutationInputResolver#resolveDmlWriteTableRef} implements, and lifts the cardinality
-     * from the field's single input-object argument's list shape (bulk-vs-single dispatch).
-     *
-     * <p>Called from {@link #groundIndexDependentBindings}, not from {@link #groundRootProducers}:
-     * the write-target precedence reaches the structural payload scan, whose errors-field detection
-     * needs the built {@link ErrorIndex}. That javadoc carries the reason.
-     *
-     * <p>Skipped cases: missing or malformed {@code @mutation(typeName:)}, an INSERT or a DELETE, no resolvable write
-     * target, an unresolvable {@code @mutation(table:)} name, zero or multiple input-object
-     * arguments, {@code @table}-bound returns (already grounded by
-     * {@link ProducerBinding.RootTable}), and unloadable record classes. Each skip is silent: the
-     * walk grounds observations, it does not diagnose. The per-mutation diagnostics live in the
-     * classify-phase resolvers on {@link FieldBuilder} and surface there.
-     */
-    private void groundDmlMutationField(GraphQLObjectType parent, GraphQLFieldDefinition field) {
-        if (!field.hasAppliedDirective(DIR_MUTATION)) return;
-        DmlKind kind = readDmlKind(field);
-        // An INSERT or a DELETE is the store's whole: its payload is rendered from the store and binds
-        // to nothing here, so a payload only inserts or deletes return stays unclassified, as a query
-        // root routine read's does.
-        if (kind == null || kind == DmlKind.INSERT || kind == DmlKind.DELETE) return;
-
-        // Write target by the shared precedence (see javadoc). An unresolvable @mutation(table:)
-        // name or an absent source is a silent skip here; the loud rejection is the classifier's.
-        TableRef table;
-        switch (MutationInputResolver.resolveDmlWriteTableRef(field, kind, svc, ctx)) {
-            case MutationInputResolver.WriteTableRef.Resolved r -> table = r.table();
-            case MutationInputResolver.WriteTableRef.UnknownTable ignored -> { return; }
-            case MutationInputResolver.WriteTableRef.None ignored -> { return; }
-        }
-
-        Class<?> recordClass;
-        try {
-            // nameability: exempt (jOOQ catalog record class)
-            recordClass = Class.forName(
-                CatalogRefs.recordClass(table).reflectionName(), false, ctx.codegenLoader());
-        } catch (ClassNotFoundException ignored) {
-            return;
-        }
-
-        String payloadSdl = unwrappedTypeName(field.getType());
-        if (payloadSdl == null) return;
-        GraphQLType payloadType = ctx.schema.getType(payloadSdl);
-        if (!(payloadType instanceof GraphQLObjectType payloadObj)) return;
-        // @table-bound payloads (mutate(...): Film, where Film carries @table) are already
-        // grounded as RootTable; don't double-bind.
-        if (payloadObj.hasAppliedDirective(DIR_TABLE)) return;
-
-        // Cardinality from the field's single input-object argument's list shape, whichever rung
-        // resolved the write target above. Zero or multiple input-object arguments skip silently;
-        // the classifier rejects any other shape independently.
-        GraphQLArgument inputArg = singleInputObjectArg(field);
-        if (inputArg == null) return;
-        Arity arrival =
-            GraphQLTypeUtil.unwrapNonNull(inputArg.getType()) instanceof GraphQLList
-                ? Arity.MANY
-                : Arity.ONE;
-
-        // Dedicated map, isolated from the result-axis fold and the recordBackingClasses pump.
-        // A payload SDL type reachable as the return of multiple DML mutations keeps the first
-        // observation.
-        dmlEmittedMemo.putIfAbsent(payloadSdl, new ProducerBinding.DmlEmitted(
-            recordClass, table, kind, arrival, locationOf(field)));
-    }
-
-    /**
      * The grounding whose precondition is the classification indices, run by
      * {@link TypeBuilder#prepareForWalk()} <em>after</em> {@code buildClassificationIndices()}
      * rather than inside {@link #groundRootProducers}. The pass is named for that precondition and
@@ -645,18 +554,12 @@ final class RecordBindingResolver {
      * no carrier verdict and its field rejects at classify time with a message naming the return
      * type instead of the missing write target.
      *
-     * <p>Two families, in two sequential loops rather than two calls per field: the order in which
-     * {@code dmlEmittedMemo} and {@code routineEmittedMemo} become visible to
-     * {@code TypeBuilder.carrierBinding} is observable for a payload reachable from both a
-     * {@code @mutation} and a {@code @routine} field, and DML-then-routine is the total order the
-     * per-field DML grounding had while it lived in {@link #groundRootProducers}. The routine loop
-     * also carries {@link #groundRoutineReturnType}, which binds a routine read field's return
-     * rather than a carrier: one more reason the pass cannot be named for a family set.
+     * <p>The loop also carries {@link #groundRoutineReturnType}, which binds a routine read field's
+     * return rather than a carrier: the reason the pass is not named for a family.
      *
-     * <p>Safe to run late on both axes: {@code dmlEmittedMemo} and {@code routineEmittedMemo} are
-     * dedicated maps that {@link #propagateAccessorChains} and {@link #foldAll} never read (see
-     * {@link #resolveDmlEmitted}), and nothing between {@link #resolveAll} and this pass reads
-     * them either.
+     * <p>Safe to run late: {@code routineEmittedMemo} is a dedicated map that
+     * {@link #propagateAccessorChains} and {@link #foldAll} never read, and nothing between
+     * {@link #resolveAll} and this pass reads it either.
      *
      * <p>{@link ProducerBinding.ServiceEmitted} stays in {@link #groundRootProducers}, deliberately.
      * Its carrier detection excludes errors-shaped fields structurally (the data field must be a
@@ -666,13 +569,6 @@ final class RecordBindingResolver {
      * moving it.
      */
     void groundIndexDependentBindings() {
-        ctx.schema.getAllTypesAsList().forEach(named -> {
-            if (!(named instanceof GraphQLObjectType obj)) return;
-            if (named.getName().startsWith("__")) return;
-            for (GraphQLFieldDefinition field : obj.getFieldDefinitions()) {
-                groundDmlMutationField(obj, field);
-            }
-        });
         ctx.schema.getAllTypesAsList().forEach(named -> {
             if (!(named instanceof GraphQLObjectType obj)) return;
             if (named.getName().startsWith("__")) return;
@@ -746,7 +642,6 @@ final class RecordBindingResolver {
      * walk begins; that is the sanctioned preparation-time probe pattern. The look-ahead memo does
      * not accept writes until {@code prepareForWalk} finishes, so a verdict computed here cannot
      * stick and be read back as if it were a post-fixed-point one.
-     * {@link #groundDmlMutationField}, the other grounder in this pass, probes the same seam.
      *
      * <p>Skipped cases, each silent (the walk grounds observations, the classify-phase
      * resolvers diagnose): non-Mutation parents, a {@code @reference} beside the
@@ -801,41 +696,6 @@ final class RecordBindingResolver {
         routineEmittedMemo.putIfAbsent(payloadSdl, new ProducerBinding.RoutineEmitted(
             recordClass, targetTable, arrival, routineName, fn.resultTable(), pairs.pairs(),
             parent.getName(), field.getName(), locationOf(field)));
-    }
-
-    private static DmlKind readDmlKind(GraphQLFieldDefinition field) {
-        GraphQLAppliedDirective dir = field.getAppliedDirective(DIR_MUTATION);
-        if (dir == null) return null;
-        var arg = dir.getArgument(ARG_TYPE_NAME);
-        if (arg == null) return null;
-        Object value = arg.getValue();
-        String raw = value instanceof EnumValue ev ? ev.getName()
-            : value instanceof String s ? s
-            : null;
-        if (raw == null) return null;
-        try {
-            return DmlKind.valueOf(raw);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-    }
-
-    /**
-     * The single input-object argument of a {@code @mutation} field, or {@code null} when there is
-     * not exactly one. The grounder lifts the DML arrival cardinality from this argument's list
-     * shape. A well-formed DML mutation carries exactly one input-object argument (the classifier
-     * rejects any other shape); zero or multiple leaves the field for the classifier to reject and
-     * the grounder to skip.
-     */
-    private static GraphQLArgument singleInputObjectArg(GraphQLFieldDefinition field) {
-        GraphQLArgument found = null;
-        for (var arg : field.getArguments()) {
-            if (GraphQLTypeUtil.unwrapAll(arg.getType()) instanceof GraphQLInputObjectType) {
-                if (found != null) return null;
-                found = arg;
-            }
-        }
-        return found;
     }
 
     // ===== Phase 2: parent-accessor propagation =====

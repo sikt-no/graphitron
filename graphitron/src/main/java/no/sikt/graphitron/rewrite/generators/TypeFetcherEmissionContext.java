@@ -291,7 +291,7 @@ final class TypeFetcherEmissionContext {
     }
 
     // Companion methods a field-body emitter declares alongside the fetcher method it is
-    // building (the DML reentry rows methods). Class assembly drains this list
+    // building. Class assembly drains this list
     // into the TypeSpec after the field loop, mirroring the HelperKind drain: a companion can
     // never be silently dropped because the only way to reference one is through the name the
     // declaring call returned.

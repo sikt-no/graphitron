@@ -32,12 +32,6 @@ class CarrierPayloadErrorChannelValidationTest {
         union CarrierError = SimpleErr
         """;
 
-    private static final String FILM = """
-        type Film @table(name: "film") { title: String }
-        input FilmInput { filmId: Int! @field(name: "film_id") title: String }
-        type Query { films: [Film] }
-        """;
-
     private static final String RENTAL = """
         type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
         type Query { rental: Rental }
@@ -91,16 +85,19 @@ class CarrierPayloadErrorChannelValidationTest {
 
     @Test
     void errorsSigilOnACarrierErrorsField_buildsWithAWarning() {
-        var schema = TestSchemaHelper.buildSchema(ERRORS + FILM + """
-            type FilmsPayload { films: [Film!] errors: [CarrierError] @field(name: "$errors") }
-            type Mutation { updateFilms(in: [FilmInput!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film") }
+        var schema = TestSchemaHelper.buildSchema(ERRORS + RENTAL + """
+            type RentFilmPayload { rentals: [Rental!] errors: [CarrierError] @field(name: "$errors") }
+            type Mutation {
+              rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
+                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+            }
             """);
-        assertThat(((ChildField.ErrorsField) schema.field("FilmsPayload", "errors"))).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ErrorsField.class);
+        assertThat(((ChildField.ErrorsField) schema.field("RentFilmPayload", "errors"))).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ErrorsField.class);
         assertThat(validate(schema)).isEmpty();
         assertThat(schema.warnings())
             .extracting(BuildWarning::message)
             .anySatisfy(m -> assertThat(m)
-                .contains("FilmsPayload.errors")
+                .contains("RentFilmPayload.errors")
                 .contains("$errors")
                 .contains("no longer needed"));
     }

@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
  * {@code @service} can: the value graphql-java delivers would have to be converted, and at that site
  * no conversion is generated.
  *
- * <p>Sibling to {@link ReflectionError} / {@link UpdateRowsError}: each typed arm carries the
+ * <p>Sibling to {@link ReflectionError} / {@link PivotError}: each typed arm carries the
  * structural data its diagnostic message needs and a stable {@link #lspCode()} under the
  * {@code graphitron.wire-coercion.} namespace so the LSP {@code Diagnostic} projector reads the
  * wire code without a separate dispatch table (see {@code Diagnostics.lspCodeOf}). Adding a permit

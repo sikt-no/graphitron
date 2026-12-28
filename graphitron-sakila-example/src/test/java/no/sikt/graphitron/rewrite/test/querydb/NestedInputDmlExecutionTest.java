@@ -19,8 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Execution-tier coverage for nested non-{@code @table} grouping inputs that flatten onto the
- * outer {@code film} table, exercised against PostgreSQL across every classifying verb plus both
- * UPDATE walker paths (direct-{@code @table} return single + bulk-VALUES-join, payload return). The
+ * outer {@code film} table, exercised against PostgreSQL across every verb plus both
+ * UPDATE shapes (direct-{@code @table} return single and bulk, payload return). The
  * load-bearing proof is the absent-vs-null contract observable on the wire: the access-path walk in
  * the generated Java must descend the nested wire map and, at every layer, distinguish an absent key
  * (skip / DEFAULT) from a present {@code null} (write {@code NULL}) from a present value.

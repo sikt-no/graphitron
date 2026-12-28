@@ -41,7 +41,6 @@ import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.DmlKind;
 import no.sikt.graphitron.rewrite.model.ErrorChannel;
-import no.sikt.graphitron.rewrite.model.DmlReturnExpression;
 import no.sikt.graphitron.rewrite.model.InputColumnBindingGroup;
 import no.sikt.graphitron.rewrite.model.InputField;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
@@ -121,7 +120,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.ARG_PATH;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE_NAME;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_AS_CONNECTION;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_CONDITION;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_EXTERNAL_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_LOOKUP_KEY;
@@ -193,7 +191,7 @@ class FieldBuilder {
      * Post-construction reference for the producer-binding map. {@link TypeBuilder} is built
      * before {@link FieldBuilder} (so it can populate its binding state via
      * {@code prepareForWalk()}); the schema builder injects the reference here once both
-     * builders exist. Read at field-classify time via {@link #dmlEmittedBinding}.
+     * builders exist. Read at field-classify time via {@link #serviceEmittedBinding} and its siblings.
      */
     private TypeBuilder typeBuilder;
 
@@ -222,17 +220,7 @@ class FieldBuilder {
     }
 
     /**
-     * Resolves the optional {@link no.sikt.graphitron.rewrite.model.ProducerBinding.DmlEmitted}
-     * binding for an SDL payload type. Returns empty until {@link #setTypeBuilder} has been
-     * called (pre-classify) or for payload SDL types not observed as a DML mutation's payload.
-     */
-    java.util.Optional<no.sikt.graphitron.rewrite.model.ProducerBinding.DmlEmitted> dmlEmittedBinding(
-            String sdlTypeName) {
-        return typeBuilder == null ? java.util.Optional.empty() : typeBuilder.dmlEmittedBinding(sdlTypeName);
-    }
-
-    /**
-     * Sibling to {@link #dmlEmittedBinding}: resolves the optional
+     * Sibling to {@link #serviceEmittedBinding}: resolves the optional
      * {@link no.sikt.graphitron.rewrite.model.ProducerBinding.RoutineEmitted} binding for an
      * SDL payload type produced by a hop-less {@code @routine} Mutation field.
      */
@@ -253,8 +241,7 @@ class FieldBuilder {
     }
 
     /**
-     * Sibling to {@link #dmlEmittedBinding}: resolves the
-     * {@link no.sikt.graphitron.rewrite.model.ProducerBinding.ServiceEmitted} binding for an
+     * Resolves the {@link no.sikt.graphitron.rewrite.model.ProducerBinding.ServiceEmitted} binding for an
      * SDL payload type observed as the return of an {@code @service}-carrier mutation field.
      */
     java.util.Optional<no.sikt.graphitron.rewrite.model.ProducerBinding.ServiceEmitted> serviceEmittedBinding(
@@ -3308,20 +3295,6 @@ class FieldBuilder {
     }
 
     /**
-     * Mints every validator-mirrored input-field rejection into the diagnostic channel and returns
-     * the consequence rejection for the consuming field. The write-target paths used to take
-     * {@code mirrored.getFirst().rejection()} and drop the rest, so a second broken input field on
-     * the same write target was invisible; the mirrored errors already carry their own coordinate
-     * and location, so minting them costs nothing but reports all of them.
-     */
-    private Rejection mintMirroredInputFieldRejections(
-            List<ValidationError> mirrored, String argTypeName, TableRef writeTarget) {
-        mirrored.forEach(ctx::addDiagnostic);
-        return new TypeBuilder.InputFieldsResolution.Failed(argTypeName, writeTarget, mirrored.size())
-            .consequence();
-    }
-
-    /**
      * Builds a {@link BodyParam} for an implicit column-equality predicate on a {@code @table}
      * input field. The extraction is {@link CallSiteExtraction.NestedInputField} so the fetcher
      * call site traverses the argument Map to reach the leaf value. GraphQL {@code ID} scalars
@@ -4256,40 +4229,6 @@ class FieldBuilder {
         }
     }
 
-    /**
-     * The {@code DmlTableField} construction sites: folds the pre-resolved
-     * {@link DmlReturnExpression} arm and forwards it to {@code builder}. A table-bound return
-     * re-reads rows, which hold no errors, so these permits carry no channel; every
-     * {@code ResultReturnType} routes through the {@code Mutation*DmlRecordField} permits, or
-     * rejects at {@code MutationInputResolver.validateReturnType} before reaching this builder.
-     */
-    private GraphitronField buildDmlField(
-            ReturnTypeRef returnType, String parentTypeName, String fieldName,
-            SourceLocation location, GraphQLFieldDefinition fieldDef,
-            java.util.function.Function<DmlReturnExpression, GraphitronField> builder,
-            Optional<HelperRef.Encode> encodeReturn) {
-        // A table-bound DML return re-fetches the written rows by primary key, so the reentry arms
-        // carry a non-null primary-key correlation.
-        if (returnType instanceof ReturnTypeRef.TableBoundReturnType noPk
-                && !noPk.table().hasPrimaryKey()) {
-            throw new IllegalStateException("the write " + parentTypeName + "." + fieldName + " re-reads table '"
-                + noPk.table().tableName() + "', which has no primary key, which the store refuses as"
-                + " KEY_TABLE_WITHOUT_PRIMARY_KEY before the walk reads it");
-        }
-        // Resolve the return's look-ahead verdict once at this single DML chokepoint. A
-        // TableInterfaceType return (single-table @table @discriminate) classifies to a
-        // TableBoundReturnType (it is a TableBackedType), so the "is this a discriminated interface?"
-        // fork lives here, not per verb; the resolved verdict is threaded into the static
-        // buildDmlReturnExpression rather than making it non-static.
-        Optional<GraphitronType.TableInterfaceType> interfaceVerdict = Optional.empty();
-        if (returnType instanceof ReturnTypeRef.TableBoundReturnType tb
-                && typeBuilder.lookAheadVerdict(tb.returnTypeName()) instanceof GraphitronType.TableInterfaceType tit) {
-            interfaceVerdict = Optional.of(tit);
-        }
-        DmlReturnExpression returnExpression = buildDmlReturnExpression(returnType, encodeReturn, interfaceVerdict);
-        return builder.apply(returnExpression);
-    }
-
 
     /**
      * Structural detection of a carrier payload's error channel: the {@link ErrorChannel.Mapped}
@@ -4382,22 +4321,6 @@ class FieldBuilder {
     }
 
     /**
-     * The one node over the table a write's bare {@code ID} return encodes against. The store refuses
-     * a table with no node or several before the walk runs, as {@code NODE_ID_TARGET_UNRESOLVED} and
-     * {@code NODE_ID_TARGET_AMBIGUOUS}, binding the one it leaves in {@code graphitron_occurrence_node_id},
-     * so anything else here is the walk disagreeing with the store.
-     */
-    private NodeType writtenTableNode(String fieldName, String tableSqlName) {
-        var nodes = ctx.nodes.forTable(tableSqlName);
-        if (nodes.size() != 1) {
-            throw new IllegalStateException("@mutation field '" + fieldName + "' returns ID over table '"
-                + tableSqlName + "', which " + nodes.size() + " node types declare themselves over; the"
-                + " store refuses that before the walk runs");
-        }
-        return nodes.get(0);
-    }
-
-    /**
      * {@code @service}-carrier diagnostic wording for the {@link IdEncoderResolution}
      * rejection arms. Returns {@code null} for {@code Resolved}.
      */
@@ -4429,53 +4352,6 @@ class FieldBuilder {
                     + "), so the encoder is ambiguous; add @nodeId(typeName:) to pick which one to "
                     + "encode";
         };
-    }
-
-    /**
-     * Folds the pre-validated {@code returnType}, {@code encodeReturn} (populated for ID
-     * returns that resolve to a {@code @node} type), and {@code interfaceVerdict} (present when the
-     * TableBound return is a single-table discriminated interface) into the single
-     * {@link DmlReturnExpression} arm the DML emitter pattern-matches on. Total over the
-     * admitted return-type set (Scalar-ID / TableBound / discriminated-interface, single or list);
-     * unreachable on anything else
-     * ({@code MutationInputResolver.validateReturnType} already rejected list-payload returns
-     * and the @mutation classifier routes class-backed returns to {@code MutationDmlRecordField}).
-     */
-    private static DmlReturnExpression buildDmlReturnExpression(
-            ReturnTypeRef returnType,
-            Optional<HelperRef.Encode> encodeReturn,
-            Optional<GraphitronType.TableInterfaceType> interfaceVerdict) {
-        boolean isList = returnType.wrapper().isList();
-        if (returnType instanceof ReturnTypeRef.ScalarReturnType s && "ID".equals(s.returnTypeName())) {
-            HelperRef.Encode enc = encodeReturn.orElseThrow(() -> new AssertionError(
-                "DML mutation with ID return type missing encode helper; classifier should have rejected this"));
-            return isList ? new DmlReturnExpression.EncodedList(enc) : new DmlReturnExpression.EncodedSingle(enc);
-        }
-        if (returnType instanceof ReturnTypeRef.TableBoundReturnType tb) {
-            // The reentry correlation, decided once here: the rows<Name> companion keys its
-            // follow-up SELECT on the bound table's primary key, which is PK self-identity —
-            // the hop-less OnLiftedSlots shape (key tuple IS the target-column tuple). The
-            // caller rejected PK-less tables ahead of this constructor (buildDmlField), so the
-            // column tuple is non-empty by construction.
-            var reentryCorrelation = new ParentCorrelation.OnLiftedSlots(
-                tb.table(), tb.table().primaryKeyColumns());
-            // A single-table discriminated interface return re-projects through the
-            // discriminator path rather than the concrete-type $project projection; carry the
-            // read-side discrimination data (same as the *ServiceTableInterfaceField shapes).
-            if (interfaceVerdict.isPresent()) {
-                var tit = interfaceVerdict.get();
-                var knownValues = knownDiscriminatorValues(tit);
-                return isList
-                    ? new DmlReturnExpression.DiscriminatedList(tit.name(), tit.discriminatorColumn(), knownValues, tit.participants(), reentryCorrelation)
-                    : new DmlReturnExpression.DiscriminatedSingle(tit.name(), tit.discriminatorColumn(), knownValues, tit.participants(), reentryCorrelation);
-            }
-            return isList
-                ? new DmlReturnExpression.ProjectedList(tb.returnTypeName(), reentryCorrelation)
-                : new DmlReturnExpression.ProjectedSingle(tb.returnTypeName(), reentryCorrelation);
-        }
-        throw new AssertionError(
-            "DML mutation return type '" + returnType.returnTypeName()
-                + "' should have been rejected by Invariant #14 (validateReturnType)");
     }
 
     // ===== Root field classification (P5) =====
@@ -4619,373 +4495,17 @@ class FieldBuilder {
             return classifyMutationRoutineCarrier(fieldDef, parentTypeName, name, location);
         }
 
-        if (fieldDef.hasAppliedDirective(DIR_MUTATION)) {
-            DmlKind kind;
-            switch (MutationInputResolver.parseDmlKind(fieldDef)) {
-                case MutationInputResolver.DmlKindResult.Absent a -> kind = null;
-                case MutationInputResolver.DmlKindResult.Kind k -> kind = k.kind();
+        if (fieldDef.hasAppliedDirective(DIR_MUTATION)
+                && MutationInputResolver.parseDmlKind(fieldDef) instanceof MutationInputResolver.DmlKindResult.Kind(var kind)) {
+            if (kind == DmlKind.UPSERT) {
+                throw new IllegalStateException("@mutation(typeName: UPSERT) on " + parentTypeName
+                    + "." + name + ", which the store refuses as MUTATION_UPSERT before the walk reads it");
             }
-            if (kind != null) {
-                if (kind == DmlKind.UPSERT) {
-                    throw new IllegalStateException("@mutation(typeName: UPSERT) on " + parentTypeName
-                        + "." + name + ", which the store refuses as MUTATION_UPSERT before the walk reads it");
-                }
-
-                // @mutation(failOnMissing:) means something only for the verbs in
-                // MutationInputResolver.FAIL_ON_MISSING_SUPPORTED_VERBS; on any other verb it
-                // rejects loudly rather than being silently ignored, beside the table: verb check.
-                if (MutationInputResolver.parseFailOnMissing(fieldDef)
-                        && !MutationInputResolver.FAIL_ON_MISSING_SUPPORTED_VERBS.contains(kind)) {
-                    return new UnclassifiedField(parentTypeName, name, location,
-                        new no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb(
-                            kind.name(),
-                            MutationInputResolver.FAIL_ON_MISSING_SUPPORTED_VERBS.stream().map(Enum::name).sorted().toList()));
-                }
-
-                // Every @mutation(typeName: UPDATE) classifies through the
-                // UpdateRowsWalker, not MutationInputResolver. Branch here on leaf identity (the
-                // return type): the direct-@table/ID-return shape goes to
-                // classifyUpdateTableField, the payload-returning shape (ResultReturnType) to
-                // classifyUpdatePayloadField. Both forks build the slim InputArgRef + UpdateRows
-                // carrier and never read @value.
-                if (kind == DmlKind.UPDATE) {
-                    // multiRow: true on UPDATE is rejected outright; the broadcast semantics has no
-                    // replacement path (cover a PK or UK to express an UPDATE).
-                    if (MutationInputResolver.parseMultiRow(fieldDef)) {
-                        return new UnclassifiedField(parentTypeName, name, location,
-                            Rejection.deferred("@mutation(typeName: UPDATE) with multiRow: true is not yet supported"));
-                    }
-                    ReturnTypeRef updateReturnType = ctx.resolveReturnType(baseTypeName(fieldDef), buildWrapper(fieldDef));
-                    if (updateReturnType instanceof ReturnTypeRef.ResultReturnType rrt) {
-                        return classifyUpdatePayloadField(fieldDef, parentTypeName, name, location, rrt);
-                    }
-                    return classifyUpdateTableField(fieldDef, parentTypeName, name, location, updateReturnType);
-                }
-
-                throw new IllegalStateException("@mutation(typeName: " + kind + ") on " + parentTypeName + "." + name
-                    + ", which the store owns whole and classifyFieldInner answers before the walk reads it");
-            }
+            throw new IllegalStateException("@mutation(typeName: " + kind + ") on " + parentTypeName + "." + name
+                + ", which the store owns whole and classifyFieldInner answers before the walk reads it");
         }
 
         return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("@" + DIR_SERVICE + " and @" + DIR_MUTATION + " are both absent on this mutation field"));
-    }
-
-    /**
-     * Classifies a direct-@table/ID-return {@code @mutation(typeName: UPDATE)} field into a
-     * {@link MutationField.DmlTableField} carrying an Update write arm. Resolves the write target and input fields through
-     * the shared return-capable lattice ({@link #resolveUpdateWriteTarget}), builds the slim
-     * {@link InputArgRef} arg surface from the resolved write target, then runs {@code UpdateRowsWalker}
-     * for the PK-or-UK identification and SET/WHERE partition. A pre-check failure or a walker
-     * {@code Err} surfaces as an {@link UnclassifiedField} carrying the typed rejection (the field
-     * is excluded from the classified set); the walker's typed {@code UpdateRowsError} arms are
-     * preserved verbatim so the LSP projector can read their {@code lspCode()}.
-     */
-    private GraphitronField classifyUpdateTableField(
-            GraphQLFieldDefinition fieldDef, String parentTypeName, String name,
-            SourceLocation location, ReturnTypeRef returnType) {
-        TableRef writeTarget;
-        List<InputField> inputFields;
-        no.sikt.graphitron.rewrite.model.InputArgRef inputArg;
-        switch (resolveUpdateWriteTarget(fieldDef, parentTypeName, name, location)) {
-            case UpdateWriteTarget.Rejected r -> { return r.field(); }
-            case UpdateWriteTarget.Resolved ok -> {
-                writeTarget = ok.writeTarget(); inputFields = ok.inputFields(); inputArg = ok.inputArg();
-            }
-        }
-        boolean list = inputArg.list();
-
-        // Invariant #14/#15 return-type validation (shared with the resolveInput path).
-        String returnTypeError = MutationInputResolver.validateReturnType(returnType, DmlKind.UPDATE, list, ctx);
-        if (returnTypeError != null) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(returnTypeError));
-        }
-
-        // ID-return encode resolution (mirrors the shared DML path at the @mutation classifier).
-        Optional<HelperRef.Encode> encodeReturn = Optional.empty();
-        if (returnType instanceof ReturnTypeRef.ScalarReturnType s && "ID".equals(s.returnTypeName())) {
-            String tableSqlName = writeTarget.tableName();
-            var writtenNode = writtenTableNode(name, tableSqlName);
-            encodeReturn = Optional.of(writtenNode.encodeMethod());
-        }
-
-        // UpdateRows walker: PK-or-UK identification + SET/WHERE partition over the already-classified
-        // input fields (the translator concession; see UpdateRowsWalker). Cardinality-independent:
-        // the bulk vs single-row split is the emitter's, driven by inputArg.list() below.
-        var walkerResult = new no.sikt.graphitron.rewrite.walker.UpdateRowsWalker()
-            .walk(fieldDef, writeTarget, inputFields, ctx.catalog, inputArg.name());
-        var enc = encodeReturn;
-        // The dialect requirement (bulk UPDATE requires the Postgres family) is derived on
-        // DmlTableField.dialectRequirement() from the write arm and its input cardinality,
-        // never stored beside them.
-        return switch (walkerResult) {
-            case no.sikt.graphitron.rewrite.model.WalkerResult.Ok<no.sikt.graphitron.rewrite.model.UpdateRows> ok ->
-                buildDmlField(returnType, parentTypeName, name, location, fieldDef,
-                    rex -> new MutationField.DmlTableField(
-                        parentTypeName, name, location, rex,
-                        new OperationMember.Write.Update(inputArg, ok.carrier())),
-                    enc);
-            case no.sikt.graphitron.rewrite.model.WalkerResult.Err<no.sikt.graphitron.rewrite.model.UpdateRows> err ->
-                new UnclassifiedField(parentTypeName, name, location, err.errors().getFirst());
-        };
-    }
-
-    /**
-     * The raw input arg surface of a walker-driven write: the slim arg facts plus the
-     * {@link GraphitronType.InputType} verdict (whose {@code schemaType()} yields the raw
-     * {@link graphql.schema.GraphQLInputObjectField}s).
-     */
-    private record DmlWalkerInputArg(String argName, String argTypeName, boolean list,
-                                     GraphitronType.InputType inputType) {}
-
-    /**
-     * Shared pre-walker resolution for the walker-driven UPDATE classifiers
-     * ({@link #classifyUpdateTableField}, {@link #classifyUpdatePayloadField}): the write's one
-     * input-object argument. The store refuses a write taking no input object, several, a scalar
-     * or an enum (WRITE_INPUT_NOT_ONE_OBJECT) or a {@code @condition} on its argument
-     * (READ_SURFACE_ON_WRITE) before the walk runs; the throws guard against a write wider or other
-     * than the one written.
-     */
-    private DmlWalkerInputArg resolveDmlWalkerInputArg(GraphQLFieldDefinition fieldDef, String parentTypeName) {
-        if (fieldDef.getArguments().size() != 1) {
-            throw new IllegalStateException("the write " + parentTypeName + "." + fieldDef.getName() + " takes "
-                + fieldDef.getArguments().size() + " arguments, which the store refuses as"
-                + " WRITE_INPUT_NOT_ONE_OBJECT before the walk reads it");
-        }
-        var arg = fieldDef.getArguments().get(0);
-        String typeName = ((GraphQLNamedType) GraphQLTypeUtil.unwrapAll(arg.getType())).getName();
-        if (!(typeBuilder.lookAheadVerdict(typeName) instanceof GraphitronType.InputType inputType)) {
-            throw new IllegalStateException("the write " + parentTypeName + "." + fieldDef.getName()
-                + " takes no input object, which the store refuses as WRITE_INPUT_NOT_ONE_OBJECT before the walk reads it");
-        }
-        if (arg.hasAppliedDirective(BuildContext.DIR_CONDITION)) {
-            throw new IllegalStateException("the write " + parentTypeName + "." + fieldDef.getName()
-                + " carries @condition on its argument, which the store refuses as READ_SURFACE_ON_WRITE"
-                + " before the walk reads it");
-        }
-        boolean list = GraphQLTypeUtil.unwrapNonNull(arg.getType()) instanceof GraphQLList;
-        return new DmlWalkerInputArg(arg.getName(), typeName, list, inputType);
-    }
-
-    /**
-     * Classifies a payload-returning {@code @mutation(typeName: UPDATE)} field into a
-     * {@link MutationField.MutationDmlRecordField} (single) or
-     * {@link MutationField.MutationBulkDmlRecordField} (bulk), each carrying an Update write
-     * arm. Combines the structural-DML-
-     * payload machinery the record-carrier classifier uses (the payload scan, the data-field
-     * {@code @table}-equality check, the error-channel detection) with the {@code UpdateRowsWalker}
-     * the direct-return UPDATE uses (PK-or-UK identification + SET/WHERE partition), so no UPDATE
-     * path reads {@code @value}. The data field's record-sourced {@code BatchedTableField} classification is
-     * grounded independently by {@code RecordBindingResolver.groundDmlMutationField} (which reads
-     * {@code @mutation(typeName:)} straight off the SDL), so no per-field reclassify is needed here.
-     * A pre-check failure or a walker {@code Err} surfaces as an {@link UnclassifiedField}; the
-     * walker's typed {@code UpdateRowsError} arm is preserved verbatim for the LSP projector.
-     */
-    private GraphitronField classifyUpdatePayloadField(
-            GraphQLFieldDefinition fieldDef, String parentTypeName, String name,
-            SourceLocation location, ReturnTypeRef.ResultReturnType returnType) {
-        TableRef writeTarget;
-        List<InputField> inputFields;
-        no.sikt.graphitron.rewrite.model.InputArgRef inputArg;
-        switch (resolveUpdateWriteTarget(fieldDef, parentTypeName, name, location)) {
-            case UpdateWriteTarget.Rejected r -> { return r.field(); }
-            case UpdateWriteTarget.Resolved ok -> {
-                writeTarget = ok.writeTarget(); inputFields = ok.inputFields(); inputArg = ok.inputArg();
-            }
-        }
-
-        // Invariant #14/#15 return-type validation (shared with the resolveInput path).
-        String returnTypeError = MutationInputResolver.validateReturnType(returnType, DmlKind.UPDATE, inputArg.list(), ctx);
-        if (returnTypeError != null) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(returnTypeError));
-        }
-
-        // Structural DML-payload scan: admit a plain SDL Object wrapping exactly one @table-element
-        // data field; reject the ID-element shape, the primary-key echo only an INSERT or a DELETE
-        // hands, both rendered from the store.
-        var scan = ctx.scanStructuralDmlPayload(returnType.returnTypeName());
-        if (scan instanceof BuildContext.DmlPayloadScan.Reject scanReject) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(scanReject.reason()));
-        }
-        var admit = (BuildContext.DmlPayloadScan.Admit) scan;
-        var element = admit.element();
-        if (element instanceof BuildContext.DmlElementKind.RecordElement re) {
-            throw new IllegalStateException("@mutation(typeName: UPDATE) field '" + parentTypeName + "."
-                + name + "' returns carrier '" + returnType.returnTypeName() + "' whose data field '"
-                + re.fieldName() + "' reads an object of a class, which the store refuses as"
-                + " WRITE_RESULT_HOLDS_ONLY_KEYS before the walk reads it");
-        }
-        if (element instanceof BuildContext.DmlElementKind.IdElement) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
-                "single-record carrier '" + returnType.returnTypeName()
-                + "' has data field of element type ID, which is the PK-echo permit "
-                + "(post-image == primary key) and is admitted only on "
-                + "@mutation(typeName: INSERT) and @mutation(typeName: DELETE) carriers. On @mutation(typeName: "
-                + DmlKind.UPDATE + ") the post-image is richer; use a @table-element data field "
-                + "or a record-backed element data field instead."));
-        }
-        // The @table-element data field: the table match across the write-target rungs is owned by
-        // resolveUpdateWriteTarget, and the resolved write target is that same payload table, so no
-        // separate table-match check is needed here.
-        Optional<ErrorChannel.Mapped> dmlChannel = detectStructuralDmlErrorChannel(returnType.returnTypeName());
-
-        // UpdateRows walker: PK-or-UK identification + SET/WHERE partition over the already-classified
-        // input fields. On Err, preserve the typed UpdateRowsError arm verbatim. Cardinality-independent:
-        // the bulk vs single-row split is the emitter's, driven by inputArg.list() below.
-        var walkerResult = new no.sikt.graphitron.rewrite.walker.UpdateRowsWalker()
-            .walk(fieldDef, writeTarget, inputFields, ctx.catalog, inputArg.name());
-        var channel = dmlChannel;
-        return switch (walkerResult) {
-            case no.sikt.graphitron.rewrite.model.WalkerResult.Ok<no.sikt.graphitron.rewrite.model.UpdateRows> ok -> {
-                var returning = no.sikt.graphitron.rewrite.model.Returning.primaryKeyOf(writeTarget);
-                if (inputArg.list()) {
-                    yield new MutationField.MutationBulkDmlRecordField(
-                        parentTypeName, name, location, returnType,
-                        new OperationMember.Write.Update(inputArg, ok.carrier()), returning, channel);
-                }
-                yield new MutationField.MutationDmlRecordField(
-                    parentTypeName, name, location, returnType,
-                    new OperationMember.Write.Update(inputArg, ok.carrier()), returning, channel);
-            }
-            case no.sikt.graphitron.rewrite.model.WalkerResult.Err<no.sikt.graphitron.rewrite.model.UpdateRows> err ->
-                new UnclassifiedField(parentTypeName, name, location, err.errors().getFirst());
-        };
-    }
-
-    /**
-     * Outcome of {@link #resolveReturnCapableWriteTarget}: the resolved write target and input fields
-     * for a return-capable DML verb (INSERT / UPDATE), plus the slim arg facts each verb's carrier is
-     * built from, or a typed rejection.
-     */
-    private sealed interface ReturnCapableWriteTarget {
-        record Resolved(TableRef writeTarget, List<InputField> inputFields,
-                        String argName, String argTypeName, boolean list,
-                        GraphQLInputObjectType schemaInput) implements ReturnCapableWriteTarget {}
-        record Rejected(GraphitronField field) implements ReturnCapableWriteTarget {}
-    }
-
-    /**
-     * Resolves the write target and input fields for a return-capable DML {@code @mutation} verb
-     * (INSERT and UPDATE, the members of {@link MutationInputResolver#RETURN_DERIVED_TABLE_VERBS}) by
-     * the shared precedence lattice:
-     *
-     * <ol>
-     *   <li><b>Rung 1 (preferred): the return's own {@code @table}</b> — a direct {@code @table}
-     *       return's table, or a carrier payload's single {@code @table}-element data field's table.</li>
-     *   <li><b>Rung 2: {@code @mutation(table:)}</b> on the field (the encoded-ID / scalar-return
-     *       shape, whose return names no table).</li>
-     * </ol>
-     *
-     * The winning table is the single-producer helper's
-     * ({@link MutationInputResolver#resolveDmlWriteTableRef}), so the classified write target and the
-     * binding grounder's {@code DmlEmitted} cannot diverge. The must-agree cross-check lives here:
-     * where rung 1 is present, a present rung 2 must agree with it (the store refuses a disagreement as {@code WRITE_TABLES_DISAGREE}).
-     * Every diagnostic carries the verb name from {@code kind}, so INSERT and UPDATE share this code
-     * while reading verb-correct messages.
-     *
-     * <p>The input fields are resolved through {@link TypeBuilder#resolveInputFields} against the
-     * winning write target and the validator's input-field rejections are mirrored via
-     * {@link GraphitronSchemaValidator#collectInputFieldRejections} (the validator-mirror obligation).
-     * The per-verb admission set (INSERT's field-directive / plain-column checks; UPDATE's
-     * {@code UpdateRowsWalker}) runs in the caller, over the resolved field list this returns.
-     */
-    private ReturnCapableWriteTarget resolveReturnCapableWriteTarget(
-            GraphQLFieldDefinition fieldDef, String parentTypeName, String name,
-            SourceLocation location, DmlKind kind) {
-        // 1. Arg surface.
-        GraphitronType.InputType rawInput;
-        String argName;
-        String argTypeName;
-        boolean list;
-        var raw = resolveDmlWalkerInputArg(fieldDef, parentTypeName);
-        rawInput = raw.inputType();
-        argName = raw.argName();
-        argTypeName = raw.argTypeName();
-        list = raw.list();
-
-        // 2. Winning write target from the single-producer helper (rung 1 > rung 2).
-        TableRef writeTarget;
-        switch (MutationInputResolver.resolveDmlWriteTableRef(fieldDef, kind, svc, ctx)) {
-            case MutationInputResolver.WriteTableRef.Resolved r -> writeTarget = r.table();
-            case MutationInputResolver.WriteTableRef.UnknownTable u -> {
-                return new ReturnCapableWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
-                    ctx.unknownTableRejection(u.namedTable())));
-            }
-            case MutationInputResolver.WriteTableRef.None ignored ->
-                throw new IllegalStateException("the " + kind + " " + parentTypeName + "." + name + " is read on no"
-                    + " table, which the store refuses as WRITE_WITHOUT_TABLE before the walk reads it");
-        }
-
-        // 3. The rung tables, for the must-agree cross-check. Rung 1 comes from its single producer,
-        // the same read step 2's helper makes; re-deriving it here would be a second spelling of
-        // the rung, sitting directly under a comment that claims one.
-        Optional<TableRef> rung1 = MutationInputResolver.resolveReturnDerivedTable(fieldDef, svc, ctx);
-        // A @mutation(table:) naming an unresolvable table rejects even when a higher rung already
-        // resolved the write target: the single-producer helper short-circuits at rung 1 and never
-        // validates rung 2's name, so this call site is the only place that unknown name is caught when
-        // rung 1 is present (when rung 1 is absent it already rejected as UnknownTable in step 2). This
-        // mirrors the helper's unknown-table rejection rather than silently ignoring an author-written
-        // directive argument.
-        Optional<String> rung2Named = MutationInputResolver.parseMutationTableArg(fieldDef);
-        Optional<TableRef> rung2 = rung2Named.flatMap(svc::resolveTable);
-        if (rung2Named.isPresent() && rung2.isEmpty()) {
-            return new ReturnCapableWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
-                ctx.unknownTableRejection(rung2Named.get())));
-        }
-        if (rung1.isPresent() && rung2.isPresent() && !rung1.get().equals(rung2.get())) {
-            throw new IllegalStateException("@mutation(typeName: " + kind + ") on " + parentTypeName + "." + name
-                + " is read on '" + rung1.get().tableName() + "' but names '" + rung2.get().tableName()
-                + "', which the store refuses as WRITE_TABLES_DISAGREE before the walk reads it");
-        }
-
-        // 4. Input fields against the write target, mirroring the validator's input-field
-        // rejections (the validator-mirror obligation).
-        var schemaInput = rawInput.schemaType();
-        List<InputField> inputFields;
-        var fieldsResolution = typeBuilder.resolveInputFields(argTypeName,
-            schemaInput.getFieldDefinitions(), writeTarget,
-            ClassifyContext.UseSite.of(parentTypeName, name, argName));
-        if (fieldsResolution instanceof TypeBuilder.InputFieldsResolution.Failed failed) {
-            return new ReturnCapableWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
-                failed.consequence()));
-        }
-        inputFields = ((TypeBuilder.InputFieldsResolution.Resolved) fieldsResolution).fields();
-        var mirrored = GraphitronSchemaValidator.collectInputFieldRejections(inputFields);
-        if (!mirrored.isEmpty()) {
-            return new ReturnCapableWriteTarget.Rejected(new UnclassifiedField(parentTypeName, name, location,
-                mintMirroredInputFieldRejections(mirrored, argTypeName, writeTarget)));
-        }
-        return new ReturnCapableWriteTarget.Resolved(writeTarget, inputFields, argName, argTypeName, list, schemaInput);
-    }
-
-    /**
-     * Outcome of {@link #resolveUpdateWriteTarget}: the resolved UPDATE write target, the input fields
-     * resolved against it, and the slim {@link InputArgRef} the walker-driven UPDATE leaves carry, or a
-     * typed rejection, resolved through the return-capable lattice
-     * ({@link #resolveReturnCapableWriteTarget}).
-     */
-    private sealed interface UpdateWriteTarget {
-        record Resolved(TableRef writeTarget, List<InputField> inputFields,
-                        no.sikt.graphitron.rewrite.model.InputArgRef inputArg) implements UpdateWriteTarget {}
-        record Rejected(GraphitronField field) implements UpdateWriteTarget {}
-    }
-
-    /**
-     * Resolves a {@code @mutation(typeName: UPDATE)} field's write target and input fields through the
-     * shared return-capable lattice ({@link #resolveReturnCapableWriteTarget}), packaging the
-     * result as the slim {@link no.sikt.graphitron.rewrite.model.InputArgRef} the {@code UpdateRowsWalker}
-     * reads. UPDATE has the return-derived rung like INSERT (it returns the updated row's
-     * {@code @table} type or a payload carrier wrapping it), so no UPDATE input hard-requires
-     * {@code @table}.
-     */
-    private UpdateWriteTarget resolveUpdateWriteTarget(
-            GraphQLFieldDefinition fieldDef, String parentTypeName, String name,
-            SourceLocation location) {
-        return switch (resolveReturnCapableWriteTarget(fieldDef, parentTypeName, name, location, DmlKind.UPDATE)) {
-            case ReturnCapableWriteTarget.Rejected r -> new UpdateWriteTarget.Rejected(r.field());
-            case ReturnCapableWriteTarget.Resolved ok -> new UpdateWriteTarget.Resolved(
-                ok.writeTarget(), ok.inputFields(),
-                new no.sikt.graphitron.rewrite.model.InputArgRef(ok.argName(), ok.argTypeName(), ok.writeTarget(), ok.list()));
-        };
     }
 
     /**
@@ -5104,48 +4624,10 @@ class FieldBuilder {
                 new PivotError.RecordBackedParent(parentTypeName + "." + name, parentTypeName));
         }
 
-        // A child field on a DML-emitted payload classifies
-        // through the unified path against the producer's inner @table. The parent's source at
-        // runtime is the DML fetcher's RecordN<PK> (single) or Result<RecordN<PK>> (bulk); the
-        // child reads its key columns off that source as a RowN key over per-column reads,
-        // which is shape-agnostic with respect to whether the parent is a
-        // sparse RecordN<PK> or a full @table record (parent.get(<column>) works on both).
-        //
-        // Only @table-typed children on DML-emitted parents are admitted here (the
-        // SettKvotesporsmal bug fixture and FilmPayload / FilmsPayload /
-        // FilmCreateCheckedPayload all have this shape). Errors-shaped children lift via
-        // liftToErrorsField; class-backed and scalar children fall through to the arms below.
-        var dmlEmitted = dmlEmittedBinding(parentTypeName);
-        if (dmlEmitted.isPresent()) {
-            var binding = dmlEmitted.get();
-            String rawTypeName0 = baseTypeName(fieldDef);
-            String elementTypeName0 = ctx.isConnectionType(rawTypeName0)
-                ? ctx.connectionElementTypeName(rawTypeName0) : rawTypeName0;
-            var resolvedReturnType = ctx.resolveReturnType(elementTypeName0, buildWrapper(fieldDef));
-            var lift = liftToErrorsField(fieldDef, parentTypeName, resolvedReturnType);
-            if (lift != null) return lift;
-            if (resolvedReturnType instanceof ReturnTypeRef.TableBoundReturnType tb) {
-                if (!binding.tableRef().equals(tb.table())) {
-                    throw new IllegalStateException("@mutation payload field '" + parentTypeName + "." + name
-                        + "' returns @table '" + tb.table().tableName() + "' over a write to '"
-                        + binding.tableRef().tableName() + "', which the store refuses as"
-                        + " WRITE_TABLES_DISAGREE before the walk reads it");
-                }
-                // The DML payload carrier collapses into a record-sourced BatchedTableField — a source=target
-                // re-fetch. The producer hands back the RETURNING record on env.getSource(); the
-                // field re-projects the @table by correlating the record's PK to the catalog rows.
-                // The source envelope (DIRECT here) is derived at the type level by the generator,
-                // not carried on the key.
-                return buildPayloadCarrierBatchedTableField(parentTypeName, name, location, tb, binding);
-            }
-            // Non-@table, non-polymorphic children on DML payloads fall through to the
-            // arms below.
-        }
-
-        // @service-carrier sibling. The producer is an @service method returning
+        // A child field on an @service-carrier payload. The producer is an @service method returning
         // XRecord (single) or List<XRecord> (bulk), observed as ProducerBinding.ServiceEmitted
-        // by the structural detection. The classifier-side dispatch mirrors the DmlEmitted
-        // arm above: it builds a record-sourced BatchedTableField source=target re-fetch carrier (see
+        // by the structural detection. The classifier-side dispatch
+        // builds a record-sourced BatchedTableField source=target re-fetch carrier (see
         // buildPayloadCarrierBatchedTableField). The source-read shape (typed XRecord vs sparse
         // RecordN<PK>) and the envelope (DIRECT vs OUTCOME_SUCCESS) are resolved by the generator
         // at the type level, not carried on the SourceKey.

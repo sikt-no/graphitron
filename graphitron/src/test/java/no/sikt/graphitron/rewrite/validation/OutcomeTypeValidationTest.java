@@ -17,12 +17,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @UnitTier
 class OutcomeTypeValidationTest {
 
-    /** The outcome's producer: a single-row DML UPDATE returning {@code SakPayload}. */
-    private static final String DML_SAK = """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") title: String @field(name: "title") }
+    /** The outcome's producer: a hop-less {@code @routine} write returning {@code SakPayload}. */
+    private static final String ROUTINE_SAK = """
+            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
             type Query { x: String }
-            type Mutation { sak(in: FilmInput!): SakPayload @mutation(typeName: UPDATE, table: "film") }
+            type Mutation {
+              sak(inventoryId: Int!, customerId: Int!): SakPayload
+                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+            }
             """;
 
     @Test
@@ -47,15 +49,15 @@ class OutcomeTypeValidationTest {
             }
             union SakError = ValidationErr | DbErr
             type SakPayload {
-                film: Film
+                rental: Rental
                 errors: [SakError]
             }
-            """ + DML_SAK);
+            """ + ROUTINE_SAK);
 
         // Precondition: the @table sibling classifies as a DataLoader-backed BatchedTableField (the
         // variant the allow-list excluded), and the errors field is on the WrapperArm transport, so
         // the structural pass actually exercises the pairing rather than passing vacuously.
-        assertThat(schema.field("SakPayload", "film")).isInstanceOf(ChildField.BatchedTableField.class);
+        assertThat(schema.field("SakPayload", "rental")).isInstanceOf(ChildField.BatchedTableField.class);
         assertThat(schema.field("SakPayload", "errors")).isInstanceOf(ChildField.ErrorsField.class);
 
         assertThat(validate(schema))

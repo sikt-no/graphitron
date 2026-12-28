@@ -19,7 +19,6 @@ import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
-import no.sikt.graphitron.rewrite.model.MutationField;
 
 import java.util.Collections;
 import java.util.EnumSet;
@@ -945,9 +944,6 @@ public final class PlanCompileGraph {
                     addDiscriminatedEdges(owner, chain.discriminated());
                 case LaunchSource.DiscriminatedTable discriminated ->
                     addDiscriminatedEdges(owner, discriminated);
-                case LaunchSource.ProjectedReentry reentry -> precise(owner, reentry.projection());
-                case LaunchSource.DiscriminatedReentry reentry ->
-                    addDiscriminatedEdges(owner, reentry.discriminated());
             }
         }
 
@@ -1018,12 +1014,6 @@ public final class PlanCompileGraph {
                         encoderEdge(f.parentTypeName(), false);
                     }
                 }
-                // Write-side plumbing: whether one write actually encodes its RETURNING keys or
-                // decodes a @nodeId input depends on the return arm and the input shape, so the
-                // leaf-grain edge is a declared superset.
-                case MutationField.DmlTableField f -> encoderEdge(f.parentTypeName(), true);
-                case MutationField.MutationDmlRecordField f -> encoderEdge(f.parentTypeName(), true);
-                case MutationField.MutationBulkDmlRecordField f -> encoderEdge(f.parentTypeName(), true);
                 default -> { }
             }
         }

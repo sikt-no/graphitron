@@ -3,7 +3,7 @@ package no.sikt.graphitron.model.diagnostics;
 /**
  * The local delivery arity of one endpoint: does it deliver a single value or a collection?
  * Always carried as a component of the fact that names its endpoint — the producer-side bindings
- * ({@code ProducerBinding.DmlEmitted#arrival()}, {@code ProducerBinding.ServiceEmitted#arrival()}).
+ * ({@code ProducerBinding.ServiceEmitted#arrival()}, {@code ProducerBinding.RoutineEmitted#arrival()}).
  * Never a
  * detached slot: per {@code Target}'s wrapper-algebra principle, a free one/many value is
  * ambiguous between the two ends of a field's edge.

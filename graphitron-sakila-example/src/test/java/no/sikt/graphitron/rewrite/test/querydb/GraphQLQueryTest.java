@@ -11812,9 +11812,8 @@ class GraphQLQueryTest {
     // ===== DML error channel end-to-end =====
     //
     // Mirrors the @service-backed submitFilmReview tests on the DML pillar. The
-    // createFilmWithErrors mutation classifies as MutationDmlRecordField (admitted by the
-    // structural DML-carrier scan) with an ErrorChannel.Mapped channel (bound by
-    // FieldBuilder.detectStructuralDmlErrorChannel). The fetcher returns the typed Outcome: the
+    // createFilmWithErrors mutation's payload carries an errors field, so its fetcher returns the
+    // typed Outcome: the
     // catch arm returns Outcome.ErrorList around the matched throwable, the carrier's errors
     // field reads that list off its source, and the data field (Film) renders null on the error
     // arm, so the SDL response renders { film: null, errors: [{ __typename, path, message }] }.

@@ -23,12 +23,11 @@ public sealed interface InputField extends GraphitronField
         permits InputField.ColumnBackedField, InputField.ColumnBackedReferenceField,
                 InputField.NestingField, InputField.UnboundField,
                 InputField.ConditionOwnedField,
-                InputField.LookupKeyField, InputField.SetField {
+                InputField.LookupKeyField {
 
     /**
-     * Carriers admissible as filter input fields on a {@code TableInputArg}. Sibling sealed root
-     * to {@link SetField}: both permit the value-bearing scalar carrier
-     * ({@link ColumnBackedField}) and the FK-target reference carrier
+     * Carriers admissible as filter input fields on a {@code TableInputArg}: the value-bearing
+     * scalar carrier ({@link ColumnBackedField}) and the FK-target reference carrier
      * ({@link ColumnBackedReferenceField}). The admissible-carrier shape is "own-table columns at
      * the emit site": the value carrier sources its column(s) from
      * {@link ColumnBackedField#columns()}, the reference carrier from its
@@ -37,30 +36,14 @@ public sealed interface InputField extends GraphitronField
      * <p>Membership in this permits set is therefore necessary but no longer sufficient for a
      * reference carrier: a {@link FilterBinding.Remote} one reaches its value through a join and has
      * no own-table tuple, so the rail that admits it gates per instance
-     * ({@code FieldBuilder.classifyPlainLookupKeyArg} on the lookup side, the UPDATE walker on the
-     * write side).
+     * ({@code FieldBuilder.classifyPlainLookupKeyArg}).
      *
      * <p>{@link NestingField} stays outside the permits set: it never admits as a carrier itself.
      * A nested grouping flattens to its leaf carriers at the gate, each
-     * leaf rewrapped with a {@link CallSiteExtraction.NestedInputField} access path; a nested
-     * input introducing a second DML target remains compound-entity-mutation
-     * territory.
+     * leaf rewrapped with a {@link CallSiteExtraction.NestedInputField} access path.
      */
     sealed interface LookupKeyField extends InputField permits ColumnBackedField,
             ColumnBackedReferenceField {}
-
-    /**
-     * Carriers admissible as set-side input fields on a {@code TableInputArg} (the INSERT
-     * column-list / UPDATE SET / UPSERT INSERT-arm dispatch surface). Same admitted-carrier
-     * set as {@link LookupKeyField}, and the same per-instance qualification: a reference carrier
-     * is writable only when its {@link FilterBinding} is {@link FilterBinding.Local}.
-     */
-    sealed interface SetField extends InputField permits ColumnBackedField,
-            ColumnBackedReferenceField {
-        /** Whether the field is spelled non-null in the SDL, so GraphQL rejects an explicit
-         *  {@code null} for it before a fetcher runs. */
-        boolean nonNull();
-    }
 
     /**
      * An input field successfully resolved to one or more SQL columns on the consuming
@@ -81,8 +64,6 @@ public sealed interface InputField extends GraphitronField
      *     extraction producing a multi-column tuple and is required at arity &ge; 2. The body
      *     emitter pairs it with {@link BodyParam.RowEq RowEq} (scalar same-table NodeId equality) or
      *     {@link BodyParam.RowIn RowIn} (list filter) on the composite shape.
-     * @param bound the length bound a write of this cell must respect, decided where the field is
-     *     resolved against the consuming field's table; carried and not read on the query side.
      */
     record ColumnBackedField(
         String parentTypeName,
@@ -93,13 +74,11 @@ public sealed interface InputField extends GraphitronField
         boolean list,
         List<ColumnRef> columns,
         Optional<ArgConditionRef> condition,
-        CallSiteExtraction extraction,
-        ColumnWriteBound bound
-    ) implements InputField, LookupKeyField, SetField {
+        CallSiteExtraction extraction
+    ) implements InputField, LookupKeyField {
 
         public ColumnBackedField {
             columns = List.copyOf(columns);
-            Objects.requireNonNull(bound, "bound");
             if (columns.isEmpty()) {
                 throw new IllegalArgumentException("InputField.ColumnBackedField requires at least one column");
             }
@@ -144,21 +123,6 @@ public sealed interface InputField extends GraphitronField
      *     column-equality path) implies arity 1 by the constructor invariant;
      *     {@link CallSiteExtraction.NodeIdDecodeKeys} (input-side {@code @nodeId(typeName: T)}
      *     reference) is required at arity &ge; 2.
-     * @param selfReference {@code true} when this carrier is a <em>self-FK</em> reference: a
-     *     same-table {@code @nodeId @reference} whose {@code @reference} names a foreign key back to
-     *     the carrier's own table. The decoded keys land on the self-FK's child columns, a
-     *     pointer to a sibling row, never the row's own identity. {@link UpdateRows} reads this to route a self-FK's
-     *     lifted columns wholly to the UPDATE SET partition (a self-FK is a write of "who this row
-     *     points at", never identity), in contrast to a cross-table FK reference whose lifted column
-     *     can legitimately be the row's own identity. The fact is decided once at the {@code @nodeId}
-     *     discrimination site ({@link no.sikt.graphitron.rewrite.NodeIdLeafResolver}); every non-self-FK
-     *     construction site sets {@code false}. On a {@link FilterBinding.Remote} carrier the value is
-     *     unreachable rather than merely unused: the flag's one reader is the UPDATE SET partition,
-     *     which refuses a remote binding at its own gate before reading it.
-     * @param bound the length bound a write of this cell must respect. {@link ColumnWriteBound.Length}
-     *     is reachable only on a plain {@code @reference} with an empty path, the one arm that is
-     *     {@link CallSiteExtraction.Direct} and binds {@link FilterBinding.Local} on the consuming
-     *     table's own column; every FK-target arm is NodeId-decoded and so unbounded.
      */
     record ColumnBackedReferenceField(
         String parentTypeName,
@@ -170,17 +134,14 @@ public sealed interface InputField extends GraphitronField
         List<ColumnRef> columns,
         List<JoinStep> joinPath,
         FilterBinding binding,
-        boolean selfReference,
         Optional<ArgConditionRef> condition,
-        CallSiteExtraction extraction,
-        ColumnWriteBound bound
-    ) implements InputField, LookupKeyField, SetField {
+        CallSiteExtraction extraction
+    ) implements InputField, LookupKeyField {
 
         public ColumnBackedReferenceField {
             columns = List.copyOf(columns);
             joinPath = List.copyOf(joinPath);
             Objects.requireNonNull(binding, "binding");
-            Objects.requireNonNull(bound, "bound");
             if (columns.isEmpty()) {
                 throw new IllegalArgumentException("InputField.ColumnBackedReferenceField requires at least one column");
             }
@@ -245,12 +206,10 @@ public sealed interface InputField extends GraphitronField
      * <p>The compact constructor pins the defining fact: the condition is present, and carries
      * {@code override: true} wherever a column resolved. Consumers branch on carrier identity, never on a
      * {@code condition().isPresent() && override()} re-derivation: the filter walk fires the
-     * method unconditionally (every authored {@code @condition} produces SQL), the DML walkers
-     * reject it as an unsupported write shape at their own arms, and the mutation admission
-     * admits it on UPDATE and rejects it on INSERT (no WHERE clause to bind into).
+     * method unconditionally (every authored {@code @condition} produces SQL).
      *
-     * <p>Not a {@link LookupKeyField} / {@link SetField}: those rails require a column tuple to
-     * drive the VALUES+JOIN or INSERT/UPDATE columnlist.
+     * <p>Not a {@link LookupKeyField}: that rail requires a column tuple to
+     * drive the VALUES+JOIN.
      */
     record ConditionOwnedField(
         String parentTypeName,
@@ -283,8 +242,8 @@ public sealed interface InputField extends GraphitronField
      * otherwise it compares nothing, the store's {@code COLUMN_UNRESOLVED}, whose verdict stops the
      * build first.
      *
-     * <p>Not a {@link LookupKeyField} / {@link SetField}: those rails require a column tuple to
-     * drive the VALUES+JOIN or INSERT/UPDATE columnlist; unbound carriers have neither.
+     * <p>Not a {@link LookupKeyField}: that rail requires a column tuple to
+     * drive the VALUES+JOIN; unbound carriers have none.
      *
      * <p>{@code attemptedColumnName} is always the name the lookup missed with ({@code @field}
      * binding or the SDL name).

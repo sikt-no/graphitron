@@ -72,25 +72,26 @@ class ErrorChannelClassificationTest {
                 message: String!
             }
             union CarrierError = SimpleErr
-            type Film @table(name: "film") { title: String }
-            input FilmInput { filmId: Int! @field(name: "film_id") title: String }
+            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
             """;
 
     @Test
     void payloadErrorsField_classifiesAsErrorsFieldWithWrapperArmTransport() {
-        // A plain SDL Object carrier (bound to a JooqTableRecordType after promotion) with an
-        // errors-shaped field admits at the structural DML-payload scan. The errors field
-        // classifies as ChildField.ErrorsField, which FetcherEmitter reads at emit time. The
-        // mutation classifies as
-        // MutationBulkDmlRecordField and FieldBuilder.detectStructuralDmlErrorChannel wires
-        // the channel onto its Optional<ErrorChannel> slot.
+        // A plain SDL Object carrier of a hop-less @routine write with an errors-shaped field
+        // admits at the structural carrier scan. The errors field classifies as
+        // ChildField.ErrorsField, which FetcherEmitter reads at emit time, and
+        // FieldBuilder.detectStructuralDmlErrorChannel wires the channel onto the mutation's
+        // Optional<ErrorChannel> slot.
         var schema = TestSchemaHelper.buildSchema(CARRIER_WALK_ERROR_SDL + """
-            type FilmPayload { films: [Film!] errors: [CarrierError!] }
+            type RentFilmPayload { rentals: [Rental!] errors: [CarrierError!] }
             type Query { x: String }
-            type Mutation { updateFilms(in: [FilmInput!]!): FilmPayload @mutation(typeName: UPDATE, table: "film") }
+            type Mutation {
+              rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
+                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+            }
             """);
 
-        var errorsField = schema.field("FilmPayload", "errors");
+        var errorsField = schema.field("RentFilmPayload", "errors");
         assertThat(errorsField).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ErrorsField.class);
         var ef = (no.sikt.graphitron.rewrite.model.ChildField.ErrorsField) errorsField;
         assertThat(ef).isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ErrorsField.class);

@@ -41,8 +41,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronType.EdgeType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.PageInfoType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.UnclassifiedType;
 import no.sikt.graphitron.rewrite.model.DmlKind;
-import no.sikt.graphitron.rewrite.model.DmlWriteField;
-import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.diagnostics.Rejection.InvalidSchema.CaseFoldCollision.Origin;
 import no.sikt.graphitron.rewrite.schema.federation.EntityResolutionBuilder;
@@ -671,19 +669,12 @@ public class GraphitronSchemaBuilder {
                 || parentType instanceof GraphitronType.FacetValueType) {
             return;
         }
-        // Structural carrier-shape detection (scanStructuralDmlPayload) routes payload-returning
-        // DML through the unified path. For payloads with a producer binding (DmlEmitted or
-        // ServiceEmitted), the per-type pass runs against the binding to construct the data-field
-        // permit. For orphan carriers (carrier-shaped payload that no producer mutation returns,
-        // which includes a payload only the store's inserts and deletes return), the data field
-        // stays unregistered here;
-        // graphql-java's never-traverse-unproduced-fields guarantee makes the missing entry
-        // structurally safe. Errors-shaped fields still classify through the normal per-field
-        // classifier so ErrorsField is materialised independent of the producer binding.
-        var nDml = typeBuilder.dmlEmittedBinding(objType.getName());
-        var nService = typeBuilder.serviceEmittedBinding(objType.getName());
-        boolean skipForUnifiedPath = nDml.isPresent() || nService.isPresent();
-        var scan = ctx.scanStructuralDmlPayload(objType.getName());
+        // A producer-backed carrier payload (ServiceEmitted or RoutineEmitted) classifies its fields
+        // against the binding, through registerProducerBackedCarrier below. An orphan carrier
+        // (carrier-shaped payload that no walk-classified producer returns, which includes a
+        // payload only the store's inserts, updates and deletes return) is a directiveless
+        // nesting target and was skipped above; graphql-java's never-traverse-unproduced-fields
+        // guarantee makes the missing entries structurally safe.
         Class<?> parentBackingClass = typeBuilder.recordBackingClasses().get(objType.getName());
         objType.getFieldDefinitions().forEach(fieldDef -> {
             // Land the producer-backed single-record carrier verdict at the producing edge,
@@ -1242,25 +1233,14 @@ public class GraphitronSchemaBuilder {
      * the first, which is arbitrary but harmless: every arm points at the same field-relative
      * mechanism.
      *
-     * <p>Reads the verb and its input off {@link OperationMember.Write.Dml} rather than off the
-     * field leaf, so the arms are the sealed verb set and the compiler checks exhaustiveness; an
-     * INSERT, an UPDATE or a DELETE, which the store owns whole, is read off its {@code @mutation}
-     * directive.
+     * <p>An INSERT, an UPDATE or a DELETE, which the store owns whole, is read off its
+     * {@code @mutation} directive and its one input-object argument.
      * {@link MutationField.MutationRoutineWriteField} is deliberately absent: a routine write names
      * no input table, so an input consumed only by one falls through to the filter wording, which is
      * correct for it.
      */
     private static Map<String, DmlKind> dmlConsumedInputTypes(BuildContext ctx) {
         Map<String, DmlKind> consumed = new LinkedHashMap<>();
-        for (var field : ctx.fieldRegistry.entries().values()) {
-            if (!(field instanceof DmlWriteField dml)) continue;
-            switch (dml.write()) {
-                case OperationMember.Write.Update w ->
-                    consumed.putIfAbsent(w.inputArg().inputTypeName(), DmlKind.UPDATE);
-            }
-        }
-        // An INSERT, an UPDATE or a DELETE is the store's whole and no classified field: its input is
-        // read off the field's own @mutation and its one input-object argument.
         var mutation = ctx.schema.getMutationType();
         if (mutation != null) {
             for (var fieldDef : mutation.getFieldDefinitions()) {

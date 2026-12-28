@@ -19,14 +19,12 @@ import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.InputColumnBinding;
 import no.sikt.graphitron.rewrite.model.JoinSlot;
 import no.sikt.graphitron.rewrite.model.LookupMapping;
-import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.OutputField;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
 import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.model.SourceShape;
-import no.sikt.graphitron.rewrite.model.UpdateRows;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.jooq.TableRef;
@@ -1175,10 +1173,6 @@ public record TenantBindingIndex(
                 case ChildField.BatchedInterfaceField f -> addParticipantTables(f.participants(), tables);
                 case ChildField.BatchedUnionField f -> addParticipantTables(f.participants(), tables);
                 case ChildField.PivotSpecField f -> tables.add(f.pivot().table());
-                // A DML write whose return is an encoded id claims no Record return target, so
-                // the early Record arm above misses it; the statement still runs against the
-                // write target, and that is what decides whether it needs a tenant.
-                case MutationField.DmlTableField f -> tables.add(f.write().table());
                 default -> { }
             }
             return tables;
@@ -1212,16 +1206,13 @@ public record TenantBindingIndex(
         }
 
         /**
-         * The field's answer to no input, where it is an empty value graphitron can build: the
-         * list DML verbs and a keyed list lookup. Every other leaf
+         * The field's answer to no input, where it is an empty value graphitron can build: a
+         * keyed list lookup. Every other leaf
          * (filters, connections, single returns, the child batched lookup) has none.
          */
         private static Optional<TenantBinding.EmptyValue> emptyAnswerOf(OutputField out) {
             var emptyList = Optional.<TenantBinding.EmptyValue>of(TenantBinding.EmptyValue.EmptyList.INSTANCE);
             return switch (out) {
-                case MutationField.DmlTableField f when f.write().listInput() -> emptyList;
-                case MutationField.MutationBulkDmlRecordField f ->
-                    Optional.of(new TenantBinding.EmptyValue.EmptyResult(f.write().table()));
                 case QueryField.QueryTableField f
                         when f.lookup().isKeyed() && f.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.List ->
                     emptyList;
@@ -1395,10 +1386,6 @@ public record TenantBindingIndex(
                     case OperationMember.Condition c -> collectFromColumnBindings(
                         columnBindings.slotsAt(site.coord(), c.table()), collector);
                     case OperationMember.Lookup l -> collectFromLookup(l.lookupMapping(), collector);
-                    // The WHERE-keyed write (UPDATE) reads Dml.whereKeyColumns(), so a second
-                    // WHERE-bearing write arm is covered on arrival rather than falling silently to
-                    // the no-op default below.
-                    case OperationMember.Write.Dml dml -> collectFromWhereKeys(dml, collector);
                     default -> { }
                 }
             }
@@ -1516,54 +1503,6 @@ public record TenantBindingIndex(
                     // single argument value; they classify through the node dispatch facts,
                     // never as an ArgumentBound slot.
                     case LookupMapping.ColumnMapping.LookupArg.DecodedRecord ignored -> { }
-                }
-            }
-        }
-
-        /**
-         * The WHERE surface of a DML statement. An UPDATE routes on its WHERE partition: routing
-         * on a SET-side tenant column would send the statement to the destination tenant and
-         * update a row that is not there, and under database-per-tenant a row cannot change tenant
-         * by an UPDATE at all, since the destination row lives in another database. A SET-side
-         * tenant column joins the agreement fold only where the walker has already forced it equal
-         * to a WHERE column ({@link UpdateRows#isAgreementChecked}), so a value naming another
-         * tenant is refused by the fold before any connection; every other SET-side tenant column
-         * declines. The WHERE slots are added first so one of them is the binding's primary.
-         *
-         * <p>A dropped key column ({@link OperationMember.Write.Dml#droppedKeyColumns()}, an
-         * out-of-key column of a node id covering the whole matched key plus more) is read after
-         * the WHERE: the statement does not filter on it, but it is still a value the id decodes.
-         * Routing on it is sound because a row cannot change tenant under database-per-tenant, so
-         * the tenant an id carries is the tenant holding the row, even where another extra column
-         * of the same id has gone stale. A tenant-scoped table whose tenant column is outside the
-         * primary key needs exactly such a node to carry its tenant in the id at all.
-         */
-        private void collectFromWhereKeys(OperationMember.Write.Dml dml, SlotCollector collector) {
-            for (var keys : List.of(dml.whereKeyColumns(), dml.droppedKeyColumns())) {
-                for (var key : keys) {
-                    if (!matchesTenantColumn(key.targetColumn())) continue;
-                    collector.add(key.sdlFieldName(), accessOf(key.extraction(),
-                        new TenantBinding.SlotRead.NestedInput(dml.outerArgName(),
-                            List.of(key.sdlFieldName())),
-                        key.decodeSlot()));
-                }
-            }
-            if (dml instanceof OperationMember.Write.Update update) {
-                for (var set : update.updateRows().setColumns()) {
-                    if (!matchesTenantColumn(set.targetColumn())) continue;
-                    if (update.updateRows().isAgreementChecked(set)) {
-                        collector.add(set.sdlFieldName(), accessOf(set.extraction(),
-                            new TenantBinding.SlotRead.NestedInput(dml.outerArgName(),
-                                List.of(set.sdlFieldName())),
-                            set.decodeSlot()));
-                    } else {
-                        collector.decline(
-                            "input field '" + set.sdlFieldName() + "' writes tenant column '"
-                                + scopes.columnName() + "' in the UPDATE's SET clause. Under"
-                                + " database-per-tenant the destination row lives in another"
-                                + " database, so no UPDATE can move a row between tenants; remove"
-                                + " the field, or delete and re-insert the row.");
-                    }
                 }
             }
         }

@@ -64,22 +64,6 @@ public sealed interface OperationMember {
     }
 
     /**
-     * Whether this member hands a domain record back mid-field (a DML write's payload): the produced-record half of the re-fetch derivation
-     * {@link OutputField#requiresReFetch()} reads off the member set instead of enumerating
-     * summary arms. Total over the seal, so a new member kind must answer rather than fall
-     * through a default. {@link Write.RoutineWrite} answers {@code false}: its response is the
-     * post-commit chain re-read, SQL-side, never a record handed back to re-project.
-     */
-    default boolean producesRecord() {
-        return switch (this) {
-            case Write.Dml _ -> true;
-            case Write.RoutineWrite _, Write.UpdateMatching _, Write.DeleteMatching _ -> false;
-            case Select _, Join _, Condition _, OrderBy _, PolymorphicOrderBy _, Paginate _, Lookup _,
-                 NodeResolve _, EntityResolve _, Count _, Facet _, Pivot _, Reentry _ -> false;
-        };
-    }
-
-    /**
      * The projection contribution: the coordinate projects catalog columns or rows into a query
      * unit. Triggered by a catalog-bound target (a table-bound return, a catalog column
      * projection, a polymorphic participant set); carries nothing beyond that trigger reference,
@@ -246,104 +230,11 @@ public sealed interface OperationMember {
     record Reentry() implements OperationMember {}
 
     /**
-     * The write verb, itself a sealed family so the per-verb payloads keep structural homes
-     * (a verb-as-component row would re-introduce single-table inheritance): UPDATE
-     * carries the slim arg surface plus its walker-produced carrier, and the routine write carries nothing
-     * (its call surface stays the leaf's {@link RoutineChain}). The per-verb construction
-     * invariants live where verb and return shape meet: the leaf constructors gate the
-     * pairing (the bulk carrier rejects a single-shaped input), and the dialect
-     * requirement is derived on {@link MutationField.DmlTableField#dialectRequirement()} from
-     * the arm and its input cardinality, never stored beside them.
+     * The write verb the walk classifies: a database-routine write, whose call surface stays the
+     * leaf's {@link RoutineChain}. A mutation root INSERT, UPDATE or DELETE is the store's whole
+     * and carries no member here.
      */
     sealed interface Write extends OperationMember {
-
-        /**
-         * The SQL DML statement verbs the walk writes, an intermediate seal so a leaf carrying the write
-         * payload can type it narrowly: the routine and condition-matched arms are
-         * unrepresentable on a DML coordinate ({@link DmlWriteField} is the carrying
-         * capability). The two facts every DML reader needs are exposed uniformly here, once,
-         * over the arms' structurally different input surfaces: the resolved write-target
-         * table and the input cardinality (the bulk-versus-single fork the emitter and the
-         * bulk carrier's construction invariant both read).
-         */
-        sealed interface Dml extends Write permits Update {
-
-            /** The resolved write-target table the statement runs against. */
-            default TableRef table() {
-                return switch (this) {
-                    case Update u -> u.inputArg().table();
-                };
-            }
-
-            /** Whether the input surface is list-shaped: the bulk per-row emit fork. */
-            default boolean listInput() {
-                return switch (this) {
-                    case Update u -> u.inputArg().list();
-                };
-            }
-
-            /** The SDL name of the argument the write's input arrives on. */
-            default String outerArgName() {
-                return switch (this) {
-                    case Update u -> u.inputArg().name();
-                };
-            }
-
-            /**
-             * The WHERE-side column contributions the input fills: an UPDATE's matched-key
-             * partition, {@link UpdateRows#keyColumns()}. A reader that only needs "what does
-             * this statement filter on" reads it here, and a second WHERE-bearing write arm
-             * answers it on arrival instead of falling silently to an empty default.
-             */
-            default List<KeyColumn> whereKeyColumns() {
-                return switch (this) {
-                    case Update u -> u.updateRows().keyColumns();
-                };
-            }
-
-            /**
-             * The columns an identifying carrier decodes but the statement neither filters on nor
-             * writes, the sibling of {@link #whereKeyColumns()}: the out-of-key columns of a node id
-             * whose node key covers the whole matched key plus more, which
-             * {@link UpdateRows#droppedColumns()} records. Still decoded values the statement can read, for instance to route it to its
-             * tenant's database.
-             */
-            default List<KeyColumn> droppedKeyColumns() {
-                return switch (this) {
-                    case Update u -> u.updateRows().droppedColumns();
-                };
-            }
-
-            /**
-             * The value cells the statement writes, one per input path, the sibling of
-             * {@link #whereKeyColumns()}. Reads the partition the write plan already made rather
-             * than re-deciding it: UPDATE writes its {@link UpdateRows#setColumns()} (a composite NodeId carrier's rows
-             * collapse to one cell by path). Key and WHERE cells are not
-             * written cells.
-             */
-            default List<WrittenCell> writtenCells() {
-                return switch (this) {
-                    case Update u -> {
-                        var byPath = new java.util.LinkedHashMap<List<String>, WrittenCell>();
-                        for (var sc : u.updateRows().setColumns()) {
-                            List<String> path = sc.extraction() instanceof CallSiteExtraction.NestedInputField nif
-                                ? nif.path()
-                                : List.of(sc.sdlFieldName());
-                            byPath.putIfAbsent(path, new WrittenCell(path, sc.targetColumn(), sc.bound()));
-                        }
-                        yield List.copyOf(byPath.values());
-                    }
-                };
-            }
-        }
-
-        /** A DML UPDATE write (PK/UK-identified), carrying the SET / WHERE partition. */
-        record Update(InputArgRef inputArg, UpdateRows updateRows) implements Dml {
-            public Update {
-                Objects.requireNonNull(inputArg, "inputArg");
-                Objects.requireNonNull(updateRows, "updateRows");
-            }
-        }
 
         /**
          * A database-routine write: the routine call is the write verb, committed before the
@@ -351,11 +242,5 @@ public sealed interface OperationMember {
          * {@link RoutineChain} (the leaf's own {@code chain} component), a source-side fact.
          */
         record RoutineWrite() implements Write {}
-
-        /** A condition-matched UPDATE. Modeled-but-unpopulated: unimplemented. */
-        record UpdateMatching() implements Write {}
-
-        /** A condition-matched DELETE. Modeled-but-unpopulated: unimplemented. */
-        record DeleteMatching() implements Write {}
     }
 }

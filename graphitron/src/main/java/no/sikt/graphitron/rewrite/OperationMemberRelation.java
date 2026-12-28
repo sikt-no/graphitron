@@ -8,7 +8,6 @@ import graphql.schema.GraphQLSchema;
 import graphql.schema.GraphQLTypeUtil;
 import no.sikt.graphitron.facts.GatheredFacts;
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.rewrite.model.DmlWriteField;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.LookupResolution;
@@ -156,8 +155,7 @@ public record OperationMemberRelation(Map<FieldCoordinates, List<OperationMember
         // while the leaf carries no payload for it, and its kind must not fire. On every
         // conflict-free schema the capability read is a tautology: the walk either followed the
         // trigger or tombstoned the coordinate out of this mint's domain.
-        boolean writeCapable = leaf instanceof DmlWriteField
-            || leaf instanceof MutationField.MutationRoutineWriteField
+        boolean writeCapable = leaf instanceof MutationField.MutationRoutineWriteField
             || leaf instanceof MutationField.MutationRoutineWriteRecordField;
         var writeRow = fieldDef == null || !writeCapable
             ? java.util.Optional.<no.sikt.graphitron.facts.WriteFacts.Row>empty()
@@ -323,13 +321,10 @@ public record OperationMemberRelation(Map<FieldCoordinates, List<OperationMember
     }
 
     /**
-     * The write verbs' payload extraction: the DML leaves carry the payload as their
-     * component (the {@link DmlWriteField} capability), the routine chain carries none.
+     * The write verb's payload: the routine chain carries none.
      */
     private static OperationMember.Write writePayloadOf(OutputField leaf) {
         return switch (leaf) {
-            // The write payload is the leaf's carried component, by identity (DmlWriteField).
-            case DmlWriteField f -> f.write();
             case MutationField.MutationRoutineWriteField _ -> new OperationMember.Write.RoutineWrite();
             case MutationField.MutationRoutineWriteRecordField _ -> new OperationMember.Write.RoutineWrite();
             default -> throw new IllegalStateException(

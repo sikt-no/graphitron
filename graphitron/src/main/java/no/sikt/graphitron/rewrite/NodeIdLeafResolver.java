@@ -184,13 +184,6 @@ final class NodeIdLeafResolver {
              * @param liftedSourceColumns  where each key position landed, on the parent's own table,
              *                             in {@code keyColumns} order
              * @param joinPath             FK path from the containing table to {@code T.table()}
-             * @param selfReference        {@code true} when {@code T.table()} equals the containing
-             *                             table (a self-FK): the lifted columns point at a sibling
-             *                             row, never the row's own identity, so the carrier is
-             *                             routed wholly to the UPDATE SET partition. A cross-table
-             *                             FK ({@code false}) partitions by key membership. Decided
-             *                             here, the single site that discriminates same-table from
-             *                             cross-table.
              */
             record DirectFk(
                     String refTypeName,
@@ -199,8 +192,7 @@ final class NodeIdLeafResolver {
                     List<ColumnRef> keyColumns,
                     List<ColumnRef> fkSourceColumns,
                     List<ColumnRef> liftedSourceColumns,
-                    List<JoinStep> joinPath,
-                    boolean selfReference)
+                    List<JoinStep> joinPath)
                 implements FkTarget {}
 
             /**
@@ -208,16 +200,15 @@ final class NodeIdLeafResolver {
              * the field's own table, so SQL has nothing local to compare a decoded key against.
              * Read-side carriers take a {@code FilterBinding.Remote} and lower to the correlated
              * {@code EXISTS} a joined {@code @reference} filter already uses; no own-table tuple
-             * exists, which is why the write and {@code @lookupKey} rails refuse the shape at their
-             * own gates.
+             * exists, which is why the {@code @lookupKey} rail refuses the shape at its
+             * own gate.
              *
              * <p>The commonest cause is a foreign key referencing something other than the node's
              * key, a child_ref pointing at parent.alt_key while the node key is parent.pk_id, and
              * that is where the arm's name comes from. Its precondition is the absent landing, not
              * the present translation, so a chain reaching here is this arm's too.
              *
-             * <p>Carries no {@code liftedSourceColumns} and no {@code selfReference}: there is
-             * nothing to lift, and the self-FK fact only routes write-side partitions.
+             * <p>Carries no {@code liftedSourceColumns}: there is nothing to lift.
              *
              * @param refTypeName  the resolved (or inferred) GraphQL type name of {@code T}
              * @param targetTable  resolved {@link TableRef} for {@code T.table()}
@@ -428,15 +419,9 @@ final class NodeIdLeafResolver {
             List<ColumnRef> local = walked.landings().stream()
                 .map(l -> l.localColumn().orElseThrow())
                 .toList();
-            // Self-FK: T.table() equals the containing table, reached here only because an explicit
-            // @reference was present (the no-@reference same-table case short-circuited to SameTable
-            // above). The lifted columns are the self-FK's child columns on the row's own table,
-            // a pointer to a sibling, never the row's identity. The UPDATE SET-partition routing
-            // reads this off the carrier.
-            boolean selfReference = containingTable.sameTable(targetTableName);
             return new Resolved.FkTarget.DirectFk(
                 refTypeName, targetTable, decodeMethod, keys.keyColumns(),
-                firstHop.sourceSideColumns(), local, walked.path(), selfReference);
+                firstHop.sourceSideColumns(), local, walked.path());
         }
         return new Resolved.FkTarget.TranslatedFk(
             refTypeName, targetTable, decodeMethod, keys.keyColumns(), walked.path());

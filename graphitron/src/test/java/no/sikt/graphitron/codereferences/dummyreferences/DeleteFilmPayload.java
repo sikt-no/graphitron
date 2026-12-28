@@ -7,8 +7,8 @@ import java.util.List;
 /**
  * Test fixture record used by the @mutation classifier for a record-backed DML
  * return whose wrapper exposes both a data channel and an errors channel, returned by a
- * {@code @mutation(typeName: DELETE)} field over the {@code film} table; routes through {@code MutationDmlRecordField}
- * with the error channel on the typed {@code Outcome} transport.
+ * {@code @mutation(typeName: DELETE)} field over the {@code film} table, with the error channel
+ * on the typed {@code Outcome} transport.
  *
  * <p>The {@code FilmRecord} component is informational metadata: emit no longer
  * reads the developer class's row-slot type. The errors slot's {@code Object} element bound is

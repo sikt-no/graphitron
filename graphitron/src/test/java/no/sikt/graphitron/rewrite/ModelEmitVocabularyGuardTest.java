@@ -93,6 +93,6 @@ class ModelEmitVocabularyGuardTest {
 
         assertThat(scanned.size())
             .as("model sources scanned (walk must not be vacuous)")
-            .isGreaterThan(100);
+            .isGreaterThan(90);
     }
 }

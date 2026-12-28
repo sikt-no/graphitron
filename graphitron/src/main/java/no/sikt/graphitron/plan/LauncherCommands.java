@@ -23,7 +23,6 @@ import no.sikt.graphitron.rewrite.model.DeliveryFact;
 import no.sikt.graphitron.rewrite.model.FacetSpec;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
-import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.OperationMembers;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
@@ -42,8 +41,7 @@ import java.util.Map;
  * Produces the launcher command relation: one {@link LauncherCommand} row per covered
  * coordinate. Membership has one home, {@link #verdictOf(List, DeliveryFact, OutputField)}:
  * anchor-hood (a view over the delivery fact) joined with the members the launch hosts. A
- * coordinate hosting write and reentry members launches the write's reentry companion; a select member on a
- * single-table-anchored target (or a pivot member) launches a catalog unit when the
+ * select member on a single-table-anchored target (or a pivot member) launches a catalog unit when the
  * coordinate is a root or its delivery is batched. No leaf identity participates in the
  * verdict; the payload builders behind each verdict arm keep their sanctioned leaf reads
  * until the dissolution slices move the payloads, guarded by loud membership-drift throws.
@@ -83,8 +81,6 @@ public final class LauncherCommands {
     public enum Launch {
         /** No launcher row: the coordinate rides another statement or has no query of its own. */
         NONE,
-        /** A DML write's reentry companion re-select ({@code reentryRows<Field>}). */
-        DML_REENTRY,
         /** A root catalog launch ({@code launcher<Field>}). */
         ROOT_CATALOG,
         /** A batched child's catalog re-query ({@code rows<Field>}). */
@@ -94,7 +90,7 @@ public final class LauncherCommands {
     /**
      * The one membership accessor: the verdict for {@code field} under {@code schema}'s member
      * and delivery views. Every membership consumer (the closure test's covered set,
-     * {@link #mintedMethodsOf}, the {@link #produce} dispatch, the Encoded-DML negative pin)
+     * {@link #mintedMethodsOf}, the {@link #produce} dispatch)
      * reads the verdict here.
      */
     public static Launch verdictOf(GraphitronSchema schema, GraphitronField field) {
@@ -115,10 +111,7 @@ public final class LauncherCommands {
      * schema-free walk read one predicate over two fact sources (the members and delivery
      * views on a walk-built schema; the leaf projection and crosswalk on a walk-less one).
      *
-     * <p>The two rules, in order: write plus reentry members launch the write's companion
-     * re-select (the launcher relation's reentry-sourced rows; the {@code Encoded*} returns mint
-     * no reentry member, so their exclusion is the member fact, stated nowhere); a select member
-     * on a single-table-anchored target, or a pivot
+     * <p>The rule: a select member on a single-table-anchored target, or a pivot
      * member, launches a catalog unit when the coordinate is a root (roots always run their
      * own unit) or its delivery is batched. Single-table anchoring is the target-axis fact
      * {@link TargetShape.Table}: the multi-table polymorphic family carries
@@ -128,10 +121,6 @@ public final class LauncherCommands {
     public static Launch verdictOf(List<OperationMember> members,
             DeliveryFact delivery, OutputField out) {
         boolean root = out instanceof RootField;
-        if (hasKind(members, OperationMember.Kind.WRITE)
-                && hasKind(members, OperationMember.Kind.REENTRY)) {
-            return Launch.DML_REENTRY;
-        }
         TargetShape shape = out.target().shape();
         TargetShape unwrapped = shape instanceof TargetShape.Connection c ? c.inner() : shape;
         boolean anchored =
@@ -154,8 +143,7 @@ public final class LauncherCommands {
     /**
      * The delivery arm each source arm's rows carry, declared beside the dispatch as producer
      * data: the invocation axis is functionally determined by the source arm (the root and
-     * discriminated kinds run direct, the batched children register a DataLoader,
-     * the reentry companions take the keys their entry point captured). Total over
+     * discriminated kinds run direct, the batched children register a DataLoader). Total over
      * {@link LaunchSource}'s concrete arms; the test tree asserts totality and, at every
      * relation it builds, that each produced row's invocation arm equals the declared arm for
      * its source arm.
@@ -167,9 +155,7 @@ public final class LauncherCommands {
             Map.entry(LaunchSource.CorrelatedChain.class, Invocation.Batched.class),
             Map.entry(LaunchSource.CorrelatedLookupChain.class, Invocation.Batched.class),
             Map.entry(LaunchSource.DiscriminatedCorrelatedChain.class, Invocation.Batched.class),
-            Map.entry(LaunchSource.PivotAggregate.class, Invocation.Batched.class),
-            Map.entry(LaunchSource.ProjectedReentry.class, Invocation.ReturningKeyed.class),
-            Map.entry(LaunchSource.DiscriminatedReentry.class, Invocation.ReturningKeyed.class));
+            Map.entry(LaunchSource.PivotAggregate.class, Invocation.Batched.class));
 
     /**
      * The launcher relation of a run whose graph {@code store} captured. The rows decide nothing
@@ -245,7 +231,6 @@ public final class LauncherCommands {
                 }
                 var launcher = switch (verdict) {
                     case NONE -> throw new IllegalStateException("unreachable: NONE is filtered above");
-                    case DML_REENTRY -> dmlRowOf(schema, requireDmlCarrier(field), units);
                     case ROOT_CATALOG -> {
                         if (roots.get(field.qualifiedName()) instanceof no.sikt.graphitron.emit.RootQuery.Emitted emitted) {
                             throw new IllegalStateException("Graphitron generator bug (root launcher): the store states "
@@ -429,116 +414,6 @@ public final class LauncherCommands {
     }
 
     /**
-     * The write member's payload home during the additive window: the reentry companion's
-     * return-shape facts still live on the DML leaf's return-expression arm, so a reentry
-     * launch verdict on any other carrier is membership drift, surfaced loudly.
-     */
-    private static MutationField.DmlTableField requireDmlCarrier(GraphitronField field) {
-        if (!(field instanceof MutationField.DmlTableField dml)) {
-            throw new IllegalStateException(
-                "Graphitron generator bug (launcher production): coordinate '"
-                + field.qualifiedName() + "' (" + field.getClass().getSimpleName()
-                + ") received a DML reentry launch verdict but carries no DML return"
-                + " expression; the membership predicate and the write payload home have"
-                + " drifted");
-        }
-        return dml;
-    }
-
-    /**
-     * The DML reentry companion's payload dispatch over
-     * {@link no.sikt.graphitron.rewrite.model.DmlReturnExpression}'s arms, reached only behind
-     * a {@link Launch#DML_REENTRY} verdict; this switch is the one home of the
-     * kind-to-(source, result) projection, total with no default so a new return arm is a
-     * compile-time decision. The {@code Projected*} and {@code Discriminated*} arms mint the
-     * coordinate's reentry companion row (the write itself stays with the mutation entry
-     * point, which is deliberately not thin: it owns the transaction, the dialect guard, the
-     * no-match guard and the channel envelope); the {@code Encoded*} arms mint no reentry
-     * member, so their exclusion is the member fact and reaching them here is membership
-     * drift, surfaced loudly.
-     */
-    private static LauncherCommand dmlRowOf(GraphitronSchema schema,
-            no.sikt.graphitron.rewrite.model.MutationField.DmlTableField field, GeneratedUnits units) {
-        return switch (field.returnExpression()) {
-            case no.sikt.graphitron.rewrite.model.DmlReturnExpression.EncodedSingle ignored ->
-                throw encodedDriftGuard(field);
-            case no.sikt.graphitron.rewrite.model.DmlReturnExpression.EncodedList ignored ->
-                throw encodedDriftGuard(field);
-            case no.sikt.graphitron.rewrite.model.DmlReturnExpression.ProjectedSingle ps ->
-                reentryRow(field,
-                    new LaunchSource.ProjectedReentry(units.typeClass(ps.returnTypeName()),
-                        ps.reentryCorrelation()),
-                    new ResultShape.SingleRecord(), units);
-            case no.sikt.graphitron.rewrite.model.DmlReturnExpression.ProjectedList pl ->
-                reentryRow(field,
-                    new LaunchSource.ProjectedReentry(units.typeClass(pl.returnTypeName()),
-                        pl.reentryCorrelation()),
-                    new ResultShape.RecordList(null), units);
-            case no.sikt.graphitron.rewrite.model.DmlReturnExpression.DiscriminatedSingle ds ->
-                reentryRow(field,
-                    discriminatedReentrySource(schema, ds.interfaceName(), ds.discriminatorColumn(),
-                        ds.knownDiscriminatorValues(), ds.participants(), ds.reentryCorrelation(), units),
-                    new ResultShape.SingleRecord(), units);
-            case no.sikt.graphitron.rewrite.model.DmlReturnExpression.DiscriminatedList dl ->
-                reentryRow(field,
-                    discriminatedReentrySource(schema, dl.interfaceName(), dl.discriminatorColumn(),
-                        dl.knownDiscriminatorValues(), dl.participants(), dl.reentryCorrelation(), units),
-                    new ResultShape.RecordList(null), units);
-        };
-    }
-
-    private static IllegalStateException encodedDriftGuard(
-            no.sikt.graphitron.rewrite.model.MutationField.DmlTableField field) {
-        return new IllegalStateException(
-            "Graphitron generator bug (launcher production): coordinate '"
-            + field.qualifiedName() + "' carries an encoded DML return, which mints no reentry"
-            + " member, yet received a DML reentry launch verdict; the membership predicate and"
-            + " the return-expression payload dispatch have drifted");
-    }
-
-    /**
-     * A DML reentry companion's row: the named unit holding the mutation's follow-up SELECT,
-     * keyed on the {@code RETURNING}-captured keys. The where slot stays null (the mutation's
-     * filter surface belongs to the write, never the re-select); the list arm's ORDER BY idx is
-     * source-entailed, so the ordering slot is absent; single-tenant by classification
-     * (backstopped on the command with the delivery biconditional).
-     */
-    private static LauncherCommand reentryRow(
-            no.sikt.graphitron.rewrite.model.MutationField.DmlTableField field,
-            LaunchSource source, ResultShape result, GeneratedUnits units) {
-        return new LauncherCommand(
-            units.reentryRowsMethod(field.parentTypeName(), field.name()),
-            FieldCoordinates.coordinates(field.parentTypeName(), field.name()),
-            source,
-            null,
-            new Invocation.ReturningKeyed(),
-            result,
-            units.selectionOccurrences());
-    }
-
-    /**
-     * The discriminated reentry's source: the borrowed-whole {@link LaunchSource.DiscriminatedTable}
-     * payload assembled exactly as {@link #interfaceRow}'s (the base slice copied off the
-     * schema's joined-table reprojection fold, the branches through the shared assembly), plus
-     * the write's correlation.
-     */
-    private static LaunchSource.DiscriminatedReentry discriminatedReentrySource(
-            GraphitronSchema schema, String interfaceName, ColumnRef discriminatorColumn,
-            List<String> knownDiscriminatorValues,
-            List<no.sikt.graphitron.rewrite.model.ParticipantRef> participants,
-            no.sikt.graphitron.rewrite.model.ParentCorrelation.OnLiftedSlots correlation,
-            GeneratedUnits units) {
-        var reprojection = schema.joinedTableReprojectionOf(interfaceName);
-        return new LaunchSource.DiscriminatedReentry(
-            new LaunchSource.DiscriminatedTable(correlation.targetTable(),
-                discriminatorColumn, knownDiscriminatorValues,
-                reprojection.baseSlice(),
-                discriminatedBranches(participants, discriminatorColumn, reprojection, units),
-                selectionRestriction(participants, schema::fieldsOf, units)),
-            correlation);
-    }
-
-    /**
      * Row production for a schema-free emission context (the unit-tier fetcher assemblies that
      * build model records by hand and never construct a {@link GraphitronSchema}), and for a
      * nesting-reached type's class, whose fields the schema walk of {@link #produce} never visits.
@@ -556,10 +431,7 @@ public final class LauncherCommands {
      * <p>The walk reads the same membership predicate as the schema path
      * ({@link #verdictOf(List, DeliveryFact, OutputField)}), sourced from the leaf projection
      * and the delivery crosswalk (the walk-less fact sources behind the schema views), so the
-     * two walks cannot disagree on membership. The DML reentry companions are deliberately
-     * absent: a schema-free assembly builds no mutation writes, so no captured
-     * {@code RETURNING} keys exist for a companion to re-select by, and the reentry verdict is
-     * skipped rather than served.
+     * two walks cannot disagree on membership.
      */
     public static LauncherRelation produceWithoutSchema(List<? extends GraphitronField> fields,
             String outputPackage, CarrierDsl carrierDsl) {
@@ -607,7 +479,7 @@ public final class LauncherCommands {
                 continue;
             }
             var verdict = verdictOf(OperationMembers.membersOf(out), DeliveryFact.leafDerivedOf(out), out);
-            if (verdict == Launch.NONE || verdict == Launch.DML_REENTRY) {
+            if (verdict == Launch.NONE) {
                 continue;
             }
             var launcher = switch (field) {
@@ -792,7 +664,7 @@ public final class LauncherCommands {
 
     /**
      * The per-participant branch assembly, shared with the legacy interface-reprojection call
-     * sites (child twin, service fetcher, DML follow-ups) so the branch derivation and the
+     * sites (child twin, service fetcher) so the branch derivation and the
      * projection-ref minting have one home. Total over the table-backed variants; a non-table
      * participant cannot reach here (the parse boundary rejects non-table members of a
      * discriminated interface).
@@ -1261,8 +1133,6 @@ public final class LauncherCommands {
             GraphitronSchema schema, GraphitronField field, GeneratedUnits units) {
         return switch (verdictOf(schema, field)) {
             case NONE -> List.of();
-            case DML_REENTRY ->
-                List.of(units.reentryRowsMethod(field.parentTypeName(), field.name()));
             case ROOT_CATALOG -> List.of(units.launcherMethod(field.parentTypeName(), field.name()));
             case BATCHED_CHILD_CATALOG -> List.of(units.rowsMethod(field.parentTypeName(), field.name()));
         };
@@ -1419,12 +1289,6 @@ public final class LauncherCommands {
      */
     public static boolean orderIsEntailedBySource(LaunchSource source) {
         return switch (source) {
-            // The re-projection's ORDER BY idx scatter re-keys the rows to the upstream source
-            // order, which for a DML write's returned keys is itself defined. It is not defined for a routine write's key capture, whose
-            // step-two re-fetch sorts by nothing; that shape's exemption goes when the re-fetch
-            // carries an order, and until then the store-derived honesty rule is what names it.
-            case LaunchSource.ProjectedReentry ignored -> true;
-            case LaunchSource.DiscriminatedReentry ignored -> true;
             case LaunchSource.AnchorTable ignored -> false;
             case LaunchSource.DiscriminatedTable ignored -> false;
             case LaunchSource.CorrelatedChain ignored -> false;

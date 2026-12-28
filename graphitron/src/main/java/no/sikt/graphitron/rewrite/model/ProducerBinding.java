@@ -16,15 +16,14 @@ import no.sikt.graphitron.model.jooq.TableRef;
  * <p>The arms correspond to the producer sources the reflection walk visits:
  * {@link RootService} for an {@code @service} method's return type, {@link RootTable} for an
  * SDL Object's {@code @table} resolution, {@link ParentAccessor} for an SDL parent's
- * accessor return type, and
- * {@link DmlEmitted} for a DML mutation fetcher's emitted output shape and
- * {@link RoutineEmitted} for a routine-write mutation fetcher's (the two arms whose
- * source is generator-emitted rather than developer-authored reflection).
+ * accessor return type, {@link ServiceEmitted} for an {@code @service} carrier's record, and
+ * {@link RoutineEmitted} for a routine-write mutation fetcher's emitted output shape (the arm
+ * whose source is generator-emitted rather than developer-authored reflection).
  */
 public sealed interface ProducerBinding
     permits ProducerBinding.RootService, ProducerBinding.RootTable,
             ProducerBinding.ParentAccessor,
-            ProducerBinding.DmlEmitted, ProducerBinding.ServiceEmitted,
+            ProducerBinding.ServiceEmitted,
             ProducerBinding.RoutineEmitted {
 
     /** The reflected Java class this producer named for the SDL type. */
@@ -94,50 +93,6 @@ public sealed interface ProducerBinding
     }
 
     /**
-     * A DML mutation fetcher's emitted row shape, observed as the producer-side binding for the
-     * mutation's payload SDL type. The fetcher's {@code env.getSource()} carries
-     * {@code RecordN<...>} (single-row) or {@code Result<RecordN<...>>} (bulk) projected on the
-     * carried {@link TableRef}'s primary-key columns; {@link #reflectedClass()} returns the
-     * record class for that {@code TableRef}, which is the same class {@link RootTable} grounds
-     * with for an SDL Object carrying {@code @table} resolving to the same table. The fold's
-     * class-identity agreement therefore re-emerges through
-     * {@link no.sikt.graphitron.rewrite.RecordBindingResolver}'s per-SDL-type fold; this arm
-     * is the structural replacement for the retired
-     * {@code mutation-dml-record-field.data-table-equals-input-table} invariant.
-     *
-     * <p>Compact-constructor invariants: every component is non-null and
-     * {@code reflectedClass.getName()} matches {@code CatalogRefs.recordClass(tableRef).reflectionName()}.
-     */
-    record DmlEmitted(
-        Class<?> reflectedClass,
-        TableRef tableRef,
-        DmlKind kind,
-        Arity arrival,
-        SourceLocation location
-    ) implements ProducerBinding, EmittedCarrierBinding {
-        public DmlEmitted {
-            Objects.requireNonNull(reflectedClass, "reflectedClass");
-            Objects.requireNonNull(tableRef, "tableRef");
-            Objects.requireNonNull(kind, "kind");
-            Objects.requireNonNull(arrival, "arrival");
-            Objects.requireNonNull(location, "location");
-            String expected = CatalogRefs.recordClass(tableRef).reflectionName();
-            if (!reflectedClass.getName().equals(expected)) {
-                throw new IllegalArgumentException(
-                    "ProducerBinding.DmlEmitted: reflectedClass (" + reflectedClass.getName()
-                        + ") must equal CatalogRefs.recordClass(tableRef).reflectionName() (" + expected
-                        + ") so the per-SDL-type binding fold matches RootTable for "
-                        + "the same TableRef");
-            }
-        }
-
-        @Override public String describe() {
-            return "DML " + kind + " (" + arrival + ") emitted from '"
-                + tableRef.tableName() + "'";
-        }
-    }
-
-    /**
      * An {@code @service} mutation field's reflected return-element class, observed as the
      * producer-side binding for the payload SDL type of an {@code @service}-carrier shape.
      * The {@code @service} method returns {@code XRecord} (single-cardinality) or
@@ -147,8 +102,8 @@ public sealed interface ProducerBinding
      * {@code @table}-typed data field whose record class equals the method's return-element
      * class.
      *
-     * <p>Sibling of {@link DmlEmitted}: where {@code DmlEmitted} represents the generator-
-     * emitted {@code RecordN<PK>} shape a DML mutation fetcher places into
+     * <p>Sibling of {@link RoutineEmitted}: where {@code RoutineEmitted} represents the generator-
+     * emitted {@code RecordN<PK>} shape a routine-write fetcher places into
      * {@code env.getSource()}, this represents the developer-emitted {@code XRecord} /
      * {@code List<XRecord>} shape an {@code @service} method returns. The classifier-side
      * dispatch ({@code FieldBuilder.classifyChildFieldOnResultType}) reads the binding via
@@ -156,7 +111,7 @@ public sealed interface ProducerBinding
      * a record-sourced {@code ChildField.BatchedTableField} with {@code SourceKey.Wrap.TableRecord} for
      * the payload's data field.
      *
-     * <p>Compact-constructor invariants mirror {@link DmlEmitted}: every component non-null,
+     * <p>Compact-constructor invariants: every component non-null,
      * {@code reflectedClass.getName()} equals {@code CatalogRefs.recordClass(tableRef).reflectionName()}.
      */
     record ServiceEmitted(
@@ -198,8 +153,8 @@ public sealed interface ProducerBinding
      * carried {@link TableRef}'s primary-key fields, captured off the routine's own result rows
      * inside the write transaction.
      *
-     * <p>Third sibling of {@link DmlEmitted} and {@link ServiceEmitted} (the
-     * {@link EmittedCarrierBinding} capability). What this arm carries that its siblings cannot:
+     * <p>Sibling of {@link ServiceEmitted} (the
+     * {@link EmittedCarrierBinding} capability). What this arm carries that its sibling cannot:
      * {@link #capturedPairs()}, the name-matched pairs keying the capture. A hop out of a
      * routine result has no FK metadata to ride, so the pairing matches the target table's
      * primary-key columns by SQL name against the routine's result columns; the pairs' target
@@ -212,7 +167,7 @@ public sealed interface ProducerBinding
      * <p>{@code arrival} is the payload's <em>data-field</em> arrival (the data field's SDL
      * wrapper, the only cardinality claim in the system for this shape).
      *
-     * <p>Compact-constructor invariants mirror the siblings ({@code reflectedClass} equals the
+     * <p>Compact-constructor invariants mirror the sibling ({@code reflectedClass} equals the
      * target {@code tableRef}'s record class) plus the capture's own: pairs non-empty and every
      * pair name-matched (source and target column share an SQL name, case-insensitively).
      */

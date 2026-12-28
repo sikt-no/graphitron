@@ -30,15 +30,4 @@ public sealed interface Invocation {
             java.util.Objects.requireNonNull(loader, "loader");
         }
     }
-
-    /**
-     * The reentry delivery: the entry point produces the keys itself, then calls the launcher
-     * once with them to re-select the payload. A mutation entry point runs the write (the
-     * transaction, the dialect guard, the {@code RETURNING} key capture). Payload-free by
-     * design: the keys parameter's element type derives from the {@link LaunchSource.Reentry}
-     * correlation, the list lift from the result shape, and the {@code dsl} binding from the
-     * shell's dsl-declaration fragment, so every fact this arm would carry already rides another
-     * axis.
-     */
-    record ReturningKeyed() implements Invocation {}
 }

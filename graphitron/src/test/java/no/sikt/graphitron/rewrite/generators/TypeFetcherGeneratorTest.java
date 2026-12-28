@@ -8,7 +8,6 @@ import no.sikt.graphitron.rewrite.model.LookupResolution;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.rewrite.model.DialectRequirement;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.JoinStep;
@@ -286,7 +285,6 @@ class TypeFetcherGeneratorTest {
     // paging, cursors, counts and batching by ConnectionProducersExecutionTest and the
     // *Connection_* execution tests in graphitron-sakila-example's GraphQLQueryTest.
 
-    // ===== typed DialectRequirement rendered as the request-time guard =====
     // ===== QueryTableInterfaceField =====
 
     private static QueryField.QueryTableInterfaceField queryTableInterfaceField(String name, boolean isList) {

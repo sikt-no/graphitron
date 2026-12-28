@@ -8,8 +8,8 @@ import no.sikt.graphitron.model.jooq.TableRef;
 /**
  * The emitted-carrier producer capability: the {@link ProducerBinding} arms whose observation
  * grounds a directiveless single-record carrier payload against a producer's emitted row shape
- * ({@link ProducerBinding.DmlEmitted}, {@link ProducerBinding.ServiceEmitted},
- * {@link ProducerBinding.RoutineEmitted}). Strip the per-arm provenance and the three are one
+ * ({@link ProducerBinding.ServiceEmitted}, {@link ProducerBinding.RoutineEmitted}). Strip the
+ * per-arm provenance and the two are one
  * consumer-facing shape; this interface is that shape, so consumers that read "is an
  * emitted-carrier binding bound to this SDL type" or "which columns correlate the data field's
  * re-fetch" ask one question instead of maintaining a hand-written disjunction over the arms
@@ -17,8 +17,7 @@ import no.sikt.graphitron.model.jooq.TableRef;
  * reads the carrier's {@code errors} field off the {@code Outcome} as a plain property).
  */
 public sealed interface EmittedCarrierBinding
-    permits ProducerBinding.DmlEmitted, ProducerBinding.ServiceEmitted,
-            ProducerBinding.RoutineEmitted {
+    permits ProducerBinding.ServiceEmitted, ProducerBinding.RoutineEmitted {
 
     /** The inner {@code @table} the carrier's data field re-projects. */
     TableRef tableRef();

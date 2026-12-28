@@ -11,7 +11,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.config.RunContext;
@@ -258,9 +257,10 @@ class JooqCatalogMultiSchemaTest {
         var catalog = multi();
         for (var schema : java.util.List.of("multischema_a", "multischema_b")) {
             var keys = no.sikt.graphitron.rewrite.walker.MatchedKeys.candidates(catalog, eventRef(schema));
-            assertThat(keys).as(schema).singleElement()
-                .isInstanceOfSatisfying(no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey.class,
-                    pk -> assertThat(pk.columns()).extracting(ColumnRef::sqlName).containsExactly("event_id"));
+            assertThat(keys).as(schema).singleElement().satisfies(pk -> {
+                assertThat(pk.primary()).isTrue();
+                assertThat(pk.columns()).extracting(JooqCatalog.ColumnEntry::sqlName).containsExactly("event_id");
+            });
         }
     }
 

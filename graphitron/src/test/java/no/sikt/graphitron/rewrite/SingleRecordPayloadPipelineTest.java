@@ -1,18 +1,10 @@
 package no.sikt.graphitron.rewrite;
 
-import no.sikt.graphitron.rewrite.model.DmlKind;
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
-import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
-import no.sikt.graphitron.model.diagnostics.Arity;
-import no.sikt.graphitron.rewrite.model.KeyLift;
-import no.sikt.graphitron.rewrite.model.SourceKey;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,41 +13,14 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Pipeline-tier coverage for single-record DML payloads: plain SDL Object payload types whose
+ * Pipeline-tier coverage for single-record carrier payloads: plain SDL Object payload types whose
  * single {@code @table}-element data field admits without an authored Java carrier.
  *
- * <p>A write verb's root is the store's whole, its payload's fields included where the store renders
- * them; what is left here is how the walk binds a carrier its own fields still read.
+ * <p>A write verb's root is the store's whole, its payload's fields included; what is left here is
+ * how the walk binds a carrier its own fields still read.
  */
 @PipelineTier
 class SingleRecordPayloadPipelineTest {
-
-    // ===== Trigger admission =====
-
-    @ParameterizedTest
-    @EnumSource(value = DmlKind.class, names = {"UPDATE"})
-    void payload_bulkInput_listDataField_dataFieldClassifiesAsBatchedTableField(DmlKind kind) {
-        var schema = TestSchemaHelper.buildSchema(payloadDml(kind, "type FilmPayload { films: [Film!] }"));
-
-        var dataField = schema.field("FilmPayload", "films");
-        // The payload data field classifies as a record-sourced BatchedTableField — a
-        // source=target re-fetch keyed on the PK read off the produced record(s).
-        assertThat(dataField).isInstanceOf(ChildField.BatchedTableField.class);
-        var btf = (ChildField.BatchedTableField) dataField;
-        assertThat(btf.returnType()).isInstanceOf(ReturnTypeRef.TableBoundReturnType.class);
-        assertThat(btf.returnType().table().tableName()).isEqualTo("film");
-        assertThat(btf.returnType().wrapper()).isInstanceOf(FieldWrapper.List.class);
-        // SourceKey shape: KeyLift.ProducedRecords lift, Wrap.Row, single LiftedHop (source=target),
-        // PK columns. The bulk (list) data field is per-key cardinality MANY (the held collection).
-        var sk = btf.sourceKey();
-        assertThat(btf.lift()).isInstanceOf(KeyLift.ProducedRecords.class);
-        assertThat(sk.wrap()).isInstanceOf(SourceKey.Wrap.Row.class);
-        assertThat(btf.joinPath()).isEmpty();
-        assertThat(btf.parentCorrelation())
-            .isInstanceOf(no.sikt.graphitron.rewrite.model.ParentCorrelation.OnLiftedSlots.class);
-        assertThat(((KeyLift.ProducedRecords) btf.lift()).arity()).isEqualTo(Arity.MANY);
-        assertThat(sk.columns()).extracting(c -> c.sqlName()).containsExactly("film_id");
-    }
 
     // ===== Structural carrier-shape rejection (unrecognized carrier-field shape) =====
 
@@ -79,17 +44,6 @@ class SingleRecordPayloadPipelineTest {
 
         var dataField = schema.field("FilmCarrier", "films");
         assertThat(dataField).isNotInstanceOf(ChildField.BatchedTableField.class);
-    }
-
-    // ===== Carrier binding: plain SDL Object binds to its producer's JooqTableRecordType =====
-
-    @Test
-    void payload_plainSdlObject_bindsToJooqTableRecordType() {
-        var schema = TestSchemaHelper.buildSchema(payloadDml(DmlKind.UPDATE,
-            "type FilmPayload { films: [Film!] }"));
-        var carrierType = schema.type("FilmPayload");
-        // A DML carrier binds to its RETURNING table's record.
-        assertThat(carrierType).isInstanceOf(GraphitronType.JooqTableRecordType.class);
     }
 
     @Test
@@ -188,73 +142,7 @@ class SingleRecordPayloadPipelineTest {
         assertThat(schema.field("FilmDtoPayload", "film")).isNull();
     }
 
-    // ===== Ungrounded-carrier diagnostics (shape-matched steers) =====
-    //
-    // A structurally well-formed carrier payload that no DML producer bound is published by the
-    // recognizer as CarrierBinding.NotACarrier.UngroundedDmlCarrier, and the rejection wording forks
-    // on its element kind. A record- or ID-element carrier resolves no write-target rung, which the
-    // store refuses as WRITE_WITHOUT_TABLE before the walk runs. The @table-element population reaches
-    // MutationInputResolver.validateReturnType's scalar arm instead, and post-fix nothing an SDL
-    // fixture can express lands there: a @table-element payload that resolves rung 1 at classify
-    // time resolved it at grounding time too, so it grounds. The residual population there is a
-    // payload whose table resolved but whose jOOQ record class would not load, which no schema
-    // fixture can produce; the flipped errors-bearing fixtures above are the pin that this shape
-    // classifies rather than reaching that seat at all.
-
     // ===== Helpers =====
-
-    private static String mutationName(DmlKind kind) {
-        return switch (kind) {
-            case INSERT -> "createFilm";
-            case UPDATE -> "updateFilm";
-            case DELETE -> "deleteFilm";
-            case UPSERT -> "upsertFilm";
-        };
-    }
-
-    private static String inputBody(DmlKind kind) {
-        // UPDATE's SET/WHERE partition is derived by the UpdateRowsWalker (PK-or-UK
-        // matched-key membership): filmId (PK) into WHERE, title into SET. UPSERT is refused
-        // upstream before any partition runs.
-        return switch (kind) {
-            case INSERT -> "title: String";
-            case UPDATE -> "filmId: Int! @field(name: \"film_id\"), title: String";
-            case DELETE -> "filmId: Int! @field(name: \"film_id\")";
-            case UPSERT -> "filmId: Int! @field(name: \"film_id\"), title: String";
-        };
-    }
-
-    /**
-     * The {@code @mutation(...)} directive for {@code kind}. INSERT / UPDATE derive their write
-     * target from a payload whose single data field is a {@code @table}-element, an errors-shaped
-     * sibling notwithstanding: the carrier scan skips errors fields, so a payload carrying one
-     * return-derives exactly as a bare payload does. Two kinds of fixture still pass
-     * {@code tableArg} to name the write target with {@code @mutation(table:)}: one whose payload
-     * is a deliberately broken carrier shape (which return-derives nothing, so the explicit
-     * argument is what carries classification past write-target resolution to the behavior under
-     * test), and one that is testing the explicit argument itself. DELETE has no return-derived
-     * rung and always names its table.
-     */
-    private static String mutationDirective(DmlKind kind, boolean tableArg) {
-        String table = (tableArg || kind == DmlKind.DELETE) ? ", table: \"film\"" : "";
-        return "@mutation(typeName: " + kind.name() + table + ")";
-    }
-
-    /** Bulk input ({@code [FilmInput!]!}) → list data field; return-derived write target. */
-    private static String payloadDml(DmlKind kind, String payloadType) {
-        return payloadDml(kind, payloadType, false);
-    }
-
-    /** Bulk input with an explicit {@code @mutation(table:)} write target when {@code tableArg}. */
-    private static String payloadDml(DmlKind kind, String payloadType, boolean tableArg) {
-        return """
-            type Film @table(name: "film") { title: String }
-            input FilmInput { %s }
-            %s
-            type Query { x: String }
-            type Mutation { %s(in: [FilmInput!]!): FilmPayload %s }
-            """.formatted(inputBody(kind), payloadType, mutationName(kind), mutationDirective(kind, tableArg));
-    }
 
     private static long countMatches(String src, Pattern pattern) {
         return pattern.matcher(src).results().count();

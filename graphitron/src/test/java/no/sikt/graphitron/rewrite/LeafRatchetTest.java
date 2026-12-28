@@ -48,7 +48,7 @@ class LeafRatchetTest {
      * 15 to 8 (2026-08-03): the DML verb split dissolved onto the write member family. The
      * four DmlTableField verb leaves folded into one direct-return record and the four
      * payload-verb leaves onto the two record carriers; the verb identity and per-verb input
-     * surfaces became the carried {@code OperationMember.Write.Dml} payload.
+     * surfaces became a carried write payload.
      * 8 to 9 (2026-08-10): the routine carrier landed
      * ({@code MutationRoutineWriteRecordField}), a grain addition on both the source and
      * target terms — a bare routine call vs the sibling's routine chain, a payload record vs
@@ -58,8 +58,11 @@ class LeafRatchetTest {
      * {@code leaf = f(source, delivery, target)} untrue as a function.
      * 9 to 5 (2026-11-20): the four root {@code @service} mutation leaves deleted, as the query
      * pin's.
+     * 5 to 2 (2026-12-28): the direct-return DML leaf and the two DML record carriers deleted;
+     * every mutation root INSERT, UPDATE and DELETE is the store's whole, so the walk never
+     * minted them after the flip.
      */
-    private static final int MUTATION_FIELD_LEAVES = 5;
+    private static final int MUTATION_FIELD_LEAVES = 2;
 
     /**
      * Installed at 24 (census 2026-08-02, unchanged from the 2026-08-01 baseline).

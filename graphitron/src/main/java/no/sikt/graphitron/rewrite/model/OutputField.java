@@ -57,7 +57,7 @@ public sealed interface OutputField extends GraphitronField permits RootField, C
      * <p>Re-fetch is orthogonal to the coordinate's other operation members: a field that
      * re-fetches keeps its member set. A record-sourced {@code BatchedTableField} carrier keys
      * off a producer record while its select member stays. The predicate is single-homed
-     * here so the service/DML fetcher arms do not each re-derive it from their own leaf type;
+     * here so the fetcher arms do not each re-derive it from their own leaf type;
      * {@link no.sikt.graphitron.rewrite.GraphitronSchemaValidator} mirrors it against the
      * generator's actual re-fetch dispatch so the derivation and the emitter cannot drift.
      *
@@ -75,12 +75,7 @@ public sealed interface OutputField extends GraphitronField permits RootField, C
         }
         // Read the received-record fact off the leaf's own source shape. A RootField has no
         // source shape and never received a record.
-        boolean receivedRecord = this instanceof ChildField cf && cf.sourceShape() == SourceShape.Record;
-        // The produced-record half is a member-presence read: each member arm answers
-        // OperationMember#producesRecord totally, so no summary-arm switch (and no default arm)
-        // re-derives which operations hand a record back.
-        return receivedRecord
-            || OperationMembers.membersOf(this).stream().anyMatch(OperationMember::producesRecord);
+        return this instanceof ChildField cf && cf.sourceShape() == SourceShape.Record;
     }
 
     /**
@@ -90,8 +85,7 @@ public sealed interface OutputField extends GraphitronField permits RootField, C
      * from {@link #requiresReFetch()}, which is <em>value-level</em> ("this field's value is
      * re-projected somewhere"), though the two now agree at every coordinate: every shape whose
      * value is re-projected emits the re-query at its own site, the child {@code @service} arm,
-     * the record-sourced batched arms, the projected DML arms, and the table-bound root
-     * {@code @service} returns alike.
+     * the record-sourced batched arms and the table-bound root {@code @service} returns alike.
      *
      * <p>Every site-level consumer (the reentry emit dispatch, the validate-time reentry guard)
      * reads this predicate rather than recomputing the mint's facts per site (two consumers
@@ -103,7 +97,7 @@ public sealed interface OutputField extends GraphitronField permits RootField, C
     default boolean emitsKeyedReQuery() {
         // A member-presence read: the reentry member is minted centrally in
         // OperationMembers from the same facts this predicate always encoded (a bare
-        // catalog table target and a received or produced record), so the predicate is
+        // catalog table target and a received record), so the predicate is
         // stated once, at the mint.
         return OperationMembers.membersOf(this).stream()
             .anyMatch(m -> m instanceof OperationMember.Reentry);
@@ -143,25 +137,6 @@ public sealed interface OutputField extends GraphitronField permits RootField, C
      */
     static Target listOrSingle(FieldWrapper wrapper, TargetShape shape) {
         return wrapper.isList() ? new Target.List(shape) : new Target.Single(shape);
-    }
-
-    /**
-     * The DML {@link Target}: the {@link DmlReturnExpression} arm encodes both the wrapper
-     * (single vs list) and the shape (encoded-id {@link TargetShape.Column} vs projected
-     * {@link TargetShape.Table}) directly, so the target reads from one switch without a
-     * {@link FieldWrapper} lookup.
-     */
-    static Target dmlTarget(DmlReturnExpression expr) {
-        return switch (expr) {
-            case DmlReturnExpression.EncodedSingle ignored -> new Target.Single(new TargetShape.Column());
-            case DmlReturnExpression.EncodedList ignored -> new Target.List(new TargetShape.Column());
-            case DmlReturnExpression.ProjectedSingle ignored -> new Target.Single(new TargetShape.Table());
-            case DmlReturnExpression.ProjectedList ignored -> new Target.List(new TargetShape.Table());
-            // A discriminated-interface return re-projects the shared table just like a
-            // projected @table return (Record / List<Record>); only the follow-up SELECT differs.
-            case DmlReturnExpression.DiscriminatedSingle ignored -> new Target.Single(new TargetShape.Table());
-            case DmlReturnExpression.DiscriminatedList ignored -> new Target.List(new TargetShape.Table());
-        };
     }
 
     /**

@@ -130,18 +130,10 @@ public final class OperationMembers {
         Map.entry(QueryField.QueryNodesField.class,
             shape(Set.of(Kind.NODE_RESOLVE), Set.of())),
 
-        // Mutation roots. The projected / discriminated direct-DML returns re-query at their
-        // own site, so the direct-return leaf declares REENTRY optional; an encoded return
-        // mints none.
-        Map.entry(MutationField.DmlTableField.class,
-            shape(Set.of(Kind.WRITE), Set.of(Kind.REENTRY))),
+        // Mutation roots.
         Map.entry(MutationField.MutationRoutineWriteField.class,
             shape(Set.of(Kind.WRITE), Set.of())),
         Map.entry(MutationField.MutationRoutineWriteRecordField.class,
-            shape(Set.of(Kind.WRITE), Set.of())),
-        Map.entry(MutationField.MutationDmlRecordField.class,
-            shape(Set.of(Kind.WRITE), Set.of())),
-        Map.entry(MutationField.MutationBulkDmlRecordField.class,
             shape(Set.of(Kind.WRITE), Set.of())),
 
         // Child fields.
@@ -217,8 +209,6 @@ public final class OperationMembers {
             case QueryField.QueryNodesField _ -> List.of(new NodeResolve());
 
             // --- Mutation roots ---
-            // The write payload is the leaf's carried component, by identity (DmlWriteField).
-            case DmlWriteField f -> List.of(f.write());
             case MutationField.MutationRoutineWriteField _ -> List.of(new Write.RoutineWrite());
             case MutationField.MutationRoutineWriteRecordField _ -> List.of(new Write.RoutineWrite());
 
@@ -247,7 +237,7 @@ public final class OperationMembers {
             case ChildField.BatchedUnionField _ -> List.of(new Select());
 
             // --- Child fields: pivot. The member row is the leaf's carried component, by
-            // identity (PivotSpecField), the DmlWriteField discipline. ---
+            // identity (PivotSpecField). ---
             case ChildField.PivotSpecField f -> List.of(f.pivot(), new Join());
 
             // --- Child fields: record reads, regroups and pass-throughs: the empty set.
@@ -334,18 +324,13 @@ public final class OperationMembers {
 
     /**
      * The site-level reentry mint, one positive fact: a bare catalog {@link TargetShape.Table}
-     * target whose value comes from a received record (a record-sourced child) or a
-     * record-producing member (a service call or DML write) re-projects the table by key at its
-     * own site. Records that cross a producer boundary are key carriers wherever the target is a
-     * catalog table, so the fact reads the same at every depth and on every producer kind.
+     * target whose value comes from a received record (a record-sourced child) re-projects the
+     * table by key at its own site. Records that cross a producer boundary are key carriers
+     * wherever the target is a catalog table, so the fact reads the same at every depth.
      */
-    private static boolean mintsReentry(OutputField leaf, List<OperationMember> base) {
-        if (!(leaf.target().shape() instanceof TargetShape.Table)) {
-            return false;
-        }
-        boolean receivedRecord = leaf instanceof ChildField cf && cf.sourceShape() == SourceShape.Record;
-        boolean producedRecord = base.stream().anyMatch(OperationMember::producesRecord);
-        return receivedRecord || producedRecord;
+    private static boolean mintsReentry(OutputField leaf) {
+        return leaf.target().shape() instanceof TargetShape.Table
+            && leaf instanceof ChildField cf && cf.sourceShape() == SourceShape.Record;
     }
 
     /**
@@ -354,7 +339,7 @@ public final class OperationMembers {
      */
     private static List<OperationMember> finish(OutputField leaf, List<OperationMember> base) {
         var members = new ArrayList<>(base);
-        if (mintsReentry(leaf, members)) {
+        if (mintsReentry(leaf)) {
             members.add(new Reentry());
         }
         return validateAgainstDeclaredShape(leaf, members);

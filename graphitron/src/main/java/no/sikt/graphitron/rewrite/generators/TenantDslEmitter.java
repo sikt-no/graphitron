@@ -113,17 +113,6 @@ final class TenantDslEmitter {
             implements EmptyAnswerSite {}
 
         /**
-         * A caller that dominates this site has already answered the empty request (a DML
-         * builder's hoisted empty-input guard, or the fetcher whose reentry companion this is),
-         * so on every path reaching the site the fold names a tenant. {@code AnswerEmpty} renders
-         * the {@code Unreachable} declaration, whose absent-fold throw then means only a broken
-         * gate.
-         */
-        record Gated() implements EmptyAnswerSite {
-            static final Gated INSTANCE = new Gated();
-        }
-
-        /**
          * The site has no rendering. {@code AnswerEmpty} reaching it is a generator bug, thrown
          * at generation, so a fetcher that should render the arm cannot fall through to the
          * runtime absent-tenant throw.
@@ -190,35 +179,6 @@ final class TenantDslEmitter {
      */
     static CodeBlock singleTenantDeclaration(TypeFetcherEmissionContext ctx) {
         return singleTenant(ctx).declaration();
-    }
-
-    /**
-     * The site for a DML builder below its hoisted empty-input guard on {@code inputArgName}: the
-     * guard has returned the empty answer whenever {@code in} is empty, and an
-     * {@link TenantBinding.WhenNoTenant.AnswerEmpty} binding's slots cross exactly that argument's
-     * list, so the fold names a tenant on every path past it ({@link EmptyAnswerSite.Gated}). An
-     * {@code AnswerEmpty} arm reading through any other argument would leave the guard short of
-     * the empty request, and is a generator bug.
-     */
-    static EmptyAnswerSite gatedOnEmptyInput(TypeFetcherEmissionContext ctx, OutputField field,
-                                             String inputArgName) {
-        if (routes(ctx)
-                && requireBinding(ctx, field.name()) instanceof TenantBinding.ArgumentBound bound
-                && bound.whenNoTenant() instanceof TenantBinding.WhenNoTenant.AnswerEmpty) {
-            var arguments = bound.bindings().stream()
-                .map(TenantBinding.BoundSlot::presence)
-                .filter(p -> p instanceof TenantBinding.SlotPresence.PerElement)
-                .map(p -> ((TenantBinding.SlotPresence.PerElement) p).argument())
-                .distinct()
-                .toList();
-            if (!arguments.equals(List.of(inputArgName))) {
-                throw new IllegalStateException(
-                    "Graphitron generator bug (tenant routing): DML field '" + ctx.parentTypeName() + "."
-                        + field.name() + "' answers an empty request from its input '" + inputArgName
-                        + "', but its tenant slots read through " + arguments + ".");
-            }
-        }
-        return EmptyAnswerSite.Gated.INSTANCE;
     }
 
     /**
@@ -562,8 +522,7 @@ final class TenantDslEmitter {
      * binding's {@link TenantBinding.WhenNoTenant} arm and the site:
      *
      * <ul>
-     *   <li>{@code Unreachable}, or {@code AnswerEmpty} at a {@link EmptyAnswerSite.Gated} site:
-     *       {@code divinedTenant}, whose absent fold throws.</li>
+     *   <li>{@code Unreachable}: {@code divinedTenant}, whose absent fold throws.</li>
      *   <li>{@code Refuse}: {@code namedTenant}, then the generated client error naming the field
      *       and the empty arguments when it names none.</li>
      *   <li>{@code AnswerEmpty} at a {@link EmptyAnswerSite.Renders} site: {@code namedTenant},
@@ -594,38 +553,24 @@ final class TenantDslEmitter {
                     .add(renders.early().apply(empty.value()))
                     .endControlFlow()
                     .build();
-                case EmptyAnswerSite.Gated ignored ->
-                    fold(keyType, "divinedTenant", reads, ownedConnections);
                 case EmptyAnswerSite.NoEmptyAnswer ignored -> throw new IllegalStateException(
                     "Graphitron generator bug (tenant routing): field '" + ctx.parentTypeName() + "."
                         + fieldName + "' answers an empty request with " + empty.value()
                         + ", but it reached a DSL site that has no rendering for that answer;"
-                        + " the site must render it (EmptyAnswerSite.Renders) or sit behind a"
-                        + " caller that does (EmptyAnswerSite.Gated).");
+                        + " the site must render it (EmptyAnswerSite.Renders).");
             };
         };
     }
 
     /**
-     * The default rendering of an empty answer as an expression: {@code List.of()},
-     * {@code Set.of()}, or an empty {@code Result} over the table's own record type
-     * ({@code DSL.using(SQLDialect.DEFAULT).newResult(Tables.FILM)}). A site whose empty
-     * {@code Result} has another record type renders that arm itself.
+     * The default rendering of an empty answer as an expression: {@code List.of()} or
+     * {@code Set.of()}.
      */
     static CodeBlock emptyValue(TenantBinding.EmptyValue value) {
         return switch (value) {
             case TenantBinding.EmptyValue.EmptyList ignored -> CodeBlock.of("$T.of()", ClassName.get(List.class));
             case TenantBinding.EmptyValue.EmptySet ignored -> CodeBlock.of("$T.of()", ClassName.get(java.util.Set.class));
-            case TenantBinding.EmptyValue.EmptyResult result -> CodeBlock.of("$L.newResult($T.$L)",
-                detachedDsl(), no.sikt.graphitron.render.CatalogRefs.constantsClass(result.table()),
-                result.table().javaFieldName());
         };
-    }
-
-    /** {@code DSL.using(SQLDialect.DEFAULT)}: a connection-less context to build an empty result on. */
-    static CodeBlock detachedDsl() {
-        return CodeBlock.of("$T.using($T.DEFAULT)", ClassName.get("org.jooq.impl", "DSL"),
-            ClassName.get("org.jooq", "SQLDialect"));
     }
 
     /** {@code <K> _divinedTenant = OwnedConnections.<method>(<slot reads>);} */

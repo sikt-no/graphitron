@@ -59,16 +59,10 @@ class LeafReconstructionKeyTest {
 
     /** Mutation roots: placement is the mutation root; write-ness derives from placement. */
     private static final Map<Class<?>, String> MUTATION_TRIPLES = Map.ofEntries(
-        Map.entry(MutationField.DmlTableField.class,
-            triple("table input args (the carried write arm)", "root", "DML return expression")),
         Map.entry(MutationField.MutationRoutineWriteField.class,
             triple("routine chain", "root", "table (post-commit terminus)")),
         Map.entry(MutationField.MutationRoutineWriteRecordField.class,
-            triple("routine call", "root", "payload record")),
-        Map.entry(MutationField.MutationDmlRecordField.class,
-            triple("table input arg (the carried write arm)", "root", "payload record")),
-        Map.entry(MutationField.MutationBulkDmlRecordField.class,
-            triple("table input arg (the carried write arm)", "root", "payload record")));
+            triple("routine call", "root", "payload record")));
 
     /** Child fields: the source term is what arrives at the fetcher plus what it navigates to. */
     private static final Map<Class<?>, String> CHILD_TRIPLES = Map.ofEntries(
@@ -113,15 +107,8 @@ class LeafReconstructionKeyTest {
         Map.entry(ChildField.ErrorsField.class,
             triple("error transport (payload accessor | outcome wrapper)", "inline", "errors list")));
 
-    /**
-     * Collisions the key tolerates, each with its owner. The single and bulk DML record
-     * carriers share a triple deliberately: the pair differs on input cardinality, an
-     * input-side axis outside {@code (source, delivery, target)}, owned by the input model's
-     * own re-grain rather than this programme (the slice record for the DML verb fold binds
-     * that decision).
-     */
-    private static final Set<Set<Class<?>>> TOLERATED_COLLISIONS = Set.of(
-        Set.of(MutationField.MutationDmlRecordField.class, MutationField.MutationBulkDmlRecordField.class));
+    /** Collisions the key tolerates, each with its owner. Empty: no two leaves share a triple. */
+    private static final Set<Set<Class<?>>> TOLERATED_COLLISIONS = Set.of();
 
     @Test
     void everySurvivingLeafDeclaresItsGrainTriple() {

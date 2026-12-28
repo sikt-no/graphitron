@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite.validation;
 
 import com.palantir.javapoet.ClassName;
-import no.sikt.graphitron.rewrite.model.ColumnWriteBound;
 import no.sikt.graphitron.rewrite.ArgConditionRef;
 import no.sikt.graphitron.model.diagnostics.RejectionKind;
 import no.sikt.graphitron.rewrite.TestFixtures;
@@ -48,7 +47,7 @@ class InputColumnBackedReferenceFieldValidationTest {
             List<ColumnRef> columns, Optional<ArgConditionRef> condition, CallSiteExtraction extraction) {
         return new InputField.ColumnBackedReferenceField(
             "FilmFilter", "languageName", null, "String", false, false,
-            columns, CONDITION_PATH, new FilterBinding.Remote(), false, condition, extraction, ColumnWriteBound.Unbounded.INSTANCE);
+            columns, CONDITION_PATH, new FilterBinding.Remote(), condition, extraction);
     }
 
     private static Optional<ArgConditionRef> stubCondition() {

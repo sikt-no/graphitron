@@ -242,50 +242,6 @@ class FetcherPipelineTest {
             }
             """;
 
-    // ===== Bulk DML mutations =====
-    //
-    // Pipeline-tier coverage of the bulk-arm structural shapes. No code-string assertions on the
-    // generated SQL chain itself (banned per development-principles.adoc); we assert on the
-    // structural invariants the emitter contracts: list-cast + empty-list short-circuit (both
-    // centralised in buildDmlFetcher), verb-specific row-loop shape (row-tuple IN for DELETE,
-    // VALUES-join for UPDATE), dynamic SET on UPDATE, and the bulk
-    // UPDATE guards (uniform-shape, duplicate-tuple) plus its Postgres dialect guard. An INSERT is
-    // emitted from the store; its statement shape is left to the execution tier.
-
-    // ===== single-table discriminated interface as a DML return =====
-    // Body-content assertions (justified as in TypeFetcherGeneratorTest's discriminator tests): the
-    // return-half re-projection has no structural equivalent, and the load-bearing facts are the
-    // synthetic __discriminator__ projection, the participant $project sets, the discriminator-gated
-    // cross-table subselect, and that the follow-up SELECT keys off the RETURNING PK rather than
-    // rescanning. Model shape is pinned separately in GraphitronSchemaBuilderTest; runtime routing
-    // in DmlTableInterfaceReturnExecutionTest.
-
-    private static final String DISCRIMINATED_CONTENT_TYPES = """
-        interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
-          contentId: Int! @field(name: "CONTENT_ID")
-          title: String! @field(name: "TITLE")
-        }
-        type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
-          contentId: Int! @field(name: "CONTENT_ID")
-          title: String! @field(name: "TITLE")
-          rating: String @reference(path: [{key: "content_film_id_fkey"}]) @field(name: "RATING")
-        }
-        type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") {
-          contentId: Int! @field(name: "CONTENT_ID")
-          title: String! @field(name: "TITLE")
-          description: String @field(name: "SHORT_DESCRIPTION")
-        }
-        type Query { content: Content }
-        """;
-
-    // ===== DML reentry companion: correlation rendered through the VALUES-join primitive =====
-    // Body-content assertions (justified as the discriminated tests above): the load-bearing
-    // facts are that the bulk companion keys its follow-up SELECT through the VALUES (idx, key...)
-    // derived table ordered by idx (the structural half of the payload-order contract), that the
-    // keys-IN spelling does not regrow on the reentry path, and that the single arm stays the
-    // legible degenerate (plain key equality, no VALUES table, no ORDER BY). The behavioral
-    // contract itself is pinned at the execution tier (DmlBulkMutationsExecutionTest).
-
     // ===== Column fields → wired via ColumnFetcher =====
 
     @Test

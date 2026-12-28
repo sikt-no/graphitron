@@ -23,13 +23,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Execution-tier coverage for single-record DML carrier mutations against
  * PostgreSQL. Each verb's {@code *Payload} mutation returns {@code FilmPayload}, a plain
- * SDL Object wrapping a single {@code @table}-element data field — no Java carrier on
- * disk. The classifier binds {@code FilmPayload} to its RETURNING table's
- * {@code JooqTableRecordType} (NoBacking is retired);
- * the mutation classifies as {@code MutationField.MutationDmlRecordField} with PK-only
- * RETURNING inside a tight transaction; the data field classifies as
- * {@code ChildField.BatchedTableField} and runs the response SELECT outside the
- * transaction. Read errors during traversal propagate as graphql-java field errors and
+ * SDL Object wrapping a single {@code @table}-element data field, no Java carrier on
+ * disk. The store renders the write with a PK-only RETURNING inside a tight transaction and
+ * re-reads the data field outside it. Read errors during traversal propagate as graphql-java field errors and
  * cannot undo the DML.
  */
 @ExecutionTier

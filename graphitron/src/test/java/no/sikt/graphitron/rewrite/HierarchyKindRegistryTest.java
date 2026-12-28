@@ -7,8 +7,6 @@ import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.ConnectionSynthesis;
-import no.sikt.graphitron.rewrite.model.DialectRequirement;
-import no.sikt.graphitron.rewrite.model.DmlReturnExpression;
 import no.sikt.graphitron.rewrite.model.DomainReturnType;
 import no.sikt.graphitron.rewrite.model.ErrorChannel;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
@@ -26,10 +24,8 @@ import no.sikt.graphitron.rewrite.model.KeyAlternative;
 import no.sikt.graphitron.rewrite.model.KeyLift;
 import no.sikt.graphitron.rewrite.model.LookupMapping;
 import no.sikt.graphitron.rewrite.model.LookupResolution;
-import no.sikt.graphitron.model.diagnostics.MatchedKey;
 import no.sikt.graphitron.rewrite.model.MethodRef;
 import no.sikt.graphitron.rewrite.model.MutationField;
-import no.sikt.graphitron.model.diagnostics.FailOnMissingError;
 import no.sikt.graphitron.rewrite.model.On;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
@@ -51,10 +47,7 @@ import no.sikt.graphitron.rewrite.model.Target;
 import no.sikt.graphitron.rewrite.model.TargetShape;
 import no.sikt.graphitron.rewrite.model.TenantBinding;
 import no.sikt.graphitron.rewrite.model.TenantScopes;
-import no.sikt.graphitron.rewrite.model.UpdateRows;
-import no.sikt.graphitron.model.diagnostics.UpdateRowsError;
 import no.sikt.graphitron.rewrite.model.ValueLocator;
-import no.sikt.graphitron.rewrite.model.WalkerResult;
 import no.sikt.graphitron.rewrite.model.WhereFilter;
 import no.sikt.graphitron.model.diagnostics.WireCoercionError;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
@@ -159,9 +152,6 @@ class HierarchyKindRegistryTest {
         Map.entry(no.sikt.graphitron.rewrite.model.EmittedCarrierBinding.class, HierarchyKind.WALKED_FACT),
         Map.entry(AccessorProbe.class, HierarchyKind.WALKED_FACT),
         Map.entry(ParamSource.class, HierarchyKind.WALKED_FACT),
-        // Walker carriers for the DML directive walks.
-        Map.entry(UpdateRows.class, HierarchyKind.WALKED_FACT),
-        Map.entry(MatchedKey.class, HierarchyKind.WALKED_FACT),
         // Where a decoding @nodeId instruction sits, in components. Walked on both sides that
         // mint it: the classification walk names the coordinate it is standing on, and the store's
         // instruction census is an SDL traversal's own product. A key rather than a verdict, so
@@ -170,13 +160,6 @@ class HierarchyKindRegistryTest {
             HierarchyKind.WALKED_FACT),
         // Capability seals over walked leaves.
         Map.entry(HasInputRecordShape.class, HierarchyKind.WALKED_FACT),
-        // The DML write payload carried on the mutation leaves: the classify-time realization
-        // of the walked @mutation verb (the classifier resolves the write target, the walkers
-        // produce the carriers), exposed uniformly so the member view reads it by identity.
-        // The component's type is the member family's nested Write.Dml seal; storage on a
-        // walked leaf is routine (leaves already carry resolved and command components), and
-        // the label follows the capability's provenance, not the component's declaring type.
-        Map.entry(no.sikt.graphitron.rewrite.model.DmlWriteField.class, HierarchyKind.WALKED_FACT),
         // The resolved lookup trigger carried on the table-target leaves: the classify-time
         // realization of the walked @lookupKey application, total beside filters/orderBy/
         // pagination, gating the lookup member the way the carried window gates paginate.
@@ -207,12 +190,6 @@ class HierarchyKindRegistryTest {
         // classified leaves, with no walk of its own. Labelled by its provenance rather than by
         // the runtime registration that folds over it.
         Map.entry(no.sikt.graphitron.rewrite.model.ErrorFieldRead.class, HierarchyKind.RESOLVED_VIEW),
-        Map.entry(DialectRequirement.class, HierarchyKind.RESOLVED_VIEW),
-        // A written cell's length bound: a coalesce of the catalog's declared length, the cell's
-        // extraction and its GraphQL type, decided where the input field resolves, with no walk of
-        // its own. LengthCheck is derived from it and the error channel, like DialectRequirement.
-        Map.entry(no.sikt.graphitron.rewrite.model.ColumnWriteBound.class, HierarchyKind.RESOLVED_VIEW),
-        Map.entry(no.sikt.graphitron.rewrite.model.LengthCheck.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(InputColumnBinding.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(InputColumnBindingGroup.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(DomainReturnType.class, HierarchyKind.RESOLVED_VIEW),
@@ -249,7 +226,6 @@ class HierarchyKindRegistryTest {
         Map.entry(no.sikt.graphitron.command.TypeUnitCommand.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.GlobalCommand.class, HierarchyKind.COMMAND),
         Map.entry(BodyParam.class, HierarchyKind.COMMAND),
-        Map.entry(DmlReturnExpression.class, HierarchyKind.COMMAND),
         Map.entry(CallSiteExtraction.class, HierarchyKind.COMMAND),
         Map.entry(CallSiteCompaction.class, HierarchyKind.COMMAND),
         Map.entry(OrderBySpec.class, HierarchyKind.COMMAND),
@@ -261,12 +237,9 @@ class HierarchyKindRegistryTest {
 
         // The walk's error channel: minted by the gathering pass, keyed by location plus code.
         Map.entry(Rejection.class, HierarchyKind.ERROR_CHANNEL),
-        Map.entry(FailOnMissingError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(PivotError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(ReflectionError.class, HierarchyKind.ERROR_CHANNEL),
-        Map.entry(UpdateRowsError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(WireCoercionError.class, HierarchyKind.ERROR_CHANNEL),
-        Map.entry(WalkerResult.class, HierarchyKind.ERROR_CHANNEL),
         // The non-fatal half of the channel, enumerated by name (see the scope note above).
         Map.entry(BuildWarning.class, HierarchyKind.ERROR_CHANNEL)
     );

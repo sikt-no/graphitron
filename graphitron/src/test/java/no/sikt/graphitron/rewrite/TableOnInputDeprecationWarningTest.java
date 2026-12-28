@@ -1,8 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
-import no.sikt.graphitron.rewrite.model.DmlWriteField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
-import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
@@ -299,12 +297,5 @@ class TableOnInputDeprecationWarningTest {
             && w.message().contains("@mutation(typeName: UPDATE)"));
         assertThat(schema.warnings()).anyMatch(w -> w.message().contains("NestedGroupInput")
             && w.message().contains("resolve against each consuming field's table"));
-    }
-
-    /** The DML write arm the named Mutation field carries, so a verb assertion names the verb. */
-    private static OperationMember.Write.Dml writeArmOf(GraphitronSchema schema, String fieldName) {
-        var field = schema.field("Mutation", fieldName);
-        assertThat(field).isInstanceOf(DmlWriteField.class);
-        return ((DmlWriteField) field).write();
     }
 }

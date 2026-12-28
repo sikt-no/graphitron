@@ -14,9 +14,7 @@ import java.util.Objects;
  * clause's origin and the select list's derivation, one axis because the two co-vary (the
  * discriminated arm has no single projection unit at all). Absorbing both facts into the arm
  * keeps the illegal cells unrepresentable and spares the command a table slot whose meaning
- * would change per arm. The {@link Reentry} arms source rows from the mutation's captured
- * {@code RETURNING} keys: the write already happened, and the launcher re-selects the payload
- * by key.
+ * would change per arm.
  */
 public sealed interface LaunchSource {
 
@@ -148,7 +146,7 @@ public sealed interface LaunchSource {
      * A batched child returning a single-table discriminated interface: {@link CorrelatedChain}'s
      * topology (the parent-input VALUES anchor, the step-0 attach, the forward hops) with the
      * {@link #discriminated} arm's participant-driven select list in place of one unit's
-     * {@code $project}, borrowed whole the way {@link DiscriminatedReentry} borrows it. The two
+     * {@code $project}, borrowed whole. The two
      * halves are orthogonal, which is why the arm composes rather than duplicates: the batch
      * grain never reaches the select list (every participant scalar rides it as a capped
      * correlated subselect against the base row, every join it emits is the joined-detail
@@ -215,63 +213,6 @@ public sealed interface LaunchSource {
             return no.sikt.graphitron.rewrite.model.KeyRestriction
                 .of(correlation(), List.of(correlation().firstHop()))
                 .orElseThrow();
-        }
-    }
-
-    /**
-     * The reentry capability shared by the keyed companions: the launcher's FROM anchors on the
-     * {@link #table} the caller captured keys for, restricted to exactly those keys by
-     * {@link #correlation}'s lifted slots (single: key equality; list: an {@code (idx, keys...)}
-     * VALUES join, input-ordered by {@code idx}). The caller derives its key list from the
-     * same correlation the companion's parameter type reads (the write emitter its
-     * {@code RETURNING} columns), so the keys handed across the generated call boundary are
-     * assignment-compatible by construction, not by javadoc agreement.
-     */
-    sealed interface Reentry extends LaunchSource permits ProjectedReentry, DiscriminatedReentry {
-        TableRef table();
-
-        no.sikt.graphitron.rewrite.model.ParentCorrelation.OnLiftedSlots correlation();
-    }
-
-    /**
-     * A projected companion: the returned type is one table-backed object, re-selected through
-     * the {@link #projection} unit's {@code $project} over the key restriction. The table is the
-     * correlation's own target (the keys are the payload table's own key for this arm, as the
-     * write returned them), so no second slot restates it. Deliberately no empty-input gate: the
-     * caller owns it (the write emitter's no-match guard), and the companion
-     * is only called with captured keys.
-     */
-    record ProjectedReentry(UnitRef projection,
-            no.sikt.graphitron.rewrite.model.ParentCorrelation.OnLiftedSlots correlation)
-            implements Reentry {
-        public ProjectedReentry {
-            Objects.requireNonNull(projection, "projection");
-            Objects.requireNonNull(correlation, "correlation");
-        }
-
-        @Override
-        public TableRef table() {
-            return correlation().targetTable();
-        }
-    }
-
-    /**
-     * A discriminated mutation companion: the returned type is a single-table interface, so the
-     * payload re-select is the {@link #discriminated} arm's participant-driven composition (the
-     * payload borrowed whole, the {@code FacetPlan.Entry} precedent) with the key restriction
-     * seeded into the condition ahead of the discriminator {@code IN}.
-     */
-    record DiscriminatedReentry(DiscriminatedTable discriminated,
-            no.sikt.graphitron.rewrite.model.ParentCorrelation.OnLiftedSlots correlation)
-            implements Reentry {
-        public DiscriminatedReentry {
-            Objects.requireNonNull(discriminated, "discriminated");
-            Objects.requireNonNull(correlation, "correlation");
-        }
-
-        @Override
-        public TableRef table() {
-            return discriminated().table();
         }
     }
 

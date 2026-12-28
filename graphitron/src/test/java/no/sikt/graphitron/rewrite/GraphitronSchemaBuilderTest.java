@@ -78,8 +78,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
-import no.sikt.graphitron.model.diagnostics.MatchedKey;
-import no.sikt.graphitron.model.diagnostics.UpdateRowsError;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 
 /**

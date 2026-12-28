@@ -69,15 +69,13 @@ class UnifiedEmissionPinsTest {
         // launcher) body now renders through RootLauncherRenderer.render over a launcher
         // command row. This pin is the skeleton pin's successor with a live failure mode
         // (asserting zero RowsMethodSkeleton calls after its deletion could never fail again):
-        // it counts the render call sites in the generators package. Current sites (6), all in
+        // it counts the render call sites in the generators package. Current sites (5), all in
         // TypeFetcherGenerator: the two root arms (table and interface; the routine fold merged
         // the routine-sourced root onto the table arm, the fork living in the launcher row's
         // source arm),
         // the three child arms (batched table with the keyed-lookup fork inside, batched pivot,
-        // batched discriminated interface), and the DML reentry companion's one shared
-        // write-arm call (emitReentry; the projected and discriminated arms converge on it, so
-        // the fold added one site, not two). The service arms left with the walk's service
-        // leaves. A handcrafted bypass replaces one call
+        // batched discriminated interface). The service arms left with the walk's service
+        // leaves, and the DML reentry companion's call with the walk's DML path. A handcrafted bypass replaces one call
         // with inline MethodSpec construction and drops the count; a legitimately new launcher
         // family raises it, and touching this number is the review point.
         long renderSites = countAcrossGenerators(
@@ -87,7 +85,7 @@ class UnifiedEmissionPinsTest {
             .as("Every launcher emit site in generators/ routes through "
                 + "RootLauncherRenderer.render; a count move in either direction is a "
                 + "deliberate edit here")
-            .isEqualTo(6);
+            .isEqualTo(5);
     }
 
     @Test

@@ -82,9 +82,7 @@ class FetcherEdgeRelationTest {
             case MutationField.MutationRoutineWriteField ignored -> true;
             // Condition-derived families: a member exactly when the coordinate has a condition
             // row (see the producer's javadoc; empty today).
-            case MutationField.DmlTableField dml -> hasConditionRow(dml.parentTypeName(), dml.name());
-            case MutationField.MutationDmlRecordField p -> hasConditionRow(p.parentTypeName(), p.name());
-            case MutationField.MutationBulkDmlRecordField p -> hasConditionRow(p.parentTypeName(), p.name());
+            case MutationField.MutationRoutineWriteRecordField p -> hasConditionRow(p.parentTypeName(), p.name());
             default -> false;
         };
     }

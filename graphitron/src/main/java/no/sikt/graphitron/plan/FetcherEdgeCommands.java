@@ -49,13 +49,11 @@ import java.util.List;
  *   <li><b>Routine writes</b> ({@link MutationField.MutationRoutineWriteField}): the
  *       post-commit SELECT projects the terminus type inline, so the target is the return
  *       type's projection class.</li>
- *   <li><b>DML mutations</b> ({@link MutationField.DmlTableField} and the two record
- *       carriers): targets are derived from the condition relation's rows for the
- *       coordinate. No mutation leaf is SQL-generating, so no mutation coordinate has a
- *       condition row today and these families are empty by derivation; every
- *       write-carrying arm keeps the derivation rather than hard-coding the absence, so a
- *       condition row appearing at a mutation coordinate would surface as an edge, not a
- *       gap.</li>
+ *   <li><b>Routine write carriers</b> ({@link MutationField.MutationRoutineWriteRecordField}):
+ *       targets are derived from the condition relation's rows for the coordinate. No
+ *       mutation coordinate has a condition row today, so the family is empty by derivation;
+ *       the arm keeps the derivation rather than hard-coding the absence, so a condition row
+ *       appearing at a mutation coordinate would surface as an edge, not a gap.</li>
  * </ul>
  *
  * <p>Deliberate non-members, by the emitted shape: {@link ChildField.ErrorsField} and the {@code @error} type fetchers read the
@@ -166,8 +164,7 @@ public final class FetcherEdgeCommands {
     }
 
     /**
-     * The mutation family's membership-and-production switch, total with no default. The DML
-     * writes' re-select projections ride their reentry launcher rows; the encode/decode
+     * The mutation family's membership-and-production switch, total with no default. The encode/decode
      * plumbing is the edge view's leaf-derived {@code NodeIdEncoder} concern; what remains here
      * is the routine write's inline terminus projection and the condition-relation derivation for the write-side WHERE (empty today,
      * see the class javadoc).
@@ -175,18 +172,12 @@ public final class FetcherEdgeCommands {
     private static FetcherEdgeCommand rowOf(MutationField field, ConditionRelation conditions,
             GeneratedUnits units) {
         return switch (field) {
-            case MutationField.DmlTableField f ->
-                glueOnlyRow(f.parentTypeName(), f.name(), conditions, units);
             case MutationField.MutationRoutineWriteField f -> row(f.parentTypeName(), f.name(), units,
                 targets -> targets.add(units.typeClass(f.returnType().returnTypeName())));
             // The routine carrier's fetcher is step 1 only (a raw key capture, no inline
             // projection); the payload data field's re-fetch rides its own launcher row, so
-            // this row keeps only the condition-relation derivation, like the DML carriers.
+            // this row keeps only the condition-relation derivation.
             case MutationField.MutationRoutineWriteRecordField f ->
-                glueOnlyRow(f.parentTypeName(), f.name(), conditions, units);
-            case MutationField.MutationDmlRecordField f ->
-                glueOnlyRow(f.parentTypeName(), f.name(), conditions, units);
-            case MutationField.MutationBulkDmlRecordField f ->
                 glueOnlyRow(f.parentTypeName(), f.name(), conditions, units);
         };
     }

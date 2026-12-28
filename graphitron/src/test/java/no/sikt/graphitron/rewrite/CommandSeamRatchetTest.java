@@ -181,8 +181,10 @@ class CommandSeamRatchetTest {
      * the pin below. They leave as each kind's registrations are rendered from the store.
      * Lowered 51 to 49 when the facets and facet value types' registrations came to be rendered beside
      * their records, from the store: the arms of the two kinds went.
+     * Lowered 49 to 42 when the walk's DML path was deleted: the direct-return DML leaf's and the
+     * two DML record carriers' fetcher, edge, tenant and parent-source arms went with the leaves.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 49;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 42;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation
@@ -341,8 +343,11 @@ class CommandSeamRatchetTest {
      * schema-shape planner went, with its arm for each kind of type.
      *
      * <p>Lowered 94 to 93 when whether the node fetcher is planned came to be read from the store.
+     *
+     * <p>Lowered 93 to 89 when the walk's DML path was deleted: the launcher's DML reentry
+     * dispatch and the fetcher edge producer's DML arms went with the leaves.
      */
-    private static final int PLAN_LEAF_REFERENCES = 93;
+    private static final int PLAN_LEAF_REFERENCES = 89;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

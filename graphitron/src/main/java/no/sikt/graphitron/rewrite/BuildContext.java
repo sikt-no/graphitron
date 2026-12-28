@@ -65,7 +65,6 @@ import no.sikt.graphitron.model.grammar.ArgMappingSigil;
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.grammar.DirectiveArgs;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
-import no.sikt.graphitron.rewrite.model.ColumnWriteBound;
 import no.sikt.graphitron.model.grammar.NodeDeclaration;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
@@ -261,7 +260,7 @@ class BuildContext {
      * Set by {@link GraphitronSchemaBuilder} immediately after constructing the
      * {@link TypeBuilder}. The single classify-and-emit walk classifies a field's output target only
      * when the walk reaches it, so during a field's classification its target composite may not be
-     * registered yet; the return-type and DML-element resolvers below read the target verdict through
+     * registered yet; the return-type and carrier-element resolvers below read the target verdict through
      * {@link TypeBuilder#lookAheadVerdict} (a registry-free recompute) rather than {@code types.get},
      * keeping field classification independent of walk order (the read-free visitor invariant). Null
      * only before the walk has been wired (the indices and {@code lookAheadVerdict} both need
@@ -273,7 +272,7 @@ class BuildContext {
      * The verdict of a type referenced from a coordinate under classification, safe to call
      * mid-walk. Reading {@link #types} during the walk observes walk order (a referenced leaf or
      * composite may be a not-yet-visited child), so this recomputes registry-free through
-     * {@link TypeBuilder#lookAheadVerdict}, the same seam the return-type and DML-element
+     * {@link TypeBuilder#lookAheadVerdict}, the same seam the return-type and carrier-element
      * resolvers use, under the same name. Unit-tier callers that wire no {@link #typeBuilder}
      * (e.g. a {@code new BuildContext(null, null, ...)} reflection-test harness) fall back to the
      * registry view, which for them is pre-populated or deliberately empty; every production path
@@ -744,7 +743,7 @@ class BuildContext {
      * Converts a type name and wrapper into the correct {@link ReturnTypeRef} variant by
      * consulting the populated {@link #types} map.
      *
-     * <p>Single-record DML payloads are not short-circuited here. Carrier-shaped
+     * <p>Single-record carrier payloads are not short-circuited here. Carrier-shaped
      * SDL Objects resolve through the {@code target instanceof ResultType} arm below and return
      * a {@link ReturnTypeRef.ResultReturnType} the mutation classifier reads structurally.
      */
@@ -808,13 +807,13 @@ class BuildContext {
     }
 
     /**
-     * Sealed result of a payload's structural carrier-shape scan, used by the
-     * @mutation classifier and MutationInputResolver paths to decide whether a payload type
-     * admits as a single-record DML payload. Three arms:
+     * Sealed result of a payload's structural carrier-shape scan, used by the {@code @service}
+     * and {@code @routine} carrier classification to decide whether a payload type admits as a
+     * single-record carrier. Three arms:
      *
      * <ul>
      *   <li>{@link Admit}: exactly one non-errors data field whose element classifies into a
-     *       recognized DML element kind (Table / Record / Id). The data field's definition and
+     *       recognized element kind (Table / Record / Id). The data field's definition and
      *       element kind ride together so callers don't re-walk the SDL.</li>
      *   <li>{@link Reject}: at least one non-errors field that can't be admitted (scalar or
      *       polymorphic / interface / union element types), or multiple recognized data fields.</li>
@@ -835,22 +834,21 @@ class BuildContext {
     }
 
     /**
-     * The answer to "would this payload classify as a DML carrier were it not for a
+     * The answer to "would this payload classify as a routine carrier were it not for a
      * forbidden directive on its data field". Returned by {@link #diagnoseForbiddenCarrierDirective}
-     * so the {@code @mutation} return-type diagnostic can name the offending field and directive
+     * so the routine carrier diagnostic can name the offending field and directive
      * (the {@code @}-prefixed directive name).
      */
     public record ForbiddenCarrierDirective(String dataFieldName, String directiveName) {}
 
     /**
-     * Structural detection of a DML payload's carrier shape. Walks the payload
-     * SDL once, accumulating non-errors fields and classifying each into a recognized DML
+     * Structural detection of a payload's carrier shape. Walks the payload
+     * SDL once, accumulating non-errors fields and classifying each into a recognized
      * element kind (Table / Record / Id) or rejecting unrecognized shapes. Errors-shaped
      * fields are identified via {@link #detectErrorsFieldShape} and skipped at the data-field
      * level (they carry through the error-channel resolution).
      *
-     * <p>Drives the @mutation classifier and the MutationInputResolver shape-coherence check.
-     * The scan is referentially transparent given a frozen schema and types.
+     * <p>The scan is referentially transparent given a frozen schema and types.
      */
     private static final java.util.Set<String> FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES = java.util.Set.of(
         DIR_SERVICE, DIR_REFERENCE, DIR_AS_CONNECTION, DIR_SPLIT_QUERY,
@@ -861,7 +859,7 @@ class BuildContext {
     // data-field emit already resolves through a PK-keyed follow-up SELECT off the producer's
     // record (FetcherEmitter's Wrap.TableRecord arm), so @splitQuery adds nothing there, and
     // dropping the whole carrier over a redundant directive would leave an invalid assembled
-    // schema (dangling payload typeRef). The store warns SPLIT_QUERY_REDUNDANT instead. DML
+    // schema (dangling payload typeRef). The store warns SPLIT_QUERY_REDUNDANT instead. Routine
     // carriers keep the strict set.
     private static final java.util.Set<String> FORBIDDEN_SERVICE_CARRIER_DATA_FIELD_DIRECTIVES =
         FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES.stream()
@@ -871,18 +869,14 @@ class BuildContext {
     /**
      * The carrier family the structural scan is run for. A named axis (not a flag set)
      * because the families differ on two coupled policies: the forbidden-directive set on the
-     * data field and the ID-element admission. DML (DELETE) carriers reject the
-     * list-of-nullable {@code [ID]} and Connection wrappers (every element of a successful
-     * DELETE response is the encoded PK of an actually-deleted row, so the slot cannot be
-     * null); {@code @service} carriers admit {@code [ID]} (the data field projects whatever
-     * record list the service returned, and the opptak schemas declare the weaker {@code [ID]}
-     * contract) while still rejecting Connection; {@code @routine} carriers keep the strict DML
-     * forbidden set and refuse the ID element outright, at any wrapper — the ID-element permit
-     * exists for the DELETE PK echo, and a routine write has no PK-echo shape at all. A new
-     * family extends the enum and gets exhaustiveness prompts at both policy sites.
+     * data field and the ID-element admission. {@code @service} carriers admit {@code [ID]} (the
+     * data field projects whatever record list the service returned, and the opptak schemas
+     * declare the weaker {@code [ID]} contract) while rejecting Connection; {@code @routine}
+     * carriers keep the strict forbidden set and refuse the ID element outright, at any wrapper,
+     * since a routine write has no key-echo shape at all. A new family extends the enum and gets
+     * exhaustiveness prompts at both policy sites.
      */
     private enum CarrierFamily {
-        DML(FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES),
         SERVICE(FORBIDDEN_SERVICE_CARRIER_DATA_FIELD_DIRECTIVES),
         ROUTINE(FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES);
 
@@ -896,21 +890,17 @@ class BuildContext {
      * Whether {@link #scanStructuralPayload} consults the family's forbidden-directive set on
      * the data field. {@code ENFORCE} is the only policy the public scan methods use.
      * {@code IGNORE} is consulted
-     * solely by {@link #diagnoseForbiddenCarrierDirective}, to answer "would this admit as a DML
+     * solely by {@link #diagnoseForbiddenCarrierDirective}, to answer "would this admit as a routine
      * carrier were it not for the forbidden directive". This is an orthogonal, private gate on whether
-     * the family's forbidden set is consulted, not a third {@link CarrierFamily}: the family stays
-     * {@code DML} under {@code IGNORE}, so its other policy axis (ID-element wrapper admission) still
+     * the family's forbidden set is consulted, not another {@link CarrierFamily}: the family stays
+     * {@code ROUTINE} under {@code IGNORE}, so its other policy axis (ID-element admission) still
      * applies.
      */
     private enum ForbiddenDirectivePolicy { ENFORCE, IGNORE }
 
-    public DmlPayloadScan scanStructuralDmlPayload(String payloadSdlName) {
-        return scanStructuralPayload(payloadSdlName, CarrierFamily.DML);
-    }
-
     /**
-     * The {@code @service}-carrier variant of {@link #scanStructuralDmlPayload}. Identical
-     * structural walk, but {@code @splitQuery} on the data field does not route the type away from
+     * The {@code @service}-carrier scan. The structural walk is the routine carrier's, but
+     * {@code @splitQuery} on the data field does not route the type away from
      * the carrier mold (on a producer-backed carrier the data field's fetcher already runs a
      * PK-keyed follow-up SELECT off the producer's record, so the directive is redundant rather
      * than a different fetcher contract), and an ID-element data field admits the list-of-nullable
@@ -923,9 +913,8 @@ class BuildContext {
     }
 
     /**
-     * The {@code @routine}-carrier variant of {@link #scanStructuralDmlPayload}: the return
-     * shape of a hop-less {@code @routine} Mutation write. Identical structural walk under the
-     * strict DML forbidden-directive set; the family's own policy is the outright ID-element
+     * The {@code @routine}-carrier scan: the return shape of a hop-less {@code @routine} Mutation
+     * write, under the strict forbidden-directive set; the family's own policy is the outright ID-element
      * refusal (see {@link CarrierFamily}). Consulted by the {@code @routine} carrier fork in
      * {@code FieldBuilder.classifyMutationField}, the {@code RoutineEmitted} grounding in
      * {@code RecordBindingResolver}, and {@code TypeBuilder.carrierBinding}.
@@ -1060,22 +1049,22 @@ class BuildContext {
 
     /**
      * The would-admit-but-for-the-directive probe: would {@code payloadSdlName} classify
-     * as a DML carrier were it not for a forbidden directive on its data field, and if so, which
+     * as a routine carrier were it not for a forbidden directive on its data field, and if so, which
      * directive (on which field) blocked it?
      *
-     * <p>Re-runs the structural DML scan with the forbidden-directive check disabled
+     * <p>Re-runs the structural routine scan with the forbidden-directive check disabled
      * ({@link ForbiddenDirectivePolicy#IGNORE}). If that pass {@code Admit}s, the payload is a
-     * structurally valid DML carrier in every respect except the forbidden directive; the offending
+     * structurally valid routine carrier in every respect except the forbidden directive; the offending
      * directive is read off the admitted data field (the first
      * {@link #FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES} entry the field carries) and returned,
      * {@code @}-prefixed.
      * If the {@code IGNORE} pass {@code Reject}s or is {@code NotApplicable}, the directive is not the
      * sole blocker (the type has a different or additional problem) and the result is empty, so the
-     * caller falls through to its generic diagnostic. The family stays {@code DML}, so the question is
-     * specifically "would this admit as a <em>DML</em> carrier", not "under some looser family".
+     * caller falls through to its generic diagnostic. The family stays {@code ROUTINE}, so the question
+     * is specifically "would this admit as a <em>routine</em> carrier", not "under some looser family".
      */
     public Optional<ForbiddenCarrierDirective> diagnoseForbiddenCarrierDirective(String payloadSdlName) {
-        if (!(scanStructuralPayload(payloadSdlName, CarrierFamily.DML, ForbiddenDirectivePolicy.IGNORE)
+        if (!(scanStructuralPayload(payloadSdlName, CarrierFamily.ROUTINE, ForbiddenDirectivePolicy.IGNORE)
                 instanceof DmlPayloadScan.Admit admit)) {
             return Optional.empty();
         }
@@ -1111,7 +1100,7 @@ class BuildContext {
             }
             // Forbidden-directives check. The listed directives signal a different fetcher
             // contract than a payload carrier's data-field path, so their presence routes the
-            // type away from the DML-payload mold. @field is intentionally NOT on this list.
+            // type away from the carrier mold. @field is intentionally NOT on this list.
             // Pure-metadata directives (@deprecated, custom directives without
             // execution semantics) pass through. Skipped under IGNORE so
             // diagnoseForbiddenCarrierDirective can establish would-admit-but-for-the-directive.
@@ -1137,8 +1126,7 @@ class BuildContext {
             } else if ("ID".equals(elementTypeName)) {
                 // ID-element rules, per carrier family (see CarrierFamily);
                 // test fixtures pin these diagnostic wordings. ROUTINE refuses the element
-                // outright, at any wrapper: the permit exists for the DELETE PK echo, and a
-                // routine write has no PK-echo shape at all.
+                // outright, at any wrapper: a routine write has no key-echo shape at all.
                 if (family == CarrierFamily.ROUTINE) {
                     return new DmlPayloadScan.Reject(
                         "carrier field '" + f.getName() + "' has element type 'ID'; the "
@@ -1147,21 +1135,8 @@ class BuildContext {
                         + "ID-element data field — use a @table-element data field");
                 }
                 var wrapper = buildWrapper(f);
-                if (family == CarrierFamily.DML
-                        && wrapper instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.List list
-                        && list.itemNullable()) {
-                    return new DmlPayloadScan.Reject(
-                        "single-record carrier field '" + f.getName() + "' has element type 'ID' "
-                        + "with a list-of-nullable wrapper '[ID]'; payload-returning DELETE requires "
-                        + "either singleton (ID / ID!) or list-of-non-null ([ID!] / [ID!]!), since "
-                        + "every element of a successful DELETE response is the encoded PK of an "
-                        + "actually-deleted row, so the slot cannot be null");
-                }
                 if (wrapper instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection) {
                     return new DmlPayloadScan.Reject(switch (family) {
-                        case DML -> "single-record carrier field '" + f.getName() + "' has element type 'ID' "
-                            + "with a Connection wrapper; payload-returning DELETE requires either "
-                            + "singleton (ID / ID!) or list-of-non-null ([ID!] / [ID!]!)";
                         case SERVICE -> "single-record carrier field '" + f.getName() + "' has element type 'ID' "
                             + "with a Connection wrapper; an @service-carrier ID data field requires "
                             + "a singleton (ID / ID!) or plain list ([ID] / [ID!] / [ID!]!) wrapper";
@@ -3198,14 +3173,11 @@ class BuildContext {
                     // column, the terminal column on a joined table, which is the carrier's own
                     // columns() and so binds Remote; an empty path is the store's
                     // REFERENCE_PATH_EMPTY, refused before the walk reads it.
-                    // selfReference=false: the self-FK fact (the all-SET routing) is decided only
-                    // at the @nodeId discrimination site; a bare @reference is not a self-FK carrier.
                     return new InputFieldResolution.Resolved(new InputField.ColumnBackedReferenceField(
                         parentTypeName, name, locationOf(field), typeName, nonNull, list,
                         List.of(col), path.elements(),
                         new FilterBinding.Remote(),
-                        false, cond, direct,
-                        writeBound(field, resolvedTable, List.of(col), direct)));
+                        cond, direct));
                 })
                 .or(() -> {
                     // Column miss under the field's own @condition, overriding or not: the method
@@ -3299,8 +3271,7 @@ class BuildContext {
                 recordImplicitDisposition(ctx, parentTypeName, name, extraction);
                 return new InputFieldResolution.Resolved(new InputField.ColumnBackedField(
                     parentTypeName, name, locationOf(field), typeName, nonNull, list,
-                    node.nodeKeyColumns(), nodeIdCond, extraction,
-                    writeBound(field, resolvedTable, node.nodeKeyColumns(), extraction)));
+                    node.nodeKeyColumns(), nodeIdCond, extraction));
             }
             if (nodesOnTable.size() > 1) {
                 throw new IllegalStateException("input field '" + parentTypeName + "." + name
@@ -3328,8 +3299,7 @@ class BuildContext {
             var direct = new no.sikt.graphitron.rewrite.model.CallSiteExtraction.Direct();
             return new InputFieldResolution.Resolved(new InputField.ColumnBackedField(
                 parentTypeName, name, locationOf(field), typeName, nonNull, list,
-                List.of(column), cond, direct,
-                writeBound(field, resolvedTable, List.of(column), direct)));
+                List.of(column), cond, direct));
         }
         // Column miss. The field's own @condition, overriding or not, lifts to ConditionOwnedField:
         // the method owns the predicate, there being no column for an implicit one, and with no
@@ -3346,34 +3316,6 @@ class BuildContext {
         }
         return new InputFieldResolution.Resolved(new InputField.UnboundField(
             parentTypeName, name, locationOf(field), typeName, nonNull, list, columnName));
-    }
-
-    /**
-     * The length bound a write of one resolved input-field cell must respect, decided once per use
-     * against the consuming field's table. The one place {@link ColumnWriteBound.Length} is minted,
-     * and it is minted only on a cell whose raw wire value is the column's own text: a
-     * {@link no.sikt.graphitron.rewrite.model.CallSiteExtraction.Direct} extraction (which excludes
-     * every NodeId-decoded arm), exactly one column, a field whose named GraphQL type is not an enum
-     * (enum inputs arrive {@code Direct} too, graphql-java having already translated the wire value,
-     * and their values are authored constants rather than client text), and a column bound to
-     * {@code java.lang.String} whose type declares a length. Everything else is
-     * {@link ColumnWriteBound.Unbounded}. Query-side filters carry the answer without reading it.
-     */
-    private ColumnWriteBound writeBound(GraphQLInputObjectField field, TableRef table,
-            List<ColumnRef> columns, no.sikt.graphitron.rewrite.model.CallSiteExtraction extraction) {
-        if (!(extraction instanceof no.sikt.graphitron.rewrite.model.CallSiteExtraction.Direct)
-                || columns.size() != 1
-                || GraphQLTypeUtil.unwrapAll(field.getType()) instanceof graphql.schema.GraphQLEnumType
-                // The ref carries the same binding fact the catalog reports; checking it first keeps
-                // the reflective facts walk below to String columns.
-                || !String.class.getName().equals(columns.get(0).columnClass())) {
-            return ColumnWriteBound.Unbounded.INSTANCE;
-        }
-        var facts = columnFacts(table, columns.get(0));
-        if (!String.class.getName().equals(facts.bindingType()) || facts.declaredLength() == null) {
-            return ColumnWriteBound.Unbounded.INSTANCE;
-        }
-        return new ColumnWriteBound.Length(facts.declaredLength());
     }
 
     /**
@@ -3458,8 +3400,7 @@ class BuildContext {
                 var extraction = new no.sikt.graphitron.rewrite.model.CallSiteExtraction.ThrowOnMismatch(st.decodeMethod());
                 return new InputFieldResolution.Resolved(new InputField.ColumnBackedField(
                     parentTypeName, name, locationOf(field), typeName, nonNull, list,
-                    st.keyColumns(), condition, extraction,
-                    writeBound(field, resolvedTable, st.keyColumns(), extraction)));
+                    st.keyColumns(), condition, extraction));
             }
             case NodeIdLeafResolver.Resolved.FkTarget.DirectFk direct -> {
                 // Authored input-field FK-target @nodeId filter throws on malformed/wrong-type ids.
@@ -3468,22 +3409,17 @@ class BuildContext {
                     parentTypeName, name, locationOf(field), typeName, nonNull, list,
                     direct.keyColumns(), direct.joinPath(),
                     new FilterBinding.Local(direct.liftedSourceColumns()),
-                    direct.selfReference(), condition, extraction,
-                    writeBound(field, resolvedTable, direct.liftedSourceColumns(), extraction)));
+                    condition, extraction));
             }
             case NodeIdLeafResolver.Resolved.FkTarget.TranslatedFk translated -> {
                 var extraction = new no.sikt.graphitron.rewrite.model.CallSiteExtraction.ThrowOnMismatch(translated.decodeMethod());
                 // The FK targets columns other than the NodeType's key columns, so the decoded key
                 // reaches the row only through the join: a Remote binding, lowered to the correlated
-                // EXISTS the joined plain-@reference filter already uses. selfReference is false
-                // because TranslatedFk records no self-FK fact and the read path needs none; the
-                // slot's one reader is the UPDATE SET partition, which refuses a Remote binding
-                // before reading it, so the value is unreachable rather than merely unused.
+                // EXISTS the joined plain-@reference filter already uses.
                 return new InputFieldResolution.Resolved(new InputField.ColumnBackedReferenceField(
                     parentTypeName, name, locationOf(field), typeName, nonNull, list,
                     translated.keyColumns(), translated.joinPath(),
-                    new FilterBinding.Remote(), false, condition, extraction,
-                    writeBound(field, resolvedTable, translated.keyColumns(), extraction)));
+                    new FilterBinding.Remote(), condition, extraction));
             }
         }
     }

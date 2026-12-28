@@ -1,9 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
-import no.sikt.graphitron.rewrite.model.MutationField.MutationBulkDmlRecordField;
-import no.sikt.graphitron.rewrite.model.MutationField.DmlTableField;
-import no.sikt.graphitron.rewrite.model.MutationField.MutationDmlRecordField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
@@ -12,17 +9,14 @@ import java.util.List;
 
 import static no.sikt.graphitron.rewrite.validation.FieldValidationTestHelper.validate;
 import static org.assertj.core.api.Assertions.assertThat;
-import static no.sikt.graphitron.rewrite.DmlWriteReads.updateArgOf;
-import static no.sikt.graphitron.rewrite.DmlWriteReads.updateRowsOf;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 
 /**
- * The field-relative DML write-target precedence. For INSERT and UPDATE it pins the two-rung lattice: the return-derived rung (preferred),
- * then {@code @mutation(table:)} (the encoded-ID / scalar-return shape), with the must-agree
- * cross-check between the rungs. INSERT and UPDATE share one resolver, so the cross-check
- * semantics are identical across the two verbs.
+ * The field-relative DML write target: a mutation root INSERT or DELETE naming its table on the
+ * return or with {@code @mutation(table:)} is the store's whole, and the walk raises nothing
+ * against it or its input.
  */
 @PipelineTier
 class MutationTableArgClassificationTest {
@@ -30,8 +24,7 @@ class MutationTableArgClassificationTest {
     /**
      * Cases whose ids resolve against the write target's {@code @node}. The default Sakila catalog is plain jOOQ-generated and
      * carries no NodeId metadata, so those cases use the {@code nodeidfixture} catalog where {@code Baz}
-     * (single {@code id} PK) and {@code Bar} (composite {@code id_1, id_2} PK) are hand-instrumented,
-     * mirroring {@code MutationDmlNodeIdClassificationTest}.
+     * (single {@code id} PK) and {@code Bar} (composite {@code id_1, id_2} PK) are hand-instrumented.
      */
     private static final RunContext NODEID_CTX = new RunContext(
         List.of(),
@@ -62,8 +55,8 @@ class MutationTableArgClassificationTest {
 
     @Test
     void mutationTableArg_onInsert_classifiesViaRung2() {
-        // INSERT is in TABLE_ARG_SUPPORTED_VERBS: @mutation(table:) is the rung-2 write target for
-        // the encoded-ID / scalar-return shape whose return names no table. No @table on the input.
+        // @mutation(table:) names the write target for the encoded-ID / scalar-return shape whose
+        // return names no table. No @table on the input.
         var schema = TestSchemaHelper.buildSchema("""
             type Bar implements Node @table(name: "bar") @node { id: ID! @nodeId name: String }
             input BarInput { name: String }
@@ -138,12 +131,4 @@ class MutationTableArgClassificationTest {
             .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField.class);
         assertThat(schema.diagnostics()).isEmpty();
     }
-
-    // ===== UPDATE write target derived from the return type =====
-    //
-    // The UPDATE lattice is the INSERT lattice (they share resolveReturnCapableWriteTarget):
-    // rung 1 (the return's own @table, preferred), rung 2 (@mutation(table:)), with the
-    // must-agree cross-check. Assertions read the classified-model carriers (InputArgRef,
-    // UpdateRows), never a string diff of emitted bodies.
-
 }

@@ -179,13 +179,6 @@ public sealed interface TenantBinding {
         record EmptySet() implements EmptyValue {
             public static final EmptySet INSTANCE = new EmptySet();
         }
-
-        /** An empty jOOQ {@code Result} over {@code table}'s records or keys, per the site. */
-        record EmptyResult(TableRef table) implements EmptyValue {
-            public EmptyResult {
-                java.util.Objects.requireNonNull(table, "table");
-            }
-        }
     }
 
     /**

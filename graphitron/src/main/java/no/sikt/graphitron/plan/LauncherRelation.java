@@ -18,10 +18,8 @@ import java.util.Optional;
  * one coordinate fails at construction, in the {@link CoordinateIndex} every coordinate-keyed
  * relation holds. The key is the coordinate because the launch is the dispatch
  * target a coordinate's operation member set renders into (one query unit hosting select,
- * condition, orderBy and paginate members composed into one SELECT; the reentry rows host the
- * member set's keyed re-select), so a member is never a second key column here. The write
- * member is deliberately unmaterialized in this relation: the write stays with the mutation
- * entry point, and only its reentry companion launches through these rows.
+ * condition, orderBy and paginate members composed into one SELECT), so a member is never a
+ * second key column here. The write member is deliberately unmaterialized in this relation.
  *
  * <p>The covered family widens slice by slice as {@code LauncherCommands}' migration dial
  * shrinks; the derived-fact-equals-key-set membership enforcer lands with the closing slice,

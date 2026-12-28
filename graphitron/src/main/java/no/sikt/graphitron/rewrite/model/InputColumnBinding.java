@@ -39,8 +39,7 @@ public sealed interface InputColumnBinding permits InputColumnBinding.MapBinding
      * decode record has arity 1", and the readers hardcoded {@code value1()} on that basis. The
      * UPDATE WHERE partition falsifies it. A straddling cross-table {@code @nodeId} reference hands
      * the WHERE side a single in-key column that can sit at any slot of a wider decode record, so
-     * the slot is stated here and every reader emits {@code value<decodeSlot + 1>()}. See
-     * {@link ColumnOverlap.SlotColumn} for the same reasoning on the write side.
+     * the slot is stated here and every reader emits {@code value<decodeSlot + 1>()}.
      */
     record MapBinding(
         String fieldName,

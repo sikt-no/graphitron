@@ -48,13 +48,11 @@ class OperationMemberProjectionTest {
     @Test
     void unpopulatedKindsAreDeclaredNotAccidental() {
         // These kinds exist in the vocabulary with no producing leaf: the protocol and
-        // connection members whose coordinate home is still open, and the condition-matched
-        // writes. Their arms construct fine; only production is absent.
+        // connection members whose coordinate home is still open. Their arms construct fine;
+        // only production is absent.
         assertThat(new OperationMember.EntityResolve().kind()).isEqualTo(Kind.ENTITY_RESOLVE);
         assertThat(new OperationMember.Count().kind()).isEqualTo(Kind.COUNT);
         assertThat(new OperationMember.Facet().kind()).isEqualTo(Kind.FACET);
-        assertThat(new OperationMember.Write.UpdateMatching().kind()).isEqualTo(Kind.WRITE);
-        assertThat(new OperationMember.Write.DeleteMatching().kind()).isEqualTo(Kind.WRITE);
     }
 
     /** {@link OperationMembers#DECLARED_SHAPES} values are internally coherent (disjoint sets enforced at construction). */

@@ -45,8 +45,7 @@ public sealed interface DomainReturnType
     /**
      * Sparse-Record projection over a named table's columns. The producer's emit shape is
      * {@code Result<RecordN<...>>} (bulk) or {@code RecordN<...>} (single); the typed identity
-     * is the resolved {@link TableRef}. DML mutation producers ({@code MutationDmlRecordField} /
-     * {@code MutationBulkDmlRecordField}) answer this arm.
+     * is the resolved {@link TableRef}.
      */
     record Record(TableRef table) implements Claim {
         public Record {

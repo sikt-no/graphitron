@@ -5,7 +5,6 @@ import no.sikt.graphitron.model.diagnostics.PivotError;
 import no.sikt.graphitron.model.diagnostics.ReflectionError;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.diagnostics.RejectionKind;
-import no.sikt.graphitron.model.diagnostics.UpdateRowsError;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.diagnostics.WireCoercionError;
 import no.sikt.graphitron.model.run.GraphIdentity;
@@ -153,8 +152,6 @@ public final class RejectionFacts {
             case Rejection.AuthorError.TenantColumnTypeDisagreement ignored -> NONE;
             case Rejection.AuthorError.NoTenantBinding ignored -> NONE;
             case ReflectionError e -> coded(e.lspCode());
-            case UpdateRowsError e -> coded(e.lspCode());
-            case FailOnMissingError e -> coded(e.lspCode());
             case WireCoercionError e -> coded(e.lspCode());
             case PivotError e -> coded(e.lspCode());
             case Rejection.InvalidSchema.DirectiveConflict d ->

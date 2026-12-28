@@ -399,14 +399,12 @@ public class GraphitronSchemaValidator {
             List<ValidationError> errors) {
         // Reentry implementedness guard: a leaf that derives site-level reentry
         // (emitsKeyedReQuery) without being one of the shapes the reentry emit handles
-        // (the DataLoader-backed BatchKeyField leaves and the projected/discriminated
-        // DmlTableField arms) must fail at validate time,
+        // (the DataLoader-backed BatchKeyField leaves) must fail at validate time,
         // not reach the generator. No current leaf can fire this (the sealed hierarchy admits no
         // such combination); preserving that state is the guard's job.
         if (field instanceof no.sikt.graphitron.rewrite.model.OutputField out
                 && out.emitsKeyedReQuery()
-                && !(field instanceof no.sikt.graphitron.rewrite.model.BatchKeyField)
-                && !(field instanceof no.sikt.graphitron.rewrite.model.MutationField.DmlTableField)) {
+                && !(field instanceof no.sikt.graphitron.rewrite.model.BatchKeyField)) {
             var memberKinds = schema
                 .operationMembersOf(graphql.schema.FieldCoordinates.coordinates(
                     out.parentTypeName(), out.name()))
@@ -447,11 +445,8 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.QueryField.QueryTableInterfaceField f -> validateQueryTableInterfaceField(f, errors);
             case no.sikt.graphitron.rewrite.model.QueryField.QueryInterfaceField f     -> validateQueryInterfaceField(f, errors);
             case no.sikt.graphitron.rewrite.model.QueryField.QueryUnionField f         -> validateQueryUnionField(f, errors);
-            case no.sikt.graphitron.rewrite.model.MutationField.DmlTableField f            -> validateDmlTableField(f, errors);
             case no.sikt.graphitron.rewrite.model.MutationField.MutationRoutineWriteField f    -> {} // RoutineDirectiveResolver pins routine resolution + arg binding at classify time; RoutineChain's compact constructor and the leaf's own pins (hops non-empty, terminus rule, ColumnPairs hop 0 via the classifier's re-read-anchor verdict) carry the structural shape
             case no.sikt.graphitron.rewrite.model.MutationField.MutationRoutineWriteRecordField f -> {} // Narrow ResultReturnType + Mapped channel + the compact ctor's two-statements pins (pairs non-empty, name-matched, target side == target PK) carry the structural shape; the classify-time rejections (scan rejects, the D7 non-null data field, the unmatched-PK keying, the fourth-cell directive conflict) surface as UnclassifiedField through validateUnclassifiedField, per the validator-mirrors-classifier rule
-            case no.sikt.graphitron.rewrite.model.MutationField.MutationDmlRecordField f       -> {} // Narrow ResultReturnType + the write arm's typed payloads pin the structural shape; admission-time checks (table-equality, PK-or-UK partition) live in the @mutation classifier and the walkers
-            case no.sikt.graphitron.rewrite.model.MutationField.MutationBulkDmlRecordField f   -> {} // Same structural pinning as MutationDmlRecordField plus the list-input + Upsert-rejecting invariants on the compact ctor; admission-time checks (table-equality, Invariant #16) live in the classifier and the walkers
             case no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField f       -> validateColumnBackedField(f, types, nestedAnchor, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedReferenceField f -> validateColumnBackedReferenceField(f, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.ParticipantColumnReferenceField f -> {} // structural; the interface fetcher's subselect materialises and aliases the value
@@ -475,7 +470,7 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField f -> validateInputColumnBackedReferenceField(f, errors);
             case no.sikt.graphitron.rewrite.model.InputField.NestingField f          -> validateInputNestingField(f, errors);
             case no.sikt.graphitron.rewrite.model.InputField.UnboundField f          -> {} // a genuine miss with no @condition of its own; the cascade verdict is use-keyed and minted by the consumer walk
-            case no.sikt.graphitron.rewrite.model.InputField.ConditionOwnedField f   -> {} // the field's own @condition method owns the predicate; the carrier's compact constructor pins the shape and the DML walkers own the write-side rejections
+            case no.sikt.graphitron.rewrite.model.InputField.ConditionOwnedField f   -> {} // the field's own @condition method owns the predicate; the carrier's compact constructor pins the shape and the store owns the write-side refusals
             case no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField f -> validateUnclassifiedField(f, errors);
             case no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField f -> {} // the store owns the field whole; its defects are the only refusals it has
         }
@@ -584,40 +579,6 @@ public class GraphitronSchemaValidator {
         // Type-existence of field types is already guaranteed by graphql-java schema validation.
     }
 
-    /**
-     * The input-field validator-side rejections ({@link #validateInputFieldRecursive}) as a
-     * standalone list. Input fields are resolved per consuming field (the field-derived
-     * write-target paths in {@code FieldBuilder}), never in a registry type walk, so every
-     * call site that resolves input fields against a table drains this one walk to enforce
-     * the identical rule (the validator-mirror obligation).
-     */
-    static List<ValidationError> collectInputFieldRejections(List<no.sikt.graphitron.rewrite.model.InputField> fields) {
-        var errors = new java.util.ArrayList<ValidationError>();
-        for (var field : fields) {
-            validateInputFieldRecursive(field, errors);
-        }
-        return errors;
-    }
-
-    /**
-     * Walks the input-field tree rooted at {@code field}, surfacing the validator-side
-     * rejections; recurses through nesting fields so nested plain inputs inside a
-     * DML input are walked too.
-     */
-    private static void validateInputFieldRecursive(no.sikt.graphitron.rewrite.model.InputField field, List<ValidationError> errors) {
-        switch (field) {
-            case no.sikt.graphitron.rewrite.model.InputField.UnboundField uf -> {} // a genuine miss with no @condition of its own; the DML walkers own the write-side consequence
-            case no.sikt.graphitron.rewrite.model.InputField.ConditionOwnedField cof -> {} // shape pinned by the carrier's compact constructor; write-side admission is the DML walkers' arm
-            case no.sikt.graphitron.rewrite.model.InputField.NestingField nf -> {
-                for (var nested : nf.fields()) {
-                    validateInputFieldRecursive(nested, errors);
-                }
-            }
-            case no.sikt.graphitron.rewrite.model.InputField.ColumnBackedField ignored -> {}
-            case no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField crf -> validateInputColumnBackedReferenceField(crf, errors);
-        }
-    }
-
     private void validateParticipants(String typeName, java.util.List<no.sikt.graphitron.rewrite.model.ParticipantRef> participants, List<ValidationError> errors) {
         // Unbound participants are caught by the builder (UnclassifiedType). Nothing to validate here.
     }
@@ -700,43 +661,6 @@ public class GraphitronSchemaValidator {
     }
     private void validateQueryUnionField(no.sikt.graphitron.rewrite.model.QueryField.QueryUnionField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-    }
-    private void validateDmlTableField(no.sikt.graphitron.rewrite.model.MutationField.DmlTableField field, List<ValidationError> errors) {
-        validateDmlReentryKeyArity(field, errors);
-    }
-
-    /**
-     * DML reentry key guard, the sibling of {@link #validateChildMultiTableParentPk} on the
-     * mutation side: a bulk projected / discriminated DML return re-fetches through the
-     * {@code rows<Name>} companion's {@code VALUES (__idx__, key...)} join, whose typed row tops
-     * out at jOOQ's {@code Row22} ({@link no.sikt.graphitron.emit.KeyedValues#MAX_KEY_COLUMNS}), so the carried reentry
-     * key (the bound table's primary key) is capped at 21 columns on the list-cardinality arms.
-     * Surfaces the constraint as a validate-time rejection instead of {@code KeyedValues}'
-     * codegen-time {@code IllegalArgumentException}. Single-cardinality arms render plain key
-     * equality with no {@code idx} slot and are exempt; {@code Encoded*} arms carry no reentry
-     * and are skipped.
-     */
-    private void validateDmlReentryKeyArity(no.sikt.graphitron.rewrite.model.MutationField.DmlTableField field,
-            List<ValidationError> errors) {
-        no.sikt.graphitron.rewrite.model.ParentCorrelation.OnLiftedSlots correlation =
-            switch (field.returnExpression()) {
-                case no.sikt.graphitron.rewrite.model.DmlReturnExpression.ProjectedList p -> p.reentryCorrelation();
-                case no.sikt.graphitron.rewrite.model.DmlReturnExpression.DiscriminatedList d -> d.reentryCorrelation();
-                default -> null;
-            };
-        if (correlation == null) return;
-        var keyCols = correlation.columns();
-        if (keyCols.size() > 21) {
-            errors.add(new ValidationError(
-                field.qualifiedName(),
-            Rejection.structural("Field '" + field.qualifiedName() + "': bulk @mutation with a @table "
-                    + "return re-fetches the written rows through a keyed re-query whose key is table '"
-                    + correlation.targetTable().tableName() + "'s primary key; " + keyCols.size()
-                    + " key columns exceeds jOOQ's typed Row22 cap (key + idx must fit in Row<N+1>). "
-                    + "Use a narrower primary key or return ID"),
-                field.location()
-            ));
-        }
     }
     /**
      * {@code nestedAnchor} non-null means the leaf sits under a {@link ChildField.NestingField},

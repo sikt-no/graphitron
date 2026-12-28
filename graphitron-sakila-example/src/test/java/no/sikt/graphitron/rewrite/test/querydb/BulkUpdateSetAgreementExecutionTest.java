@@ -42,8 +42,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * supplies it once (from the WHERE side); the per-row WHERE∩SET agreement asserts the {@code id}- and
  * {@code inReplyTo}-decoded mailboxes match before the DML. Agree → repoint {@code in_reply_to_no} with
  * the {@code mailbox_id} SET a no-op; one disagreeing row → throw, batch rolls back; an omitted nullable
- * {@code inReplyTo} updates {@code subject} only. This pins that deleting the walker's bulk self-FK reject
- * yields correct emission, not the reintroduced crash.
+ * {@code inReplyTo} updates {@code subject} only. This pins that the bulk self-FK shape emits
+ * correctly rather than crashing.
  */
 @ExecutionTier
 @ExtendWith(EachTestRolledBack.class)

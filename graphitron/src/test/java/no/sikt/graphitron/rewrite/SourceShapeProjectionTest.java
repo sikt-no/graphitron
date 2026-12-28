@@ -126,17 +126,17 @@ class SourceShapeProjectionTest {
     @Test
     void recordBackedParent_projectsToRecordSource() {
         var schema = TestSchemaHelper.buildSchema("""
-            type Film @table(name: "film") { title: String }
-            type FilmPayload { film: Film }
-            input FilmUpdateInput { filmId: Int! @field(name: "film_id") title: String }
+            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+            type RentFilmPayload { rental: Rental }
             type Query { x: String }
             type Mutation {
-                updateFilm(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE, table: "film")
+                rentFilm(inventoryId: Int!, customerId: Int!): RentFilmPayload
+                    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
             }
             """);
-        // FilmPayload is record-backed: the DML producer hands back the written FilmRecord, so the
+        // RentFilmPayload is record-backed: the routine write hands back the captured keys, so the
         // carrier data field re-projects off a produced record: SourceShape.Record.
-        var film = (ChildField) schema.field("FilmPayload", "film");
+        var film = (ChildField) schema.field("RentFilmPayload", "rental");
         assertThat(film.sourceShape()).isEqualTo(SourceShape.Record);
         assertThat(film.sourceShape()).isEqualTo(projectedFromParentBacking(schema, film));
     }

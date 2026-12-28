@@ -1174,12 +1174,12 @@ public class JooqCatalog {
     }
 
     /**
-     * Enumerate the table's row-identifying candidate keys for the UPDATE PK-or-UK match: the
+     * Enumerate the table's row-identifying candidate keys: the
      * primary key first (when present), then every unique key in jOOQ declaration order, deduplicated
      * on column set so a unique key coinciding with the PK is not listed twice. Reads
      * {@code Table.getPrimaryKey()} and {@code Table.getKeys()} (jOOQ's {@code getKeys()} returns the
      * table's unique keys, PK included). Returns an empty list when the table cannot be found or has
-     * no primary key and no unique key (the degenerate {@code NoUniqueKeyCoverage} case).
+     * no primary key and no unique key.
      */
     public java.util.List<KeyEntry> candidateKeys(String tableSqlName) {
         return findTable(tableSqlName).asEntry()

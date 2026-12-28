@@ -142,19 +142,11 @@ class TypeBuilder {
     }
 
     /**
-     * DML payload binding produced by {@link RecordBindingResolver#groundDmlMutationField}, keyed
-     * by payload SDL type name. Threaded into {@link FieldBuilder#classifyField} so a payload
-     * field's child classification routes through the inner {@code TableRef} the DML producer
-     * carries. Empty until {@link #prepareForWalk()} resolves the bindings.
-     */
-    java.util.Optional<no.sikt.graphitron.rewrite.model.ProducerBinding.DmlEmitted> dmlEmittedBinding(String sdlTypeName) {
-        return bindings == null ? java.util.Optional.empty() : bindings.resolveDmlEmitted(sdlTypeName);
-    }
-
-    /**
      * The {@link no.sikt.graphitron.rewrite.model.ProducerBinding.ServiceEmitted} binding for an
      * SDL payload type whose producer is an {@code @service} mutation field with a carrier-shaped
-     * payload. Mirrors {@link #dmlEmittedBinding}.
+     * payload. Threaded into {@link FieldBuilder#classifyField} so a payload field's child
+     * classification routes through the inner {@code TableRef} the producer carries. Empty until
+     * {@link #prepareForWalk()} resolves the bindings.
      */
     java.util.Optional<no.sikt.graphitron.rewrite.model.ProducerBinding.ServiceEmitted> serviceEmittedBinding(String sdlTypeName) {
         return bindings == null ? java.util.Optional.empty() : bindings.resolveServiceEmitted(sdlTypeName);
@@ -163,7 +155,7 @@ class TypeBuilder {
     /**
      * The {@link no.sikt.graphitron.rewrite.model.ProducerBinding.RoutineEmitted} binding for an
      * SDL payload type whose producer is a hop-less {@code @routine} Mutation field with a
-     * carrier-shaped payload. Mirrors {@link #dmlEmittedBinding}.
+     * carrier-shaped payload. Mirrors {@link #serviceEmittedBinding}.
      */
     java.util.Optional<no.sikt.graphitron.rewrite.model.ProducerBinding.RoutineEmitted> routineEmittedBinding(String sdlTypeName) {
         return bindings == null ? java.util.Optional.empty() : bindings.resolveRoutineEmitted(sdlTypeName);
@@ -178,9 +170,8 @@ class TypeBuilder {
      */
     java.util.Optional<no.sikt.graphitron.rewrite.model.EmittedCarrierBinding> emittedCarrierBinding(String sdlTypeName) {
         if (bindings == null) return java.util.Optional.empty();
-        return bindings.resolveDmlEmitted(sdlTypeName)
+        return bindings.resolveServiceEmitted(sdlTypeName)
             .<no.sikt.graphitron.rewrite.model.EmittedCarrierBinding>map(b -> b)
-            .or(() -> bindings.resolveServiceEmitted(sdlTypeName).map(b -> b))
             .or(() -> bindings.resolveRoutineEmitted(sdlTypeName).map(b -> b));
     }
 
@@ -224,8 +215,8 @@ class TypeBuilder {
         // via the same producers classification uses (buildTableType / buildTableInterfaceType),
         // not from the registry, so they may be built before the walk.
         buildClassificationIndices();
-        // The DML- and routine-carrier grounding runs after the indices: their structural scans
-        // detect the payload's errors-shaped field through the ErrorIndex, which the root-producer
+        // The routine-carrier grounding runs after the indices: its structural scan
+        // detects the payload's errors-shaped field through the ErrorIndex, which the root-producer
         // pass predates. See RecordBindingResolver.groundIndexDependentBindings.
         bindings.groundIndexDependentBindings();
         // Emit the directive-ignored warning in a dedicated pass over getAllTypesAsList so the
@@ -266,13 +257,13 @@ class TypeBuilder {
 
     /**
      * The producer-bound backing for a directiveless single-record carrier payload. Registry-free:
-     * derived from the structural carrier scans ({@link BuildContext#scanStructuralDmlPayload} /
-     * {@link BuildContext#scanStructuralServiceCarrierPayload} /
+     * derived from the structural carrier scans
+     * ({@link BuildContext#scanStructuralServiceCarrierPayload} /
      * {@link BuildContext#scanStructuralRoutineCarrierPayload}) plus the producer binding fixed
-     * point ({@code DmlEmitted} / {@code ServiceEmitted} / {@code RoutineEmitted}), never from
+     * point ({@code ServiceEmitted} / {@code RoutineEmitted}), never from
      * the in-progress type registry. A producer-backed carrier binds its wrapper to the producer's record, single or
      * multi cardinality alike, so the inner data field reads off the record through the standard
-     * record-backed path. Each producer family gates on its own scan; DML carriers keep the strict
+     * record-backed path. Each producer family gates on its own scan; routine carriers keep the strict
      * forbidden-directive set, {@code @service} carriers tolerate {@code @splitQuery} on the data
      * field.
      *
@@ -291,45 +282,15 @@ class TypeBuilder {
      */
     sealed interface CarrierBinding
         permits CarrierBinding.TableBacked, CarrierBinding.ClassBacked, CarrierBinding.NotACarrier {
-        /** DML {@code RETURNING} / single-level {@code @service} carrier: backed by a jOOQ table record. */
+        /** Routine / single-level {@code @service} carrier: backed by a jOOQ table record. */
         record TableBacked(TableRef table) implements CarrierBinding {}
         /** Two-level {@code @service} carrier: backed by the per-element composite class. */
         record ClassBacked(Class<?> recordClass) implements CarrierBinding {}
-        /**
-         * Not a producer-backed carrier (orphan, or not carrier-shaped at all).
-         *
-         * <p>Sealed over two arms so a reader that only wants the coarse answer keeps asking
-         * {@code instanceof NotACarrier} and gets it, while the one seat that needs to know
-         * <em>why</em> can switch. The split is inside this arm and not beside it precisely because
-         * every existing read site wants the coarse answer for an ungrounded carrier too: it stays
-         * a nesting target, it yields no shape verdict, and it still reaches the orphan
-         * {@code @service} diagnostic.
-         */
-        sealed interface NotACarrier extends CarrierBinding
-            permits NotACarrier.Plain, NotACarrier.UngroundedDmlCarrier {
-            /** Not carrier-shaped for any family, or carrier-shaped for a family that grounded nothing. */
-            record Plain() implements NotACarrier {}
-            /**
-             * The DML structural scan admitted the payload, but no {@code @mutation} field grounded
-             * a {@code DmlEmitted} for it, so the payload never earns a carrier verdict. Carries
-             * the scan's decoded facts, the data field's name and its element kind, so the DML
-             * return-type validator can say what is missing instead of misdescribing the return
-             * type. Decoded at construction rather than republishing the scan's {@code Admit}: a
-             * published recognizer fact should hand its consumers neither a graphql-java handle nor
-             * the scan's own result vocabulary.
-             */
-            record UngroundedDmlCarrier(String dataFieldName, BuildContext.DmlElementKind element)
-                implements NotACarrier {}
-        }
+        /** Not a producer-backed carrier (orphan, or not carrier-shaped at all). */
+        record NotACarrier() implements CarrierBinding {}
     }
 
     CarrierBinding carrierBinding(String name) {
-        BuildContext.DmlPayloadScan.Admit dmlAdmit = null;
-        if (ctx.scanStructuralDmlPayload(name) instanceof BuildContext.DmlPayloadScan.Admit admit) {
-            dmlAdmit = admit;
-            var table = dmlEmittedBinding(name).map(b -> b.tableRef()).orElse(null);
-            if (table != null) return new CarrierBinding.TableBacked(table);
-        }
         if (ctx.scanStructuralRoutineCarrierPayload(name) instanceof BuildContext.DmlPayloadScan.Admit) {
             var table = routineEmittedBinding(name).map(b -> b.tableRef()).orElse(null);
             if (table != null) return new CarrierBinding.TableBacked(table);
@@ -356,14 +317,7 @@ class TypeBuilder {
                 if (cls != null) return new CarrierBinding.ClassBacked(cls);
             }
         }
-        // The one construction of the not-a-carrier fact, so the arm is chosen where the fact is
-        // made. Only a DML Admit mints the reasoned arm: the seat that reads it is the DML return
-        // validator, whose precondition is already a non-Reject DML scan, and a "which family
-        // admitted" slot would depend on the scan order above.
-        return dmlAdmit == null
-            ? new CarrierBinding.NotACarrier.Plain()
-            : new CarrierBinding.NotACarrier.UngroundedDmlCarrier(
-                dmlAdmit.dataField().getName(), dmlAdmit.element());
+        return new CarrierBinding.NotACarrier();
     }
 
     /**

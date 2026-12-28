@@ -5,7 +5,6 @@ import graphql.language.SourceLocation;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.model.jooq.TableRef;
 
@@ -18,105 +17,20 @@ import no.sikt.graphitron.model.jooq.TableRef;
  * {@code errors} field on the payload, not an unclassified one.
  */
 public sealed interface MutationField extends RootField
-    permits MutationField.DmlTableField, MutationField.MutationRoutineWriteField,
-            MutationField.MutationRoutineWriteRecordField,
-            MutationField.MutationDmlRecordField,
-            MutationField.MutationBulkDmlRecordField {
+    permits MutationField.MutationRoutineWriteField,
+            MutationField.MutationRoutineWriteRecordField {
 
     /** The typed-error channel resolved for this fetcher, or empty when the payload has no {@code errors} field. */
     Optional<? extends ErrorChannel> errorChannel();
 
     @Override default Target target() {
         return switch (this) {
-            // The return-shape slot (DmlReturnExpression) encodes both wrapper and shape: Column
-            // (encoded ID) vs Table (in-fetcher follow-up SELECT). The follow-up itself is the derived
-            // re-fetch, not a tuple axis.
-            case DmlTableField f -> OutputField.dmlTarget(f.returnExpression());
             // Routine write: the response is the post-commit chain re-read projecting the
             // terminus @table type, a bare Table shape exactly as the read chain projects.
             case MutationRoutineWriteField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Table());
             // Routine carrier: the fetcher's value is the captured key record; step 2 belongs
-            // to the payload's data field, exactly as on the DML record carriers below.
+            // to the payload's data field.
             case MutationRoutineWriteRecordField f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Record());
-            case MutationDmlRecordField f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Record());
-            case MutationBulkDmlRecordField f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Record());
-        };
-    }
-
-    /**
-     * The direct-return DML mutation: {@code @mutation(typeName:)} on a field returning the
-     * {@code @table} type or an encoded ID. The write payload ({@link #write()}, the
-     * {@link DmlWriteField} capability) carries the verb identity and the per-verb input
-     * surface in one sealed home: the Update arm carries the slim {@link InputArgRef} arg surface plus its walker-produced
-     * carrier ({@link UpdateRows}), because input fields have no
-     * semantics independent of the consuming field, so the SET/WHERE partition lives on the
-     * carrier. The pre-resolved {@link DmlReturnExpression} arm captures the entire
-     * return-shape dispatch (encoded ID, projected {@code @table}, or discriminated
-     * interface); the classifier picks it once and emitters pattern-match on
-     * {@link #returnExpression()}.
-     */
-    record DmlTableField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        DmlReturnExpression returnExpression,
-        OperationMember.Write.Dml write
-    ) implements MutationField, DmlWriteField {
-
-        public DmlTableField {
-            Objects.requireNonNull(returnExpression, "returnExpression");
-            Objects.requireNonNull(write, "write");
-        }
-
-        /**
-         * The verb's typed dialect constraint, derived from the write arm and the input
-         * cardinality it carries, so the pairing has one home and cannot drift: a bulk
-         * (list-input) UPDATE requires PostgreSQL (the
-         * {@code UPDATE ... FROM (VALUES ...)} form is a Postgres extension), and every other
-         * combination is unconstrained. The emitter renders the request-time guard from this
-         * arm.
-         */
-        public DialectRequirement dialectRequirement() {
-            return switch (write) {
-                case OperationMember.Write.Update u when u.listInput() ->
-                    new DialectRequirement.RequiresFamily(SqlDialectFamily.POSTGRES,
-                        "@mutation(typeName: UPDATE) with a listed @table input requires PostgreSQL; "
-                            + "the UPDATE ... FROM (VALUES ...) form is a Postgres extension. "
-                            + "Use a single-row input for portability.");
-                default -> DialectRequirement.None.INSTANCE;
-            };
-        }
-
-        /**
-         * Pinned empty: the field returns its {@code @table} type or an encoded ID directly, so
-         * there is no payload to put an errors field on.
-         */
-        @Override public Optional<ErrorChannel.Mapped> errorChannel() {
-            return Optional.empty();
-        }
-
-        @Override public DomainReturnType domainReturnType() {
-            return dmlDomainReturnType(returnExpression, write.table());
-        }
-    }
-
-    /**
-     * {@code Encoded*} arms (ID-return) emit an encoded {@code String} at {@code env.getSource()};
-     * {@code Projected*} / {@code Discriminated*} arms emit a sparse {@code RecordN<...>}
-     * projection on the table's PK columns. Consumed at the validator's group-by step, where DML
-     * siblings reaching the same SDL ID return type must agree with the column-encoded NodeId
-     * producers also returning ID.
-     */
-    private static DomainReturnType dmlDomainReturnType(
-            DmlReturnExpression expr,
-            TableRef table) {
-        return switch (expr) {
-            case DmlReturnExpression.EncodedSingle ignored -> new DomainReturnType.Plain(OutputField.STRING_CLASS);
-            case DmlReturnExpression.EncodedList ignored   -> new DomainReturnType.Plain(OutputField.STRING_CLASS);
-            case DmlReturnExpression.ProjectedSingle ignored -> new DomainReturnType.Record(table);
-            case DmlReturnExpression.ProjectedList ignored   -> new DomainReturnType.Record(table);
-            case DmlReturnExpression.DiscriminatedSingle ignored -> new DomainReturnType.Record(table);
-            case DmlReturnExpression.DiscriminatedList ignored   -> new DomainReturnType.Record(table);
         };
     }
 
@@ -197,8 +111,7 @@ public sealed interface MutationField extends RootField
      * payload carrier (an SDL Object admitted by
      * {@code BuildContext.scanStructuralRoutineCarrierPayload} as a single {@code @table}-element
      * data field plus an optional errors-shaped field). Sibling to
-     * {@link MutationRoutineWriteField} exactly as {@link MutationDmlRecordField} sits beside
-     * {@link DmlTableField}: the direct leaf projects the terminus itself, this leaf's fetcher
+     * {@link MutationRoutineWriteField}: the direct leaf projects the terminus itself, this leaf's fetcher
      * owns step 1 alone and step 2 belongs to the payload's data field (a record-sourced
      * {@link ChildField.BatchedTableField}).
      *
@@ -280,107 +193,4 @@ public sealed interface MutationField extends RootField
             return new DomainReturnType.Record(targetTable);
         }
     }
-
-    /**
-     * A record-returning DML mutation: the schema field carries
-     * {@code @mutation(typeName: UPDATE)}, takes a DML input, and
-     * returns a payload carrier (an SDL Object admitted by
-     * {@code BuildContext.scanStructuralDmlPayload} as a single non-errors data field whose
-     * element is an {@code @table}-bound type). Sibling to {@link DmlTableField}: the latter
-     * covers the "direct @table return" shape ({@code createFilm: Film}), this covers the
-     * "payload wrap" shape ({@code createFilm: CreateFilmPayload}). The carrier's data field is
-     * classified as a record-sourced {@link ChildField.BatchedTableField}.
-     *
-     * <p>The write payload ({@link #write()}, the {@link DmlWriteField} capability) carries the
-     * verb identity and the per-verb input surface in one sealed home; the emitter forks on
-     * the arm. The Update arm sources its
-     * SET/WHERE partition from the walker carrier ({@link UpdateRows})
-     * riding the arm, never from a {@code TableInputArg}. Every arm reads {@link #returning()} for
-     * the {@code RETURNING} clause of the two-step DML: the primary key, which the data field's
-     * response SELECT follows up on.
-     *
-     * <p>{@link #returnType()} is the carrier's {@link ReturnTypeRef.ResultReturnType} with no
-     * unwrap: the SDL's structural truth.
-     */
-    record MutationDmlRecordField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.ResultReturnType returnType,
-        OperationMember.Write.Dml write,
-        Returning returning,
-        Optional<ErrorChannel.Mapped> errorChannel
-    ) implements MutationField, DmlWriteField {
-
-        public MutationDmlRecordField {
-            Objects.requireNonNull(write, "write");
-            Objects.requireNonNull(returning, "returning");
-        }
-        @Override public DomainReturnType domainReturnType() {
-            return new DomainReturnType.Record(write.table());
-        }
-    }
-
-    /**
-     * A record-returning DML mutation with bulk DML input and a list-shaped
-     * {@code @table}-element data field on the carrier. The carrier itself is single
-     * ({@code FilmsPayload}, not {@code [FilmsPayload!]!}); the list lives on the data field
-     * ({@code films: [Film!]}). Sibling to {@link MutationDmlRecordField}, which covers the
-     * singleton-data-field case with single input. The carrier's data field is classified as a
-     * record-sourced {@link ChildField.BatchedTableField} with a many-arity source.
-     *
-     * <p>The classifier admits
-     * {@code (write.listInput() == true, dataField.wrapper().isList() == true)} and pairs the
-     * input cardinality to the data field's element type; the Update write arm is
-     * live. The data table / input table agreement is structurally pinned by
-     * the {@link ProducerBinding.DmlEmitted} compact constructor's
-     * {@code reflectedClass.getName().equals(CatalogRefs.recordClass(tableRef).reflectionName())}
-     * invariant; disagreeing producers of the same SDL payload type are refused by the store as
-     * {@code TYPE_BACKING_CONTESTED}.
-     *
-     * <p><b>Order preservation invariant.</b> {@code output.data[i]} corresponds to
-     * {@code input[i]} for all {@code i ∈ [0, N)}. The emitter satisfies this via batched per-row
-     * DML inside one transaction (N+1 statements), collecting PKs in input order into a
-     * {@code Result<RecordN<PK>>}; the downstream data-field fetcher
-     * ({@link no.sikt.graphitron.rewrite.generators.FetcherEmitter}'s
-     * {@code buildSingleRecordTableFetcherValue} {@link Arity#MANY} arm) builds a PK-keyed map of
-     * the response-SELECT result and iterates the input-ordered PK list. Input order is therefore
-     * a property of the emitted Java code, not of the SQL planner's scan strategy for
-     * {@code WHERE pk IN (...)}. The contract is a runtime claim with no compile-time signal;
-     * its audit is {@code DmlBulkMutationsExecutionTest}'s N=3 deliberately-non-PK-ordered
-     * round-trip, and the emit path is
-     * {@link no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator}'s
-     * {@code buildMutationBulkDmlRecordFetcher}.
-     *
-     * <p>The write payload ({@link #write()}, the {@link DmlWriteField} capability) encodes
-     * the per-emit-shape dispatch: the Update arm drives per-row statements off its
-     * walker carrier.
-     *
-     * @see no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator
-     */
-    record MutationBulkDmlRecordField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.ResultReturnType returnType,
-        OperationMember.Write.Dml write,
-        Returning returning,
-        Optional<ErrorChannel.Mapped> errorChannel
-    ) implements MutationField, DmlWriteField {
-
-        public MutationBulkDmlRecordField {
-            Objects.requireNonNull(write, "write");
-            Objects.requireNonNull(returning, "returning");
-            if (!write.listInput()) {
-                throw new IllegalArgumentException(
-                    "MutationBulkDmlRecordField requires a bulk (list) input surface "
-                    + "(write.listInput() == true); single-input belongs on "
-                    + "MutationDmlRecordField.");
-            }
-        }
-        @Override public DomainReturnType domainReturnType() {
-            return new DomainReturnType.Record(write.table());
-        }
-    }
-
 }

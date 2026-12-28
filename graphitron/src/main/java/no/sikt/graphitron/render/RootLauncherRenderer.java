@@ -89,14 +89,10 @@ public final class RootLauncherRenderer {
         // The parameter list is a derived view over the invocation, total over the delivery
         // axis so a new arm is a compile error here rather than a silent default: a direct
         // launcher takes the one resolved DSLContext its entry point
-        // acquired; a batched launcher takes its loader keys; a reentry companion
-        // takes the keys its entry point captured, the dsl declared in the body by the
-        // shell's fragment.
+        // acquired; a batched launcher takes its loader keys.
         switch (row.invocation()) {
             case Invocation.Batched batched ->
                 builder.addParameter(BatchedRowsFragments.keysType(batched), "keys");
-            case Invocation.ReturningKeyed ignored ->
-                builder.addParameter(ReentryRowsFragments.keysType(row), "keys");
             case Invocation.Direct ignored -> builder.addParameter(DSL_CONTEXT, "dsl");
         }
         builder.addParameter(ENV, "env");
@@ -133,10 +129,6 @@ public final class RootLauncherRenderer {
                     carrierDsl, connections, argHelpers));
             case LaunchSource.PivotAggregate pivot ->
                 builder.addCode(BatchedRowsFragments.pivotBody(row, pivot, batchedDslDeclaration, argHelpers));
-            case LaunchSource.ProjectedReentry projected -> builder.addCode(
-                ReentryRowsFragments.projectedBody(row, projected, batchedDslDeclaration));
-            case LaunchSource.DiscriminatedReentry discriminated -> builder.addCode(
-                ReentryRowsFragments.discriminatedBody(row, discriminated, batchedDslDeclaration));
             case LaunchSource.DiscriminatedTable disc -> {
                 String tableLocal = TableLocal.name(disc.table());
                 builder.addCode(TableLocal.declare(disc.table()));
@@ -181,7 +173,6 @@ public final class RootLauncherRenderer {
         // Total over the delivery axis, so a new arm is a compile error at this view too.
         return switch (row.invocation()) {
             case Invocation.Batched ignored -> BatchedRowsFragments.valueTypeOf(row, connections);
-            case Invocation.ReturningKeyed ignored -> ReentryRowsFragments.valueTypeOf(row);
             case Invocation.Direct ignored -> {
                 yield switch (row.result()) {
                     case ResultShape.RecordList ignored2 -> RESULT_OF_RECORD;

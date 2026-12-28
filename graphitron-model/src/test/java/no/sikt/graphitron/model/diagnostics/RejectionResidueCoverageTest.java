@@ -275,62 +275,6 @@ class RejectionResidueCoverageTest {
                 "com.example.Svc", "getFilm",
                 List.of("getFilm(java.lang.String)", "getFilm(java.lang.String, int)"));
         }
-        // UpdateRowsError sub-seal of AuthorError. One sample per arm; the residue loader's
-        // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity).
-        if (permit == no.sikt.graphitron.model.diagnostics.UpdateRowsError.NoUniqueKeyCoverage.class) {
-            return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.NoUniqueKeyCoverage(
-                "film",
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("title", "TITLE", "java.lang.String")),
-                List.of(new no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey(
-                    List.of(new no.sikt.graphitron.model.jooq.ColumnRef("film_id", "FILM_ID", "java.lang.Integer")),
-                    "film_pkey")));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.UpdateRowsError.NoSetFields.class) {
-            return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.NoSetFields(
-                "film",
-                new no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey(
-                    List.of(new no.sikt.graphitron.model.jooq.ColumnRef("film_id", "FILM_ID", "java.lang.Integer")),
-                    "film_pkey"));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.UpdateRowsError.MixedCarrierKeyMembership.class) {
-            // Models an own-columns carrier whose lifted columns straddle the matched key: the only
-            // carrier shape that still reaches this arm. A self-FK reference routes wholly to SET,
-            // and a cross-table FK reference partitions per column.
-            return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.MixedCarrierKeyMembership(
-                "ownKey",
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("actor_id", "ACTOR_ID", "java.lang.Integer")),
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("last_update", "LAST_UPDATE", "java.time.LocalDateTime")));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.UpdateRowsError.NullableStraddlingReference.class) {
-            // Models the nullable spelling of an admitted straddling cross-table FK reference.
-            return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.NullableStraddlingReference(
-                "ref", new SourceLocation(1, 1), "film_actor",
-                new no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey(
-                    List.of(new no.sikt.graphitron.model.jooq.ColumnRef("actor_id", "ACTOR_ID", "java.lang.Integer"),
-                        new no.sikt.graphitron.model.jooq.ColumnRef("film_id", "FILM_ID", "java.lang.Integer")),
-                    "film_actor_pkey"),
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("actor_id", "ACTOR_ID", "java.lang.Integer")),
-                List.of(new no.sikt.graphitron.model.jooq.ColumnRef("last_update", "LAST_UPDATE", "java.time.LocalDateTime")));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.UpdateRowsError.UnsupportedInputFieldShape.class) {
-            return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.UnsupportedInputFieldShape(
-                "nested", "NestingField", "nested input types in @mutation(typeName: UPDATE) fields are not yet supported");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.UpdateRowsError.OverrideConditionNotSupported.class) {
-            return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.OverrideConditionNotSupported(
-                "syntheticName", new SourceLocation(1, 1));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.UpdateRowsError.PlainColumnCollision.class) {
-            return new no.sikt.graphitron.model.diagnostics.UpdateRowsError.PlainColumnCollision(
-                "name", "alias", "name");
-        }
-        // FailOnMissingError sub-seal of AuthorError. One sample per arm; the residue loader's
-        // switch on Rejection.AuthorError catches the whole sub-family uniformly (Error severity), and
-        // lspCodeOf forwards each arm's stable graphitron.fail-on-missing.* code.
-        if (permit == no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb.class) {
-            return new no.sikt.graphitron.model.diagnostics.FailOnMissingError.UnsupportedVerb(
-                "UPDATE", List.of("DELETE"));
-        }
         // WireCoercionError sub-seal of AuthorError. One sample per arm; the residue loader's
         // switch on Rejection.AuthorError catches them uniformly (Error severity), and lspCodeOf
         // forwards each arm's stable graphitron.wire-coercion.* code.

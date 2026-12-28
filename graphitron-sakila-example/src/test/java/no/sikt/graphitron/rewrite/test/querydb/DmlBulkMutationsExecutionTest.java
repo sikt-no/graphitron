@@ -602,11 +602,9 @@ class DmlBulkMutationsExecutionTest {
     // ===== bulk-input single-payload-carrier list-data-field DML mutations =====
     //
     // createFilmsPayload / updateFilmsPayload return FilmsPayload { films: [Film!] }: a single
-    // carrier wrapping a list-shaped @table-element data field. The classifier routes the
-    // bulk-input + list-data-field cell to MutationBulkDmlRecordField; the emitter batches
-    // per-row DML inside one dsl.transactionResult(...), collects PKs in input order, and lets
-    // the data field's BatchedTableField fetcher (Arity.MANY) run the follow-up
-    // response SELECT against those PKs outside the transaction. The order-preservation
+    // carrier wrapping a list-shaped @table-element data field. The store renders the write
+    // inside one transaction, collects PKs in input order, and re-reads the data field against
+    // those PKs outside the transaction. The order-preservation
     // invariant (output.data[i] corresponds to input[i]) is the load-bearing assertion the
     // non-PK-ordered round-trip pins.
 
@@ -665,9 +663,8 @@ class DmlBulkMutationsExecutionTest {
     @Test
     void bulkInsertWithSingleRowExercisesBulkLeafPath() {
         // N=1 sanity test confirming the bulk leaf admits and emits correctly when the input
-        // list has exactly one element. The classifier admits MutationBulkDmlRecordField for
-        // any tia.list() == true && N >= 1, and the emitter's transactionResult lambda iterates
-        // [single element] producing a Result of size 1.
+        // list has exactly one element: a list input of one row writes one row and re-reads a
+        // list of one.
         String marker = randomMarker("R141-INSERT-1");
         Map<String, Object> data = execute("""
             mutation {
@@ -2087,9 +2084,8 @@ class DmlBulkMutationsExecutionTest {
     @Test
     void deleteStorageBinByCodePayload_fieldTableWriteTarget_roundTrips() {
         // The payload-returning sibling of deleteStorageBinByCode. The write target is named on
-        // the field (@mutation(table: "storage_bin")); the input carries no @table, so the
-        // DmlEmitted grounding comes from the field's @mutation(table:). The field must classify,
-        // delete the UK-matched row, and echo its bin_id as a StorageBin NodeId inside the
+        // the field (@mutation(table: "storage_bin")); the input carries no @table. The field must
+        // delete the UK-matched row and echo its bin_id as a StorageBin NodeId inside the
         // payload's deletedId.
         String code = randomMarker("R514-payload");
         String survivorCode = randomMarker("R514-payload-KEEP");

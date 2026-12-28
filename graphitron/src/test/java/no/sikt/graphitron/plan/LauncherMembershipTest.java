@@ -6,14 +6,12 @@ import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.generators.GeneratorCoverageTest;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
-import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.OutputField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,10 +88,6 @@ class LauncherMembershipTest {
         "Query.films", "Query.content",
         "Film.titleTextsSplit", "Film.actorsSplit", "Film.languages", "Film.contents");
 
-    /** The reentry arms, which only a walk-classified write minted; a write is the store's now. */
-    private static final Set<Class<?>> STORE_OWNED_SOURCES = Set.of(
-        LaunchSource.ProjectedReentry.class, LaunchSource.DiscriminatedReentry.class);
-
     /** The fixture, walked once for the class. */
     private static final GraphitronSchema schema = TestSchemaHelper.buildSchema(SDL);
 
@@ -138,11 +132,10 @@ class LauncherMembershipTest {
             observedSources.add(row.source().getClass());
         }
         assertThat(observedSources)
-            .as("every declared LaunchSource arm but the store-owned writes' is produced over the"
+            .as("every declared LaunchSource arm is produced over the"
                 + " fixture; a new arm must extend the fixture (or enumerate itself here with a prose reason)")
             .containsExactlyInAnyOrderElementsOf(
-                GeneratorCoverageTest.sealedLeaves(LaunchSource.class).stream()
-                    .filter(c -> !STORE_OWNED_SOURCES.contains(c)).toList());
+                GeneratorCoverageTest.sealedLeaves(LaunchSource.class));
     }
 
     /**
@@ -180,24 +173,22 @@ class LauncherMembershipTest {
     /**
      * The schema-free walk's positive direction: fed the fixture's classified fields (so no
      * hand-built records drift from the classifier),
-     * {@link LauncherCommands#produceWithoutSchema} serves exactly the covered non-DML
+     * {@link LauncherCommands#produceWithoutSchema} serves exactly the covered
      * coordinates, membership read through the same verdict predicate over the leaf-projected
-     * fact sources. The DML companions are deliberately outside the schema-free walk (no
-     * write, no captured keys), which is why the expected set filters them out.
+     * fact sources.
      */
     @Test
-    void produceWithoutSchemaServesExactlyTheCoveredNonDmlCoordinates() {
+    void produceWithoutSchemaServesExactlyTheCoveredCoordinates() {
         List<GraphitronField> fields = List.copyOf(schema.fields().values());
         var relation = LauncherCommands.produceWithoutSchema(fields, DEFAULT_OUTPUT_PACKAGE,
             no.sikt.graphitron.command.CarrierDsl.ENV_ACQUIRED);
 
         var expected = fields.stream()
             .filter(f -> LauncherCommands.covers(schema, f))
-            .filter(f -> !(f instanceof MutationField.DmlTableField))
             .map(f -> ((OutputField) f).qualifiedName())
             .toList();
         assertThat(expected)
-            .as("the fixture must exercise every non-DML launch family member")
+            .as("the fixture must exercise every launch family member")
             .hasSize(6);
         assertThat(relation.rows())
             .extracting(r -> r.coordinate().getTypeName() + "." + r.coordinate().getFieldName())

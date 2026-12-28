@@ -9,17 +9,12 @@ import com.palantir.javapoet.TypeName;
  * The {@code catch} arm of a synchronous fetcher entry point: how a throw reaches the generated
  * error router, and what the router is asked to do with it.
  *
- * <p>The primitives ({@link #redactArm}, {@link #outcomeArm}) take the generated classes they
+ * <p>The primitives ({@link #redact}, {@link #redactArm}) take the generated classes they
  * name.
  */
 public final class ErrorDispatchFragments {
 
     private ErrorDispatchFragments() {}
-
-    private static final ClassName DATA_FETCHER_RESULT =
-        ClassName.get("graphql.execution", "DataFetcherResult");
-    private static final ClassName THROWABLE = ClassName.get(Throwable.class);
-    private static final ClassName LIST = ClassName.get(java.util.List.class);
 
     /** The {@code Outcome} unit's success arm. */
     private static final String SUCCESS_CLASS = "Success";
@@ -40,43 +35,10 @@ public final class ErrorDispatchFragments {
     }
 
     /**
-     * The {@code Outcome}-wrapped arm: asks {@code ErrorRouter.claim} for the link of the throw's
-     * cause chain the channel's handlers claim, in dispatch order (a database error's
-     * {@code DATABASE} handlers, then the {@code GENERIC} ones); a claimed cause returns
-     * {@code ErrorList(List.of(cause))} as the entry point's data, which the payload's errors
-     * field reads off its source. An unmatched throw falls through to {@link #redactArm}, the
-     * same disposition a fetcher without a channel gets, so an unclaimed client exception
-     * surfaces its own message rather than redacting.
-     */
-    public static CodeBlock outcomeArm(ClassName errorMappingsClass,
-            String mappingsConstantName, TypeName valueType, ClassName errorListClass,
-            ClassName errorRouterClass) {
-        return outcomeArm(errorMappingsClass, mappingsConstantName, valueType, errorListClass,
-            errorRouterClass, "e");
-    }
-
-    /** {@link #outcomeArm} over the throwable local named {@code throwableVar}. */
-    public static CodeBlock outcomeArm(ClassName errorMappingsClass,
-            String mappingsConstantName, TypeName valueType, ClassName errorListClass,
-            ClassName errorRouterClass, String throwableVar) {
-        return CodeBlock.builder()
-            .addStatement("$T claimed = $T.claim($L, $T.$L, env)",
-                THROWABLE, errorRouterClass, throwableVar, errorMappingsClass, mappingsConstantName)
-            .add("if (claimed != null) {\n")
-            .indent()
-            .add("return $T.<$T>newResult().data(new $T<>($T.of(claimed))).build();\n",
-                DATA_FETCHER_RESULT, valueType, errorListClass, LIST)
-            .unindent()
-            .add("}\n")
-            .add(redactArm(errorRouterClass, throwableVar))
-            .build();
-    }
-
-    /**
      * The privacy disposition, as a bare expression over the named throwable local:
      * {@code ErrorRouter.surfaceClientErrorOrRedact(<var>, env)}. A client exception surfaces its
      * own message; every other throwable redacts to a correlation id. It is the whole arm on a
-     * fetcher without a channel and the unmatched tail of {@link #outcomeArm}. Shared by the
+     * fetcher without a channel and the unmatched tail of a channel's claim. Shared by the
      * synchronous catch arms and the asynchronous {@code .exceptionally} tails, which is why it
      * is an expression rather than a statement.
      */
