@@ -76,7 +76,7 @@ input FilmIdsByItemInput { items: [FilmIdItem!]! }
 input FilmIdGroup { items: [FilmIdItem!]! }
 input FilmIdsListedInput { items: [FilmIdItem!]!, groups: [FilmIdGroup!]! }
 input EveryFillInner { deep: String }
-input EveryFillInput { ids: [Int!], inner: EveryFillInner, count: Int! }
+input EveryFillInput { ids: [Int!], inner: EveryFillInner }
 enum FilmMood { HAPPY, SAD }
 input FilmMoodInput { mood: FilmMood }
 input FilmMoodItem { mood: FilmMood }
@@ -97,10 +97,10 @@ type Query {
   callFilmsByListPath(input: FilmIdsByItemInput!): [Film] @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService",
       method: "filmsByListPath", argMapping: "filmIds: input.items.id"})
-  callEveryFill(limit: Int, input: EveryFillInput): String @service(service: {
+  callEveryFill(limit: Int, input: EveryFillInput, count: Int!): String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FillShapeService",
       method: "everyFill",
-      argMapping: "ids: input.ids, deep: input.inner.deep, count: input.count, summary: $session, label: $session.label"},
+      argMapping: "ids: input.ids, deep: input.inner.deep, summary: $session, label: $session.label"},
       contextArguments: ["userId"])
   callMoods(moodName: FilmMood, input: FilmMoodInput, moods: [FilmMood!]): String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FillShapeService",

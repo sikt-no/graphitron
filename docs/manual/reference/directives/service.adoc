@@ -97,7 +97,7 @@ Since a name is all that binds a value parameter, the class must be compiled wit
 without it every such parameter is refused once at the `@service` (`PARAMETER_NAMES_MISSING`).
 
 A parameter an `argMapping` entry names is that entry's, even where the entry's path lands nowhere;
-the entry's own error reports it, and nothing else stands in. Four refusals name the parameter at
+the entry's own error reports it, and nothing else stands in. Five refusals name the parameter at
 the `@service`, and one names what the client sends:
 
 * *Unfilled*: nothing above reaches it. Name it after its argument, or bind it in `argMapping` or
@@ -113,6 +113,10 @@ the `@service`, and one names what the client sends:
   A list reaches a `List` or a `Collection` as graphql-java delivers it, and a `Set` or an array
   copied in the list's order, whether its elements are scalars, enum constants or beans built from
   input objects.
+* *Primitive taking null* (`PRIMITIVE_BOUND_TO_NULLABLE`): the argument or input field a primitive
+  parameter or bean member takes, an `int` or a `boolean`, is nullable, or is read through an input
+  object that is, and a primitive has no null to take. Make the argument non-null, or declare the
+  boxed type, `Integer` for `int`.
 * *Missing constant* (`ENUM_CONSTANT_MISSING`): a GraphQL enum value it takes as a Java enum constant
   names no constant the enum declares, its `@field(name:)` or else its own name, so `Enum.valueOf`
   would throw when a client sends it. A list of enum values taken as a `List`, a `Set` or an array

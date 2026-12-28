@@ -84,3 +84,41 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
                     WHERE a.source_name = oc.table_source_name AND a.table_schema = oc.table_schema
                       AND a.table_name = oc.table_name AND a.column_name = oc.column_name)
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
+UNION ALL
+-- A primitive parameter bound to a value the client may leave out or send as null: an argument or input
+-- field whose type, or that of an input object above it, is nullable, reaching a parameter declared
+-- int, boolean or another primitive, which has no null to take. A generated scalar's component is the
+-- decoded scalar's to state. At the argument or input field, the detail the parameter's type.
+SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+       'PRIMITIVE_BOUND_TO_NULLABLE', MIN(dc.declared_class), 'occurrence-builds'
+  FROM graphitron_occurrence_binding_parameter cp
+  JOIN graphitron_occurrence_binding_extraction e
+    ON e.graph_name = cp.graph_name AND e.coordinate = cp.coordinate AND e.bound = cp.bound
+  JOIN graphitron_occurrence_call_declared_parameter_class dc
+    ON dc.graph_name = cp.graph_name AND dc.coordinate = cp.call_coordinate AND dc.call = cp.call
+   AND dc.position = cp.position
+  JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.coordinate
+  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
+ WHERE cp.graph_name = ?1 AND e.extraction <> 'SCALAR_COMPONENT'
+   AND dc.declared_class IN ('boolean', 'byte', 'char', 'short', 'int', 'long', 'float', 'double')
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
+                WHERE st.graph_name = cp.graph_name AND st.coordinate = cp.coordinate AND NOT st.non_null)
+ GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
+UNION ALL
+-- The same at a member of the class an input object is built into: an input field of a nullable type
+-- filling a primitive record component or setter. At the input field, the detail the member's type.
+SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+       'PRIMITIVE_BOUND_TO_NULLABLE', MIN(ws.slot_type), 'occurrence-builds'
+  FROM graphitron_occurrence_binding_member bm
+  JOIN code_write_slot ws
+    ON ws.source_name = bm.slot_source_name AND ws.class_name = bm.class_name
+   AND ws.method_name = bm.slot_method_name AND ws.descriptor = bm.slot_descriptor
+   AND ws.position = bm.slot_position
+  JOIN graphitron_occurrence o ON o.graph_name = bm.graph_name AND o.coordinate = bm.coordinate
+  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
+ WHERE bm.graph_name = ?1
+   AND ws.slot_type IN ('boolean', 'byte', 'char', 'short', 'int', 'long', 'float', 'double')
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
+                WHERE st.graph_name = bm.graph_name AND st.coordinate = bm.coordinate
+                  AND st.step_coordinate = bm.coordinate AND NOT st.non_null)
+ GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column

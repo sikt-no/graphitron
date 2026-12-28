@@ -1,0 +1,5 @@
+Reported at the argument or input field, the detail naming the primitive type it binds.
+
+A value the client may leave out or send as null cannot reach a primitive: an `int`, a `boolean` or any other primitive Java type has no null to take, so the call would fail at the first request without the value. The value is nullable where its own type is, and at a parameter also where an input object it is read through is, since an absent input object leaves the fields under it absent too. This holds for a parameter of a `@service`, a `@condition` or a `@routine` and for a member of the class an input object is built into alike.
+
+*Next step.* Make the argument or input field non-null, and at a parameter every input object it is read through, or declare the parameter or member as the boxed type, such as `Integer` for `int`.

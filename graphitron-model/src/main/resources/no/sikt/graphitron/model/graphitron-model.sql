@@ -18305,6 +18305,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A list of input objects fills no member of the class its parent is built into, or sits under a jOOQ record, and a grouping fills the enclosing object once, which a list has no one value for: give the class a member for the list, or make the field one input object.'),
   ('MEMBER_UNFILLED', 'error', 'GRAPHITRON', 'GRAPHITRON_MEMBER_UNFILLED',
    'A record an input object is built into has a component no input field fills, and its canonical constructor takes every component, so there is no value to pass: add a field named after the component, its @field(name:) for a @service and its own name for a @condition, or give the record no such component.'),
+  ('PRIMITIVE_BOUND_TO_NULLABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_PRIMITIVE_BOUND_TO_NULLABLE',
+   'An argument or input field the client may leave out or send as null binds a primitive parameter or member, such as an int or a boolean, which has no null to take: make the argument or input field non-null, or declare the parameter or member as the boxed type, such as Integer.'),
   ('MEMBER_FILLED_TWICE', 'error', 'GRAPHITRON', 'GRAPHITRON_MEMBER_FILLED_TWICE',
    'Two input fields fill one member of one object, and nothing says which value it takes: rename one, or remove one. Node ids decoding into one record member are one record and allowed.'),
   ('NODE_FETCHER_WITHOUT_ID', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_FETCHER_WITHOUT_ID',

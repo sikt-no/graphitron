@@ -130,7 +130,7 @@ class FillEmitterTest {
     void eachFillReadsItsValueAsTheParameterTakesIt() throws Exception {
         var dsl = DSL.using(SQLDialect.POSTGRES);
         var arguments = Map.<String, Object>of("limit", 5,
-            "input", Map.of("ids", List.of(1, 2), "inner", Map.of("deep", "down"), "count", 3));
+            "input", Map.of("ids", List.of(1, 2), "inner", Map.of("deep", "down")), "count", 3);
         var values = (Object[]) probes.get("root").invoke(null, env(arguments), dsl);
         assertThat(values[0]).isSameAs(dsl);
         assertThat(values[1]).isEqualTo(5);
@@ -144,7 +144,7 @@ class FillEmitterTest {
 
     @Test
     void anInputFieldUnderAnAbsentInputObjectIsNull() throws Exception {
-        var values = (Object[]) probes.get("root").invoke(null, env(Map.of("limit", 5)),
+        var values = (Object[]) probes.get("root").invoke(null, env(Map.of("limit", 5, "count", 3)),
             DSL.using(SQLDialect.POSTGRES));
         assertThat(values[2]).isNull();
         assertThat(values[3]).isNull();

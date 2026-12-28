@@ -1,0 +1,38 @@
+# A primitive parameter or member bound to a value the client may leave out or send as null, which a
+# primitive has no null to take: an Int argument reaching an int parameter, an Int! input field read
+# through a nullable input object, and an Int input field filling an int record component. Near
+# misses draw nothing: an Int! argument reaching the int, an Int reaching an Integer, and an Int!
+# input field filling the int component of a bean built from a nullable input object, which is
+# built only where the object is sent.
+
+input CountInput { count: Int! }
+input CountedInput { count: Int }
+input CountedNonNullInput { count: Int! }
+
+type Query {
+  nullableCount(count: Int): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PrimitiveParameterService", method: "byCount"})
+  nullableParent(in: CountInput): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PrimitiveParameterService", method: "byCount",
+      argMapping: "count: in.count"})
+  nullableMember(counted: CountedInput!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PrimitiveParameterService", method: "byCounted"})
+  nonNullCount(count: Int!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PrimitiveParameterService", method: "byCount"})
+  boxedCount(count: Int): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PrimitiveParameterService", method: "byBoxedCount"})
+  nonNullMember(counted: CountedNonNullInput): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PrimitiveParameterService", method: "byCounted"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'PRIMITIVE_BOUND_TO_NULLABLE'", rows: """
+  code,                        coordinate
+  PRIMITIVE_BOUND_TO_NULLABLE, Query.nullableCount(count:)
+  PRIMITIVE_BOUND_TO_NULLABLE, CountInput.count
+  PRIMITIVE_BOUND_TO_NULLABLE, CountedInput.count
+  """)
+
+# The near misses draw no refusal at all.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site",
+    where: "coordinate IN ('Query.nonNullCount', 'Query.nonNullCount(count:)', 'Query.boxedCount', 'Query.boxedCount(count:)', 'CountedNonNullInput.count', 'Query.nonNullMember', 'Query.nonNullMember(counted:)')")
