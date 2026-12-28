@@ -988,7 +988,8 @@ consider an sql query a private thing and each emitter should have its own").
     landings goes on with the nodes below until Alf says otherwise. The read admission is a stored
     verdict, and `ReadAdmission.Exclusion` names what the walk still loads: `ROUTINE_STEP`,
     `TABLE_PARTICIPANTS` and `SINGLE_RECORD`, each with a node below or elsewhere in this graph, and
-    `LOOKUP`, `ROUTINE` and `KEY`. Each landing deletes an exclusion and the walk pieces it was the
+    `LOOKUP`, `ROUTINE` and `KEY`. `TENANT_SLOT` is still a stored exclusion
+    (`graphitron_occurrence_read_placement_exclusion_rule.sql`), with a node below. Each landing deletes an exclusion and the walk pieces it was the
     last reader of, and `EmissionCensusTest` counts the remainder by reason. The rulings that came
     with the work, all on R1274: no child shape is refused to empty the walk, the store takes every
     shape the walk still reads (S); the load is not discriminator-specific, a discriminated child
@@ -996,7 +997,7 @@ consider an sql query a private thing and each emitter should have its own").
     goes when no stored exclusion can still route a shape to it, not when the example's census shows
     none on it (AK); a child page over a path keeps the path's join, so a target row reached twice
     is answered twice (AA); a tenant fan-out on a field a routine answers is deferred as
-    `TENANT_FAN_OUT_ON_ROUTINE` (AO). `batchedRow` and `LaunchSource.CorrelatedChain` outlive these
+    `TENANT_FAN_OUT_ON_ROUTINE` (AO), two questions on it still open in R1274's text; every list `CONDITION` and `KEY` held back is taken, for every list (AM); `$parentKeys` means the parents' primary keys and nothing else (AN). `batchedRow` and `LaunchSource.CorrelatedChain` outlive these
     nodes while `@lookupKey` children and the `@splitQuery` pivot read them (R1228's nodes).
     * **A child whose path ends in a routine's rows is loaded.** `open`. R1274's landing 7j2, ruling
       AF. A path stepping on from the routine to a table is loaded already, the routine called per
@@ -1036,6 +1037,20 @@ consider an sql query a private thing and each emitter should have its own").
       `buildTableInterfaceFieldFetcher` with `buildJoinPathCondition` goes once its last reader has;
       a single inline discriminated child flips with every single child in one commit (AJ). A
       `feat`: one statement per parent becomes a load.
+    * **A child routed by a column on its parent row is loaded.** `open`. The tail of R1274's
+      landing 7i, ruling AP: then the children `TENANT_SLOT` holds back, a landing of its own (AP):
+      the tenant slot names the parent column the tenant is read from, the load groups its parents
+      by that column's value and runs once per tenant present, and `TENANT_SLOT` goes, with the
+      walk's tenant-slot child reads.
+    * **"No key" is no row.** `open`. The tail of R1274's landing 7i: the four source-key rules
+      (selected, handed, member, service) write a row only for a key that exists, so
+      `graphitron_occurrence_source_key.key_constraint` becomes `NOT NULL` and its readers lose
+      their empty-constraint branches, and `KEY_TABLE_WITHOUT_PRIMARY_KEY` is raised where the
+      relation lacks a row for a producer that takes keys off its parent, which needs that subject
+      set stated first, as each rule now derives it inside its own query. A child `@lookupKey` under
+      a table with no primary key, which today counts as a read only because the empty row exists,
+      is refused there by the same code rather than falling out of the store's reads; and the other
+      defects joining the relation stop firing beside the refusal for such a field.
     * **The exclusions `LOOKUP`, `ROUTINE` and `KEY` hold nothing.** `open`. `LOOKUP` is a child
       `@lookupKey`, whose nodes are this graph's; `ROUTINE` is rows a routine returns, deferred as a
       polymorphic return; `KEY` is a producer no source-key rule states, such as a path stepping
