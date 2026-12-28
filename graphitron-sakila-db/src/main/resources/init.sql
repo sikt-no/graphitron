@@ -421,6 +421,13 @@ CREATE TABLE party_company (
 --
 -- jti_event_stream is a parent of events: jti_event.stream_id references it, so a stream's events are
 -- a child connection over the discriminated interface on jti_event, read per stream.
+--
+-- jti_event_note's language_id is no foreign key: a participant's @construct fills a stub from it.
+--
+-- jti_entry (+ jti_entry_detail) is a base whose rows are identified by (entry_no, entry_kind), entry_no
+-- repeating across kinds, and a detail table keyed by entry_no alone whose foreign key (entry_no,
+-- entry_kind) references that unique pair: the key the foreign key covers, entry_no, meets two base
+-- rows, so a participant row is looked up by every column of the foreign key, not by the key alone.
 -- -------------------------
 
 CREATE TABLE jti_event_stream (
@@ -443,6 +450,7 @@ CREATE TABLE jti_event_note (
     event_kind  varchar(20) NOT NULL,
     note        text,
     changed_by  int,
+    language_id int,
     CONSTRAINT jti_event_note_event_fk
         FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind),
     CONSTRAINT jti_event_note_changed_by_fk
@@ -492,6 +500,22 @@ CREATE TABLE jti_event_memo (
         FOREIGN KEY (event_id, event_kind) REFERENCES jti_event (event_id, event_kind),
     CONSTRAINT jti_event_memo_ledger_fk
         FOREIGN KEY (event_id) REFERENCES jti_ledger (ledger_id)
+);
+
+CREATE TABLE jti_entry (
+    entry_seq   serial      PRIMARY KEY,
+    entry_no    int         NOT NULL,
+    entry_kind  varchar(20) NOT NULL,
+    label       varchar(64),
+    UNIQUE (entry_no, entry_kind)
+);
+
+CREATE TABLE jti_entry_detail (
+    entry_no    int         PRIMARY KEY,
+    entry_kind  varchar(20) NOT NULL,
+    detail      varchar(64),
+    CONSTRAINT jti_entry_detail_entry_fk
+        FOREIGN KEY (entry_no, entry_kind) REFERENCES jti_entry (entry_no, entry_kind)
 );
 
 CREATE TABLE jti_event_badge (
@@ -703,8 +727,32 @@ INSERT INTO jti_event (event_kind, title, stream_id) VALUES
     ('NOTE',  'Detached note', 2),
     ('ARCHIVED', 'Old minutes', 2);
 
+INSERT INTO jti_event_note (event_id, event_kind, note, language_id) VALUES
+    (1, 'NOTE', 'Agenda first', 2);
+
+-- Events of kinds Event's participants do not state, so no page of Event holds them: a MINUTES event,
+-- whose participant shares jti_event_note with NOTE's, and a FLAG event, whose participant's join to
+-- jti_event is declared. Both are read through Happening.
+INSERT INTO jti_event (event_kind, title, stream_id) VALUES
+    ('MINUTES', 'Minutes of kickoff', NULL),
+    ('FLAG',    'Flagged launch', NULL);
+
 INSERT INTO jti_event_note (event_id, event_kind, note) VALUES
-    (1, 'NOTE', 'Agenda first');
+    (6, 'MINUTES', 'Decisions recorded');
+
+INSERT INTO jti_event_flag (event_id, event_kind, flagged) VALUES
+    (7, 'FLAG', true);
+
+-- Entry 1 is both an ALPHA and a BETA row of jti_entry; only the ALPHA one has a detail row, so the
+-- BETA one has none, though the detail row's entry_no is its own.
+INSERT INTO jti_entry (entry_no, entry_kind, label) VALUES
+    (1, 'ALPHA', 'first alpha'),
+    (1, 'BETA',  'first beta'),
+    (2, 'BETA',  'second beta');
+
+INSERT INTO jti_entry_detail (entry_no, entry_kind, detail) VALUES
+    (1, 'ALPHA', 'alpha detail'),
+    (2, 'BETA',  'beta detail');
 
 INSERT INTO jti_event_badge (event_id, event_kind, badge) VALUES
     (2, 'BADGE', 'gold');

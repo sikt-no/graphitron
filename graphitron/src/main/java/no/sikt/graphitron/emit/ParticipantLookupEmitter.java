@@ -13,9 +13,9 @@ import java.util.List;
 
 /**
  * Emits a participant on a table of its own from {@link ParticipantLookupQuery}'s rows: its lookup, the
- * participant rows a page of the shared table specialises, read by the key the participant's join
- * covers through a local {@link KeyedValues} table, and its shape, the fields a page row with no
- * participant row answers as nulls. {@link DiscriminatedRootEmitter#participantHelpers} renders both
+ * participant rows a page of the shared table specialises, read by every column of the participant's
+ * join through a local {@link KeyedValues} table, and its shape, the fields a page row with no
+ * participant row answers as nulls, a nesting field's absence as true. {@link DiscriminatedRootEmitter#participantHelpers} renders both
  * beside a discriminated read, at a root or under a parent.
  */
 public final class ParticipantLookupEmitter {
@@ -171,7 +171,7 @@ public final class ParticipantLookupEmitter {
      * The fields {@code row}'s lookup selects for each participant row it finds, by
      * {@link #participantLookup}'s own selection and projection and with no statement run: what a page
      * row the lookup found no participant row for answers its participant's fields under, each
-     * {@code null}. Empty where the selection holds nothing to read off the participant's row.
+     * {@code null} but a nesting field's absence, which is true. Empty where the selection holds nothing to read off the participant's row.
      */
     public static MethodSpec participantShape(ParticipantLookupQuery.Row row, String methodName,
                                               ClassName projection, ClassName selectionOccurrences,

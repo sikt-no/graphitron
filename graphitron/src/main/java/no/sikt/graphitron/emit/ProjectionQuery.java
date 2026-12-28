@@ -115,12 +115,13 @@ public final class ProjectionQuery {
 
     /**
      * One step of a join path, in path order: the table it steps from, the table it reaches with
-     * the constants class and field that reach it, the column pairs it joins on, none for a step
+     * the constants class and field that reach it and the table class an alias of it is declared as,
+     * the column pairs it joins on, none for a step
      * joining otherwise, and the condition method that joins it or, beside its pairs, filters it,
      * null where none is stated.
      */
     public record Step(int position, TableKey from, TableKey to, String constantsClassName, String javaFieldName,
-                       List<Pair> pairs, StepMethod method) {
+                       String tableClassName, List<Pair> pairs, StepMethod method) {
         public Step {
             pairs = List.copyOf(pairs);
         }
@@ -744,7 +745,7 @@ public final class ProjectionQuery {
         var sm = GRAPHITRON_JOIN_PATH_STEP_METHOD;
         return multiset(
             select(js.POSITION, js.FROM_SOURCE_NAME, js.FROM_SCHEMA, js.FROM_TABLE, js.TO_SOURCE_NAME, js.TO_SCHEMA,
-                    js.TO_TABLE, ss.TABLES_CLASS_FQN, st.JOOQ_NAME,
+                    js.TO_TABLE, ss.TABLES_CLASS_FQN, st.JOOQ_NAME, st.CLASS_FQN,
                     multiset(select(fc.JOOQ_NAME, tc.JOOQ_NAME, fc.BINDING_TYPE, tc.BINDING_TYPE)
                         .from(sc)
                         .join(fc).on(fc.SOURCE_NAME.eq(sc.FROM_SOURCE_NAME), fc.TABLE_SCHEMA.eq(sc.FROM_SCHEMA),
@@ -767,7 +768,7 @@ public final class ProjectionQuery {
                 .orderBy(js.POSITION))
             .convertFrom(rs -> rs.map(r -> new Step(r.value1(),
                 new TableKey(r.value2(), r.value3(), r.value4()), new TableKey(r.value5(), r.value6(), r.value7()),
-                r.value8(), r.value9(), r.value10(), method(r.value11()))));
+                r.value8(), r.value9(), r.value10(), r.value11(), method(r.value12()))));
     }
 
     /**

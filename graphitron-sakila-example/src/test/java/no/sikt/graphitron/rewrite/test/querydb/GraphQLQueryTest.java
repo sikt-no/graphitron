@@ -13044,6 +13044,128 @@ class GraphQLQueryTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void happenings_twoParticipantsOnOneDetailTableAndADeclaredJoinEachReadTheirOwnRows() {
+        // Happening's participants: HappeningNote and HappeningMinutes both on jti_event_note, both
+        // selecting its note, and HappeningFlag on jti_event_flag over its declared join. Each with
+        // rows on the page is looked up once, and a note is read only for the participant whose kind
+        // its row carries.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            { happenings {
+                __typename
+                eventId
+                title
+                ... on HappeningNote { note }
+                ... on HappeningMinutes { note }
+                ... on HappeningFlag { flagged }
+            } }
+            """);
+        assertThat(QUERY_COUNT.get()).as("the page and one lookup per participant on it").isEqualTo(4);
+        var byId = ((List<Map<String, Object>>) data.get("happenings")).stream()
+            .collect(java.util.stream.Collectors.toMap(i -> (Integer) i.get("eventId"), i -> i));
+        assertThat(byId).containsOnlyKeys(1, 4, 6, 7);
+        assertThat(byId.get(1)).containsEntry("__typename", "HappeningNote").containsEntry("note", "Agenda first");
+        assertThat(byId.get(4)).containsEntry("__typename", "HappeningNote").containsEntry("note", null);
+        assertThat(byId.get(6)).containsEntry("__typename", "HappeningMinutes").containsEntry("title", "Minutes of kickoff")
+            .containsEntry("note", "Decisions recorded");
+        assertThat(byId.get(7)).containsEntry("__typename", "HappeningFlag").containsEntry("title", "Flagged launch")
+            .containsEntry("flagged", true);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void happenings_aConditionArgumentNarrowsThePageAndTheLookupsFollowIt() {
+        // The @condition argument narrows the page; only the participant left on it is looked up.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("""
+            { happenings(titlePrefix: "Minutes") {
+                __typename
+                eventId
+                ... on HappeningNote { note }
+                ... on HappeningMinutes { note }
+                ... on HappeningFlag { flagged }
+            } }
+            """);
+        assertThat(QUERY_COUNT.get()).as("the page and HappeningMinutes' lookup").isEqualTo(2);
+        assertThat((List<Map<String, Object>>) data.get("happenings")).singleElement()
+            .satisfies(i -> assertThat(i).containsEntry("__typename", "HappeningMinutes").containsEntry("eventId", 6)
+                .containsEntry("note", "Decisions recorded"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void entries_aBaseRowReachesOnlyTheDetailRowThatSpecialisesIt() {
+        // jti_entry holds entry_no 1 as an ALPHA and a BETA row; jti_entry_detail holds entry_no 1 for
+        // ALPHA only. The BETA row with entry_no 1 has no detail row, though one shares its entry_no.
+        Map<String, Object> data = execute("""
+            { entries {
+                __typename
+                entryNo
+                label
+                ... on EntryAlpha { detail }
+                ... on EntryBeta { detail }
+            } }
+            """);
+        var byLabel = ((List<Map<String, Object>>) data.get("entries")).stream()
+            .collect(java.util.stream.Collectors.toMap(i -> (String) i.get("label"), i -> i));
+        assertThat(byLabel.get("first alpha")).containsEntry("__typename", "EntryAlpha").containsEntry("detail", "alpha detail");
+        assertThat(byLabel.get("first beta")).containsEntry("__typename", "EntryBeta").containsEntry("entryNo", 1)
+            .containsEntry("detail", null);
+        assertThat(byLabel.get("second beta")).containsEntry("__typename", "EntryBeta").containsEntry("detail", "beta detail");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void allEvents_aParticipantsOwnRowAnswersConstructNodeIdExternalAndReferenceFields() {
+        // Every one of these is read off EventNote's own row, looked up after the page: a stub its
+        // language_id fills, an id its event_id encodes, a helper over its note, the base's title over
+        // a join hop carrying a condition, and a stream a condition reaches off jti_event_note.
+        Map<String, Object> data = execute("""
+            { allEvents {
+                eventId
+                ... on EventNote { language { languageId } noteRef noteLength kickoffTitle streamName }
+            } }
+            """);
+        var byId = ((List<Map<String, Object>>) data.get("allEvents")).stream()
+            .collect(java.util.stream.Collectors.toMap(i -> (Integer) i.get("eventId"), i -> i));
+        assertNoteFields(byId);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventStreams_aParticipantsOwnRowAnswersTheSameFieldsUnderAChildConnection() {
+        Map<String, Object> data = execute("""
+            { eventStreams { events { nodes {
+                eventId
+                ... on EventNote { language { languageId } noteRef noteLength kickoffTitle streamName }
+            } } } }
+            """);
+        var byId = new java.util.HashMap<Integer, Map<String, Object>>();
+        for (var stream : (List<Map<String, Object>>) data.get("eventStreams")) {
+            for (var node : (List<Map<String, Object>>) ((Map<String, Object>) stream.get("events")).get("nodes")) {
+                byId.put((Integer) node.get("eventId"), node);
+            }
+        }
+        assertNoteFields(byId);
+    }
+
+    private static void assertNoteFields(Map<Integer, Map<String, Object>> byId) {
+        assertThat(byId.get(1))
+            .containsEntry("language", Map.of("languageId", 2))
+            .containsEntry("noteRef", no.sikt.graphitron.generated.util.NodeIdEncoder.encode("EventNoteRef", 1))
+            .containsEntry("noteLength", 12)
+            .containsEntry("kickoffTitle", "Kickoff")
+            .containsEntry("streamName", "Planning");
+        assertThat(byId.get(4)).as("a note with no note row: its id is its key, which the page row carries")
+            .containsEntry("language", null)
+            .containsEntry("noteRef", no.sikt.graphitron.generated.util.NodeIdEncoder.encode("EventNoteRef", 4))
+            .containsEntry("noteLength", null)
+            .containsEntry("kickoffTitle", null)
+            .containsEntry("streamName", null);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void allEvents_looksUpEachDetailParticipantOnThePageOnce() {
         // Event's participants: EventPlain on jti_event itself, EventNote and EventBadge on detail
         // tables joined by keys beyond their own primary key. The page reads jti_event, the row of a

@@ -11,6 +11,7 @@ import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmEndorsement;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmsForActor;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.JtiEvent;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.JtiEventNote;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.JtiEventStream;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Language;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Payment;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Rental;
@@ -228,6 +229,25 @@ public final class ReferencePathConditionFixtures {
      */
     public static Condition noteEventTitled(JtiEventNote note, JtiEvent event) {
         return event.TITLE.isNotNull();
+    }
+
+    /**
+     * A {@code {key:, condition:}} hop on a joined-table participant's join to its base that the rows
+     * tell apart: the base row only where its title starts with "Kick". Event 1's note reaches it and
+     * event 4 has no note row, so a participant field over this hop answers on one and not the other.
+     */
+    public static Condition noteEventKickoff(JtiEventNote note, JtiEvent event) {
+        return event.TITLE.startsWith("Kick");
+    }
+
+    /**
+     * A condition straight off a joined-table participant's table to a table no key of it reaches: the
+     * stream of the event the note specialises.
+     */
+    public static Condition noteStream(JtiEventNote note, JtiEventStream stream) {
+        var event = no.sikt.graphitron.rewrite.test.jooq.public_.Tables.JTI_EVENT;
+        return DSL.exists(DSL.selectOne().from(event)
+            .where(event.EVENT_ID.eq(note.EVENT_ID), event.STREAM_ID.eq(stream.STREAM_ID)));
     }
 
     /**

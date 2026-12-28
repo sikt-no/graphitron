@@ -234,7 +234,7 @@ class EmissionCensusTest {
             "Query.filmsWithImplicitInput film", "Query.filmsWithImplicitInputOuterOverride film",
             "Query.filmsWithInputFieldCondition film", "Query.filmsWithInputFieldOverride film",
             "Query.filmsWithMultiImplicit film", "Query.filmsWithNestedImplicit film",
-            "Query.inventoryItemsByIds inventory", "Query.languagesByKeyFiltered language",
+            "Query.happenings jti_event", "Query.inventoryItemsByIds inventory", "Query.languagesByKeyFiltered language",
             "Query.languagesByKeyGenerated language", "Query.levelIntervals level_interval", "Query.namedCitiesByCountryName city",
             "Query.occupantById customer", "Query.occupantById staff",
             "Query.occupantByOptionalId customer", "Query.occupantByOptionalId staff",
@@ -360,11 +360,11 @@ class EmissionCensusTest {
             "ContentEntry", "ConverterCampus",
             "ConverterCampusTerm", "ConverterIdChange", "ConverterOrg", "ConverterSite", "DisplayAccount",
             "DisplayPerson", "DivergedCampusRef", "DivergedChildRef", "DivergedLabelSide", "DivergedOrgSide",
-            "DivergedRefChild", "DivergedRefOrg", "Email", "Event", "EventBadge", "EventNote", "EventPlain", "EventStream", "FanDetail", "FanLabelled", "FanLabelledAlpha",
+            "DivergedRefChild", "DivergedRefOrg", "Email", "Entry", "EntryAlpha", "EntryBeta", "Event", "EventBadge", "EventNote", "EventPlain", "EventStream", "FanDetail", "FanLabelled", "FanLabelledAlpha",
             "FanLabelledBeta", "FanMark", "FanOwner", "FanTarget",
             "FilmBookmark", "FilmCategoryNode", "FilmContent", "FilmEndorsement", "FilmEndorsementNode",
             "FilmEntry",
-            "FilmInventory", "HostLabelsComputedRow", "HostLabelsRow", "HostLanguageNames", "Individual",
+            "FilmInventory", "Happening", "HappeningFlag", "HappeningMinutes", "HappeningNote", "HostLabelsComputedRow", "HostLabelsRow", "HostLanguageNames", "Individual",
             "InvCondMember", "Inventory", "InventoryItem",
             "InventoryUnit", "KeyedCategoryFilmCount", "KeyedNode", "LanguageAlias", "LanguageNode", "LevelInterval", "Mailbox", "Milestone", "MilestoneEvent", "NamedCity",
             "PagedA", "PagedB", "PagedGroup", "Party", "PartyCircle", "Payment", "PaymentLegacyProbe", "Person", "PresenceDetail",
@@ -423,7 +423,7 @@ class EmissionCensusTest {
                 "PresenceHost.holdings", "PresenceHost.holdingsSplit", "Store.stock"))
             // Only nullable ones, each provable: columns, keyed references and scalars down a keyed path.
             .containsEntry("ALL", List.of("ConstructFilm.originalLanguage", "ConstructFilm.rated", "ConstructLanguage.stub",
-                "FanAlpha.alphaPlacement", "FanBeta.betaPlacement", "Film.blurb", "Film.detailsForMethod",
+                "EventNote.language", "FanAlpha.alphaPlacement", "FanBeta.betaPlacement", "Film.blurb", "Film.detailsForMethod",
                 "Film.enumLiteralNestFirst", "Film.enumLiteralNestSecond", "Film.info.meta",
                 "Film.original", "Film.sameRowNested",
                 "Film.spoken", "Film.summary", "PivotNestingHost.labels",
@@ -446,11 +446,11 @@ class EmissionCensusTest {
     @Test
     void theCensusOfTheExampleSchemasNestingTypes() {
         var flip = ProjectionFlip.of(projections, ProjectionEmitter.emitAll(projections, "census"), roots,
-            sessionTypes, reaches, ConstructEmission.none());
+            sessionTypes, reaches, ConstructEmission.none(), childLoads);
         assertThat(flip.nestingTypes()).as("the nesting types the store emits")
-            .containsExactly("CityNames", "ConstructedLanguage", "FilmRatingStub", "LanguageStub");
+            .containsExactly("CityNames", "ConstructedLanguage", "FilmRatingStub", "LanguageStub", "NoteLanguage");
         assertThat(flip.units().keySet()).as("the units the store emits in place of the walk's")
-            .containsExactly("ConstructFilm", "ConstructLanguage", "NamedCity");
+            .containsExactly("ConstructFilm", "ConstructLanguage", "EventNote", "NamedCity");
         var held = new TreeMap<String, List<String>>();
         flip.held().forEach((type, reason) -> held.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(type));
         // Each line goes as the units reaching its types flip; a type moving between lines is a change
@@ -647,7 +647,7 @@ class EmissionCensusTest {
                 "Query.customersByOccupantIds",
                 "Query.customersByOccupants", "Query.customersByTwoNames", "Query.customersInCityTwice", "Query.customersLivingWith", "Query.customersOfPrincipal",
                 "Query.customersSeenByUser", "Query.divergedRefChildren", "Query.divergedRefOrgs",
-                "Query.endorsementsByNodeId", "Query.eventStreams", "Query.eventsTitled", "Query.fanItem", "Query.filmActorByNodeId",
+                "Query.endorsementsByNodeId", "Query.entries", "Query.eventStreams", "Query.eventsTitled", "Query.fanItem", "Query.filmActorByNodeId",
                 "Query.filmActorBySingularCompositeNodeId", "Query.filmActorsByCompositeNodeIds",
                 "Query.filmActorsByIdKey", "Query.filmActorsByKey", "Query.filmActorsByNullableNodeIds", "Query.filmActorsByPairList",
                 "Query.filmActorsByPairs", "Query.filmActorsFaceted", "Query.filmById", "Query.filmSameRows",
@@ -678,7 +678,7 @@ class EmissionCensusTest {
                 "Query.filmsWithActors", "Query.filmsWithImplicitInput",
                 "Query.filmsWithImplicitInputOuterOverride", "Query.filmsWithInputFieldCondition",
                 "Query.filmsWithInputFieldOverride", "Query.filmsWithMultiImplicit",
-                "Query.filmsWithNestedImplicit", "Query.hostLabelRows", "Query.inventoryById",
+                "Query.filmsWithNestedImplicit", "Query.happenings", "Query.hostLabelRows", "Query.inventoryById",
                 "Query.inventoryItemsByIds", "Query.languageByKey", "Query.languageBySingleKey",
                 "Query.languagesByKeyFiltered", "Query.languagesByKeyGenerated", "Query.levelIntervals",
                 "Query.namedCitiesByCountryName", "Query.pagedGroups", "Query.partiesWhere",
@@ -842,7 +842,7 @@ class EmissionCensusTest {
                 "public_.FilmsForActorOrders#query$filmsForActorByRentalRate", "public_.InventoryOrders#film$Length",
                 "public_.InventoryOrders#filmDetailsCarrier$inventories", "public_.InventoryOrders#stockSheet$items",
                 "public_.InventoryOrders#tableKey",
-                "public_.JtiEventOrders#tableKey",
+                "public_.JtiEntryOrders#tableKey", "public_.JtiEventOrders#tableKey",
                 "public_.JtiEventStreamOrders#tableKey",
                 "public_.JtiSubjectOrders#tableKey",
                 "public_.KeyedNodeOrders#tableKey", "public_.LanguageOrders#tableKey",
@@ -927,7 +927,7 @@ class EmissionCensusTest {
                 "Query.customersInCityTwice query$customersInCityTwice", "Query.customersLivingWith query$customersLivingWith",
                 "Query.customersOfPrincipal query$customersOfPrincipal", "Query.customersSeenByUser tableKey",
                 "Query.divergedRefChildren query$divergedRefChildren", "Query.divergedRefOrgs query$divergedRefOrgs",
-                "Query.endorsementsByNodeId tableKey", "Query.eventStreams tableKey", "Query.eventsTitled tableKey",
+                "Query.endorsementsByNodeId tableKey", "Query.entries tableKey", "Query.eventStreams tableKey", "Query.eventsTitled tableKey",
                 "Query.filmActorBySingularCompositeNodeId tableKey", "Query.filmActorsByCompositeNodeIds tableKey",
                 "Query.filmActorsByNullableNodeIds tableKey", "Query.filmActorsByPairList tableKey",
                 "Query.filmActorsByPairs tableKey", "Query.filmActorsFaceted query$filmActorsFaceted",
@@ -977,7 +977,7 @@ class EmissionCensusTest {
                 "Query.filmsWithActors query$filmsWithActors", "Query.filmsWithImplicitInput tableKey",
                 "Query.filmsWithImplicitInputOuterOverride tableKey", "Query.filmsWithInputFieldCondition tableKey",
                 "Query.filmsWithInputFieldOverride tableKey", "Query.filmsWithMultiImplicit tableKey",
-                "Query.filmsWithNestedImplicit tableKey", "Query.hostLabelRows tableKey",
+                "Query.filmsWithNestedImplicit tableKey", "Query.happenings tableKey", "Query.hostLabelRows tableKey",
                 "Query.inventoryItemsByIds tableKey", "Query.levelIntervals query$levelIntervals",
                 "Query.namedCitiesByCountryName tableKey", "Query.pagedGroups tableKey", "Query.partiesWhere tableKey",
                 "Query.partyCircles tableKey", "Query.paymentsByParties query$paymentsByParties",

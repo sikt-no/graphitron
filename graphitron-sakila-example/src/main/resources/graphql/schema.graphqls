@@ -1453,6 +1453,17 @@ type Query {
     # jti_event under the page's known-value restriction, so the ARCHIVED row is in no bucket, and a
     # facet reached through jti_event_note_event_fk, counting the events each note value specialises.
     allEventsFaceted(filter: EventFacetFilter, first: Int, after: String): [Event!]! @asConnection
+    # Joined-table inheritance over jti_event where two participants share a detail table: NOTE and
+    # MINUTES both on jti_event_note, each selecting its note, and FLAG on jti_event_flag, whose join
+    # is declared since that table holds two keys to jti_event that both cover its primary key. The
+    # page reads jti_event and each participant with rows on it is looked up once, on its own.
+    happenings(
+        titlePrefix: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures", method: "titlePrefix"}, override: true)
+    ): [Happening!]!
+    # Joined-table inheritance over jti_entry, whose entry_no repeats across kinds: ALPHA and BETA both
+    # on jti_entry_detail, keyed by entry_no alone, its foreign key (entry_no, entry_kind) referencing
+    # the base's unique pair. Each base row reaches only the detail row that specialises it.
+    entries: [Entry!]!
 
     # R389 standalone use: a joined-table concrete type queried outside its interface. The fetcher
     # selects FROM party_individual and resolves the inherited displayName through the parent
@@ -5620,12 +5631,71 @@ type EventNote implements Event @table(name: "jti_event_note") @discriminator(va
     eventId: Int!   @field(name: "event_id")
     title:   String @reference(path: [{key: "jti_event_note_event_fk"}]) @field(name: "title")
     note:    String @field(name: "note")
+    # Read off the note's own row, looked up after the page: a stub its language_id fills, an id its
+    # event_id encodes, a term a helper computes over its note, the base's title over the join with a
+    # condition on the hop, and the stream a condition reaches straight off jti_event_note.
+    language:     NoteLanguage @construct(argMapping: "language_id: language_id")
+    noteRef:      ID @nodeId(typeId: "EventNoteRef", keyColumns: ["event_id"])
+    noteLength:   Int @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.EventExtensions", method: "noteLength"})
+    kickoffTitle: String @field(name: "title") @reference(path: [{key: "jti_event_note_event_fk", condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "noteEventKickoff"}}])
+    streamName:   String @field(name: "stream_name") @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "noteStream"}}])
 }
 
 type EventBadge implements Event @table(name: "jti_event_badge") @discriminator(value: "BADGE") {
     eventId: Int!   @field(name: "event_id")
     title:   String @reference(path: [{key: "jti_event_badge_event_fk"}]) @field(name: "title")
     badge:   String @field(name: "badge")
+}
+
+# The language a note names, for EventNote.language: a stub built off the note's own row.
+type NoteLanguage {
+    languageId: Int @field(name: "language_id")
+}
+
+# Joined-table inheritance over jti_event, for Query.happenings: two participants on jti_event_note,
+# both selecting its note column, and one on jti_event_flag whose join is declared.
+interface Happening @table(name: "jti_event") @discriminate(on: "event_kind") {
+    eventId: Int!   @field(name: "event_id")
+    title:   String @field(name: "title")
+}
+
+type HappeningNote implements Happening @table(name: "jti_event_note") @discriminator(value: "NOTE") {
+    eventId: Int!   @field(name: "event_id")
+    title:   String @reference(path: [{key: "jti_event_note_event_fk"}]) @field(name: "title")
+    note:    String @field(name: "note")
+}
+
+type HappeningMinutes implements Happening @table(name: "jti_event_note") @discriminator(value: "MINUTES") {
+    eventId: Int!   @field(name: "event_id")
+    title:   String @reference(path: [{key: "jti_event_note_event_fk"}]) @field(name: "title")
+    note:    String @field(name: "note")
+}
+
+type HappeningFlag implements Happening @table(name: "jti_event_flag")
+    @discriminator(value: "FLAG", reference: [{key: "jti_event_flag_event_fk"}]) {
+    eventId: Int!     @field(name: "event_id")
+    title:   String   @reference(path: [{key: "jti_event_flag_event_fk"}]) @field(name: "title")
+    flagged: Boolean  @field(name: "flagged")
+}
+
+# Joined-table inheritance over jti_entry, for Query.entries: both participants on jti_entry_detail.
+interface Entry @table(name: "jti_entry") @discriminate(on: "entry_kind") {
+    entryNo: Int!   @field(name: "entry_no")
+    label:   String @field(name: "label")
+}
+
+type EntryAlpha implements Entry @table(name: "jti_entry_detail") @discriminator(value: "ALPHA") {
+    entryNo: Int!   @field(name: "entry_no")
+    label:   String @reference(path: [{key: "jti_entry_detail_entry_fk"}]) @field(name: "label")
+    detail:  String @field(name: "detail")
+}
+
+type EntryBeta implements Entry @table(name: "jti_entry_detail") @discriminator(value: "BETA") {
+    entryNo: Int!   @field(name: "entry_no")
+    label:   String @reference(path: [{key: "jti_entry_detail_entry_fk"}]) @field(name: "label")
+    detail:  String @field(name: "detail")
 }
 
 # A stream of events, for Query.eventStreams: its events a child connection over the Event

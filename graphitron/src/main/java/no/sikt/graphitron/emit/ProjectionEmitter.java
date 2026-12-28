@@ -709,8 +709,8 @@ public final class ProjectionEmitter {
         var body = CodeBlock.builder().add("{\n").indent();
         for (int i = 0; i < steps.size(); i++) {
             var step = steps.get(i);
-            body.addStatement("var x$L = $T.$L.as($S)", i, ClassName.bestGuess(step.constantsClassName()),
-                step.javaFieldName(), "x" + i);
+            body.addStatement("$T x$L = $T.$L.as($S)", ClassName.bestGuess(step.tableClassName()), i,
+                ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(), "x" + i);
         }
         var select = CodeBlock.builder().add("$T.select(x$L.$L).from(x0)", DSL, steps.size() - 1, terminal.javaName());
         for (int i = 1; i < steps.size(); i++) {
@@ -739,7 +739,7 @@ public final class ProjectionEmitter {
         var body = CodeBlock.builder().add("{\n").indent();
         for (int i = 0; i < steps.size(); i++) {
             var step = steps.get(i);
-            body.addStatement("var x$L = $T.$L.as($L)", i,
+            body.addStatement("$T x$L = $T.$L.as($L)", ClassName.bestGuess(step.tableClassName()), i,
                 ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(),
                 TableAliasFragments.nested(outputPackage, "table", step.javaFieldName(), String.valueOf(i)));
         }
@@ -783,7 +783,7 @@ public final class ProjectionEmitter {
         var body = CodeBlock.builder().add("{\n").indent();
         for (int i = 0; i < steps.size(); i++) {
             var step = steps.get(i);
-            body.addStatement("var x$L = $T.$L.as($L)", i,
+            body.addStatement("$T x$L = $T.$L.as($L)", ClassName.bestGuess(step.tableClassName()), i,
                 ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(),
                 TableAliasFragments.nested(outputPackage, "table", step.javaFieldName(), String.valueOf(i)));
         }

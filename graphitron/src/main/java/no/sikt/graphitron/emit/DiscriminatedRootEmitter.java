@@ -339,9 +339,12 @@ public final class DiscriminatedRootEmitter {
                 .endControlFlow()
                 .nextControlFlow("else")
                 .addStatement("if (shape == null) shape = $L(env, dsl)", shapeName(name, detail))
+                // A nesting field of the participant is absent with the row it would be read off, so its
+                // absence reads true where every other field reads null.
                 .beginControlFlow("for ($T f : shape)", ANY_FIELD)
                 .addStatement("fields.add(f)")
-                .addStatement("values.add(null)")
+                .addStatement("values.add(f.getName().startsWith($S) ? $T.TRUE : null)", ProjectionEmitter.ABSENCE_PREFIX,
+                    Boolean.class)
                 .endControlFlow()
                 .endControlFlow();
             var resident = new ArrayList<DiscriminatedPageQuery.PageRead.Resident>();

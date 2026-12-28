@@ -401,12 +401,15 @@ public final class ProjectionFlip {
     /**
      * Every occurrence handing {@code type}'s rows to its {@code $project} is the store's: a root read it
      * renders or a child connection it loads whose selection projects {@code type}
-     * ({@link PageValues.Selection#projectedTypes}), or a child a flipped unit reads inline.
+     * ({@link PageValues.Selection#projectedTypes}), or a child a flipped unit reads inline. A
+     * connection's node level ({@code edges.node}, {@code nodes}) is handed its rows by the read of the
+     * connection itself, so it is the store's where that read is.
      */
     private static boolean reachedByStore(String type, List<String> reaching, Map<String, RootQuery.Result> roots,
                                           Map<String, PageValues> loadedBy, Map<String, String> inlineReader,
                                           Set<String> flipped) {
-        for (String coordinate : reaching) {
+        for (String reached : reaching) {
+            String coordinate = connectionOf(reached);
             boolean storeLoad = loadedBy.get(coordinate) instanceof PageValues page
                 && page.selection().projectedTypes().contains(type);
             boolean storeRoot = roots.get(coordinate) instanceof RootQuery.Emitted root
@@ -415,6 +418,14 @@ public final class ProjectionFlip {
             if (!storeRoot && !storeLoad && !flippedReader) return false;
         }
         return true;
+    }
+
+    /** The connection {@code coordinate} is a node level of, or {@code coordinate} where it is none. */
+    private static String connectionOf(String coordinate) {
+        for (String level : List.of(".edges.node", ".nodes")) {
+            if (coordinate.endsWith(level)) return coordinate.substring(0, coordinate.length() - level.length());
+        }
+        return coordinate;
     }
 
     /** Every unit reaching each nesting type {@code unit} nests has flipped, and none reaches it nested. */
