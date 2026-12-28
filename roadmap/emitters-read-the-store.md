@@ -412,7 +412,7 @@ consider an sql query a private thing and each emitter should have its own").
     `graphitron_occurrence_call_method` under its call for the method, and calls the method on the
     unit's row under today's result-key formula, beneath a nullable nesting field too, where the
     expression is an unprovable member of the nesting's absence.
-  * **A child read inline is emitted from the store** `blocked`, on "An inline list is emitted from the store in its stated or chosen order", "A single child is looked up by its keys" and "An inline child whose path step is joined by a condition method is emitted from the store". A
+  * **A child read inline is emitted from the store** `open`, its three prerequisites done ("An inline list is emitted from the store in its stated or chosen order", "A single child is looked up by its keys" and "An inline child whose path step is joined by a condition method is emitted from the store"). A
     `NESTED` occurrence read down a path rather than off its parent's row, a table-bound type joined
     or listed, or a plain type over a routine's rows, is rendered by `ProjectionEmitter` as a single
     join or a list multiset over the rows its path reaches, calling the child type's own unit where
@@ -468,7 +468,8 @@ consider an sql query a private thing and each emitter should have its own").
     the deferral, its `defect_type` row and the multiset half of
     `requireResolvedOrderingsAreLowered` go when the store's units replace them, and
     `defects/inline-list-choice` pins the choice until then; closes before the flip.
-  * **A single child is looked up by its keys** `open`.
+  * **A single child is looked up by its keys** `done` (`eb8f952cb3`), the flip itself being "A child read
+    inline is emitted from the store".
     A `@lookupKey` on a field of a table-bound type returning one table-bound object is read as the
     one row its keys match (Alf, 2026-11-15). The store's deferral is gone; keys covering no
     identifying key of the table are `LOOKUP_KEY_NOT_IDENTIFYING`, and the walk refuses the shape
