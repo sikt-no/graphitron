@@ -364,7 +364,7 @@ final class OrderByResolver {
      *
      * <p>The direction is not stored here; it comes from the runtime input object's direction
      * field and is applied at code-generation time in the {@code *OrderBy} helper method.
-     * Returns {@code null} and appends an error when catalog lookup fails.
+     * Returns {@code null} and appends an error when a sort key is refused here.
      */
     private OrderBySpec.Fixed resolveEnumValueOrderSpec(
             GraphQLEnumValueDefinition ev,
@@ -386,10 +386,12 @@ final class OrderByResolver {
             entries = Entries.of(resolveIndexColumns(tableSqlName, indexName, OrderBySpec.SortDirection.ASC));
         }
         return switch (entries) {
+            case Entries.Failed f when f.reason() == null -> throw new IllegalStateException(
+                "the @order on enum value '" + ev.getName() + "' names a column, an index or a primary key"
+                + " table '" + tableSqlName + "' does not have, which the store refuses as COLUMN_UNRESOLVED,"
+                + " ELEMENT_UNRESOLVED or ORDER_PRIMARY_KEY_MISSING before the walk reads it");
             case Entries.Failed f -> {
-                errors.add("enum value '" + ev.getName() + "': " + (f.reason() == null
-                    ? "could not resolve @order columns in table '" + tableSqlName + "'"
-                    : f.reason()));
+                errors.add("enum value '" + ev.getName() + "': " + f.reason());
                 yield null;
             }
             case Entries.Ok ok -> fixedOf(ok.entries());
@@ -662,14 +664,11 @@ final class OrderByResolver {
 
     /**
      * Resolves an {@code @orderBy} argument into an {@link OrderBySpec.Argument}, or a
-     * {@link Resolved.Rejected} when a referenced enum value's columns can't be resolved.
+     * {@link Resolved.Rejected} when a referenced enum value's sort key is refused here.
      *
-     * <p>Input-type structure (single sort enum + single direction field) is already validated by
-     * {@code FieldBuilder.classifyOrderByArg} at classification time, which is what populates
-     * {@link ArgumentRef.OrderByArg#sortFieldName()} / {@link ArgumentRef.OrderByArg#directionFieldName()}.
-     * The classifier rejects malformed shapes as {@link ArgumentRef.UnclassifiedArg} before they
-     * reach this resolver, so the only failure modes here are catalog-side: an {@code @order}'d
-     * enum value whose columns / index don't resolve in {@code tableSqlName}.
+     * <p>The store refuses a malformed input type and an {@code @order} naming what the table does
+     * not have before the walk reads the field, so {@link ArgumentRef.OrderByArg#sortFieldName()} /
+     * {@link ArgumentRef.OrderByArg#directionFieldName()} are always set.
      */
     private Resolved resolveOrderByArgSpec(ArgumentRef.OrderByArg ob, GraphQLFieldDefinition fieldDef,
                                            String tableSqlName, Optional<RowIdentity> identity,

@@ -1,0 +1,39 @@
+# An @orderBy argument's type states an order input when it is an input object with exactly one
+# non-null field typed as a sort enum, whose values carry @order, and exactly one other enum field, the
+# direction. Each way of missing that is refused at the argument as ORDER_INPUT_SHAPE: a type that is
+# no input object, here the sort enum itself; two sort enum fields; two direction fields; and no sort
+# enum field at all. ordering-refusals pins the other two ways, a nullable sort field and no direction
+# field. The near miss, one of each, states its order input and draws nothing.
+
+type Actor @table(name: "actor") {
+    lastName: String @field(name: "last_name")
+}
+
+enum ActorSort { LAST_NAME @order(fields: [{name: "last_name"}]) }
+enum ActorOtherSort { FIRST_NAME @order(fields: [{name: "first_name"}]) }
+
+input ActorTwoSorts { field: ActorSort!, other: ActorOtherSort!, direction: SortDirection }
+input ActorTwoDirections { field: ActorSort!, direction: SortDirection, again: SortDirection }
+input ActorNoSort { field: String, direction: SortDirection }
+input ActorOneOfEach { field: ActorSort!, direction: SortDirection }
+
+type Query {
+    actorsBySortEnum(order: ActorSort @orderBy): [Actor!]!
+    actorsByTwoSorts(order: ActorTwoSorts @orderBy): [Actor!]!
+    actorsByTwoDirections(order: ActorTwoDirections @orderBy): [Actor!]!
+    actorsByNoSort(order: ActorNoSort @orderBy): [Actor!]!
+    actorsSorted(order: ActorOneOfEach @orderBy): [Actor!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'ORDER_INPUT_SHAPE'", rows: """
+  coordinate,                            code
+  Query.actorsBySortEnum(order:),        ORDER_INPUT_SHAPE
+  Query.actorsByTwoSorts(order:),        ORDER_INPUT_SHAPE
+  Query.actorsByTwoDirections(order:),   ORDER_INPUT_SHAPE
+  Query.actorsByNoSort(order:),          ORDER_INPUT_SHAPE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_order_input", rows: """
+  type_name,      sort_field_name, direction_field_name
+  ActorOneOfEach, field,           direction
+  """)

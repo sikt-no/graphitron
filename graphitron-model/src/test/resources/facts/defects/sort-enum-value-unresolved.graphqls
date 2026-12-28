@@ -1,0 +1,46 @@
+# A sort enum value's @order is resolved against the table the list reads, as a @defaultOrder is, and
+# refused at the application where it names what that table does not have: a column, COLUMN_UNRESOLVED;
+# an index, ELEMENT_UNRESOLVED; a primary key, over role_assignment, which has none,
+# ORDER_PRIMARY_KEY_MISSING. The near misses draw nothing: ActorSort.LAST_NAME naming a column actor
+# has, and ActorSort.BY_KEY its primary key.
+
+type Actor @table(name: "actor") {
+    lastName: String @field(name: "last_name")
+}
+
+type RoleAssignment @table(name: "role_assignment") {
+    roleCode: String @field(name: "role_code")
+}
+
+enum ActorSort {
+    LAST_NAME @order(fields: [{name: "last_name"}])
+    BY_KEY    @order(primaryKey: true)
+    NO_COLUMN @order(fields: [{name: "no_such_column"}])
+    NO_INDEX  @order(index: "idx_no_such_index")
+}
+
+enum RoleSort {
+    BY_KEY @order(primaryKey: true)
+}
+
+input ActorOrderBy { field: ActorSort!, direction: SortDirection }
+input RoleOrderBy { field: RoleSort!, direction: SortDirection }
+
+type Query {
+    actors(order: ActorOrderBy @orderBy): [Actor!]!
+    roles(order: RoleOrderBy! @orderBy): [RoleAssignment!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code IN ('COLUMN_UNRESOLVED', 'ELEMENT_UNRESOLVED', 'ORDER_PRIMARY_KEY_MISSING')", rows: """
+  coordinate,         code
+  ActorSort.NO_COLUMN, COLUMN_UNRESOLVED
+  ActorSort.NO_INDEX,  ELEMENT_UNRESOLVED
+  RoleSort.BY_KEY,     ORDER_PRIMARY_KEY_MISSING
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('COLUMN_UNRESOLVED', 'ELEMENT_UNRESOLVED', 'ORDER_PRIMARY_KEY_MISSING')", rows: """
+  code,                      detail
+  COLUMN_UNRESOLVED,         no_such_column
+  ELEMENT_UNRESOLVED,        idx_no_such_index
+  ORDER_PRIMARY_KEY_MISSING, public.role_assignment
+  """)

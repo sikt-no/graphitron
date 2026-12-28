@@ -2497,39 +2497,29 @@ class FieldBuilder {
 
     private ArgumentRef classifyOrderByArg(GraphQLArgument arg, String name, String typeName,
                                            boolean nonNull, boolean list, List<String> errors) {
-        var rawType = ctx.schema.getType(typeName);
-        if (!(rawType instanceof GraphQLInputObjectType inputType)) {
-            return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                Rejection.structural("@orderBy argument type '" + typeName + "' is not an input type"));
-        }
         String sortFieldName = null;
         String directionFieldName = null;
-        for (var field : inputType.getFieldDefinitions()) {
-            var fieldType = GraphQLTypeUtil.unwrapNonNull(field.getType());
-            if (!(fieldType instanceof GraphQLEnumType enumType)) continue;
-            boolean isSortEnum = enumType.getValues().stream()
-                .anyMatch(v -> v.hasAppliedDirective("order") || v.hasAppliedDirective("index"));
-            if (isSortEnum) {
-                if (sortFieldName != null) {
-                    return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                        Rejection.structural("@orderBy input type '" + typeName + "' must have exactly one sort enum field, but found multiple"));
+        var rawType = ctx.schema.getType(typeName);
+        boolean shaped = rawType instanceof GraphQLInputObjectType;
+        if (rawType instanceof GraphQLInputObjectType inputType) {
+            for (var field : inputType.getFieldDefinitions()) {
+                var fieldType = GraphQLTypeUtil.unwrapNonNull(field.getType());
+                if (!(fieldType instanceof GraphQLEnumType enumType)) continue;
+                boolean isSortEnum = enumType.getValues().stream()
+                    .anyMatch(v -> v.hasAppliedDirective("order") || v.hasAppliedDirective("index"));
+                if (isSortEnum) {
+                    shaped &= sortFieldName == null;
+                    sortFieldName = field.getName();
+                } else {
+                    shaped &= directionFieldName == null;
+                    directionFieldName = field.getName();
                 }
-                sortFieldName = field.getName();
-            } else {
-                if (directionFieldName != null) {
-                    return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                        Rejection.structural("@orderBy input type '" + typeName + "' must have exactly one direction field, but found multiple"));
-                }
-                directionFieldName = field.getName();
             }
         }
-        if (sortFieldName == null) {
-            return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                Rejection.structural("@orderBy input type '" + typeName + "' has no sort enum field (no enum values with @order)"));
-        }
-        if (directionFieldName == null) {
-            throw new IllegalStateException("@orderBy input type '" + typeName + "' has no direction"
-                + " field, which the store refuses as ORDER_INPUT_SHAPE before the walk reads it");
+        if (!shaped || sortFieldName == null || directionFieldName == null) {
+            throw new IllegalStateException("@orderBy argument type '" + typeName + "' is no input object"
+                + " with exactly one sort enum field and one direction field, which the store refuses as"
+                + " ORDER_INPUT_SHAPE before the walk reads it");
         }
         return new ArgumentRef.OrderByArg(name, typeName, nonNull, list, sortFieldName, directionFieldName);
     }

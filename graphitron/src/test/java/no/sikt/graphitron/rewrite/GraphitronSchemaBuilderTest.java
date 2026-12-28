@@ -5453,20 +5453,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(QueryField.QueryTableField.class); }
         },
 
-        ORDERBY_ARG_BAD_STRUCTURE(
-            "@orderBy arg whose type is not an input type → UnclassifiedField",
-            """
-            enum FilmOrder { TITLE }
-            type Film @table(name: "film") { title: String }
-            type Query { films(order: FilmOrder @orderBy): [Film!]! }
-            """,
-            schema -> {
-                assertThat(schema.field("Query", "films"))
-                    .isInstanceOf(UnclassifiedField.class);
-                var uf = (UnclassifiedField) schema.field("Query", "films");
-                assertThat(uf.reason()).contains("not an input type");
-            }),
-
         // The bare `root field returning a @table type -> QueryTableField` verdict lives in the
         // spec-by-example corpus (Query.film / Query.films in the `catalog` example, Query.city in
         // the `child-table` example). This enum keeps the slot-asserting root cases below
