@@ -1134,7 +1134,7 @@ class EmissionCensusTest {
             "Mutation.createFilmsReturnDerivedPayload", "Mutation.createFilmsSharingIds",
             "Mutation.createFilmsWithErrors",
             "Mutation.createFilmsWithErrorsNonNull", "Mutation.createKeyedNode", "Mutation.createKeyedNodes",
-            "Mutation.insertBookmarkOverlap", "Mutation.insertBookmarkOverlaps", "Mutation.insertEmailReplies",
+            "Mutation.createTooWides", "Mutation.insertBookmarkOverlap", "Mutation.insertBookmarkOverlaps", "Mutation.insertEmailReplies",
             "Mutation.insertEmailReply", "Mutation.insertEndorsementNestedOverlap",
             "Mutation.insertEndorsementOverlap", "Mutation.insertEndorsementsNestedOverlap",
             "Mutation.insertFilmReportingFailure", "Mutation.scopeInsertDeferredChild",

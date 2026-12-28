@@ -5,6 +5,7 @@ import no.sikt.graphitron.generated.Graphitron;
 import no.sikt.graphitron.rewrite.test.SakilaDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -22,7 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and records: the root lookup answers each key at its position, the batched and the inline child
  * load each parent's children, the batched and the inline child lookup each parent's children at
  * their keys' positions, a service's records are lifted back in the order it handed them, and a
- * connection pages in the 23-column key order, sought past a cursor of all 23 keys. Rows
+ * connection pages in the 23-column key order, sought past a cursor of all 23 keys, and an insert's rows
+ * are re-read by the 23-column key through the child load's batch in the input's order. Rows
  * {@code a} and {@code c} have children 1, 2 and 3; row {@code b} has none.
  */
 @ExecutionTier
@@ -123,6 +126,29 @@ class WideKeyExecutionTest {
         assertThat(k1s(rows)).containsExactly("c1", "a1");
         assertThat(rows.get(0).get("k23")).isEqualTo("c23");
         assertThat(childIds(rows, "children")).containsExactly(List.of(3), List.of(1, 2));
+    }
+
+    @Test
+    void anInsertsRowsAreReReadByTheWideKeyInTheInputsOrder() {
+        // Rows of their own, every key column unique to the case, so the seeded rows the other cases
+        // read are untouched; they are deleted again before the next case in this class runs.
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        java.util.function.Function<String, String> row = name -> IntStream.rangeClosed(1, 23)
+            .mapToObj(i -> "k" + i + ": \"" + name + i + "-" + suffix + "\"")
+            .collect(Collectors.joining(", ", "{", "}"));
+        try {
+            var data = execute("mutation { createTooWides(in: [" + row.apply("y") + ", " + row.apply("x")
+                + "]) { k1 k23 children { childId } } }");
+            var rows = list(data, "createTooWides");
+            assertThat(k1s(rows)).as("each row read back by all 23 key columns, in the input's order")
+                .containsExactly("y1-" + suffix, "x1-" + suffix);
+            assertThat(rows).extracting(r -> r.get("k23")).containsExactly("y23-" + suffix, "x23-" + suffix);
+            assertThat(childIds(rows, "children")).containsExactly(List.of(), List.of());
+        } finally {
+            dsl.deleteFrom(DSL.table(DSL.name("nodeidfixture", "too_wide")))
+                .where(DSL.field(DSL.name("k1")).in("y1-" + suffix, "x1-" + suffix))
+                .execute();
+        }
     }
 
     @Test

@@ -8297,6 +8297,38 @@ type TooWideChild @table(name: "nodeidfixture.too_wide_child") {
     note: String
 }
 
+# Rows written into the 23-column-key table, re-read by that key through the child load's batch, a key
+# wider than jOOQ's typed rows carry; a row the read after the commit does not find answers null.
+input TooWideCreateInput {
+    k1: String!
+    k2: String!
+    k3: String!
+    k4: String!
+    k5: String!
+    k6: String!
+    k7: String!
+    k8: String!
+    k9: String!
+    k10: String!
+    k11: String!
+    k12: String!
+    k13: String!
+    k14: String!
+    k15: String!
+    k16: String!
+    k17: String!
+    k18: String!
+    k19: String!
+    k20: String!
+    k21: String!
+    k22: String!
+    k23: String!
+}
+
+extend type Mutation {
+    createTooWides(in: [TooWideCreateInput!]!): [TooWide]! @mutation(typeName: INSERT)
+}
+
 input TooWideKey {
     k1: String!
     k2: String!
