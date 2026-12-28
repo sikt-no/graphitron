@@ -78,10 +78,8 @@ public sealed interface GraphitronType
      * consume them through {@link HelperRef} rather than reconstructing class + method strings
      * from the typeId, so the encoder generator and the call-site emitters cannot drift on naming.
      *
-     * <p>{@code resolvable} is whether this subgraph fetches the node by its id, false where its
-     * {@code @node} says {@code resolvable: false}. It is a node like any other either way, its id
-     * encoding and decoding on the same helpers; only what fetches by id reads it: {@code Query.node}
-     * dispatch, entity resolution and the federation key a node is given.
+     * <p>A {@code @node(resolvable: false)} type, a node another subgraph owns, is a node like any
+     * other here; whether this subgraph resolves it is the store's {@code graphitron_node.resolvable}.
      *
      * <p>A {@code @node} type with an unresolvable key column is classified as
      * {@link UnclassifiedType} instead.
@@ -94,8 +92,7 @@ public sealed interface GraphitronType
         List<ColumnRef> nodeKeyColumns,
         HelperRef.Encode encodeMethod,
         HelperRef.Decode decodeMethod,
-        NodeProvenance provenance,
-        boolean resolvable
+        NodeProvenance provenance
     ) implements TableBackedType {}
 
     /**

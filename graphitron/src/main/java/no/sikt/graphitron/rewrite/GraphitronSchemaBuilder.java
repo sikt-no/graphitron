@@ -316,12 +316,35 @@ public class GraphitronSchemaBuilder {
                                      no.sikt.graphitron.emit.ConstructEmission constructs,
                                      no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals enumLiterals,
                                      java.util.Set<String> emittedScalars) {
+        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
+            contextKeys, generatedScalars, foreignNodeIds, vouchedRoutes, constructs, enumLiterals, emittedScalars,
+            java.util.Set.of());
+    }
+
+    /**
+     * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext, java.util.Set, java.util.Map, java.util.Map, java.util.List, java.util.Set, java.util.List, java.util.Set, no.sikt.graphitron.emit.ConstructEmission, no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals, java.util.Set)},
+     * the tenant fold deciding how {@code Query.node} enters each node type {@code servedNodes} names,
+     * the nodes the store states it serves by id, and no other.
+     */
+    public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
+                                     java.util.Set<String> authoredTenants,
+                                     java.util.Map<String, String> rowTenants,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections,
+                                     java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
+                                     java.util.Set<String> generatedScalars,
+                                     java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds,
+                                     java.util.Set<String> vouchedRoutes,
+                                     no.sikt.graphitron.emit.ConstructEmission constructs,
+                                     no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals enumLiterals,
+                                     java.util.Set<String> emittedScalars,
+                                     java.util.Set<String> servedNodes) {
         var registry = attributed.registry();
         boolean federationLink = attributed.federationLink();
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
         bctx.rowTenants = java.util.Map.copyOf(rowTenants);
         bctx.vouchedRoutes = java.util.Set.copyOf(vouchedRoutes);
         bctx.storeConnections = java.util.Map.copyOf(storeConnections);
+        bctx.servedNodes = java.util.Set.copyOf(servedNodes);
         bctx.contextKeys = java.util.List.copyOf(contextKeys);
         bctx.generatedScalars = java.util.Set.copyOf(generatedScalars);
         bctx.enumLiterals = enumLiterals;
@@ -518,7 +541,7 @@ public class GraphitronSchemaBuilder {
         var tenantBindings = TenantBindingIndex.compute(
             ctx.schema, SchemaReachability.reachableTypeNames(ctx.schema, ctx.nodeDeclaration),
             classifiedFields, entitiesByType, ctx.types, ctx.tenantScopes, operationMembers,
-            columnBindings, ctx.rowTenants, ctx.storeConnections);
+            columnBindings, ctx.rowTenants, ctx.storeConnections, ctx.servedNodes);
         // The decode-coverage ledger's totality clause: every decoding @nodeId coordinate the walk
         // did not classify gets its NotReached row here, so an absent row downstream means one
         // thing only. Runs after the walk and writes only where a mint site left nothing.

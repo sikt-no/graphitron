@@ -1,0 +1,37 @@
+# One coordinate per fetcher edge family: an interface root and a union root over table-bound
+# participants, the node lookup over a node this subgraph serves, a polymorphic child list, and an
+# updating DML write, which the store owns whole and so has no edge.
+
+interface Node { id: ID! }
+
+interface Occupant { firstName: String }
+type Customer implements Occupant @table(name: "customer") { firstName: String @field(name: "first_name") }
+type Staff implements Occupant @table(name: "staff") { firstName: String @field(name: "first_name") }
+union Person = Customer | Staff
+
+type Address @table(name: "address") {
+  occupants: [Occupant!]!
+}
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}
+
+type Query {
+  occupants(firstName: [String!] @field(name: "first_name")): [Occupant!]!
+  people: [Person!]!
+  node(id: ID!): Node
+  films: [Film!]!
+  addresses: [Address!]!
+}
+
+input FilmInput { filmId: Int! @field(name: "film_id") title: String }
+type Mutation {
+  updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE)
+}
+
+extend schema @expectEquals(relation: "graphitron_node_served_by_id", rows: """
+  type_name, table_name
+  Film,      film
+  """)

@@ -3,11 +3,13 @@ package no.sikt.graphitron.plan;
 import no.sikt.graphitron.command.GlobalCommand;
 import no.sikt.graphitron.command.GlobalUnitKind;
 import no.sikt.graphitron.command.UnitRef;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.GraphitronSchemaBuilder;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.session.SessionIdentityFixtures;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -28,6 +30,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @PipelineTier
 class EmitPlanTest {
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static final String PLAIN_SDL = "type Query { x: String }";
 
@@ -122,18 +127,21 @@ class EmitPlanTest {
         assertThat(kinds(federated)).contains(GlobalUnitKind.DEV_EXECUTOR);
     }
 
+    /**
+     * The node fetcher exists exactly where the store states a resolvable node over a table: a node
+     * served by id, and a node whose id reads a column too, which Query.node answers for by finding
+     * nothing; never for a graph whose nodes another subgraph owns, nor for a plan with no store.
+     */
     @Test
-    void queryNodeFetcherRow_appearsExactlyWhenANodeTypeIsClassified() {
-        var withNode = TestSchemaHelper.walkBundle("""
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID!
-            }
-            type Query { film: Film }
-            """);
-        var plan = EmitPlan.produceWithoutStore(withNode.model(), withNode.federationLink(), withNode.usesOneOf(),
-            DEFAULT_OUTPUT_PACKAGE);
-        assertThat(kinds(plan)).contains(GlobalUnitKind.QUERY_NODE_FETCHER);
-        assertThat(unitNames(plan, GlobalUnitKind.QUERY_NODE_FETCHER)).containsExactly("QueryNodeFetcher");
+    void queryNodeFetcherRow_appearsExactlyWhereTheStoreStatesAResolvableNode() {
+        var served = TestSchemaHelper.documentPlan(FACTS, "scenarios/node-served-by-id");
+        assertThat(unitNames(served, GlobalUnitKind.QUERY_NODE_FETCHER)).containsExactly("QueryNodeFetcher");
+
+        assertThat(kinds(TestSchemaHelper.documentPlan(FACTS, "scenarios/node-served-by-column-id-only")))
+            .contains(GlobalUnitKind.QUERY_NODE_FETCHER);
+
+        assertThat(kinds(TestSchemaHelper.documentPlan(FACTS, "scenarios/node-stub-only")))
+            .doesNotContain(GlobalUnitKind.QUERY_NODE_FETCHER);
 
         assertThat(kinds(producePlain()))
             .doesNotContain(GlobalUnitKind.QUERY_NODE_FETCHER);

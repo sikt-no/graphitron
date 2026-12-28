@@ -67,8 +67,8 @@ class FixedRuntimeEmitterTest {
     }
 
     /**
-     * The node lookup is gated on the walk's resolvable node types, which counts a node whose id reads
-     * a column; the store's nodes served by id does not. The limit follows the lookup, so it is written
+     * The node lookup is gated on the store's resolvable nodes, which counts a node whose id reads a
+     * column; its nodes served by id do not. The limit follows the lookup, so it is written
      * here too, where no node is served by id, and the document's generated code compiles.
      */
     @Test

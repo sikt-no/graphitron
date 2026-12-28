@@ -386,6 +386,12 @@ class BuildContext {
         java.util.Map.of();
 
     /**
+     * The node types {@code Query.node} serves by id, as the store states them; the tenant fold decides
+     * how the node lookup enters each. Empty where the build was handed none.
+     */
+    java.util.Set<String> servedNodes = java.util.Set.of();
+
+    /**
      * The context keys the store states the {@code @service} and {@code @condition} calls read, each
      * with the type of the parameter it fills, which the context-argument classification folds.
      * Empty where the build was handed none.

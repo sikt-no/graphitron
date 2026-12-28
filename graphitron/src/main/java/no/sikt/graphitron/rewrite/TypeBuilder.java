@@ -1421,13 +1421,13 @@ class TypeBuilder {
         // reachability seeds, the federation entity set and the LSP node view from disagreeing with
         // this verdict. `@table` + metadata *without* `implements Node` stays a TableType: nesting
         // projections over a node-bearing table must not become second nodes. A node this subgraph
-        // does not resolve, @node(resolvable: false), is a node like any other, carrying the fact.
+        // does not resolve, @node(resolvable: false), is a node like any other; the store carries the fact.
         boolean hasNode = objType.hasAppliedDirective(DIR_NODE);
         if (!hasNode) {
             if (NodeDeclaration.implementsNode(objType) && metadata.isPresent()) {
                 var meta = metadata.get();
                 return buildNodeType(name, location, tableRef, meta.typeId(),
-                    List.copyOf(meta.keyColumns()), NodeProvenance.fromMetadata(), true);
+                    List.copyOf(meta.keyColumns()), NodeProvenance.fromMetadata());
             }
             return new TableType(name, location, tableRef);
         }
@@ -1467,8 +1467,7 @@ class TypeBuilder {
                 }
                 resolvedKeyColumns = pk;
             }
-            return buildNodeType(name, location, tableRef, resolvedTypeId, resolvedKeyColumns, provenance,
-                NodeDeclaration.isResolvable(objType));
+            return buildNodeType(name, location, tableRef, resolvedTypeId, resolvedKeyColumns, provenance);
         }
 
         // Both @node and metadata present, and SDL wins on each axis it names. A pinned key under the
@@ -1484,8 +1483,7 @@ class TypeBuilder {
         List<ColumnRef> resolvedKeyColumns = sdlKeyColumnNames.isEmpty()
             ? List.copyOf(meta.keyColumns())
             : List.copyOf(sdlKeyColumns);
-        return buildNodeType(name, location, tableRef, resolvedTypeId, resolvedKeyColumns, provenance,
-                NodeDeclaration.isResolvable(objType));
+        return buildNodeType(name, location, tableRef, resolvedTypeId, resolvedKeyColumns, provenance);
     }
 
     /**
@@ -1497,7 +1495,7 @@ class TypeBuilder {
      */
     private NodeType buildNodeType(String name, SourceLocation location, TableRef tableRef,
                                    String typeId, List<ColumnRef> keyColumns,
-                                   NodeProvenance provenance, boolean resolvable) {
+                                   NodeProvenance provenance) {
         ClassName encoderClass = ClassName.get(
             ctx.ctx.outputPackage() + ".util",
             NodeIdEncoderClassGenerator.CLASS_NAME);
@@ -1505,7 +1503,7 @@ class TypeBuilder {
         var decodeMethod = new HelperRef.Decode(encoderClass, no.sikt.graphitron.emit.NodeIdHelperNames.decode(name), keyColumns, typeId,
             tableRef);
         return new NodeType(name, location, tableRef, typeId, keyColumns, encodeMethod, decodeMethod,
-            provenance, resolvable);
+            provenance);
     }
 
     /**

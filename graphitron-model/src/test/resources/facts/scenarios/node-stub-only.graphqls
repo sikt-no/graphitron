@@ -1,0 +1,16 @@
+# A subgraph whose one node another subgraph owns, @node(resolvable: false): a node like any other,
+# but no node this subgraph resolves, so it has no node fetcher, and graphitron_node_served_by_id holds
+# no row.
+
+interface Node { id: ID! }
+
+type Level implements Node @table(name: "study_level") @node(resolvable: false) { id: ID! code: String }
+
+type Query { levels: [Level!]! }
+
+extend schema @expectEquals(relation: "graphitron_node", rows: """
+  type_name, resolvable
+  Level,     FALSE
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_node_served_by_id")

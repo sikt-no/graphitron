@@ -339,8 +339,10 @@ class CommandSeamRatchetTest {
      *
      * <p>Lowered 121 to 94 when which types get a schema class came to be read from the store: the
      * schema-shape planner went, with its arm for each kind of type.
+     *
+     * <p>Lowered 94 to 93 when whether the node fetcher is planned came to be read from the store.
      */
-    private static final int PLAN_LEAF_REFERENCES = 94;
+    private static final int PLAN_LEAF_REFERENCES = 93;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

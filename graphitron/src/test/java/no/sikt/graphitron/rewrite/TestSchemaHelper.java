@@ -95,6 +95,21 @@ public final class TestSchemaHelper {
     }
 
     /**
+     * {@link #buildSchema(String, RunContext, java.util.Map)} where the tenant fold decides how
+     * {@code Query.node} enters each node type {@code servedNodes} names, the nodes served by id read
+     * off a fact document as {@code rowTenants} is.
+     */
+    public static GraphitronSchema buildSchema(String schemaText, RunContext ctx, java.util.Map<String, String> rowTenants,
+            java.util.Set<String> servedNodes) {
+        TypeDefinitionRegistry registry = new SchemaParser().parse(prelude(schemaText) + schemaText);
+        return GraphitronSchemaBuilder.buildBundle(AttributedRegistry.from(registry),
+            GraphitronSchemaBuilder.assembleOrFail(no.sikt.graphitron.model.schema.SchemaAssembly.of(registry)),
+            ctx, java.util.Set.of(), rowTenants, java.util.Map.of(), java.util.List.of(), java.util.Set.of(),
+            java.util.List.of(), java.util.Set.of(), no.sikt.graphitron.emit.ConstructEmission.none(),
+            no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals.none(), java.util.Set.of(), servedNodes).model();
+    }
+
+    /**
      * {@link #buildSchema(String, RunContext)} leaving to the store the fields of every type
      * {@code constructs} says a {@code @construct} builds, as a run does: the walk classifies none of a
      * constructed type's fields, the store reading them whole.

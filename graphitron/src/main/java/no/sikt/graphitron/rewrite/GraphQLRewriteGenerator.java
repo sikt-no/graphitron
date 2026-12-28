@@ -595,7 +595,8 @@ public class GraphQLRewriteGenerator {
             vouchedRoutes,
             constructs,
             no.sikt.graphitron.emit.EnumLiteralQuery.read(store),
-            scalarNames(assembled));
+            scalarNames(assembled),
+            no.sikt.graphitron.emit.ServedNodesQuery.read(store));
         var schema = bundle.model();
         boolean federationLink = bundle.federationLink();
 
@@ -857,7 +858,7 @@ public class GraphQLRewriteGenerator {
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, publishedTypes, typesWithFetchers, outputPackage,
                 federationLink, registrars, generatedScalars, generatedScalarNames, entityDispatch,
                 constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.joinedRoutes(store),
-                errorMappings.containerNames());
+                errorMappings.containerNames(), store);
             case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(store);
             case FACADE -> GraphitronFacadeGenerator.generate(schema, outputPackage, federationLink,
                 no.sikt.graphitron.model.schema.OneOfDirectiveSdl.usesOneOf(assembled), sessionIdentity, vouches,

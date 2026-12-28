@@ -102,7 +102,7 @@ public record TenantBindingIndex(
             OperationMemberRelation operationMembers,
             ColumnBindingLedger columnBindings) {
         return compute(sdl, reachableTypes, fields, entitiesByType, types, scopes, operationMembers,
-            columnBindings, Map.of(), Map.of());
+            columnBindings, Map.of(), Map.of(), Set.of());
     }
 
     /**
@@ -111,7 +111,8 @@ public record TenantBindingIndex(
      * {@code storeConnections} states the connection each {@code @service} field, each insert, each delete and each
      * query root {@code @routine} read runs on, by
      * coordinate, one outcome per occurrence: the store owns those fields whole, so the fold reads
-     * what each hands its subtree off them.
+     * what each hands its subtree off them; and where {@code servedNodes} names the node types
+     * {@code Query.node} serves by id, as the store states them, the node lookup entering these and no other.
      */
     public static TenantBindingIndex compute(
             GraphQLSchema sdl,
@@ -123,7 +124,8 @@ public record TenantBindingIndex(
             OperationMemberRelation operationMembers,
             ColumnBindingLedger columnBindings,
             Map<String, String> rowTenants,
-            Map<String, Set<ConnectionQuery.Outcome>> storeConnections) {
+            Map<String, Set<ConnectionQuery.Outcome>> storeConnections,
+            Set<String> servedNodes) {
         if (sdl == null) {
             return EMPTY;
         }
@@ -136,7 +138,7 @@ public record TenantBindingIndex(
                 : new TenantBindingIndex(Map.of(), Map.of(), markerRejections);
         }
         return new Fold(sdl, reachableTypes, fields, entitiesByType, types, configured,
-            operationMembers, columnBindings, rowTenants, storeConnections).run();
+            operationMembers, columnBindings, rowTenants, storeConnections, servedNodes).run();
     }
 
     /**
@@ -422,6 +424,8 @@ public record TenantBindingIndex(
          * down off these.
          */
         private final Map<String, Set<ConnectionQuery.Outcome>> storeConnections;
+        /** The node types {@code Query.node} serves by id, as the store states them. */
+        private final Set<String> servedNodes;
 
         Fold(GraphQLSchema sdl,
              Set<String> domain,
@@ -432,9 +436,11 @@ public record TenantBindingIndex(
              OperationMemberRelation operationMembers,
              ColumnBindingLedger columnBindings,
              Map<String, String> rowTenants,
-             Map<String, Set<ConnectionQuery.Outcome>> storeConnections) {
+             Map<String, Set<ConnectionQuery.Outcome>> storeConnections,
+             Set<String> servedNodes) {
             this.sdl = sdl;
             this.rowTenants = rowTenants;
+            this.servedNodes = servedNodes;
             this.storeConnections = storeConnections;
             this.domain = domain;
             this.fields = fields;
@@ -1622,31 +1628,22 @@ public record TenantBindingIndex(
         }
 
         /**
-         * Decides the {@link DispatchFact} of every node {@code Query.node} serves by id: global, or
-         * read on its id's tenant. Only where some field dispatches by node id, the surface's only way
-         * in. A node is served by id when it is resolvable and its {@code id} encodes the node id: an
-         * {@code id} carrying {@code @field} reads a column and is served by no id, as the store says.
+         * Decides the {@link DispatchFact} of every node {@code Query.node} serves by id, as the store
+         * states them: global, or read on its id's tenant. Only where some field dispatches by node id,
+         * the surface's only way in.
          */
         private void classifyNodeDispatch() {
             boolean dispatched = sites.values().stream().flatMap(List::stream)
                 .anyMatch(site -> hasKind(site.members(), OperationMember.Kind.NODE_RESOLVE));
             if (!dispatched) return;
             for (GraphitronType type : types.values()) {
-                if (!(type instanceof GraphitronType.NodeType nt) || !nt.resolvable()
-                        || idReadsAColumn(nt.name())) {
+                if (!(type instanceof GraphitronType.NodeType nt) || !servedNodes.contains(nt.name())) {
                     continue;
                 }
                 nodeFacts.put(nt.name(), tenantScoped(nt.table())
                     ? DispatchFact.RoutedByNodeId.INSTANCE
                     : DispatchFact.ServedUntenanted.INSTANCE);
             }
-        }
-
-        private boolean idReadsAColumn(String typeName) {
-            return fields.get(FieldCoordinates.coordinates(typeName, "id"))
-                    instanceof ChildField.ColumnBackedField cf
-                && !cf.isComposite()
-                && !(cf.compaction() instanceof no.sikt.graphitron.rewrite.model.CallSiteCompaction.NodeIdEncodeKeys);
         }
 
         /**

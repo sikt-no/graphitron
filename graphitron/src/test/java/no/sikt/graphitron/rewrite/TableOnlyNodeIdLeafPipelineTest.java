@@ -81,14 +81,15 @@ class TableOnlyNodeIdLeafPipelineTest {
     }
 
     @Test
-    void aNodeThisSubgraphDoesNotResolveIsANodeCarryingThatFact() {
+    void aNodeThisSubgraphDoesNotResolveIsANode() {
         var schema = TestSchemaHelper.buildSchema(STUDIEPROGRAM + """
             type Query { studieprogrammer: [Studieprogram!]! }
             """);
 
+        // That this subgraph does not resolve it is the store's graphitron_node.resolvable, which
+        // the fact document defects/node-stub.graphqls pins.
         assertThat(schema.type("Studieprogram"))
-            .isInstanceOfSatisfying(no.sikt.graphitron.rewrite.model.GraphitronType.NodeType.class,
-                node -> assertThat(node.resolvable()).isFalse());
+            .isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronType.NodeType.class);
     }
 
     private static void assertClassifies(GraphitronSchema schema, String type, String field) {

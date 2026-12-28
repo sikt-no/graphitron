@@ -13,7 +13,6 @@ import no.sikt.graphitron.emit.RoutineWriteQuery;
 import no.sikt.graphitron.model.read.StoreHandle;
 
 import no.sikt.graphitron.rewrite.GraphitronSchema;
-import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.emit.SessionIdentityRows;
 
 import java.util.ArrayList;
@@ -203,8 +202,9 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             units.singleton(GeneratedUnits.SUB_SCHEMA, "GraphitronConnectionInstrumentation")));
         globals.add(one(GlobalUnitKind.ERROR_MAPPINGS, units.errorMappings()));
         globals.add(one(GlobalUnitKind.SCHEMA_CLASS, units.singleton(GeneratedUnits.SUB_SCHEMA, "GraphitronSchema")));
-        if (schema.types().values().stream()
-                .anyMatch(t -> t instanceof GraphitronType.NodeType node && node.resolvable())) {
+        // The node fetcher exists exactly where the store states a resolvable node over a table, a node
+        // whose id reads a column included: Query.node and Query.nodes answer for it, finding no node.
+        if (store != null && servesNodes(store)) {
             globals.add(one(GlobalUnitKind.QUERY_NODE_FETCHER, units.queryNodeFetcher()));
         }
         globals.add(one(GlobalUnitKind.FACADE, units.rootUnit("Graphitron")));
@@ -359,6 +359,15 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                                SessionIdentityRows sessionIdentity) {
         return produce(schema, federationLink, usesOneOf, outputPackage, null, sessionIdentity,
             no.sikt.graphitron.rewrite.FetcherOwnership.NONE, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
+    }
+
+    /** Whether the store states a resolvable node over a table: whether the node fetcher exists. */
+    private static boolean servesNodes(StoreHandle store) {
+        var n = no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
+        var t = no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_OVER_TABLE;
+        return store.dsl().fetchExists(store.dsl().selectOne().from(n)
+            .join(t).on(t.GRAPH_NAME.eq(n.GRAPH_NAME), t.TYPE_NAME.eq(n.TYPE_NAME))
+            .where(n.GRAPH_NAME.eq(store.graphName()), n.RESOLVABLE.isTrue()));
     }
 
     /** The types an entity key states, in name order: whether the dispatch exists, and the classes it names. */

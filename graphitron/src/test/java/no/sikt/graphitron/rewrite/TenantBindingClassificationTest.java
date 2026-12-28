@@ -22,7 +22,7 @@ class TenantBindingClassificationTest {
 
     private static GraphitronSchema build(String sdl) {
         return TestSchemaHelper.buildSchema(
-            sdl, TestConfiguration.testContext().withTenantColumn("film_id"));
+            sdl, TestConfiguration.testContext().withTenantColumn("film_id"), java.util.Map.of(), ServedNodes.STATED);
     }
 
     @org.junit.jupiter.api.extension.RegisterExtension
@@ -38,10 +38,20 @@ class TenantBindingClassificationTest {
                 graph -> no.sikt.graphitron.emit.RowTenantsQuery.read(graph.handle()));
     }
 
+    /**
+     * The nodes {@code Query.node} serves by id, as the shared scenario node-served-by-id-tenant states
+     * them under film_id: Film, FilmActor, Inventory and Language, the node types these fixtures name.
+     */
+    private static final class ServedNodes {
+        static final java.util.Set<String> STATED = FACTS
+            .read("scenarios/node-served-by-id-tenant",
+                graph -> no.sikt.graphitron.emit.ServedNodesQuery.read(graph.handle()));
+    }
+
     /** {@link #build} routing by the parent row where the store says so. */
     private static GraphitronSchema buildRouted(String sdl) {
         return TestSchemaHelper.buildSchema(
-            sdl, TestConfiguration.testContext().withTenantColumn("film_id"), RowTenants.STATED);
+            sdl, TestConfiguration.testContext().withTenantColumn("film_id"), RowTenants.STATED, ServedNodes.STATED);
     }
 
     @Test

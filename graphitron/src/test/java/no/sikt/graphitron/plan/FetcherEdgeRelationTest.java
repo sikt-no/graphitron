@@ -3,6 +3,8 @@ package no.sikt.graphitron.plan;
 import graphql.schema.FieldCoordinates;
 import no.sikt.graphitron.command.FetcherEdgeCommand;
 import no.sikt.graphitron.command.UnitRef;
+import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.Scenario;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.ChildField;
@@ -12,6 +14,7 @@ import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -35,34 +38,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @PipelineTier
 class FetcherEdgeRelationTest {
 
-    private static final String SDL = """
-        interface Occupant { firstName: String }
-        type Customer implements Occupant @table(name: "customer") { firstName: String @field(name: "first_name") }
-        type Staff implements Occupant @table(name: "staff") { firstName: String @field(name: "first_name") }
-        union Person = Customer | Staff
+    /** One coordinate per fetcher edge family, and the DML write that has no edge. */
+    private static final String DOCUMENT = "scenarios/fetcher-edge-relation";
 
-        type Address @table(name: "address") {
-          occupants: [Occupant!]!
-        }
-
-        type Film implements Node @table(name: "film") @node {
-          id: ID! @nodeId
-          title: String
-        }
-
-        type Query {
-          occupants(firstName: [String!] @field(name: "first_name")): [Occupant!]!
-          people: [Person!]!
-          node(id: ID!): Node
-          films: [Film!]!
-          addresses: [Address!]!
-        }
-
-        input FilmInput { filmId: Int! @field(name: "film_id") title: String }
-        type Mutation {
-          updateFilm(in: FilmInput!): Film @mutation(typeName: UPDATE)
-        }
-        """;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static final GeneratedUnits UNITS = new GeneratedUnits(DEFAULT_OUTPUT_PACKAGE);
 
@@ -71,10 +51,8 @@ class FetcherEdgeRelationTest {
 
     @BeforeAll
     static void producePlan() {
-        var bundle = TestSchemaHelper.walkBundle(SDL);
-        model = bundle.model();
-        plan = EmitPlan.produceWithoutStore(model, bundle.federationLink(), bundle.usesOneOf(),
-            DEFAULT_OUTPUT_PACKAGE);
+        model = TestSchemaHelper.buildSchema(Scenario.load(DOCUMENT).composed());
+        plan = TestSchemaHelper.documentPlan(FACTS, DOCUMENT);
     }
 
     /**

@@ -109,6 +109,7 @@ public final class GraphitronSchemaClassGenerator {
      * {@code entityDispatch} says the plan committed the entity dispatch, which a federation-linked
      * build's {@code _entities} then resolves through. Each {@code @error} type's constant construct
      * fields, as {@code constructs} states them, are registered to the fetcher its fetchers class renders.
+     * Whether the graph has the node fetcher is read off {@code store}, none where it is null.
      */
     public static List<TypeSpec> generate(GraphitronSchema schema, GraphQLSchema assembled,
                                           List<no.sikt.graphitron.emit.PublishedTypeQuery.PublishedType> publishedTypes,
@@ -118,7 +119,8 @@ public final class GraphitronSchemaClassGenerator {
                                           java.util.Set<String> generatedScalarNames, boolean entityDispatch,
                                           no.sikt.graphitron.emit.ConstructEmission constructs,
                                           Map<String, Map<String, String>> joinedRoutes,
-                                          java.util.Set<String> errorContainers) {
+                                          java.util.Set<String> errorContainers,
+                                          no.sikt.graphitron.model.read.StoreHandle store) {
         String schemaPackage = outputPackage + ".schema";
 
         var rootEntryPoints = new java.util.LinkedHashMap<String, String>();
@@ -160,8 +162,7 @@ public final class GraphitronSchemaClassGenerator {
         // registers it through QueryNodeFetcher; one whose nodes this subgraph resolves none of has
         // no such class, and registers the same resolver here.
         boolean hasNodeTypes = schema.types().values().stream().anyMatch(t -> t instanceof NodeType);
-        boolean servesNodes = schema.types().values().stream()
-            .anyMatch(t -> t instanceof NodeType node && node.resolvable());
+        boolean servesNodes = store != null && servesNodes(store);
         // The interfaces and unions given a resolver; every other published one gets one below.
         var resolved = new java.util.HashSet<String>();
         if (servesNodes || hasNodeTypes) {
@@ -520,4 +521,15 @@ public final class GraphitronSchemaClassGenerator {
         return cb.build();
     }
 
+    /**
+     * Whether the store states a resolvable node over a table, a node whose id reads a column included:
+     * whether the graph has the node fetcher, which registers the Node resolver.
+     */
+    private static boolean servesNodes(no.sikt.graphitron.model.read.StoreHandle store) {
+        var n = no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
+        var t = no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_OVER_TABLE;
+        return store.dsl().fetchExists(store.dsl().selectOne().from(n)
+            .join(t).on(t.GRAPH_NAME.eq(n.GRAPH_NAME), t.TYPE_NAME.eq(n.TYPE_NAME))
+            .where(n.GRAPH_NAME.eq(store.graphName()), n.RESOLVABLE.isTrue()));
+    }
 }

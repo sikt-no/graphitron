@@ -603,7 +603,7 @@ class NodeIdLeafResolverTest {
             });
         assertThat(targetKeys(bctx, "BarElsewhere", "bar"))
             .isInstanceOfSatisfying(BuildContext.TargetKeys.OfNode.class, ofNode -> {
-                assertThat(ofNode.node().resolvable()).isFalse();
+                assertThat(ofNode.node().name()).isEqualTo("BarElsewhere");
                 assertThat(ofNode.typeId()).isEqualTo("Bar");
                 assertThat(ofNode.keyColumns()).extracting(c -> c.sqlName()).containsExactly("id_1", "id_2");
             });
