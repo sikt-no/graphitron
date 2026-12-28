@@ -714,11 +714,18 @@ consider an sql query a private thing and each emitter should have its own").
       second waits on P2, which looks up the very columns and tokens it judges: the `on:` and
       `value:` columns, the value's type against the slots', a slot outside the vocabulary and a
       token repeated. The walk's refusals stay until both have landed and go together.
+      First slice landed (`119043c0e`): eight stored defects for what a `@pivot`'s field, projection
+      type and path say that no pivot can be. `PIVOT_PROJECTION_NOT_OBJECT`, `PIVOT_WITHOUT_PATH`
+      and `PIVOT_VOCABULARY_NOT_ENUM` at macro-expansion; `PIVOT_PROJECTION_BOUND`,
+      `PIVOT_SLOT_NON_NULL`, `PIVOT_SLOT_NOT_SCALAR` and `PIVOT_SLOT_TYPES_DIFFER` at table-types;
+      the deferral `PIVOT_PATH_UNSUPPORTED` at path-claims. They hold on an interface's field too,
+      as ruled below. Left of the first slice, in `occurrence-depth-defects`: a list return, and
+      `PIVOT_AT_ROOT` on a parent with no row.
       Ruled (Alf, 2026-12-28, answering eight numbered questions; his words in quotes): an argument
       on a `@pivot` field is refused ("Avvis"), as `ARGUMENT_UNBOUND`, where neither the walk nor
       the store refused it and the client's value was dropped silently; `@service` and `@pivot` on
       one field is an error of its own ("Egen feil, disse to direktivene kan ikke kombineres"),
-      stated through `graphitron_claim_inclusion`, which needs `PIVOT` to be a claim kind; a
+      raised as `CLAIMS_CONFLICT` naming both directives rather than a code of its own (Alf, 2026-12-28: "A"), which needs `PIVOT` to be a claim kind in `graphitron_claim_inclusion`'s family; a
       `@pivot` on an interface's field is checked ("Kontroller"); a projection type a `@routine`
       also returns is allowed ("Ok"), so the walk's refusal of it becomes no defect. A non-text
       `on:` column and a `Boolean` `value:` are handled rather than refused where jOOQ makes it
