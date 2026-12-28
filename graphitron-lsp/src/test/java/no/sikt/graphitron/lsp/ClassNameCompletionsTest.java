@@ -48,9 +48,13 @@ class ClassNameCompletionsTest {
 
         // Alphabetical within a residence rank, not the order the walk happened to meet them in:
         // the projection carried the scan's own sequence, which nothing could explain to an author.
-        var labels = labels(items);
-        assertThat(labels).contains(FILM_SERVICE, REFERENCE_CONDITIONS);
-        assertThat(labels.stream().filter(label -> label.startsWith(CORPUS)).toList()).isSorted();
+        // The rank depends on how the build resolved the service corpus, a sibling's target/classes
+        // ahead of the catalog's jar or a jar beside it, so the order is pinned through sortText,
+        // which carries rank then name, rather than over the names alone.
+        assertThat(labels(items)).contains(FILM_SERVICE, REFERENCE_CONDITIONS);
+        assertThat(items.stream().map(org.eclipse.lsp4j.CompletionItem::getSortText).toList())
+            .isSorted()
+            .allSatisfy(sortText -> assertThat(sortText).matches("[01].+"));
     }
 
     @Test
@@ -141,8 +145,6 @@ class ClassNameCompletionsTest {
         assertThat(items).isEmpty();
     }
 
-    /** What the corpus's own classes start with, which the library's do not. */
-    private static final String CORPUS = "no.sikt.";
     private static final String FILM_SERVICE = "no.sikt.graphitron.rewrite.test.services.FilmService";
     private static final String REFERENCE_CONDITIONS =
         "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures";
