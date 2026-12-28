@@ -6,7 +6,6 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
-import no.sikt.graphitron.command.ReservedAliases;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.render.ColumnComparison;
 
@@ -516,7 +515,7 @@ public final class ChildLoadEmitter {
                 .addStatement("$T<$T> fields = new $T<>($L)", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET,
                     ProjectionCalls.fromGrouped(names.projectionUnit(typed.typeName()), own, CodeBlock.of("$L", table),
                         ProjectionCalls.NO_ROW_GATE, typed.takesSession()))
-                .addStatement("fields.add($T.inline($S).as($S))", DSL, typed.typeName(), ReservedAliases.TYPENAME)
+                .addStatement("fields.add($T.inline($S).as($S))", DSL, typed.typeName(), QueryNodeEmitter.TYPENAME_COLUMN)
                 .build(),
             List.of(), CodeBlock.of("flat"));
     }

@@ -6,7 +6,6 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
-import no.sikt.graphitron.command.ReservedAliases;
 import no.sikt.graphitron.emit.RootQuery.Emitted;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.jooq.TableRef;
@@ -57,6 +56,12 @@ import java.util.List;
  * read off its own row.
  */
 public final class DiscriminatedRootEmitter {
+
+    /**
+     * The column the generated type resolver reads a discriminated row's participant value under, the
+     * same alias as {@code ReservedAliases.DISCRIMINATOR}, which this package does not import.
+     */
+    static final String DISCRIMINATOR = "__discriminator__";
 
     private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
@@ -189,7 +194,7 @@ public final class DiscriminatedRootEmitter {
         code.addStatement("$T<$T> fields = new $T<>()", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET);
         // The type resolver reads the column back as the participant's value; untyped, so an enum
         // column comes back as its literal.
-        code.addStatement("fields.add($L.as($S))", discriminator(table, told.column()), ReservedAliases.DISCRIMINATOR);
+        code.addStatement("fields.add($L.as($S))", discriminator(table, told.column()), DISCRIMINATOR);
         code.add(sharedTableParticipants(told, table, names));
         code.add(detailColumns(told, table));
         return code.build();
@@ -302,7 +307,7 @@ public final class DiscriminatedRootEmitter {
             .addStatement("int count = Math.min(merged, page.size())")
             .addStatement("$T selection = $L", GROUPED, ProjectionCalls.envSelection(names.selectionOccurrences(), scope))
             .addStatement("$T<$T> discriminator = $T.field($T.name($S), $T.class)", FIELD, String.class, DSL, DSL,
-                ReservedAliases.DISCRIMINATOR, String.class);
+                DISCRIMINATOR, String.class);
         for (var detail : told.details()) {
             String type = detail.typeName();
             builder.addComment("$L: its rows on the page, looked up on its own table.", type)

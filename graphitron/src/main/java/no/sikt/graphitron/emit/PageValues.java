@@ -71,7 +71,7 @@ public record PageValues(String coordinate, String parentType, String fieldName,
      * tables of their own: its projection handed only {@code typeName}'s occurrences of the fetched
      * field's selection, so a field another participant's fragment selects under the same key never
      * reaches it, and each row carrying {@code typeName} as the constant column
-     * {@link no.sikt.graphitron.command.ReservedAliases#TYPENAME}, which the type resolver reads. The
+     * {@link QueryNodeEmitter#TYPENAME_COLUMN}, which the type resolver reads. The
      * projection takes the executing {@code DSLContext} where it reads the session.
      */
     public record Typed(String typeName, boolean takesSession) implements Selection {

@@ -5,7 +5,6 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.WildcardTypeName;
-import no.sikt.graphitron.command.ReservedAliases;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 
 import javax.lang.model.element.Modifier;
@@ -151,7 +150,7 @@ public final class ParticipantLookupEmitter {
             ProjectionCalls.envSelection(selectionOccurrences, scope), row.participantType());
         var names = new ArrayList<CodeBlock>();
         row.pageResidentFieldNames().forEach(name -> names.add(CodeBlock.of("$S", name)));
-        names.add(CodeBlock.of("$S", ReservedAliases.TYPENAME));
+        names.add(CodeBlock.of("$S", QueryNodeEmitter.TYPENAME_COLUMN));
         var set = ClassName.get("java.util", "Set");
         // A field read off the page row is the page's to answer, so the lookup leaves it out.
         return CodeBlock.builder()
