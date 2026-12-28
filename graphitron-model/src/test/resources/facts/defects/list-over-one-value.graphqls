@@ -31,3 +31,27 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   LIST_OVER_ONE_VALUE, Query.lookup
   LIST_OVER_ONE_VALUE, Mutation.updateFilm
   """)
+
+# A field read off a member of the class its parent holds is a list over one value too where the
+# member holds one record: FilmRatingShelf's film() returns one film record, so FilmShelfList.film,
+# declaring a list of films over it, draws the defect at the field. FilmShelfOne.film, declaring one
+# film over the same member, draws nothing.
+type FilmShelfList { film: [Film] }
+type FilmShelfOne { film: Film }
+
+extend type Query {
+  shelvesListed(ids: [Int!]!): [FilmShelfList!]! @service(service: {
+    className: "no.sikt.graphitron.rewrite.test.services.EnumLiteralService", method: "shelves"})
+  shelvesSingle(ids: [Int!]!): [FilmShelfOne!]! @service(service: {
+    className: "no.sikt.graphitron.rewrite.test.services.EnumLiteralService", method: "shelves"})
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                coordinate
+  LIST_OVER_ONE_VALUE, FilmShelfList.film
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                coordinate
+  LIST_OVER_ONE_VALUE, FilmShelfOne.film
+  """)

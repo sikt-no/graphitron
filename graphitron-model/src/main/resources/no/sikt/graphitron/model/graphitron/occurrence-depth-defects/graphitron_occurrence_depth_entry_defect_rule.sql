@@ -1,9 +1,12 @@
 -- Keys and lift defect rule: the rows the occurrence-depth-defects stage writes into
 -- graphitron_entry_defect.
 -- Many keys into one, at the field: its fill takes many keys off what its parent holds, a write
--- yielding many or a member delivering a collection, and the field declares one.
+-- yielding many or a member delivering a collection, and the field declares one. The mirror, a list
+-- over one value: its fill reads its keys through a member of what its parent holds, the member
+-- handing over one record of the field's own table, and the field declares a list.
 SELECT DISTINCT l.graph_name, el.source_name, el.source_line, el.source_column,
-       'MANY_KEYS_INTO_ONE' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
+       CASE WHEN l.arity = 'MANY' THEN 'MANY_KEYS_INTO_ONE' ELSE 'LIST_OVER_ONE_VALUE' END AS code,
+       CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_source_key l
   JOIN graphitron_occurrence o ON o.graph_name = l.graph_name AND o.coordinate = l.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -11,7 +14,9 @@ SELECT DISTINCT l.graph_name, el.source_name, el.source_line, el.source_column,
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
   JOIN graphql_ast_element_entry el
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE l.graph_name = ?1 AND l.arity = 'MANY' AND NOT f.is_list AND ft.wrapper_type_name IS NULL
+ WHERE l.graph_name = ?1 AND ft.wrapper_type_name IS NULL
+   AND (l.arity = 'MANY' AND NOT f.is_list
+        OR l.read = 'ACCESSOR' AND l.key_of = 'TARGET' AND l.arity = 'ONE' AND f.is_list)
 UNION ALL
 -- A field fetching its own rows under an object with no key to take off it, at the field: its
 -- parent holds an object, and nothing it holds, no primary key of a record and no member returning one,

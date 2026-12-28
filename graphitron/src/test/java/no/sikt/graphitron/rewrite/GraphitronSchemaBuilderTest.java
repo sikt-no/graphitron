@@ -2754,27 +2754,6 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(BatchedTableField.class); }
         },
 
-        ACCESSOR_ROWKEYED_REJECTS_CARDINALITY_LIST_FIELD_SINGLE_ACCESSOR(
-            "List field + single-record accessor → UnclassifiedField (cardinality mismatch)",
-            """
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
-            type Payload {
-              films: [Film!]!
-            }
-            type Query {
-              payload: Payload @service(service: {className: "no.sikt.graphitron.codereferences.dummyreferences.DummyService", method: "makeAccessorSingleAccessorOnListField"})
-            }
-            """,
-            schema -> {
-                assertThat(schema.field("Payload", "films")).isInstanceOfSatisfying(UnclassifiedField.class, unc -> {
-                    assertThat(unc.kind()).isEqualTo(RejectionKind.AUTHOR_ERROR);
-                    assertThat(unc.reason()).contains("list field 'films'");
-                    assertThat(unc.reason()).contains("returning a single record");
-                });
-            }) {
-            @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        },
-
         ACCESSOR_ROWKEYED_FIELD_NAME_REMAPS_ACCESSOR(
             "@field(name:) on a free-form record-backed parent remaps the accessor base name → admits with the directive-named accessor",
             """

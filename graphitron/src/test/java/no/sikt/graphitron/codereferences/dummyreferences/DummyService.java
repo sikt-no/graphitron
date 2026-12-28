@@ -57,7 +57,6 @@ public final class DummyService {
     public static AccessorPayloads.SetPayload makeAccessorSetPayload() { return unused(); }
     public static AccessorPayloads.HeterogeneousElementPayload makeAccessorHeterogeneousElementPayload() { return unused(); }
     public static AccessorPayloads.BareAndGetterListPayload makeAccessorBareAndGetterListPayload() { return unused(); }
-    public static AccessorPayloads.SingleAccessorOnListField makeAccessorSingleAccessorOnListField() { return unused(); }
 
     // ===== ServiceKeyPayloads.* (author-declared @service batch key on a class-backed parent) =====
     public static ServiceKeyPayloads.LanguageKeyed makeLanguageKeyed() { return unused(); }

@@ -18154,7 +18154,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('CONNECTION_RETURN', 'error', 'GRAPHITRON', 'GRAPHITRON_CONNECTION_RETURN',
    'A write re-reads its committed rows by the keys it returned, which is not a page, so the generator emits nothing for a write @asConnection rewrote.'),
   ('LIST_OVER_ONE_VALUE', 'error', 'GRAPHITRON', 'GRAPHITRON_LIST_OVER_ONE_VALUE',
-   'A field declares a list over what its producer hands back once: a service whose method returns one value, a write returning an object, or a write answering at most one row, a single input without multiRow, under its own field or a payload field carrying its rows, so there is nothing to list; declare one, or take a list input.'),
+   'A field declares a list over one value: a service whose method returns one value, a write returning an object, a write answering at most one row, a single input without multiRow, under its own field or a payload field carrying its rows, or a member of the object its parent holds returning one record, so there is nothing to list; declare one, take a list input, or have the member return a collection.'),
   ('LOOKUP_KEY_ON_CONNECTION', 'error', 'GRAPHITRON', 'GRAPHITRON_LOOKUP_KEY_ON_CONNECTION',
    'A @lookupKey argument sits on a field returning a connection, and a lookup answers the keys it is given where a connection pages through rows, so the two cannot both hold: drop @asConnection or drop @lookupKey.'),
   ('LOOKUP_RESULT_NON_NULL', 'error', 'GRAPHITRON', 'GRAPHITRON_LOOKUP_RESULT_NON_NULL',

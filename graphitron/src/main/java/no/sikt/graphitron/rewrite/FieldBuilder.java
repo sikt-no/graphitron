@@ -5898,20 +5898,17 @@ class FieldBuilder {
         return switch (derived) {
             case AccessorDerivation.Ok ok -> new RecordParentSourceResolution.Resolved(
                 ok.sourceKey(), ok.lift(), ok.loaderRegistration(), List.of(), ok.lifted());
-            case AccessorDerivation.CardinalityMismatch m -> new RecordParentSourceResolution.Rejected(
-                Rejection.structural(m.message()));
             case AccessorDerivation.None _ -> new RecordParentSourceResolution.Rejected(
                 Rejection.structural(fieldKindLabel + " on a free-form DTO parent requires a typed accessor to lift the batch key; the catalog has no FK metadata for the parent class. Either expose a typed accessor on the parent returning List<...Record>, Set<...Record>, or ...Record (where ...Record is the element type's jOOQ TableRecord); or back the parent with a typed jOOQ TableRecord so the FK can be derived"));
         };
     }
 
     /**
-     * Outcome of {@link #deriveAccessorRecordParentSource}. Three arms, all builder-internal:
+     * Outcome of {@link #deriveAccessorRecordParentSource}. Two arms, both builder-internal:
      * {@link Ok} when reflection finds exactly one matching accessor with aligned cardinality;
      * {@link None} when no matching accessor exists at all (callers fall through to the existing
-     * three-option AUTHOR_ERROR); {@link CardinalityMismatch} when at least one accessor matches name
-     * + element table but the field/accessor cardinalities don't align (and no other accessor
-     * matched cleanly). The {@link Ok} arm carries the resolved {@link SourceKey} +
+     * three-option AUTHOR_ERROR). An accessor whose cardinality disagrees with the field's is a
+     * shape the store refuses first. The {@link Ok} arm carries the resolved {@link SourceKey} +
      * {@link LoaderRegistration} pair plus the hop-less {@link ParentCorrelation.OnLiftedSlots}
      * correlation the orchestrator threads into the surrounding
      * {@link RecordParentSourceResolution.Resolved}.
@@ -5920,7 +5917,6 @@ class FieldBuilder {
         record Ok(SourceKey sourceKey, KeyLift lift, LoaderRegistration loaderRegistration,
                   ParentCorrelation.OnLiftedSlots lifted) implements AccessorDerivation {}
         record None() implements AccessorDerivation {}
-        record CardinalityMismatch(String message) implements AccessorDerivation {}
     }
 
     /**
@@ -5969,19 +5965,13 @@ class FieldBuilder {
             .filter(am -> am instanceof AccessorMatch.Single || am instanceof AccessorMatch.Many)
             .toList();
         if (resolvable.isEmpty()) {
-            List<AccessorMatch.CardinalityMismatch> cmms = matches.stream()
-                .filter(am -> am instanceof AccessorMatch.CardinalityMismatch)
-                .map(am -> (AccessorMatch.CardinalityMismatch) am)
-                .toList();
-            if (cmms.isEmpty()) return new AccessorDerivation.None();
-            if (!fieldIsList) {
-                throw new IllegalStateException("single field '" + fieldName + "' over a member of '"
-                    + parentFqClassName + "' delivering a collection, which the store refuses as"
-                    + " MANY_KEYS_INTO_ONE before the walk reads it");
-            }
-            String joined = cmms.stream().map(AccessorMatch.CardinalityMismatch::message)
-                .collect(Collectors.joining("; "));
-            return new AccessorDerivation.CardinalityMismatch(joined);
+            if (matches.isEmpty()) return new AccessorDerivation.None();
+            // Only cardinality mismatches matched, a shape the store refuses first.
+            throw new IllegalStateException(fieldIsList
+                ? "list field '" + fieldName + "' over a member of '" + parentFqClassName
+                    + "' holding one record, which the store refuses as LIST_OVER_ONE_VALUE before the walk reads it"
+                : "single field '" + fieldName + "' over a member of '" + parentFqClassName
+                    + "' delivering a collection, which the store refuses as MANY_KEYS_INTO_ONE before the walk reads it");
         }
 
         // Exactly one resolvable match, the resolver offering at most one zero-argument candidate of

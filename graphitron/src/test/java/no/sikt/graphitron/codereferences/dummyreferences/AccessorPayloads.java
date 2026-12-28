@@ -63,13 +63,6 @@ public final class AccessorPayloads {
     public record HeterogeneousElementPayload(LanguageRecord films) {}
 
     /**
-     * Cardinality-mismatch case: the field is a list ({@code [Film]}) but the accessor returns
-     * a single {@link FilmRecord}. Exercises the
-     * {@code AccessorDerivation.CardinalityMismatch} arm.
-     */
-    public record SingleAccessorOnListField(FilmRecord films) {}
-
-    /**
      * Remap case: the accessor name diverges from the GraphQL field name, and the SDL field
      * carries {@code @field(name: "filmRecord")} to bridge the divergence. Exercises the
      * directive-driven accessor-name remap on a free-form record-backed parent.
