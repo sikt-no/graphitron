@@ -18415,6 +18415,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A child @service under a global table reads a tenant''s rows by a key landing on the tenant column, so its parents would be grouped by the tenant each names, which is not generated for a service yet: read the rows with a field graphitron fetches, or move the service under a type whose rows a tenant holds.'),
   ('TENANT_FAN_OUT_ON_SERVICE', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_SERVICE',
    'A @tenantFanOut marks a field a @service answers or a @mutation(typeName: INSERT, UPDATE or DELETE) writes: the marker reads every tenant the request may see with a statement graphitron writes, and a service is called once and a write runs once, each on one connection, which is not generated once per tenant. Remove the marker, or read the rows with a field graphitron fetches and mark that.'),
+  ('TENANT_FAN_OUT_ON_ROUTINE', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_ROUTINE',
+   'A @tenantFanOut marks a field a @routine answers or a path through one reaches: a routine read runs on the tenant its author names, and running it once on each tenant the request may see is not generated yet. Name the tenant with @tenant, or fan out a field graphitron reads from tables.'),
   ('TENANT_FAN_OUT_ON_LOOKUP', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_ON_LOOKUP',
    'A @tenantFanOut marks a field with a @lookupKey argument: a lookup answers one row per key it is given, and read once per tenant the request may see it answers up to one row per tenant per key. Remove the marker, or drop @lookupKey and filter the rows by the argument instead.'),
   ('TENANT_FAN_OUT_NOT_LOADED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_NOT_LOADED',

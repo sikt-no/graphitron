@@ -1007,11 +1007,9 @@ public record TenantBindingIndex(
             }
             GraphQLFieldDefinition fieldDef = fieldDefinition(coord);
             if (fieldDef.hasAppliedDirective(BuildContext.DIR_ROUTINE)) {
-                return rejectFanOut(coordinate,
-                    List.of(BuildContext.DIR_TENANT_FAN_OUT, BuildContext.DIR_ROUTINE),
-                    "'" + coordinate + "' combines @tenantFanOut with @routine: fan-out generates"
-                        + " the field's SQL itself, and a database routine's SQL is not"
-                        + " graphitron's to run per tenant. Remove one of the directives.");
+                throw new IllegalStateException("'" + coordinate + "' combines @tenantFanOut with"
+                    + " @routine, which the store refuses as TENANT_FAN_OUT_ON_ROUTINE before the"
+                    + " walk reads it");
             }
             if (hasKind(site.members(), OperationMember.Kind.LOOKUP)) {
                 throw new IllegalStateException("'" + coordinate + "' combines @tenantFanOut with"

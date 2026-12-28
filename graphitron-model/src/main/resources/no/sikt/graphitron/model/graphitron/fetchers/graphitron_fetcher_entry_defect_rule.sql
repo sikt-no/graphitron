@@ -25,6 +25,9 @@ UNION ALL
 -- the marker is never taken as a route a service does not run on. A @mutation insert, update or delete is
 -- one statement on the one connection its input routes it to, and is refused beside it under the same
 -- code: a write fanned out over every tenant the request may see is not generated.
+-- And one on a field a @routine answers or a path through one reaches, root or child alike,
+-- TENANT_FAN_OUT_ON_ROUTINE: a routine read is run on the tenant its author names, and running it once
+-- on each tenant the request may see is not generated yet: a deferral, not a rule of the language.
 -- And one on a field with a @lookupKey argument, root or child alike, TENANT_FAN_OUT_ON_LOOKUP: a
 -- lookup answers one row per key, and read once per tenant it answers up to one per tenant per key.
 -- Keyed on the argument rather than the LOOKUP producer, which a table-bound child of a record-backed
@@ -41,6 +44,10 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                           WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
                             AND p.field_name = f.field_name AND p.kind IN ('SERVICE', 'INSERT', 'UPDATE', 'DELETE'))
             THEN 'TENANT_FAN_OUT_ON_SERVICE'
+            WHEN EXISTS (SELECT 1 FROM graphitron_directive_application r
+                          WHERE r.graph_name = f.graph_name AND r.coordinate = f.coordinate
+                            AND r.directive_name = 'routine')
+            THEN 'TENANT_FAN_OUT_ON_ROUTINE'
             WHEN EXISTS (SELECT 1 FROM graphitron_argument a
                            JOIN graphitron_directive_application k
                              ON k.graph_name = a.graph_name AND k.coordinate = a.coordinate
@@ -62,6 +69,9 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND (EXISTS (SELECT 1 FROM graphitron_producer p
                  WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
                    AND p.field_name = f.field_name AND p.kind IN ('SERVICE', 'INSERT', 'UPDATE', 'DELETE'))
+        OR EXISTS (SELECT 1 FROM graphitron_directive_application r
+                    WHERE r.graph_name = f.graph_name AND r.coordinate = f.coordinate
+                      AND r.directive_name = 'routine')
         OR EXISTS (SELECT 1 FROM graphitron_argument a
                      JOIN graphitron_directive_application k
                        ON k.graph_name = a.graph_name AND k.coordinate = a.coordinate

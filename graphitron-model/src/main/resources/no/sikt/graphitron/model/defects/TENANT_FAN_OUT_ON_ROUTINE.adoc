@@ -1,0 +1,5 @@
+Reported at the `@tenantFanOut` on a field a xref:directives/routine.adoc[`@routine`] answers, or whose path steps through one, at the root or under an object.
+
+xref:directives/tenantFanOut.adoc[`@tenantFanOut`] reads every tenant the request may see, each by a statement of its own on that tenant's database. A routine read runs on the one tenant its author names, and graphitron does not yet run it once per tenant.
+
+*Instead.* Name the tenant the routine reads with xref:directives/tenant.adoc[`@tenant`], or fan out a field graphitron reads from tables. xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping] covers how a field is routed.

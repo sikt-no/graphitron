@@ -1,0 +1,47 @@
+# A @tenantFanOut on a field a @routine answers, or whose path steps through one, is refused at the
+# marker as TENANT_FAN_OUT_ON_ROUTINE, at the root and under an object alike: a routine read runs on
+# the tenant its author names, and running it once per tenant is not generated yet. Actor.filmsFanned
+# starts at the routine, FilmCast.castFilms steps through film_actor first, and Query.filmsByRoutine
+# is a root routine read. The near miss, Language.films, is a fanned read of a table and is refused by
+# nothing.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type ActorFilm { filmId: Int @field(name: "film_id"), title: String }
+type Film @table(name: "film") { title: String }
+
+type FilmCast @table(name: "film") {
+  castFilms(minLength: Int!): [ActorFilm!] @tenantFanOut
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type Actor @table(name: "actor") {
+  filmsFanned(minLength: Int!): [ActorFilm!] @tenantFanOut
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type Language @table(name: "language") {
+  films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+}
+
+type Query {
+  casts: [FilmCast!]!
+  actors: [Actor!]!
+  languages: [Language!]!
+  filmsByRoutine(actorId: Int!, minLength: Int!): [ActorFilm!] @tenantFanOut
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'TENANT_FAN_OUT_ON_ROUTINE'", rows: """
+  code,                      coordinate
+  TENANT_FAN_OUT_ON_ROUTINE, FilmCast.castFilms
+  TENANT_FAN_OUT_ON_ROUTINE, Actor.filmsFanned
+  TENANT_FAN_OUT_ON_ROUTINE, Query.filmsByRoutine
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site",
+    where: "coordinate = 'Language.films'")

@@ -1,7 +1,7 @@
 -- Fan-out rule: the rows the occurrence-tenants stage writes into graphitron_occurrence_fan_out.
 -- Each read of a database-per-tenant graph marked @tenantFanOut whose statement graphitron writes: a
--- root select, or a child select whose path does not start at a @routine, a database
--- routine's SQL being nothing graphitron runs once per tenant. The connection rule runs each on every
+-- root select, or a child select whose path does not start at a @routine, a routine read not being
+-- run once per tenant yet (TENANT_FAN_OUT_ON_ROUTINE refuses the marker there). The connection rule runs each on every
 -- tenant's key in turn, and the tenant slot rules narrow it by the slots its own arguments name. A
 -- marked lookup is none: TENANT_FAN_OUT_ON_LOOKUP refuses it.
 SELECT p.graph_name, p.coordinate

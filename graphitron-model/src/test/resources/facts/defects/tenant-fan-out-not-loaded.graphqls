@@ -2,7 +2,8 @@
 # the store's load runs a read once per tenant. FilmCast.castFilms steps through film_actor and then
 # the table-valued routine films_for_actor, whose rows it answers as they are, a type no table binds,
 # which the store holds back as ROUTINE_STEP. The near miss, Actor.filmsFanned, starts at the routine,
-# so it is never run once per tenant and is no fanned read at all.
+# so it is no fanned read. Both are refused at the marker as TENANT_FAN_OUT_ON_ROUTINE too, as
+# defects/tenant-fan-out-on-routine states; this backstop would catch such a read were that lifted.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
