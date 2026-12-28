@@ -672,11 +672,12 @@ consider an sql query a private thing and each emitter should have its own").
     a per-slot aggregate over its attribute table; under `@splitQuery` the same SelectField runs
     over the rows a source lift brings back, so the split delivery is the batched child read's (L3)
     and not a pivot question. No pivot is refused.
-    * **P1. A `@pivot` application is decoded** `open`. A typed relation beside
-      `graphitron_ast_discriminate_entry` states each application's discriminator column, value
-      column and vocabulary as written, from the schema; whether the columns exist is the
-      resolution's question. `GraphitronFieldEntries` writes it.
-    * **P2. A pivot and its slots are stated at the occurrence** `blocked`, on P1. One row per pivot
+    * **P1. A `@pivot` application is decoded** `done` (`f0f4697a3`). `graphitron_ast_pivot_entry`
+      states each application's discriminator column, value column and vocabulary as written, one
+      row per application, written by `GraphitronFieldEntries` and pinned by
+      `scenarios/pivot-application`; whether the columns exist is the resolution's question, and
+      its reader is P2.
+    * **P2. A pivot and its slots are stated at the occurrence** `open`. One row per pivot
       occurrence states its discriminator and value columns, resolved by an equijoin onto
       `sql_column_spelling`, on the table its one hop reaches, held so that the table cannot
       disagree with the occurrence's join path. Each slot is a binding of its own kind, `PIVOT_SLOT`,
@@ -702,7 +703,11 @@ consider an sql query a private thing and each emitter should have its own").
       unit and calls it.
     * **P4. A pivot's author errors are stored defects** `open`. The walk's pivot refusals still
       stop the build; each becomes a defect a stage writes, so the store's verdict alone accepts or
-      refuses a pivot. An enum value column is valid for `String` and `ID` (a database enum's class
+      refuses a pivot. It lands in two slices. The first needs nothing of P2: the refusals about
+      the vocabulary, the projection type, the slots' types and nullability and the path. The
+      second waits on P2, which looks up the very columns and tokens it judges: the `on:` and
+      `value:` columns, the value's type against the slots', a slot outside the vocabulary and a
+      token repeated. The walk's refusals stay until both have landed and go together. An enum value column is valid for `String` and `ID` (a database enum's class
       pairs with both in `graphitron_scalar_enum_literal`); the stored rule must keep admitting it.
   * **An input object is read once, by a reader of its own** `open`. One generated typed record per
     input type, built from the argument map with its node ids decoded, enums converted and lists
