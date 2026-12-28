@@ -1,0 +1,47 @@
+# A @tenantFanOut read the store does not load is refused at the marker, the detail naming why: only
+# the store's load runs a read once per tenant. FilmCast.castFilms steps through film_actor and then
+# the table-valued routine films_for_actor, whose rows it answers as they are, a type no table binds,
+# which the store holds back as ROUTINE_STEP. The near miss, Actor.filmsFanned, starts at the routine,
+# so it is never run once per tenant and is no fanned read at all.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type ActorFilm { filmId: Int @field(name: "film_id"), title: String }
+
+type FilmCast @table(name: "film") {
+  castFilms(minLength: Int!): [ActorFilm!] @tenantFanOut
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type Actor @table(name: "actor") {
+  filmsFanned(minLength: Int!): [ActorFilm!] @tenantFanOut
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type Query { casts: [FilmCast!]!, actors: [Actor!]! }
+
+extend schema @expectEquals(relation: "graphitron_occurrence_fan_out", rows: """
+  coordinate
+  FilmCast.castFilms
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion",
+    where: "coordinate = 'FilmCast.castFilms'", rows: """
+  coordinate,         exclusion
+  FilmCast.castFilms, ROUTINE_STEP
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'TENANT_FAN_OUT_NOT_LOADED'", rows: """
+  code,                      coordinate
+  TENANT_FAN_OUT_NOT_LOADED, FilmCast.castFilms
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'TENANT_FAN_OUT_NOT_LOADED'", rows: """
+  code,                      detail
+  TENANT_FAN_OUT_NOT_LOADED, ROUTINE_STEP
+  """)

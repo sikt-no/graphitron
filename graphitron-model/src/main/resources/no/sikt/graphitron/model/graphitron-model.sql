@@ -13266,6 +13266,19 @@ COMMENT ON COLUMN graphitron_accept_shape.binding_type IS 'the Java type jOOQ bi
 -- The defects of what an input object is built into and how its fields fill it, read off the built
 -- classes and member bindings occurrence-builds writes, by that stage: a rule of its own, as the
 -- outbox's and the entity keys' are.
+-- The reads run once on each tenant the request may see, ahead of the slots narrowing them and the
+-- connection each runs on.
+CREATE TABLE graphitron_occurrence_fan_out (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_fan_out IS 'A read run once on each tenant the request may see, its rows merged across them: one row per producer occurrence marked @tenantFanOut in a database-per-tenant graph, a root select, or a child select whose path does not start at a @routine. For example Query.filmsEverywhere and Language.films, each marked, have a row, and a marked child whose path starts at a @routine has none.';
+COMMENT ON COLUMN graphitron_occurrence_fan_out.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_fan_out.coordinate IS 'the producer''s occurrence; with the graph, the key';
+
 -- The tenant a call runs on, as its authors name it and as its arguments carry it.
 CREATE TABLE graphitron_occurrence_tenant_named (
   graph_name      VARCHAR   NOT NULL,
@@ -16112,6 +16125,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-tenants', 'graphitron_entry_defect_table'),
   ('occurrence-tenants', 'graphitron_occurrence_binding'),
   ('occurrence-tenants', 'graphitron_occurrence_binding_tenant'),
+  ('occurrence-tenants', 'graphitron_occurrence_fan_out'),
   ('occurrence-tenants', 'graphitron_occurrence_tenant_named'),
   ('occurrence-tenants', 'graphitron_occurrence_taken'),
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot'),
@@ -18399,6 +18413,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @tenantFanOut marks a field a @service answers or a @mutation(typeName: INSERT, UPDATE or DELETE) writes: the marker reads every tenant the request may see with a statement graphitron writes, and a service is called once and a write runs once, each on one connection, which is not generated once per tenant. Remove the marker, or read the rows with a field graphitron fetches and mark that.'),
   ('TENANT_FAN_OUT_ON_LOOKUP', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_ON_LOOKUP',
    'A @tenantFanOut marks a field with a @lookupKey argument: a lookup answers one row per key it is given, and read once per tenant the request may see it answers up to one row per tenant per key. Remove the marker, or drop @lookupKey and filter the rows by the argument instead.'),
+  ('TENANT_FAN_OUT_NOT_LOADED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_NOT_LOADED',
+   'A @tenantFanOut marks a read graphitron does not yet load the way it runs a read once per tenant the request may see, for the reason the detail names: read without the marker on one tenant''s connection, or fan out a field graphitron loads.'),
   ('TENANT_FAN_OUT_ON_CONNECTION', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_CONNECTION',
    'A @tenantFanOut marks a connection: every tenant the request may see is read by a statement of its own on its own database, and a page across them needs one order over every tenant''s rows, a cursor placed in each and an answer for a tenant that fails, which is not generated. Return a plain list.'),
   ('TENANT_FAN_OUT_ON_POLYMORPHIC', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_POLYMORPHIC',
@@ -19804,6 +19820,10 @@ INSERT INTO meta_relation VALUES
    'The outbox routine of one graph, resolved: the procedure or function the configuration names and the parameter each role lands in.',
    'For example <outbox><function>outbox_emit</function></outbox> over a routine taking type and payload gives one row naming it and the two positions; a configuration that resolves to no one such routine has no row and is a defect at each @outbox.',
    'Stored by the outbox stage from graphitron_outbox_routine_target''s rule, one row per graph, as the table target is. Derived from the configuration and the catalog, as the table target is, and beside it: a graph configures one or the other. The routine resolves through the graph''s own sources and must be one the catalog has no table for, since it is called through its Configuration-first method; an unqualified name must be unambiguous. A role answers to the parameter whose name, underscores and case aside, the configuration binds it to, else to the role''s own name, and every parameter must answer to a role.'),
+  ('graphitron_occurrence_fan_out', 'graph-occurrence', 'graphitron',
+   'A read run once on each tenant the request may see, its rows merged across them: one row per producer occurrence marked @tenantFanOut in a database-per-tenant graph, a root select, or a child select whose path does not start at a @routine.',
+   'For example Query.filmsEverywhere and Language.films, each marked, have a row, and a marked child whose path starts at a @routine has none.',
+   'Which reads run once per tenant was written out in each rule asking it, the connection rule''s root and child arms and the tenant slot rules'' narrowing arms, the routine exception repeated in each. Stated once by occurrence-tenants ahead of its slots, the connection rule reading it downstream, and the read admissions refusing a read here that the store does not load, so no fanned read reaches a generator that runs it on one connection.'),
   ('graphitron_occurrence_tenant_named', 'occurrence-tenant-named', 'graphitron',
    'An argument or input field an author names a @service call''s or a query root @routine call''s tenant by, in one spelling: one row per value occurrence, call and spelling.',
    'For example argMapping: "$tenant: input.org" on Mutation.rate names Mutation.rate(input.org:) for the producer call as ARGMAPPING, written at the pair, and input.org written @tenant names it as DIRECTIVE, written at the @tenant.',

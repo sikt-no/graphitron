@@ -42,3 +42,21 @@ SELECT DISTINCT r.graph_name, el.source_name, el.source_line, el.source_column,
                     WHERE e.graph_name = r.graph_name AND e.coordinate = r.coordinate)
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_read_exclusion e
                 WHERE e.graph_name = held.graph_name AND e.coordinate = held.coordinate)
+UNION ALL
+-- A child read run once on each tenant the request may see that the store does not load, at the
+-- @tenantFanOut, the detail naming the first reason by name: only the store's load runs a read once
+-- per tenant, and the schema walk would run it on one connection. Which fields take the marker is
+-- refused on its own terms elsewhere, so a read reaching here is one those refusals miss; it empties
+-- as the load takes the stored exclusions. One detail, not one per reason: the code is a backstop no
+-- valid schema reaches, and one reason is enough to say why. A root is not judged here: what holds a
+-- root back is decided where its query is built, not stored as an exclusion.
+SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
+       'TENANT_FAN_OUT_NOT_LOADED', MIN(e.exclusion), 'occurrence-read-admissions'
+  FROM graphitron_occurrence_fan_out fo
+  JOIN graphitron_occurrence_read_exclusion e ON e.graph_name = fo.graph_name AND e.coordinate = fo.coordinate
+  JOIN graphitron_occurrence o ON o.graph_name = fo.graph_name AND o.coordinate = fo.coordinate
+  JOIN graphitron_directive_application_authored s
+    ON s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate
+   AND s.directive_name = 'tenantFanOut'
+ WHERE fo.graph_name = ?1
+ GROUP BY s.graph_name, s.source_name, s.source_line, s.source_column

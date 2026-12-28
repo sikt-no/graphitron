@@ -1,0 +1,5 @@
+Reported at the `@tenantFanOut`, the detail naming why graphitron does not load the read, such as `KEY` where no key tells the field's parents apart.
+
+xref:directives/tenantFanOut.adoc[`@tenantFanOut`] runs a read once on each tenant the request may see, and only the reads graphitron loads itself are run that way. The markers graphitron cannot honour are refused on their own terms, a connection or a lookup among them; this one catches a read those refusals miss, so that a fanned field never runs quietly on one connection.
+
+*Instead.* Remove the marker and read the field on one tenant's connection, or fan out a field graphitron loads.

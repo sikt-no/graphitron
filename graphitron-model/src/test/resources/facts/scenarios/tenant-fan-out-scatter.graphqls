@@ -45,6 +45,14 @@ type Query {
   languages: [Language!]!
 }
 
+# The three marked reads are the ones run once per tenant; Query.films, unmarked, is not.
+extend schema @expectEquals(relation: "graphitron_occurrence_fan_out", rows: """
+  coordinate
+  Query.filmsEverywhere
+  Language.films
+  Language.filmsNarrowable
+  """)
+
 # The reads below a film are pinned where their routes are; what is new here is the scatter.
 extend schema @expectEquals(relation: "graphitron_occurrence_connection",
     where: "coordinate IN ('Query.filmsEverywhere', 'Language.films', 'Language.filmsNarrowable')", rows: """

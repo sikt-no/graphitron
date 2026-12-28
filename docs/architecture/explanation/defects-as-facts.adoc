@@ -174,8 +174,9 @@ relation's rule is where a subject is refused and the defect only reports the re
 
 A root read with no connection draws `TENANT_READ_ACROSS_SCOPES`, `UNROUTED_ROOT_READ` or
 `TENANT_SLOTS_OPTIONAL_ONLY` from the same rule, and a routine read on the query root
-`UNROUTED_ROUTINE_READ` or `TENANT_SLOTS_OPTIONAL_ONLY`. A node fetcher and a read marked `@tenantFanOut` have
-no stored route yet, and draw none of these until their routes are stated.
+`UNROUTED_ROUTINE_READ` or `TENANT_SLOTS_OPTIONAL_ONLY`. A read marked `@tenantFanOut` is stated in
+`graphitron_occurrence_fan_out` and routed as a scatter, run on each tenant's key in turn; a node fetcher
+has no stored route yet, and draws none of these until its route is stated.
 
 Every graphitron code is raised so, by a stage's own rule file or Java writer; no stage runs after
 the others to raise what they leave. A stage takes a rule by raising it, and the details a defect

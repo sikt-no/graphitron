@@ -10,6 +10,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TENANT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FAN_OUT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TAKEN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_AUTHORED;
@@ -18,7 +19,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * The {@code occurrence-tenants} stage: each {@code $tenant} pair and {@code @tenant} an author names a
+ * The {@code occurrence-tenants} stage: the reads run once on each tenant the request may see, into
+ * {@code graphitron_occurrence_fan_out}, then each {@code $tenant} pair and {@code @tenant} an author names a
  * call's tenant by, into {@code graphitron_occurrence_tenant_named}, then the call each names the
  * tenant of, into {@code graphitron_occurrence_binding_tenant}, then every value each call's tenant is
  * read from, into {@code graphitron_occurrence_tenant_slot} and the subtypes naming what an authored or
@@ -40,6 +42,7 @@ public final class OccurrenceTenants {
 
     /** States the graph's tenant bindings, slots and defects, and prunes what the reading no longer finds. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+        fanOut(dsl, graph);
         named(dsl, graph);
         bindings(dsl, graph);
         slots(dsl, graph);
@@ -47,6 +50,16 @@ public final class OccurrenceTenants {
         EntryDefects.derive(dsl, graph, EntryDefects.TENANTS, EntryDefects.ARGUMENT_READS, EntryDefects.FILTER_COLUMNS,
             EntryDefects.GENERATED_SCALARS, EntryDefects.WRITE_TENANTS);
         EntryDefectTables.deriveFilterColumns(dsl, graph, EntryDefects.TENANTS.stage());
+    }
+
+    /**
+     * The reads run once on each tenant the request may see; ahead of the slots, whose narrowing arms
+     * read it.
+     */
+    private static void fanOut(DSLContext dsl, String graph) {
+        var f = GRAPHITRON_OCCURRENCE_FAN_OUT;
+        var key = List.of(f.GRAPH_NAME, f.COORDINATE);
+        RuleText.stage(dsl, f, key, key, noCondition(), "graphitron", STAGE, "graphitron_occurrence_fan_out_rule", graph);
     }
 
     /**
