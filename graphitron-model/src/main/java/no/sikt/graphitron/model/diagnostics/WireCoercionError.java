@@ -23,10 +23,7 @@ import java.util.stream.Collectors;
  * no matching Java constant), a sibling arm rather than a second axis folded into
  * {@link Assignability}. The two share this family because they share the failure they prevent: an
  * emitted call that compiles at the consumer and is wrong about what the value at that position
- * actually is. Which declared types take a decoded {@code @nodeId} is the store's to judge. {@link ConditionBeanAtInputField} is
- * the carrier a {@code @condition} parameter bound to an input object cannot be handed although
- * {@code @service} can: the value graphql-java delivers would have to be converted, and at that site
- * no conversion is generated.
+ * actually is. Which declared types take a decoded {@code @nodeId} is the store's to judge.
  *
  * <p>Sibling to {@link ReflectionError} / {@link PivotError}: each typed arm carries the
  * structural data its diagnostic message needs and a stable {@link #lspCode()} under the
@@ -37,8 +34,7 @@ import java.util.stream.Collectors;
  */
 public sealed interface WireCoercionError extends Rejection.AuthorError permits
     WireCoercionError.Assignability,
-    WireCoercionError.EnumConstantDivergence,
-    WireCoercionError.ConditionBeanAtInputField
+    WireCoercionError.EnumConstantDivergence
 {
     /** LSP wire code under the {@code graphitron.wire-coercion.} namespace. */
     String lspCode();
@@ -100,34 +96,5 @@ public sealed interface WireCoercionError extends Rejection.AuthorError permits
         private static String quoteJoin(List<String> names) {
             return names.stream().map(n -> "'" + n + "'").collect(Collectors.joining(", "));
         }
-    }
-
-    /**
-     * A {@code @condition} on an input field takes a bean-typed parameter for an input-object value.
-     * A bean is built from the delivered {@code Map} per consuming coordinate, which is how its
-     * {@code @nodeId} members find their decode, and an input-field condition is resolved once per
-     * input type with no consuming coordinate. The value can be taken as the {@code Map} it is
-     * delivered as, or the {@code @condition} moved to the field consuming the input, where the bean
-     * is built.
-     *
-     * @param inputTypeName the input type declaring the field the condition sits on
-     * @param fieldName     the input field
-     * @param declaredType  the bean type the parameter declares
-     * @param site          the parameter and method
-     */
-    record ConditionBeanAtInputField(
-        String inputTypeName,
-        String fieldName,
-        String declaredType,
-        String site
-    ) implements WireCoercionError {
-        @Override public String message() {
-            return site + ": a @condition on input field '" + inputTypeName + "." + fieldName
-                + "' takes '" + declaredType + "', but a bean is built only at a @condition on the"
-                + " field consuming the input, where its coordinate is known. Declare the parameter"
-                + " as 'java.util.Map<String, Object>', or move the @condition to the consuming field"
-                + " or argument";
-        }
-        @Override public String lspCode() { return "graphitron.wire-coercion.condition-bean-at-input-field"; }
     }
 }

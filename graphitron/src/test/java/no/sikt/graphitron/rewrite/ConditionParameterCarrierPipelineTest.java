@@ -134,19 +134,17 @@ class ConditionParameterCarrierPipelineTest {
     // ===== What is not built is refused =====
 
     @Test
-    void aBeanAtAnInputFieldConditionIsRefusedNamingTheInputField() {
+    void aBeanAtAnInputFieldConditionClassifies() {
+        // The walk builds nothing there, resolving the condition once per input type; the store
+        // builds the bean at each field consuming the input, which GraphQLQueryTest's
+        // inputFieldConditionRecord_* cases run.
         var schema = TestSchemaHelper.buildSchema(TYPES + """
             input FilmWrap {
               inner: CarrierFilter @condition(condition: {className: "%s", method: "carrierRecordInner"}, override: true)
             }
             type Query { films(wrap: FilmWrap): [Film!]! }
             """.formatted(STUB));
-        assertThat(schema.field("Query", "films")).isInstanceOf(UnclassifiedField.class);
-        assertThat(TestSchemaHelper.diagnosticMessages(schema))
-            .contains("parameter 'inner' of condition method 'carrierRecordInner'")
-            .contains("a @condition on input field 'FilmWrap.inner'")
-            .contains("java.util.Map<String, Object>")
-            .contains("move the @condition to the consuming field");
+        assertThat(schema.field("Query", "films")).isNotInstanceOf(UnclassifiedField.class);
     }
 
     /** A set of beans is built as a list of them is and copied into the set; scenarios/binding-container states its store side. */

@@ -8415,3 +8415,26 @@ input TooWideKey {
     k22: String!
     k23: String!
 }
+
+# An input field's @condition taking its input object as a record, and a list of input objects as a
+# list of records, built at each field consuming the filter (GraphQLQueryTest's
+# inputFieldConditionRecord_* cases). TextRatingChoiceInput.rating reaches its record as the
+# database string TextRating's @field(name:) maps the value to.
+input FilmRecordFilter {
+    rentalRateRange: RentalRateRange
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "rentalRateBand"
+        }, override: true)
+    ratings: [TextRatingChoiceInput!]
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "textRatingChoices"
+        }, override: true)
+}
+
+input TextRatingChoiceInput { rating: TextRating }
+
+extend type Query {
+    filmsByRecordFilter(filter: FilmRecordFilter): [Film!]! @defaultOrder(primaryKey: true)
+}

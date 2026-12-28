@@ -50,7 +50,6 @@ class RejectionResidueDrainageTest {
         "ReflectionError.ReturnTypeMismatch",
         "ReflectionError.ParameterNamesMissing", "ReflectionError.AmbiguousMethod",
         "WireCoercionError.Assignability", "WireCoercionError.EnumConstantDivergence",
-        "WireCoercionError.ConditionBeanAtInputField",
         "PivotError.NonNullSlot", "PivotError.NonScalarSlot", "PivotError.DivergentSlotType",
         "PivotError.VocabularyNotTextEnum", "PivotError.SlotMissingFromVocabulary",
         "PivotError.DuplicateSlotToken", "PivotError.ColumnUnresolved",

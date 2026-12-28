@@ -859,11 +859,12 @@ class ServiceCatalog {
      *       graphql-java delivers exactly that type, so the cast is wire-safe.</li>
      *   <li>{@link InputBeanResolver.SlotCarrier.Bean} is built into a
      *       {@link CallSiteExtraction.InputBean} at a {@link ConditionSite.Consuming} site, keyed on
-     *       the consuming coordinate the bound path descends from, and refused as
-     *       {@link WireCoercionError.ConditionBeanAtInputField} at a {@link ConditionSite.InputField}
-     *       one, which has no consuming coordinate to key it on. A bean that cannot be built fails
-     *       with the message naming why. A {@code Set} of beans is built as a list is and copied
-     *       into the set.</li>
+     *       the consuming coordinate the bound path descends from. At a {@link ConditionSite.InputField}
+     *       one, resolved once per input type with no consuming coordinate, the walk builds nothing
+     *       and keeps {@link CallSiteExtraction.Direct}: the store builds the bean at each field
+     *       consuming the input, and the condition is emitted from it. A bean that cannot be built
+     *       fails with the message naming why. A {@code Set} of beans is built as a list is and
+     *       copied into the set.</li>
      *   <li>{@link InputBeanResolver.SlotCarrier.Rejected} is refused as
      *       {@link WireCoercionError.Assignability}: the declared type against the {@code Map} (or
      *       {@code List} of it) graphql-java delivers, the input-object arm of the cast guard
@@ -907,9 +908,7 @@ class ServiceCatalog {
                         + " reads it");
                 }
                 yield switch (site) {
-                    case ConditionSite.InputField inputField -> new ArgExtraction.Rejected(
-                        new WireCoercionError.ConditionBeanAtInputField(inputField.inputTypeName(),
-                            inputField.fieldName(), typeName, where));
+                    case ConditionSite.InputField ignored -> new ArgExtraction.Resolved(new CallSiteExtraction.Direct());
                     case ConditionSite.Consuming consuming -> switch (beans.buildBean(bean, slot,
                             pathUseSite(path, consuming, slotTypes))) {
                         case InputBeanResolver.CarrierBuild.Ok ok -> new ArgExtraction.Resolved(ok.extraction());

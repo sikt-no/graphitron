@@ -171,6 +171,30 @@ public final class InputFieldConditionFixtures {
     }
 
     /**
+     * Input-field {@code @condition} taking its input object whole as a record, built at each field
+     * consuming the filter: films whose {@code rental_rate} falls in {@code [fra, til]}, a
+     * {@code null} bound unconstrained on that side.
+     */
+    public static Condition rentalRateBand(Table<?> table, RentalRateBand rentalRateRange) {
+        return rentalRateRange == null
+            ? DSL.noCondition()
+            : rentalRateRange(table, rentalRateRange.fra(), rentalRateRange.til());
+    }
+
+    /**
+     * Input-field {@code @condition} taking a list of input objects as a list of records: films whose
+     * {@code text_rating} is one of the choices, each choice's {@code rating} the database string the
+     * {@code TextRating} value maps to. An absent list is unconstrained.
+     */
+    public static Condition textRatingChoices(Table<?> table, java.util.List<TextRatingChoice> ratings) {
+        if (ratings == null) {
+            return DSL.noCondition();
+        }
+        return table.field(Film.FILM.TEXT_RATING)
+            .in(ratings.stream().map(TextRatingChoice::rating).toList());
+    }
+
+    /**
      * Arg-level {@code @condition(override: true)} prefix-match on {@code language.name}. Serves
      * two call-site shapes that share one method: the authored non-key filter on a lookup
      * coordinate ({@code Query.languagesByKeyFiltered}, composed beside the VALUES join) and the

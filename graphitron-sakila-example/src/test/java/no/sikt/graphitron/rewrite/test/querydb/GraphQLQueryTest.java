@@ -5537,6 +5537,33 @@ class GraphQLQueryTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void inputFieldConditionRecord_takesTheInputObjectAsARecord() {
+        // RentalRateRange built into RentalRateBand at the input field's @condition: [2.00, 3.00]
+        // selects exactly the three 2.99 films, as the scalar-parameter form does.
+        List<Map<String, Object>> films = (List<Map<String, Object>>) execute(
+            "{ filmsByRecordFilter(filter: {rentalRateRange: {fra: 2.0, til: 3.0}}) { title } }")
+            .get("filmsByRecordFilter");
+
+        assertThat(films).extracting(f -> f.get("title"))
+            .containsExactly("ADAPTATION HOLES", "AFFAIR PREJUDICE", "AGENT TRUMAN");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void inputFieldConditionRecord_takesAListOfRecordsWithMappedEnumValues() {
+        // Each TextRatingChoiceInput built into a TextRatingChoice, its rating the database string
+        // TextRating maps the value to: NC_17 arrives as "NC-17" and G as "G", selecting
+        // ADAPTATION HOLES (NC-17) and the two G films; the GraphQL name "NC_17" would select none.
+        List<Map<String, Object>> films = (List<Map<String, Object>>) execute(
+            "{ filmsByRecordFilter(filter: {ratings: [{rating: NC_17}, {rating: G}]}) { title } }")
+            .get("filmsByRecordFilter");
+
+        assertThat(films).extracting(f -> f.get("title"))
+            .containsExactly("ACE GOLDFINGER", "ADAPTATION HOLES", "AFFAIR PREJUDICE");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void inputFieldCondition_argMappingNamesFieldsApartFromParameters_bindsEachBound() {
         // RentalRateBounds.{fraVerdi,tilVerdi} share no name with rentalRateRange's fra and til,
         // so only the argMapping binds them. [2.00, 3.00] selects exactly the three 2.99 films; a
