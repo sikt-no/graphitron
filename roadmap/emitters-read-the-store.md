@@ -736,7 +736,7 @@ consider an sql query a private thing and each emitter should have its own").
       as ruled below. Left of the first slice, in `occurrence-depth-defects`: a list return, and
       `PIVOT_AT_ROOT` on a parent with no row.
       Ruled (Alf, 2026-12-28, answering eight numbered questions; his words in quotes): an argument
-      on a `@pivot` field is refused ("Avvis"), as `ARGUMENT_UNBOUND`, where neither the walk nor
+      on a `@pivot` field is refused ("Avvis"), as `ARGUMENT_UNBOUND`, landed (`7c6e94a40`) for an interface's field too and not for a field a `@service` or a `@routine` answers, whose arguments are the call's, where neither the walk nor
       the store refused it and the client's value was dropped silently; `@service` and `@pivot` on
       one field is an error of its own ("Egen feil, disse to direktivene kan ikke kombineres"),
       raised as `CLAIMS_CONFLICT` naming both directives rather than a code of its own (Alf, 2026-12-28: "A"), which needs `PIVOT` to be a claim kind in `graphitron_claim_inclusion`'s family; a
@@ -1062,6 +1062,11 @@ consider an sql query a private thing and each emitter should have its own").
       source key settles the parent side, but each branch also selects its participant's own key for
       the lookups, and one `UNION ALL` needs those columns to line up, so the refusal, or a padding
       the page states, stays the question for the participant side.
+      Owed when this read moves: a `@condition` taking a record on an interface's or a union's field
+      over several tables, which R876 adds to the walk's `MultiTablePolymorphicEmitter` through the
+      shared `ArgumentConversion` together with the refusal of a `Map` (Alf, 2026-12-29: "skal
+      avvises samtidig som støtte for records etc legges til"), is rendered by the store's page too,
+      so the support does not go with the walk's emitter. The same holds for L5's root page.
     * **The inline discriminated child is the load.** `blocked`, on "A child read inline is emitted
       from the store" for the single child. R1274's landing 7j: the inline discriminated child steps
       aside: the store already states it as a child producer, so it is the load of 7i, and
@@ -1309,15 +1314,23 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
     changelog says so.
 * **The shadow tests go with their walk side** `blocked`, on "The generator builds no schema". `RoutineSpentInputShadowTest`
   and `NodeTypeShadowTest` are deleted.
-* **A generated helper's name cannot collide with a field's fetcher** `open`. A fault, not a
-  refusal: the schema is valid. A fetcher class names its public helpers by the field's name and a
-  suffix (`Call`, `Lift`, `Record`, `Answer`, `Written`), so a field `createFilmPayload` beside a
-  field `createFilmPayloadCall` generates two members of one name and the class does not compile
+* **A generated helper's name cannot collide with a field's fetcher** `open`, for what is left.
+  Landed (`7657bc297`): a fetcher class's helpers are named by `FieldHelperNames` as the field's
+  name, a `$` and a part, which no GraphQL name may hold, so none can be a neighbouring field's
+  name: `Call`, `Lift`, `<Type>$Lift`, `Load`, `Rows`, `Record`, `Cells`, `Answer`, `Written` and
+  the outbox names. The fault it fixed: a field `createFilmPayload` beside a field
+  `createFilmPayloadCall` generated two members of one name and the class did not compile
   ("reference to dataFetcher is ambiguous"), measured with two `INSERT` fields on `Mutation`,
-  2026-12-28. Fields differing only in the case of a first letter are refused already. The fix:
-  every helper named by a field's name and a suffix carries a `$`, which no GraphQL name may hold.
-  Taken by the second implementing session, in files the first has freed for it, after R876's
-  `c-land-ae-dml` lands.
+  2026-12-28. Left: `rows<Field>` and `<field>OrderBy`, which the walk still writes, go with it,
+  after which the refusal of two fields differing only in the case of a first letter (`films`,
+  `Films`) can loosen; and the fixed name `graphitronContext` is not covered, so a field of that
+  name would draw "already defined", read and not run.
+* **A `@mutation` outside the `Mutation` root is refused** `open`, held by no session; which code it
+  draws is unruled. Run on `7c6e94a40` with `@mutation(typeName: INSERT, table: "film")`: on a
+  `Query` root field and on a `Film` field returning a `String` the schema builds with no defect,
+  and on a `Film` field returning `Language` over a `@reference` the defects are the same with the
+  directive and without it. The producer rule asks for the `Mutation` root, so elsewhere the
+  directive is no claim and is ignored silently.
 * **The corpus goes** `blocked`, on "The shadow tests go with their walk side". The corpus
   documents and `CorpusStore` are deleted, each reader becoming a fact document or going with the walk
   it tests; `CorpusExpectations` and `CorpusDocuments` stay, the fact documents' assertions and loader.
