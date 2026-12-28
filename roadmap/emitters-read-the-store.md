@@ -1295,6 +1295,15 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
     changelog says so.
 * **The shadow tests go with their walk side** `blocked`, on "The generator builds no schema". `RoutineSpentInputShadowTest`
   and `NodeTypeShadowTest` are deleted.
+* **A generated helper's name cannot collide with a field's fetcher** `open`. A fault, not a
+  refusal: the schema is valid. A fetcher class names its public helpers by the field's name and a
+  suffix (`Call`, `Lift`, `Record`, `Answer`, `Written`), so a field `createFilmPayload` beside a
+  field `createFilmPayloadCall` generates two members of one name and the class does not compile
+  ("reference to dataFetcher is ambiguous"), measured with two `INSERT` fields on `Mutation`,
+  2026-12-28. Fields differing only in the case of a first letter are refused already. The fix:
+  every helper named by a field's name and a suffix carries a `$`, which no GraphQL name may hold.
+  Taken by the second implementing session, in files the first has freed for it, after R876's
+  `c-land-ae-dml` lands.
 * **The corpus goes** `blocked`, on "The shadow tests go with their walk side". The corpus
   documents and `CorpusStore` are deleted, each reader becoming a fact document or going with the walk
   it tests; `CorpusExpectations` and `CorpusDocuments` stay, the fact documents' assertions and loader.
