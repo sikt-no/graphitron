@@ -1,27 +1,23 @@
 -- Source key handed rule: the rows the occurrence-bindings stage writes into
--- graphitron_occurrence_source_key, with the lift each starts,
+-- graphitron_occurrence_source_key
 -- for a child selection under rows its parent handed over rather than selected: a re-fetch of the
 -- source's own rows, a selection whose path takes any step off the handed record, and a re-read of
 -- the target's rows out of a routine's result. A handed table record is sure to hold its primary key
 -- and nothing else, so a path off it is reached as one off a selected row is and keyed on that key.
 -- Each is keyed on a primary key; a key table with no primary key gives a row with no constraint,
--- which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field. Every lift off records handed over starts
--- at the key's own table: whatever hands them, a write, a service, a routine read or an
--- @externalField's Field, at a root or under an object, its output is given, so the handed rows are
--- found by their key there and every step of the path is a hop after them; a handed key whose row is
--- gone misses as a row the path reaches nothing from does. The one first-hop start is the third
--- arm's, and it is given too: a re-read under a routine starts at the hop whose arrival columns are
--- exactly the target's primary key, the routine's rows locating the target's key table; where no such
--- hop is found the arm writes no row, rather than a start it did not find. Every need of a producer
--- starts a query of its own from the one source key: a row per need, the source key the same on
--- each, so a union or an interface over several tables states one lift per participant's need.
+-- which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field. One row per producer, whatever its
+-- needs: the lifts its query starts from the key, one per need, are
+-- graphitron_occurrence_lift_source_rule's. A re-read under a routine is keyed on the target's
+-- primary key only where a first hop's arrival columns are exactly that key, the routine's rows
+-- locating the target's key table there; where no such hop is found the arm writes no row, rather
+-- than a key no lift could start from.
 --
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
--- the target's. An empty path takes no hop, so the query starts at the key's table. Under a write's
--- payload the write's count says how many rows a parent holds, whatever the field declares, as
--- graphitron_occurrence_producer_cardinality states it. A delete's payload among them, whose rows are
--- gone and whose re-read REREAD_OF_DELETED_ROWS refuses. Elsewhere the field does.
+-- the target's. Under a write's payload the write's count says how many rows a parent holds,
+-- whatever the field declares, as graphitron_occurrence_producer_cardinality states it. A delete's
+-- payload among them, whose rows are gone and whose re-read REREAD_OF_DELETED_ROWS refuses.
+-- Elsewhere the field does.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
@@ -31,13 +27,10 @@ SELECT p.graph_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
        k.constraint_name AS key_constraint,
-       'TARGET' AS key_of,
-       n.target_type AS path_target_type,
-       'KEY_TABLE' AS start
+       'TARGET' AS key_of
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-  JOIN graphitron_path_need n ON n.graph_name = p.graph_name AND n.coordinate = p.coordinate
   JOIN graphitron_occurrence_source_table st
     ON st.graph_name = p.graph_name AND st.coordinate = p.coordinate
   LEFT JOIN sql_constraint k
@@ -57,23 +50,24 @@ SELECT p.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source os
                     WHERE os.graph_name = st.graph_name AND os.coordinate = st.coordinate
                       AND os.tables = 'MANY')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_path_need n2
+   AND EXISTS (SELECT 1 FROM graphitron_path_need n
+                WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_path_need n
                      LEFT JOIN graphitron_path pa
-                       ON pa.graph_name = n2.graph_name AND pa.coordinate = n2.coordinate
-                      AND pa.target_type = n2.target_type
-                    WHERE n2.graph_name = p.graph_name AND n2.coordinate = p.coordinate
+                       ON pa.graph_name = n.graph_name AND pa.coordinate = n.coordinate
+                      AND pa.target_type = n.target_type
+                    WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate
                       AND (pa.origin IS NULL OR pa.origin <> 'EMPTY'))
 UNION ALL
 -- A selection under a record handed over whose path takes a step, whatever key it rides, or whose
 -- target is a union or an interface: keyed on the record table's primary key, the source's, read
 -- off it, the one key the record is sure to hold. Under a write's payload the write's count says how
--- many rows a parent holds, as for a re-fetch; elsewhere a parent holds one. The query starts at the
--- key's own table, never at the first hop, whatever the producer handing the records and wherever it
--- sits: the records are handed over, never selected, the source's basis HANDED or a routine's rows,
--- so the producer's kind is one whose output is given (INSERT, UPDATE, DELETE, SERVICE, ROUTINE), or
--- no producer answers and an @externalField's Field or the caller hands them, never a load the store
--- starts where it likes (SELECT, LOOKUP), and every step of the path is a hop after the handed rows
--- are found by their key.
+-- many rows a parent holds, as for a re-fetch; elsewhere a parent holds one. The records are handed
+-- over, never selected, the source's basis HANDED or a routine's rows, so the producer's kind is one
+-- whose output is given (INSERT, UPDATE, DELETE, SERVICE, ROUTINE), or no producer answers and an
+-- @externalField's Field or the caller hands them, never a load the store starts where it likes
+-- (SELECT, LOOKUP); graphitron_occurrence_lift_source_rule starts each lift off them at the key's own
+-- table for that reason.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
@@ -82,10 +76,7 @@ SELECT p.graph_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
        k.constraint_name AS key_constraint,
-       'SOURCE' AS key_of,
-       -- The need the query walks, each in a row of its own; none where the producer has no need.
-       n.target_type AS path_target_type,
-       'KEY_TABLE' AS start
+       'SOURCE' AS key_of
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_occurrence_source_table st
@@ -95,7 +86,6 @@ SELECT p.graph_name,
    AND k.table_name = st.table_name AND k.constraint_type = 'PRIMARY KEY'
   LEFT JOIN graphitron_occurrence_producer_cardinality pc
     ON pc.graph_name = o.graph_name AND pc.coordinate = o.parent_coordinate
-  LEFT JOIN graphitron_path_need n ON n.graph_name = p.graph_name AND n.coordinate = p.coordinate
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
    -- The field is declared on a type bound to no table.
    AND EXISTS (SELECT 1 FROM graphitron_field f
@@ -147,8 +137,8 @@ SELECT p.graph_name,
 UNION ALL
 -- A re-read under a routine: the routine's result rows are its function's, not the target's, so the
 -- target's own key is matched out of them by name and the field re-reads its table; keyed on the
--- target's primary key, which ck holds as the key on the hop's arrival where it is a primary key, the
--- query starting at that hop. A path with no such first hop has no start and writes no row here.
+-- target's primary key where a first hop's arrival columns are exactly it, the hop its lift starts
+-- at. A path with no such first hop writes no row here.
 -- Under a routine read on the query root the call's rows are as many as the function returns, which
 -- nothing bounds, so it hands many keys whatever the field declares; under a write as many as the
 -- field declares.
@@ -171,28 +161,25 @@ SELECT p.graph_name,
        (SELECT k.constraint_name FROM sql_constraint k
          WHERE k.source_name = b.table_source_name AND k.table_schema = b.table_schema
            AND k.table_name = b.table_name AND k.constraint_type = 'PRIMARY KEY') AS key_constraint,
-       'TARGET' AS key_of,
-       -- The need the query walks: the one its start hop is on.
-       ck.target_type AS path_target_type,
-       'FIRST_HOP' AS start
+       'TARGET' AS key_of
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
   JOIN graphitron_tabletype b ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
-  JOIN graphitron_join_path_step_column_key ck
-    ON ck.graph_name = p.graph_name AND ck.coordinate = p.coordinate AND ck.side = 'TO'
-   AND ck.key_source_name = b.table_source_name AND ck.key_schema = b.table_schema
-   AND ck.key_table = b.table_name
-   AND EXISTS (SELECT 1 FROM sql_constraint k
-                WHERE k.source_name = ck.key_source_name AND k.table_schema = ck.key_schema
-                  AND k.table_name = ck.key_table AND k.constraint_name = ck.key_constraint
-                  AND k.constraint_type = 'PRIMARY KEY')
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_first_hop fh
-                WHERE fh.graph_name = ck.graph_name AND fh.coordinate = ck.coordinate
-                  AND fh.target_type = ck.target_type AND fh.position = ck.position)
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
+   AND EXISTS (SELECT 1 FROM graphitron_join_path_step_column_key ck
+                 JOIN sql_constraint k
+                   ON k.source_name = ck.key_source_name AND k.table_schema = ck.key_schema
+                  AND k.table_name = ck.key_table AND k.constraint_name = ck.key_constraint
+                  AND k.constraint_type = 'PRIMARY KEY'
+                 JOIN graphitron_occurrence_first_hop fh
+                   ON fh.graph_name = ck.graph_name AND fh.coordinate = ck.coordinate
+                  AND fh.target_type = ck.target_type AND fh.position = ck.position
+                WHERE ck.graph_name = p.graph_name AND ck.coordinate = p.coordinate AND ck.side = 'TO'
+                  AND ck.key_source_name = b.table_source_name AND ck.key_schema = b.table_schema
+                  AND ck.key_table = b.table_name)
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer pp
                 WHERE pp.graph_name = o.graph_name AND pp.coordinate = o.parent_coordinate
                   AND pp.kind = 'ROUTINE')

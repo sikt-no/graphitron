@@ -541,9 +541,11 @@ first hop or at that key's table by the same test against it: `FilmActor.credits
 `Film | Language` keys on `film_actor`'s two-column key, so its `Film` lift starts at `film_actor`
 although, alone, its one hop would key on `film`'s key and start at the hop. A lift off records handed over always starts at the key's own table,
 whatever hands them, the output being given, except a re-read out of a routine's rows, which starts
-at the first hop whose arrival is the target's key. Every rule states the start it chose, at the key's
-own table or at the first hop; one that cannot find the start it needs writes no row, so a missing
-start hop is never read as a start at the key's table.
+at the first hop whose arrival is the target's key. The start is decided once, per need, against the
+stored source key, by the one rule stating the source lifts; the source key itself is stated per
+producer, apart from its lifts. A re-read out of a routine's rows whose first hop is not keyed on the
+target's key states no source key, so a missing start hop is never read as a start at the key's
+table.
 
 The key a lift states is always a primary or unique key, never a foreign key: where a foreign key
 is followed, the key it references (Alf, 2026-11-14). For a list whose target's foreign key

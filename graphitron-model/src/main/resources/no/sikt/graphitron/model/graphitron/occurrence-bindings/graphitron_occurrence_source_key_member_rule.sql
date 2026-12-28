@@ -4,12 +4,8 @@
 -- hands over the key's records, keyed on their table's primary key, by whose key the candidate
 -- states. A key table with no primary key gives a row with no constraint, which
 -- KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field; no reader takes a key off it.
--- The query starts at the first hop where the hop's columns on the key's side, the arrival for the
--- target's key and the departure for the source's, are exactly that key; else at the key's own
--- table. Every need of a producer starts a query of its own from the one source key: a row per need,
--- the source key the same on each, so a union or an interface over several tables states one lift
--- per participant's need. A producer with no need states one row, walking none. A service starts no
--- query, so it states one row and no lift, its start and path NULL.
+-- One row per producer, whatever its needs: the lifts its query starts from the key, one per need,
+-- are graphitron_occurrence_lift_source_rule's, and a service starts none.
 SELECT p.graph_name,
        p.coordinate,
        'ACCESSOR' AS read,
@@ -18,11 +14,7 @@ SELECT p.graph_name,
        c.table_schema AS key_schema,
        c.table_name AS key_table,
        k.constraint_name AS key_constraint,
-       c.key_of,
-       n.target_type AS path_target_type,
-       CASE WHEN p.kind = 'SERVICE' THEN NULL
-            WHEN ck.position IS NULL THEN 'KEY_TABLE' ELSE 'FIRST_HOP' END
-         AS start
+       c.key_of
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_source_key_candidate c
     ON c.graph_name = p.graph_name AND c.coordinate = p.coordinate
@@ -32,17 +24,6 @@ SELECT p.graph_name,
   LEFT JOIN sql_constraint k
     ON k.source_name = c.table_source_name AND k.table_schema = c.table_schema
    AND k.table_name = c.table_name AND k.constraint_type = 'PRIMARY KEY'
-  -- Each need the query walks; a service walks none.
-  LEFT JOIN graphitron_path_need n
-    ON n.graph_name = p.graph_name AND n.coordinate = p.coordinate AND p.kind <> 'SERVICE'
-  LEFT JOIN graphitron_join_path_step_column_key ck
-    ON ck.graph_name = n.graph_name AND ck.coordinate = n.coordinate AND ck.target_type = n.target_type
-   AND ck.side = CASE WHEN c.key_of = 'TARGET' THEN 'TO' ELSE 'FROM' END
-   AND ck.key_source_name = c.table_source_name AND ck.key_schema = c.table_schema
-   AND ck.key_table = c.table_name AND ck.key_constraint = k.constraint_name
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_first_hop fh
-                WHERE fh.graph_name = ck.graph_name AND fh.coordinate = ck.coordinate
-                  AND fh.target_type = ck.target_type AND fh.position = ck.position)
  WHERE p.graph_name = ?1 AND p.start = 'CHILD'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key_candidate c2
                     WHERE c2.graph_name = c.graph_name AND c2.coordinate = c.coordinate
