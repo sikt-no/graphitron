@@ -89,9 +89,9 @@ subtract's prerequisite, and a node that adds says which line it retires.
 * `ProjectionCommands` and `ProjectionUnitRenderer` beside the store-fed projection emitter, and the
   walk's condition glue beside `ConditionEmitter`. Ends at "The projection units are rendered from the store", which moves the units, the conditions and the root fetchers,
   each as soon as the store states it whole.
-* A root read the store states whole rendered through the walk's launcher and polymorphic types
-  (`storeRootRow`, `storeMultiTableMethods`, `FetcherEdgeCommands.storeRowOf`) beside `RootReadEmitter`.
-  Ends at "A root over several tables is rendered from its own query", "A discriminated root is rendered from its own query" and "A faceted root connection is rendered from its own query".
+* A root read over several tables the store states whole rendered through the walk's polymorphic types
+  (`TypeFetcherGenerator.storeMultiTableMethods`, `FetcherEdgeCommands.storeRowOf`) beside `RootReadEmitter`.
+  Ends at "A root over several tables is rendered from its own query".
 * The walk's untenanted acquisition reads the handed-down `ConnectionKey` in a build that accepts
   vouchers, beside the store's stated connections (Alf, 2026-11-17: the walk's untenanted arm reads the
   `ConnectionKey`). Ends when the walk's read path goes, at "`TypeFetcherGenerator` reads the store, one family of field at a time".
@@ -1552,26 +1552,42 @@ styles side by side; `Row2<...>[]` casts under `@SuppressWarnings` in every batc
 
 ## How this item is worked
 
-One session drives: it holds the decisions, the conversation with Alf and Filip, and the build.
-Sub-agents map, read and convert in parallel, one emitter each, with one build-running agent at a
-time (the `delegate-to-subagents` skill). A node taken up, a design fork and a hand-over each consult
-the principles-architect, and a ruling heard enters the `docs/architecture/` page that owns it the
-day it is given.
+Three sessions work this item (Alf, 2026-12-28): one plans and organises, two implement in parallel.
+This section is rewritten, not appended to, whenever who has what changes.
 
-Where to pick up (2026-12-11). Landed since 2026-12-10: the path element key hierarchy, S3, the
-sort-key path inference and `SORT_KEY_NOT_A_COLUMN`'s removal, the shared transaction body
-(`OwnedTransactionBody`), the stored nesting absence rule, and the generator's key-projection route.
-The order of work from here, each node's own text saying what closes it:
+* **The planning session** holds the graph: node statuses, the critical path, the flips in flight,
+  the retired vocabulary and this section. It commits under `roadmap/` only and writes no code, and
+  it asks the session that works a node before it changes that node's text.
+* **An implementing session** works the nodes it holds below. It notes on its node what landed, with
+  the commit, and every ruling with its date and Alf's words, and it reports a fork to the planning
+  session before taking it to Alf. A file another session holds is not edited without that
+  session's word.
+* A node taken up, a design fork and a hand-over each consult the principles-architect, and a ruling
+  heard enters the `docs/architecture/` page that owns it once Alf or Filip has signed it off
+  (`workflow.adoc`, "Capturing a ruling is a decision").
 
-1. "The intent node-key relations go" (done, 2026-12-12).
-2. S4, deleting the old order relations (done, 2026-12-12).
-3. "The manual states the stored nesting absence", folded into the flips; and "A nesting's
-   provable members are stated once" (both done, 2026-12-12).
-4. The open Query-root routine nodes: the generated-scalar component (done, 2026-12-13), then a
-   keyless table's `#tableKey` order at a root (done, 2026-12-13), tenant routing by `@tenant` (done, 2026-12-13), and
-   the payload return (done, 2026-12-13); a read reaching a discriminated table is blocked.
-5. "A DML write's fetcher is emitted from the store", whose transaction body has landed; R1256's
-   begin message on a DML field now needs only its store deferral lifted.
+**Who has what (2026-12-28).**
+
+* The session that drove the DML slices: the follow-ups to the lift under "An UPDATE's fetcher is
+  emitted from the store", then "A single child is looked up by its keys". It holds the rule files
+  `source_key_*` and `lift_source*` of the occurrence-bindings family, `OccurrenceLifts`, the lift
+  DDL in `graphitron-model.sql`, `ChildLoadQuery`, `ChildLoadEmitter`, `InsertQuery`,
+  `RoutineWriteQuery`, `ServiceEmission`, `InsertEmitter` and `UpdateEmitter`.
+* The second implementing session: P1 and P4 under "A pivot is stated at its occurrence and
+  projected inline". P2 changes the column rule of the occurrence-bindings family and starts when
+  the first session says its rule files are free; P3 reads `ProjectionQuery` and follows "A single
+  child is looked up by its keys".
+* R1274: the root's `@orderBy` helper and the order emitters (its ruling AD), and its landing 7k,
+  which reads the lifts per need. The flip of "A child read inline is emitted from the store" is
+  one commit with R1274's batched single child (its ruling AJ), agreed with R1274 before it starts.
+* R876: the deletion of the walk's DML path, listed under "Where to pick up the UPDATE slice".
+
+**How an implementing session works, which has held up.** Alf rules in Norwegian: surface every fork
+inline in Norwegian prose with a concrete SDL example and the SQL it runs, give a recommendation, and
+never use AskUserQuestion. Sub-agents map, read and convert, one build-running agent per machine at
+a time, each on a self-contained brief (the `delegate-to-subagents` skill); the session verifies
+what comes back itself and publishes only on a green verification build. Other sessions edit this
+item and the code around it all day: read every incoming `chore(R1228)` commit before acting.
 
 Two things a session here meets that are not this item's. The full build can fail
 `GraphQLQueryTest.allContentFaceted_countsOnlyRowsOfAKnownDiscriminatorValue` when test classes run
