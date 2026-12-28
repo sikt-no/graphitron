@@ -1540,10 +1540,13 @@ the store is not, each emitter's query being its own.
       with a near miss; a sentence in `code-generation-triggers.adoc` that the read rule does not
       decide lifted children, the lift row being their verdict (2026-12-24), which only code states;
       a test for each lifted child running on its own occurrence's stated connection, which
-      `mutation.adoc` says and nothing pins; a fixture with a list of payloads, one loader per
-      occurrence batching across it (2026-12-25), after which R1300, still in Backlog, is discarded
-      or checked again, Alf deciding; and the comment in `facts/scenarios/write-count.graphqls`
+      `mutation.adoc` says and nothing pins; and the comment in `facts/scenarios/write-count.graphqls`
       saying "leaves the miss out" where the claim below it is `ANSWER_NULL`.
+      One loader per occurrence batching across a list of payloads (2026-12-25) is pinned: `ListCarrierServiceProducerExecutionTest`
+      counts two statements for four payloads and `AccessorDerivedSourceTest` one for two, the loader
+      named by the response path without its list indices. Only a `@service` answers a list of
+      payloads; a write or a routine doing so is refused (`LIST_OVER_ONE_VALUE`, `MANY_KEYS_INTO_ONE`,
+      `ROUTINE_READ_PAYLOAD_IN_A_LIST`), so R1300 has no shape left, checked by a run on 2026-12-28.
     * **A DML write's transaction body is emitted from the store** `done`. `OwnedTransactionBody`
       renders the `OwnedScope.transactionResult` body of every DML write and of a graphitron-owned
       service write, the walk handing in its statement through `renderTransactionalKeyFetch` and
