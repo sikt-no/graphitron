@@ -1,0 +1,35 @@
+# What a @pivot says, one row per application, as written: the column telling the pivoted rows apart,
+# the column every slot reads, and the enum the slots take their tokens from. Film.titleTexts writes
+# all three. Film.titlesByToken leaves the vocabulary out, its slots being named as the tokens are,
+# and spells its columns in upper case, which the row keeps: resolving a spelling is not the
+# decode's. Film.details returns a plain type under the same parent and writes no @pivot, so it has
+# no row.
+
+enum Sprak {
+  nn @field(name: "nno")
+  nb @field(name: "nob")
+}
+
+type TranslatedTexts { nn: String nb: String }
+
+type TokenTexts { nno: String nob: String }
+
+type FilmDetails { length: Int }
+
+type Film @table(name: "film") {
+  titleTexts: TranslatedTexts
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak")
+  titlesByToken: TokenTexts
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "LANG_CODE", value: "TITLE_TXT")
+  details: FilmDetails
+}
+
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_ast_pivot_entry", rows: """
+  on_column, value_column, vocabulary_ref
+  lang_code, title_txt,    Sprak
+  LANG_CODE, TITLE_TXT,
+  """)

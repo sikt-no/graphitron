@@ -2577,6 +2577,29 @@ COMMENT ON COLUMN graphitron_ast_outbox_entry.source_column IS 'source column of
 COMMENT ON COLUMN graphitron_ast_outbox_entry.event_ref IS 'the event argument exactly as written, or NULL where the author left it out; what an omitted event defaults to is the anchor''s resolution, not a value to keep here';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.outcome_ref IS 'the on argument exactly as written, SUCCESS or ERROR, or NULL where the author left it out; what an omitted outcome defaults to is the message rule''s resolution, not a value to keep here';
 
+CREATE TABLE graphitron_ast_pivot_entry (
+  graph_name     VARCHAR NOT NULL,
+  source_name    VARCHAR NOT NULL,
+  source_line    INT     NOT NULL,
+  source_column  INT     NOT NULL,
+  on_column      VARCHAR NOT NULL,
+  value_column   VARCHAR NOT NULL,
+  vocabulary_ref VARCHAR,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_ast_pivot_entry IS 'What a @pivot application says: the column whose value tells the pivoted rows apart, the column each slot reads, and the enum its slots take their tokens from, as written. For example titleTexts: TranslatedTexts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak") gives one row reading lang_code, title_txt and Sprak.';
+COMMENT ON COLUMN graphitron_ast_pivot_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
+COMMENT ON COLUMN graphitron_ast_pivot_entry.source_name IS 'the file the application was written in';
+COMMENT ON COLUMN graphitron_ast_pivot_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
+COMMENT ON COLUMN graphitron_ast_pivot_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
+COMMENT ON COLUMN graphitron_ast_pivot_entry.on_column IS 'the on argument as the author spelled it, the discriminator each slot''s aggregate filters on. NOT NULL because the definition requires the argument, and an application without it writes no row. Whether the table the field''s path reaches has a column of that name is a question for a resolution and not for this row';
+COMMENT ON COLUMN graphitron_ast_pivot_entry.value_column IS 'the value argument as the author spelled it, the column every slot reads, on the same terms';
+COMMENT ON COLUMN graphitron_ast_pivot_entry.vocabulary_ref IS 'the vocabulary argument as written, or NULL where the author wrote none, each slot''s token then being its own name. Whether the name is an enum of the schema is a detection''s';
+
 CREATE TABLE graphitron_ast_voucher_entry (
   graph_name    VARCHAR NOT NULL,
   source_name   VARCHAR NOT NULL,
@@ -20078,6 +20101,10 @@ INSERT INTO meta_relation VALUES
    'What an @outbox application says: the event it names and the outcome it is written on, as written.',
    'For example createFilm(in: FilmCreateInput!): Film @outbox(event: "FilmCreated", argMapping: "filmId: $result.id") gives one row.',
    'A decode of one directive application, keyed by the application''s own position, so the field it was written on and the file are one join away rather than columns here. The arguments are kept as typed and nothing is checked: an omitted outcome defaults to SUCCESS and an omitted event to the field''s coordinate, or on an ERROR message the coordinate followed by .failed, in the message rule, and the mapping string is read by the generic argMapping writer into its pair entries, which is where its entries are decoded.'),
+  ('graphitron_ast_pivot_entry', 'sdl-declaration-site', 'graphitron',
+   'What a @pivot application says: the column whose value tells the pivoted rows apart, the column each slot reads, and the enum its slots take their tokens from, as written.',
+   'For example titleTexts: TranslatedTexts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak") gives one row reading lang_code, title_txt and Sprak.',
+   'A decode of one directive application, keyed by the application''s own position, so the field it was written on is one join away rather than a column here. The two columns are kept as typed and resolve against nothing: they are columns of the table the field''s path reaches, which no decode reads. A vocabulary left out is null rather than filled in, since the slots'' own names are then the tokens, which is a resolution''s to state. The slots are the fields of the type the field returns and stand in no row of this relation.'),
   ('graphitron_ast_mutation_entry', 'sdl-declaration-site', 'graphitron',
    'What a @mutation application says: which write the field performs, over how many rows, against which table, as written.',
    'For example deleteFilm(input:): Boolean @mutation(typeName: DELETE, multiRow: true, table: "film") gives one row.',

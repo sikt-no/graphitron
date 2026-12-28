@@ -129,6 +129,7 @@ class RelationRegistrationGateTest {
             "graphitron_ast_mutation_entry",
             "graphitron_ast_service_entry",
             "graphitron_ast_routine_entry", "graphitron_ast_outbox_entry",
+            "graphitron_ast_pivot_entry",
             "graphitron_ast_voucher_entry", "graphitron_ast_issue_entry", "graphitron_ast_vouched_for_entry",
             // Every Java code reference a document writes, read off the vocabulary's types rather
             // than off a site. Nothing older states the whole of it to agree with; the fact

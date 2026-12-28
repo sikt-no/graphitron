@@ -10,6 +10,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_CONNECTION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_MUTATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_OUTBOX_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_PIVOT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ROUTINE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_SERVICE_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.applied;
@@ -33,9 +34,10 @@ import static org.jooq.impl.DSL.val;
  * how the walk this replaces routed them, and it follows from the key: an entry references the AST
  * row it decodes, and those rows are in different relations.
  *
- * <p>Of the directive names that reach this site, five get a relation here.
+ * <p>Of the directive names that reach this site, six get a relation here.
  * {@code @service}'s is its transaction control alone, the code it names being the code-reference
- * decode's. {@code @externalField} and {@code @pivot} get none, nothing reading a decode of them:
+ * decode's. {@code @pivot}'s waits for its reader, the statement of a pivot at its occurrence, which
+ * resolves the columns and the vocabulary it names. {@code @externalField} gets none, nothing reading a decode of it:
  * each application and its arguments stand in the {@code graphql_ast_} relations. {@code @splitQuery} and {@code @tenantFanOut}
  * declare no argument, so a row for either would carry its key and nothing else, which is what the
  * applied-directive row already says. {@code @reference} and {@code @referenceFor} are the path family's, written for
@@ -63,6 +65,7 @@ final class GraphitronFieldEntries {
         var routineApplications = wrote(applied(applications, "routine"), "name");
         routines(stage, graph, routineApplications);
         outboxes(stage, graph, applied(applications, "outbox"));
+        pivots(stage, graph, wrote(wrote(applied(applications, "pivot"), "on"), "value"));
     }
 
     private static void connections(GraphitronEntryStage stage, String graph,
@@ -142,6 +145,21 @@ final class GraphitronFieldEntries {
             application -> val(token(application, "on"), t.OUTCOME_REF)));
         stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.EVENT_REF,
             t.OUTCOME_REF), rows);
+    }
+
+    private static void pivots(GraphitronEntryStage stage, String graph,
+                               List<Directive> applications) {
+        var t = GRAPHITRON_AST_PIVOT_ENTRY;
+        var rows = applications.stream().collect(Rows.toRowList(
+            application -> val(graph, t.GRAPH_NAME),
+            application -> GraphQLAstEntries.sourceName(application),
+            application -> GraphQLAstEntries.sourceLine(application),
+            application -> GraphQLAstEntries.sourceColumn(application),
+            application -> val(string(application, "on"), t.ON_COLUMN),
+            application -> val(string(application, "value"), t.VALUE_COLUMN),
+            application -> val(string(application, "vocabulary"), t.VOCABULARY_REF)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.ON_COLUMN,
+            t.VALUE_COLUMN, t.VOCABULARY_REF), rows);
     }
 
 }
