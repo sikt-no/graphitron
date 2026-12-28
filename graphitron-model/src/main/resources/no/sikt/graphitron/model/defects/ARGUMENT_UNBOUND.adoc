@@ -1,1 +1,3 @@
 include::_override-slot-unread.adoc[]
+
+An argument on a `@pivot` field is another way: a pivot aggregates every row its parent's key matches, and nothing in it reads an argument. Remove the argument; to narrow the rows, narrow what the `@reference` path leads to, for example a view with a foreign key jOOQ knows. See xref:directives/pivot.adoc[`@pivot`].

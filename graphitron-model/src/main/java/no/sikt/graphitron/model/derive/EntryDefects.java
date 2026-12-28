@@ -579,7 +579,7 @@ public final class EntryDefects {
     public static final Rule PATH_CLAIMS =
         Rule.file("graphitron", "path-claims", "graphitron_path_claim_entry_defect_rule");
 
-    /** What a {@code @pivot}'s field says alone that no pivot can be: its type's kind, its path, its vocabulary. */
+    /** What a {@code @pivot}'s field says alone that no pivot can be: its type's kind, its path, its vocabulary, its arguments. */
     public static final Rule PIVOT_FIELDS =
         Rule.file("graphitron", "macro-expansion", "graphitron_pivot_field_entry_defect_rule");
 

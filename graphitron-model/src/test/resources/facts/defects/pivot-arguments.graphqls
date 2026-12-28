@@ -1,0 +1,39 @@
+# A @pivot aggregates every row its parent's key matches, so an argument on its field is read by nothing:
+# ARGUMENT_UNBOUND at each argument, inline and split alike, an @field(name:) on it or not, and at
+# the interface's field that writes the @pivot. A generated scalar's argument draws it alone, not
+# GENERATED_SCALAR_UNDECODED beside it.
+#
+# The near misses draw nothing: Film.plain is a pivot with no argument, and Film.translations, over the
+# same path, filters by its argument.
+
+scalar Path @generatedScalar(kind: SCHEMA_PATH)
+
+interface Titled @table(name: "film") @discriminate(on: "rating") {
+  shared(limit: Int): Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+}
+type Film @table(name: "film") {
+  titles(lang: String, limit: Int): Titles
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "lang_code", value: "title_txt")
+  bound(lang: String @field(name: "lang_code")): Titles
+    @splitQuery
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "lang_code", value: "title_txt")
+  stamped(path: Path): Titles
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "lang_code", value: "title_txt")
+  plain: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  translations(lang: String @field(name: "lang_code")): [Translation!]! @reference(path: [{table: "film_translation"}])
+}
+type Translation @table(name: "film_translation") { title: String @field(name: "title_txt") }
+type Titles { nob: String }
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,             coordinate
+  ARGUMENT_UNBOUND, Film.titles(lang:)
+  ARGUMENT_UNBOUND, Film.titles(limit:)
+  ARGUMENT_UNBOUND, Film.bound(lang:)
+  ARGUMENT_UNBOUND, Film.stamped(path:)
+  ARGUMENT_UNBOUND, Titled.shared(limit:)
+  """)

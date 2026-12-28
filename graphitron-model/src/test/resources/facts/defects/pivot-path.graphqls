@@ -8,7 +8,7 @@
 # The near misses draw nothing: Film.inherited takes the path Translated.inherited writes, and
 # Film.served is produced by its service, which leaves the @pivot nothing to read. Film.titles reaches
 # film_translation in one step, and Customer.city, a path of the same kind with no @pivot, takes a
-# second step freely.
+# second step freely. Actor.films' argument is the routine's, so ARGUMENT_UNBOUND says nothing of it.
 
 interface Translated { inherited: Texts @reference(path: [{table: "film_translation"}]) }
 
@@ -50,7 +50,7 @@ type Texts { nob: String nno: String }
 
 type Query { films: [Film!]! customers: [Customer!]! actors: [Actor!]! }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'PIVOT%'", rows: """
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'PIVOT%' OR code = 'ARGUMENT_UNBOUND'", rows: """
   code,                   coordinate
   PIVOT_WITHOUT_PATH,     Film.pathless
   PIVOT_PATH_UNSUPPORTED, Film.notes

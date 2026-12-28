@@ -99,6 +99,7 @@ The projection is selection-gated: only the requested slots project a filtered a
 * When `vocabulary:` is given, it must name an enum (xref:../defects.adoc#pivot-vocabulary-not-enum[`PIVOT_VOCABULARY_NOT_ENUM`]), and every slot's SDL name must resolve to a value of it; a slot with no matching enum value fails the build, naming the slot. When omitted, each slot's name is used as the token directly (identity). Two slots resolving to the same token fail the build.
 * The field must write a `@reference` path (xref:../defects.adoc#pivot-without-path[`PIVOT_WITHOUT_PATH`]), and it must be a single foreign-key hop to the attribute table: composite keys are fine; multi-hop chains, condition-join hops and `@routine` steps are not supported under `@pivot` (xref:../defects.adoc#pivot-path-unsupported[`PIVOT_PATH_UNSUPPORTED`]).
 * `on` and `value` must both resolve to columns on the `@reference` terminus (attribute) table. The build fails, naming the unresolved column, if either does not.
+* The field takes no arguments: the pivot aggregates every row the parent's key matches, and an argument would be read by nothing (xref:../defects.adoc#argument-unbound[`ARGUMENT_UNBOUND`]).
 * The field must be single-valued (one projection record per parent). A list return type is rejected.
 * The parent type must be SQL-backed (`@table`); a `@pivot` field on a record-backed parent or a root type fails the build.
 

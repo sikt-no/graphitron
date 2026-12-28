@@ -62,3 +62,21 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application sv
                     WHERE sv.graph_name = d.graph_name AND sv.coordinate = d.coordinate
                       AND sv.directive_name = 'service')
+UNION ALL
+-- An argument written on a pivot's field, on an interface's too, at the argument: a pivot aggregates
+-- every row its parent's key matches, and no filter, ordering or page of it reads one. A field
+-- with a @routine is left alone too: the call may take the argument, and the pivot is refused already.
+SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
+       'ARGUMENT_UNBOUND', CAST(NULL AS VARCHAR), 'macro-expansion'
+  FROM graphitron_ast_pivot_entry p
+  JOIN graphql_directive_application d
+    ON d.graph_name = p.graph_name AND d.source_name = p.source_name
+   AND d.source_line = p.source_line AND d.source_column = p.source_column
+  JOIN graphitron_field f ON f.graph_name = d.graph_name AND f.coordinate = d.coordinate
+  JOIN graphitron_argument a
+    ON a.graph_name = f.graph_name AND a.type_name = f.type_name AND a.field_name = f.field_name
+  JOIN graphql_ast_element_entry el ON el.graph_name = a.graph_name AND el.coordinate = a.coordinate
+ WHERE p.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application sv
+                    WHERE sv.graph_name = d.graph_name AND sv.coordinate = d.coordinate
+                      AND sv.directive_name IN ('service', 'routine'))
