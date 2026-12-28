@@ -292,6 +292,14 @@ type Query {
     filmsByTitleBeans(titles: [FilmTitleInput!] @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.BeanConditionFixtures",
             method: "filmTitlesRecordList"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+    # A list taken as a Set, of beans and of strings, at a @service: the value arrives as a List and
+    # is copied into the Set the parameter declares.
+    filmTitleEchoSet(by: [FilmTitleInput!]): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.FilmTitleEchoService",
+        method: "echoSet"})
+    filmTitleSet(titles: [String!]): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.FilmTitleEchoService",
+        method: "titleSet"})
     # An argument that matches no column, owned by its own @condition(override: true): the method
     # supplies the whole predicate, so no column has to resolve for `titlePrefix`.
     filmsByTitlePrefix(titlePrefix: String @condition(condition: {

@@ -150,12 +150,6 @@ class ConditionParameterCarrierPipelineTest {
     }
 
     @Test
-    void aSetOfBeansIsRefusedAsAssignability() {
-        assertThat(assignability(fieldLevel("filter: [CarrierFilter!]", "carrierRecordSet", "input: filter"))
-            .coercionOutputType()).isEqualTo("java.util.List<" + MAP + ">");
-    }
-
-    @Test
     void aNonCarrierTypeIsRefusedAsAssignability() {
         var a = assignability(fieldLevel("filter: CarrierFilter", "carrierString", "input: filter"));
         assertThat(a.declaredType()).isEqualTo("java.lang.String");

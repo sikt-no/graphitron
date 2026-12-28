@@ -609,6 +609,18 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void filmTitleEchoSet_listOfBeansIntoASetAtAService_receivesEachOnce() {
+        Map<String, Object> data = execute("{ filmTitleEchoSet(by: [{title: \"B\"}, {title: \"A\"}, {title: \"B\"}]) }");
+        assertThat(data).containsEntry("filmTitleEchoSet", "2:A,B");
+    }
+
+    @Test
+    void filmTitleSet_listOfStringsIntoASetAtAService_receivesEachOnce() {
+        Map<String, Object> data = execute("{ filmTitleSet(titles: [\"B\", \"A\", \"B\"]) }");
+        assertThat(data).containsEntry("filmTitleSet", "2:A,B");
+    }
+
+    @Test
     void filmsByTitlePrefix_argumentWithNoColumnOwnedByItsOverride_narrowsByTheMethodsPredicate() {
         Map<String, Object> data = execute("{ filmsByTitlePrefix(titlePrefix: \"AC\") { title } }");
         assertThat(data).extractingByKey("filmsByTitlePrefix", as(list(Map.class)))

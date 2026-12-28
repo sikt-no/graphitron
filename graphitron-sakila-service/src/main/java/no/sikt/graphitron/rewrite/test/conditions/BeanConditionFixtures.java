@@ -8,6 +8,7 @@ import org.jooq.Table;
 import org.jooq.impl.DSL;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * {@code @condition} methods whose input-object parameters are beans rather than the delivered
@@ -42,6 +43,33 @@ public final class BeanConditionFixtures {
             return DSL.noCondition();
         }
         return table.field(Film.FILM.TITLE).in(titles.stream().map(FilmTitleFilter::title).toList());
+    }
+
+    /**
+     * A list of record beans on a list slot taken as a {@code Set}: films whose title equals any
+     * filter's, a title sent twice being one element.
+     */
+    public static Condition filmTitlesRecordSet(Table<?> table, Set<FilmTitleFilter> titles) {
+        if (titles == null || titles.isEmpty()) {
+            return DSL.noCondition();
+        }
+        return table.field(Film.FILM.TITLE).in(titles.stream().map(FilmTitleFilter::title).toList());
+    }
+
+    /** A bean whose member takes a list of titles as a {@code Set}: films whose title is one of them. */
+    public static Condition filmTitleSetBean(Table<?> table, FilmTitleSetFilter filter) {
+        if (filter == null || filter.titles() == null || filter.titles().isEmpty()) {
+            return DSL.noCondition();
+        }
+        return table.field(Film.FILM.TITLE).in(filter.titles());
+    }
+
+    /** A list of strings taken as a {@code Set}: films whose title is one of them. */
+    public static Condition filmTitlesSet(Table<?> table, Set<String> titles) {
+        if (titles == null || titles.isEmpty()) {
+            return DSL.noCondition();
+        }
+        return table.field(Film.FILM.TITLE).in(titles);
     }
 
     /**
