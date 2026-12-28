@@ -65,8 +65,7 @@ public final class ProjectionEmitter {
          * A child read inline down a path not rendered yet: one whose path is not one chain of steps
          * from the unit's row to its type's table, each joined on its column pairs, by its condition
          * method or both, a list with an order read against a table other than the one it lands on,
-         * or a single child looked up by a key the read does not render, a node id or an input object's
-         * field.
+         * or a single child with a lookup key landing off the table it reaches.
          */
         INLINE_CHILD,
         /**
@@ -574,10 +573,14 @@ public final class ProjectionEmitter {
     private static boolean singleChild(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
                                        ProjectionQuery.Unit target) {
         var single = arm.single();
-        if (!arm.targetTable() || single.narrowed() || single.otherKeys()) return false;
+        if (!arm.targetTable() || single.narrowed()) return false;
         var landing = landing(arm, unitTable);
         return target != null && landing != null && landing.equals(target.key())
-            && single.keys().stream().allMatch(k -> k.column().table().equals(landing));
+            && single.keys().stream().allMatch(k -> switch (k) {
+                case ProjectionQuery.LookupKey.ColumnKey column -> column.column().table().equals(landing);
+                case ProjectionQuery.LookupKey.NodeIdKey nodeId ->
+                    nodeId.landings().stream().allMatch(c -> c.table().equals(landing));
+            });
     }
 
     /** A list read inline that an argument besides its order's or a {@code @condition} narrows. */
@@ -766,9 +769,13 @@ public final class ProjectionEmitter {
 
     /**
      * A single child read inline as the readers read one: a multiset of the listed type's unit over
-     * the table the steps land on, correlated to the unit's row and narrowed by its lookup keys, each
-     * a column equal to the value its argument passes, at most one row of it. Its keys identify a
-     * row, or its path reaches one row; a path that fans out reads its first row, as the walk's does.
+     * the table the steps land on, correlated to the unit's row and narrowed by its lookup keys, at most
+     * one row of it. Each key's value is read once off the field's arguments, an input object's field off
+     * the object it takes, absent where the object is: a column key's value read at its column as the
+     * store states its conversion, and a node id decoded through {@link NodeIdDecodeEmitter} onto the
+     * columns it lands on, an id that does not decode failing the field. A key with no value matches no
+     * row. Its keys identify a row, or its path reaches one row; a path that fans out reads its first
+     * row, as the walk's does.
      */
     private static CodeBlock singleRow(ProjectionQuery.Arm arm, ClassName occurrences, String outputPackage) {
         var steps = arm.steps();
@@ -786,17 +793,46 @@ public final class ProjectionEmitter {
             // key has to agree on them.
             body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
         }
+        var columnValues = no.sikt.graphitron.render.ColumnValuesRef.of(outputPackage);
+        var runtime = new NodeIdDecodeEmitter.Runtime(ClassName.get(outputPackage + ".util", "NodeIdEncoder"),
+            outputPackage);
+        var matches = new ArrayList<CodeBlock>();
+        for (int k = 0; k < keys.size(); k++) {
+            var key = keys.get(k);
+            String wire = "key" + k;
+            if (key.field() == null) {
+                body.addStatement("$T $L = sf.getArguments().get($S)", Object.class, wire, key.argument());
+            } else {
+                body.addStatement("$T $L = sf.getArguments().get($S) instanceof $T<?, ?> $LIn ? $LIn.get($S) : null",
+                    Object.class, wire, key.argument(), MAP, wire, wire, key.field());
+            }
+            switch (key) {
+                case ProjectionQuery.LookupKey.ColumnKey column -> {
+                    var at = CodeBlock.of("$L.$L", listed, column.column().javaName());
+                    // The key is a client's wire value, coerced at its column behind the size bound.
+                    var value = ColumnConversion.atColumn(column.conversion(),
+                        CatalogRefs.decodeBindingType(column.bindingType()), at, CodeBlock.of("$L", wire),
+                        () -> wire + "Name", columnValues);
+                    matches.add(CodeBlock.of(".and($L.eq($T.val($L, $L)))", at, DSL, value, at));
+                }
+                case ProjectionQuery.LookupKey.NodeIdKey nodeId -> {
+                    String decoded = wire + "Decoded";
+                    body.add(NodeIdDecodeEmitter.decodeOrNull(nodeId.decode(), nodeId.container(), wire, decoded,
+                        runtime));
+                    for (int p = 0; p < nodeId.landings().size(); p++) {
+                        var at = CodeBlock.of("$L.$L", listed, nodeId.landings().get(p).javaName());
+                        matches.add(CodeBlock.of(".and($L.eq($T.val($L, $L)))", at, DSL,
+                            NodeIdDecodeEmitter.keyValue(nodeId.decode(), decoded, p), at));
+                    }
+                }
+            }
+        }
         var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL, callee(arm, occurrences, listed, outputPackage));
         for (int i = 1; i < steps.size(); i++) {
             select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
         }
         select.add(".where($L)$L", on(steps.get(0), "table", "x0"), rowGate(arm));
-        for (var key : keys) {
-            // The key is a client's wire value, coerced at its column behind the size bound.
-            select.add(".and($L.$L.eq($T.val($T.fromWire($L.$L.getDataType(), sf.getArguments().get($S)), $L.$L)))",
-                listed, key.column().javaName(), DSL, no.sikt.graphitron.render.ColumnValuesRef.of(outputPackage),
-                listed, key.column().javaName(), key.argument(), listed, key.column().javaName());
-        }
+        matches.forEach(select::add);
         select.add(".limit(1)");
         body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));

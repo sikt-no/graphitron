@@ -1,9 +1,10 @@
 # A node id read off a field of the input object a @lookupKey argument takes is a key the store
-# states, decoded into its node's key columns, but a lookup below the root does not decode it yet:
-# Store.customersByIdKey, read inline in the store's statement, and Store.customersByIdKeySplit, read
-# by a split query, are refused at the application, LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED naming the
+# states, decoded into its node's key columns, but a lookup on a list below the root does not decode
+# it yet: Store.customersByIdKey, read inline in the store's statement, and Store.customersByIdKeySplit,
+# read by a split query, are refused at the application, LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED naming the
 # input field. Beside them the near misses: Store.customersById takes the same node id as a top-level
-# argument, Store.customersByEmailKey an input object of columns only, and Query.customersByIdKey reads
+# argument, Store.customersByEmailKey an input object of columns only, Store.customerByIdKey takes the
+# same input object on a field returning one customer, which decodes it, and Query.customersByIdKey reads
 # the same input object at the root, whose lookup states the node id as a key and is refused by nothing.
 # Address.customersByStoreKey takes a store's node id in an input object under a customer list, carried
 # back to customer.store_id, and is refused as the two on the store are.
@@ -17,6 +18,8 @@ type Store implements Node @table(name: "store") @node(typeId: "Store", keyColum
     customersById(id: [ID!]! @nodeId(typeName: "Customer") @lookupKey): [Customer]!
         @reference(path: [{key: "customer_store_id_fkey"}])
     customersByEmailKey(key: [CustomerEmailKey!]! @lookupKey): [Customer]!
+        @reference(path: [{key: "customer_store_id_fkey"}])
+    customerByIdKey(key: CustomerIdKey! @lookupKey): Customer
         @reference(path: [{key: "customer_store_id_fkey"}])
 }
 

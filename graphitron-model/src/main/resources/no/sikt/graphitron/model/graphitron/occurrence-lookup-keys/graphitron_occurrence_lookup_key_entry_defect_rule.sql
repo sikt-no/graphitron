@@ -78,9 +78,10 @@ SELECT DISTINCT p.graph_name, da.source_name, da.source_line, da.source_column,
                       AND i.kind = 'INPUT_FIELD')
 UNION ALL
 -- A node id read off a field of the input object a @lookupKey argument takes, on a list below the
--- root, at the application: a child's read hands the id to its one key column undecoded, or decodes
--- the whole input object as one id, so the read compiles and fails on every call. The root lookup
--- decodes it; a child's is not generated yet. The detail is the input field's name.
+-- root, at the application: a child list's read hands the id to its one key column undecoded, or
+-- decodes the whole input object as one id, so the read compiles and fails on every call. The root
+-- lookup and a single child decode it; a child list's is not generated yet. Whether the field returns
+-- many is graphitron_field_many's. The detail is the input field's name.
 SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column,
        'LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED', i.name, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_lookup_key lk
@@ -89,6 +90,10 @@ SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column,
   JOIN graphql_directive_application da
     ON da.graph_name = k.graph_name AND da.coordinate = k.element_coordinate
    AND da.directive_name = 'lookupKey'
+  JOIN graphitron_occurrence lo ON lo.graph_name = lk.graph_name AND lo.coordinate = lk.coordinate
+  JOIN graphitron_field lf ON lf.graph_name = lo.graph_name AND lf.coordinate = lo.element_coordinate
+  JOIN graphitron_field_many m
+    ON m.graph_name = lf.graph_name AND m.type_name = lf.type_name AND m.field_name = lf.field_name
  WHERE lk.graph_name = ?1 AND lk.key_kind = 'NODE_ID' AND lk.field_ordinal >= 0
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer p
                     WHERE p.graph_name = lk.graph_name AND p.coordinate = lk.coordinate

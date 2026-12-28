@@ -421,8 +421,8 @@ A `FilmContent` id finds its row only where `content_type` is `FILM`.
 [#polymorphic-lookup-key]
 === Looking rows up by an id of any implementation
 
-A root xref:lookupKey.adoc[`@lookupKey`] may take such an id where a participant is on the table
-the lookup reads. A lookup answers one position per key, in key order: an id of that participant
+A root xref:lookupKey.adoc[`@lookupKey`], or one on a field below the root returning one object, may
+take such an id where a participant is on the table the lookup reads. A lookup answers one position per key, in key order: an id of that participant
 answers its row, an id of another participant is valid and answers `null` at its position, and an id
 of no participant fails the field.
 
@@ -440,8 +440,8 @@ A lookup returning the interface or union itself has no one table for its keys
 Still deferred
 (`NODE_ID_CONTAINER_NOT_AT_A_SLOT`): a participant reached over a key declared on its own table, which
 does not carry its key to the field's table; one on no table a field over several tables reads; and an
-id with a `@reference`, `@referenceFor` or `@condition` of its own; a lookup's key below the root,
-or on a table participants a discriminator tells apart share. Participants sharing a table that
+id with a `@reference`, `@referenceFor` or `@condition` of its own; the key of a lookup on a list
+below the root, or on a table participants a discriminator tells apart share. Participants sharing a table that
 nothing tells apart never reach a slot: the union or interface itself is refused
 (`PARTICIPANTS_SHARE_A_TABLE`), a key alone not saying which of them it is.
 

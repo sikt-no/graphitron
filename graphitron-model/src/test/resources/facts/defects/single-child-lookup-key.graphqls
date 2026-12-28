@@ -1,0 +1,104 @@
+# A field below the root returning one object, looked up by keys the read lands on its table: the one
+# row, among those its path reaches, its keys name. Address's children reach the cities of the
+# address's country: AddressRow.cityByKey keys on an input object's column field, AddressRow.cityById on
+# the city's own node id as the argument, AddressRow.cityByIdKey on the same id as an input object's
+# field, and AddressRow.cityByPlace on an id named for the union Place, of which City is the member on
+# the city table, an id of the other member keying no row. Film.castMember reaches the film's cast
+# rows, keyed by an input object whose film_id is a column and whose actor id is carried back through
+# film_actor's foreign key to film_actor.actor_id. Every key position lands on a column of the table
+# the child reads; graphitron_occurrence_lookup_key_landing states which, and none of them draws a
+# defect. FilmCast.castMembers takes the same input object on a list, whose read does not decode a node id
+# inside an input object yet: LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, naming the input field. The document
+# is a defect document for that list alone; the single children beside it are what the projection
+# emitter's tests read, held out of the scenarios because the walk refuses a looked-up single child
+# until the store's units replace the generated ones.
+
+type AddressRow @table(name: "address") {
+    address: String
+    cityByKey(key: CityKey! @lookupKey): City
+        @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
+    cityById(id: ID! @nodeId(typeName: "City") @lookupKey): City
+        @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
+    cityByIdKey(key: CityIdKey! @lookupKey): City
+        @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
+    cityByPlace(id: ID! @nodeId(typeName: "Place") @lookupKey): City
+        @reference(path: [{key: "address_city_id_fkey"}, {key: "city_country_id_fkey"}, {key: "city_country_id_fkey"}])
+}
+
+type City implements Node @table(name: "city") @node(typeId: "City", keyColumns: ["city_id"]) {
+    id: ID!
+    name: String @field(name: "city")
+}
+
+type Country implements Node @table(name: "country") @node(typeId: "Country", keyColumns: ["country_id"]) {
+    id: ID!
+    name: String @field(name: "country")
+}
+
+union Place = City | Country
+
+input CityKey {
+    cityId: Int @field(name: "city_id")
+}
+
+input CityIdKey {
+    id: ID @nodeId(typeName: "City")
+}
+
+type Film @table(name: "film") {
+    title: String
+    castMember(key: CastKey! @lookupKey): FilmActor
+        @reference(path: [{key: "film_actor_film_id_fkey"}])
+}
+
+# The same keys on a list, on a type of its own so Film's unit stays one the emitter renders.
+type FilmCast @table(name: "film") {
+    castMembers(key: [CastKey!]! @lookupKey): [FilmActor]!
+        @reference(path: [{key: "film_actor_film_id_fkey"}])
+}
+
+type FilmActor @table(name: "film_actor") {
+    actorId: Int @field(name: "actor_id")
+}
+
+type Actor implements Node @table(name: "actor") @node(typeId: "Actor", keyColumns: ["actor_id"]) {
+    id: ID!
+}
+
+input CastKey {
+    filmId: Int! @field(name: "film_id")
+    actor: ID! @nodeId(typeName: "Actor")
+}
+
+type Query {
+    addresses: [AddressRow!]!
+    films: [Film!]!
+    filmCasts: [FilmCast!]!
+    node(id: ID!): Node
+}
+
+interface Node {
+    id: ID!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing", rows: """
+  coordinate,             key_coordinate,                       position, key_kind, node_type_name, table_name, column_name
+  AddressRow.cityByKey,   AddressRow.cityByKey(key.cityId:),    0,        COLUMN,   ,               city,       city_id
+  AddressRow.cityById,    AddressRow.cityById(id:),             0,        NODE_ID,  City,           city,       city_id
+  AddressRow.cityByIdKey, AddressRow.cityByIdKey(key.id:),      0,        NODE_ID,  City,           city,       city_id
+  AddressRow.cityByPlace, AddressRow.cityByPlace(id:),          0,        NODE_ID,  City,           city,       city_id
+  Film.castMember,        Film.castMember(key.filmId:),         0,        COLUMN,   ,               film_actor, film_id
+  Film.castMember,        Film.castMember(key.actor:),          0,        NODE_ID,  Actor,          film_actor, actor_id
+  FilmCast.castMembers,       FilmCast.castMembers(key.filmId:),        0,        COLUMN,   ,               film_actor, film_id
+  FilmCast.castMembers,       FilmCast.castMembers(key.actor:),         0,        NODE_ID,  Actor,          film_actor, actor_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                                 coordinate
+  LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, FilmCast.castMembers(key:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED'", rows: """
+  code,                                 detail
+  LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, actor
+  """)

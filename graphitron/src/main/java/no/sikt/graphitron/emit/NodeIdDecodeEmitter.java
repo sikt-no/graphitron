@@ -115,6 +115,46 @@ public final class NodeIdDecodeEmitter {
     }
 
     /**
+     * Statements decoding the {@code Object} local {@code wire} into a record of the decode's table,
+     * declared as {@code decoded}: {@code null} where the wire value is absent, and otherwise the id
+     * loaded through {@code decodeInto}, an id it answers null for refused. Where the id is named for an
+     * interface or union, {@code container}, its {@code memberOf<Container>} judgement goes first,
+     * refusing an id of no member, and an id of a member other than the decode's node leaves
+     * {@code decoded} {@code null}. What a lookup key reads its key columns off, each by
+     * {@link #keyValue}.
+     */
+    public static CodeBlock decodeOrNull(NodeIdDecodeQuery.Decode d, java.util.Optional<String> container,
+                                         String wire, String decoded, Runtime runtime) {
+        var record = SessionIdentityRows.classOf(d.recordClass());
+        String id = decoded + "Id";
+        var code = CodeBlock.builder()
+            .addStatement("$T $L = null", record, decoded)
+            .beginControlFlow("if ($L instanceof $T $L)", wire, STRING, id);
+        if (container.isPresent()) {
+            code.beginControlFlow("if ($S.equals($T.$L($L)))", d.nodeTypeName(), runtime.nodeIdEncoder(),
+                NodeIdHelperNames.memberOf(container.get()), id);
+        }
+        code.addStatement("$L = $T.decodeInto(new $T(), $S, $L, $L)", decoded, runtime.nodeIdEncoder(), record,
+                d.typeId(), id, columns(d))
+            .beginControlFlow("if ($L == null)", decoded)
+            .add(refuse(d, id, runtime))
+            .endControlFlow();
+        if (container.isPresent()) {
+            code.endControlFlow();
+        }
+        return code.endControlFlow().build();
+    }
+
+    /**
+     * The key value at {@code position} of the record {@link #decodeOrNull} declared as
+     * {@code decoded}, {@code null} where it is.
+     */
+    public static CodeBlock keyValue(NodeIdDecodeQuery.Decode d, String decoded, int position) {
+        return CodeBlock.of("$L == null ? null : $L.get($T.$L.$L)", decoded, decoded,
+            SessionIdentityRows.classOf(d.tablesClass()), d.tableField(), d.columnJavaNames().get(position));
+    }
+
+    /**
      * Decodes the {@code String} local {@code id} into a new record of the decode's table, declared
      * as {@code decoded}, refusing an id {@code decodeInto} answers null for.
      */
