@@ -1513,6 +1513,37 @@ the store is not, each emitter's query being its own.
       fits neither. Today the store accepts `interface Searchable @table(name: "film")` with `Actor`
       on `actor` under a root `@service`, and the generator crashes in `CallEmitter`. A joined-table
       interface, with `@discriminate` and participants on detail tables, is untouched.
+    * **Every producer states what a record it hands over holds** `open`, held by no session. Ruled
+      2026-12-18, carried from the closed UPDATE node, whose text at `5804a2103~1` holds the ruling
+      in full: a write states its `RETURNING` columns and a service the whole record, and a field
+      reading a column is judged against that, so `WRITE_RESULT_HOLDS_ONLY_KEYS`, which holds for
+      writes alone today, becomes the general rule. It stands beside "The store, the generator and
+      the emitters agree on what a service call can be".
+    * **A producer's cardinality is stated for services and routines too** `open`, held by no
+      session. Ruled 2026-12-18, carried from the closed UPDATE node, whose text at `5804a2103~1`
+      holds the ruling in full: `graphitron_occurrence_producer_cardinality` widens to a service
+      (its `result_delivery`, `SERVICE_PAYLOAD_IN_A_LIST`) and a routine (its arity). Its `CHECK`
+      still admits `INSERT`, `UPDATE` and `DELETE` only, and `mutation.adoc` says a routine's count
+      "is not stated yet". "Routine writes read only the store" and "A service field's fetcher is
+      emitted from the store" read it.
+    * **The payload concept is charted for removal** `open`, held by no session. Ruled 2026-12-25,
+      carried from the closed UPDATE node, whose text at `5804a2103~1` holds the ruling in full:
+      `graphitron_payload_type` and the `OBJECT` override for a write handing records over are a
+      special case of one fact, a type bound to no table holding the records a producer handed over;
+      this node charts what reads the special case before anything is removed.
+    * **The closed UPDATE node's rulings each have a witness** `open`, held by no session; checked
+      against trunk on 2026-12-28, 38 of its rulings standing in code, tests or the manual. Owed: a
+      near miss in `update-write.graphqls` for an `UPDATE` payload with two data fields re-reading
+      the written table, valid as the `INSERT` twin pinned in `insert-write.graphqls` is;
+      `mutation.adoc`, which tells an author to "return the node type you mean" where the ruling of
+      2026-12-17 resolves a payload id ambiguous between nodes by `@nodeId(typeName:)`, corrected,
+      with a near miss; a sentence in `code-generation-triggers.adoc` that the read rule does not
+      decide lifted children, the lift row being their verdict (2026-12-24), which only code states;
+      a test for each lifted child running on its own occurrence's stated connection, which
+      `mutation.adoc` says and nothing pins; a fixture with a list of payloads, one loader per
+      occurrence batching across it (2026-12-25), after which R1300, still in Backlog, is discarded
+      or checked again, Alf deciding; and the comment in `facts/scenarios/write-count.graphqls`
+      saying "leaves the miss out" where the claim below it is `ANSWER_NULL`.
     * **A DML write's transaction body is emitted from the store** `done`. `OwnedTransactionBody`
       renders the `OwnedScope.transactionResult` body of every DML write and of a graphitron-owned
       service write, the walk handing in its statement through `renderTransactionalKeyFetch` and
