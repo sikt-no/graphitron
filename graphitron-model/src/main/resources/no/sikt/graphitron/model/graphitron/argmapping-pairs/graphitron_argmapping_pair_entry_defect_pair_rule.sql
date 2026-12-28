@@ -83,9 +83,11 @@ SELECT pr.graph_name,
 UNION ALL
 (
 (
--- The parameter is not declared as what it reads, on the full spelling. A primitive may bind its
--- boxed parameter and no other pair is loosened. What each bound parameter is declared as, beside
--- what the handle, or the one accessor the member names, yields. An ambiguous member has no single
+-- A parameter that does not take what $session hands it, judged as the parameter fit judges an
+-- argument's value: what arrives is the handle, or what the one accessor the member names yields, and
+-- the parameter takes it where it is declared as that class, as java.lang.Object, which takes any
+-- value whole, or as the box of a primitive member. What each bound parameter is declared as, beside
+-- what arrives. An ambiguous member has no single
 -- yield and is reported as ambiguous instead. The parameter is the one the pair's left side names,
 -- of the one method the mapping's code reference, which shares the pair's site key, resolved to; a
 -- pair whose method is overloaded, missing or compiled without -parameters has none. The member is
@@ -95,10 +97,10 @@ SELECT t.graph_name,
        t.source_line,
        t.source_column,
        t.position,
-       'SESSION_BINDING_TYPE_MISMATCH' AS code,
+       'PARAMETER_MISMATCH' AS code,
        'argmapping-pairs' AS stage,
-       t.bound_to || ': parameter ' || t.parameter_name || ' is ' || t.parameter_type
-         || ', expected ' || t.expected AS detail
+       t.parameter_name || ' is ' || t.parameter_type || ' and receives ' || t.bound_to || ', a '
+         || t.expected AS detail
   FROM (SELECT pr.graph_name, pr.source_name, pr.source_line, pr.source_column, pr.position, pr.bound_to,
                cp.parameter_name, cp.parameter_type,
                CASE WHEN sm.member_name IS NULL
@@ -129,7 +131,7 @@ SELECT t.graph_name,
             OR (SELECT COUNT(*) FROM graphitron_session_handle_member m
                  WHERE m.graph_name = pr.graph_name AND m.member_name = sm.member_name) = 1)) t
  WHERE t.graph_name = ?1 AND (t.expected IS NOT NULL
-   AND t.parameter_type <> t.expected
+   AND t.parameter_type <> t.expected AND t.parameter_type <> 'java.lang.Object'
    AND NOT EXISTS (SELECT 1 FROM (VALUES ('boolean', 'java.lang.Boolean'), ('byte', 'java.lang.Byte'),
                                          ('char', 'java.lang.Character'), ('short', 'java.lang.Short'),
                                          ('int', 'java.lang.Integer'), ('long', 'java.lang.Long'),

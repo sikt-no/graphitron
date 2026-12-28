@@ -55,5 +55,5 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   Query.customersNamedIntoTable,       PARAMETER_MISMATCH
   Query.customersOfMisnamedPrincipal,  ARGMAPPING_PARAMETER_UNKNOWN
   Query.customersOfMisnamedPrincipal,  PARAMETER_UNFILLED
-  Query.customersOfPrincipalIntoTable, SESSION_BINDING_TYPE_MISMATCH
+  Query.customersOfPrincipalIntoTable, PARAMETER_MISMATCH
   """)

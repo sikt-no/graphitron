@@ -25,7 +25,7 @@ import static org.jooq.impl.DSL.selectOne;
  * where the configuration cannot answer it, and a configured handle class the classpath does not
  * hold.
  *
- * <p>The first kind is five defect codes, each a stored {@code graphitron_entry_defect} row at the
+ * <p>The first kind is four defect codes, each a stored {@code graphitron_entry_defect} row at the
  * written position of the mapping string, with one {@code graphitron_defect_detail} part under it
  * for every entry that offends, at the entry's position. Each offending entry is one error. What this class adds
  * is the coordinate the string sits on, from {@code graphitron_argmapping_site}, and the message.
@@ -41,7 +41,7 @@ public final class SessionIdentityDefects {
     /** The defect codes this class reads. */
     public static final Set<String> CODES = Set.of(
         "SESSION_BINDING_WITHOUT_IDENTITY", "SESSION_HANDLE_UNNAMED", "SESSION_MEMBER_UNKNOWN",
-        "SESSION_MEMBER_AMBIGUOUS", "SESSION_BINDING_TYPE_MISMATCH");
+        "SESSION_MEMBER_AMBIGUOUS");
 
     /** Every relation this component's statements name. */
     public static final Set<Table<?>> READS = Set.of(
@@ -129,8 +129,6 @@ public final class SessionIdentityDefects {
                 + "handle class does not offer: " + row.detail() + ".";
             case "SESSION_MEMBER_AMBIGUOUS" -> "argMapping reads a member of $session that two "
                 + "accessors of the handle class offer (" + row.detail() + "); remove one accessor.";
-            case "SESSION_BINDING_TYPE_MISMATCH" -> "argMapping binds $session to a parameter of "
-                + "another type: " + row.detail() + ".";
             default -> throw new IllegalStateException("not a session identity defect: " + row.code());
         });
     }

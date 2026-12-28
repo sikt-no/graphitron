@@ -518,12 +518,15 @@ class SessionHookExecutionTest {
         var engine = ownedEngine();
         var result = engine.execute(no.sikt.graphitron.generated.Graphitron
             .newOwnedExecutionInput(no.sikt.graphitron.sakila.example.app.SakilaSessions.of("{\"sub\":\"alice\"}", probePool()), "{\"sub\":\"alice\"}", "alice")
-            .query("{ sessionNumber sessionPrincipal }")
+            .query("{ sessionNumber sessionNumberAsObject sessionPrincipal }")
             .build());
 
         assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
         java.util.Map<String, Object> data = result.getData();
         assertThat((Integer) data.get("sessionNumber")).isPositive();
+        assertThat(data.get("sessionNumberAsObject"))
+            .as("an Object parameter takes the member whole")
+            .isEqualTo(data.get("sessionNumber"));
         assertThat((String) data.get("sessionPrincipal"))
             .as("the member and the whole handle are the one mounted handle")
             .isEqualTo("alice#" + data.get("sessionNumber"));

@@ -564,7 +564,7 @@ class ServiceCatalog {
                 throw new IllegalStateException("argMapping entry '" + entry.getKey() + ": "
                     + entry.getValue().raw() + "' names no bindable parameter of method '" + methodName
                     + "' in class '" + className + "', which the store refuses as"
-                    + " ARGMAPPING_PARAMETER_UNKNOWN (SESSION_BINDING_TYPE_MISMATCH at the table"
+                    + " ARGMAPPING_PARAMETER_UNKNOWN (PARAMETER_MISMATCH at the table"
                     + " parameter) before the walk reads it");
             }
         }

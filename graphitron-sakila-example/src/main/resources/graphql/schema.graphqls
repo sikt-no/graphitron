@@ -8286,6 +8286,12 @@ extend type Query {
         method: "sessionNumber",
         argMapping: "number: $session.sessionNo"
     })
+    # The same member into a parameter declared Object, which takes any value whole.
+    sessionNumberAsObject: Int @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.SessionIdentityService",
+        method: "sessionNumberOfObject",
+        argMapping: "number: $session.sessionNo"
+    })
     # A @service on a Query field that opens a transaction of its own and nests another inside it
     # (MutationScopeExecutionTest): the nested one joins, and a caught nested failure fails the outer commit.
     scopeQueryNestedCaught(marker: String!): String

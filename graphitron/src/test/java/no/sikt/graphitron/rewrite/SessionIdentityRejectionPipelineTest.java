@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * class, so what {@code $session.<member>} may name is the store's member relation, not a
  * reflection result. The negatives sit beside the positives, so the gate cannot pass because
  * everything fails. A primitive parameter against a primitive member, and a boxed member against a
- * primitive parameter, are stated by the fact document {@code defects/session-binding-type}.
+ * primitive parameter, are stated by the fact document {@code defects/parameter-mismatch-session}.
  */
 @PipelineTier
 class SessionIdentityRejectionPipelineTest {
@@ -72,7 +72,7 @@ class SessionIdentityRejectionPipelineTest {
             handle(RECORD_HANDLE)))
             .singleElement().asString()
             .contains("Query.films").contains("java.lang.String").contains("long")
-            .contains("[SESSION_BINDING_TYPE_MISMATCH]");
+            .contains("[PARAMETER_MISMATCH]");
     }
 
     @Test

@@ -37,6 +37,13 @@ public final class SessionIdentityService {
     }
 
     /**
+     * The same member into a parameter declared {@code Object}, which takes what arrives whole.
+     */
+    public static Integer sessionNumberOfObject(DSLContext dsl, Object number) {
+        return (Integer) number;
+    }
+
+    /**
      * The per-key {@code $session.sessionNo} member witness for the multi-tenant fixture: the
      * batched child service of {@link #mountedPrincipal}, bound to one member of the handle, so
      * under fan-out each tenant's batch reads its own connection's mounted session number.
