@@ -1608,15 +1608,14 @@ This section is rewritten, not appended to, whenever who has what changes.
 
 **Who has what (2026-12-28).**
 
-* The session that drove the DML slices: the follow-ups to the lift under "An UPDATE's fetcher is
-  emitted from the store", then "A single child is looked up by its keys". It holds the rule files
-  `source_key_*` and `lift_source*` of the occurrence-bindings family, `OccurrenceLifts`, the lift
-  DDL in `graphitron-model.sql`, `ChildLoadQuery`, `ChildLoadEmitter`, `InsertQuery`,
-  `RoutineWriteQuery`, `ServiceEmission`, `InsertEmitter` and `UpdateEmitter`.
-* The second implementing session: P1 and P4 under "A pivot is stated at its occurrence and
-  projected inline". P2 changes the column rule of the occurrence-bindings family and starts when
-  the first session says its rule files are free; P3 reads `ProjectionQuery` and follows "A single
-  child is looked up by its keys".
+* The session that drove the DML slices: "A single child is looked up by its keys". It holds the
+  rule files `source_key_*` and `lift_source*` of the occurrence-bindings family, `OccurrenceLifts`
+  and the lift DDL in `graphitron-model.sql`; its files under `emit` are free again.
+* The second implementing session: P4's first slice under "A pivot is stated at its occurrence and
+  projected inline", and the payload part of `WRITE_ID_OF_ANOTHER_TABLE`, which refuses a
+  foreign-key reference the ruling of 2026-12-15 allows. P2 changes the column rule of the
+  occurrence-bindings family and starts when the first session says its rule files are free; P3
+  reads `ProjectionQuery` and follows "A single child is looked up by its keys".
 * R1274: the root's `@orderBy` helper and the order emitters (its ruling AD), and its landing 7k,
   which reads the lifts per need. The flip of "A child read inline is emitted from the store" is
   one commit with R1274's batched single child (its ruling AJ), agreed with R1274 before it starts.
