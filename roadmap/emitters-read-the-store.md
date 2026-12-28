@@ -62,7 +62,7 @@ The walk's read path is gone
     ├── A projection unit is emitted from the store, censused
     ├── The root query fetchers are emitted from the store
     ├── A child read inline is emitted from the store
-    │   ├── An inline list is emitted from the store in its stated or chosen order
+    │   ├── An inline list is emitted from the store in its stated or chosen order (done, but for its subtract)
     │   ├── A single child is looked up by its keys
     │   └── An inline child whose path step is joined by a condition method is emitted from the store (done)
     ├── A narrowed inline list is emitted from the store
@@ -70,12 +70,11 @@ The walk's read path is gone
     ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
     │   ├── A root list in its default order calls its order's method (done)
-    │   ├── A child list in its default order calls its order's method
-    │   ├── A list's orders are a choice set with its default among them
-    │   │   └── S0, S0a, S0c, S1, S3, S4 done; S0b after the walk
+    │   ├── A child list in its default order calls its order's method (done)
+    │   ├── A list's orders are a choice set with its default among them (done)
     │   ├── The root's @orderBy helper calls its choices' order methods (done)
-    │   ├── A child list's choices call their order methods
-    │   └── A connection page calls its order's method
+    │   ├── A child list's choices call their order methods (done)
+    │   └── A connection page calls its order's method (done)
     └── A sort key's table element infers its key at the element (R876) (done)
 ```
 
@@ -252,6 +251,12 @@ consider an sql query a private thing and each emitter should have its own").
 ### The table-bound read is emitted from the store `open`
 
 * **The walk's read path is gone** `blocked`, on "The projection units are rendered from the store". The subtract of the table-bound read: `ProjectionCommands`, `ProjectionCommand`, `Contribution`, `CallWrap`, `ProjectionUnitRenderer`, `ParentRowDemand`, the `<Anchor><Nesting>` classes and the walk's root fetchers and condition glue go.
+  * **S0b. A list over no key is ordered by every sortable column** `blocked`, on "The walk's read path is gone", which it follows: the last slice of "A list's orders are a choice set with its default among them". Where the
+    table or a routine's result has no primary key, no unique `NOT NULL` key and no `@defaultOrder`,
+    the default orders by every column whose type sorts, with a warning. S1 states that choice; the walk
+    orders a keyless list by nothing, so `LIST_ORDER_UNDETERMINED` stays an error until the
+    store emits every list's order, and then becomes the warning: a `feat`, with
+    `sort-results.adoc`.
 * **The projection units are rendered from the store** `blocked`, on the facts below and the
   store facts the critical path marks (R876). The flip goes
   as soon as it can, each piece when the store states it whole and the walk keeps the rest
@@ -513,8 +518,8 @@ consider an sql query a private thing and each emitter should have its own").
     * **A child list in its default order calls its order's method** `done` (`422ea62176`), with the
       choices below: `ProjectionQuery` names an order by kind, choice and table, and every order
       method has the directed overload.
-    * **A list's orders are a choice set with its default among them** `blocked`, on its slices
-      below. The store states them as "The order model" below has it, and `graphitron_order`,
+    * **A list's orders are a choice set with its default among them** `done`, its slices below
+      landed; S0b follows the walk and stands under "The walk's read path is gone". The store states them as "The order model" below has it, and `graphitron_order`,
       `graphitron_occurrence_order` and their six children go.
       * **S0. An order the model cannot state is refused** `done`. A nullable sort field
         (`ORDER_INPUT_SHAPE`), a default on the sort field (`ORDER_SORT_FIELD_DEFAULT`) and a
@@ -523,12 +528,6 @@ consider an sql query a private thing and each emitter should have its own").
       * **S0a. A field with two `@orderBy` arguments is refused** `done` (`f2cc0a6e54`).
         `ORDER_ARGUMENT_REPEATED` at the second argument, with a minimal-pair fact document and
         `orderBy.adoc`.
-      * **S0b. A list over no key is ordered by every sortable column** `blocked`, on "The walk's read path is gone". Where the
-        table or a routine's result has no primary key, no unique `NOT NULL` key and no `@defaultOrder`,
-        the default orders by every column whose type sorts, with a warning. S1 states that choice; the walk
-        orders a keyless list by nothing, so `LIST_ORDER_UNDETERMINED` stays an error until the
-        store emits every list's order, and then becomes the warning: a `feat`, with
-        `sort-results.adoc`.
       * **S0c. `@orderBy` is refused on every write** `done` (`a6afd862c7`). `READ_SURFACE_ON_WRITE`
         refuses it on a DML write as on a `@routine` write.
       * **S1. The ordering relations are written beside the old** `done` (`904b273fad`).
