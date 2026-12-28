@@ -579,11 +579,9 @@ final class NodeIdLeafResolver {
                     + " 'type' argument."));
             }
             if (byType.containsKey(type)) {
-                return new Route.Refused(Rejection.structural(
-                    "@nodeId leaf '" + leafName + "': @referenceFor names participant '" + type
-                    + "' more than once. Repeated @referenceFor applications are independent, one"
-                    + " per participant; each participant may have at most one route (unlike"
-                    + " @reference, they do not concatenate)."));
+                throw new IllegalStateException("@nodeId leaf '" + leafName + "': @referenceFor names"
+                    + " participant '" + type + "' more than once, which the store refuses as"
+                    + " REFERENCE_FOR_DUPLICATE_TYPE before the walk reads it");
             }
             var pathArg = app.getArgument(ARG_PATH);
             Object pathValue = pathArg != null ? pathArg.getValue() : null;

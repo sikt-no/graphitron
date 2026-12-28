@@ -1,0 +1,38 @@
+# A @nodeId argument or input field names each participant's route once, as the field declaration
+# path-entry pins does: a second @referenceFor naming Customer on the argument cityId, or on the input
+# field OccupantCityFilter.cityId, is REFERENCE_FOR_DUPLICATE_TYPE at the second application, naming
+# the type. The near miss names Customer and Staff once each.
+
+interface Node { id: ID! }
+type City implements Node @table(name: "city") @node { id: ID! name: String @field(name: "city") }
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
+union Occupant = Customer | Staff
+
+input OccupantCityFilter {
+  cityId: ID @nodeId(typeName: "City")
+    @referenceFor(type: "Customer", path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}])
+    @referenceFor(type: "Customer", path: [{table: "address"}, {table: "city"}])
+}
+
+type Query {
+  node(id: ID!): Node
+  occupantsByCity(cityId: ID @nodeId(typeName: "City")
+    @referenceFor(type: "Customer", path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}])
+    @referenceFor(type: "Customer", path: [{table: "address"}, {table: "city"}])): [Occupant!]!
+  occupantsByFilter(filter: OccupantCityFilter): [Occupant!]!
+  occupantsNearMiss(cityId: ID @nodeId(typeName: "City")
+    @referenceFor(type: "Customer", path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}])
+    @referenceFor(type: "Staff", path: [{key: "staff_address_id_fkey"}, {key: "address_city_id_fkey"}])): [Occupant!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'REFERENCE_FOR_DUPLICATE_TYPE'", rows: """
+  coordinate,                      code
+  Query.occupantsByCity(cityId:),  REFERENCE_FOR_DUPLICATE_TYPE
+  OccupantCityFilter.cityId,       REFERENCE_FOR_DUPLICATE_TYPE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'REFERENCE_FOR_DUPLICATE_TYPE'", rows: """
+  code,                         detail
+  REFERENCE_FOR_DUPLICATE_TYPE, Customer
+  """)

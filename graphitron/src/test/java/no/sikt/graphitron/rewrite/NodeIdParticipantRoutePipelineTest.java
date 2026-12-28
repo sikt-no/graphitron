@@ -138,19 +138,6 @@ class NodeIdParticipantRoutePipelineTest {
     // ===== One-leaf rejections =====
 
     @Test
-    void duplicateParticipantOnOneLeafIsRejected() {
-        assertThat(causeFor("""
-            input StockFilter {
-                languageId: ID @nodeId(typeName: "Language")
-                    @referenceFor(type: "Film", path: [{key: "film_language_id_fkey"}])
-                    @referenceFor(type: "Film", path: [{key: "film_original_language_id_fkey"}])
-                    @referenceFor(type: "Inventory", path: [{key: "inventory_film_id_fkey"}, {key: "film_language_id_fkey"}])
-            }
-            type Query { stock(filter: StockFilter): [Stock!]! }
-            """)).contains("names participant 'Film' more than once");
-    }
-
-    @Test
     void referenceAlongsideReferenceForIsRejectedAsAmbiguous() {
         assertThat(causeFor("""
             input StockFilter {
