@@ -31,7 +31,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronType.EdgeType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.FacetsType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.FacetValueType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.PageInfoType;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -46,7 +45,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.DIR_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_NODE_ID;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
 import no.sikt.graphitron.model.grammar.ConnectionNaming;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.model.grammar.FacetNaming;
 
 /**
@@ -124,13 +122,14 @@ final class ConnectionPromoter {
      * {@code location} is deliberately {@code null}: a single PageInfo serves every connection, so no
      * carrier site is the actionable one.
      *
-     * <p>The relation's construction enforces the minted-name axis: two carriers minting the same
-     * connection name must agree on the shape they mint (the registry keeps only one reconciled
-     * entry per name, so a disagreement would silently first-win there); a disagreement registers
-     * a build diagnostic naming both carriers. Ordering constraint, review-only prose: this
-     * method must run before the classification early-returns in the walk (so it fires for every
-     * field, including fields on parents whose standalone classification is skipped); nothing in
-     * the relation entails that, the walk's code order carries it.
+     * <p>The relation's construction compares the minted-name axis: two carriers minting the same
+     * connection name agree on the shape they mint (the registry keeps only one reconciled entry
+     * per name), the store refusing two {@code @asConnection} carriers that disagree and a declared
+     * connection paging another shape than its carrier before the walk reads either. Ordering
+     * constraint, review-only prose: this method must run before the classification early-returns
+     * in the walk (so it fires for every field, including fields on parents whose standalone
+     * classification is skipped); nothing in the relation entails that, the walk's code order
+     * carries it.
      */
     static void synthesiseForField(
             BuildContext ctx, GraphQLObjectType parent, GraphQLFieldDefinition fieldDef,
@@ -169,6 +168,10 @@ final class ConnectionPromoter {
         }
         var conflict = relation.add(row, new ConnectionSynthesisRelation.MintedShape(
             promotion.elementTypeName(), promotion.itemNullable(), promotion.edgeName()));
+        // A carrier returning the authored connection agrees with an @asConnection carrier on the
+        // element and edge types, the store refusing a declaration paging another shape as
+        // MINTED_TYPE_DECLARED_SHORT; the one disagreement it lets through is a nullable node over
+        // non-null items, which every item fits.
         if (conflict != null) {
             var other = conflict.existingRow();
             if (row instanceof ConnectionSynthesis.DirectiveDriven
@@ -178,17 +181,6 @@ final class ConnectionPromoter {
                     + "' mint connection type '" + promotion.connectionName() + "' over different shapes, "
                     + "which the store refuses as MINTED_NAME_CONTESTED before the walk reads it");
             }
-            // Live where one carrier returns an authored connection type: the store judges only
-            // the names two @asConnection applications mint.
-            ctx.addDiagnostic(ValidationError.forField(
-                parent.getName() + "." + fieldDef.getName(),
-                Rejection.invalidSchema("connection carriers '"
-                    + other.parentTypeName() + "." + other.fieldName() + "' and '"
-                    + parent.getName() + "." + fieldDef.getName() + "' both mint connection type '"
-                    + promotion.connectionName() + "' but disagree on its shape (element type, "
-                    + "item nullability or edge type). Carriers sharing one connection "
-                    + "name must project the same shape; give one of them its own connection name."),
-                carrierLocation));
         }
     }
 

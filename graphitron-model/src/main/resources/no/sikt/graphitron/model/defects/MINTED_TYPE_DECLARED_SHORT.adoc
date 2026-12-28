@@ -1,6 +1,6 @@
 Reported at each `@asConnection` that asks for the type, naming the type and what it lacks in the detail.
 
-Where the schema declares a Connection, Edge, `PageInfo` or facets type that an `@asConnection` field would otherwise generate, graphitron uses the declaration as written and checks it against what the shape requires. Where the Relay Cursor Connections specification states the shape, that is the requirement and nothing more: `edges` (a list) and `pageInfo` (`PageInfo!`) on a connection, `node` and `cursor` (neither a list) on an edge, and `hasNextPage: Boolean!`, `hasPreviousPage: Boolean!`, `startCursor` and `endCursor` on `PageInfo`. `nodes` and `totalCount` are optional. Where no external specification exists, the facets type of a connection with facets and its value types, graphitron's own shape is the requirement. For example:
+Where the schema declares a Connection, Edge, `PageInfo` or facets type that an `@asConnection` field would otherwise generate, graphitron uses the declaration as written and checks it against what the shape requires. Where the Relay Cursor Connections specification states the shape, that is the requirement and nothing more: `edges` (a list) and `pageInfo` (`PageInfo!`) on a connection, `node` and `cursor` (neither a list) on an edge, and `hasNextPage: Boolean!`, `hasPreviousPage: Boolean!`, `startCursor` and `endCursor` on `PageInfo`. `nodes` and `totalCount` are optional. The edges, the node and the nodes page what the field pages, so a declared connection's `edges` list the Edge type the field would generate and that edge's `node` is the field's element type, non-null only where the field's items are, and a declared `nodes` lists those items the same way: a nullable node over non-null items is fine, every item fitting it, and a non-null node over nullable items is short, a null item breaking it. Where no external specification exists, the facets type of a connection with facets and its value types, graphitron's own shape is the requirement. For example:
 
 [source,graphql]
 ----
@@ -13,6 +13,17 @@ type QueryFilmsConnection {
 }
 ----
 
-draws the code at the `@asConnection`, reading `QueryFilmsConnection lacks pageInfo`. A `connectionName:` naming a type that is not a connection at all, such as the element type itself (`@asConnection(connectionName: "Film")`), draws it too, the detail listing every field the type lacks.
+draws the code at the `@asConnection`, reading `QueryFilmsConnection lacks pageInfo`. Likewise
+
+[source,graphql]
+----
+type Query {
+  films: [Film]! @asConnection(connectionName: "FilmsPage")
+}
+
+type FilmsPageEdge { node: Film!, cursor: String! }
+----
+
+reads `FilmsPageEdge.node is not Film`, and a node of another type, `node: Actor!`, or `nodes: [Actor]` on the connection, draws it too. A `connectionName:` naming a type that is not a connection at all, such as the element type itself (`@asConnection(connectionName: "Film")`), draws it too, the detail listing every field the type lacks.
 
 *Next step.* Add or correct the fields the detail names, or remove the declaration and let graphitron generate the type. xref:directives/asConnection.adoc#constraints[`@asConnection` constraints] lists the rules.

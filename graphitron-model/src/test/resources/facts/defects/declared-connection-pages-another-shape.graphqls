@@ -1,0 +1,90 @@
+# Connections the author declared that page something other than their carrier. The declaration
+# stands in place of the mint, so its edges must list the carrier's edge and the edge's node must be
+# the carrier's item, non-null only where the carrier's items are; each carrier asking for one that
+# does not draws MINTED_TYPE_DECLARED_SHORT at its @asConnection, the detail naming the field and the
+# type the mint would write there.
+#
+# Query.filmsAsActors pages films through FilmsPage, whose edge holds an actor. Query.maybeFilms pages
+# nullable films through MaybeFilmsPage, whose edge declares its node non-null, which a null item
+# would break. Query.filmsOtherEdge pages films through FilmsOtherEdgePage, whose edges list an edge
+# of another name than the one the carrier mints, FilmsOtherEdgePageEdge. The optional nodes is
+# judged where it is declared, the same way: Query.filmsNodesAsActors pages films through
+# FilmsNodesPage, whose nodes lists actors, and Query.maybeFilmsNodes pages nullable films through
+# MaybeFilmsNodesPage, whose nodes declares its items non-null.
+#
+# Near misses, drawing nothing: Query.films pages non-null films through FilmsShelf, declared exactly
+# as the mint would write it, and Query.filmsLoose pages non-null films through FilmsLoosePage, whose
+# node is nullable: a nullable node over non-null items is the safe direction, every item fitting it.
+# Query.filmsNodesLoose pages non-null films through FilmsNodesLoosePage, whose nodes, nullable
+# outside and on its items, is the same safe direction.
+
+type Film @table(name: "film") { title: String }
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+
+type Query {
+  filmsAsActors: [Film!]! @asConnection(connectionName: "FilmsPage") @defaultOrder(primaryKey: true)
+  maybeFilms: [Film]! @asConnection(connectionName: "MaybeFilmsPage") @defaultOrder(primaryKey: true)
+  filmsOtherEdge: [Film!]! @asConnection(connectionName: "FilmsOtherEdgePage") @defaultOrder(primaryKey: true)
+  films: [Film!]! @asConnection(connectionName: "FilmsShelf") @defaultOrder(primaryKey: true)
+  filmsLoose: [Film!]! @asConnection(connectionName: "FilmsLoosePage") @defaultOrder(primaryKey: true)
+  filmsNodesAsActors: [Film!]! @asConnection(connectionName: "FilmsNodesPage") @defaultOrder(primaryKey: true)
+  maybeFilmsNodes: [Film]! @asConnection(connectionName: "MaybeFilmsNodesPage") @defaultOrder(primaryKey: true)
+  filmsNodesLoose: [Film!]! @asConnection(connectionName: "FilmsNodesLoosePage") @defaultOrder(primaryKey: true)
+}
+
+type FilmsPage { edges: [FilmsPageEdge!]! pageInfo: PageInfo! }
+type FilmsPageEdge { node: Actor! cursor: String! }
+
+type MaybeFilmsPage { edges: [MaybeFilmsPageEdge!]! pageInfo: PageInfo! }
+type MaybeFilmsPageEdge { node: Film! cursor: String! }
+
+type FilmsOtherEdgePage { edges: [FilmEdge!]! pageInfo: PageInfo! }
+type FilmEdge { node: Film! cursor: String! }
+
+type FilmsShelf { edges: [FilmsShelfEdge!]! pageInfo: PageInfo! }
+type FilmsShelfEdge { node: Film! cursor: String! }
+
+type FilmsLoosePage { edges: [FilmsLoosePageEdge!]! pageInfo: PageInfo! }
+type FilmsLoosePageEdge { node: Film cursor: String! }
+
+type FilmsNodesPage { edges: [FilmsNodesPageEdge!]! nodes: [Actor] pageInfo: PageInfo! }
+type FilmsNodesPageEdge { node: Film! cursor: String! }
+
+type MaybeFilmsNodesPage { edges: [MaybeFilmsNodesPageEdge!]! nodes: [Film!]! pageInfo: PageInfo! }
+type MaybeFilmsNodesPageEdge { node: Film cursor: String! }
+
+type FilmsNodesLoosePage { edges: [FilmsNodesLoosePageEdge!]! nodes: [Film] pageInfo: PageInfo! }
+type FilmsNodesLoosePageEdge { node: Film! cursor: String! }
+
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'MINTED_TYPE_DECLARED_SHORT'", rows: """
+  code,                       coordinate
+  MINTED_TYPE_DECLARED_SHORT, Query.filmsAsActors
+  MINTED_TYPE_DECLARED_SHORT, Query.maybeFilms
+  MINTED_TYPE_DECLARED_SHORT, Query.filmsOtherEdge
+  MINTED_TYPE_DECLARED_SHORT, Query.filmsNodesAsActors
+  MINTED_TYPE_DECLARED_SHORT, Query.maybeFilmsNodes
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('MINTED_TYPE_DECLARED_SHORT')",
+    rows: """
+  code,                       detail
+  MINTED_TYPE_DECLARED_SHORT, FilmsPageEdge.node is not Film!
+  MINTED_TYPE_DECLARED_SHORT, MaybeFilmsPageEdge.node is not Film
+  MINTED_TYPE_DECLARED_SHORT, FilmsOtherEdgePage.edges is not [FilmsOtherEdgePageEdge!]!
+  MINTED_TYPE_DECLARED_SHORT, FilmsNodesPage.nodes is not [Film!]!
+  MINTED_TYPE_DECLARED_SHORT, MaybeFilmsNodesPage.nodes is not [Film]!
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                       coordinate
+  MINTED_TYPE_DECLARED_SHORT, Query.films
+  MINTED_TYPE_DECLARED_SHORT, Query.filmsLoose
+  MINTED_TYPE_DECLARED_SHORT, Query.filmsNodesLoose
+  """)

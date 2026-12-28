@@ -3623,6 +3623,7 @@ CREATE TABLE graphitron_connection_position (
   list_depth        INT,
   requires_non_null BOOLEAN NOT NULL,
   shape_text        VARCHAR,
+  carrier_typed     BOOLEAN NOT NULL,
   PRIMARY KEY (position),
   UNIQUE (role, field_name),
   CHECK (role IN ('CONNECTION', 'EDGE', 'PAGE_INFO', 'FACETS', 'BUCKET')),
@@ -3632,7 +3633,9 @@ CREATE TABLE graphitron_connection_position (
   -- Only a specified position states a shape here; graphitron's own is the minted field's.
   CHECK ((requirement = 'SPECIFIED') = (shape_text IS NOT NULL)),
   CHECK (requirement = 'SPECIFIED'
-         OR (named_type IS NULL AND list_depth IS NULL AND NOT requires_non_null))
+         OR (named_type IS NULL AND list_depth IS NULL AND NOT requires_non_null)),
+  -- A carrier-typed position takes its named type from the carrier, so the specification fixes none.
+  CHECK (NOT carrier_typed OR named_type IS NULL)
 );
 COMMENT ON TABLE graphitron_connection_position IS 'One position of the connection shape: the field a connection, its edge, its page info, its facets type or a facet bucket fills it with, and what a type an author declared in place of the mint must hold there. For example TOTAL_COUNT is a connection''s totalCount and optional, and HAS_NEXT_PAGE the page info''s hasNextPage, which the Relay specification requires as Boolean!.';
 COMMENT ON COLUMN graphitron_connection_position.position IS 'the position, the key a field filling it names';
@@ -3643,21 +3646,22 @@ COMMENT ON COLUMN graphitron_connection_position.named_type IS 'the named type a
 COMMENT ON COLUMN graphitron_connection_position.list_depth IS 'the list depth a SPECIFIED position fixes: 1 for a connection''s edges, 0 where the specification forbids a list; NULL where it states none';
 COMMENT ON COLUMN graphitron_connection_position.requires_non_null IS 'whether a SPECIFIED position must be non-null, as the page info''s flags and a connection''s pageInfo must; FALSE where either is allowed, which a declaration stricter than the specification also meets';
 COMMENT ON COLUMN graphitron_connection_position.shape_text IS 'the requirement as a defect states it, for example Boolean! or a list of edges; on a SPECIFIED position only, a GRAPHITRON one stating the minted field''s own type expression';
+COMMENT ON COLUMN graphitron_connection_position.carrier_typed IS 'whether the position holds what the carrier pages, so a declaration owes the type and list depth the mint writes there and may be no stricter about null, outside or on its items, a ceiling where requires_non_null is a floor: a connection''s edges list the carrier''s edge, an edge''s node is the carrier''s item, non-null only where its items are, and a connection''s nodes, where declared, list those items. For example films: [Film]! paging FilmsPage owes FilmsPageEdge.node: Film, and node: Film!, node: Actor or nodes: [Actor] fall short';
 INSERT INTO graphitron_connection_position VALUES
-  ('EDGES', 'CONNECTION', 'edges', 'SPECIFIED', NULL, 1, FALSE, 'a list of edges'),
-  ('NODES', 'CONNECTION', 'nodes', 'OPTIONAL', NULL, NULL, FALSE, NULL),
-  ('PAGE_INFO', 'CONNECTION', 'pageInfo', 'SPECIFIED', 'PageInfo', 0, TRUE, 'PageInfo!'),
-  ('TOTAL_COUNT', 'CONNECTION', 'totalCount', 'OPTIONAL', NULL, NULL, FALSE, NULL),
-  ('FACETS', 'CONNECTION', 'facets', 'GRAPHITRON', NULL, NULL, FALSE, NULL),
-  ('NODE', 'EDGE', 'node', 'SPECIFIED', NULL, 0, FALSE, 'a single item, not a list'),
-  ('CURSOR', 'EDGE', 'cursor', 'SPECIFIED', NULL, 0, FALSE, 'a single cursor, not a list'),
-  ('HAS_NEXT_PAGE', 'PAGE_INFO', 'hasNextPage', 'SPECIFIED', 'Boolean', 0, TRUE, 'Boolean!'),
-  ('HAS_PREVIOUS_PAGE', 'PAGE_INFO', 'hasPreviousPage', 'SPECIFIED', 'Boolean', 0, TRUE, 'Boolean!'),
-  ('START_CURSOR', 'PAGE_INFO', 'startCursor', 'SPECIFIED', NULL, 0, FALSE, 'a single cursor, not a list'),
-  ('END_CURSOR', 'PAGE_INFO', 'endCursor', 'SPECIFIED', NULL, 0, FALSE, 'a single cursor, not a list'),
-  ('FACET', 'FACETS', NULL, 'GRAPHITRON', NULL, NULL, FALSE, NULL),
-  ('VALUE', 'BUCKET', 'value', 'GRAPHITRON', NULL, NULL, FALSE, NULL),
-  ('COUNT', 'BUCKET', 'count', 'GRAPHITRON', NULL, NULL, FALSE, NULL);
+  ('EDGES', 'CONNECTION', 'edges', 'SPECIFIED', NULL, 1, FALSE, 'a list of edges', TRUE),
+  ('NODES', 'CONNECTION', 'nodes', 'OPTIONAL', NULL, NULL, FALSE, NULL, TRUE),
+  ('PAGE_INFO', 'CONNECTION', 'pageInfo', 'SPECIFIED', 'PageInfo', 0, TRUE, 'PageInfo!', FALSE),
+  ('TOTAL_COUNT', 'CONNECTION', 'totalCount', 'OPTIONAL', NULL, NULL, FALSE, NULL, FALSE),
+  ('FACETS', 'CONNECTION', 'facets', 'GRAPHITRON', NULL, NULL, FALSE, NULL, FALSE),
+  ('NODE', 'EDGE', 'node', 'SPECIFIED', NULL, 0, FALSE, 'a single item, not a list', TRUE),
+  ('CURSOR', 'EDGE', 'cursor', 'SPECIFIED', NULL, 0, FALSE, 'a single cursor, not a list', FALSE),
+  ('HAS_NEXT_PAGE', 'PAGE_INFO', 'hasNextPage', 'SPECIFIED', 'Boolean', 0, TRUE, 'Boolean!', FALSE),
+  ('HAS_PREVIOUS_PAGE', 'PAGE_INFO', 'hasPreviousPage', 'SPECIFIED', 'Boolean', 0, TRUE, 'Boolean!', FALSE),
+  ('START_CURSOR', 'PAGE_INFO', 'startCursor', 'SPECIFIED', NULL, 0, FALSE, 'a single cursor, not a list', FALSE),
+  ('END_CURSOR', 'PAGE_INFO', 'endCursor', 'SPECIFIED', NULL, 0, FALSE, 'a single cursor, not a list', FALSE),
+  ('FACET', 'FACETS', NULL, 'GRAPHITRON', NULL, NULL, FALSE, NULL, FALSE),
+  ('VALUE', 'BUCKET', 'value', 'GRAPHITRON', NULL, NULL, FALSE, NULL, FALSE),
+  ('COUNT', 'BUCKET', 'count', 'GRAPHITRON', NULL, NULL, FALSE, NULL, FALSE);
 
 CREATE TABLE graphitron_field_minted_candidate (
   graph_name         VARCHAR   NOT NULL,
@@ -18708,7 +18712,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('MINTED_NAME_CONTESTED', 'error', 'GRAPHITRON', 'GRAPHITRON_MINTED_NAME_CONTESTED',
    'A name @asConnection would mint is coined more than one way, a type in two roles or a field or argument in two shapes, so graphitron mints none of them: give the connections distinct names, or their carriers one element type.'),
   ('MINTED_TYPE_DECLARED_SHORT', 'error', 'GRAPHITRON', 'GRAPHITRON_MINTED_TYPE_DECLARED_SHORT',
-   'A type @asConnection would generate is declared in the schema, so graphitron uses the declaration, and the declaration lacks a field the shape requires or gives one the wrong type: Relay''s edges and pageInfo on a connection, node and cursor on an edge and the four page-info fields, and graphitron''s own facets shape where the connection has facets. Add or correct the field, or remove the declaration and let graphitron generate the type.'),
+   'A type @asConnection would generate is declared in the schema, so graphitron uses the declaration, and the declaration lacks a field the shape requires or gives one the wrong type: Relay''s edges and pageInfo on a connection, node and cursor on an edge and the four page-info fields, and graphitron''s own facets shape where the connection has facets; the edges list the edge the field would generate and its node, and its nodes where declared, are the field''s element type, non-null only where the field''s items are. Add or correct the field, or remove the declaration and let graphitron generate the type.'),
   ('DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM', 'error', 'GRAPHITRON', 'GRAPHITRON_DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM',
    'A connection''s default page size is larger than the build''s <maxAllowedPageSize>, so the schema advertises a default no request can receive, every page being served at the maximum: lower the default, or raise the maximum.'),
   ('OUTBOX_NOT_A_WRITE', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_NOT_A_WRITE',

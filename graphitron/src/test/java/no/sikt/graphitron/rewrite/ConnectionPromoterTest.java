@@ -358,38 +358,6 @@ class ConnectionPromoterTest {
             .containsExactly("CustomerConnection", "CustomerLink");
     }
 
-    @Test
-    void authoredAndMintedCarriersSameConnectionNameDifferentShape_registersNameAxisDiagnostic() {
-        // The minted-name axis enforcer where one carrier returns an authored connection type: the
-        // registry merge would silently keep the first shape, so the disagreement is a typed build
-        // diagnostic naming both coordinates. Two @asConnection carriers disagreeing on one name are
-        // the store's MINTED_NAME_CONTESTED instead (defects/connection-mint-collision.graphqls).
-        String sdl = """
-            type Customer { id: ID! }
-            type Film { id: ID! }
-            type CustomerConnection {
-                edges: [CustomerConnectionEdge!]!
-                nodes: [Customer!]!
-                totalCount: Int
-            }
-            type CustomerConnectionEdge { node: Customer! cursor: String! }
-            type Query {
-                first: CustomerConnection!
-                second: [Film!]! @asConnection(connectionName: "CustomerConnection")
-            }
-            """;
-        var bctx = buildBuildContext(sdl);
-
-        promoteAll(bctx);
-
-        assertThat(bctx.diagnostics()).anySatisfy(e -> {
-            assertThat(e.message()).contains("Query.first");
-            assertThat(e.message()).contains("Query.second");
-            assertThat(e.message()).contains("CustomerConnection");
-            assertThat(e.message()).contains("disagree");
-        });
-    }
-
     // ---- federation @tag inheritance on synthesised connection types ----
 
     private static final String TAG_DIRECTIVE_DECL =
