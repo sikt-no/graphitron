@@ -1498,6 +1498,8 @@ the store is not, each emitter's query being its own.
       architect's reading (2026-12-28): the node-id codes say more than `COLUMN_UNRESOLVED`, and
       `WRITE_ID_OF_ANOTHER_TABLE` more than `NODE_ID_LANDS_ON_TABLE`; no ruling says the pair is
       meant.
+      Still so after the deferral landed (`865007e36`): a field whose `@reference` names the wrong
+      table draws both `WRITE_ID_OF_ANOTHER_TABLE` and `NODE_ID_LANDS_ON_TABLE`.
     * **A payload id over a foreign key is delivered** `open`. Ruled 2026-12-15 (Alf) that a
       foreign-key reference stays allowed, but no emitter delivers it: `HandedChildQuery.fields`
       takes an id only where the node lies over the handed rows' own table, so without a refusal the
@@ -1505,6 +1507,11 @@ the store is not, each emitter's query being its own.
       for `INSERT`, `UPDATE` and `DELETE` (Alf, 2026-12-28: "Ja, vi legger inn unsupported enn så
       lenge"), the second implementing session landing it; a `@service` payload is refused already,
       by `SERVICE_RETURN_MISMATCH`. This node delivers the id and deletes the deferral.
+      The deferral landed (`865007e36`), on an `INSERT`'s, `UPDATE`'s or `DELETE`'s payload field. A
+      path back to the written table is deferred too: read as the written row's own id, a category's
+      `parentId` would have answered the category itself, and nothing refused it.
+      `WRITE_ID_OF_ANOTHER_TABLE` moved to occurrence-bindings, one rule choosing between the two
+      codes, and stays where no path joins the tables. Delivery must cover the path back as well.
     * **A `@table` interface with no `@discriminate` and a participant on another table is refused**
       `open`, the first implementing session's after "A single child is looked up by its keys".
       Ruled (Alf, 2026-12-28: "Ja"): a stored defect, for every reader and not `@service` alone.
