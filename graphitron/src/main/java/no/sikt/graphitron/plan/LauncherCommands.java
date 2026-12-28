@@ -10,7 +10,6 @@ import no.sikt.graphitron.command.FacetFragment;
 import no.sikt.graphitron.command.FacetPlan;
 import no.sikt.graphitron.command.GlueCall;
 import no.sikt.graphitron.command.Invocation;
-import no.sikt.graphitron.command.TenantStrategy;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.Ordering;
@@ -384,8 +383,7 @@ public final class LauncherCommands {
                     yield null;
                 }
                 yield row(qtf, whereOf(qtf, conditions), units,
-                    facetPlanOf(schema, qtf, conditions, units, stored),
-                    tenancyOf(schema, qtf, units));
+                    facetPlanOf(schema, qtf, conditions, units, stored));
             }
             case QueryField.QueryTableInterfaceField qtif -> interfaceRow(qtif,
                 schema.joinedTableReprojectionOf(qtif.returnType().returnTypeName()),
@@ -414,8 +412,7 @@ public final class LauncherCommands {
                     schema.operationMembersOf(btf.parentTypeName(), btf.name()));
                 yield mapping != null
                     ? batchedLookupRow(btf, mapping,
-                        batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units),
-                        tenancyOf(schema, btf.parentTypeName(), btf.name(), units), units)
+                        batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units)
                     : batchedRow(btf, schema, conditions, units, batchedGlue, facets);
             }
             case ChildField.BatchedPivotField bpf -> batchedPivotRow(bpf, units);
@@ -515,7 +512,6 @@ public final class LauncherCommands {
             source,
             null,
             new Invocation.ReturningKeyed(),
-            new TenantStrategy.Single(),
             result,
             units.selectionOccurrences());
     }
@@ -620,7 +616,7 @@ public final class LauncherCommands {
                     if (keyedLookupOf(OperationMembers.membersOf(qtf)) != null) {
                         yield null;
                     }
-                    yield row(qtf, glueFromFilters(qtf, units), units, null, new TenantStrategy.Single());
+                    yield row(qtf, glueFromFilters(qtf, units), units, null);
                 }
                 // The residence split is a classified-schema fact; a schema-free assembly's
                 // joined participants carry no base slice and no detail fields, the same
@@ -632,8 +628,8 @@ public final class LauncherCommands {
                     var mapping = keyedLookupOf(OperationMembers.membersOf(btf));
                     var glue = batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units);
                     yield mapping != null
-                        ? batchedLookupRow(btf, mapping, glue, new TenantStrategy.Single(), units)
-                        : batchedRow(btf, glue, new TenantStrategy.Single(), units,
+                        ? batchedLookupRow(btf, mapping, glue, units)
+                        : batchedRow(btf, glue, units,
                             presenceSchema == null ? NO_PRESENCE : presenceOf(btf, presenceSchema,
                                 probe -> glueFromFilters(probe.field().parentTypeName(),
                                     probe.field().name(), probe.filters(), units)), facets);
@@ -697,7 +693,7 @@ public final class LauncherCommands {
     }
 
     private static LauncherCommand row(QueryField.QueryTableField qtf, GlueCall where, GeneratedUnits units,
-            FacetPlan facets, TenantStrategy tenancy) {
+            FacetPlan facets) {
         return new LauncherCommand(
             units.launcherMethod(qtf.parentTypeName(), qtf.name()),
             FieldCoordinates.coordinates(qtf.parentTypeName(), qtf.name()),
@@ -705,7 +701,6 @@ public final class LauncherCommands {
                 units.typeClass(qtf.returnType().returnTypeName())),
             where,
             new Invocation.Direct(),
-            tenancy,
             resultShapeOf(qtf, units, facets),
             units.selectionOccurrences());
     }
@@ -713,8 +708,7 @@ public final class LauncherCommands {
     /**
      * A single-table discriminated interface row: the source arm carries the base table, the
      * source-entailed discriminator restriction, the whole-query base slice (copied off the
-     * schema's joined-table reprojection fold) and the per-participant branches. Always
-     * single-tenant: the fan-out ladder rejects {@code @tenantFanOut} on interface-typed fields.
+     * schema's joined-table reprojection fold) and the per-participant branches.
      *
      * <p>The connection arm carries the facet plan where the connection surfaces facets, its
      * distinct key the base table's primary key, as a plain table root's is.
@@ -735,7 +729,6 @@ public final class LauncherCommands {
                 selectionRestriction(qtif.participants(), fieldsOfType, units)),
             where,
             new Invocation.Direct(),
-            new TenantStrategy.Single(),
             interfaceResultOf(qtif, ordering, units,
                 facetPlanOf(qtif.parentTypeName(), qtif.name(), facets, where,
                     qtif.returnType().table().primaryKeyColumns(), units)),
@@ -861,25 +854,6 @@ public final class LauncherCommands {
     }
 
     /**
-     * The tenancy strategy, from the coordinate's tenancy binding: a fan-out coordinate runs
-     * the composition once per domain tenant through the scatter carrier (whose ref rides the
-     * arm, beside the optional slots that narrow the domain), everything else is single-tenant. This is the one home of the fan-out fact for the
-     * root family; the generator's dispatch and entry point read the arm, never the binding.
-     */
-    private static TenantStrategy tenancyOf(GraphitronSchema schema, QueryField.QueryTableField qtf,
-            GeneratedUnits units) {
-        return tenancyOf(schema, qtf.parentTypeName(), qtf.name(), units);
-    }
-
-    private static TenantStrategy tenancyOf(GraphitronSchema schema, String parentTypeName,
-            String fieldName, GeneratedUnits units) {
-        return schema.tenantBindingOf(parentTypeName, fieldName) instanceof TenantBinding.FanOut fanOut
-            ? new TenantStrategy.Fanned(units.ownedConnections(), fanOut.narrowing().stream()
-                .map(TenantBinding.BoundSlot::slotName).toList())
-            : new TenantStrategy.Single();
-    }
-
-    /**
      * A plain batched child's row: the source arm borrows the coordinate's correlation and hop
      * chain whole (the same facts the inline child's projection wrap reads), the delivery arm
      * carries the key and loader facts the entry point's registration reads, and the result
@@ -892,8 +866,7 @@ public final class LauncherCommands {
             GraphitronSchema schema, ConditionRelation conditions, GeneratedUnits units,
             java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
             FieldFacets facets) {
-        return batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units),
-            tenancyOf(schema, btf.parentTypeName(), btf.name(), units), units,
+        return batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units,
             presenceOf(btf, schema, probe -> whereOf(probe.field().parentTypeName(), probe.field().name(), conditions)),
             facets);
     }
@@ -920,7 +893,7 @@ public final class LauncherCommands {
 
     private static LauncherCommand batchedRow(
             no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf,
-            GlueCall where, TenantStrategy tenancy, GeneratedUnits units, ChainPresence presence,
+            GlueCall where, GeneratedUnits units, ChainPresence presence,
             FieldFacets facets) {
         return new LauncherCommand(
             units.rowsMethod(btf.parentTypeName(), btf.name()),
@@ -930,7 +903,6 @@ public final class LauncherCommands {
                 btf.joinPath(), btf.parentCorrelation(), presence.columns(), presence.probe()),
             where,
             new Invocation.Batched(btf.sourceKey(), btf.loaderRegistration()),
-            tenancy,
             batchedResultOf(btf, units,
                 facetPlanOf(btf.parentTypeName(), btf.name(), facets, where,
                     btf.returnType().table().primaryKeyColumns(), units)),
@@ -940,10 +912,9 @@ public final class LauncherCommands {
     /**
      * A batched discriminated-interface child's row: the plain batched child's delivery and
      * topology facts with the root interface arm's source payload dropped in, so the two halves
-     * each have one derivation. Always single-tenant at the strategy level (the fan-out ladder
-     * rejects {@code @tenantFanOut} on interface-typed fields); the per-tenant partitioning this
-     * coordinate does need rides the loader <em>name</em>, which the entry point derives through
-     * the tenancy binding, not this row.
+     * each have one derivation. The per-tenant partitioning this coordinate needs rides the
+     * loader <em>name</em>, which the entry point derives through the tenancy binding, not this
+     * row.
      *
      * <p>The result forks on the coordinate's wrapper through {@link #interfaceChildResultOf}:
      * the connection shape when the author wrote {@code @asConnection}, the ordered list shape
@@ -970,7 +941,6 @@ public final class LauncherCommands {
                 btif.joinPath(), btif.parentCorrelation()),
             where,
             new Invocation.Batched(btif.sourceKey(), btif.loaderRegistration()),
-            new TenantStrategy.Single(),
             interfaceChildResultOf(btif, units,
                 facetPlanOf(btif.parentTypeName(), btif.name(), facets, where,
                     btif.returnType().table().primaryKeyColumns(), units)),
@@ -1008,7 +978,7 @@ public final class LauncherCommands {
     private static LauncherCommand batchedLookupRow(
             no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField blf,
             no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping mapping,
-            GlueCall where, TenantStrategy tenancy, GeneratedUnits units) {
+            GlueCall where, GeneratedUnits units) {
         if (blf.emitsSingleRecordPerKey()) {
             throw new IllegalStateException(
                 "Graphitron generator bug (batched lookup child): coordinate '"
@@ -1029,7 +999,6 @@ public final class LauncherCommands {
                 units.inputRowsMethod(units.fetchers(blf.parentTypeName()), blf.name())),
             where,
             new Invocation.Batched(blf.sourceKey(), blf.loaderRegistration()),
-            tenancy,
             new ResultShape.RecordList(null),
             units.selectionOccurrences());
     }
@@ -1040,8 +1009,7 @@ public final class LauncherCommands {
      * reads) and the narrowed FK correlation whose slots the renderer's LEFT JOIN reads. No
      * WHERE slot: the leaf carries no filter surface (no condition row exists for the
      * coordinate), and the arm's key-preserving topology admits no per-row filtering anyway.
-     * One record per key is the pivot invariant, so the result is the single shape; tenancy is
-     * single by classification (backstopped on the command). The correlation narrowing is a
+     * One record per key is the pivot invariant, so the result is the single shape. The correlation narrowing is a
      * checked pattern rather than a cast: the pivot spec pins the path to one unfiltered FK
      * hop, which the classifier always lands on {@code OnFkSlots}, so anything else is a
      * generator bug surfaced here at production.
@@ -1064,7 +1032,6 @@ public final class LauncherCommands {
                 units.pivotUnit(bpf.parentTypeName(), bpf.name()), fkSlots),
             null,
             new Invocation.Batched(bpf.sourceKey(), bpf.loaderRegistration()),
-            new TenantStrategy.Single(),
             new ResultShape.SingleRecord(),
             units.selectionOccurrences());
     }

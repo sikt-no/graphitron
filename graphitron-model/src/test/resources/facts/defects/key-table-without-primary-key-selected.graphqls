@@ -1,0 +1,33 @@
+# A split child under a parent table with no primary key, whose path's first step carries a
+# condition, has nothing to tell its parents apart by: a batch keyed on the parent's primary key
+# would put every parent under one empty key, each handed every parent's rows, and a key the step
+# also rides is no answer, the condition free to read any of the parent's columns.
+# RoleAssignment.byCondition reaches role_holder by a condition alone and RoleAssignment.byKeyAndCondition
+# by a foreign key with a condition beside it; both are refused, KEY_TABLE_WITHOUT_PRIMARY_KEY at the
+# field, the detail the parent's table. The near miss, scenarios/child-load-under-keyless-parent, leaves by a
+# foreign key and is keyed on it.
+
+type RoleHolder @table(name: "role_holder") { holderName: String @field(name: "holder_name") }
+
+type RoleAssignment @table(name: "role_assignment") {
+  roleCode: String @field(name: "role_code")
+  byCondition: [RoleHolder!]! @splitQuery
+    @reference(path: [{table: "role_holder", condition: {className: "no.sikt.graphitron.rewrite.test.conditions.PathRulesFixtures", method: "holderOfAssignment"}}])
+  byKeyAndCondition: [RoleHolder!]! @splitQuery
+    @reference(path: [{key: "role_assignment_holder_id_fkey", condition: {className: "no.sikt.graphitron.rewrite.test.conditions.PathRulesFixtures", method: "holderOfAssignment"}}])
+}
+
+type Query { roleAssignments: [RoleAssignment!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'KEY_TABLE_WITHOUT_PRIMARY_KEY'", rows: """
+  code,                          coordinate
+  KEY_TABLE_WITHOUT_PRIMARY_KEY, RoleAssignment.byCondition
+  KEY_TABLE_WITHOUT_PRIMARY_KEY, RoleAssignment.byKeyAndCondition
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'KEY_TABLE_WITHOUT_PRIMARY_KEY'", rows: """
+  code,                          detail
+  KEY_TABLE_WITHOUT_PRIMARY_KEY, role_assignment
+  """)

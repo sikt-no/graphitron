@@ -552,7 +552,7 @@ class EmissionCensusTest {
                 "Query.nestedRecentlyCreatedFilms.films", "Query.recentlyCreatedFilmsBatched.films",
                 "Query.recentlyCreatedFilmsBatchedWithGap.films",
                 "Query.recentlyCreatedFilmsBatchedWithMissingRow.films", "Query.sharedFilmsPayloadOfActor.films",
-                "Query.sharedFilmsPayloads.films", "RoleHolder.roles", "SplitParent.tags",
+                "Query.sharedFilmsPayloads.films", "RoleAssignment.peers", "RoleHolder.roles", "SplitParent.tags",
                 "Store.customersByAddressDistrictSplit", "Store.customersByFirstNameSplit",
                 "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.stock.items");
         var excluded = new TreeMap<String, List<String>>();
@@ -857,7 +857,7 @@ class EmissionCensusTest {
                 "public_.PresenceItemOrders#tableKey", "public_.ProjectEventOrders#tableKey",
                 "public_.ProjectNoteOrders#tableKey", "public_.ProjectOrders#tableKey",
                 "public_.RecordlessNoteOrders#tableKey", "public_.RentalOrders#tableKey",
-                "public_.RoleAssignmentOrders#roleHolder$roles",
+                "public_.RoleAssignmentOrders#roleAssignment$peers", "public_.RoleAssignmentOrders#roleHolder$roles",
                 "public_.RoleAssignmentOrders#tableKey", "public_.RoleHolderOrders#query$roleHolders",
                 "public_.SecureNoteOrders#query$secureNotes",
                 "public_.SplitFilterParentOrders#query$splitFilterParents", "public_.SplitFilterParentOrders#tableKey",

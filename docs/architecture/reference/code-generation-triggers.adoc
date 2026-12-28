@@ -125,7 +125,11 @@ the record's own table included, and it is keyed on the record's primary key wit
 path that takes no step is the records' re-fetch, with target origin, the key being the target's own.
 A field fetching its own rows under an object is refused as `NO_KEY_FROM_PARENT` only where no primary
 key is in hand: the object is no record of the table and no member of its class returns one. A record
-of a table with no primary key is `KEY_TABLE_WITHOUT_PRIMARY_KEY`.
+of a table with no primary key is `KEY_TABLE_WITHOUT_PRIMARY_KEY`. A selected row of a table with no
+primary key is keyed on the first step of the path, however many steps follow, where that step rides
+a key and carries no condition; one carrying a condition is `KEY_TABLE_WITHOUT_PRIMARY_KEY` too,
+nothing telling its parents apart. One stepping through a routine is not keyed by the store: it is
+held under the `KEY` read exclusion, and the walk keys it by the routine's arguments.
 
 A type can be reached both ways, nested in a table's row and handed back as an object by a
 producer. That mix is served where the object's class is read by accessor, each field dispatching on

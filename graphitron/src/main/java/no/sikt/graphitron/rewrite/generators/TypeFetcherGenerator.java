@@ -830,13 +830,9 @@ public class TypeFetcherGenerator {
                         presenceCollapse(ctx, btf)));
                     var dslDeclaration = TenantDslEmitter.routesByVoucher(ctx, btf.name())
                         ? TenantDslEmitter.vouchedRead(outputPackage)
-                        : batchedRow.tenancy()
-                            instanceof no.sikt.graphitron.command.TenantStrategy.Single
-                        ? TenantDslEmitter.resolve(ctx, btf, outputPackage).declaration()
-                        : com.palantir.javapoet.CodeBlock.of("");
+                        : TenantDslEmitter.resolve(ctx, btf, outputPackage).declaration();
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
                         .render(batchedRow, launchers.carrierDsl(), ctx.connections(), dslDeclaration,
-                            TenantDslEmitter.fanOutNarrowing(ctx, batchedRow, outputPackage),
                             ctx.argPathHelpers()));
                     // The correlated-lookup row additionally owns the VALUES-building
                     // input-rows helper, named by the row's minted ref (one derivation with
@@ -1882,12 +1878,6 @@ public class TypeFetcherGenerator {
                     tenantType, routing(outputPackage), field.parentTypeName() + "." + field.name()));
         }
 
-        // A fanned root is the store's: its scatter is a connection the frame runs.
-        if (row.tenancy() instanceof no.sikt.graphitron.command.TenantStrategy.Fanned) {
-            throw new IllegalStateException("Graphitron generator bug (tenant fan-out): the root '"
-                + field.parentTypeName() + "." + field.name() + "' is fanned out, which the store reads"
-                + " whole; it reached the walk's launcher");
-        }
         var builder = MethodSpec.methodBuilder(field.name())
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(syncResultType(valueType))
@@ -5246,7 +5236,7 @@ public class TypeFetcherGenerator {
      * {@code List} lift is the launcher's own batch container, so the two ends cannot
      * disagree). The fetcher's overall result follows the field's GraphQL cardinality
      * regardless of dispatch, a different axis from the row's per-key shape and deliberately
-     * entry-local; its fanned and connection legs read the same row facts as the per-key view.
+     * entry-local; its connection leg reads the same row facts as the per-key view.
      */
     private static <T extends ChildField & BatchKeyField> MethodSpec
             buildBatchedDataFetcher(TypeFetcherEmissionContext ctx, T field,
@@ -5258,21 +5248,14 @@ public class TypeFetcherGenerator {
                     CodeBlock collapse) {
 
         boolean isList = returnType.wrapper().isList();
-        // A fanned batched field's loader values are the merged marker-bearing element lists the
-        // fanned rows method produces; the wrap tail collapses them per field invocation, where
-        // each parent's own env yields the right per-element error paths. The fork is the row's
-        // tenancy arm, the same fact the launcher renders under.
-        boolean fanned = row.tenancy() instanceof no.sikt.graphitron.command.TenantStrategy.Fanned;
         String rowsMethodName = row.unit().methodName();
 
         TypeName valueType = no.sikt.graphitron.render.BatchedRowsFragments.perKeyValueTypeOf(row, ctx.connections());
-        TypeName resultValueType = fanned
-            ? ParameterizedTypeName.get(LIST, ClassName.get(Object.class))
-            : row.result() instanceof no.sikt.graphitron.command.ResultShape.Connection conn
-                ? no.sikt.graphitron.emit.ConnectionConstruction.classOf(
-                    ClassName.get(conn.helper().packageName(), conn.helper().simpleName()),
-                    ctx.connectionAt(row.coordinate().getTypeName(), row.coordinate().getFieldName()))
-                : isList ? ParameterizedTypeName.get(LIST, RECORD) : RECORD;
+        TypeName resultValueType = row.result() instanceof no.sikt.graphitron.command.ResultShape.Connection conn
+            ? no.sikt.graphitron.emit.ConnectionConstruction.classOf(
+                ClassName.get(conn.helper().packageName(), conn.helper().simpleName()),
+                ctx.connectionAt(row.coordinate().getTypeName(), row.coordinate().getFieldName()))
+            : isList ? ParameterizedTypeName.get(LIST, RECORD) : RECORD;
 
         TypeName keyType = sourceKey.keyElementType();
         LoaderRegistration registration = field.loaderRegistration();
@@ -5370,11 +5353,9 @@ public class TypeFetcherGenerator {
             RowsMethodCall.batchLoaderLambda(rowsMethodName, keyType, registration),
             prelude,
             keyExtraction,
-            fanned
-                ? fannedAsyncWrapTail(outputPackage)
-                : CodeBlock.builder().add(collapse)
-                    .add(asyncWrapTail(resultValueType, outputPackage))
-                    .build(),
+            CodeBlock.builder().add(collapse)
+                .add(asyncWrapTail(resultValueType, outputPackage))
+                .build(),
             dataLoaderSyncCatchBody(resultValueType, outputPackage),
             TenantDslEmitter.loaderNameDeclaration(ctx, field.name(), "name", outputPackage),
             ErrorRouterClassGenerator.routerClass(outputPackage));
@@ -5429,20 +5410,6 @@ public class TypeFetcherGenerator {
         };
         var form = new ParentSourceBinding.EscapeForm.Async(resultValueType);
         return empty == null ? form.nullValue() : form.wrap(empty);
-    }
-
-    /**
-     * The fanned batched fetcher's wrap tail: each parent's loaded value is a marker-bearing
-     * element list from the fanned rows method, collapsed here per field invocation so the
-     * per-element error paths are built against each parent's own {@code env}. The
-     * {@code exceptionally} arm keeps the shared no-channel disposition.
-     */
-    private static CodeBlock fannedAsyncWrapTail(String outputPackage) {
-        return CodeBlock.builder()
-            .add(".thenApply(payload -> $T.collapseFanOut(env, payload))\n",
-                TenantDslEmitter.ownedConnectionsClass(outputPackage))
-            .add(".exceptionally(t -> ").add(asyncRouterCall(outputPackage, "t")).add(")")
-            .build();
     }
 
     /**

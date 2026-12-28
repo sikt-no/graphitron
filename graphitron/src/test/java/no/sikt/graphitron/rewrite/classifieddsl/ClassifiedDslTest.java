@@ -144,14 +144,14 @@ class ClassifiedDslTest {
      * The launcher-arm occupancy census, the classification axis-pair census's launcher
      * sibling: sourced off the canonical per-document production sweep, it prints per-axis
      * occupancy and pairwise co-variation over the four launcher axes
-     * ({@code source} / {@code invocation} / {@code tenancy} / {@code result}) so the next
+     * ({@code source} / {@code invocation} / {@code result}) so the next
      * re-measurement is a test run rather than a scratch file. The assertion is non-vacuity
      * (rows exist, every pair observable); the functional-determination claim lives in
      * {@link #producedInvocationMatchesTheDeclaredDeterminationAcrossTheCorpus()}, not here.
      */
     @Test
     void launcherAxisCensusIsDerivable() {
-        record RowAxes(String source, String invocation, String tenancy, String result) {}
+        record RowAxes(String source, String invocation, String result) {}
         var rows = new ArrayList<RowAxes>();
         for (var production : ClassifiedHarness.launcherProductions().values()) {
             if (production instanceof ClassifiedHarness.LauncherProduction.Produced p) {
@@ -159,7 +159,6 @@ class ClassifiedDslTest {
                     rows.add(new RowAxes(
                         row.source().getClass().getSimpleName(),
                         row.invocation().getClass().getSimpleName(),
-                        row.tenancy().getClass().getSimpleName(),
                         row.result().getClass().getSimpleName()));
                 }
             }
@@ -169,7 +168,6 @@ class ClassifiedDslTest {
         Map<String, Function<RowAxes, String>> axes = new LinkedHashMap<>();
         axes.put("source", RowAxes::source);
         axes.put("invocation", RowAxes::invocation);
-        axes.put("tenancy", RowAxes::tenancy);
         axes.put("result", RowAxes::result);
 
         for (var axis : axes.entrySet()) {

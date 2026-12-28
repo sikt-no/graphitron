@@ -65,8 +65,11 @@ public final class ReadAdmission {
          */
         SINGLE_RECORD,
         /**
-         * No key the parent's value is read by: no lift read off its columns or through a member, as where
-         * the parent's table has no primary key, or no key constraint.
+         * No key the parent's value is read by: no source key column is stated, off the parent's columns
+         * or through a member. A parent with no primary key is keyed on its path's first key, and one
+         * whose path starts with a step carrying a condition is refused; what stays here is a producer no
+         * source-key rule states, such as a path stepping through a routine under such a parent, a handed
+         * record whose path finds no start, or a source over several tables.
          */
         KEY,
         /**

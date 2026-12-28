@@ -2,6 +2,8 @@ package no.sikt.graphitron.rewrite.test.conditions;
 
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Address;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Customer;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.RoleAssignment;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.RoleHolder;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Staff;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Store;
 import org.jooq.Condition;
@@ -20,6 +22,11 @@ import org.jooq.impl.DSL;
 public final class PathRulesFixtures {
 
     private PathRulesFixtures() {}
+
+    /** An assignment's holder, joined by a condition alone, under a table with no primary key. */
+    public static Condition holderOfAssignment(RoleAssignment assignment, RoleHolder holder) {
+        return assignment.HOLDER_ID.eq(holder.HOLDER_ID);
+    }
 
     /** A customer's address: the overload a step from customer takes. */
     public static Condition homeAddress(Customer customer, Address address) {

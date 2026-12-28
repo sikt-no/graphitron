@@ -2935,6 +2935,11 @@ type RoleHolder @table(name: "role_holder") {
 type RoleAssignment @table(name: "role_assignment") {
     roleCode: String! @field(name: "ROLE_CODE")
     roleName: String! @field(name: "ROLE_NAME")
+    # A split list under a table with no primary key, keyed on its first hop: role_holder's key, the
+    # value each assignment holds, so assignments of one holder share a key and read the same peers.
+    peers: [RoleAssignment!]! @splitQuery
+        @reference(path: [{key: "role_assignment_holder_id_fkey"}, {key: "role_assignment_holder_id_fkey"}])
+        @defaultOrder(fields: [{name: "ROLE_CODE"}])
 }
 
 # R450 execution-tier fixture: the grain proof for a hop-0 {key:, condition:} filter on a

@@ -4,7 +4,6 @@ import no.sikt.graphitron.emit.ConnectionConstruction;
 import no.sikt.graphitron.command.CarrierDsl;
 import no.sikt.graphitron.command.FacetPlan;
 import no.sikt.graphitron.command.Invocation;
-import no.sikt.graphitron.command.TenantStrategy;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.Ordering;
@@ -84,33 +83,12 @@ public final class RootLauncherRenderer {
     public static MethodSpec render(LauncherCommand row, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections, CodeBlock batchedDslDeclaration,
             ArgPathHelperRegistry argHelpers) {
-        return render(row, carrierDsl, connections, batchedDslDeclaration, CodeBlock.of(""), argHelpers);
-    }
-
-    /**
-     * The fan-out overload: {@code fanOutNarrowing} is the trailing argument list
-     * ({@code , <read>, <read>}) that hands the scatter carrier the values of the row's
-     * {@link TenantStrategy.Fanned#narrowing} slots, rendered by the shell because a decoded
-     * slot's read names a helper the emission context's decode registry declares. Empty for a
-     * plain fan-out and for every single-tenant row; a fanned row whose fragment disagrees with
-     * its slots is a generator bug.
-     */
-    public static MethodSpec render(LauncherCommand row, CarrierDsl carrierDsl,
-            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections, CodeBlock batchedDslDeclaration,
-            CodeBlock fanOutNarrowing, ArgPathHelperRegistry argHelpers) {
-        if (row.tenancy() instanceof TenantStrategy.Fanned fanned
-                && fanned.narrowing().isEmpty() != fanOutNarrowing.isEmpty()) {
-            throw new IllegalStateException("Graphitron generator bug (tenant fan-out): the launcher"
-                + " for '" + row.coordinate().getTypeName() + "." + row.coordinate().getFieldName()
-                + "' narrows on " + fanned.narrowing().size() + " slot(s), but the shell handed"
-                + " it the narrowing fragment '" + fanOutNarrowing + "'");
-        }
         var builder = MethodSpec.methodBuilder(row.unit().methodName())
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(valueTypeOf(row, connections));
-        // The parameter list is a derived view over (invocation, tenancy), total over the
-        // delivery axis so a new arm is a compile error here rather than a silent default: a
-        // direct single-tenant launcher takes the one resolved DSLContext its entry point
+        // The parameter list is a derived view over the invocation, total over the delivery
+        // axis so a new arm is a compile error here rather than a silent default: a direct
+        // launcher takes the one resolved DSLContext its entry point
         // acquired; a batched launcher takes its loader keys; a reentry companion
         // takes the keys its entry point captured, the dsl declared in the body by the
         // shell's fragment.
@@ -119,11 +97,7 @@ public final class RootLauncherRenderer {
                 builder.addParameter(BatchedRowsFragments.keysType(batched), "keys");
             case Invocation.ReturningKeyed ignored ->
                 builder.addParameter(ReentryRowsFragments.keysType(row), "keys");
-            case Invocation.Direct ignored -> {
-                if (row.tenancy() instanceof TenantStrategy.Single) {
-                    builder.addParameter(DSL_CONTEXT, "dsl");
-                }
-            }
+            case Invocation.Direct ignored -> builder.addParameter(DSL_CONTEXT, "dsl");
         }
         builder.addParameter(ENV, "env");
 
@@ -132,29 +106,21 @@ public final class RootLauncherRenderer {
                 String tableLocal = TableLocal.name(anchor.table());
                 builder.addCode(TableLocal.declare(anchor.table()));
                 builder.addCode(conditionStatement(row, tableLocal));
-                switch (row.tenancy()) {
-                    case TenantStrategy.Single ignored -> {
-                        switch (row.result()) {
-                            case ResultShape.SingleRecord single -> builder.addCode(singleRecordBody(
-                                ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row),
-                                select -> selectChain(select, tableLocal, false, false)));
-                            case ResultShape.RecordList list -> {
-                                boolean ordered = list.ordering() != null;
-                                if (ordered) {
-                                    builder.addCode(orderByStatement(list.ordering(), tableLocal));
-                                }
-                                builder.addCode(directReturn(selectChain(anchor, row, tableLocal, true, ordered)));
-                            }
-                            case ResultShape.Connection connection -> builder.addCode(
-                                connectionBody(anchor.projection(), row, connection,
-                                    connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()), tableLocal, tableLocal,
-                                    carrierDsl));
+                switch (row.result()) {
+                    case ResultShape.SingleRecord single -> builder.addCode(singleRecordBody(
+                        ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row),
+                        select -> selectChain(select, tableLocal, false, false)));
+                    case ResultShape.RecordList list -> {
+                        boolean ordered = list.ordering() != null;
+                        if (ordered) {
+                            builder.addCode(orderByStatement(list.ordering(), tableLocal));
                         }
+                        builder.addCode(directReturn(selectChain(anchor, row, tableLocal, true, ordered)));
                     }
-                    // A fanned root is the store's, its scatter a connection the frame runs.
-                    case TenantStrategy.Fanned fanned -> throw new IllegalStateException("Graphitron generator"
-                        + " bug (tenant fan-out): the root '" + row.coordinate().getTypeName() + "."
-                        + row.coordinate().getFieldName() + "' is fanned out, which the store reads whole");
+                    case ResultShape.Connection connection -> builder.addCode(
+                        connectionBody(anchor.projection(), row, connection,
+                            connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()), tableLocal, tableLocal,
+                            carrierDsl));
                 }
             }
             // Ahead of the Correlated arm below, which its sibling seal dominates: the topology
@@ -164,7 +130,7 @@ public final class RootLauncherRenderer {
                     batchedDslDeclaration, carrierDsl, connections, argHelpers));
             case LaunchSource.Correlated.Projected chain ->
                 builder.addCode(BatchedRowsFragments.body(row, chain, batchedDslDeclaration,
-                    fanOutNarrowing, carrierDsl, connections, argHelpers));
+                    carrierDsl, connections, argHelpers));
             case LaunchSource.PivotAggregate pivot ->
                 builder.addCode(BatchedRowsFragments.pivotBody(row, pivot, batchedDslDeclaration, argHelpers));
             case LaunchSource.ProjectedReentry projected -> builder.addCode(
@@ -206,8 +172,8 @@ public final class RootLauncherRenderer {
     }
 
     /**
-     * The launcher's rendered payload, a derived view over {@code (invocation, tenancy,
-     * result)}: the shape's own type (the connection arm's is its connection class, named by the store's answer in
+     * The launcher's rendered payload, a derived view over {@code (invocation, result)}: the
+     * shape's own type (the connection arm's is its connection class, named by the store's answer in
      * {@code connections}). Read by this renderer and the entry-point emitter, so the two ends
      * cannot disagree.
      */

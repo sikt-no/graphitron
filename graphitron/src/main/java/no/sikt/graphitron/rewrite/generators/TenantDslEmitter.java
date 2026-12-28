@@ -174,8 +174,8 @@ final class TenantDslEmitter {
             case TenantBinding.ArgumentBound bound -> argumentBound(ctx, fieldName, bound, ownedConnections, site);
             case TenantBinding.FanOut ignored -> throw new IllegalStateException(
                 "Field '" + ctx.parentTypeName() + "." + fieldName + "' classified as tenant "
-                    + "FanOut reached the generic DSL-declaration site; the fanned-fetcher emission "
-                    + "owns this coordinate and acquires per tenant through scatter.");
+                    + "FanOut reached the generic DSL-declaration site; the store's frame reads a "
+                    + "fanned field and acquires per tenant through scatter.");
             case TenantBinding.Inherited ignored -> inheritedRead(ownedConnections);
             case TenantBinding.EntityRepBound ignored -> inheritedRead(ownedConnections);
             case TenantBinding.ParentRowBound parentRow -> parentRowRead(parentRow, ownedConnections);
@@ -363,10 +363,10 @@ final class TenantDslEmitter {
                 .addStatement("$T $L = $T.tenantLoaderName(env, $S, $L)",
                     String.class, localName, ownedConnections, parentType, TENANT_KEY_LOCAL)
                 .build();
-            // A fanned field's own loader batches its (untenanted) parents; the fan-out happens
-            // inside the batch load, and children partition per tenant through the per-element
-            // localContext stamping, not through this field's own loader name.
-            case TenantBinding.FanOut ignored -> barePath;
+            // A fanned field is the store's frame's, which names its own loader.
+            case TenantBinding.FanOut ignored -> throw new IllegalStateException(
+                "Field '" + ctx.parentTypeName() + "." + fieldName + "' classified as tenant "
+                    + "FanOut reached the walk's loader name; the store's frame reads a fanned field.");
             case TenantBinding.ArgumentBound ignored -> barePath;
             case TenantBinding.EntityRepBound ignored -> barePath;
             case TenantBinding.Untenanted ignored -> barePath;
@@ -554,36 +554,6 @@ final class TenantDslEmitter {
                 .addStatement("$T dsl = $T.dslFor(env, $L)", DSL_CONTEXT, ownedConnections, TENANT_KEY_LOCAL)
                 .build(),
             divinedHandDown(ownedConnections));
-    }
-
-    /**
-     * The fanned launcher's trailing narrowing arguments, {@code , <read>, <read>}: one read per
-     * optional slot of the coordinate's {@link TenantBinding.FanOut}, rendered exactly as an
-     * {@link TenantBinding.ArgumentBound} acquisition renders its slots, so a decoded node id
-     * narrows through the same helper it would route through. Empty for a plain fan-out and for
-     * every single-tenant row, so the launcher's scatter call reads unchanged there. The row's
-     * {@link no.sikt.graphitron.command.TenantStrategy.Fanned#narrowing} names the same slots;
-     * a row and binding that disagree are a generator bug.
-     */
-    static CodeBlock fanOutNarrowing(TypeFetcherEmissionContext ctx,
-                                     no.sikt.graphitron.command.LauncherCommand row, String outputPackage) {
-        if (!(row.tenancy() instanceof no.sikt.graphitron.command.TenantStrategy.Fanned fanned)) {
-            return CodeBlock.of("");
-        }
-        String fieldName = row.coordinate().getFieldName();
-        if (!(requireBinding(ctx, fieldName) instanceof TenantBinding.FanOut fanOut)
-                || !fanOut.narrowing().stream().map(TenantBinding.BoundSlot::slotName).toList()
-                    .equals(fanned.narrowing())) {
-            throw new IllegalStateException("Graphitron generator bug (tenant fan-out): the launcher"
-                + " row for '" + ctx.parentTypeName() + "." + fieldName + "' narrows on "
-                + fanned.narrowing() + ", but the field's binding is "
-                + requireBinding(ctx, fieldName));
-        }
-        var arguments = CodeBlock.builder();
-        for (CodeBlock read : slotReads(ctx, fanOut.narrowing(), ownedConnectionsClass(outputPackage))) {
-            arguments.add(", $L", read);
-        }
-        return arguments.build();
     }
 
     /**

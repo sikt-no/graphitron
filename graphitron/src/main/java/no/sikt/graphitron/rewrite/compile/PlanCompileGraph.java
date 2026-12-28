@@ -9,7 +9,6 @@ import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.Ordering;
 import no.sikt.graphitron.command.ProjectionCommand;
 import no.sikt.graphitron.command.ResultShape;
-import no.sikt.graphitron.command.TenantStrategy;
 import no.sikt.graphitron.command.UnitRef;
 import no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter;
 import no.sikt.graphitron.rewrite.generators.schema.SchemaShapeEmitter;
@@ -708,7 +707,7 @@ public final class PlanCompileGraph {
         }
 
         // --------------------------------------------------------------------------------------
-        // Launchers: the rows' source, WHERE, tenancy and result slots carry the refs.
+        // Launchers: the rows' source, WHERE and result slots carry the refs.
         // --------------------------------------------------------------------------------------
 
         private void addLauncherEdges() {
@@ -717,9 +716,6 @@ public final class PlanCompileGraph {
                 addSourceEdges(owner, row.source());
                 if (row.where() != null) {
                     precise(owner, row.where().method().owner());
-                }
-                if (row.tenancy() instanceof TenantStrategy.Fanned fanned) {
-                    precise(owner, fanned.carrier());
                 }
                 switch (row.result()) {
                     case ResultShape.SingleRecord single -> { }

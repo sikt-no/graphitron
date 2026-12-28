@@ -3339,6 +3339,25 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void splitList_underAKeylessTable_isKeyedOnItsFirstHop() {
+        // role_assignment has no primary key; RoleAssignment.peers goes to the holder and back, so its
+        // batch is keyed on holder_id, the value each assignment holds: every assignment of a holder
+        // reads that holder's assignments, in role_code order, and none of the other holder's.
+        Map<String, Object> data = execute("{ roleAssignments { roleCode peers { roleCode } } }");
+
+        var assignments = assertThat(data).extractingByKey("roleAssignments", as(list(Map.class)));
+        assignments.extracting(r -> r.get("roleCode")).containsExactly("ALFA", "MIKE", "ZETA", "BRAVO", "YOTA");
+        for (int i = 0; i < 3; i++) {
+            assignments.element(i, as(MAP)).extractingByKey("peers", as(list(Map.class)))
+                .extracting(r -> r.get("roleCode")).containsExactly("ALFA", "MIKE", "ZETA");
+        }
+        for (int i = 3; i < 5; i++) {
+            assignments.element(i, as(MAP)).extractingByKey("peers", as(list(Map.class)))
+                .extracting(r -> r.get("roleCode")).containsExactly("BRAVO", "YOTA");
+        }
+    }
+
+    @Test
     void splitTableFieldList_underALookupKey_answersOnePositionPerKeyInKeyOrder() {
         // The @lookupKey sibling answers by position, not by its @defaultOrder: per holder one slot
         // per key, in key order, null where the key reaches none of that holder's rows, a repeated

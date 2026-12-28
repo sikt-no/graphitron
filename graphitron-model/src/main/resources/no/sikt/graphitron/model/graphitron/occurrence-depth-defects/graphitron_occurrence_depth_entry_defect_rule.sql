@@ -154,8 +154,10 @@ SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
                     WHERE cf.graph_name = c.graph_name AND cf.type_name = c.type_name
                       AND cf.field_name = c.field_name)
 UNION ALL
--- A fill on a table with no primary key, at the field's definition: a batch is keyed by the
--- table's primary key, so there is nothing to key it by. The detail is the table.
+-- A fill keyed on no constraint, at the field's definition: a batch is keyed by the table's
+-- primary key, or under a selected row of a table with none by its path's first step where that
+-- step rides a key and carries no condition, so there is nothing to key it by. The detail is the
+-- table.
 -- One row per field however many occurrences fill it, the detail the first such table by name.
 SELECT l.graph_name, d.source_name, d.source_line, d.source_column,
        'KEY_TABLE_WITHOUT_PRIMARY_KEY', MIN(l.key_table), 'occurrence-depth-defects'

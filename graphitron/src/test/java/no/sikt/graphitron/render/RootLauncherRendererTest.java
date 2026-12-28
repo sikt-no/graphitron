@@ -6,7 +6,6 @@ import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.Ordering;
 import no.sikt.graphitron.command.ResultShape;
-import no.sikt.graphitron.command.TenantStrategy;
 import no.sikt.graphitron.emit.ProjectionCalls.SelectionScope;
 import no.sikt.graphitron.plan.GeneratedUnits;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
@@ -45,21 +44,5 @@ class RootLauncherRendererTest {
             .isEqualTo(SelectionScope.CONNECTION_NODES);
         assertThat(ProjectionCall.scopeOf(new ResultShape.RecordList(null)))
             .isEqualTo(SelectionScope.OWN_FIELDS);
-    }
-
-    @Test
-    void discriminatedSource_fannedPairIsUnrepresentable() {
-        var noSharedAliases = new LaunchSource.DiscriminatedTable.SelectionRestriction(
-            UNITS.selectionOccurrences(), List.of());
-        assertThatThrownBy(() -> new LauncherCommand(
-                UNITS.launcherMethod("Query", "allContent"),
-                FieldCoordinates.coordinates("Query", "allContent"),
-                new LaunchSource.DiscriminatedTable(
-                    filmTable(List.of()), discriminatorCol("film_type"), List.of(), List.of(), List.of(),
-                    noSharedAliases),
-                null, new Invocation.Direct(),
-                new TenantStrategy.Fanned(UNITS.ownedConnections(), List.of()),
-                new ResultShape.RecordList(null), UNITS.selectionOccurrences()))
-            .isInstanceOf(IllegalArgumentException.class);
     }
 }

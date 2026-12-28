@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite.generators;
 
-import no.sikt.graphitron.rewrite.TypeFetcherRenderTestSupport;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.common.configuration.TestConfiguration;
@@ -14,11 +13,11 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Pipeline coverage for the fanned-fetcher emission (fields classified
- * {@link no.sikt.graphitron.rewrite.model.TenantBinding.FanOut}) and the factory's dedicated
- * request-tenant-set parameter, as {@code TypeSpec}-structure assertions; the collapse
- * behaviour (null placement, error path, union order) is pinned at the execution tier per the
- * behaviour-above-pipeline discipline. Fixtures ride the real catalog with {@code film_id} as
+ * Pipeline coverage for the factory's tenant parameters in a build with fanned fields (classified
+ * {@link no.sikt.graphitron.rewrite.model.TenantBinding.FanOut}), as {@code TypeSpec}-structure
+ * assertions; the store emits the fanned fields themselves, and their behaviour (null placement,
+ * error path, union order) is pinned at the execution tier per the behaviour-above-pipeline
+ * discipline. Fixtures ride the real catalog with {@code film_id} as
  * the tenant column, mirroring {@link TenantRoutedFetcherPipelineTest}.
  */
 @PipelineTier
@@ -27,20 +26,6 @@ class TenantFanOutFetcherPipelineTest {
     private static GraphitronSchema multiTenant(String sdl) {
         return TestSchemaHelper.buildSchema(
             sdl, TestConfiguration.testContext().withTenantColumn("film_id"));
-    }
-
-    private static String render(GraphitronSchema schema, String className, String methodName) {
-        TypeSpec spec = TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> className.equals(t.name()))
-            .findFirst()
-            .orElseThrow(() -> new AssertionError("no generated class named " + className));
-        return spec.methodSpecs().stream()
-            .filter(m -> methodName.equals(m.name()))
-            .findFirst()
-            .map(MethodSpec::toString)
-            .orElseThrow(() -> new AssertionError(
-                "no method " + methodName + " on " + className + "; has: "
-                    + spec.methodSpecs().stream().map(MethodSpec::name).toList()));
     }
 
     /** The facade's factory methods by name, each overload rendered as its parameter list ({@code type name}). */
@@ -55,64 +40,6 @@ class TenantFanOutFetcherPipelineTest {
                 java.util.stream.Collectors.mapping(
                     m -> m.parameters().stream().map(p -> p.type() + " " + p.name()).toList(),
                     java.util.stream.Collectors.toList())));
-    }
-
-    @Test
-    void fannedChildOfUntenantedParentForcesTheFetcherBoundary_batchedForm() {
-        // No @splitQuery in the SDL: the marker itself forces the boundary, so the field
-        // classifies batched and the rows method scatters once per parent batch.
-        var schema = multiTenant("""
-            type Language @table(name: "language") {
-                name: String
-                films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
-            }
-            type Film @table(name: "film") { title: String }
-            type Query { languages: [Language!]! }
-            """);
-
-        var fetcher = render(schema, "LanguageFetchers", "films");
-        assertThat(fetcher)
-            // The fanned batched fetcher registers under the bare path name (parents are
-            // untenanted; the fan-out happens inside the batch load) and collapses each parent's
-            // marker-bearing list against that parent's own env.
-            .contains("fake.code.generated.schema.OwnedConnections.loaderName(env, \"Language\")")
-            .contains(".thenApply(payload -> fake.code.generated.schema.OwnedConnections.collapseFanOut(env, payload))")
-            .doesNotContain("tenantLoaderName");
-
-        var rows = render(schema, "LanguageFetchers", "rowsFilms");
-        assertThat(rows)
-            // One scatter per parent batch, one statement per tenant per batch: the batch
-            // statement is the perTenant unit of work, and no per-method DSL declaration exists.
-            .contains("fake.code.generated.schema.OwnedConnections.fanOutBatchRows(env, keys.size(), dsl -> {")
-            .contains("return scatterByIdx(flat, keys.size());")
-            .doesNotContain("org.jooq.DSLContext dsl =");
-    }
-
-    private static no.sikt.graphitron.command.TenantStrategy tenancyOf(GraphitronSchema schema,
-                                                                      String type, String field) {
-        var launchers = no.sikt.graphitron.plan.LauncherCommands.produce(schema,
-            no.sikt.graphitron.plan.ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE),
-            DEFAULT_OUTPUT_PACKAGE, null);
-        return launchers.rowFor(type, field).orElseThrow().tenancy();
-    }
-
-    @Test
-    void narrowedFanOutRowsCarryTheirOptionalSlots_batchedForm() {
-        var schema = multiTenant("""
-            type Language @table(name: "language") {
-                name: String
-                films(filmId: Int @field(name: "film_id")): [Film]
-                    @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
-            }
-            type Film @table(name: "film") { title: String }
-            type Query { languages: [Language!]! }
-            """);
-
-        assertThat(tenancyOf(schema, "Language", "films"))
-            .isInstanceOfSatisfying(no.sikt.graphitron.command.TenantStrategy.Fanned.class,
-                fanned -> assertThat(fanned.narrowing()).containsExactly("filmId"));
-        // Every row renders: the shell hands each launcher the reads its slots name.
-        assertThat(TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE)).isNotEmpty();
     }
 
     @Test

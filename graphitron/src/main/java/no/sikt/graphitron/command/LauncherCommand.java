@@ -27,11 +27,9 @@ import java.util.Set;
  * {@link LaunchSource}); its projection refs are the first cross-command edges, the units whose
  * {@code $project} supplies the select list.
  *
- * <p>{@link #invocation} is the delivery axis (see {@link Invocation}) and {@link #tenancy}
- * the tenancy axis (see {@link TenantStrategy}), independent by measurement; the rendered
- * payload is a derived view over {@code (invocation, tenancy, result)}, not a slot of its own,
- * since the fanned strategy's marker-bearing transport ({@code List<Object>} between the
- * scatter and its collapse) is entailed by the strategy and has no business as a command fact.
+ * <p>{@link #invocation} is the delivery axis (see {@link Invocation}); the rendered payload is
+ * a derived view over {@code (invocation, result)}, not a slot of its own. Every launcher runs on
+ * one resolved {@code DSLContext}: a read run once per tenant is the store's.
  *
  * <p>{@link #selectionOccurrences} is the generated runtime scaffold every launcher reads the
  * fetched field's selection through before handing it to {@code $project}; which of its
@@ -45,7 +43,6 @@ public record LauncherCommand(
     LaunchSource source,
     GlueCall where,
     Invocation invocation,
-    TenantStrategy tenancy,
     ResultShape result,
     UnitRef selectionOccurrences,
     Set<UnitRef> dslProjections
@@ -53,9 +50,9 @@ public record LauncherCommand(
 
     /** A launcher over a plan whose projections take no {@code dsl}: every pre-session shape. */
     public LauncherCommand(UnitMethodRef unit, FieldCoordinates coordinate, LaunchSource source,
-            GlueCall where, Invocation invocation, TenantStrategy tenancy, ResultShape result,
+            GlueCall where, Invocation invocation, ResultShape result,
             UnitRef selectionOccurrences) {
-        this(unit, coordinate, source, where, invocation, tenancy, result, selectionOccurrences, Set.of());
+        this(unit, coordinate, source, where, invocation, result, selectionOccurrences, Set.of());
     }
 
     /**
@@ -63,7 +60,7 @@ public record LauncherCommand(
      * {@code dsl}, so {@code ProjectionCall} appends the argument for exactly those callees.
      */
     public LauncherCommand withDslProjections(Set<UnitRef> dslProjections) {
-        return new LauncherCommand(unit, coordinate, source, where, invocation, tenancy, result,
+        return new LauncherCommand(unit, coordinate, source, where, invocation, result,
             selectionOccurrences, dslProjections);
     }
 
@@ -73,59 +70,22 @@ public record LauncherCommand(
         Objects.requireNonNull(coordinate, "a launcher row is keyed by its field coordinate");
         Objects.requireNonNull(source, "every launcher states how its rows are sourced and projected");
         Objects.requireNonNull(invocation, "invocation");
-        Objects.requireNonNull(tenancy, "tenancy");
         Objects.requireNonNull(result, "result");
         Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
         // Cross-axis backstops, not the enforcers; each mirrors a parse-boundary rejection and
         // keeps the pair unrepresentable if that check is ever relaxed without an audit here.
-        // Each backstop is stated per axis pair (source-by-tenancy, source-by-result), never
-        // per position in the tree, so relaxing one axis for a family is a deliberate edit to
-        // exactly one pair.
-        // Fanned implies record list: the @tenantFanOut rejection ladder
-        // (no.sikt.graphitron.rewrite.TenantBindingIndex) rejects non-list and @asConnection
-        // shapes on a fan-out coordinate.
-        if (tenancy instanceof TenantStrategy.Fanned && !(result instanceof ResultShape.RecordList)) {
-            throw new IllegalArgumentException(
-                "a fanned launcher's composition is a record list by classification; got "
-                + result.getClass().getSimpleName());
-        }
-        // A discriminated interface runs single-tenant: the fan-out ladder rejects @tenantFanOut
-        // on interface-typed fields. There is no result-axis half here: the arm paginates, and
-        // the residual invariants on the pair are enforced where they are owned
-        // (pagination-requires-ordering in the validator, facet rejection at the SDL boundary),
-        // so a check here would invent one with no parse-boundary owner to mirror.
-        if (source instanceof LaunchSource.DiscriminatedTable
-                && !(tenancy instanceof TenantStrategy.Single)) {
-            throw new IllegalArgumentException(
-                "a discriminated-interface launcher runs single-tenant; got "
-                + tenancy.getClass().getSimpleName());
-        }
-        // The batched lookup child runs single-tenant and never paginates: @tenantFanOut with
-        // @lookupKey is refused (fanning breaks one-row-per-key), and so is the connection
-        // return on a lookup.
+        // The batched lookup child never paginates: the connection return on a lookup is refused.
         if (source instanceof LaunchSource.CorrelatedLookupChain) {
-            if (!(tenancy instanceof TenantStrategy.Single)) {
-                throw new IllegalArgumentException(
-                    "a batched-lookup launcher runs single-tenant; got "
-                    + tenancy.getClass().getSimpleName());
-            }
             if (result instanceof ResultShape.Connection) {
                 throw new IllegalArgumentException(
                     "a batched-lookup launcher never paginates; a lookup returning a connection"
                     + " is refused by the store as LOOKUP_KEY_ON_CONNECTION");
             }
         }
-        // The batched pivot runs single-tenant and answers one record per key: the fan-out
-        // ladder's non-list rung (no.sikt.graphitron.rewrite.TenantBindingIndex) rejects
-        // @tenantFanOut on a non-list field and a @pivot field is single by classification,
-        // and one projection record per parent is the pivot invariant itself (the
+        // The batched pivot answers one record per key: a @pivot field is single by
+        // classification, and one projection record per parent is the pivot invariant itself (the
         // key-preserving left join exists to guarantee it).
         if (source instanceof LaunchSource.PivotAggregate) {
-            if (!(tenancy instanceof TenantStrategy.Single)) {
-                throw new IllegalArgumentException(
-                    "a batched-pivot launcher runs single-tenant; got "
-                    + tenancy.getClass().getSimpleName());
-            }
             if (!(result instanceof ResultShape.SingleRecord)) {
                 throw new IllegalArgumentException(
                     "a batched-pivot launcher answers one record per key (the pivot"
@@ -143,14 +103,6 @@ public record LauncherCommand(
                 + invocation.getClass().getSimpleName());
         }
         if (reentrySource) {
-            // Single-tenant only: the fan-out ladder
-            // (no.sikt.graphitron.rewrite.TenantBindingIndex) rejects @tenantFanOut on
-            // mutation-side coordinates, so a fanned companion is unreachable by classification.
-            if (!(tenancy instanceof TenantStrategy.Single)) {
-                throw new IllegalArgumentException(
-                    "a reentry companion runs single-tenant (the fan-out ladder rejects"
-                    + " @tenantFanOut on mutations); got " + tenancy.getClass().getSimpleName());
-            }
             // Never a connection (no paginating mutation payload exists).
             if (result instanceof ResultShape.Connection) {
                 throw new IllegalArgumentException(

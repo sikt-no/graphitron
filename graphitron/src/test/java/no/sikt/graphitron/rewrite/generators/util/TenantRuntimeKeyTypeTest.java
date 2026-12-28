@@ -323,8 +323,8 @@ class TenantRuntimeKeyTypeTest {
             .contains("canonical.add(canonicalTenantKey(tenant))")
             // Union with per-element tenant stamping, failures appended after successful rows.
             .contains("static <R> java.util.List<java.lang.Object> fanOutRows(")
-            // The batched sibling: per-key merge across tenants, one scatter per parent batch.
-            .contains("fanOutBatchRows(")
+            // A fanned child's batch: each parent's rows merged across tenants.
+            .contains("fanOutLoad(")
             // The collapse: null element + path-bearing redacted error with typed classification.
             .contains("static graphql.execution.DataFetcherResult<java.util.List<java.lang.Object>> collapseFanOut(")
             .contains(".path(env.getExecutionStepInfo().getPath().segment(elements.size()))")

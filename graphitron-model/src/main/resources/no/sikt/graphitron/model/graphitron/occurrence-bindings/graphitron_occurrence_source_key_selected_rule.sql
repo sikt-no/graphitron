@@ -5,9 +5,10 @@
 -- columns are exactly on its arrival, the target's, else on its departure, the source's, a list's
 -- rows each its own key's; the step states either, by the columns, so a hop from a table to itself is
 -- read the right way round. A load states a primary or unique key, never the foreign key. Every
--- other is keyed on the source's primary key, stated only where the source has one: a key of the
--- source needs it, and a split from a table without one is left to the walk rather than refused
--- here. The query starts at the first hop where it stated the key, else at the key's own table.
+-- other is keyed on the source's primary key; under a source with none, a path of several hops is
+-- keyed on its first hop as a single hop is, and one whose first hop rides no key is stated with no
+-- key constraint, which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field: nothing tells its parents
+-- apart. A path stepping through a routine is the exception, keyed by the routine's arguments. The query starts at the first hop where it stated the key, else at the key's own table.
 -- Either way it walks the need its start hop is on, else the producer's one need. A producer with
 -- several needs, a union or an interface over several tables, starts no query here, no one path
 -- reaching them all: its source key is stated, its start NULL.
@@ -35,22 +36,23 @@ SELECT p.graph_name,
   LEFT JOIN sql_constraint pk
     ON pk.source_name = src.table_source_name AND pk.table_schema = src.table_schema
    AND pk.table_name = src.table_name AND pk.constraint_type = 'PRIMARY KEY'
-  -- The first hop's key: on its arrival where it is the whole path; else on its departure, where it
-  -- is the whole path with no key on its arrival, or where that key is the source's primary key.
+  -- The first hop's key: on its arrival where it is the whole path, or the source has no primary key;
+  -- else on its departure, where it is the whole path with no key on its arrival, where that key is
+  -- the source's primary key, or where the source has none and no key is on its arrival.
   LEFT JOIN graphitron_join_path_step_column_key ck
     ON ck.graph_name = p.graph_name AND ck.coordinate = p.coordinate
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_first_hop fh
                 WHERE fh.graph_name = ck.graph_name AND fh.coordinate = ck.coordinate
                   AND fh.target_type = ck.target_type AND fh.position = ck.position
-                  AND ((fh.hops = 1 AND ck.side = 'TO')
+                  AND (((fh.hops = 1 OR pk.constraint_name IS NULL) AND ck.side = 'TO')
                        OR (ck.side = 'FROM'
-                           AND NOT (fh.hops = 1
+                           AND NOT ((fh.hops = 1 OR pk.constraint_name IS NULL)
                                     AND EXISTS (SELECT 1 FROM graphitron_join_path_step_column_key ct
                                                  WHERE ct.graph_name = ck.graph_name
                                                    AND ct.coordinate = ck.coordinate
                                                    AND ct.target_type = ck.target_type
                                                    AND ct.position = ck.position AND ct.side = 'TO'))
-                           AND (fh.hops = 1
+                           AND (fh.hops = 1 OR pk.constraint_name IS NULL
                                 OR (ck.key_source_name = pk.source_name AND ck.key_schema = pk.table_schema
                                     AND ck.key_table = pk.table_name
                                     AND ck.key_constraint = pk.constraint_name)))))
@@ -65,4 +67,8 @@ SELECT p.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source os
                     WHERE os.graph_name = src.graph_name AND os.coordinate = src.coordinate
                       AND os.tables = 'MANY')
-   AND (ck.coordinate IS NOT NULL OR pk.constraint_name IS NOT NULL)
+   -- A path stepping through a routine under a source with no key is keyed by the routine's
+   -- arguments, which no column key states: left unstated, held back as KEY.
+   AND (ck.coordinate IS NOT NULL OR pk.constraint_name IS NOT NULL
+        OR NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_routine sr
+                        WHERE sr.graph_name = p.graph_name AND sr.coordinate = p.coordinate))

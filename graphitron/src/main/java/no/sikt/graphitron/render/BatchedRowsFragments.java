@@ -4,7 +4,6 @@ import no.sikt.graphitron.emit.KeyedValues;
 import no.sikt.graphitron.emit.ConnectionConstruction;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
-import no.sikt.graphitron.command.TenantStrategy;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.ParameterizedTypeName;
@@ -56,35 +55,26 @@ public final class BatchedRowsFragments {
      * the caller-supplied single-tenant {@code dsl} declaration), the prelude, the topology,
      * the WHERE fold, and the cardinality's scatter tail. {@code dslDeclaration} is per-family
      * argument assembly handed in by the shell (the tenancy binding's declaration form is
-     * classification-side emission); it is ignored under fanned tenancy, whose {@code dsl} is
-     * the scatter lambda's parameter. {@code fanOutNarrowing} is the shell's other tenancy
-     * fragment, the trailing narrowing arguments of the fanned scatter call, empty otherwise.
+     * classification-side emission).
      *
      * <p>The list arm's ordering is the coordinate's own, applied to the whole batch, the same
      * shape {@link #discriminatedBody} renders one arm over. One global ORDER BY plus the
      * {@code __idx__} scatter reproduces the unbatched twin's per-parent ordering, because the
-     * scatter appends rows to their key's bucket in fetch order. Under
-     * {@link TenantStrategy.Fanned} the statement runs once per tenant and the merge concatenates
-     * each tenant's rows in domain order, so the sort holds within a tenant's block rather than
-     * across blocks; that is the contract
-     * {@code docs/manual/reference/directives/tenantFanOut.adoc} publishes.
+     * scatter appends rows to their key's bucket in fetch order.
      */
     static CodeBlock body(LauncherCommand row, LaunchSource.Correlated.Projected chain,
-            CodeBlock dslDeclaration, CodeBlock fanOutNarrowing,
+            CodeBlock dslDeclaration,
             no.sikt.graphitron.command.CarrierDsl carrierDsl, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
             ArgPathHelperRegistry argHelpers) {
         var batched = (no.sikt.graphitron.command.Invocation.Batched) row.invocation();
         String fieldName = row.coordinate().getFieldName();
         var body = CodeBlock.builder();
 
-        // Skeleton framing: the empty-keys gate, then the dsl declaration (single-tenant only;
-        // the fanned form's dsl is the lambda parameter).
+        // Skeleton framing: the empty-keys gate, then the dsl declaration.
         body.beginControlFlow("if (keys.isEmpty())");
         body.addStatement("return $T.of()", LIST_CN);
         body.endControlFlow();
-        if (row.tenancy() instanceof TenantStrategy.Single) {
-            body.add(dslDeclaration);
-        }
+        body.add(dslDeclaration);
 
         var prelude = prelude(body, fieldName, batched.sourceKey(), chain, argHelpers);
 
@@ -139,11 +129,7 @@ public final class BatchedRowsFragments {
             body.addStatement("selectFields.add($L)", LookupRows.keyPositionField("lookupInput"));
         }
 
-        // The list arm's declared sort, one global ORDER BY over the whole batch. The
-        // declaration goes here rather than inside the fanned lambda below: the prelude declared
-        // the terminal alias outside it and never reassigns it, so one declaration serves the
-        // single-tenant and fanned forms alike and the per-tenant statement picks it up by
-        // closure.
+        // The list arm's declared sort, one global ORDER BY over the whole batch.
         boolean single = row.result() instanceof no.sikt.graphitron.command.ResultShape.SingleRecord;
         var ordering = row.result() instanceof no.sikt.graphitron.command.ResultShape.RecordList list
             ? list.ordering()
@@ -170,24 +156,9 @@ public final class BatchedRowsFragments {
 
         if (chain instanceof LaunchSource.CorrelatedLookupChain) {
             // A lookup answers by position: per parent one slot per key, in key order, null where
-            // the key matched no row. Single-tenant by the command's backstop.
+            // the key matched no row.
             body.add(sel.build());
             body.add(LookupRows.scatterByParentAndKey("flat", "keys.size()", "lookupRows.size()"));
-            return body.build();
-        }
-        if (row.tenancy() instanceof TenantStrategy.Fanned fanned) {
-            // The fanned batched form: the same batch statement, one execution per domain
-            // tenant through the scatter helper; per-key groups merge across tenants with
-            // per-element tenant stamping, markers riding to the fetcher's collapse.
-            var ownedConnections = ClassName.get(fanned.carrier().packageName(), fanned.carrier().simpleName());
-            // The narrowing values ride the rows method's env, the same one the statement's own
-            // filter values are read from, so the domain and the WHERE clause see one argument set.
-            body.add("return $T.fanOutBatchRows(env, keys.size(), dsl -> {\n", ownedConnections);
-            body.indent();
-            body.add(sel.build());
-            body.add("return scatterByIdx(flat, keys.size());\n");
-            body.unindent();
-            body.add("}$L);\n", fanOutNarrowing);
             return body.build();
         }
         body.add(sel.build());
@@ -207,8 +178,8 @@ public final class BatchedRowsFragments {
      * select list is the coordinate's pivot projection unit, the same {@code $project} the
      * inline delivery's multiset arm selects, so the projected aliases cannot drift between
      * the two hosts. No WHERE fold: the leaf carries no filter surface, and a filter would
-     * re-drop the null-extended row. Tenancy is single by the command backstop, so the
-     * caller-supplied {@code dsl} declaration is added unconditionally.
+     * re-drop the null-extended row. The caller-supplied {@code dsl} declaration is added
+     * unconditionally.
      */
     static CodeBlock pivotBody(LauncherCommand row, LaunchSource.PivotAggregate pivot,
             CodeBlock dslDeclaration, ArgPathHelperRegistry argHelpers) {
@@ -397,17 +368,13 @@ public final class BatchedRowsFragments {
 
     /**
      * The per-key element view of the batched payload, the {@code V} the entry point's
-     * DataLoader resolves each key to: the scatter's marker-bearing {@code List<Object>}
-     * element list under fanned tenancy, the connection class the row names for the connection
+     * DataLoader resolves each key to: the connection class the row names for the connection
      * shape, {@code Record} for the single-per-key shape and
      * {@code List<Record>} otherwise. {@link #valueTypeOf} is exactly this view's {@code List}
      * lift and the entry-point emitter reads this method, so the launcher's batch container
      * and the loader's value type cannot disagree.
      */
     public static TypeName perKeyValueTypeOf(LauncherCommand row, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections) {
-        if (row.tenancy() instanceof TenantStrategy.Fanned) {
-            return ParameterizedTypeName.get(LIST_CN, ClassName.get(Object.class));
-        }
         if (row.result() instanceof no.sikt.graphitron.command.ResultShape.Connection conn) {
             return ConnectionConstruction.classOf(className(conn.helper()), connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()));
         }

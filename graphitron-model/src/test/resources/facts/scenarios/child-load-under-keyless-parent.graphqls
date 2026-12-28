@@ -1,0 +1,31 @@
+# A split child under a parent table with no primary key is keyed on its path's first hop, however
+# many hops follow. role_assignment has no primary key; RoleAssignment.peers leaves it by its own
+# foreign key to role_holder and comes back to the holder's assignments, two hops, so its batch is
+# keyed on role_holder's key, the values each assignment holds: the store loads it, no exclusion
+# naming it. Where the first hop rides no key, nothing tells the parents apart and the field is
+# refused, defects/key-table-without-primary-key-selected.
+
+type RoleHolder @table(name: "role_holder") { holderName: String @field(name: "holder_name") }
+
+type RoleAssignment @table(name: "role_assignment") {
+  roleCode: String @field(name: "role_code")
+  peers: [RoleAssignment!]! @splitQuery
+    @reference(path: [{key: "role_assignment_holder_id_fkey"}, {key: "role_assignment_holder_id_fkey"}])
+    @defaultOrder(fields: [{name: "role_code"}])
+}
+
+type Query { roleAssignments: [RoleAssignment!]! }
+
+extend schema @expectEquals(relation: "graphitron_occurrence_source_key",
+    where: "coordinate = 'RoleAssignment.peers'", rows: """
+  coordinate,           read,    arity, key_table,   key_constraint,    key_of
+  RoleAssignment.peers, COLUMNS, ONE,   role_holder, role_holder_pkey,  TARGET
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read",
+    where: "coordinate = 'RoleAssignment.peers'", rows: """
+  coordinate
+  RoleAssignment.peers
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")
