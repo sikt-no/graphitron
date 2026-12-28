@@ -18,7 +18,7 @@ import java.util.Objects;
 /**
  * Emits an {@code @mutation(typeName: DELETE)} field from {@link DeleteQuery}'s rows.
  *
- * <p>The delete's body, {@code public static <field>Call(DataFetchingEnvironment env, DSLContext dsl)},
+ * <p>The delete's body, {@code public static <field>$Call(DataFetchingEnvironment env, DSLContext dsl)},
  * builds each input object the argument holds into the written table's jOOQ record
  * ({@link BuildEmitter#identifyingRecordHelper}), checking that the input fields binding one column
  * agree on it where {@code graphitron_occurrence_identifying_write_overlap} states the column, a
@@ -107,7 +107,7 @@ public final class DeleteEmitter {
      */
     public static Rendered render(DeleteQuery.Row row, OutboxQuery.FieldOutbox outbox, Runtime runtime) {
         var helpers = new ArrayList<MethodSpec>();
-        String recordHelper = row.name() + "Record";
+        String recordHelper = FieldHelperNames.record(row.name());
         helpers.add(BuildEmitter.identifyingRecordHelper(row.build().build(), recordHelper, runtime.decode(),
             row.agree().stream().map(KeyedTables.KeyColumn::javaName).collect(java.util.stream.Collectors.toSet())));
 

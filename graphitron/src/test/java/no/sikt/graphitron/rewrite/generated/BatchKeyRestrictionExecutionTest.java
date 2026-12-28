@@ -82,7 +82,7 @@ class BatchKeyRestrictionExecutionTest {
     void eachActorGetsItsOwnCounts_andAnActorWithNoneGetsNone() {
         // A child list the store loads: one statement for every actor, each actor's rows in its order.
         var actors = List.of(actor(2), actor(1), actor(4));
-        Map<Record1<Integer>, List<Record>> byActor = ActorFetchers.filmCountsLoad(new LinkedHashSet<>(actors),
+        Map<Record1<Integer>, List<Record>> byActor = ActorFetchers.filmCounts$Load(new LinkedHashSet<>(actors),
             env(TestDatabase.dsl(), Map.of(), countFields("ActorCategoryFilmCount")), TestDatabase.dsl());
 
         assertThat(actors.stream().map(a -> byActor.get(a).stream().map(BatchKeyRestrictionExecutionTest::countOf).toList()).toList())
@@ -97,7 +97,7 @@ class BatchKeyRestrictionExecutionTest {
             Selection.of(new Selected("pageInfo", "pageInfo", List.of("ActorCategoryFilmCountsConnection"))));
         var actors = List.of(actor(1), actor(3), actor(4));
         Map<Record1<Integer>, Connections.ActorCategoryFilmCountsConnection> byActor =
-            ActorFetchers.filmCountsByCategoryLoad(new LinkedHashSet<>(actors), env, TestDatabase.dsl());
+            ActorFetchers.filmCountsByCategory$Load(new LinkedHashSet<>(actors), env, TestDatabase.dsl());
         var pages = actors.stream().map(byActor::get).toList();
 
         assertThat(pages.stream().map(p -> p.nodes().stream().map(r -> r.get("category_id", Integer.class)).toList()).toList())
@@ -136,7 +136,7 @@ class BatchKeyRestrictionExecutionTest {
         // to the batch's keys alone, Postgres computes the whole view and reads all seven.
         var statements = new ArrayList<Query>();
         var dsl = recording(statements);
-        ActorFetchers.filmCountsLoad(new LinkedHashSet<>(List.of(actor(1), actor(2))),
+        ActorFetchers.filmCounts$Load(new LinkedHashSet<>(List.of(actor(1), actor(2))),
             env(dsl, Map.of(), countFields("ActorCategoryFilmCount")), dsl);
         assertThat(statements).as("the batch is one statement").hasSize(1);
 

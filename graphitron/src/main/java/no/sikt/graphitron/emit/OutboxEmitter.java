@@ -27,7 +27,7 @@ import java.util.Optional;
 /**
  * Emits the companion method of one {@code @outbox}-carrying write coordinate, and the call to it,
  * from that coordinate's row of {@link OutboxQuery}:
- * {@code static void outbox<Field>(DSLContext tx, DataFetchingEnvironment env, <written> written)}.
+ * {@code static void <field>$Outbox(DSLContext tx, DataFetchingEnvironment env, <written> written)}.
  *
  * <p>The method writes the field's messages, one statement each in directive order, on the
  * transaction the write ran in. A message is an {@code INSERT ... SELECT} into the configured outbox
@@ -44,7 +44,7 @@ import java.util.Optional;
  * directly.
  *
  * <p>A field with {@code @outbox(on: ERROR)} messages gets a second companion,
- * {@code static void outboxFailed<Field>(DSLContext dsl, DataFetchingEnvironment env, Object claimed)}
+ * {@code static void <field>$OutboxFailed(DSLContext dsl, DataFetchingEnvironment env, Object claimed)}
  * ({@link #renderFailed}), which the fetcher registers with the connection carrier before it
  * acquires a connection ({@link #registration}); the carrier runs it after the field's transaction
  * rolled back, handing it the connection to write on and the error the field's {@code @error}
@@ -57,10 +57,10 @@ import java.util.Optional;
  *
  * <p>Where the store states a begin message for the field ({@link OutboxQuery.Begin}), with or without
  * an {@code @outbox}, the field's transaction opens with a third,
- * {@code static void outboxBegin<Field>(DSLContext tx, DataFetchingEnvironment env)}
+ * {@code static void <field>$OutboxBegin(DSLContext tx, DataFetchingEnvironment env)}
  * ({@link #renderBegin}), which writes the field's begin message from bind values only: the
  * arguments, the scope and the session. A field whose service owns its transactions gets a fourth
- * beside it, {@code outboxContinue<Field>}, which writes the same keys under the continuation event
+ * beside it, {@code <field>$OutboxContinue}, which writes the same keys under the continuation event
  * in every transaction after the one its begin message committed in.
  */
 public final class OutboxEmitter {
@@ -82,35 +82,31 @@ public final class OutboxEmitter {
     /** The name of the helper that renders a Java value as a JSON-valued field. */
     public static final String JSON_VALUE_HELPER = "outboxJsonValue";
 
-    /** The companion method's generated name: {@code outbox} and the field's name. */
+    /** The companion method's generated name. */
     public static String methodName(Row row) {
-        var name = row.fieldName();
-        return "outbox" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        return FieldHelperNames.outbox(row.fieldName());
     }
 
-    /** The begin companion's generated name: {@code outboxBegin} and the field's name. */
+    /** The begin companion's generated name. */
     public static String beginMethodName(Begin begin) {
-        var name = begin.fieldName();
-        return "outboxBegin" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        return FieldHelperNames.outboxBegin(begin.fieldName());
     }
 
-    /** The continuation companion's generated name: {@code outboxContinue} and the field's name. */
+    /** The continuation companion's generated name. */
     public static String continuationMethodName(Begin begin) {
-        var name = begin.fieldName();
-        return "outboxContinue" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        return FieldHelperNames.outboxContinue(begin.fieldName());
     }
 
-    /** The failure companion's generated name: {@code outboxFailed} and the field's name. */
+    /** The failure companion's generated name. */
     public static String failedMethodName(Row row) {
-        var name = row.fieldName();
-        return "outboxFailed" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        return FieldHelperNames.outboxFailed(row.fieldName());
     }
 
     /**
      * The fetcher's registration of its failure companion with the connection carrier, placed
      * before the fetcher acquires a connection so a failure to acquire or mount is covered too:
      * {@code OwnedConnections.onFieldRollback(env, List.of(<events>), (dsl, claimed) ->
-     * outboxFailed<Field>(dsl, env, claimed));}. The events name the messages in the carrier's log
+     * <field>$OutboxFailed(dsl, env, claimed));}. The events name the messages in the carrier's log
      * line when they cannot be written.
      *
      * @param ownedConnections the generated connection carrier
@@ -130,7 +126,7 @@ public final class OutboxEmitter {
 
     /**
      * The call to the companion method, for the seam to place after the write inside its
-     * transaction: {@code outbox<Field>(DSL.using(tx), env, <written>);}.
+     * transaction: {@code <field>$Outbox(DSL.using(tx), env, <written>);}.
      */
     public static CodeBlock call(Row row, String txLocal, String writtenLocal) {
         return CodeBlock.builder()
@@ -140,7 +136,7 @@ public final class OutboxEmitter {
 
     /**
      * The call to the begin companion, for the seam to place as the first statement of the field's
-     * transaction body: {@code outboxBegin<Field>(DSL.using(tx), env);}.
+     * transaction body: {@code <field>$OutboxBegin(DSL.using(tx), env);}.
      */
     public static CodeBlock beginCall(Begin begin, String txLocal) {
         return CodeBlock.builder()

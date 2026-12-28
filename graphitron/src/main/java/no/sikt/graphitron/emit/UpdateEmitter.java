@@ -21,7 +21,7 @@ import java.util.function.Function;
 /**
  * Emits an {@code @mutation(typeName: UPDATE)} field from {@link UpdateQuery}'s rows.
  *
- * <p>The update's body, {@code public static <V> <field>Call(DataFetchingEnvironment env, DSLContext dsl)},
+ * <p>The update's body, {@code public static <V> <field>$Call(DataFetchingEnvironment env, DSLContext dsl)},
  * builds each input object the argument holds into the written table's jOOQ record
  * ({@link BuildEmitter#updateRecordHelper}): the columns the client sent marked changed, the input
  * fields binding one column checked to agree where {@code graphitron_occurrence_identifying_write_overlap}
@@ -131,7 +131,7 @@ public final class UpdateEmitter {
      */
     public static Rendered render(UpdateQuery.Row row, OutboxQuery.FieldOutbox outbox, Runtime runtime) {
         var helpers = new ArrayList<MethodSpec>();
-        String recordHelper = row.name() + "Record";
+        String recordHelper = FieldHelperNames.record(row.name());
         var clears = new LinkedHashMap<String, Map<String, String>>();
         for (var clear : row.clears()) {
             clears.computeIfAbsent(clear.inputCoordinate(), k -> new LinkedHashMap<>()).put(clear.column().javaName(), clear.clears());
@@ -152,7 +152,7 @@ public final class UpdateEmitter {
         boolean many = row.many();
         TypeName writtenType = many ? ParameterizedTypeName.get(RESULT, record) : record;
         boolean failsCounting = row.onMiss() == UpdateQuery.OnMiss.FAIL_COUNTING_MISSES;
-        String cellsName = row.name() + "Cells";
+        String cellsName = FieldHelperNames.cells(row.name());
 
         var write = new OwnedTransactionBody.Statements(into -> {
             var b = CodeBlock.builder()
@@ -290,7 +290,7 @@ public final class UpdateEmitter {
 
         switch (row.answer()) {
             case Answer.Records records -> {
-                String liftName = row.name() + "Lift";
+                String liftName = FieldHelperNames.lift(row.name());
                 // The rows written re-read by their keys, one statement for every row, each as the field's
                 // type or, over a table whose rows a column tells apart, as the participant its value
                 // names. An input whose key matched no row, or whose row the read after the commit does

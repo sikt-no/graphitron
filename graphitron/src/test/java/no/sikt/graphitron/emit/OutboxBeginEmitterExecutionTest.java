@@ -166,30 +166,30 @@ class OutboxBeginEmitterExecutionTest {
 
     @Test
     void aConfiguredBegin_writesTheCommonPayload_underTheDefaultEvent() {
-        assertThat(written("Fetchers.outboxBeginWriteInField", Map.of("marker", "m")))
+        assertThat(written("Fetchers.writeInField$OutboxBegin", Map.of("marker", "m")))
             .containsExactly(Map.of("type", "Mutation.writeInField.begin", "execution", "\"" + EXECUTION + "\"",
                 "response", "\"" + ALIAS + "\""));
     }
 
     @Test
     void theContinuation_writesTheSameKeys_underTheContinuationEvent() {
-        assertThat(written("Fetchers.outboxBeginWriteOwn", Map.of("marker", "m")))
+        assertThat(written("Fetchers.writeOwn$OutboxBegin", Map.of("marker", "m")))
             .containsExactly(Map.of("type", "Mutation.writeOwn.begin", "execution", "\"" + EXECUTION + "\"",
                 "response", "\"" + ALIAS + "\""));
-        assertThat(written("Fetchers.outboxContinueWriteOwn", Map.of("marker", "m")))
+        assertThat(written("Fetchers.writeOwn$OutboxContinue", Map.of("marker", "m")))
             .containsExactly(Map.of("type", "Mutation.writeOwn.begin.cont", "execution", "\"" + EXECUTION + "\"",
                 "response", "\"" + ALIAS + "\""));
     }
 
     @Test
     void anOverridingBegin_writesItsOwnMapping_underTheConfiguredEvent() {
-        assertThat(written("Fetchers.outboxBeginFirst", Map.of("marker", "m")))
+        assertThat(written("Fetchers.first$OutboxBegin", Map.of("marker", "m")))
             .containsExactly(Map.of("type", "Context", "marker", "\"m\""));
     }
 
     @Test
     void aConfiguredBegin_toTheFunctionTarget_carriesBothConfiguredPayloads() {
-        assertThat(written("RoutineFetchers.outboxBeginWriteInField", Map.of("marker", "m")))
+        assertThat(written("RoutineFetchers.writeInField$OutboxBegin", Map.of("marker", "m")))
             .containsExactly(Map.of("type", "RoutineContext", "written_by", "routine",
                 "execution", "\"" + EXECUTION + "\"", "response", "\"" + ALIAS + "\"",
                 "where", "\"Mutation.writeInField\""));
@@ -197,7 +197,7 @@ class OutboxBeginEmitterExecutionTest {
 
     @Test
     void theContinuation_toTheFunctionTarget_restatesTheConfiguredBegin() {
-        assertThat(written("RoutineFetchers.outboxContinueWriteOwn", Map.of("marker", "m")))
+        assertThat(written("RoutineFetchers.writeOwn$OutboxContinue", Map.of("marker", "m")))
             .containsExactly(Map.of("type", "RoutineContext.cont", "written_by", "routine",
                 "execution", "\"" + EXECUTION + "\"", "response", "\"" + ALIAS + "\"",
                 "where", "\"Mutation.writeOwn\""));
@@ -211,7 +211,7 @@ class OutboxBeginEmitterExecutionTest {
         begin.put("type", "AppliedContext");
         var continuation = new LinkedHashMap<String, String>(expected);
         continuation.put("type", "AppliedContext.cont");
-        assertThat(written("RoutineFetchers.outboxBeginWriteOwnApplied", Map.of("marker", "m"))).containsExactly(begin);
-        assertThat(written("RoutineFetchers.outboxContinueWriteOwnApplied", Map.of("marker", "m"))).containsExactly(continuation);
+        assertThat(written("RoutineFetchers.writeOwnApplied$OutboxBegin", Map.of("marker", "m"))).containsExactly(begin);
+        assertThat(written("RoutineFetchers.writeOwnApplied$OutboxContinue", Map.of("marker", "m"))).containsExactly(continuation);
     }
 }

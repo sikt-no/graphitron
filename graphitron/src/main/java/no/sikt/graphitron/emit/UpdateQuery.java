@@ -103,11 +103,11 @@ public final class UpdateQuery {
         }
 
         /**
-         * The name of the update's body, the method its frame calls: the field's name and {@code Call},
-         * so it stands apart from the fetcher named after the field.
+         * The name of the update's body, the method its frame calls, apart from the fetcher named after
+         * the field.
          */
         public String bodyName() {
-            return fieldName + "Call";
+            return FieldHelperNames.call(fieldName);
         }
     }
 

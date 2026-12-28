@@ -195,7 +195,7 @@ class InsertEmitterExecutionTest {
                     }
                 };
                 DSLContext tx = DSL.using(configuration.derive(new org.jooq.impl.DefaultExecuteListenerProvider(counting)));
-                Object answered = invoke(field + "Call", env, tx);
+                Object answered = invoke(FieldHelperNames.call(field), env, tx);
                 int written = inserts.get();
                 var fields = new LinkedHashMap<String, Object>(payloads.read("Mutation." + field, answered, tx));
                 var films = read.apply(tx);

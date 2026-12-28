@@ -62,7 +62,7 @@ class OutboxPipelineTest {
 
     @Test
     void companionMethodInsertsOneRowPerMessageFromTheWrittenRows() {
-        var body = method(fetchers(), "outboxCreateFilm");
+        var body = method(fetchers(), "createFilm$Outbox");
         assertThat(body)
             .contains("if (written == null) return;")
             .contains("Tables.OUTBOX.TYPE, ")
@@ -83,7 +83,7 @@ class OutboxPipelineTest {
             null, "outbox_emit", Map.of(),
             Map.of("type", "p_type", "payload", "p_payload"),
             "operation: $scope.operationName"));
-        var body = method(TestSchemaHelper.storeBackedFetchers(tmp, SDL, ctx), "outboxCreateFilm");
+        var body = method(TestSchemaHelper.storeBackedFetchers(tmp, SDL, ctx), "createFilm$Outbox");
 
         assertThat(body)
             .as("the payload is evaluated once; this message reads no column of the written row, so the"
@@ -113,7 +113,7 @@ class OutboxPipelineTest {
                     @outbox(event: "FilmCreated", argMapping: "title: in.title, soker: $session.sokerId")
             }
             """;
-        var body = method(TestSchemaHelper.storeBackedFetchers(tmp, sdl, ctx), "outboxCreateFilm");
+        var body = method(TestSchemaHelper.storeBackedFetchers(tmp, sdl, ctx), "createFilm$Outbox");
 
         assertThat(body)
             .as("a common payload key reads the handle's member through the guarded accessor, on the"
@@ -132,11 +132,11 @@ class OutboxPipelineTest {
         var types = fetchers();
         for (var field : new String[] {"createFilm", "createFilms", "deleteFilm", "deleteFilms"}) {
             // A write's frame calls its body, which holds the transaction.
-            var fetcher = method(types, field + "Call");
+            var fetcher = method(types, field + "$Call");
             assertThat(fetcher)
                 .as(field)
                 .contains("inTransaction(dsl, tx ->")
-                .contains("outbox" + Character.toUpperCase(field.charAt(0)) + field.substring(1)
+                .contains(field + "$Outbox"
                     + "(org.jooq.impl.DSL.using(tx), env, ");
         }
     }

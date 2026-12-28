@@ -196,7 +196,8 @@ public class GraphitronSchemaValidator {
      * coordinates on one type can mint one emitted method. The relation constructor's hard
      * failure is the backstop; this rejection is what an author sees, located at the colliding
      * declarations. The census compares the minted method exactly, so the name this rejection
-     * quotes is the one the generator would emit; it is spelled at the owning class's simple name
+     * quotes is the one the walk would emit, a root the store reads being named injectively and
+     * refused all the same until the walk goes; it is spelled at the owning class's simple name
      * because the census mints its refs with no output package, and an author-facing message should
      * not quote a package prefix that no build would produce.
      *

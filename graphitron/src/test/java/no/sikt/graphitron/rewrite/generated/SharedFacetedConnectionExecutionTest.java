@@ -76,7 +76,7 @@ class SharedFacetedConnectionExecutionTest {
         seeded.put("filmIds", List.of(1, 2, 3, 4, 5));
         seeded.put("first", 10);
 
-        Connections.FilmsByLanguageConnection handed = QueryFetchers.rowsFilmsById(dsl, env(dsl, seeded));
+        Connections.FilmsByLanguageConnection handed = QueryFetchers.filmsById$Rows(dsl, env(dsl, seeded));
         var facetsEnv = env(dsl, seeded, "originalLanguageId");
         assertThat(handed.totalCount(facetsEnv)).isEqualTo(5);
         // Languages 2 twice, then 1 and 3 once, the NULL bucket last.
@@ -86,14 +86,14 @@ class SharedFacetedConnectionExecutionTest {
         var two = new HashMap<String, Object>();
         two.put("filmIds", List.of(2, 3));
         two.put("first", 10);
-        Connections.FilmsByLanguageConnection fewer = QueryFetchers.rowsFilmsById(dsl, env(dsl, two));
+        Connections.FilmsByLanguageConnection fewer = QueryFetchers.filmsById$Rows(dsl, env(dsl, two));
         var fewerEnv = env(dsl, two, "originalLanguageId");
         assertThat(fewer.totalCount(fewerEnv)).isEqualTo(2);
         assertThat(buckets(fewer.facets(fewerEnv))).containsExactly(List.of(2, 2));
 
         var all = new HashMap<String, Object>();
         all.put("first", 10);
-        Connections.FilmsByLanguageConnection every = QueryFetchers.rowsFilms(dsl, env(dsl, all));
+        Connections.FilmsByLanguageConnection every = QueryFetchers.films$Rows(dsl, env(dsl, all));
         var everyEnv = env(dsl, all, "originalLanguageId");
         assertThat(every.totalCount(everyEnv))
             .as("the other producer counts under its own arguments, every film")
@@ -109,7 +109,7 @@ class SharedFacetedConnectionExecutionTest {
         where.put("filmIds", List.of(1, 2, 3, 4, 5));
         where.put("where", Map.of("originalLanguageId", List.of(2)));
         where.put("first", 10);
-        Connections.FilmsByLanguageConnection byWhere = QueryFetchers.rowsFilmsByIdWhere(dsl, env(dsl, where));
+        Connections.FilmsByLanguageConnection byWhere = QueryFetchers.filmsByIdWhere$Rows(dsl, env(dsl, where));
         var whereEnv = env(dsl, where, "originalLanguageId");
         assertThat(byWhere.totalCount(whereEnv)).as("the films where: selects").isEqualTo(2);
         assertThat(buckets(byWhere.facets(whereEnv)))
@@ -120,7 +120,7 @@ class SharedFacetedConnectionExecutionTest {
         length.put("filmIds", List.of(1, 2, 3, 4, 5));
         length.put("filter", Map.of("originalLanguageId", List.of(48)));
         length.put("first", 10);
-        Connections.FilmsByLanguageConnection byLength = QueryFetchers.rowsFilmsByLength(dsl, env(dsl, length));
+        Connections.FilmsByLanguageConnection byLength = QueryFetchers.filmsByLength$Rows(dsl, env(dsl, length));
         var lengthEnv = env(dsl, length, "originalLanguageId");
         assertThat(byLength.totalCount(lengthEnv)).as("the one film 48 long").isEqualTo(1);
         // length is a smallint, so a bucket's value is the column's Short.

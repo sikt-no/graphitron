@@ -229,7 +229,7 @@ class UpdateEmitterExecutionTest {
                     .build();
                 Object answered;
                 try {
-                    answered = invoke(field + "Call", env, tx);
+                    answered = invoke(FieldHelperNames.call(field), env, tx);
                 } catch (RuntimeException e) {
                     thrown[0] = e;
                     left[0] = after.apply(tx);

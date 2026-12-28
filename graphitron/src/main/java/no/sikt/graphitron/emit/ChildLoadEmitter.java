@@ -103,14 +103,14 @@ public final class ChildLoadEmitter {
         return load.list() ? LIST_OF_RECORD : ConnectionConstruction.classOf(names.connectionHelper(), connection);
     }
 
-    /** The body's name: the field's, then {@code Load}. */
+    /** The body's name, from the field's. */
     public static String bodyName(ChildLoadQuery.Load load) {
         return bodyName(load.page().fieldName());
     }
 
-    /** The body's name where the frame calling it is {@code frameName}: the frame's, then {@code Load}. */
+    /** The body's name where the frame calling it is {@code frameName}. */
     public static String bodyName(String frameName) {
-        return frameName + "Load";
+        return FieldHelperNames.load(frameName);
     }
 
     /**
@@ -319,11 +319,11 @@ public final class ChildLoadEmitter {
      * records' keys reach, in the records' order.
      *
      * <pre>{@code
-     * public static List<Record> addFilmsLift(DataFetchingEnvironment env, DSLContext dsl,
+     * public static List<Record> addFilms$Lift(DataFetchingEnvironment env, DSLContext dsl,
      *         List<? extends Record> lifted) {
      *     Set<Record1<Integer>> keys = new LinkedHashSet<>();
      *     for (Record row : lifted) if (row != null) keys.add(row.into(Tables.FILM.FILM_ID));
-     *     Map<Record1<Integer>, Record> answered = keys.isEmpty() ? Map.of() : addFilmsLiftLoad(keys, env, dsl);
+     *     Map<Record1<Integer>, Record> answered = keys.isEmpty() ? Map.of() : addFilms$Lift$Load(keys, env, dsl);
      *     List<Record> value = new ArrayList<>(lifted.size());
      *     for (Record row : lifted) value.add(row == null ? null : answered.get(row.into(Tables.FILM.FILM_ID)));
      *     return value;

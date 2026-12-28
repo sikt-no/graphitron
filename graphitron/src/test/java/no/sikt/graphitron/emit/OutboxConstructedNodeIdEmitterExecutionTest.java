@@ -122,7 +122,7 @@ class OutboxConstructedNodeIdEmitterExecutionTest {
             TestDatabase.dsl().transaction(configuration -> {
                 DSLContext tx = DSL.using(configuration);
                 try {
-                    methods.get("outboxReassign").invoke(null, tx, env, null);
+                    methods.get("reassign$Outbox").invoke(null, tx, env, null);
                 } catch (InvocationTargetException e) {
                     throw e.getCause() instanceof RuntimeException r ? r : new RuntimeException(e.getCause());
                 }

@@ -291,4 +291,42 @@ class SingleRecordPayloadDmlTest {
             .fetchOne().value1();
         assertThat(dbTitle).isEqualTo(upsertedMarker);
     }
+
+    /**
+     * A field named as a neighbour's generated helper would be, were the helper's name only the
+     * neighbour's and a suffix or prefix, answers beside it. The class compiling is most of the proof:
+     * a helper sharing a fetcher's name makes the registration's method reference ambiguous.
+     */
+    @Test
+    void aFieldNamedAsItsNeighboursHelperAnswersBesideIt() {
+        String m = randomMarker("HELPER-NAME");
+        var written = execute("""
+            mutation {
+                createFilmPayload(in: { title: "%1$s", languageId: 1 }) { film { title } }
+                createFilmPayloadCall(in: { title: "%1$s", languageId: 1 }) { film { title } }
+                createFilm(in: { title: "%1$s", languageId: 1 }) { title }
+                createFilmLift(in: { title: "%1$s", languageId: 1 }) { title }
+            }
+            """.formatted(m));
+        var film = Map.of("title", m);
+        assertThat(written).isEqualTo(Map.of("createFilmPayload", Map.of("film", film),
+            "createFilmPayloadCall", Map.of("film", film), "createFilm", film, "createFilmLift", film));
+
+        var read = execute("""
+            {
+                films(rating: G) { title }
+                rowsFilms(rating: G) { title }
+                actorFilmsPayload(actorId: 1, minLength: 1) { films { title } }
+                actorFilmsPayloadCall(actorId: 1, minLength: 1) { films { title } }
+                languageByKey(language_id: [1]) { films { title } filmsLoad { title } }
+            }
+            """);
+        assertThat((java.util.List<Map<String, Object>>) read.get("films")).isNotEmpty();
+        assertThat((java.util.List<Map<String, Object>>) read.get("rowsFilms"))
+            .containsExactlyInAnyOrderElementsOf((java.util.List<Map<String, Object>>) read.get("films"));
+        assertThat(read.get("actorFilmsPayloadCall")).isNotNull().isEqualTo(read.get("actorFilmsPayload"));
+        assertThat((java.util.List<Map<String, Object>>) read.get("languageByKey")).isNotEmpty().allSatisfy(language ->
+            assertThat((java.util.List<Map<String, Object>>) language.get("filmsLoad"))
+                .containsExactlyInAnyOrderElementsOf((java.util.List<Map<String, Object>>) language.get("films")));
+    }
 }

@@ -93,7 +93,7 @@ class OutboxCompanionTest {
             var written = insertedFilm(tx, "companion-written");
             int id = written.get(no.sikt.graphitron.rewrite.test.jooq.public_.Tables.FILM.FILM_ID);
 
-            MutationFetchers.outboxCreateFilmOutbox(tx,
+            MutationFetchers.createFilmOutbox$Outbox(tx,
                 env("Op", "mine", Map.of("in", Map.of("title", "companion-written"))), written);
 
             var created = messages(tx, "FilmCreated");
@@ -117,7 +117,7 @@ class OutboxCompanionTest {
         inRolledBackTransaction(tx -> {
             var written = insertedFilm(tx, "companion-bare");
 
-            MutationFetchers.outboxCreateFilmOutbox(tx, env(null, null, Map.of("in", Map.of())), written);
+            MutationFetchers.createFilmOutbox$Outbox(tx, env(null, null, Map.of("in", Map.of())), written);
 
             assertThat(messages(tx, "FilmCreated").getFirst())
                 .containsEntry("operation", null)
@@ -129,7 +129,7 @@ class OutboxCompanionTest {
     @Test
     void aWriteThatMatchedNothingWritesNoMessage() {
         inRolledBackTransaction(tx -> {
-            MutationFetchers.outboxCreateFilmOutbox(tx,
+            MutationFetchers.createFilmOutbox$Outbox(tx,
                 env("Op", null, Map.of("in", Map.of("title", "none"))), null);
 
             assertThat(messages(tx, "FilmCreated")).isEmpty();
@@ -144,7 +144,7 @@ class OutboxCompanionTest {
             // An aborted transaction refuses every statement after it, the message's included.
             assertThatThrownBy(() -> tx.execute("select 1 / 0")).isInstanceOf(DataAccessException.class);
 
-            assertThatThrownBy(() -> MutationFetchers.outboxCreateFilmOutbox(tx,
+            assertThatThrownBy(() -> MutationFetchers.createFilmOutbox$Outbox(tx,
                 env("Op", null, Map.of("in", Map.of("title", "x"))), written))
                 .isInstanceOf(ErrorRouter.OutboxEmitException.class)
                 .hasCauseInstanceOf(DataAccessException.class);

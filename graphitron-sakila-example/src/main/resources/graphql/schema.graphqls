@@ -417,6 +417,8 @@ type Query {
         textRating: TextRating @field(name: "TEXT_RATING"),
         maxRentalRate: Float @field(name: "RENTAL_RATE")
     ): [Film!]!
+    # Named as the read of films would be, were a prefix and its name all it carried.
+    rowsFilms(rating: MpaaRating @field(name: "RATING")): [Film!]!
     filmById(film_id: [ID] @lookupKey): [Film]!
     # @pivot coexistence fixtures: the TranslatedTexts projection type is reached three ways in
     # this schema — through the Film/FilmActor @pivot fields, as an ordinary nested object on
@@ -935,6 +937,9 @@ type Query {
         @defaultOrder(fields: [{name: "rental_rate", path: [{table: "film"}]}], direction: DESC)
     # A routine read returning a payload: the call captures the film keys, the data field re-reads them.
     actorFilmsPayload(actorId: Int!, minLength: Int!): ActorFilmsPayload
+        @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    # Named as the body of the field above would be, were its name and a suffix all it carried.
+    actorFilmsPayloadCall(actorId: Int!, minLength: Int!): ActorFilmsPayload
         @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
     # The same routine read and a @service returning one payload type.
     sharedFilmsPayloadOfActor(actorId: Int!, minLength: Int!): SharedFilmsPayload
@@ -4414,6 +4419,8 @@ type Language @table(name: "language") {
     enumLiteralPivotSecond: EnumLiteralSharedText @reference(path: [{key: "film_language_id_fkey"}])
         @pivot(on: "title", value: "rating", vocabulary: "EnumLiteralSharedTitle")
     films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    # Named as the read of films by its parents' keys would be, were its name and a suffix all it carried.
+    filmsLoad: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
     # The @splitQuery form of Query.filmsByRentalRate: language 1's partition holds the 2.99 tie,
     # so the appended film_id has to reach the batched ROW_NUMBER() and seek as well.
     filmsByRentalRate(
@@ -6590,6 +6597,19 @@ type Mutation {
             argMapping: "pInventoryId: inventoryId, pCustomerId: customerId"
         )
         @reference(path: [{table: "rental"}])
+    # Named as the routine's call and its rows' re-read would be, were a suffix all their names carried.
+    rentFilmCall(inventoryId: Int!, customerId: Int!): [Rental!]!
+        @routine(
+            name: "rent_film"
+            argMapping: "pInventoryId: inventoryId, pCustomerId: customerId"
+        )
+        @reference(path: [{table: "rental"}])
+    rentFilmLift(inventoryId: Int!, customerId: Int!): [Rental!]!
+        @routine(
+            name: "rent_film"
+            argMapping: "pInventoryId: inventoryId, pCustomerId: customerId"
+        )
+        @reference(path: [{table: "rental"}])
 
     # The hop-less routine carrier: the same rent_film write returning a payload carrier
     # instead of the chained @table. Step 1 captures the routine's returned rental_id under
@@ -6991,6 +7011,10 @@ type Mutation {
     # ids instead; see deleteFilmsIdCarrier below. The row is gone after the statement and
     # RETURNING carries only the key, so a full @table projection is impossible.
     createFilmPayload(in: FilmCreateInput!): FilmPayload @mutation(typeName: INSERT, table: "film")
+    # Named as the generated helpers of the fields beside them would be if a field's name and a suffix
+    # were all they carried: the body of createFilmPayload, and the re-read of createFilm.
+    createFilmPayloadCall(in: FilmCreateInput!): FilmPayload @mutation(typeName: INSERT, table: "film")
+    createFilmLift(in: FilmCreateInput!): Film @mutation(typeName: INSERT)
     updateFilmPayload(in: FilmUpdateInput!): FilmPayload @mutation(typeName: UPDATE, table: "film")
     # Non-null payload carrier with no errors field: an over-long title fails the column-length
     # check as a top-level error, which on a non-null root field nulls data.

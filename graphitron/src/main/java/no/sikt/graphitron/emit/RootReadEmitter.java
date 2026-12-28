@@ -29,7 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * The body of a root read the store states whole: {@code public static <V> rows<Field>(DSLContext dsl,
+ * The body of a root read the store states whole: {@code public static <V> <field>$Rows(DSLContext dsl,
  * DataFetchingEnvironment env)}, rendered from {@link RootQuery}'s plain values alone. A read is where its
  * rows come from, a table or a table-valued routine called with its arguments and stepped on from its
  * result, and what is done with them: the root's condition method over the table the rows are read off,

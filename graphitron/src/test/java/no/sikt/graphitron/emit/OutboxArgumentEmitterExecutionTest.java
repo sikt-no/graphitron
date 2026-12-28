@@ -153,11 +153,11 @@ class OutboxArgumentEmitterExecutionTest {
     }
 
     private static Map<String, String> listed(Map<String, Object> arguments) {
-        return payload("outboxListed", "Listed", arguments);
+        return payload("listed$Outbox", "Listed", arguments);
     }
 
     private static Map<String, String> recast(Map<String, Object> arguments) {
-        return payload("outboxRecast", "Recast", arguments);
+        return payload("recast$Outbox", "Recast", arguments);
     }
 
     /** An argument map that may hold a {@code null}, which {@link Map#of} refuses. */

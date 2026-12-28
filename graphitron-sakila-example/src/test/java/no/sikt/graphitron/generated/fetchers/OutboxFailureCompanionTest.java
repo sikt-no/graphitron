@@ -95,7 +95,7 @@ class OutboxFailureCompanionTest {
 
         var mounted = mounted("alice");
         var env = env(Map.of("in", Map.of("title", title, "languageId", 999999)));
-        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env, claimed(violation, env));
+        MutationFetchers.insertFilmReportingFailure$OutboxFailed(mounted, env, claimed(violation, env));
 
         assertThat(messages(title)).singleElement().satisfies(row -> assertThat(row)
             .as("the foreign key violation is the union member mapped to 23503")
@@ -113,7 +113,7 @@ class OutboxFailureCompanionTest {
 
         var mounted = mounted("alice");
         var env = env(Map.of("in", Map.of("title", title)));
-        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env, claimed(violation, env));
+        MutationFetchers.insertFilmReportingFailure$OutboxFailed(mounted, env, claimed(violation, env));
 
         assertThat(messages(title)).singleElement().satisfies(row -> assertThat(row)
             .containsEntry("kind", "FilmInsertValueMissing")
@@ -127,7 +127,7 @@ class OutboxFailureCompanionTest {
         var title = "failure-companion-" + UUID.randomUUID();
 
         var mounted = mounted("bob");
-        MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted, env(Map.of("in", Map.of("title", title))),
+        MutationFetchers.insertFilmReportingFailure$OutboxFailed(mounted, env(Map.of("in", Map.of("title", title))),
             null);
 
         assertThat(messages(title)).singleElement().satisfies(row -> assertThat(row)
@@ -142,7 +142,7 @@ class OutboxFailureCompanionTest {
         var title = "outbox-failure-refused-on-write";
 
         var mounted = mounted("alice");
-        assertThatThrownBy(() -> MutationFetchers.outboxFailedInsertFilmReportingFailure(mounted,
+        assertThatThrownBy(() -> MutationFetchers.insertFilmReportingFailure$OutboxFailed(mounted,
                 env(Map.of("in", Map.of("title", title))), null))
             .isInstanceOf(ErrorRouter.OutboxEmitException.class);
         assertThat(messages(title)).isEmpty();
@@ -152,7 +152,7 @@ class OutboxFailureCompanionTest {
     void withoutAMountedSession_nothingIsWritten() {
         var title = "failure-companion-" + UUID.randomUUID();
 
-        assertThatThrownBy(() -> MutationFetchers.outboxFailedInsertFilmReportingFailure(dsl,
+        assertThatThrownBy(() -> MutationFetchers.insertFilmReportingFailure$OutboxFailed(dsl,
                 env(Map.of("in", Map.of("title", title))), null))
             .as("a $session key needs the handle the carrier mounted")
             .isInstanceOf(ErrorRouter.OutboxEmitException.class);

@@ -304,7 +304,7 @@ class ChildLoadEmitterExecutionTest {
     void everyParentsListIsOneStatementEachInItsOwnOrderWithEveryRowItReaches() {
         var ran = rolledBack(tx -> {
             streams(tx);
-            return load(tx, "eventsListLoad", Map.of(), List.of(), Tables.JTI_EVENT_STREAM.STREAM_ID, A, B, C);
+            return load(tx, "eventsList$Load", Map.of(), List.of(), Tables.JTI_EVENT_STREAM.STREAM_ID, A, B, C);
         });
         assertThat(ran.statements()).as("one list for every parent, one Note and one Badge lookup across them")
             .isEqualTo(3);
@@ -320,7 +320,7 @@ class ChildLoadEmitterExecutionTest {
     void aPlainChildsListIsOneStatementOfItsTypesProjection() {
         var ran = rolledBack(tx -> {
             streams(tx);
-            return load(tx, "rowsListLoad", Map.of(), List.of(), Tables.JTI_EVENT_STREAM.STREAM_ID, A, B, C);
+            return load(tx, "rowsList$Load", Map.of(), List.of(), Tables.JTI_EVENT_STREAM.STREAM_ID, A, B, C);
         });
         assertThat(ran.statements()).as("one list for every parent and no lookup").isEqualTo(1);
         assertThat(ran.listIds(A)).containsExactly(930111, 930112, 930113, 930114);
@@ -332,7 +332,7 @@ class ChildLoadEmitterExecutionTest {
     void aPlainChildsPagesAreOneStatementOfItsTypesProjectionKeptToNoParticipant() {
         var ran = rolledBack(tx -> {
             streams(tx);
-            return load(tx, "rowsLoad", Map.of("first", 2), A, B, C);
+            return load(tx, "rows$Load", Map.of("first", 2), A, B, C);
         });
         assertThat(ran.statements()).as("one page for every parent and no lookup").isEqualTo(1);
         assertThat(ran.ids(A)).containsExactly(930111, 930112);
@@ -375,7 +375,7 @@ class ChildLoadEmitterExecutionTest {
     void everyParentsFacetsAreOneGroupedStatementBucketedUnderItsOwnRows() {
         var read = rolledBack(tx -> {
             streams(tx);
-            var ran = load(tx, "eventsFacetedLoad", Map.of("first", 1), List.of("edges", "nodes", "kind", "note"),
+            var ran = load(tx, "eventsFaceted$Load", Map.of("first", 1), List.of("edges", "nodes", "kind", "note"),
                 Tables.JTI_EVENT_STREAM.STREAM_ID, A, B, C);
             var counted = counting(tx);
             try {
@@ -440,14 +440,14 @@ class ChildLoadEmitterExecutionTest {
             untitled(tx, 930112);
             untitled(tx, 930123);
             var out = new LinkedHashMap<String, Object>();
-            var prefixed = load(tx, "eventsWhereLoad", Map.of("titlePrefix", "event 93011"), A, B, C);
+            var prefixed = load(tx, "eventsWhere$Load", Map.of("titlePrefix", "event 93011"), A, B, C);
             out.put("prefixed", prefixed);
             out.put("prefixedCounts", counts(tx, prefixed, A, B, C));
-            out.put("filtered", load(tx, "eventsWhereLoad", Map.of("filter", Map.of("titlePrefix", "event 93012")),
+            out.put("filtered", load(tx, "eventsWhere$Load", Map.of("filter", Map.of("titlePrefix", "event 93012")),
                 A, B, C));
-            out.put("noted", load(tx, "eventsWhereLoad", Map.of("notePrefix", "stream"), A, B, C));
-            out.put("compared", load(tx, "eventsWhereLoad", Map.of("title", "event 930113"), A, B, C));
-            var unfiltered = load(tx, "eventsWhereLoad", Map.of(), A, B, C);
+            out.put("noted", load(tx, "eventsWhere$Load", Map.of("notePrefix", "stream"), A, B, C));
+            out.put("compared", load(tx, "eventsWhere$Load", Map.of("title", "event 930113"), A, B, C));
+            var unfiltered = load(tx, "eventsWhere$Load", Map.of(), A, B, C);
             out.put("unfiltered", unfiltered);
             out.put("unfilteredCounts", counts(tx, unfiltered, A, B, C));
             return out;
@@ -483,7 +483,7 @@ class ChildLoadEmitterExecutionTest {
         no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures.RECEIVED.clear();
         var ran = rolledBack(tx -> {
             streams(tx);
-            return load(tx, "eventsOfBatchLoad", Map.of("first", 5), A, B);
+            return load(tx, "eventsOfBatch$Load", Map.of("first", 5), A, B);
         });
         assertThat(no.sikt.graphitron.rewrite.test.conditions.EventConditionFixtures.RECEIVED)
             .as("one call, inside the one page statement, handed both streams")
@@ -498,7 +498,7 @@ class ChildLoadEmitterExecutionTest {
     void aPathOpeningOnAConditionBackToItsOwnTableIsJoinedFromTheParentsKey() {
         var ran = rolledBack(tx -> {
             streams(tx);
-            var loaded = load(tx, "sameStreamLoad", Map.of("first", 3), Tables.JTI_EVENT.EVENT_ID, 930111, 930121);
+            var loaded = load(tx, "sameStream$Load", Map.of("first", 3), Tables.JTI_EVENT.EVENT_ID, 930111, 930121);
             return new Object[] {loaded, counts(tx, loaded, 930111, 930121)};
         });
         var loaded = (Ran) ran[0];
@@ -516,7 +516,7 @@ class ChildLoadEmitterExecutionTest {
         var ran = rolledBack(tx -> {
             streams(tx);
             event(tx, 930131, "PLAIN");
-            return load(tx, "streamsLoad", Map.of("first", 2), Tables.JTI_EVENT.STREAM_ID, A, B, 930131);
+            return load(tx, "streams$Load", Map.of("first", 2), Tables.JTI_EVENT.STREAM_ID, A, B, 930131);
         });
         assertThat(ran.statements()).as("one page for every parent").isEqualTo(1);
         assertThat(ran.ids(A, Tables.JTI_EVENT_STREAM.STREAM_ID)).containsExactly(A);
@@ -607,7 +607,7 @@ class ChildLoadEmitterExecutionTest {
 
     /** Calls the keyed page of {@code Stream.events} with one key per stream, in one batch. */
     private static Ran load(DSLContext tx, Map<String, Object> arguments, int... streams) {
-        return load(tx, "eventsLoad", arguments, streams);
+        return load(tx, "events$Load", arguments, streams);
     }
 
     /** Calls the keyed page {@code body} with one key per stream, in one batch. */

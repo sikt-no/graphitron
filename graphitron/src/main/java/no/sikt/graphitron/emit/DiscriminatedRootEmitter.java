@@ -33,7 +33,7 @@ import java.util.List;
  * base columns its page-read fields are, each base column once under its own name.
  *
  * <pre>{@code
- * public static List<Record> rowsParties(DSLContext dsl, DataFetchingEnvironment env) {
+ * public static List<Record> parties$Rows(DSLContext dsl, DataFetchingEnvironment env) {
  *     Party partyTable = Tables.PARTY;
  *     Condition knownValues = <party_kind in ('INDIVIDUAL', 'COMPANY')>;
  *     Condition condition = DSL.noCondition().and(knownValues);
@@ -43,7 +43,7 @@ import java.util.List;
  *     fields.add(partyTable.PARTY_ID);
  *     fields.add(partyTable.DISPLAY_NAME);
  *     Result<Record> page = dsl.select(fields).from(partyTable).where(condition).orderBy(orderBy).fetch();
- *     return rowsPartiesParticipants(env, dsl, page);
+ *     return parties$RowsParticipants(env, dsl, page);
  * }
  * }</pre>
  *

@@ -127,7 +127,7 @@ class ConnectionProducersExecutionTest {
         arguments.put("filmIds", List.of(1, 2, 3));
         arguments.put("first", 2);
         var dsl = TestDatabase.dsl();
-        Connections.FilmsConnection page = QueryFetchers.rowsFilms(dsl, env(dsl, arguments));
+        Connections.FilmsConnection page = QueryFetchers.films$Rows(dsl, env(dsl, arguments));
 
         assertThat(page.nodes()).hasSize(2).allSatisfy(node ->
             assertThat(node.fields()).extracting(Field::getName).contains(FILM.FILM_ID.getName())
@@ -145,7 +145,7 @@ class ConnectionProducersExecutionTest {
         arguments.put("first", 2);
         var env = env(dsl, arguments);
 
-        Connections.FilmsConnection page = QueryFetchers.rowsFilms(dsl, env);
+        Connections.FilmsConnection page = QueryFetchers.films$Rows(dsl, env);
         assertThat(statements).as("the page is one statement").hasValue(1);
 
         var edges = page.edges();
@@ -165,7 +165,7 @@ class ConnectionProducersExecutionTest {
 
         // The next page, after the last cursor: film 3 alone, with a page behind it.
         arguments.put("after", info.endCursor());
-        Connections.FilmsConnection next = QueryFetchers.rowsFilms(dsl, env(dsl, arguments));
+        Connections.FilmsConnection next = QueryFetchers.films$Rows(dsl, env(dsl, arguments));
         assertThat(next.nodes()).extracting(ConnectionProducersExecutionTest::filmKeyOf).containsExactly(3);
         assertThat(next.pageInfo().hasNextPage()).isFalse();
         assertThat(next.pageInfo().hasPreviousPage()).isTrue();
@@ -179,7 +179,7 @@ class ConnectionProducersExecutionTest {
 
         var films = List.of(film(1), film(2), film(3));
         Map<Record1<Integer>, Connections.ActorsConnection> byFilm =
-            FilmFetchers.actorsLoad(new java.util.LinkedHashSet<>(films), env, dsl);
+            FilmFetchers.actors$Load(new java.util.LinkedHashSet<>(films), env, dsl);
         var pages = films.stream().map(byFilm::get).toList();
         assertThat(statements).as("the batch's pages are one statement").hasValue(1);
 

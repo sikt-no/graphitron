@@ -692,11 +692,11 @@ public final class ServiceEmission {
         var call = calls.get(coordinate);
         var lift = Optional.ofNullable(rereads.get(coordinate));
         var methods = new ArrayList<MethodSpec>();
-        String bodyName = fieldName + "Call";
+        String bodyName = FieldHelperNames.call(fieldName);
         Optional<CallEmitter.Lift> liftRef = Optional.empty();
         if (lift.isPresent()) {
             var load = lift.get();
-            String liftName = fieldName + "Lift";
+            String liftName = FieldHelperNames.lift(fieldName);
             // The records the call hands back re-read by their keys, every parent's in one statement,
             // each as the field's type or, where a column of the shared table tells its participants
             // apart, as the participant its value names.
@@ -720,7 +720,7 @@ public final class ServiceEmission {
                         + coordinate + " a re-read as " + load.page().returnType() + " answering no row per record"
                         + " or not as that participant");
                 }
-                String liftName = fieldName + typed.typeName() + "Lift";
+                String liftName = FieldHelperNames.lift(fieldName, typed.typeName());
                 var reread = ChildLoadEmitter.reread(load, runtime.names(), liftName, ChildLoadEmitter.Handed.LIST);
                 methods.add(reread.body());
                 methods.addAll(reread.helpers());
@@ -739,7 +739,7 @@ public final class ServiceEmission {
         try {
             emitted = (CallEmitter.Result.Emitted) CallEmitter.body(call, fills.get(coordinate),
                 builds.getOrDefault(coordinate, Map.of()), runtime.fill(),
-                liftsAfterCommit ? fieldName + "Answer" : bodyName, frameKey,
+                liftsAfterCommit ? FieldHelperNames.answer(fieldName) : bodyName, frameKey,
                 liftsAfterCommit ? Optional.empty() : liftRef, liftsAfterCommit ? Optional.empty() : members,
                 validates ? Optional.of(runtime.validation()) : Optional.empty(),
                 commits && !wrapsCall ? Optional.of(runtime.routing().ownedConnections()) : Optional.empty());
@@ -759,7 +759,7 @@ public final class ServiceEmission {
                 + " admits one on a mutation field only");
         }
         if (wrapsCall) {
-            String wrapper = fieldName + "Written";
+            String wrapper = FieldHelperNames.written(fieldName);
             written.addAll(written(outbox.get(), emitted.body(), wrapper, runtime.fetchersClass(), validates,
                 serviceControlled.contains(coordinate)));
             if (liftsAfterCommit) {

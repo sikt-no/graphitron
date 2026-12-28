@@ -20,7 +20,7 @@ import java.util.function.Function;
 /**
  * Emits an {@code @mutation(typeName: INSERT)} field from {@link InsertQuery}'s rows.
  *
- * <p>The insert's body, {@code public static <V> <field>Call(DataFetchingEnvironment env, DSLContext dsl)},
+ * <p>The insert's body, {@code public static <V> <field>$Call(DataFetchingEnvironment env, DSLContext dsl)},
  * builds each input object the argument holds into the written table's jOOQ record
  * ({@link BuildEmitter#recordHelper}), the columns the client sent marked changed and the rest left to
  * the table's defaults, then writes them all in one {@code INSERT ... VALUES ... RETURNING} statement,
@@ -37,10 +37,10 @@ import java.util.function.Function;
  * that key. An empty list runs no statement.
  *
  * <pre>{@code
- * public static List<Record> addFilmsCall(DataFetchingEnvironment env, DSLContext dsl) throws Exception {
+ * public static List<Record> addFilms$Call(DataFetchingEnvironment env, DSLContext dsl) throws Exception {
  *     Object argument = env.getArgument("in");
  *     List<FilmRecord> records = new ArrayList<>();
- *     for (Object in : argument == null ? List.of() : (List<?>) argument) records.add(addFilmsRecord((Map<String, ?>) in));
+ *     for (Object in : argument == null ? List.of() : (List<?>) argument) records.add(addFilms$Record((Map<String, ?>) in));
  *     if (records.isEmpty()) return List.of();
  *     Result<FilmRecord> inserted = OwnedConnections.commitWrite(env, GraphitronTransactionProvider.inTransaction(dsl, tx -> {
  *         List<Field<?>> columns = ...; // the columns any record touched
@@ -48,7 +48,7 @@ import java.util.function.Function;
  *         return DSL.using(tx).insertInto(Tables.FILM, columns).valuesOfRows(rows).returning(Tables.FILM.FILM_ID).fetch();
  *     }));
  *     List<FilmRecord> rows = inserted;
- *     return addFilmsLift(env, dsl, rows);
+ *     return addFilms$Lift(env, dsl, rows);
  * }
  * }</pre>
  *
@@ -123,7 +123,7 @@ public final class InsertEmitter {
                                   Runtime runtime) {
         var columns = row.build();
         var helpers = new ArrayList<MethodSpec>();
-        String recordHelper = row.name() + "Record";
+        String recordHelper = FieldHelperNames.record(row.name());
         helpers.add(BuildEmitter.recordHelper(columns.build(), recordHelper, runtime.decode()));
 
         var record = recordClass(row);
@@ -195,7 +195,7 @@ public final class InsertEmitter {
 
         switch (row.answer()) {
             case Answer.Records records -> {
-                String liftName = row.name() + "Lift";
+                String liftName = FieldHelperNames.lift(row.name());
                 // The rows written re-read by their keys, one statement for every row, each as the field's
                 // type or, over a table whose rows a column tells apart, as the participant its value
                 // names. A row written that the read after the commit does not find, deleted or hidden by

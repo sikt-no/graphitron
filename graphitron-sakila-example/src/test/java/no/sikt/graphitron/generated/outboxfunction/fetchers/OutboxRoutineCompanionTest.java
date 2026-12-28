@@ -80,7 +80,7 @@ class OutboxRoutineCompanionTest {
         inRolledBackTransaction(tx -> {
             var written = insertedFilm(tx, "routine-companion");
 
-            MutationFetchers.outboxCreateFilmRoutine(tx, env("Op"), written);
+            MutationFetchers.createFilmRoutine$Outbox(tx, env("Op"), written);
 
             var rows = messages(tx);
             assertThat(rows).hasSize(1);
@@ -94,7 +94,7 @@ class OutboxRoutineCompanionTest {
     @Test
     void aWriteThatMatchedNothingCallsNothing() {
         inRolledBackTransaction(tx -> {
-            MutationFetchers.outboxCreateFilmRoutine(tx, env("Op"), null);
+            MutationFetchers.createFilmRoutine$Outbox(tx, env("Op"), null);
 
             assertThat(messages(tx)).isEmpty();
         });
@@ -107,7 +107,7 @@ class OutboxRoutineCompanionTest {
             // An aborted transaction refuses every statement after it, the routine's call included.
             assertThatThrownBy(() -> tx.execute("select 1 / 0")).isInstanceOf(DataAccessException.class);
 
-            assertThatThrownBy(() -> MutationFetchers.outboxCreateFilmRoutine(tx, env("Op"), written))
+            assertThatThrownBy(() -> MutationFetchers.createFilmRoutine$Outbox(tx, env("Op"), written))
                 .isInstanceOf(ErrorRouter.OutboxEmitException.class)
                 .hasCauseInstanceOf(DataAccessException.class);
         });

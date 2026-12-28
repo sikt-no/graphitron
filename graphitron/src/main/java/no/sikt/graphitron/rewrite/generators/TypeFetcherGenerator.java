@@ -1295,7 +1295,7 @@ public class TypeFetcherGenerator {
 
             @Override
             public String launcherMethod(String parentType, String fieldName) {
-                return units.launcherMethod(parentType, fieldName).methodName();
+                return no.sikt.graphitron.emit.FieldHelperNames.rows(fieldName);
             }
 
             @Override
@@ -1455,7 +1455,7 @@ public class TypeFetcherGenerator {
         var row = read.get();
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var fetchers = className(units.fetchers(ctx.parentTypeName()));
-        String bodyName = field.name() + "Call";
+        String bodyName = no.sikt.graphitron.emit.FieldHelperNames.call(field.name());
         var rendered = no.sikt.graphitron.emit.RoutinePayloadEmitter.body(row, rows, bodyName,
             new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(
                 no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage), outputPackage));
@@ -2083,13 +2083,13 @@ public class TypeFetcherGenerator {
                 + " no frame beside it; the rows reach emission framed"));
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var coordinate = graphql.schema.FieldCoordinates.coordinates(ctx.parentTypeName(), field.name());
-        String bodyName = field.name() + "Call";
+        String bodyName = no.sikt.graphitron.emit.FieldHelperNames.call(field.name());
         var fetchers = className(units.fetchers(ctx.parentTypeName()));
         Optional<no.sikt.graphitron.emit.CallEmitter.Lift> liftRef = Optional.empty();
         var lift = routineWrites.liftFor(row);
         if (lift.isPresent()) {
             var load = lift.get();
-            String liftName = field.name() + "Lift";
+            String liftName = no.sikt.graphitron.emit.FieldHelperNames.lift(field.name());
             // The rows the routine returns re-read by their keys, every row in one statement.
             var reread = no.sikt.graphitron.emit.ChildLoadEmitter.reread(load, rootReadNames(units, outputPackage),
                 liftName, no.sikt.graphitron.emit.ChildLoadEmitter.Handed.of(true, load.list()));
