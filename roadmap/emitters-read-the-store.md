@@ -1534,6 +1534,18 @@ the store is not, each emitter's query being its own.
       fits neither. Today the store accepts `interface Searchable @table(name: "film")` with `Actor`
       on `actor` under a root `@service`, and the generator crashes in `CallEmitter`. A joined-table
       interface, with `@discriminate` and participants on detail tables, is untouched.
+      Taken up 2026-12-28. The defect is the type's, raised at the interface's declaration in `table-types`
+      beside `PARTICIPANTS_SHARE_A_TABLE`, under a code of its own, whether or not a field returns the
+      interface; the manual already states the rule (`polymorphic-types.adoc`). Ruled (Alf, 2026-12-28:
+      "1. enig 2. ok"): (1) the sole member on the interface's own table, valid, which today puts both the
+      target lift and a participant lift under a root `@service` and so reaches the `CallEmitter` throw, is
+      pinned as a scenario and fixed here: the per-participant lift arm takes only a target that binds no
+      table, the arms disjoint by construction, and `LOOKUP_KEY_ON_UNBOUND_TYPE`'s clause on an interface
+      naming a table of its own goes the same way; (2) one finding per error: the off-table members are a
+      stored `table-types` relation that the defect and the participant rule both read, and the participant
+      rule writes no row for such a member, so the occurrence readers fall silent rather than each learning
+      the predicate. `root-read-refusals`, `faceted-connection-unsupported` and `filter-term-no-route` are
+      built on the refused shape and are rebuilt.
     * **Every producer states what a record it hands over holds** `open`, held by no session. Ruled
       2026-12-18, carried from the closed UPDATE node, whose text at `5804a2103~1` holds the ruling
       in full: a write states its `RETURNING` columns and a service the whole record, and a field
