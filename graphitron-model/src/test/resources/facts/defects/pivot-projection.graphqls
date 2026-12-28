@@ -1,0 +1,93 @@
+# A @pivot answers one plain object per parent, a nullable scalar of one type per slot. Film.asText and
+# Film.asUnion return no object, Film.asRow a type bound to a table and Film.asError an @error type, each
+# reported at the field; the slots of a bound type are not judged, the type being the mistake.
+# Titles.nob is non-null, Titles.all non-null and a list, Titles.status an enum: each at the slot, once though two
+# pivots return Titles, the detail the first of them. Mixed declares two scalars and every slot of it is
+# told so. Film.byNoEnum's vocabulary names an object type, and Film.byUnknown's nothing.
+#
+# The near misses draw nothing: Film.fine is a pivot over a type with nullable strings, non-null itself; Film.scripts
+# has slots of one custom scalar;
+# and Facts, whose length is non-null and whose fields are of two scalars, is reached by a nesting field
+# alone, where neither is a mistake.
+
+type Film @table(name: "film") {
+  asText: String @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  asUnion: Either @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  asRow: Language @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  asError: Oops @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  taglines: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "tagline_txt")
+  mixed: Mixed @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  byNoEnum: Texts
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "lang_code", value: "title_txt", vocabulary: "Texts")
+  byUnknown: Texts
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak")
+
+  fine: Texts!
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "lang_code", value: "title_txt", vocabulary: "Lang")
+  scripts: Scripts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  facts: Facts
+}
+
+type Language @table(name: "language") { name: String! }
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+union Either = Language | Actor
+type Oops @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Titles { nob: String! all: [String]! status: Status nno: String }
+enum Status { DRAFT FINAL }
+type Mixed { nob: String nno: Int }
+type Texts { nob: String nno: String }
+scalar Text
+type Scripts { nob: Text nno: Text }
+enum Lang { nob nno }
+type Facts { title: String length: Int! }
+
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'PIVOT%'", rows: """
+  code,                        coordinate
+  PIVOT_PROJECTION_NOT_OBJECT, Film.asText
+  PIVOT_PROJECTION_NOT_OBJECT, Film.asUnion
+  PIVOT_PROJECTION_BOUND,      Film.asRow
+  PIVOT_PROJECTION_BOUND,      Film.asError
+  PIVOT_SLOT_NON_NULL,         Titles.nob
+  PIVOT_SLOT_NON_NULL,         Titles.all
+  PIVOT_SLOT_NOT_SCALAR,       Titles.all
+  PIVOT_SLOT_NOT_SCALAR,       Titles.status
+  PIVOT_SLOT_TYPES_DIFFER,     Mixed.nob
+  PIVOT_SLOT_TYPES_DIFFER,     Mixed.nno
+  PIVOT_VOCABULARY_NOT_ENUM,   Film.byNoEnum
+  PIVOT_VOCABULARY_NOT_ENUM,   Film.byUnknown
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code LIKE 'PIVOT%'", rows: """
+  code,                        detail
+  PIVOT_PROJECTION_NOT_OBJECT, String
+  PIVOT_PROJECTION_NOT_OBJECT, Either
+  PIVOT_PROJECTION_BOUND,      Language
+  PIVOT_PROJECTION_BOUND,      Oops
+  PIVOT_SLOT_NON_NULL,         Film.taglines
+  PIVOT_SLOT_NON_NULL,         Film.taglines
+  PIVOT_SLOT_NOT_SCALAR,       Film.taglines
+  PIVOT_SLOT_NOT_SCALAR,       Film.taglines
+  PIVOT_SLOT_TYPES_DIFFER,     nob: String
+  PIVOT_SLOT_TYPES_DIFFER,     nno: Int
+  PIVOT_VOCABULARY_NOT_ENUM,   Texts
+  PIVOT_VOCABULARY_NOT_ENUM,   Sprak
+  """)
+
+# A bound type draws what it would without the @pivot too: a path that does not arrive at its table, and
+# an @error type read off a row, one at a time. Nothing else here draws anything beside the pivot's codes.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code NOT LIKE 'PIVOT%'", rows: """
+  code,                    coordinate
+  NO_ROUTE_TO_TARGET,      Film.asRow
+  ERRORS_FIELD_NOT_A_LIST, Film.asError
+  ERRORS_IN_A_ROW,         Film.asError
+  """)

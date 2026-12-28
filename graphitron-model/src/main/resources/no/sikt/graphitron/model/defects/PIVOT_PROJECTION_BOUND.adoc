@@ -1,0 +1,5 @@
+Reported at the field, the detail naming the type it returns.
+
+The fields of a type bound with `@table` read that table's row, and those of an `@error` type read an exception. A pivot's slots read neither: each is an aggregate over the rows at the end of the field's path. A plain type is free to be used both ways, by a pivot and as an ordinary nested object.
+
+*Next step.* Return a plain object type whose fields are the slots, or drop `@pivot` to read the table's rows as they are. See xref:directives/pivot.adoc[`@pivot`].

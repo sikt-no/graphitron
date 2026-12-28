@@ -1,0 +1,5 @@
+Reported at the field, the detail naming the type it returns.
+
+A pivot turns rows into columns: it answers one object per parent, with a field for each value of the `on:` column it picks out. A scalar, an enum, an interface or a union has no such fields to fill.
+
+*Next step.* Return an object type with one nullable scalar field per value. See xref:directives/pivot.adoc[`@pivot`].

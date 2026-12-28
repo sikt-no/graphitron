@@ -1,0 +1,5 @@
+Reported at the path element, the detail saying what it is. Valid: a pivot could aggregate the rows any path reaches.
+
+Graphitron generates a pivot only over the rows one foreign key reaches from its parent. A longer path, a step joined by a condition and a `@routine` step are not generated yet.
+
+*Instead.* Reach the table with one step along a foreign key. See the xref:directives/pivot.adoc[`@pivot` constraints].

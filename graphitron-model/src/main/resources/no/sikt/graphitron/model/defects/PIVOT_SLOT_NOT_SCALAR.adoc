@@ -1,0 +1,5 @@
+Reported at the slot, the detail naming a `@pivot` field that returns its type.
+
+Every slot holds one aggregate of the pivot's `value:` column, which is one scalar value. A list, an object or an enum cannot hold it.
+
+*Next step.* Declare the slot as a single scalar, or move the field to another type. See xref:directives/pivot.adoc[`@pivot`].

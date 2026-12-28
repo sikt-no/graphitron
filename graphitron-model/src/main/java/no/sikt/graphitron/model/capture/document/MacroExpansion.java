@@ -183,7 +183,7 @@ public final class MacroExpansion {
             GRAPHITRON_TYPE_ARRIVAL.ARRIVAL_CLASS);
         connectionShape(dsl, graphName, touchedAt);
         // Last, the defects judging what was just written.
-        EntryDefects.derive(dsl, graphName, EntryDefects.MACRO_EXPANSION);
+        EntryDefects.derive(dsl, graphName, EntryDefects.MACRO_EXPANSION, EntryDefects.PIVOT_FIELDS);
     }
 
     /**

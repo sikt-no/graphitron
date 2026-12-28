@@ -1,0 +1,5 @@
+Reported at the `@pivot`, the detail giving the name as written.
+
+`vocabulary:` names the enum that says which token each slot picks out: a slot takes the enum value of its own name, and the token is that value's `@field(name:)`, or the name itself. The name given here is no enum in the schema, so it is misspelt or names a type of another kind.
+
+*Next step.* Name an enum with a value for each slot, or leave `vocabulary:` out where the slots' names are the tokens. See xref:directives/pivot.adoc[`@pivot`].

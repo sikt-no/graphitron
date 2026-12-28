@@ -1,0 +1,5 @@
+Reported at each slot, the detail naming the slot and its scalar.
+
+All slots of a pivot read the same `value:` column, so they are all of the same type.
+
+*Next step.* Give every slot the scalar the `value:` column maps to. Values from two columns are two pivots, each with a type of its own. See xref:directives/pivot.adoc[`@pivot`].

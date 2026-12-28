@@ -1,0 +1,5 @@
+Reported at the `@pivot`, the detail naming the field.
+
+A pivot aggregates the rows of another table that belong to its parent's row, and the field's `@reference` is what names that table. The type the field returns has no table, so there is none to infer. A field inherits the path the same-named field of an interface its type implements writes, and is then not reported.
+
+*Next step.* Add a `@reference` with one step to the table holding the `on:` and `value:` columns. See xref:directives/reference.adoc[`@reference`] and xref:directives/pivot.adoc[`@pivot`].
