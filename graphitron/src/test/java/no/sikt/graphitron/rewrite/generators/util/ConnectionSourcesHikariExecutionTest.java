@@ -59,7 +59,7 @@ class ConnectionSourcesHikariExecutionTest {
     @BeforeEach
     void openPool() {
         var config = new HikariConfig();
-        config.setDataSource(TestDatabase.dataSource());
+        config.setDataSource(TestDatabase.ownDataSource());
         config.setMaximumPoolSize(1);
         config.setMinimumIdle(1);
         config.setConnectionTimeout(5_000);

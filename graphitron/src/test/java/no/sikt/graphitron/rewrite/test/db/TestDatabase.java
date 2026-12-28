@@ -36,6 +36,20 @@ public final class TestDatabase {
         return dataSource;
     }
 
+    /**
+     * A data source of its own over the shared database, for a test that hands one to something
+     * configuring it: a pool sets its login timeout on the data source it is given, and on the shared
+     * one that timeout would hold for every test in the JVM after it.
+     */
+    public static synchronized javax.sql.DataSource ownDataSource() {
+        dsl();
+        var own = new PGSimpleDataSource();
+        own.setUrl(dataSource.getUrl());
+        own.setUser(dataSource.getUser());
+        own.setPassword(dataSource.getPassword());
+        return own;
+    }
+
     /** The shared database's {@code DSLContext}, the database started on the first call. */
     public static synchronized DSLContext dsl() {
         if (dsl == null) {
