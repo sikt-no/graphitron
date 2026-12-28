@@ -4359,7 +4359,7 @@ class FieldBuilder {
     private GraphitronField classifyRootField(GraphQLFieldDefinition fieldDef, String parentTypeName) {
         if (fieldDef.hasAppliedDirective(DIR_PIVOT)) {
             throw new IllegalStateException("@pivot on the root field " + parentTypeName + "."
-                + fieldDef.getName() + ", which the store refuses as PIVOT_AT_ROOT before the walk reads it");
+                + fieldDef.getName() + ", which the store refuses before the walk reads it");
         }
         if (ctx.isMutationRoot(parentTypeName)) {
             return classifyMutationField(fieldDef, parentTypeName);

@@ -579,17 +579,13 @@ public final class EntryDefects {
     public static final Rule PATH_CLAIMS =
         Rule.file("graphitron", "path-claims", "graphitron_path_claim_entry_defect_rule");
 
-    /** What a {@code @pivot}'s field says alone that no pivot can be: its type's kind, its path, its vocabulary, its arguments. */
-    public static final Rule PIVOT_FIELDS =
-        Rule.file("graphitron", "macro-expansion", "graphitron_pivot_field_entry_defect_rule");
-
     /** What a pivot's projection type and its slots say that no pivot can be. */
     public static final Rule PIVOT_PROJECTIONS =
         Rule.file("graphitron", "table-types", "graphitron_pivot_projection_entry_defect_rule");
 
-    /** A pivot's path that is not one step along a foreign key. */
-    public static final Rule PIVOT_PATHS =
-        Rule.file("graphitron", "path-claims", "graphitron_pivot_path_entry_defect_rule");
+    /** What a {@code @pivot}'s field says that no pivot can be, its place, type, path, arguments and condition among it. */
+    public static final Rule PIVOTS =
+        Rule.file("graphitron", "path-claims", "graphitron_pivot_entry_defect_rule");
 
     /**
      * The fetchers stage's rule, {@link Fetchers}: the fetchers' and results' defects. The stage raises

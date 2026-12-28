@@ -150,7 +150,7 @@ UNION ALL
 -- stands aside where ARGUMENT_UNBOUND, COLUMN_UNRESOLVED or MEMBER_UNKNOWN is stored at the
 -- occurrence or a step above it, one cause drawing one code. A read through a list and a component
 -- taken at a deferred site are their own deferrals, raised by occurrence-tenants, and win over it.
--- Only occurrence-tenants' and macro-expansion's stored rows are read, graphitron_entry_defect being declared split by its
+-- Only occurrence-tenants' and path-claims' stored rows are read, graphitron_entry_defect being declared split by its
 -- stage column: a COLUMN_UNRESOLVED another stage raises, a sort key's at occurrence-orderings or a
 -- record input field's at occurrence-depth-defects, is not, and draws this code beside it.
 SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
@@ -203,7 +203,7 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
    -- No ARGUMENT_UNBOUND, COLUMN_UNRESOLVED or MEMBER_UNKNOWN occurrence-tenants stored at the
    -- occurrence or a step above it, at the step's declaration or at the @field written on it, the
    -- positions those codes are raised at, which occurrence-tenants has staged, pruned and merged by
-   -- the time this rule runs, nor the ARGUMENT_UNBOUND macro-expansion stored at a @pivot's argument.
+   -- the time this rule runs, nor the ARGUMENT_UNBOUND path-claims stored at a @pivot's argument.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
                      JOIN graphitron_occurrence so ON so.graph_name = s.graph_name AND so.coordinate = s.step_coordinate
                      JOIN graphql_ast_element_entry se
@@ -211,7 +211,7 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                      JOIN graphitron_entry_defect d
                        ON d.graph_name = se.graph_name AND d.source_name = se.source_name
                       AND d.source_line = se.source_line AND d.source_column = se.source_column
-                      AND d.graph_name = ?1 AND d.stage IN ('macro-expansion', 'occurrence-tenants')
+                      AND d.graph_name = ?1 AND d.stage IN ('path-claims', 'occurrence-tenants')
                       AND d.code IN ('ARGUMENT_UNBOUND', 'COLUMN_UNRESOLVED', 'MEMBER_UNKNOWN')
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
@@ -222,6 +222,6 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                      JOIN graphitron_entry_defect d
                        ON d.graph_name = da.graph_name AND d.source_name = da.source_name
                       AND d.source_line = da.source_line AND d.source_column = da.source_column
-                      AND d.graph_name = ?1 AND d.stage IN ('macro-expansion', 'occurrence-tenants')
+                      AND d.graph_name = ?1 AND d.stage IN ('path-claims', 'occurrence-tenants')
                       AND d.code IN ('ARGUMENT_UNBOUND', 'COLUMN_UNRESOLVED', 'MEMBER_UNKNOWN')
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)

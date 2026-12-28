@@ -15,6 +15,10 @@
 # on a field claiming CONSTRUCT it is a conflict all the same, stated by its own arm, with the
 # CONSTRUCT claim under it; the path to a type with no table there is that conflict, not
 # REFERENCE_WITHOUT_TARGET_TABLE.
+# A @pivot is a binding claim too, PIVOT: a conflict beside a @service, path or none, and beside every
+# other claim, a split field's @lookupKey, a @routine at the root or below and a write among them. Film.pivotAlone,
+# with its @reference and @splitQuery, is no conflict, those being no claims, nor is
+# Film.pivotAndKey: inline below a root a @lookupKey claims nothing, and its argument is the one refused.
 
 type Film @table(name: "film") {
   title: String
@@ -49,8 +53,23 @@ type Film @table(name: "film") {
   "A @construct and a @field(name:) are two binding claims, and neither outranks the other."
   constructAndNamed: LanguageStub @construct(argMapping: "language_id: language_id")
     @field(name: "original_language_id")
+  pivotAndService: Texts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+  pivotAndServiceAlone: Texts @pivot(on: "lang_code", value: "title_txt")
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+  pivotAndNamed: Texts @field(name: "title") @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  pivotAndComputed: Texts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions", method: "isEnglish"})
+  pivotAndNodeId: Texts @nodeId @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  pivotAndConstruct: Texts @construct(argMapping: "nob: title") @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  pivotAlone: Texts @splitQuery @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  pivotOverRoutine: Texts @routine(name: "film_fn") @pivot(on: "lang_code", value: "title_txt")
+  pivotAndKey(id: ID @lookupKey): Texts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  pivotSplitAndKey(id: ID @lookupKey): Texts @splitQuery @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
   splitRoutineAndKey(film_id: [Int!] @lookupKey): [Film]! @splitQuery @routine(name: "film_fn")
 }
+
+type Texts { nob: String }
 
 type LanguageStub {
   languageId: Int @field(name: "language_id")
@@ -96,6 +115,10 @@ type Query {
   serviceRoutineAndKey(id: ID @lookupKey): Film
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
     @routine(name: "film_fn")
+  pivotAtRootAndNamed: Texts @field(name: "title") @pivot(on: "lang_code", value: "title_txt")
+  routineAndPivot: Texts @routine(name: "film_fn") @pivot(on: "lang_code", value: "title_txt")
+  serviceAndPivot: Texts @pivot(on: "lang_code", value: "title_txt")
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
   serviceAndKey(id: ID @lookupKey): Film
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
   node(id: ID!): Node
@@ -103,6 +126,7 @@ type Query {
 }
 
 type Mutation {
+  writeAndPivot: Texts @mutation(typeName: INSERT) @pivot(on: "lang_code", value: "title_txt")
   writeAndService: Film @mutation(typeName: INSERT)
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
   upsertAndService: Film @mutation(typeName: UPSERT)
@@ -118,18 +142,30 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   CLAIMS_CONFLICT,         Film.constructAndService
   CLAIMS_CONFLICT,         Film.constructAndSplitQuery
   CLAIMS_CONFLICT,         Film.namedAndComputed
+  CLAIMS_CONFLICT,         Film.pivotAndComputed
+  CLAIMS_CONFLICT,         Film.pivotAndConstruct
+  CLAIMS_CONFLICT,         Film.pivotAndNamed
+  CLAIMS_CONFLICT,         Film.pivotAndNodeId
+  CLAIMS_CONFLICT,         Film.pivotAndService
+  CLAIMS_CONFLICT,         Film.pivotAndServiceAlone
   CLAIMS_CONFLICT,         Film.readNamedId
   CLAIMS_CONFLICT,         Film.readTwice
   CLAIMS_CONFLICT,         Film.serviceAndNodeId
   CLAIMS_CONFLICT,         Film.serviceAndLateral
   CLAIMS_CONFLICT,         Film.serviceAndReader
   CLAIMS_CONFLICT,         Film.serviceAndSplitRoutine
+  CLAIMS_CONFLICT,         Film.pivotOverRoutine
+  CLAIMS_CONFLICT,         Film.pivotSplitAndKey
   ROUTINE_LOOKUP_DEFERRED, Film.splitRoutineAndKey
   CLAIMS_CONFLICT,         Mutation.upsertAndService
+  CLAIMS_CONFLICT,         Mutation.writeAndPivot
   CLAIMS_CONFLICT,         Mutation.writeAndService
   ROUTINE_LOOKUP_DEFERRED, Query.routineAndKey
   ROUTINE_LOOKUP_DEFERRED, Query.routineChainAndKey
+  CLAIMS_CONFLICT,         Query.pivotAtRootAndNamed
+  CLAIMS_CONFLICT,         Query.routineAndPivot
   CLAIMS_CONFLICT,         Query.serviceAndKey
+  CLAIMS_CONFLICT,         Query.serviceAndPivot
   CLAIMS_CONFLICT,         Query.serviceAndRoutine
   CLAIMS_CONFLICT,         Query.serviceAndRoutineChain
   CLAIMS_CONFLICT,         Query.serviceRoutineAndKey
@@ -172,6 +208,21 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
   CLAIMS_CONFLICT,         Film.constructAndSplitQuery, CONSTRUCT
   CLAIMS_CONFLICT,         Film.namedAndComputed,       COLUMN
   CLAIMS_CONFLICT,         Film.namedAndComputed,       EXPRESSION
+  CLAIMS_CONFLICT,         Film.pivotAndComputed,       EXPRESSION
+  CLAIMS_CONFLICT,         Film.pivotAndComputed,       PIVOT
+  CLAIMS_CONFLICT,         Film.pivotAndConstruct,      CONSTRUCT
+  CLAIMS_CONFLICT,         Film.pivotAndConstruct,      PIVOT
+  CLAIMS_CONFLICT,         Film.pivotOverRoutine,       PIVOT
+  CLAIMS_CONFLICT,         Film.pivotSplitAndKey,       LOOKUP
+  CLAIMS_CONFLICT,         Film.pivotSplitAndKey,       PIVOT
+  CLAIMS_CONFLICT,         Film.pivotAndNamed,          COLUMN
+  CLAIMS_CONFLICT,         Film.pivotAndNamed,          PIVOT
+  CLAIMS_CONFLICT,         Film.pivotAndNodeId,         NODE_ID
+  CLAIMS_CONFLICT,         Film.pivotAndNodeId,         PIVOT
+  CLAIMS_CONFLICT,         Film.pivotAndService,        PIVOT
+  CLAIMS_CONFLICT,         Film.pivotAndService,        SERVICE
+  CLAIMS_CONFLICT,         Film.pivotAndServiceAlone,   PIVOT
+  CLAIMS_CONFLICT,         Film.pivotAndServiceAlone,   SERVICE
   CLAIMS_CONFLICT,         Film.readNamedId,            EXPRESSION
   CLAIMS_CONFLICT,         Film.readNamedId,            NODE_ID
   CLAIMS_CONFLICT,         Film.readTwice,              EXPRESSION
@@ -185,14 +236,22 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
   ROUTINE_LOOKUP_DEFERRED, Film.splitRoutineAndKey,     LOOKUP
   CLAIMS_CONFLICT,         Mutation.upsertAndService,   SERVICE
   CLAIMS_CONFLICT,         Mutation.upsertAndService,   UPSERT
+  CLAIMS_CONFLICT,         Mutation.writeAndPivot,      INSERT
+  CLAIMS_CONFLICT,         Mutation.writeAndPivot,      PIVOT
   CLAIMS_CONFLICT,         Mutation.writeAndService,    INSERT
   CLAIMS_CONFLICT,         Mutation.writeAndService,    SERVICE
   ROUTINE_LOOKUP_DEFERRED, Query.routineAndKey,         LOOKUP
   ROUTINE_LOOKUP_DEFERRED, Query.routineAndKey,         ROUTINE
   ROUTINE_LOOKUP_DEFERRED, Query.routineChainAndKey,    LOOKUP
   ROUTINE_LOOKUP_DEFERRED, Query.routineChainAndKey,    ROUTINE
+  CLAIMS_CONFLICT,         Query.pivotAtRootAndNamed,   COLUMN
+  CLAIMS_CONFLICT,         Query.pivotAtRootAndNamed,   PIVOT
+  CLAIMS_CONFLICT,         Query.routineAndPivot,       PIVOT
+  CLAIMS_CONFLICT,         Query.routineAndPivot,       ROUTINE
   CLAIMS_CONFLICT,         Query.serviceAndKey,         LOOKUP
   CLAIMS_CONFLICT,         Query.serviceAndKey,         SERVICE
+  CLAIMS_CONFLICT,         Query.serviceAndPivot,       PIVOT
+  CLAIMS_CONFLICT,         Query.serviceAndPivot,       SERVICE
   CLAIMS_CONFLICT,         Query.serviceAndRoutine,     ROUTINE
   CLAIMS_CONFLICT,         Query.serviceAndRoutine,     SERVICE
   CLAIMS_CONFLICT,         Query.serviceAndRoutineChain, ROUTINE
@@ -204,14 +263,22 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
   CLAIMS_CONFLICT,         Unreached.serviceAndNodeId,  SERVICE
   """)
 
-# The path steps a claim defect is about, the @routines no claim holds: Film.serviceAndLateral's and
-# Film.serviceAndSplitRoutine's under their conflicts, and Film.splitRoutineAndKey's under its
+# The path steps a claim defect is about, the @routines no claim holds: Film.serviceAndLateral's,
+# Film.serviceAndSplitRoutine's and Film.pivotOverRoutine's under their conflicts, and Film.splitRoutineAndKey's under its
 # deferral.
 extend schema @expectEquals(relation: "graphitron_entry_defect_path_step", rows: """
   code
   CLAIMS_CONFLICT
   CLAIMS_CONFLICT
+  CLAIMS_CONFLICT
   ROUTINE_LOOKUP_DEFERRED
+  """)
+
+# A pivot in conflict is told that alone, and not what it would lack or how the other claim takes a
+# path or an argument.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "(code LIKE 'PIVOT%' OR code LIKE '%REFERENCE%' OR code IN ('EXTERNAL_FIELD_PATH_UNSUPPORTED', 'ARGUMENT_UNBOUND')) AND (coordinate LIKE 'Film.pivot%' OR coordinate LIKE '%Pivot%')", rows: """
+  code,             coordinate
+  ARGUMENT_UNBOUND, Film.pivotAndKey(id:)
   """)
 
 # What the producer claims make of the one the conflict leaves alone.

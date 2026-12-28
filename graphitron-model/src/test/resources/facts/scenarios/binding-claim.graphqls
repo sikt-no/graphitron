@@ -1,4 +1,4 @@
-"A binding claim is what a field, input field or argument claims it binds to, by the element and the kind, not by the directive that said it: @field(name:) a column, @nodeId a node id, @externalField an expression. What the claim names rides along, null for a bare @nodeId, whose node type the binding infers, and for an expression. A @field(name:) beside a @nodeId on an output field is what the id is encoded from, a target of that claim and no column claim of its own. An element claiming nothing has no row."
+"A binding claim is what a field, input field or argument claims it binds to, by the element and the kind, not by the directive that said it: @field(name:) a column, @nodeId a node id, @externalField an expression, @pivot an aggregate. What the claim names rides along, null for a bare @nodeId, whose node type the binding infers, for an expression and for a pivot. A @field(name:) beside a @nodeId on an output field is what the id is encoded from, a target of that claim and no column claim of its own. An element claiming nothing has no row."
 
 interface Node { id: ID! }
 
@@ -12,7 +12,11 @@ type Film implements Node @table(name: "film") @node {
   "An expression: a claim naming nothing, the method being the binding's."
   isEnglish: Boolean
     @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions"})
+  "A pivot: a claim naming nothing, its columns being the entry's."
+  titles: Texts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
 }
+
+type Texts { nob: String }
 
 "An @error type's id read from its accessor, the @field naming it."
 type FilmInvalid @error(handlers: [{handler: GENERIC, className: "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException"}]) {
@@ -41,6 +45,7 @@ extend schema @expectEquals(relation: "graphitron_binding_claim", where: """
   Film.id,                        , NODE_ID,
   Film.name,                 title, COLUMN,
   Film.isEnglish,                 , EXPRESSION,
+  Film.titles,                    , PIVOT,
   FilmInvalid.attemptedFilm, Film,  NODE_ID,    attemptedId
   FilmFilter.filmId,         Film,  NODE_ID,
   FilmFilter.name,           title, COLUMN,

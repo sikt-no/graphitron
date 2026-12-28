@@ -70,7 +70,7 @@ import static org.jooq.impl.DSL.when;
  *
  * <p>Runs after the targets are written and before the paths that follow the claims. Last, the
  * claims each element's conflict rule weighs, {@code graphitron_claim_contender}, then the defects the
- * claims judge, {@link EntryDefects#PATH_CLAIMS} and {@link EntryDefects#PIVOT_PATHS}, and the claims
+ * claims judge, {@link EntryDefects#PATH_CLAIMS} and {@link EntryDefects#PIVOTS}, and the claims
  * and steps under them.
  */
 public final class PathClaims {
@@ -188,7 +188,7 @@ public final class PathClaims {
         var c = GRAPHITRON_CLAIM_CONTENDER;
         RuleText.stage(dsl, c, c.getPrimaryKey().getFields(), List.of(c.GRAPH_NAME, c.COORDINATE, c.KIND),
             noCondition(), "graphitron", "path-claims", "graphitron_claim_contender_rule", graphName);
-        EntryDefects.derive(dsl, graphName, EntryDefects.PATH_CLAIMS, EntryDefects.PIVOT_PATHS);
+        EntryDefects.derive(dsl, graphName, EntryDefects.PATH_CLAIMS, EntryDefects.PIVOTS);
         EntryDefectClaims.derive(dsl, graphName, EntryDefects.PATH_CLAIMS.stage());
     }
 

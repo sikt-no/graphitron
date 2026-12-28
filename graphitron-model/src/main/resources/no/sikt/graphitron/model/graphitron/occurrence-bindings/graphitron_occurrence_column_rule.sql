@@ -43,10 +43,10 @@ SELECT DISTINCT o.graph_name,
    AND c.spelling_upper = UPPER(s.spelling) AND c.reach = 1
  WHERE o.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
-                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER'))
+                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER', 'PIVOT'))
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                     WHERE d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
-                      AND d.directive_name IN ('service', 'routine', 'pivot'))
+                      AND d.directive_name IN ('service', 'routine'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id ni
                     WHERE ni.graph_name = o.graph_name AND ni.coordinate = o.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po

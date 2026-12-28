@@ -1,7 +1,7 @@
 -- Pivot defect rule: the rows the table-types stage writes into graphitron_entry_defect for a pivot's
 -- projection type and its slots, which are judged only where the type is no table's. For example a slot
 -- declared String! on the type a @pivot field returns gives one PIVOT_SLOT_NON_NULL row at the slot.
--- A field with a @service is left alone: the service produces its value and the @pivot reads nothing.
+-- A field with a @service is left alone, the two being a CLAIMS_CONFLICT.
 -- A pivot returning a type that is a table's row or an @error, at the field: its fields read that row
 -- or that exception, and a slot reads an aggregate. A type a @service also hands back is no such type,
 -- its fields being read off whichever object or row reached them. One a @routine fills is

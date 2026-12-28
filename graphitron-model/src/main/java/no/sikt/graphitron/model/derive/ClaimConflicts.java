@@ -22,6 +22,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
+import static org.jooq.impl.DSL.notExists;
+import static org.jooq.impl.DSL.selectOne;
 
 /**
  * The build's errors for the claim defects: each {@code CLAIMS_CONFLICT} and
@@ -123,11 +125,15 @@ public final class ClaimConflicts {
             .forEach(r -> out.computeIfAbsent(new Site(r.value1(), r.value2(), r.value3(), r.value4()),
                 k -> new TreeSet<>()).add(AuthoredClaim.ROUTINE.directive()));
         var w = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED.as("w");
+        // A @reference or @splitQuery beside a @pivot is the pivot's own.
+        var pv = GRAPHITRON_CLAIM.as("pv");
         dsl.selectDistinct(ec.SOURCE_NAME, ec.SOURCE_LINE, ec.SOURCE_COLUMN, ec.CODE, w.DIRECTIVE_NAME)
             .from(ec)
             .join(w).on(w.GRAPH_NAME.eq(ec.GRAPH_NAME), w.COORDINATE.eq(ec.COORDINATE),
                 w.DIRECTIVE_NAME.in(BESIDE_CONSTRUCT))
-            .where(ec.GRAPH_NAME.eq(graphName), ec.KIND.eq("CONSTRUCT"), ec.CODE.eq(CONFLICT))
+            .where(ec.GRAPH_NAME.eq(graphName), ec.KIND.eq("CONSTRUCT"), ec.CODE.eq(CONFLICT),
+                notExists(selectOne().from(pv).where(pv.GRAPH_NAME.eq(ec.GRAPH_NAME),
+                    pv.COORDINATE.eq(ec.COORDINATE), pv.KIND.eq("PIVOT"))))
             .forEach(r -> out.computeIfAbsent(new Site(r.value1(), r.value2(), r.value3(), r.value4()),
                 k -> new TreeSet<>()).add(r.value5()));
         return out;

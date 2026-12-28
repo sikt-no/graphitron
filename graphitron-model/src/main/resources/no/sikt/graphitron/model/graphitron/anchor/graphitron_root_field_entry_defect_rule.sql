@@ -94,18 +94,6 @@ SELECT fr.graph_name, fr.source_name, fr.source_line, fr.source_column,
                     WHERE sv.graph_name = fr.graph_name AND sv.coordinate = fr.coordinate
                       AND sv.directive_name = 'service'))
 UNION ALL
--- A @pivot on a root field, of any operation, at the @pivot: a pivot folds an aggregate of the rows
--- its path reaches into its parent's row, and a root field has no parent row to fold it into. The
--- detail is the field.
-SELECT pv.graph_name, pv.source_name, pv.source_line, pv.source_column,
-       'PIVOT_AT_ROOT' AS code, pv.coordinate AS detail, 'anchor' AS stage
-  FROM graphql_directive_application pv
-  JOIN graphql_field_element fe
-    ON fe.graph_name = pv.graph_name AND fe.coordinate = pv.coordinate
-  JOIN graphql_root_operation ro
-    ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
- WHERE pv.graph_name = ?1 AND (pv.directive_name = 'pivot' AND pv.source_name IS NOT NULL)
-UNION ALL
 -- A field on the subscription root, at the field's own declaration. Meaningful under the
 -- specification and under the directives alike: graphitron generates no subscription resolver
 -- yet, so an author works around it rather than fixing it. Keyed on the root operation and not on

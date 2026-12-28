@@ -28,7 +28,8 @@ SELECT r.graph_name,
 UNION ALL
 -- An @externalField whose field also writes a @reference path: the expression would bind at the
 -- path's landing, which the binding does not state yet, so it is deferred rather than bound at the
--- source table the path leaves. Reported at the @reference, the directive to remove.
+-- source table the path leaves. Reported at the @reference, the directive to remove. The
+-- path of a @pivot beside it is the pivot's, and the two directives are a CLAIMS_CONFLICT.
 SELECT ref.graph_name,
        ref.source_name,
        ref.source_line,
@@ -40,7 +41,9 @@ SELECT ref.graph_name,
   JOIN graphitron_directive_application_authored ref
     ON ref.graph_name = x.graph_name AND ref.coordinate = x.coordinate
    AND ref.directive_name = 'reference'
- WHERE ref.graph_name = ?1 AND (x.kind = 'EXPRESSION' AND ref.source_line IS NOT NULL)
+ WHERE ref.graph_name = ?1 AND (x.kind = 'EXPRESSION' AND ref.source_line IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim pv
+                    WHERE pv.graph_name = x.graph_name AND pv.coordinate = x.coordinate AND pv.kind = 'PIVOT'))
 UNION ALL
 -- A @condition's parameter nothing binds, at the reference the @condition names its method by: once
 -- per written directive, the detail the first such parameter.

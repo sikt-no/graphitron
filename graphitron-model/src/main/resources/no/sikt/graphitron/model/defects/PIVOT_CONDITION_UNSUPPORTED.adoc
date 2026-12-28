@@ -1,0 +1,5 @@
+Reported at the `@condition`. Valid: a pivot could aggregate only the rows a condition admits.
+
+Graphitron generates a pivot over every row its path reaches from the parent, and calls no condition method for it, so the rows the condition was written to leave out would be aggregated with the rest.
+
+*Instead.* Reach a view that holds only the rows wanted, with a foreign key jOOQ knows. See the xref:directives/pivot.adoc[`@pivot` constraints].

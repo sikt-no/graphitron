@@ -4688,20 +4688,20 @@ CREATE TABLE graphitron_binding_claim (
   -- The claim it details, whose prune takes this row with it.
   FOREIGN KEY (graph_name, coordinate, kind, claimer)
     REFERENCES graphitron_claim (graph_name, coordinate, kind, claimer) ON DELETE CASCADE,
-  CHECK (kind IN ('COLUMN', 'NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER', 'CONSTRUCT')),
+  CHECK (kind IN ('COLUMN', 'NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER', 'CONSTRUCT', 'PIVOT')),
   -- An expression names nothing here; its method is the binding's. Nor does a voucher, which its
   -- marker's own relations state, nor a construct, whose mapping graphitron_construct_slot pairs
-  -- with the slots it fills.
-  CHECK (kind NOT IN ('EXPRESSION', 'VOUCHER', 'CONSTRUCT') OR named IS NULL),
+  -- with the slots it fills, nor a pivot, whose columns graphitron_ast_pivot_entry holds.
+  CHECK (kind NOT IN ('EXPRESSION', 'VOUCHER', 'CONSTRUCT', 'PIVOT') OR named IS NULL),
   -- Only a node id has somewhere else to put its decoded value.
   CHECK (kind = 'NODE_ID' OR target_name IS NULL)
 );
 COMMENT ON TABLE graphitron_binding_claim IS 'What one binding claim names: one row per binding claim in graphitron_claim. For example a field carrying @field(name: "title") has a COLUMN row naming title, and an input field carrying @nodeId(typeName: "Film") @field(name: "film") a NODE_ID row naming Film with film as its target.';
 COMMENT ON COLUMN graphitron_binding_claim.graph_name IS 'the owning graph''s partition, carried from the claim';
 COMMENT ON COLUMN graphitron_binding_claim.coordinate IS 'the declared element claiming, as graphitron_element spells it: Film.title, FilmInput.title or Query.films(title:)';
-COMMENT ON COLUMN graphitron_binding_claim.kind IS 'the kind claimed: COLUMN from @field(name:), NODE_ID from @nodeId, FOREIGN_NODE_ID from @nodeId(typeId:) naming a node another subgraph owns, EXPRESSION from @externalField, VOUCHER from @issue or @accept, each a graphitron_occurrence_binding kind; and CONSTRUCT from @construct, a value built from the parent''s row through its mapping, which binds no place of its own: its occurrence is a nesting occurrence, and the fields of the type it builds bind through graphitron_construct_slot';
+COMMENT ON COLUMN graphitron_binding_claim.kind IS 'the kind claimed: COLUMN from @field(name:), NODE_ID from @nodeId, FOREIGN_NODE_ID from @nodeId(typeId:) naming a node another subgraph owns, EXPRESSION from @externalField, VOUCHER from @issue or @accept, each a graphitron_occurrence_binding kind; and CONSTRUCT from @construct, a value built from the parent''s row through its mapping, which binds no place of its own: its occurrence is a nesting occurrence, and the fields of the type it builds bind through graphitron_construct_slot; and PIVOT from @pivot, an aggregate of the rows its path reaches, which binds no column of its own either';
 COMMENT ON COLUMN graphitron_binding_claim.claimer IS 'the element whose fact implies the claim, the element itself for every claim written today; with the three columns before it, graphitron_claim''s key';
-COMMENT ON COLUMN graphitron_binding_claim.named IS 'what the claim names, as written: the column for COLUMN, the node type for NODE_ID, the owner''s typeId for FOREIGN_NODE_ID. Null for a bare @nodeId, whose node type the binding infers, and for EXPRESSION, VOUCHER and CONSTRUCT';
+COMMENT ON COLUMN graphitron_binding_claim.named IS 'what the claim names, as written: the column for COLUMN, the node type for NODE_ID, the owner''s typeId for FOREIGN_NODE_ID. Null for a bare @nodeId, whose node type the binding infers, and for EXPRESSION, VOUCHER, CONSTRUCT and PIVOT';
 COMMENT ON COLUMN graphitron_binding_claim.target_name IS 'the name a @field(name:) beside a NODE_ID claim''s @nodeId writes: on an output field, what the id is encoded from, as an @error type''s accessor. On an argument or an input field the pair is NODE_ID_WITH_FIELD_NAME, so the claim states the name and the reader judges it; null where no @field is written and on every other kind';
 
 -- ==== SQL catalog facts ===========================================================
@@ -18159,6 +18159,7 @@ INSERT INTO graphitron_claim_kind VALUES
   ('EXPRESSION', 'BINDING'),
   ('VOUCHER',    'BINDING'),
   ('CONSTRUCT',  'BINDING'),
+  ('PIVOT',      'BINDING'),
   ('TABLE_TYPE', 'TYPE'),
   ('ERROR_TYPE', 'TYPE'),
   ('SCALAR_TYPE', 'TYPE'),
@@ -18823,7 +18824,9 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('PIVOT_WITHOUT_PATH', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_WITHOUT_PATH',
    'A @pivot field has no @reference, so nothing says which table holds the rows its slots aggregate: write a @reference to that table.'),
   ('PIVOT_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_PIVOT_PATH_UNSUPPORTED',
-   'A @pivot field''s path is more than one step, joins by a condition or calls a @routine, and graphitron generates a pivot only over the rows one foreign key reaches: reach the table with one step along a foreign key.'),
+   'A @pivot field''s path is more than one step or joins by a condition, and graphitron generates a pivot only over the rows one foreign key reaches: reach the table with one step along a foreign key.'),
+  ('PIVOT_CONDITION_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_PIVOT_CONDITION_UNSUPPORTED',
+   'A @pivot field carries @condition, and graphitron generates a pivot over every row its path reaches, adding no predicate to it: move the condition into a view and reach the view by a foreign key, or drop it.'),
   ('PIVOT_VOCABULARY_NOT_ENUM', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_VOCABULARY_NOT_ENUM',
    'A @pivot(vocabulary:) names no enum of the schema, so no slot''s token can be read from it: name an enum with a value per slot, or drop vocabulary: where the slots'' names are the tokens.'),
   ('SUBSCRIPTION_FIELD', 'error', 'UNSUPPORTED', 'GRAPHITRON_SUBSCRIPTION_FIELD',

@@ -1,14 +1,18 @@
 # A @pivot aggregates the rows one foreign key reaches from its parent's row. Film.pathless writes no
 # path, at the @pivot. The others are valid and not generated, at the path element that makes them so:
-# Film.notes' second step, the condition Customer.addresses joins by, and the @routine Actor.films calls.
+# Film.notes' second step and the condition Customer.addresses joins by.
 #
 # Film.keyed joins by a key and a condition in one element, and Film.split writes its second step in a
 # @reference of its own: both are judged as one element or one path is.
 #
-# The near misses draw nothing: Film.inherited takes the path Translated.inherited writes, and
-# Film.served is produced by its service, which leaves the @pivot nothing to read. Film.titles reaches
+# Film.conditioned's path is one a pivot takes, and its @condition would be called by nothing:
+# PIVOT_CONDITION_UNSUPPORTED at the @condition. Film.translations, no pivot, takes the same one.
+#
+# The near misses draw none of these: Film.inherited takes the path Translated.inherited writes, and
+# Film.served carries a @service too, a CLAIMS_CONFLICT and none of these. Film.titles reaches
 # film_translation in one step, and Customer.city, a path of the same kind with no @pivot, takes a
-# second step freely. Actor.films' argument is the routine's, so ARGUMENT_UNBOUND says nothing of it.
+# second step freely. Actor.films calls a @routine, which is the
+# CLAIMS_CONFLICT alone: neither its path nor its argument is judged.
 
 interface Translated { inherited: Texts @reference(path: [{table: "film_translation"}]) }
 
@@ -27,6 +31,10 @@ type Film implements Translated @table(name: "film") {
   served: Texts
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService", method: "filmsByService"})
     @pivot(on: "lang_code", value: "title_txt")
+  conditioned: Texts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures", method: "firstNameStartsWithM"})
+  translations: [Translation!]! @reference(path: [{table: "film_translation"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures", method: "firstNameStartsWithM"})
   inherited: Texts @pivot(on: "lang_code", value: "title_txt")
   titles: Texts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
 }
@@ -46,18 +54,22 @@ type Actor @table(name: "actor") {
     @pivot(on: "title", value: "title")
 }
 
+type Translation @table(name: "film_translation") { title: String @field(name: "title_txt") }
+
 type Texts { nob: String nno: String }
 
 type Query { films: [Film!]! customers: [Customer!]! actors: [Actor!]! }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'PIVOT%' OR code = 'ARGUMENT_UNBOUND'", rows: """
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'PIVOT%' OR code IN ('ARGUMENT_UNBOUND', 'CLAIMS_CONFLICT')", rows: """
   code,                   coordinate
   PIVOT_WITHOUT_PATH,     Film.pathless
   PIVOT_PATH_UNSUPPORTED, Film.notes
   PIVOT_PATH_UNSUPPORTED, Film.keyed
   PIVOT_PATH_UNSUPPORTED, Film.split
   PIVOT_PATH_UNSUPPORTED, Customer.addresses
-  PIVOT_PATH_UNSUPPORTED, Actor.films
+  CLAIMS_CONFLICT,        Actor.films
+  CLAIMS_CONFLICT,        Film.served
+  PIVOT_CONDITION_UNSUPPORTED, Film.conditioned
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code LIKE 'PIVOT%'", rows: """
@@ -67,5 +79,5 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code L
   PIVOT_PATH_UNSUPPORTED, a second step
   PIVOT_PATH_UNSUPPORTED, a condition
   PIVOT_PATH_UNSUPPORTED, a condition
-  PIVOT_PATH_UNSUPPORTED, a @routine
+  PIVOT_CONDITION_UNSUPPORTED, Film.conditioned
   """)
