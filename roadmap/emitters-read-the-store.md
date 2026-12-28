@@ -158,11 +158,11 @@ consider an sql query a private thing and each emitter should have its own").
 * **A table's generated path class is captured** `open`. The consumer's `GeneratorStrategy` names each
   table's path class and its path methods, so they are captured rather than spelled from a formula;
   the class's name is a nullable `path_class_fqn` on `sql_table` (Alf, 2026-12-03).
-* **Whether the entity dispatch and the node fetcher are emitted is stated once** `open`. The entity
-  dispatch is decided once from the store already (`graphitron_entity_key`, read by `EmitPlan`), and the
-  facade decides neither. Left: the node fetcher is decided from the walk twice, by `NodeType.resolvable()`
-  in `EmitPlan` and in `GraphitronSchemaClassGenerator`; both read `graphitron_node_served_by_id` instead,
-  which `NodeQuery` reads already.
+* **Whether the entity dispatch and the node fetcher are emitted is stated once** `done` (8686a36964;
+  Alf, 2026-12-27, "Use the store for resolvable"). The entity dispatch is read from
+  `graphitron_entity_key`, the node fetcher from a resolvable `graphitron_node` over a table, by
+  `EmitPlan` and `GraphitronSchemaClassGenerator` each, a node whose id reads a column included; the
+  tenant fold's node dispatch reads `graphitron_node_served_by_id`, and `NodeType.resolvable()` is gone.
 * **A read across a tenant's tables and global ones is decided in the store** `open`. A root read
   across a tenant's tables and global ones is refused by the store already (`TENANT_READ_ACROSS_SCOPES`),
   so `RootQuery`'s `ACROSS` arm no longer arises. What is open is a root over several tables of one
@@ -1235,12 +1235,12 @@ the store is not, each emitter's query being its own.
 * **The node id encoder is not planned** `open`. It renders from the store already and is written
   straight from it, as `FixedRuntimeEmitter`'s classes are, and `GlobalUnitKind.NODE_ID_ENCODER`
   goes, with `PlanCompileGraph`'s edge to it.
-* **The facade, dev executor, registrations and schema class read the store** `blocked`, on "Whether the entity dispatch and the node fetcher are emitted is stated once".
+* **The facade, dev executor, registrations and schema class read the store** `open`.
   `GraphitronFacadeGenerator`, `GraphitronDevExecutorGenerator`, `FetcherRegistrationsEmitter` and
   `GraphitronSchemaClassGenerator` take roots, nodes, scalars, error types and entities from the
   emitted schema and the store, once the facts below exist. Whether the entity dispatch and the node
-  fetcher are emitted, decided from the walk by the plan, the schema class and the facade alike, is
-  read from that stated fact; the dispatch itself renders from `EntityKeyQuery`.
+  fetcher are emitted is read from the store already; the schema class's choice of the Node resolver
+  still reads the walk's node types, and the dispatch itself renders from `EntityKeyQuery`.
   * **An enum value's ordering is read from the store** `blocked`, on the choice set's slices, which
     take it: the walk's `OrderByResolver` is its only reader of `@order` and `@index` off the schema, and
     S3 moves the readers off it. The generator reads an enum value's
