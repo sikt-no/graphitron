@@ -104,14 +104,15 @@ public final class FrameEmitter {
         }
 
         /**
-         * A child's run once on each tenant's key the request may see, every parent's rows merged
-         * across tenants and each row handing its own tenant's key down; a tenant that fails becomes a
-         * null element and an error at it.
+         * A run once on each tenant's key the request may see, a root's rows, or every parent's of a
+         * child, merged across tenants and each row handing its own tenant's key down; a tenant that
+         * fails becomes a null element and an error at it.
          *
          * @param ownedConnections the generated connection carrier, which runs the batch per tenant
          * @param narrowing        each value naming the tenants the run is narrowed to, as an
-         *                         expression over the batch's first environment, {@code first}; none
-         *                         runs on every tenant the request may see
+         *                         expression over the root's environment, {@code env}, or a child
+         *                         batch's first, {@code first}; none runs on every tenant the request
+         *                         may see
          */
         record Scattered(ClassName ownedConnections, List<CodeBlock> narrowing) implements Connection {
             public Scattered {
@@ -367,10 +368,14 @@ public final class FrameEmitter {
         // A root's tenant is read off its own arguments; a child's off what it is reached from, its
         // parent's row or the voucher its parent entity was handed, and only a child inherits a key.
         if (row.root() && (connection instanceof Connection.Inherited || connection instanceof Connection.ParentRowRouted
-                    || connection instanceof Connection.VoucherRouted || connection instanceof Connection.Scattered)
+                    || connection instanceof Connection.VoucherRouted)
                 || !row.root() && connection instanceof Connection.Routed) {
             throw new IllegalArgumentException(row.coordinate() + ": a root frame is routed by its own values and a"
                 + " child's by its parent or inherits; " + connection + " does not fit");
+        }
+        if (connection instanceof Connection.Scattered && (bodyAnswersOutcome || row.outcome().isPresent())) {
+            throw new IllegalArgumentException(row.coordinate() + ": a scattered frame answers the list its tenants"
+                + " merge into, never an outcome");
         }
         if (bodyAnswersOutcome && (!row.root() || row.outcome().isEmpty())) {
             throw new IllegalArgumentException(row.coordinate() + ": only a root frame with an outcome takes it"
@@ -405,8 +410,8 @@ public final class FrameEmitter {
                 + ": a root frame has no parent row to read a tenant off");
             case Connection.VoucherRouted routed -> throw new IllegalArgumentException(row.coordinate()
                 + ": a root frame has no parent entity handed a voucher");
-            case Connection.Scattered scattered -> throw new IllegalArgumentException(row.coordinate()
-                + ": a root frame is not run once per tenant");
+            // No connection of its own: the body runs on each tenant's in turn, below.
+            case Connection.Scattered scattered -> CodeBlock.of("");
             case Connection.Unscoped unscoped -> {
                 if (needsContext) {
                     method.addStatement("$T dsl = $T.dslFor(env, $T.defaultSource())", DSL_CONTEXT,
@@ -424,6 +429,22 @@ public final class FrameEmitter {
             }
         };
         method.addCode(steps.beforeBody());
+        if (connection instanceof Connection.Scattered scattered) {
+            // The body once per tenant, on that tenant's key, its rows merged in the tenants' order.
+            var perTenant = switch (body) {
+                case Body.Call call -> CodeBlock.of("$T.$L(env, dsl)", call.owner(), call.method());
+                case Body.LauncherCall launcher -> CodeBlock.of("$T.$L(dsl, env)", launcher.owner(), launcher.method());
+            };
+            return method
+                .addStatement("$T value = $T.fanOutRows(env, dsl -> $L$L)", held, scattered.ownedConnections(), perTenant,
+                    scattered.narrowing().stream().map(read -> CodeBlock.of(", $L", read)).collect(CodeBlock.joining("")))
+                // Each tenant that failed becomes a null element and an error at it.
+                .addStatement("return $T.collapseFanOut(env, value)", scattered.ownedConnections())
+                .nextControlFlow("catch ($T thrown)", Exception.class)
+                .addCode(failure(row, declared, runtime))
+                .endControlFlow()
+                .build();
+        }
         var dsl = needsContext ? "dsl" : "null";
         method.addStatement("$T value = $L", held, switch (body) {
             case Body.Call call -> CodeBlock.of("$T.$L(env, $L)", call.owner(), call.method(), dsl);

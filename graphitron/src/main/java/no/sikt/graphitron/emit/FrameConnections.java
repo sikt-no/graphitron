@@ -101,16 +101,10 @@ public final class FrameConnections {
                 }
                 yield new FrameEmitter.Connection.Inherited(routing.ownedConnections());
             }
-            // Run once per tenant the request may see, narrowed to those its slots name; a fanned
-            // root is not run by a frame yet.
-            case SCATTER -> {
-                if (frame.root()) {
-                    throw new IllegalStateException("Graphitron generator bug: the store states SCATTER"
-                        + " for the root read " + fieldCoordinate + ", which no frame runs; a fanned root is held back");
-                }
-                yield new FrameEmitter.Connection.Scattered(routing.ownedConnections(),
-                    row.slots().stream().map(slot -> slotRead(slot, routing, "first")).toList());
-            }
+            // Run once per tenant the request may see, narrowed to those its slots name, read off the
+            // root's own environment or a child batch's first.
+            case SCATTER -> new FrameEmitter.Connection.Scattered(routing.ownedConnections(),
+                row.slots().stream().map(slot -> slotRead(slot, routing, frame.root() ? "env" : "first")).toList());
         };
     }
 

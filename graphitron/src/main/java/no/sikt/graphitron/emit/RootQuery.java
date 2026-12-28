@@ -104,11 +104,6 @@ public final class RootQuery {
          * or it reads a tenant's tables and the store states it no connection, which it refuses.
          */
         TENANTED,
-        /**
-         * It reads every tenant the request may see, marked {@code @tenantFanOut}: the store states it a
-         * scatter, which the store-side emitters do not run yet.
-         */
-        TENANT_FAN_OUT,
         /** It is read through a {@code @pivot}. */
         PIVOT,
         /** It produces no records of one table-bound type. */
@@ -670,10 +665,10 @@ public final class RootQuery {
                 }
                 reason = Reason.NOT_ONE_TABLE;
             }
-            // A read across a tenant's tables and global ones is held back, as is a scatter, and a
-            // tenant's read the store states no connection for, which it refuses.
-            else if ("ACROSS".equals(row.value12())) reason = Reason.TENANTED;
-            else if ("SCATTER".equals(row.value20())) reason = Reason.TENANT_FAN_OUT;
+            // A read across a tenant's tables and global ones is held back, and a tenant's read the
+            // store states no connection for, which it refuses. A scatter runs on each tenant's key
+            // whatever tables it reads, so its scope holds nothing back.
+            else if ("ACROSS".equals(row.value12()) && !"SCATTER".equals(row.value20())) reason = Reason.TENANTED;
             else if ("TENANT".equals(row.value12()) && row.value20() == null) reason = Reason.TENANTED;
             else if (Boolean.TRUE.equals(row.value13())) reason = Reason.PIVOT;
             // A lookup has no order of its own to hold it back: its list follows its keys, which the
@@ -699,10 +694,10 @@ public final class RootQuery {
                 out.put(at.coordinate(), notYet(at, reason));
                 continue;
             }
-            if ("TENANT".equals(row.value12()) && !"ROUTED".equals(row.value20())) {
+            if ("TENANT".equals(row.value12()) && !"ROUTED".equals(row.value20()) && !"SCATTER".equals(row.value20())) {
                 throw new IllegalStateException("Graphitron generator bug (root read scope): the store states "
                     + at.coordinate() + " reads a tenant's tables on a connection " + row.value20()
-                    + ", which only a routed one may be");
+                    + ", which only a routed or scattered one may be");
             }
             // A routine read's rows are on the table its last step reaches, else on the routine's result.
             var table = routine != null ? routine.terminal() : tableRef(store, at.source(), at.schema(), at.table());

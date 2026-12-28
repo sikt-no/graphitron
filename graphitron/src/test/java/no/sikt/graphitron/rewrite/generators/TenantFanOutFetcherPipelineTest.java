@@ -58,35 +58,6 @@ class TenantFanOutFetcherPipelineTest {
     }
 
     @Test
-    void fannedRootFieldScattersItsOwnStatementAndCollapsesTheUnion() {
-        var schema = multiTenant("""
-            type Film @table(name: "film") { title: String }
-            type Query { films: [Film] @tenantFanOut }
-            """);
-
-        // The composition lives in the fanned launcher unit; the thin entry point collapses the
-        // scatter's outcome list. The selection-set projection is hoisted onto the dispatch
-        // thread inside the launcher, so the per-tenant lambda touches only its own DSLContext
-        // and pre-computed locals, never env.
-        var entry = render(schema, "QueryFetchers", "films");
-        assertThat(entry)
-            .contains("fake.code.generated.schema.OwnedConnections.collapseFanOut(env,")
-            .contains("QueryFetchers.rowsFilms(env)")
-            // No single-DSL acquisition and no single hand-down local: tenants ride per element.
-            .doesNotContain("getDslContext(env)")
-            .doesNotContain("_divinedTenant");
-        var launcher = render(schema, "QueryFetchers", "rowsFilms");
-        assertThat(launcher)
-            .contains("fake.code.generated.schema.OwnedConnections.fanOutRows(env, dsl -> dsl")
-            .contains("selectFields = fake.code.generated.types.Film.$project(fake.code.generated.util.SelectionOccurrences.ownFields(env.getSelectionSet()), filmTable, env, org.jooq.impl.DSL.noCondition())")
-            .contains(".select(selectFields)")
-            .contains(".where(condition)")
-            .contains(".orderBy(orderBy)")
-            .doesNotContain("getDslContext(env)")
-            .doesNotContain("_divinedTenant");
-    }
-
-    @Test
     void fannedChildOfUntenantedParentForcesTheFetcherBoundary_batchedForm() {
         // No @splitQuery in the SDL: the marker itself forces the boundary, so the field
         // classifies batched and the rows method scatters once per parent batch.
@@ -126,7 +97,7 @@ class TenantFanOutFetcherPipelineTest {
     }
 
     @Test
-    void narrowedFanOutRowsCarryTheirOptionalSlots_rootAndBatchedForms() {
+    void narrowedFanOutRowsCarryTheirOptionalSlots_batchedForm() {
         var schema = multiTenant("""
             type Language @table(name: "language") {
                 name: String
@@ -134,22 +105,12 @@ class TenantFanOutFetcherPipelineTest {
                     @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
             }
             type Film @table(name: "film") { title: String }
-            type Query {
-                languages: [Language!]!
-                filmsNarrowable(filmId: Int @field(name: "film_id")): [Film] @tenantFanOut
-                filmsEverywhere: [Film] @tenantFanOut
-            }
+            type Query { languages: [Language!]! }
             """);
 
-        assertThat(tenancyOf(schema, "Query", "filmsNarrowable"))
-            .isInstanceOfSatisfying(no.sikt.graphitron.command.TenantStrategy.Fanned.class,
-                fanned -> assertThat(fanned.narrowing()).containsExactly("filmId"));
         assertThat(tenancyOf(schema, "Language", "films"))
             .isInstanceOfSatisfying(no.sikt.graphitron.command.TenantStrategy.Fanned.class,
                 fanned -> assertThat(fanned.narrowing()).containsExactly("filmId"));
-        assertThat(tenancyOf(schema, "Query", "filmsEverywhere"))
-            .isInstanceOfSatisfying(no.sikt.graphitron.command.TenantStrategy.Fanned.class,
-                fanned -> assertThat(fanned.narrowing()).isEmpty());
         // Every row renders: the shell hands each launcher the reads its slots name.
         assertThat(TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE)).isNotEmpty();
     }

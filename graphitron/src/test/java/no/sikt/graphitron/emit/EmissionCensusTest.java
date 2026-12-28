@@ -1002,8 +1002,8 @@ class EmissionCensusTest {
     /**
      * Which of the multi-tenant example's root reads the store states whole, which of those it routes
      * by the tenant their arguments name, as their stored connection says, and why each of the rest
-     * stays the walk's. A read of a tenant's rows marked {@code @tenantFanOut} has no stored connection
-     * and is held back as a fan-out.
+     * stays the walk's. A read marked {@code @tenantFanOut} runs on each tenant's key in turn, a scatter
+     * the store emits.
      */
     @Test
     void theCensusOfTheMultiTenantExampleSchemasRootReads() {
@@ -1011,6 +1011,10 @@ class EmissionCensusTest {
         var routed = census.emitted().stream()
             .filter(coordinate -> tenantConnections.containsKey(coordinate)
                 && tenantConnections.get(coordinate).outcome() == ConnectionQuery.Outcome.ROUTED)
+            .toList();
+        var scattered = census.emitted().stream()
+            .filter(coordinate -> tenantConnections.containsKey(coordinate)
+                && tenantConnections.get(coordinate).outcome() == ConnectionQuery.Outcome.SCATTER)
             .toList();
         org.assertj.core.api.SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(census.nodes()).as("the node fetchers the store emits")
@@ -1021,15 +1025,18 @@ class EmissionCensusTest {
                 .containsExactly("Query.filmActorsByNodeId", "Query.filmActorsWhere", "Query.films",
                     "Query.filmsByKey", "Query.filmsByWireId", "Query.filmsConnectionScoped",
                     "Query.filmsOfTenant", "Query.filmsUnderOverride");
+            soft.assertThat(scattered).as("the roots the store emits once per tenant")
+                .containsExactly("Query.filmsEverywhere", "Query.filmsEverywhereStrict", "Query.filmsNarrowable",
+                    "Query.filmsNarrowableByIds", "Query.filmsNarrowableByWireId");
             soft.assertThat(census.emitted()).as("the roots the store emits").containsExactly(
                 "Query.bookmarks", "Query.endorsements", "Query.filmActorsByNodeId", "Query.filmActorsWhere",
                 "Query.films", "Query.filmsByKey", "Query.filmsByWireId", "Query.filmsConnectionScoped",
+                "Query.filmsEverywhere", "Query.filmsEverywhereStrict", "Query.filmsNarrowable",
+                "Query.filmsNarrowableByIds", "Query.filmsNarrowableByWireId",
                 "Query.filmsOfTenant", "Query.filmsUnderOverride", "Query.languages", "Query.languagesConnection",
                 "Query.shelves");
             soft.assertThat(census.held()).as("the roots the walk keeps").containsExactly(
-                Map.entry("TENANTED", List.of("Query.filmHoldings")),
-                Map.entry("TENANT_FAN_OUT", List.of("Query.filmsEverywhere", "Query.filmsEverywhereStrict",
-                    "Query.filmsNarrowable", "Query.filmsNarrowableByIds", "Query.filmsNarrowableByWireId")));
+                Map.entry("TENANTED", List.of("Query.filmHoldings")));
             // The shelves' items page, routed by each shelf's tenant, read at the second column of the
             // shelf's key, the stored PARENT_ROW slot's position.
             var items = tenantConnections.get("Shelf.items");

@@ -111,8 +111,7 @@ public final class RootLauncherRenderer {
         // The parameter list is a derived view over (invocation, tenancy), total over the
         // delivery axis so a new arm is a compile error here rather than a silent default: a
         // direct single-tenant launcher takes the one resolved DSLContext its entry point
-        // acquired; a fanned launcher takes none, its acquisition being plural and internal to
-        // the scatter carrier; a batched launcher takes its loader keys; a reentry companion
+        // acquired; a batched launcher takes its loader keys; a reentry companion
         // takes the keys its entry point captured, the dsl declared in the body by the
         // shell's fragment.
         switch (row.invocation()) {
@@ -152,8 +151,10 @@ public final class RootLauncherRenderer {
                                     carrierDsl));
                         }
                     }
-                    case TenantStrategy.Fanned fanned ->
-                        builder.addCode(fannedBody(anchor, row, fanned, tableLocal, fanOutNarrowing));
+                    // A fanned root is the store's, its scatter a connection the frame runs.
+                    case TenantStrategy.Fanned fanned -> throw new IllegalStateException("Graphitron generator"
+                        + " bug (tenant fan-out): the root '" + row.coordinate().getTypeName() + "."
+                        + row.coordinate().getFieldName() + "' is fanned out, which the store reads whole");
                 }
             }
             // Ahead of the Correlated arm below, which its sibling seal dominates: the topology
@@ -206,9 +207,7 @@ public final class RootLauncherRenderer {
 
     /**
      * The launcher's rendered payload, a derived view over {@code (invocation, tenancy,
-     * result)}: the fanned strategy returns the scatter's marker-bearing transport ({@code List<Object>},
-     * entailed by the strategy, collapsed by the entry point), everything else the shape's own
-     * type (the connection arm's is its connection class, named by the store's answer in
+     * result)}: the shape's own type (the connection arm's is its connection class, named by the store's answer in
      * {@code connections}). Read by this renderer and the entry-point emitter, so the two ends
      * cannot disagree.
      */
@@ -218,9 +217,6 @@ public final class RootLauncherRenderer {
             case Invocation.Batched ignored -> BatchedRowsFragments.valueTypeOf(row, connections);
             case Invocation.ReturningKeyed ignored -> ReentryRowsFragments.valueTypeOf(row);
             case Invocation.Direct ignored -> {
-                if (row.tenancy() instanceof TenantStrategy.Fanned) {
-                    yield ParameterizedTypeName.get(LIST, ClassName.get(Object.class));
-                }
                 yield switch (row.result()) {
                     case ResultShape.RecordList ignored2 -> RESULT_OF_RECORD;
                     case ResultShape.SingleRecord ignored2 -> RECORD;
@@ -234,10 +230,8 @@ public final class RootLauncherRenderer {
 
     /**
      * The one composition fragment both invocation arms share: the select chain over a
-     * caller-supplied select expression (the inline {@code $project} call for the direct arm,
-     * the hoisted {@code selectFields} local for the fanned lambda), with {@code dsl} bound by
-     * the signature (direct) or by the strategy's per-tenant lambda (fanned). One derivation,
-     * two binders, which is "one composition, two invocations" as structure.
+     * caller-supplied select expression, the inline {@code $project} call, with {@code dsl} bound
+     * by the signature.
      */
     private static CodeBlock selectChain(CodeBlock selectExpr, String tableLocal, boolean isList, boolean ordered) {
         var chain = CodeBlock.builder()
@@ -295,30 +289,6 @@ public final class RootLauncherRenderer {
     private static CodeBlock singleRecordBody(CodeBlock projection,
             java.util.function.Function<CodeBlock, CodeBlock> chainOver) {
         return directReturn(chainOver.apply(projection));
-    }
-
-    /**
-     * The fanned arm: every env-derived value is hoisted onto the dispatch thread (the ordering
-     * views and the projected select list become locals), and the per-tenant lambda closes over
-     * those locals plus its own {@code dsl}, so scatter workers read no shared graphql-java
-     * state by construction; the entry point collapses the returned outcome list.
-     */
-    private static CodeBlock fannedBody(LaunchSource.AnchorTable anchor, LauncherCommand row,
-            TenantStrategy.Fanned fanned, String tableLocal, CodeBlock fanOutNarrowing) {
-        var list = (ResultShape.RecordList) row.result();
-        var code = CodeBlock.builder();
-        boolean ordered = list.ordering() != null;
-        if (ordered) {
-            code.add(orderByStatement(list.ordering(), tableLocal));
-        }
-        var listOfField = ParameterizedTypeName.get(LIST,
-            ParameterizedTypeName.get(ClassName.get("org.jooq", "Field"),
-                com.palantir.javapoet.WildcardTypeName.subtypeOf(Object.class)));
-        code.addStatement("$T selectFields = $L", listOfField,
-            ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row));
-        code.add("return $T.fanOutRows(env, dsl -> $L$L);\n", className(fanned.carrier()),
-            selectChain(CodeBlock.of("selectFields"), tableLocal, true, ordered), fanOutNarrowing);
-        return code.build();
     }
 
     /**

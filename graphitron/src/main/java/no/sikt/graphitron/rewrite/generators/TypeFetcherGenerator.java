@@ -815,7 +815,6 @@ public class TypeFetcherGenerator {
                         rootFrames.frameFor(qtf.parentTypeName(), qtf.name()), rootFrames.tenantType(), outputPackage));
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
                         .render(launcherRow, launchers.carrierDsl(), ctx.connections(), CodeBlock.of(""),
-                            TenantDslEmitter.fanOutNarrowing(ctx, launcherRow, outputPackage),
                             ctx.argPathHelpers()));
                 }
                 case ChildField.BatchedTableField btf -> {
@@ -1829,14 +1828,18 @@ public class TypeFetcherGenerator {
             + " whole and states no frame for it; the queries have drifted"));
         var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
         var fetchers = units.fetchers(root.parentType());
-        return no.sikt.graphitron.emit.FrameEmitter.render(framed.frame(), field.name(),
-            no.sikt.graphitron.emit.RootReadEmitter.valueTypeOf(root, names, connection),
+        var frameConnection = no.sikt.graphitron.emit.FrameConnections.of(framed.frame(), framed.connection(), false,
+            tenantType, routing(outputPackage), field.parentTypeName() + "." + field.name());
+        // A scattered root answers every tenant's rows, each stamped with its tenant, and a marker for
+        // each tenant that failed.
+        TypeName valueType = frameConnection instanceof no.sikt.graphitron.emit.FrameEmitter.Connection.Scattered
+            ? ParameterizedTypeName.get(ClassName.get(List.class), ClassName.get(Object.class))
+            : no.sikt.graphitron.emit.RootReadEmitter.valueTypeOf(root, names, connection);
+        return no.sikt.graphitron.emit.FrameEmitter.render(framed.frame(), field.name(), valueType,
             new no.sikt.graphitron.emit.FrameEmitter.Body.LauncherCall(
                 ClassName.get(fetchers.packageName(), fetchers.simpleName()),
                 names.launcherMethod(root.parentType(), root.fieldName())),
-            frameRuntime(ctx, units), true, false,
-            no.sikt.graphitron.emit.FrameConnections.of(framed.frame(), framed.connection(), false,
-                tenantType, routing(outputPackage), field.parentTypeName() + "." + field.name()));
+            frameRuntime(ctx, units), true, false, frameConnection);
     }
 
     /**
@@ -1879,32 +1882,26 @@ public class TypeFetcherGenerator {
                     tenantType, routing(outputPackage), field.parentTypeName() + "." + field.name()));
         }
 
+        // A fanned root is the store's: its scatter is a connection the frame runs.
+        if (row.tenancy() instanceof no.sikt.graphitron.command.TenantStrategy.Fanned) {
+            throw new IllegalStateException("Graphitron generator bug (tenant fan-out): the root '"
+                + field.parentTypeName() + "." + field.name() + "' is fanned out, which the store reads"
+                + " whole; it reached the walk's launcher");
+        }
         var builder = MethodSpec.methodBuilder(field.name())
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(syncResultType(valueType))
             .addParameter(ENV, "env");
 
         builder.beginControlFlow("try");
-        // The one tenancy fork in the entry point, reading the row's strategy arm: the fanned
-        // strategy owns its plural acquisition (no dsl declaration, no localContext tail; the
-        // scatter carrier hands each element its tenant) and collapses the outcome list, where
-        // the single-tenant strategy acquires one DSLContext and wraps the payload.
-        // TenantDslEmitter's FanOut invariant throw is this fork's build-time enforcer: routing
-        // a fanned coordinate through the single-tenant arm fails generation loudly.
-        if (row.tenancy() instanceof no.sikt.graphitron.command.TenantStrategy.Fanned fanned) {
-            var ownedConnections = ClassName.get(fanned.carrier().packageName(), fanned.carrier().simpleName());
-            builder.addStatement("return $T.collapseFanOut(env, $T.$L(env))",
-                ownedConnections, launcherClass, row.unit().methodName());
-        } else {
-            var tenantDsl = TenantDslEmitter.resolve(ctx, field, outputPackage,
-                new TenantDslEmitter.EmptyAnswerSite.Renders(value -> CodeBlock.builder()
-                    .addStatement("$T empty = $L", valueType, TenantDslEmitter.emptyValue(value))
-                    .add(returnSyncSuccess(valueType, "empty", ConnectionKeyHandDown.none()))
-                    .build()));
-            builder.addCode(tenantDsl.declaration());
-            builder.addStatement("$T payload = $T.$L(dsl, env)", valueType, launcherClass, row.unit().methodName());
-            builder.addCode(returnSyncSuccess(valueType, "payload", tenantDsl.handDown()));
-        }
+        var tenantDsl = TenantDslEmitter.resolve(ctx, field, outputPackage,
+            new TenantDslEmitter.EmptyAnswerSite.Renders(value -> CodeBlock.builder()
+                .addStatement("$T empty = $L", valueType, TenantDslEmitter.emptyValue(value))
+                .add(returnSyncSuccess(valueType, "empty", ConnectionKeyHandDown.none()))
+                .build()));
+        builder.addCode(tenantDsl.declaration());
+        builder.addStatement("$T payload = $T.$L(dsl, env)", valueType, launcherClass, row.unit().methodName());
+        builder.addCode(returnSyncSuccess(valueType, "payload", tenantDsl.handDown()));
         builder.nextControlFlow("catch ($T e)", Exception.class);
         builder.addCode(noChannelCatchArm(outputPackage));
         builder.endControlFlow();
