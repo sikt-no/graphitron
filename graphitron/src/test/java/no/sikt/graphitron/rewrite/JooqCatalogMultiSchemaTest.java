@@ -802,20 +802,6 @@ class JooqCatalogMultiSchemaTest {
             .getTable().getName()).isEqualToIgnoringCase("dup_one");
     }
 
-    @Test
-    void ambiguousForeignKeyRejection_producesStructuralProseWithSchemasAndQualifiedForms() {
-        var ctx = new BuildContext(null, multi(), stubRunContext());
-        var rejection = ctx.ambiguousForeignKeyRejection(
-            "note_event_fk", java.util.List.of("multischema_a", "multischema_b"));
-        assertThat(rejection).isInstanceOf(no.sikt.graphitron.model.diagnostics.Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("foreign key 'note_event_fk' is ambiguous")
-            .contains("multischema_a")
-            .contains("multischema_b")
-            .contains("'multischema_a.note_event_fk'")
-            .contains("'multischema_b.note_event_fk'");
-    }
-
     // D2 membership enforcer: the {key:} path rejects an FK that does not touch the current source.
 
     /** A field carrying {@code @reference(path: [{key: fkName}])} for driving {@code parsePath}. */

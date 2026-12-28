@@ -48,22 +48,6 @@ class MultiTableChildReferenceForPipelineTest {
         assertThat(slots.get(0).sourceSide().sqlName()).isEqualTo("language_id");
     }
 
-    @Test
-    void multiFkDisambiguation_withoutReferenceFor_steersToReferenceFor() {
-        // The control: without @referenceFor the multi-FK failure now names @referenceFor.
-        var schema = TestSchemaHelper.buildSchema("""
-            interface LangThing { rowId: Int }
-            type Film implements LangThing @table(name: "film") { rowId: Int @field(name: "film_id") }
-            type Language @table(name: "language") { thing: LangThing }
-            type Query { language: Language }
-            """);
-        var rejection = rejectionOf(schema.field("Language", "thing"));
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("multiple foreign keys found between tables 'language' and 'film'")
-            .contains("@referenceFor");
-    }
-
     // ===== Same-table self-FK route + override-merge (slice 1 capability) =====
 
     @Test
@@ -144,28 +128,6 @@ class MultiTableChildReferenceForPipelineTest {
             .contains("Nonexistent")
             .contains("not a table-bound participant")
             .contains("Film");
-    }
-
-    @Test
-    void terminalMismatch_rejectedNamingParticipant() {
-        // Foo is backed by city, but its @referenceFor path (film_language_id_fkey, from language)
-        // lands on film — a terminal-target mismatch naming Foo.
-        var schema = TestSchemaHelper.buildSchema("""
-            interface Thing { rowId: Int }
-            type Foo implements Thing @table(name: "city") { rowId: Int @field(name: "city_id") }
-            type FilmX implements Thing @table(name: "film") { rowId: Int @field(name: "film_id") }
-            type Language @table(name: "language") {
-              thing: Thing
-                @referenceFor(type: "Foo", path: [{key: "film_language_id_fkey"}])
-                @referenceFor(type: "FilmX", path: [{key: "film_language_id_fkey"}])
-            }
-            type Query { language: Language }
-            """);
-        var rejection = rejectionOf(schema.field("Language", "thing"));
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("Foo")
-            .contains("does not land on that participant's table");
     }
 
     @Test
@@ -273,26 +235,6 @@ class MultiTableChildReferenceForPipelineTest {
             .isInstanceOf(ParticipantCorrelation.KeyTupleWhere.class);
     }
 
-    @Test
-    void multiHopRoute_terminalMismatch_rejectedNamingParticipant() {
-        // The two-hop chain film -> film_actor -> actor lands on actor, but the participant is
-        // backed by city. Per-route terminal-target mismatch naming the participant.
-        var schema = TestSchemaHelper.buildSchema("""
-            interface ActorThing { rowId: Int }
-            type CityP implements ActorThing @table(name: "city") { rowId: Int @field(name: "city_id") }
-            type Inventory implements ActorThing @table(name: "inventory") { rowId: Int @field(name: "inventory_id") }
-            type Film @table(name: "film") {
-              thing: ActorThing @referenceFor(type: "CityP", path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-            }
-            type Query { film: Film }
-            """);
-        var rejection = rejectionOf(schema.field("Film", "thing"));
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("CityP")
-            .contains("does not land on that participant's table");
-    }
-
     // ===== Hop-0 filter reject (2026-07-16 review finding) =====
 
     @Test
@@ -367,33 +309,6 @@ class MultiTableChildReferenceForPipelineTest {
 
     private static final String ROUTE_FIXTURES =
         "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures";
-
-    @Test
-    void conditionRoute_noOverloadTakesThePair_rejectedNamingPair() {
-        // pairOnly is declared (Customer, Address) and (Staff, City). The AddressP route calls it
-        // pairOnly(staffAlias, addressAlias): staff is covered at parameter 0 by one declaration and
-        // address at parameter 1 by the other, so each position passes on its own, and javac still
-        // finds no declaration taking the pair.
-        var schema = TestSchemaHelper.buildSchema("""
-            interface Located { rowId: Int }
-            type AddressP implements Located @table(name: "address") { rowId: Int @field(name: "address_id") }
-            type CityP implements Located @table(name: "city") { rowId: Int @field(name: "city_id") }
-            type Staff @table(name: "staff") {
-              located: Located
-                @referenceFor(type: "AddressP", path: [{condition: {className: "%s", method: "pairOnly"}}])
-                @referenceFor(type: "CityP", path: [{condition: {className: "%s", method: "pairOnly"}}])
-            }
-            type Query { staff: Staff }
-            """.formatted(ROUTE_FIXTURES, ROUTE_FIXTURES));
-        var field = schema.field("Staff", "located");
-        assertThat(field.qualifiedName()).isEqualTo("Staff.located");
-        var rejection = rejectionOf(field);
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("AddressP")
-            .contains("pairOnly")
-            .contains("no overload taking this hop's source table 'staff' and target table 'address'");
-    }
 
     @Test
     void conditionRoute_overloadTakesThePair_classifies() {

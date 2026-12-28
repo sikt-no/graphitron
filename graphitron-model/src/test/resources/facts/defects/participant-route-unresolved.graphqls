@@ -1,0 +1,66 @@
+# A child field returning a union finds each participant's rows by a route of its own from the
+# parent's table, written with @referenceFor or else inferred from the one foreign key between the two
+# tables, and a participant whose route does not reach its table is refused at the field, as a
+# single-type field's path is:
+# - Address.namedNowhere: Customer's @referenceFor names a key the catalog does not have,
+#   ELEMENT_UNRESOLVED.
+# - Address.landingOnStaff: Customer's @referenceFor names staff's key to address, landing on staff,
+#   NO_ROUTE_TO_TARGET.
+# - Address.withFilms: no foreign key joins address and film, NO_ROUTE_TO_TARGET.
+# - Store.people: store and staff are joined by two keys, staff's to store and store's manager's to
+#   staff, ROUTE_AMBIGUOUS.
+# - Address.withSelf: a participant on address itself, which has no key to itself, NO_ROUTE_TO_TARGET.
+# - Staff2.located: AddressRow's @referenceFor is a condition whose declarations take (customer,
+#   address) and (staff, city) and none the pair from staff to address, so it routes nowhere,
+#   NO_ROUTE_TO_TARGET.
+# The near miss, Address.residents, has one key from address to each of customer and staff and draws
+# nothing.
+
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
+type Film @table(name: "film") { title: String }
+type AddressRow @table(name: "address") { district: String }
+
+union Person = Customer | Staff
+union PersonOrFilm = Customer | Film
+union PersonOrAddress = Customer | AddressRow
+
+type Address @table(name: "address") {
+  residents: [Person!]!
+  namedNowhere: [Person!]! @referenceFor(type: "Customer", path: [{key: "no_such_key"}])
+  landingOnStaff: [Person!]! @referenceFor(type: "Customer", path: [{key: "staff_address_id_fkey"}])
+  withFilms: [PersonOrFilm!]!
+  withSelf: [PersonOrAddress!]!
+}
+
+type City @table(name: "city") { city: String }
+union Located = AddressRow | City
+
+type Staff2 @table(name: "staff") {
+  located: [Located!]!
+    @referenceFor(type: "AddressRow", path: [{condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures", method: "pairOnly"}}])
+    @referenceFor(type: "City", path: [{condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures", method: "pairOnly"}}])
+}
+
+type Store @table(name: "store") {
+  people: [Person!]!
+}
+
+type Query {
+  addresses: [Address!]!
+  stores: [Store!]!
+  staffs: [Staff2!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('ELEMENT_UNRESOLVED', 'NO_ROUTE_TO_TARGET', 'ROUTE_AMBIGUOUS', 'NO_ROUTE_FROM_DEPARTURE', 'CONDITION_NO_OVERLOAD_FOR_PAIR')", rows: """
+  coordinate,             code
+  Address.namedNowhere,   ELEMENT_UNRESOLVED
+  Address.landingOnStaff, NO_ROUTE_TO_TARGET
+  Address.withFilms,      NO_ROUTE_TO_TARGET
+  Address.withSelf,       NO_ROUTE_TO_TARGET
+  Store.people,           ROUTE_AMBIGUOUS
+  Staff2.located,         NO_ROUTE_TO_TARGET
+  """)

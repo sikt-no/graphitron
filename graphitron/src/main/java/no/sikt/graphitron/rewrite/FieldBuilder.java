@@ -6824,14 +6824,6 @@ class FieldBuilder {
     }
 
     /**
-     * A one-line {@code @referenceFor} usage sketch, appended to the rule 1b / 1c steers so the
-     * author sees the sanctioned surface, not just the deferred-capability pointer.
-     */
-    private static final String REFERENCE_FOR_USAGE_SKETCH =
-        "State an explicit per-participant path with @referenceFor(type: \"<Participant>\", "
-        + "path: [{key: \"<fk>\"}]).";
-
-    /**
      * Carries the result of {@link #resolveChildPolymorphicJoinPaths}: a per-participant
      * {@code Map<String, ParticipantCorrelation>} keyed by typename (each value the resolved
      * parent→participant correlation), or a non-null {@link Rejection} when a participant's FK cannot
@@ -7004,15 +6996,14 @@ class FieldBuilder {
         no.sikt.graphitron.rewrite.model.ParticipantCorrelation correlation;
         if (explicit) {
             if (parsed.hasError()) {
-                return ParticipantRouteOutcome.fail(Rejection.structural(
-                    "@referenceFor route for participant '" + type + "' could not be "
-                    + "resolved: " + parsed.errorMessage()
-                    + (parsed.errorMessage().endsWith(".") ? "" : ".")));
+                throw new IllegalStateException("@referenceFor route for participant '" + type + "' does not"
+                    + " resolve (" + parsed.errorMessage() + "), which the store refuses where the route is"
+                    + " written, as ELEMENT_UNRESOLVED for a key the catalog lacks, before the walk reads it");
             }
-            if (parsed.terminalTargetVerdict() instanceof BuildContext.TerminalTargetVerdict.Mismatch mismatch) {
-                return ParticipantRouteOutcome.fail(Rejection.structural(
-                    "@referenceFor route for participant '" + type + "' does not land "
-                    + "on that participant's table. " + mismatch.diagnostic()));
+            if (parsed.terminalTargetVerdict() instanceof BuildContext.TerminalTargetVerdict.Mismatch) {
+                throw new IllegalStateException("@referenceFor route for participant '" + type + "' does not"
+                    + " land on that participant's table, which the store refuses as NO_ROUTE_TO_TARGET"
+                    + " before the walk reads it");
             }
             // Hop-0 filter() reject: a {key:, condition:} (or {table:, condition:}) element heading the
             // path carries a filter whose source parameter is the parent table, but on a multi-table
@@ -7043,23 +7034,12 @@ class FieldBuilder {
                 : new no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation(parsed.elements());
         } else {
             // Auto-discovery arm (no @referenceFor for this participant).
-            if (parsed.hasError()) {
-                // Rule 1c: fkCountMessage's generic "add a @reference directive" steer leads straight into
-                // a refused field-level @reference on these fields; steer to @referenceFor instead.
-                return ParticipantRouteOutcome.fail(Rejection.structural(
-                    "participant '" + type + "': " + parsed.errorMessage()
-                    + ". Note: an explicit @reference is not supported on multi-table interface/union child "
-                    + "fields; auto-discovery could not derive a single FK for this participant. "
-                    + REFERENCE_FOR_USAGE_SKETCH));
-            }
-            if (parsed.elements().isEmpty()) {
-                // Rule 1b: same-table participant on a table with no self-referencing key, the one key
-                // parsePath infers between a table and itself. A structural steer to @referenceFor.
-                return ParticipantRouteOutcome.fail(Rejection.structural(
-                    "participant '" + type + "' is backed by the same table as the "
-                    + "parent/hub ('" + parentTable.tableName() + "'), which has no self-referencing key "
-                    + "to auto-discover. State the correlation with "
-                    + "@referenceFor(type: \"" + type + "\", path: [{condition: ...}])."));
+            // No foreign key between the tables or several, and a participant on the parent's own
+            // table, which has no key to itself, leave no route to infer.
+            if (parsed.hasError() || parsed.elements().isEmpty()) {
+                throw new IllegalStateException("participant '" + type + "' has no route to infer from '"
+                    + parentTable.tableName() + "', which the store refuses as NO_ROUTE_TO_TARGET or"
+                    + " ROUTE_AMBIGUOUS before the walk reads it");
             }
             // With a field-level @reference refused, auto-discovery only produces a single-hop FK hop; anything else
             // is a producer change that must not reach the emitter's KeyTupleWhere invariant.

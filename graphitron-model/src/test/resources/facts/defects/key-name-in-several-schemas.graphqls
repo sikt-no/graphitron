@@ -1,0 +1,36 @@
+# A key name two schemas both declare is narrowed by the table its step departs from, and one departing
+# from a table neither key touches has no move, so the path is refused at its element,
+# NO_ROUTE_FROM_DEPARTURE: Film.anyEvent departs from film for note_event_fk, which multischema_a and
+# multischema_b both declare between their own note and event. A key name two tables of one schema
+# declare, dup_gizmo_fk on multischema_a's dup_one and dup_two, departing from gizmo, which both keys
+# touch, has several moves, ROUTE_AMBIGUOUS: Gizmo.dups. The near miss, Note.anyEvent, departs from
+# multischema_a's note, which settles the name, and draws nothing.
+
+type Film @table(name: "film") {
+  anyEvent: Event @reference(path: [{key: "note_event_fk"}])
+}
+
+type Note @table(name: "multischema_a.note") {
+  anyEvent: Event @reference(path: [{key: "note_event_fk"}])
+}
+
+type Gizmo @table(name: "multischema_a.gizmo") {
+  dups: [DupOne!]! @reference(path: [{key: "multischema_a.dup_gizmo_fk"}])
+}
+
+type DupOne @table(name: "multischema_a.dup_one") { gizmoId: Int @field(name: "gizmo_id") }
+
+type Event @table(name: "multischema_a.event") { eventId: Int @field(name: "event_id") }
+
+type Query {
+  films: [Film!]!
+  notes: [Note!]!
+  gizmos: [Gizmo!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('NO_ROUTE_FROM_DEPARTURE', 'ROUTE_AMBIGUOUS', 'ELEMENT_UNRESOLVED', 'NO_ROUTE_TO_TARGET')", rows: """
+  coordinate,    code
+  Film.anyEvent, NO_ROUTE_FROM_DEPARTURE
+  Gizmo.dups,    ROUTE_AMBIGUOUS
+  """)

@@ -1503,29 +1503,6 @@ class BuildContext {
     }
 
     /**
-     * Builds the {@link Rejection} for a {@code @reference(key:)} name that matches an FK constraint
-     * name present in more than one schema. Symmetric to {@link #unknownTableRejection}'s
-     * ambiguity arm: an {@link Rejection.AuthorError.Structural} rule violation, not a "did you
-     * mean" candidate lookup (the author spelled a real name; what they need is to scope it, not a
-     * typo fix). Names the colliding schemas and the schema-qualified forms so the fix is actionable.
-     *
-     * <p>Reached only from the author-facing name-lookup sites (the {@code {key:}} path element and
-     * the explicit {@code @reference(key:)} record-FK site) when the source table did not scope the
-     * collision away. {@link #synthesizeFkJoin} never surfaces this:
-     * the FK there is resolved by class identity, so ambiguity is impossible past the
-     * name-lookup boundary.
-     */
-    Rejection ambiguousForeignKeyRejection(String fkName, List<String> schemas) {
-        String qualifiedHints = schemas.stream()
-            .map(s -> "'" + s + "." + fkName + "'")
-            .collect(Collectors.joining(", "));
-        return Rejection.structural(
-            "foreign key '" + fkName + "' is ambiguous: the constraint name is defined in schemas "
-            + schemas + "; scope the source @table(name:) so the FK resolves within one schema, or"
-            + " schema-qualify the key itself (qualified forms: " + qualifiedHints + ")");
-    }
-
-    /**
      * Resolves a jOOQ {@code Table} + {@code Field} list to a list of {@link ColumnRef}s for FK
      * source/target column population. Returns an empty list when the catalog is unavailable.
      */
@@ -2283,9 +2260,18 @@ class BuildContext {
                     + candidateHint(keyName.get(), candidates));
                 return;
             }
+            // A name the table stood on does not settle has no move from it or several, the store's
+            // NO_ROUTE_FROM_DEPARTURE or ROUTE_AMBIGUOUS, refused before the walk reads the path.
             if (fkLookup instanceof JooqCatalog.ForeignKeyLookup.Ambiguous amb) {
-                errors.add(ambiguousForeignKeyRejection(keyName.get(), amb.schemas()).message());
-                return;
+                // After an earlier element of the path failed, the source stood on is stale; that
+                // element's error is the one to report.
+                if (!errors.isEmpty()) {
+                    return;
+                }
+                throw new IllegalStateException("key '" + keyName.get() + "' on '" + fieldName + "' names a"
+                    + " foreign key in each of " + amb.schemas() + " that table '" + currentSourceSqlName
+                    + "' does not settle, which the store refuses as NO_ROUTE_FROM_DEPARTURE or"
+                    + " ROUTE_AMBIGUOUS before the walk reads it");
             }
             var f = ((JooqCatalog.ForeignKeyLookup.Resolved) fkLookup).fk();
             String fkSideTable  = f.getTable().getName();
