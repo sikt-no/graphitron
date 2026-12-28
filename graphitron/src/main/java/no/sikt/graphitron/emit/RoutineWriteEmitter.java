@@ -34,7 +34,7 @@ import java.util.Set;
  * result columns, and nothing else. Anything past that capture is a
  * post-commit query under the caller's identity, and the two result shapes differ only there: a
  * {@link RecordsResult} hands the captured keys, typed as its anchor's key fields, to its lift,
- * {@link LiftEmitter#lift}, which reads the type the path lands on along the path from the anchor in
+ * {@link ChildLoadEmitter#reread}, which reads the type the path lands on along the path from the anchor in
  * the order the keys were captured, the routine's delivered order or, for a plural identifying write,
  * the order stated on its result; an {@link ObjectResult} returns the captured keys, typed
  * as the re-read table's key fields, and leaves the re-read to the field under it that takes them.
@@ -103,7 +103,7 @@ public final class RoutineWriteEmitter {
      * @param rows              the rows {@code row} was read with, whose node id decodes its
      *                          arguments' are resolved against
      * @param bodyName          the body's generated name, which the frame calls
-     * @param lift              the method {@link LiftEmitter#lift} rendered for a records result's
+     * @param lift              the method {@link ChildLoadEmitter#reread} rendered for a records result's
      *                          lift; read for a records result only
      * @param decode            the generated runtime a node id is decoded through
      * @param transaction       what the write's transaction is rendered with; the store refuses an

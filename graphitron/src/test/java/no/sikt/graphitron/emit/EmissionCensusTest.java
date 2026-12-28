@@ -1101,14 +1101,14 @@ class EmissionCensusTest {
             rendered.helpers().forEach(type::addMethod);
             var targets = new ArrayList<String>();
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
-                targets.add(records.lift().targetType());
+                targets.add(records.load().page().returnType());
                 records.discriminated().ifPresent(d -> d.participants().forEach(p -> targets.add(p.typeName())));
             }
-            targets.forEach(t -> units.putIfAbsent("census." + t, LiftEmitterPipelineTest.projectionStub(t)));
+            targets.forEach(t -> units.putIfAbsent("census." + t, EmissionStubs.projectionStub(t)));
         }
         units.put(host.canonicalName(), type.build());
         units.put("census.SelectionOccurrences", discriminatingSelectionStub());
-        units.put("census.schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        units.put("census.schema.OwnedConnections", EmissionStubs.ownedConnectionsStub());
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, "census", List.of())) {
             units.put("census.util." + spec.name(), spec);
         }
@@ -1174,7 +1174,7 @@ class EmissionCensusTest {
             rendered.helpers().forEach(type::addMethod);
         }
         units.put(host.canonicalName(), type.build());
-        units.put("census.schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        units.put("census.schema.OwnedConnections", EmissionStubs.ownedConnectionsStub());
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, "census", List.of())) {
             units.put("census.util." + spec.name(), spec);
         }
@@ -1228,14 +1228,14 @@ class EmissionCensusTest {
             rendered.helpers().forEach(type::addMethod);
             var targets = new ArrayList<String>();
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
-                targets.add(records.lift().targetType());
+                targets.add(records.load().page().returnType());
                 records.discriminated().ifPresent(d -> d.participants().forEach(p -> targets.add(p.typeName())));
             }
-            targets.forEach(t -> units.putIfAbsent("census." + t, LiftEmitterPipelineTest.projectionStub(t)));
+            targets.forEach(t -> units.putIfAbsent("census." + t, EmissionStubs.projectionStub(t)));
         }
         units.put(host.canonicalName(), type.build());
         units.put("census.SelectionOccurrences", discriminatingSelectionStub());
-        units.put("census.schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        units.put("census.schema.OwnedConnections", EmissionStubs.ownedConnectionsStub());
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, "census", List.of())) {
             units.put("census.util." + spec.name(), spec);
         }

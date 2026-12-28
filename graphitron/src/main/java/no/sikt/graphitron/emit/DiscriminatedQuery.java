@@ -50,7 +50,7 @@ public final class DiscriminatedQuery {
      * A participant's field read off another table: its name, the table, the columns the step from
      * the shared row joins on, and the column read there.
      */
-    public record CrossField(String fieldName, LiftQuery.Table table, List<StepColumn> on, String columnJavaName) {
+    public record CrossField(String fieldName, KeyedTables.Table table, List<StepColumn> on, String columnJavaName) {
         public CrossField {
             on = List.copyOf(on);
         }
@@ -246,7 +246,7 @@ public final class DiscriminatedQuery {
         if (column.isEmpty()) {
             return Optional.empty();
         }
-        var table = new LiftQuery.Table(head.value5(), head.value6(), head.value7(), head.value8(), head.value9());
+        var table = new KeyedTables.Table(head.value5(), head.value6(), head.value7(), head.value8(), head.value9());
         var on = steps.stream().map(r -> new StepColumn(r.value3(), r.value4())).toList();
         return Optional.of(new CrossField(field, table, on, column.get()));
     }

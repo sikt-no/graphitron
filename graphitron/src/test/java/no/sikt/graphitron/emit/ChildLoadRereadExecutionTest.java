@@ -1,7 +1,6 @@
 package no.sikt.graphitron.emit;
 
 import no.sikt.graphitron.model.test.FactGraphs;
-import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.TypeSpec;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
@@ -24,44 +23,65 @@ import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The emitted lift run against PostgreSQL: the lifted rows stand in the order the call handed its
- * records back, whatever order the database reads in, one per record, and a record that is null or
- * whose row is gone lifts a null in its own slot. A composite key lifts the same way, and one record
- * lifts its row or a null. Under an object, one record per parent lifts one row per parent, and a
- * list per parent scatters back to its parent in the call's order, a parent with no list keeping
- * none. Read over the {@code scenarios/service-lift} fact document.
+ * {@link ChildLoadEmitter#reread} run against PostgreSQL over the loads {@link ChildLoadQuery#lifts}
+ * states for the {@code scenarios/service-lift} fact document's services: the rows stand in the order
+ * the call handed its records back, whatever order the database reads in, one per record, and a record
+ * that is null or whose row is gone is a null in its own slot. A composite key re-reads the same way,
+ * and one record re-reads as its row or a null. Under an object, one record per parent re-reads as one
+ * row per parent, and a list per parent scatters back to its parent in the call's order, a parent with
+ * no list keeping none.
  */
 @ExecutionTier
-class LiftEmitterExecutionTest {
+class ChildLoadRereadExecutionTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static final String PACKAGE = "liftrun";
 
+    /** The services re-read here, and how each hands its records to the re-read. */
+    private static final java.util.Map<String, ChildLoadEmitter.Handed> HANDED = java.util.Map.of(
+        "Query.filmsByIds", ChildLoadEmitter.Handed.LIST,
+        "Query.filmById", ChildLoadEmitter.Handed.ONE,
+        "Query.filmActorsByIds", ChildLoadEmitter.Handed.LIST,
+        "Film.languageByService", ChildLoadEmitter.Handed.ONE_PER_PARENT,
+        "Film.castMembers", ChildLoadEmitter.Handed.LIST_PER_PARENT);
+
     private static EmittedCodeHarness harness;
     private static java.util.Map<String, Method> lifts;
 
     @BeforeAll
     static void emit() throws Exception {
-        var rows = FACTS.read("scenarios/service-lift", graph -> LiftQuery.read(graph.handle()));
-        var selection = ClassName.get(PACKAGE, "SelectionOccurrences");
+        record Read(List<ChildLoadQuery.Load> loads, Set<String> roots) {}
+        var read = FACTS.read("scenarios/service-lift", graph -> new Read(
+            ChildLoadQuery.lifts(graph.handle(), HANDED.keySet()),
+            FrameQuery.read(graph.handle()).stream().filter(FrameQuery.Row::root)
+                .map(FrameQuery.Row::coordinate).collect(Collectors.toSet())));
+        assertThat(read.loads()).extracting(ChildLoadQuery.Load::coordinate)
+            .as("each service of the document re-reads its records")
+            .containsExactlyInAnyOrderElementsOf(HANDED.keySet());
+        var names = HandedLoadHarness.names(PACKAGE);
         var host = TypeSpec.classBuilder("Lifts").addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
-        for (var row : rows) {
-            units.putIfAbsent(PACKAGE + "." + row.targetType(),
-                LiftEmitterPipelineTest.projectionStub(row.targetType()));
-            host.addMethod(LiftEmitter.lift(row, row.coordinate().replace("Query.", "").replace(".", ""),
-                ClassName.get(PACKAGE, row.targetType()), selection));
+        for (var load : read.loads()) {
+            var type = load.page().returnType();
+            var handed = ChildLoadEmitter.Handed.of(read.roots().contains(load.coordinate()), load.list());
+            assertThat(handed).as(load.coordinate()).isEqualTo(HANDED.get(load.coordinate()));
+            units.putIfAbsent(PACKAGE + "." + type, EmissionStubs.projectionStub(type));
+            var reread = ChildLoadEmitter.reread(load, names,
+                load.coordinate().replace("Query.", "").replace(".", ""), handed);
+            host.addMethod(reread.body());
+            reread.helpers().forEach(host::addMethod);
         }
         units.put(PACKAGE + ".Lifts", host.build());
-        units.put(PACKAGE + ".SelectionOccurrences", LiftEmitterPipelineTest.selectionStub());
+        units.put(PACKAGE + ".SelectionOccurrences", EmissionStubs.selectionStub());
         harness = EmittedCodeHarness.compile(units);
         lifts = Arrays.stream(harness.load(PACKAGE + ".Lifts").getDeclaredMethods())
             .collect(Collectors.toMap(Method::getName, Function.identity()));

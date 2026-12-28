@@ -109,7 +109,7 @@ public final class DeleteEmitter {
         var helpers = new ArrayList<MethodSpec>();
         String recordHelper = row.name() + "Record";
         helpers.add(BuildEmitter.identifyingRecordHelper(row.build().build(), recordHelper, runtime.decode(),
-            row.agree().stream().map(LiftQuery.KeyColumn::javaName).collect(java.util.stream.Collectors.toSet())));
+            row.agree().stream().map(KeyedTables.KeyColumn::javaName).collect(java.util.stream.Collectors.toSet())));
 
         var record = recordClass(row);
         var table = CodeBlock.of("$T.$L", CatalogRefs.className(row.table().constantsClassName()),
@@ -154,7 +154,7 @@ public final class DeleteEmitter {
             }
             return b.build();
         }, OwnedTransactionBody.Written.rows(writtenType, many,
-            row.returning().stream().map(LiftQuery.KeyColumn::javaName).toList()));
+            row.returning().stream().map(KeyedTables.KeyColumn::javaName).toList()));
         var transaction = OwnedTransactionBody.render(outbox, write, "dsl", runtime.outputPackage(), runtime.outbox());
 
         var body = MethodSpec.methodBuilder(row.bodyName())
@@ -241,7 +241,7 @@ public final class DeleteEmitter {
      * read off the columns the delete returned, which the store states hold the node's key.
      */
     private static CodeBlock encode(DeleteQuery.Row row, NodeIdEncoderQuery.Node node, String r, Runtime runtime) {
-        var returned = row.returning().stream().map(LiftQuery.KeyColumn::javaName).toList();
+        var returned = row.returning().stream().map(KeyedTables.KeyColumn::javaName).toList();
         var missing = node.keyColumns().stream().map(c -> c.javaName()).filter(c -> !returned.contains(c)).toList();
         if (!missing.isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (delete): " + row.coordinate()

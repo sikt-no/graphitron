@@ -40,7 +40,7 @@ import java.util.Optional;
  * it by its own key. The body throws what the method throws; the frame routes it.
  *
  * <p>Where the call hands back records of the table its target binds, the body lifts them: the
- * records go to the producer's lift, {@link LiftEmitter#lift}, which reads the target's rows for
+ * records go to the producer's lift, {@link ChildLoadEmitter#reread}, which reads the target's rows for
  * them, and the body answers those rows. Under an object every parent's records are gathered in the
  * batch's order first, so one statement lifts the whole batch. Records handed back in an
  * {@code Iterable} that is no list, a set or a plain iterable, are copied into a list once before
@@ -68,7 +68,7 @@ public final class CallEmitter {
     public record FrameKey(TypeName keyType, ClassName tablesClass, String tableField) {}
 
     /**
-     * The producer's lift: the class and name of the method {@link LiftEmitter#lift} rendered for
+     * The producer's lift: the class and name of the method {@link ChildLoadEmitter#reread} rendered for
      * it, and whether it lifts a list of records, per parent under an object, or one.
      */
     public record Lift(ClassName host, String method, boolean list) {}
@@ -76,7 +76,7 @@ public final class CallEmitter {
     /**
      * The polymorphic lift of a call whose records may be rows of several members' tables: whether
      * it answers a list or one record, and per member the record class telling its records apart and
-     * the method {@link LiftEmitter#lift} rendered for it, with the member's type name.
+     * the method {@link ChildLoadEmitter#reread} rendered for it, with the member's type name.
      */
     public record Polymorphic(boolean list, List<Member> members) {
         public Polymorphic {

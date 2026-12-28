@@ -121,7 +121,7 @@ public final class InsertEmitter {
     /** The type the body answers for {@code row}. */
     public static TypeName valueType(InsertQuery.Row row) {
         return switch (row.answer()) {
-            case Answer.Records records -> records.lift().list() ? ParameterizedTypeName.get(LIST, RECORD) : RECORD;
+            case Answer.Records records -> records.list() ? ParameterizedTypeName.get(LIST, RECORD) : RECORD;
             case Answer.Ids ids -> ids.list() ? ParameterizedTypeName.get(LIST, STRING) : STRING;
             case Answer.Payload payload -> ParameterizedTypeName.get(RESULT, recordClass(row));
         };
@@ -171,7 +171,7 @@ public final class InsertEmitter {
             }
             return b.build();
         }, OwnedTransactionBody.Written.rows(writtenType, row.argumentList(),
-            row.returning().stream().map(LiftQuery.KeyColumn::javaName).toList()));
+            row.returning().stream().map(KeyedTables.KeyColumn::javaName).toList()));
         var transaction = OwnedTransactionBody.render(outbox, write, "dsl", runtime.outputPackage(), runtime.outbox());
 
         var body = MethodSpec.methodBuilder(row.bodyName())
@@ -207,17 +207,16 @@ public final class InsertEmitter {
 
         switch (row.answer()) {
             case Answer.Records records -> {
-                var lift = records.lift();
                 String liftName = row.name() + "Lift";
                 // The rows written re-read by their keys, one statement for every row, each as the field's
                 // type or, over a table whose rows a column tells apart, as the participant its value
                 // names. A row written that the read after the commit does not find, deleted or hidden by
                 // row-level security, answers null in its place, in the input's order.
                 var reread = ChildLoadEmitter.reread(records.load(), runtime.names(), liftName,
-                    lift.list() ? ChildLoadEmitter.Handed.LIST : ChildLoadEmitter.Handed.ONE);
+                    records.list() ? ChildLoadEmitter.Handed.LIST : ChildLoadEmitter.Handed.ONE);
                 helpers.add(reread.body());
                 helpers.addAll(reread.helpers());
-                body.addStatement(lift.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
+                body.addStatement(records.list() ? "return $L(env, dsl, rows)" : "return $L(env, dsl, rows.get(0))",
                     liftName);
             }
             case Answer.Ids ids -> body.addStatement(ids.list()
@@ -256,7 +255,7 @@ public final class InsertEmitter {
      * read off the columns the write returned, which the store states hold the node's key.
      */
     private static CodeBlock encode(InsertQuery.Row row, NodeIdEncoderQuery.Node node, String r, Runtime runtime) {
-        var returned = row.returning().stream().map(LiftQuery.KeyColumn::javaName).toList();
+        var returned = row.returning().stream().map(KeyedTables.KeyColumn::javaName).toList();
         var missing = node.keyColumns().stream().map(c -> c.javaName()).filter(c -> !returned.contains(c)).toList();
         if (!missing.isEmpty()) {
             throw new IllegalStateException("Graphitron generator bug (insert): " + row.coordinate()

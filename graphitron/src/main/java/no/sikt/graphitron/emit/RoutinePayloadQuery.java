@@ -31,7 +31,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * {@code OBJECT}), which calls the routine and captures the keys of the table the re-reading field's
  * fill names, matched by name out of the routine's result ({@link RoutineCaptureQuery}); and the
  * re-reading field's ({@code graphitron_occurrence_source_key}, read {@code COLUMNS}), which reads
- * that table's rows by those keys ({@link LiftQuery}). Nothing is re-invoked: the second statement
+ * that table's rows by those keys ({@link ChildLoadQuery}). Nothing is re-invoked: the second statement
  * reads the table, never the routine.
  *
  * <p>Admission is those facts being present: a read has a row where the store states its call, one

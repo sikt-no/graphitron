@@ -68,9 +68,9 @@ public final class DeleteQuery {
      *                {@code argumentList} is the input's shape, which need not agree
      */
     public record Row(String coordinate, String typeName, String fieldName, String argumentName,
-                      boolean argumentList, BuildQuery.Result.Columns build, LiftQuery.Table table,
-                      List<LiftQuery.KeyColumn> match, List<LiftQuery.KeyColumn> key,
-                      List<LiftQuery.KeyColumn> agree, List<LiftQuery.KeyColumn> returning,
+                      boolean argumentList, BuildQuery.Result.Columns build, KeyedTables.Table table,
+                      List<KeyedTables.KeyColumn> match, List<KeyedTables.KeyColumn> key,
+                      List<KeyedTables.KeyColumn> agree, List<KeyedTables.KeyColumn> returning,
                       Optional<OnMiss> onMiss, boolean many, Answer answer) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
@@ -144,7 +144,7 @@ public final class DeleteQuery {
 
     private record Delete(String coordinate, String typeName, String fieldName, String namedType, boolean list,
                           String shape, String argumentCoordinate, String argumentName, boolean argumentList,
-                          boolean many, LiftQuery.Table table) {}
+                          boolean many, KeyedTables.Table table) {}
 
     /**
      * Every delete with what its fetchers are rendered from beside it: the frames, the connections the
@@ -296,14 +296,14 @@ public final class DeleteQuery {
             .orderBy(w.COORDINATE)
             .fetch(rec -> new Delete(rec.value1(), rec.value2(), rec.value3(), rec.value4(), rec.value5(),
                 rec.value6(), rec.value7(), rec.value8(), rec.value9(), "MANY".equals(rec.value10()),
-                new LiftQuery.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15())));
+                new KeyedTables.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15())));
     }
 
     /**
      * The columns each delete's statement matches on, its {@code WHERE} clauses, by the delete, each
      * once in the written table's column order.
      */
-    private static Map<String, List<LiftQuery.KeyColumn>> clauses(StoreHandle store) {
+    private static Map<String, List<KeyedTables.KeyColumn>> clauses(StoreHandle store) {
         var cl = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
         var c = SQL_COLUMN;
         return grouped(store.dsl()
@@ -317,7 +317,7 @@ public final class DeleteQuery {
     }
 
     /** The columns of the key each delete's input covers, by the delete, in the written table's column order. */
-    private static Map<String, List<LiftQuery.KeyColumn>> keys(StoreHandle store) {
+    private static Map<String, List<KeyedTables.KeyColumn>> keys(StoreHandle store) {
         var ik = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_KEY;
         var kc = SQL_CONSTRAINT_COLUMN;
         var c = SQL_COLUMN;
@@ -337,7 +337,7 @@ public final class DeleteQuery {
      * The columns several input fields of each delete bind, which the store reads as agreeing, by the
      * delete, in the written table's column order.
      */
-    private static Map<String, List<LiftQuery.KeyColumn>> agreements(StoreHandle store) {
+    private static Map<String, List<KeyedTables.KeyColumn>> agreements(StoreHandle store) {
         var ov = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
         var c = SQL_COLUMN;
         return grouped(store.dsl()
@@ -351,11 +351,11 @@ public final class DeleteQuery {
     }
 
     /** Rows of a delete's coordinate and a column's catalog facts, grouped by the delete in order. */
-    private static Map<String, List<LiftQuery.KeyColumn>> grouped(
+    private static Map<String, List<KeyedTables.KeyColumn>> grouped(
             org.jooq.Result<org.jooq.Record5<String, String, String, String, String>> rows) {
-        var out = new LinkedHashMap<String, List<LiftQuery.KeyColumn>>();
+        var out = new LinkedHashMap<String, List<KeyedTables.KeyColumn>>();
         rows.forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>())
-            .add(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4(), r.value5())));
+            .add(new KeyedTables.KeyColumn(r.value2(), r.value3(), r.value4(), r.value5())));
         return out;
     }
 

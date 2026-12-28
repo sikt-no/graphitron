@@ -87,7 +87,7 @@ class CallLiftExecutionTest {
             var type = lift.page().returnType();
             // A call on a root hands back its records alone; one under an object, a batch's.
             boolean root = read.roots().contains(lift.coordinate());
-            units.putIfAbsent(PACKAGE + "." + type, LiftEmitterPipelineTest.projectionStub(type));
+            units.putIfAbsent(PACKAGE + "." + type, EmissionStubs.projectionStub(type));
             var reread = ChildLoadEmitter.reread(lift, names, name(lift.coordinate()),
                 ChildLoadEmitter.Handed.of(root, lift.list()));
             liftType.addMethod(reread.body());
@@ -104,7 +104,7 @@ class CallLiftExecutionTest {
         }
         units.put(liftHost.canonicalName(), liftType.build());
         units.put(PACKAGE + ".Bodies", bodyType.build());
-        units.put(selection.canonicalName(), LiftEmitterPipelineTest.selectionStub());
+        units.put(selection.canonicalName(), EmissionStubs.selectionStub());
         harness = EmittedCodeHarness.compileStrictly(units);
         bodies = harness.methods(PACKAGE + ".Bodies");
     }

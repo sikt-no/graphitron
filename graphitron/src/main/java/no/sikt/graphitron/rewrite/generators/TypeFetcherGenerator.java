@@ -2100,7 +2100,7 @@ public class TypeFetcherGenerator {
      * store rows: {@link no.sikt.graphitron.emit.FrameEmitter}'s frame under the entry point's name,
      * and beside it the body {@link no.sikt.graphitron.emit.RoutineWriteEmitter} renders, which the
      * frame calls. A records result's body hands its captured keys to its lift,
-     * {@link no.sikt.graphitron.emit.LiftEmitter#lift}, added beside the body, as a service's is, and
+     * {@link no.sikt.graphitron.emit.ChildLoadEmitter#reread}, added beside the body, as a service's is, and
      * so are the body's node id decode helpers. The frame's outcome and connection are the store's, read beside the
      * routine-write rows; the generated names come from
      * {@link no.sikt.graphitron.plan.GeneratedUnits} like every other reference to them.

@@ -216,7 +216,7 @@ public final class ConditionQuery {
      * One step a term's path takes: its position, the table it reaches, the column pairs it joins on,
      * the condition method it joins by where it has one, and whether it calls a routine.
      */
-    public record Step(int position, LiftQuery.Table to, List<Pair> pairs, StepMethod method, boolean routine) {
+    public record Step(int position, KeyedTables.Table to, List<Pair> pairs, StepMethod method, boolean routine) {
         public Step {
             Objects.requireNonNull(to, "to");
             pairs = List.copyOf(pairs);
@@ -290,7 +290,7 @@ public final class ConditionQuery {
      * participant type the table is the rows of where the field's rows may be several types' told
      * apart by their tables, {@code null} otherwise, which together say where the condition's method is.
      */
-    public record Row(String coordinate, String bound, String producerKind, LiftQuery.Table table,
+    public record Row(String coordinate, String bound, String producerKind, KeyedTables.Table table,
                       List<Term> terms, List<Call> calls, boolean takesEnv, boolean takesDsl,
                       String parentType, String fieldName, String participantType, Optional<Keys> keys) {
         public Row {
@@ -338,7 +338,7 @@ public final class ConditionQuery {
      * method takes them as a {@code Collection} of {@code RowN} over these columns' types, the rows
      * every batched rows method holds its keys in.
      */
-    public record Keys(LiftQuery.Table table, List<LiftQuery.Column> columns) {
+    public record Keys(KeyedTables.Table table, List<KeyedTables.Column> columns) {
         public Keys {
             Objects.requireNonNull(table, "table");
             columns = List.copyOf(columns);
@@ -690,7 +690,7 @@ public final class ConditionQuery {
                     .toList();
                 var made = applied.stream().filter(a -> !paired.containsValue(a)).map(Applied::call).toList();
                 out.add(new Row(r.value1(), r.value10(), r.value2(),
-                    new LiftQuery.Table(r.value3(), r.value4(), r.value5(), r.value6(), r.value7()), written, made,
+                    new KeyedTables.Table(r.value3(), r.value4(), r.value5(), r.value6(), r.value7()), written, made,
                     r.value14(), r.value15(),
                     r.value11(), r.value12(), r.value13(),
                     Boolean.TRUE.equals(r.value16()) ? Optional.of(keyed(keys, r.value1())) : Optional.empty()));
@@ -729,7 +729,7 @@ public final class ConditionQuery {
                 .where(kc.SOURCE_NAME.eq(l.KEY_SOURCE_NAME), kc.TABLE_SCHEMA.eq(l.KEY_SCHEMA),
                     kc.TABLE_NAME.eq(l.KEY_TABLE), kc.CONSTRAINT_NAME.eq(l.KEY_CONSTRAINT))
                 .orderBy(kc.POSITION))
-            .convertFrom(r -> r.map(Records.mapping(LiftQuery.Column::new)));
+            .convertFrom(r -> r.map(Records.mapping(KeyedTables.Column::new)));
         var out = new LinkedHashMap<String, Keys>();
         store.dsl()
             .select(l.COORDINATE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME, t.RECORD_CLASS_FQN,
@@ -740,7 +740,7 @@ public final class ConditionQuery {
             .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(l.GRAPH_NAME.eq(store.graphName()), l.READ.eq("COLUMNS"), l.KEY_CONSTRAINT.isNotNull())
             .forEach(r -> out.put(r.value1(), new Keys(
-                new LiftQuery.Table(r.value2(), r.value3(), r.value4(), r.value5(), r.value6()), r.value7())));
+                new KeyedTables.Table(r.value2(), r.value3(), r.value4(), r.value5(), r.value6()), r.value7())));
         return out;
     }
 
@@ -807,7 +807,7 @@ public final class ConditionQuery {
             .where(js.GRAPH_NAME.eq(store.graphName()))
             .orderBy(js.COORDINATE, js.TARGET_TYPE, js.POSITION)
             .forEach(r -> out.computeIfAbsent(List.of(r.value1(), r.value2()), k -> new ArrayList<>())
-                .add(new Step(r.value3(), new LiftQuery.Table(r.value4(), r.value5(), r.value6(), r.value7(), r.value8()),
+                .add(new Step(r.value3(), new KeyedTables.Table(r.value4(), r.value5(), r.value6(), r.value7(), r.value8()),
                     r.value9(), r.value10() == null ? null : new StepMethod(r.value10(), r.value11()),
                     Boolean.TRUE.equals(r.value12()))));
         return out;

@@ -37,8 +37,8 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
  * builds into the written table's jOOQ record and what it hands back. The store states the write
  * ({@code graphitron_occurrence_producer_write}, kind {@code INSERT}), the record the argument is built
  * into ({@code graphitron_occurrence_built_class}, read through {@link BuildQuery#writes}), and the answer:
- * the rows written, lifted by their keys ({@code graphitron_occurrence_lift}, read through
- * {@link LiftQuery#writes}); their node ids ({@code graphitron_occurrence_node_id_type_over_table}); or a payload,
+ * the rows written, re-read by their keys ({@code graphitron_occurrence_lift}, read through
+ * {@link ChildLoadQuery#lifts}); their node ids ({@code graphitron_occurrence_node_id_type_over_table}); or a payload,
  * whose fields each read the rows written by the keys the store states read off them
  * ({@code graphitron_occurrence_source_key}, a child load {@link ChildLoadQuery} reads), encode
  * their node ids, or carry the errors ({@code graphitron_errors_field}).
@@ -62,8 +62,8 @@ public final class InsertQuery {
      * answers a list ({@code graphitron_occurrence_producer_cardinality}), and the answer.
      */
     public record Row(String coordinate, String typeName, String fieldName, String argumentName,
-                      boolean argumentList, BuildQuery.Result.Columns build, LiftQuery.Table table,
-                      List<LiftQuery.KeyColumn> key, List<LiftQuery.KeyColumn> returning, boolean many,
+                      boolean argumentList, BuildQuery.Result.Columns build, KeyedTables.Table table,
+                      List<KeyedTables.KeyColumn> key, List<KeyedTables.KeyColumn> returning, boolean many,
                       Answer answer, List<Length> lengths, boolean validates) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
@@ -104,29 +104,20 @@ public final class InsertQuery {
          * interface whose participants a column of the written table tells apart, each row re-read as
          * the participant it names, its load selecting those participants ({@link PageValues.Participants}).
          */
-        record Records(LiftQuery.Row lift, Optional<DiscriminatedQuery.Row> discriminated,
-                       Optional<ChildLoadQuery.Load> reread) implements Answer {
+        record Records(ChildLoadQuery.Load load, Optional<DiscriminatedQuery.Row> discriminated) implements Answer {
             public Records {
-                Objects.requireNonNull(lift, "lift");
+                Objects.requireNonNull(load, "load");
                 Objects.requireNonNull(discriminated, "discriminated");
-                Objects.requireNonNull(reread, "reread");
-                if (reread.isEmpty()) {
-                    throw new IllegalArgumentException(lift.coordinate() + " re-reads its rows as "
-                        + lift.targetType() + " and states no load re-reading them");
-                }
-                if (discriminated.isPresent() != reread.get().page().selection() instanceof PageValues.Participants) {
-                    throw new IllegalArgumentException(lift.coordinate() + " re-reads its rows "
+                if (discriminated.isPresent() != load.page().selection() instanceof PageValues.Participants) {
+                    throw new IllegalArgumentException(load.coordinate() + " re-reads its rows "
                         + (discriminated.isPresent() ? "told apart by a column" : "as one type")
                         + ", and its load reads them otherwise");
                 }
             }
 
-            /**
-             * The re-read of the rows written, as the field's type, keyed by each row's key and answering
-             * each in the rows' order: the write's lift of origin {@code TARGET}, landing as that type.
-             */
-            public ChildLoadQuery.Load load() {
-                return reread.orElseThrow();
+            /** Whether the write answers a list of the rows written rather than one. */
+            public boolean list() {
+                return load.list();
             }
         }
 
@@ -166,7 +157,7 @@ public final class InsertQuery {
 
     private record Insert(String coordinate, String typeName, String fieldName, String namedType, boolean list,
                           String shape, String argumentCoordinate, String argumentName, boolean argumentList,
-                          boolean many, LiftQuery.Table table, List<LiftQuery.KeyColumn> key,
+                          boolean many, KeyedTables.Table table, List<KeyedTables.KeyColumn> key,
                           String typeKind) {}
 
     record PayloadField(String parent, String coordinate, String fieldName, boolean list, int ordinal,
@@ -269,7 +260,6 @@ public final class InsertQuery {
      * ids, or a payload reading them, so a payload an insert and an update share reads alike under both.
      */
     static final class Answers {
-        private final Map<String, LiftQuery.Row> lifts;
         private final Map<String, ChildLoadQuery.Load> rereads;
         private final java.util.Set<String> payloadLifts;
         private final Map<String, NodeIdEncoderQuery.Node> nodesByName;
@@ -278,12 +268,11 @@ public final class InsertQuery {
         private final Map<String, DiscriminatedQuery.Row> discriminated;
         private final String kind;
 
-        private Answers(Map<String, LiftQuery.Row> lifts, Map<String, ChildLoadQuery.Load> rereads,
+        private Answers(Map<String, ChildLoadQuery.Load> rereads,
                         java.util.Set<String> payloadLifts,
                         Map<String, NodeIdEncoderQuery.Node> nodesByName, Map<String, String> nodes,
                         Map<String, List<PayloadField>> fields,
                         Map<String, DiscriminatedQuery.Row> discriminated, String kind) {
-            this.lifts = lifts;
             this.rereads = rereads;
             this.payloadLifts = payloadLifts;
             this.nodesByName = nodesByName;
@@ -295,19 +284,23 @@ public final class InsertQuery {
 
         /** The answers of every write of {@code kind}, {@code INSERT} or {@code UPDATE}. */
         static Answers read(StoreHandle store, String kind) {
-            var lifts = new HashMap<String, LiftQuery.Row>();
-            LiftQuery.writes(store).forEach(l -> lifts.put(l.coordinate(), l));
             var kr = GRAPHITRON_OCCURRENCE_SOURCE_KEY;
             var payloadLifts = java.util.Set.copyOf(store.dsl().select(kr.COORDINATE).from(kr)
                 .where(kr.GRAPH_NAME.eq(store.graphName())).fetch(kr.COORDINATE));
             var nodesByName = new HashMap<String, NodeIdEncoderQuery.Node>();
             NodeIdEncoderQuery.read(store).forEach(n -> nodesByName.put(n.typeName(), n));
-            var targets = new HashMap<String, String>();
-            lifts.forEach((coordinate, lift) -> targets.put(coordinate, lift.targetType()));
-            // Each write's re-read of its rows as the field's type, as its lift landing there states it.
+            // Each insert's and update's re-read of its rows as the field's type, as its lift landing there
+            // states it, read once for both kinds.
+            var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
+            var writes = store.dsl().select(w.COORDINATE).from(w)
+                .where(w.GRAPH_NAME.eq(store.graphName()), w.KIND.in("INSERT", "UPDATE")).fetch(w.COORDINATE);
             var rereads = new HashMap<String, ChildLoadQuery.Load>();
-            ChildLoadQuery.lifts(store, lifts.keySet()).forEach(load -> rereads.put(load.coordinate(), load));
-            return new Answers(lifts, rereads, payloadLifts, nodesByName, nodeTypes(store), payloadFields(store, kind),
+            var targets = new HashMap<String, String>();
+            ChildLoadQuery.lifts(store, writes).forEach(load -> {
+                rereads.put(load.coordinate(), load);
+                targets.put(load.coordinate(), load.page().returnType());
+            });
+            return new Answers(rereads, payloadLifts, nodesByName, nodeTypes(store), payloadFields(store, kind),
                 DiscriminatedQuery.read(store, targets), kind);
         }
 
@@ -319,12 +312,11 @@ public final class InsertQuery {
         Optional<Answer> answer(String coordinate, String shape, String typeKind, String namedType, boolean list) {
             boolean polymorphic = typeKind.equals("INTERFACE") || typeKind.equals("UNION");
             Answer answer = switch (shape) {
-                case "SINGLE_RECORD", "RECORD_LIST" -> !lifts.containsKey(coordinate)
+                case "SINGLE_RECORD", "RECORD_LIST" -> !rereads.containsKey(coordinate)
                         || polymorphic && !discriminated.containsKey(coordinate)
                     ? null
-                    : new Answer.Records(lifts.get(coordinate),
-                        Optional.ofNullable(polymorphic ? discriminated.get(coordinate) : null),
-                        Optional.ofNullable(rereads.get(coordinate)));
+                    : new Answer.Records(rereads.get(coordinate),
+                        Optional.ofNullable(polymorphic ? discriminated.get(coordinate) : null));
                 case "SCALAR" -> nodes.containsKey(coordinate)
                     ? new Answer.Ids(node(nodes, nodesByName, coordinate), list)
                     : null;
@@ -385,7 +377,7 @@ public final class InsertQuery {
             .select(w.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, f.NAMED_TYPE, f.IS_LIST,
                 answerShape(r.SHAPE, f.GRAPH_NAME, f.NAMED_TYPE), a.COORDINATE,
                 a.NAME, ga.IS_LIST, pc.CARDINALITY, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
-                t.RECORD_CLASS_FQN, LiftQuery.key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), nt.KIND)
+                t.RECORD_CLASS_FQN, KeyedTables.primaryKey(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), nt.KIND)
             .from(w)
             .join(o).on(o.GRAPH_NAME.eq(w.GRAPH_NAME), o.COORDINATE.eq(w.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
@@ -406,7 +398,7 @@ public final class InsertQuery {
             .orderBy(w.COORDINATE)
             .fetch(rec -> new Insert(rec.value1(), rec.value2(), rec.value3(), rec.value4(), rec.value5(),
                 rec.value6(), rec.value7(), rec.value8(), rec.value9(), "MANY".equals(rec.value10()),
-                new LiftQuery.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15()),
+                new KeyedTables.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15()),
                 rec.value16(), rec.value17()));
     }
 
@@ -414,11 +406,11 @@ public final class InsertQuery {
      * The columns each write of {@code kind}'s RETURNING carries, by the write, in the written table's column order:
      * the primary key, and the key of a node whose id is encoded off the written row.
      */
-    static Map<String, List<LiftQuery.KeyColumn>> returning(StoreHandle store, String kind) {
+    static Map<String, List<KeyedTables.KeyColumn>> returning(StoreHandle store, String kind) {
         var wr = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
         var w = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         var c = SQL_COLUMN;
-        var out = new HashMap<String, List<LiftQuery.KeyColumn>>();
+        var out = new HashMap<String, List<KeyedTables.KeyColumn>>();
         store.dsl().select(wr.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
             .from(wr)
             .join(w).on(w.GRAPH_NAME.eq(wr.GRAPH_NAME), w.COORDINATE.eq(wr.COORDINATE), w.KIND.eq(kind))
@@ -427,7 +419,7 @@ public final class InsertQuery {
             .where(wr.GRAPH_NAME.eq(store.graphName()))
             .orderBy(wr.COORDINATE, c.ORDINAL)
             .forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>())
-                .add(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4(), r.value5())));
+                .add(new KeyedTables.KeyColumn(r.value2(), r.value3(), r.value4(), r.value5())));
         return out;
     }
 

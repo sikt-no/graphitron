@@ -104,12 +104,12 @@ class UpdateEmitterExecutionTest {
             host.addMethod(rendered.body());
             rendered.helpers().forEach(host::addMethod);
             if (row.answer() instanceof InsertQuery.Answer.Records records) {
-                units.putIfAbsent(PACKAGE + "." + records.lift().targetType(),
-                    LiftEmitterPipelineTest.projectionStub(records.lift().targetType()));
+                units.putIfAbsent(PACKAGE + "." + records.load().page().returnType(),
+                    EmissionStubs.projectionStub(records.load().page().returnType()));
             }
         }
         units.put(HOST.canonicalName(), host.build());
-        units.put(PACKAGE + ".SelectionOccurrences", LiftEmitterPipelineTest.selectionStub());
+        units.put(PACKAGE + ".SelectionOccurrences", EmissionStubs.selectionStub());
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(read.nodes(), PACKAGE, List.of())) {
             units.put(PACKAGE + ".util." + spec.name(), spec);
         }
@@ -125,7 +125,7 @@ class UpdateEmitterExecutionTest {
         for (TypeSpec spec : GraphitronTransactionProviderGenerator.generate(PACKAGE)) {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
-        units.put(PACKAGE + ".schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        units.put(PACKAGE + ".schema.OwnedConnections", EmissionStubs.ownedConnectionsStub());
         payloads = new HandedChildHarness(PACKAGE, read.handed(),
             HandedLoadHarness.compile(PACKAGE + "loads", List.of(read.loads())));
         payloads.addUnits(units, ENCODER);

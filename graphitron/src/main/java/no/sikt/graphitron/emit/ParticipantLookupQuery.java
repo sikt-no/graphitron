@@ -55,7 +55,7 @@ public final class ParticipantLookupQuery {
      * it is looked up by and that key's columns, and the names of its fields read off the page row
      * under this base, in name order.
      */
-    public record Row(String participantType, LiftQuery.Table base, LiftQuery.Table detail, String keyConstraint,
+    public record Row(String participantType, KeyedTables.Table base, KeyedTables.Table detail, String keyConstraint,
                       List<KeyColumn> key, List<String> pageResidentFieldNames) {
         public Row {
             Objects.requireNonNull(participantType, "participantType");
@@ -89,8 +89,8 @@ public final class ParticipantLookupQuery {
             .where(j.GRAPH_NAME.eq(store.graphName()))
             .orderBy(j.PARTICIPANT_TYPE, j.BASE_SOURCE_NAME, j.BASE_SCHEMA, j.BASE_TABLE)
             .fetch(rec -> new Row(rec.value1(),
-                new LiftQuery.Table(rec.value3(), rec.value4(), rec.value5(), rec.value6(), rec.value7()),
-                new LiftQuery.Table(rec.value8(), rec.value9(), rec.value10(), rec.value11(), rec.value12()),
+                new KeyedTables.Table(rec.value3(), rec.value4(), rec.value5(), rec.value6(), rec.value7()),
+                new KeyedTables.Table(rec.value8(), rec.value9(), rec.value10(), rec.value11(), rec.value12()),
                 rec.value2(), rec.value13(), rec.value14()));
     }
 

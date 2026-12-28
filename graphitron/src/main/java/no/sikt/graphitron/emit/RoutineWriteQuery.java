@@ -55,7 +55,7 @@ import static org.jooq.impl.DSL.selectOne;
  *   <li>a result of <b>records</b> lifted onto a table ({@link RecordsResult}) is lifted along the
  *       field's own join path, from the routine's result to that table: the write captures the key of
  *       the path's first table, the anchor, matched by name out of the routine's result, and
- *       {@link LiftQuery} states the lift from there;</li>
+ *       {@link ChildLoadQuery#lifts} states the lift from there;</li>
  *   <li>an <b>object</b> held on the routine's result ({@link ObjectResult}) is re-read by the child
  *       occurrences under the field filled with columns, each paired by name from the routine's
  *       result to the table its fill names.</li>
@@ -160,7 +160,7 @@ public final class RoutineWriteQuery {
     /**
      * A producer whose result is records lifted onto {@code liftTable}, lifted along the field's
      * join path from the routine's result to that table. The write captures the key of the path's
-     * first table, {@code anchor}; the lift reads on from there, as {@link LiftQuery} states it.
+     * first table, {@code anchor}; the lift reads on from there, as {@link ChildLoadQuery#lifts} states it.
      *
      * @param capturedPairs the routine result's column of each name beside the anchor's primary-key
      *                      column of that name, as the path's first step pairs them
@@ -307,7 +307,7 @@ public final class RoutineWriteQuery {
          * graph's types whose projection reads the session, {@code graphSessionProjections}. Every row has
          * a frame: a routine write is a root occurrence, which {@link FrameQuery} frames by
          * construction, so a row with none is drift between the two queries. Every records result has
-         * a lift, both this query and {@link LiftQuery} reading {@code graphitron_occurrence_lift}, so
+         * a lift, both this query and {@link ChildLoadQuery#lifts} reading {@code graphitron_occurrence_lift}, so
          * one with none is a defect in one of them.
          */
         public Rows framed(List<FrameQuery.Row> graphFrames, Map<String, ConnectionQuery.Row> graphConnections,
@@ -475,7 +475,7 @@ public final class RoutineWriteQuery {
     /**
      * A records result the store states lifted ({@code graphitron_occurrence_lift}): its path lands on
      * the lift table, takes a first step out of the routine's result and joins every step by column
-     * pairs, which {@link LiftQuery} reads the same row for.
+     * pairs, which {@link ChildLoadQuery#lifts} reads the same row for.
      */
     private static boolean admittedAsRecords(Occurrence o) {
         return o.records() && o.lifted();

@@ -807,7 +807,7 @@ public final class PlanCompileGraph {
                 refOf(GlobalUnitKind.NODE_ID_ENCODER).ifPresent(encoder -> declared(owner, encoder));
                 switch (row.answer()) {
                     case no.sikt.graphitron.emit.InsertQuery.Answer.Records records -> {
-                        precise(owner, units.typeClass(records.lift().targetType()));
+                        precise(owner, units.typeClass(records.load().page().returnType()));
                         records.discriminated().ifPresent(d -> d.participants()
                             .forEach(p -> precise(owner, units.typeClass(p.typeName()))));
                     }
@@ -863,7 +863,7 @@ public final class PlanCompileGraph {
                 }
                 switch (row.answer()) {
                     case no.sikt.graphitron.emit.InsertQuery.Answer.Records records -> {
-                        precise(owner, units.typeClass(records.lift().targetType()));
+                        precise(owner, units.typeClass(records.load().page().returnType()));
                         records.discriminated().ifPresent(d -> d.participants()
                             .forEach(p -> precise(owner, units.typeClass(p.typeName()))));
                     }

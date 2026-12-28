@@ -118,7 +118,7 @@ class DeleteEmitterExecutionTest {
         for (TypeSpec spec : GraphitronTransactionProviderGenerator.generate(PACKAGE)) {
             units.put(PACKAGE + ".schema." + spec.name(), spec);
         }
-        units.put(PACKAGE + ".schema.OwnedConnections", LiftEmitterPipelineTest.ownedConnectionsStub());
+        units.put(PACKAGE + ".schema.OwnedConnections", EmissionStubs.ownedConnectionsStub());
         payloads = new HandedChildHarness(PACKAGE, read.handed(),
             HandedLoadHarness.compile(PACKAGE + "loads", List.of(read.loads())));
         payloads.addUnits(units, ENCODER);

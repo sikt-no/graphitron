@@ -76,9 +76,9 @@ public final class UpdateQuery {
      * @param validates whether the update's outcome claims validation
      */
     public record Row(String coordinate, String typeName, String fieldName, String argumentName,
-                      boolean argumentList, BuildQuery.Result.Columns build, LiftQuery.Table table,
-                      List<LiftQuery.KeyColumn> match, List<LiftQuery.KeyColumn> set, List<LiftQuery.KeyColumn> key,
-                      List<LiftQuery.KeyColumn> agree, List<Clear> clears, List<LiftQuery.KeyColumn> returning,
+                      boolean argumentList, BuildQuery.Result.Columns build, KeyedTables.Table table,
+                      List<KeyedTables.KeyColumn> match, List<KeyedTables.KeyColumn> set, List<KeyedTables.KeyColumn> key,
+                      List<KeyedTables.KeyColumn> agree, List<Clear> clears, List<KeyedTables.KeyColumn> returning,
                       OnMiss onMiss, boolean many, InsertQuery.Answer answer,
                       List<InsertQuery.Length> lengths, boolean validates) {
         public Row {
@@ -117,7 +117,7 @@ public final class UpdateQuery {
      * sets it null where no other input sets it, {@code KEPT} leaves it to the inputs that name the row
      * or set it.
      */
-    public record Clear(String inputCoordinate, LiftQuery.KeyColumn column, String clears) {
+    public record Clear(String inputCoordinate, KeyedTables.KeyColumn column, String clears) {
         public Clear {
             Objects.requireNonNull(inputCoordinate, "inputCoordinate");
             Objects.requireNonNull(column, "column");
@@ -135,7 +135,7 @@ public final class UpdateQuery {
 
     private record Update(String coordinate, String typeName, String fieldName, String namedType, boolean list,
                           String shape, String argumentCoordinate, String argumentName, boolean argumentList,
-                          boolean many, LiftQuery.Table table, String typeKind) {}
+                          boolean many, KeyedTables.Table table, String typeKind) {}
 
     /**
      * Every update with what its fetchers are rendered from beside it: the frames, the connections the
@@ -277,12 +277,12 @@ public final class UpdateQuery {
             .orderBy(w.COORDINATE)
             .fetch(rec -> new Update(rec.value1(), rec.value2(), rec.value3(), rec.value4(), rec.value5(),
                 rec.value6(), rec.value7(), rec.value8(), rec.value9(), "MANY".equals(rec.value10()),
-                new LiftQuery.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15()),
+                new KeyedTables.Table(rec.value11(), rec.value12(), rec.value13(), rec.value14(), rec.value15()),
                 rec.value16()));
     }
 
     /** The columns each update's statement reads in {@code clause}, by the update, each once in column order. */
-    private static Map<String, List<LiftQuery.KeyColumn>> clauses(StoreHandle store, String clause) {
+    private static Map<String, List<KeyedTables.KeyColumn>> clauses(StoreHandle store, String clause) {
         var cl = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_CLAUSE;
         var c = SQL_COLUMN;
         return grouped(store.dsl()
@@ -296,7 +296,7 @@ public final class UpdateQuery {
     }
 
     /** The columns of the key each update's input covers, by the update, in the written table's column order. */
-    private static Map<String, List<LiftQuery.KeyColumn>> keys(StoreHandle store) {
+    private static Map<String, List<KeyedTables.KeyColumn>> keys(StoreHandle store) {
         var ik = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_KEY;
         var kc = SQL_CONSTRAINT_COLUMN;
         var c = SQL_COLUMN;
@@ -313,7 +313,7 @@ public final class UpdateQuery {
     }
 
     /** The columns several input fields of each update bind, which must agree, by the update, in column order. */
-    private static Map<String, List<LiftQuery.KeyColumn>> agreements(StoreHandle store) {
+    private static Map<String, List<KeyedTables.KeyColumn>> agreements(StoreHandle store) {
         var ov = GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
         var c = SQL_COLUMN;
         return grouped(store.dsl()
@@ -342,16 +342,16 @@ public final class UpdateQuery {
             .where(nc.GRAPH_NAME.eq(store.graphName()))
             .orderBy(nc.COORDINATE, nc.INPUT_COORDINATE, c.ORDINAL)
             .forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(new Clear(r.value2(),
-                new LiftQuery.KeyColumn(r.value3(), r.value4(), r.value5(), r.value6()), r.value7())));
+                new KeyedTables.KeyColumn(r.value3(), r.value4(), r.value5(), r.value6()), r.value7())));
         return out;
     }
 
     /** Rows of an update's coordinate and a column's catalog facts, grouped by the update in order. */
-    private static Map<String, List<LiftQuery.KeyColumn>> grouped(
+    private static Map<String, List<KeyedTables.KeyColumn>> grouped(
             org.jooq.Result<org.jooq.Record5<String, String, String, String, String>> rows) {
-        var out = new LinkedHashMap<String, List<LiftQuery.KeyColumn>>();
+        var out = new LinkedHashMap<String, List<KeyedTables.KeyColumn>>();
         rows.forEach(r -> out.computeIfAbsent(r.value1(), k -> new ArrayList<>())
-            .add(new LiftQuery.KeyColumn(r.value2(), r.value3(), r.value4(), r.value5())));
+            .add(new KeyedTables.KeyColumn(r.value2(), r.value3(), r.value4(), r.value5())));
         return out;
     }
 

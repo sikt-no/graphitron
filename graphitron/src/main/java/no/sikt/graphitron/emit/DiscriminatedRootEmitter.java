@@ -6,6 +6,7 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
+import no.sikt.graphitron.command.ReservedAliases;
 import no.sikt.graphitron.emit.RootQuery.Emitted;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.jooq.TableRef;
@@ -48,9 +49,9 @@ import java.util.List;
  * }</pre>
  *
  * <p>The participants method looks each participant on a table of its own up by the page rows of its
- * value ({@link LiftEmitter#participantLookup}), and replaces each such row with one holding the
+ * value ({@link ParticipantLookupEmitter#participantLookup}), and replaces each such row with one holding the
  * participant row's fields, or each {@code null} where the page row has none
- * ({@link LiftEmitter#participantShape}), then the fields the page row answers for the participant
+ * ({@link ParticipantLookupEmitter#participantShape}), then the fields the page row answers for the participant
  * under the names its fetchers read, then the page row's own, which the cursor and the type resolver
  * read. Its statements are the page and one per participant with rows on the page and a selected field
  * read off its own row.
@@ -188,7 +189,7 @@ public final class DiscriminatedRootEmitter {
         code.addStatement("$T<$T> fields = new $T<>()", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET);
         // The type resolver reads the column back as the participant's value; untyped, so an enum
         // column comes back as its literal.
-        code.addStatement("fields.add($L.as($S))", discriminator(table, told.column()), LiftEmitter.DISCRIMINATOR);
+        code.addStatement("fields.add($L.as($S))", discriminator(table, told.column()), ReservedAliases.DISCRIMINATOR);
         code.add(sharedTableParticipants(told, table, names));
         code.add(detailColumns(told, table));
         return code.build();
@@ -208,12 +209,12 @@ public final class DiscriminatedRootEmitter {
         }
         helpers.add(participants(told, base, participantsName, names, scope));
         for (var detail : told.details()) {
-            helpers.add(LiftEmitter.participantLookup(detail.lookup(), lookupName(participantsName, detail),
+            helpers.add(ParticipantLookupEmitter.participantLookup(detail.lookup(), lookupName(participantsName, detail),
                 names.projectionUnit(detail.typeName()), names.selectionOccurrences(), scope,
                 column -> CodeBlock.of("record.get($T.$L.$L)", CatalogRefs.constantsClass(base),
                     base.javaFieldName(), column.javaName()),
                 told.readsSession().contains(detail.typeName())));
-            helpers.add(LiftEmitter.participantShape(detail.lookup(), shapeName(participantsName, detail),
+            helpers.add(ParticipantLookupEmitter.participantShape(detail.lookup(), shapeName(participantsName, detail),
                 names.projectionUnit(detail.typeName()), names.selectionOccurrences(), scope,
                 told.readsSession().contains(detail.typeName())));
         }
@@ -301,7 +302,7 @@ public final class DiscriminatedRootEmitter {
             .addStatement("int count = Math.min(merged, page.size())")
             .addStatement("$T selection = $L", GROUPED, ProjectionCalls.envSelection(names.selectionOccurrences(), scope))
             .addStatement("$T<$T> discriminator = $T.field($T.name($S), $T.class)", FIELD, String.class, DSL, DSL,
-                LiftEmitter.DISCRIMINATOR, String.class);
+                ReservedAliases.DISCRIMINATOR, String.class);
         for (var detail : told.details()) {
             String type = detail.typeName();
             builder.addComment("$L: its rows on the page, looked up on its own table.", type)

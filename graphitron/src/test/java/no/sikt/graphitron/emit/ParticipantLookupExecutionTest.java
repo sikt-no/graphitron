@@ -95,7 +95,7 @@ class ParticipantLookupExecutionTest {
                 "AppAccount@jti_subject")) {
             var row = rows.get(key);
             units.putIfAbsent(PACKAGE + "." + row.participantType(), projectionStub(row.participantType()));
-            host.addMethod(LiftEmitter.participantLookup(row, methodName(key),
+            host.addMethod(ParticipantLookupEmitter.participantLookup(row, methodName(key),
                 ClassName.get(PACKAGE, row.participantType()), selection, ProjectionCalls.SelectionScope.OWN_FIELDS));
         }
         units.put(PACKAGE + ".Lookups", host.build());

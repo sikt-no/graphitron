@@ -129,7 +129,6 @@ public final class ServiceEmission {
     private final Map<String, CallQuery.Row> calls;
     private final Map<String, FillQuery.Row> fills;
     private final Map<String, Map<Integer, BuildQuery.Result>> builds;
-    private final Map<String, LiftQuery.Row> lifts;
     /** The services' re-reads of the records their calls hand back, as their field's type, by coordinate. */
     private final Map<String, ChildLoadQuery.Load> rereads;
     /**
@@ -165,7 +164,7 @@ public final class ServiceEmission {
                             UpdateQuery.Rows updates, HandedChildQuery.Rows handedChildren, Set<String> silenced,
                             Map<String, FrameQuery.Row> frames, Map<String, CallQuery.Row> calls,
                             Map<String, FillQuery.Row> fills, Map<String, Map<Integer, BuildQuery.Result>> builds,
-                            Map<String, LiftQuery.Row> lifts, Map<String, ChildLoadQuery.Load> rereads,
+                            Map<String, ChildLoadQuery.Load> rereads,
                             Map<String, List<ChildLoadQuery.Load>> polymorphic,
                             Set<String> validating, Set<String> serviceControlled, Set<String> writing,
                             Map<String, DiscriminatedQuery.Row> discriminated,
@@ -187,7 +186,6 @@ public final class ServiceEmission {
         this.calls = calls;
         this.fills = fills;
         this.builds = builds;
-        this.lifts = lifts;
         this.rereads = rereads;
         this.polymorphic = polymorphic;
         this.validating = validating;
@@ -208,7 +206,7 @@ public final class ServiceEmission {
     public static ServiceEmission none() {
         return new ServiceEmission(false, Set.of(), Set.of(), Set.of(), RoutinePayloadQuery.Rows.empty(),
             InsertQuery.Rows.empty(), Set.of(), DeleteQuery.Rows.empty(), UpdateQuery.Rows.empty(),
-            HandedChildQuery.Rows.empty(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+            HandedChildQuery.Rows.empty(), Set.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
             Set.of(), Set.of(),
             Set.of(), Map.of(),
             Set.of(), Map.of(), Optional.empty(), Set.of(), Set.of());
@@ -223,14 +221,13 @@ public final class ServiceEmission {
         var services = Set.copyOf(store.dsl().select(p.COORDINATE).from(p)
             .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE")).fetch(p.COORDINATE));
         var graphFrames = FrameQuery.read(store);
-        var graphLifts = LiftQuery.read(store);
         var graphConnections = ConnectionQuery.read(store);
         var graphSessionProjections = ProjectionSessionQuery.read(store);
-        // The services' lifts: a routine write's is rendered beside its own body.
-        var lifts = byCoordinate(graphLifts.stream().filter(l -> services.contains(l.coordinate())).toList(),
-            LiftQuery.Row::coordinate);
+        // The services' re-reads, each landing as its field's type: a routine write's is rendered beside its
+        // own body.
+        var rereads = byCoordinate(ChildLoadQuery.lifts(store, services), ChildLoadQuery.Load::coordinate);
         var targets = new HashMap<String, String>();
-        lifts.forEach((coordinate, row) -> targets.put(coordinate, row.targetType()));
+        rereads.forEach((coordinate, load) -> targets.put(coordinate, load.page().returnType()));
         var owned = owned(store);
         var routineReads = routineReads(store);
         var payloads = RoutinePayloadQuery.read(store);
@@ -268,8 +265,7 @@ public final class ServiceEmission {
             byCoordinate(CallQuery.read(store), CallQuery.Row::coordinate),
             byCoordinate(FillQuery.read(store), FillQuery.Row::coordinate),
             builds,
-            lifts,
-            byCoordinate(ChildLoadQuery.lifts(store, lifts.keySet()), ChildLoadQuery.Load::coordinate),
+            rereads,
             participantLifts(store, graphFrames, services),
             validating(store),
             serviceControlled(store),
@@ -496,12 +492,12 @@ public final class ServiceEmission {
         if (frame == null) return "NO_FRAME";
         // A discriminated service's rows are lifted participant by participant off the shared table's
         // records, at a root only; the store refuses every other shape, so meeting one is a bug.
-        if (toldApart.contains(coordinate) && !lifts.containsKey(coordinate)) {
+        if (toldApart.contains(coordinate) && !rereads.containsKey(coordinate)) {
             throw new IllegalStateException("Graphitron generator bug: @service " + coordinate
                 + " answers a discriminated interface with no lift, which SERVICE_RETURN_MISMATCH refuses as an"
                 + " answer that is not the shared table's records");
         }
-        if (toldApart.contains(coordinate) && !lifts.get(coordinate).root()) {
+        if (toldApart.contains(coordinate) && !frame.root()) {
             throw new IllegalStateException("Graphitron generator bug: @service " + coordinate
                 + " answers a discriminated interface under an object, which SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED"
                 + " refuses");
@@ -702,28 +698,26 @@ public final class ServiceEmission {
         var frameRow = frames.get(coordinate);
         Optional<CallEmitter.FrameKey> frameKey = frameRow.parent().map(ServiceEmission::frameKey);
         var call = calls.get(coordinate);
-        var lift = Optional.ofNullable(lifts.get(coordinate));
+        var lift = Optional.ofNullable(rereads.get(coordinate));
         var methods = new ArrayList<MethodSpec>();
         String bodyName = fieldName + "Call";
         Optional<CallEmitter.Lift> liftRef = Optional.empty();
         if (lift.isPresent()) {
-            var row = lift.get();
+            var load = lift.get();
             String liftName = fieldName + "Lift";
             // The records the call hands back re-read by their keys, every parent's in one statement,
             // each as the field's type or, where a column of the shared table tells its participants
             // apart, as the participant its value names.
-            var load = rereads.get(coordinate);
-            if (load == null || discriminated.containsKey(coordinate)
-                    != load.page().selection() instanceof PageValues.Participants) {
+            if (discriminated.containsKey(coordinate) != load.page().selection() instanceof PageValues.Participants) {
                 throw new IllegalStateException("Graphitron generator bug (service): the store states "
-                    + coordinate + " a lift and no re-read of the records its call hands back, or one reading"
-                    + " them otherwise than its participants are told apart");
+                    + coordinate + " a re-read of the records its call hands back reading them otherwise than"
+                    + " its participants are told apart");
             }
             var reread = ChildLoadEmitter.reread(load, runtime.names(), liftName,
                 ChildLoadEmitter.Handed.of(frameKey.isEmpty(), load.list()));
             methods.add(reread.body());
             methods.addAll(reread.helpers());
-            liftRef = Optional.of(new CallEmitter.Lift(runtime.fetchersClass(), liftName, row.list()));
+            liftRef = Optional.of(new CallEmitter.Lift(runtime.fetchersClass(), liftName, load.list()));
         }
         // A record that may be a row of several members' tables is re-read by its own member's load,
         // each row carrying its type's name and projecting only its type's occurrences.

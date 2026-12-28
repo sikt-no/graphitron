@@ -155,7 +155,7 @@ class OwnedTransactionBodyExecutionTest {
         for (var spec : GraphitronTransactionProviderGenerator.generate(PACKAGE)) {
             files.add(JavaFile.builder(PACKAGE + ".schema", spec).build().writeToPath(dir));
         }
-        files.add(JavaFile.builder(PACKAGE + ".schema", LiftEmitterPipelineTest.ownedConnectionsStub()).build()
+        files.add(JavaFile.builder(PACKAGE + ".schema", EmissionStubs.ownedConnectionsStub()).build()
             .writeToPath(dir));
         harness = EmittedCodeHarness.compileFilesStrictly(files);
         methods = harness.methods(PACKAGE + ".Fetchers");

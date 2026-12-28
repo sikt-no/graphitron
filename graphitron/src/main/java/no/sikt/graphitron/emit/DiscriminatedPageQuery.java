@@ -250,8 +250,8 @@ public final class DiscriminatedPageQuery {
                 // What the page answers is what its lookup leaves out, by field name.
                 var answered = r.value14().stream().map(PageRead::fieldName).distinct().sorted().toList();
                 var lookup = new ParticipantLookupQuery.Row(r.value1(),
-                    new LiftQuery.Table(r.value3(), r.value4(), r.value5(), r.value6(), r.value7()),
-                    new LiftQuery.Table(r.value8(), r.value9(), r.value10(), r.value11(), r.value12()),
+                    new KeyedTables.Table(r.value3(), r.value4(), r.value5(), r.value6(), r.value7()),
+                    new KeyedTables.Table(r.value8(), r.value9(), r.value10(), r.value11(), r.value12()),
                     r.value2(), r.value13(), answered);
                 out.put(r.value1() + "@" + r.value3(), new Detail.Join(lookup, r.value14()));
             });

@@ -258,7 +258,7 @@ public final class ProjectionQuery {
     }
 
     /** One table-bound type's unit: the type, the table its rows are, and its own fields' occurrences. */
-    public record Unit(String type, LiftQuery.Table table, TableKey key, List<Arm> arms) {
+    public record Unit(String type, KeyedTables.Table table, TableKey key, List<Arm> arms) {
         public Unit {
             Objects.requireNonNull(type, "type");
             Objects.requireNonNull(table, "table");
@@ -272,7 +272,7 @@ public final class ProjectionQuery {
         var tt = GRAPHITRON_TABLETYPE;
         var t = SQL_TABLE;
         var s = SQL_SCHEMA;
-        var tables = new LinkedHashMap<String, LiftQuery.Table>();
+        var tables = new LinkedHashMap<String, KeyedTables.Table>();
         var tableKeys = new LinkedHashMap<String, TableKey>();
         store.dsl()
             .select(tt.TYPE_NAME, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME, t.RECORD_CLASS_FQN,
@@ -284,7 +284,7 @@ public final class ProjectionQuery {
             .where(tt.GRAPH_NAME.eq(store.graphName()))
             .orderBy(tt.TYPE_NAME)
             .forEach(r -> {
-                tables.put(r.value1(), new LiftQuery.Table(r.value2(), r.value3(), r.value4(), r.value5(), r.value6()));
+                tables.put(r.value1(), new KeyedTables.Table(r.value2(), r.value3(), r.value4(), r.value5(), r.value6()));
                 tableKeys.put(r.value1(), new TableKey(r.value7(), r.value8(), r.value2()));
             });
 
