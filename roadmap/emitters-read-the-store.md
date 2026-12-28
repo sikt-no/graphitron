@@ -707,7 +707,16 @@ consider an sql query a private thing and each emitter should have its own").
       the vocabulary, the projection type, the slots' types and nullability and the path. The
       second waits on P2, which looks up the very columns and tokens it judges: the `on:` and
       `value:` columns, the value's type against the slots', a slot outside the vocabulary and a
-      token repeated. The walk's refusals stay until both have landed and go together. An enum value column is valid for `String` and `ID` (a database enum's class
+      token repeated. The walk's refusals stay until both have landed and go together.
+      Open before `PivotError` is deleted, each for Alf (found 2026-12-28, the last three with a
+      witness): the walk refuses a `@pivot` whose projection type a `@routine` also returns,
+      reading that type as the routine's table, and no stored defect says so, the same type being
+      allowed as a nested object or a `@service`'s result beside a pivot, so whether a routine's
+      return type is allowed as a pivot's projection is unruled; an argument on a `@pivot` field
+      (`onlyApproved: Boolean`) is refused by neither the walk nor the store and is absent from the
+      generated projection, so the client's value is dropped silently; `on:` over a column that
+      is not text renders a comparison of the column with a string (`FILM_ID.eq(inline("nob"))`);
+      and a `Boolean` `value:` renders `max` over a boolean column. An enum value column is valid for `String` and `ID` (a database enum's class
       pairs with both in `graphitron_scalar_enum_literal`); the stored rule must keep admitting it.
   * **An input object is read once, by a reader of its own** `open`. One generated typed record per
     input type, built from the argument map with its node ids decoded, enums converted and lists
