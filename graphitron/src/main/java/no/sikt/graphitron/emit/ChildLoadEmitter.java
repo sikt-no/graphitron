@@ -78,6 +78,7 @@ public final class ChildLoadEmitter {
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
     private static final ClassName HASH_MAP = ClassName.get("java.util", "HashMap");
     private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
+    private static final ClassName TOO_MANY_ROWS = ClassName.get("org.jooq.exception", "TooManyRowsException");
     private static final TypeName ANY_FIELD = ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class));
     private static final TypeName LIST_OF_RECORD = ParameterizedTypeName.get(LIST, RECORD);
     private static final TypeName ANY_TABLE = ParameterizedTypeName.get(TABLE, WildcardTypeName.subtypeOf(Object.class));
@@ -310,8 +311,9 @@ public final class ChildLoadEmitter {
      * {@code methodName}, with its helpers. Each record is keyed by the load's key columns read off it,
      * every key of the call handed to the body at once, which reads them in one statement; a batch with
      * no key runs none. Each record answers in its own place: the row its key reaches, or null where the
-     * record is null or its key reaches nothing, where each key reaches at most one row; otherwise a list
-     * answers every row its records' keys reach, in the records' order.
+     * record is null or its key reaches nothing, where each key reaches at most one row, a key reaching
+     * several refused by jOOQ's {@code TooManyRowsException}; otherwise a list answers every row its
+     * records' keys reach, in the records' order.
      *
      * <pre>{@code
      * public static List<Record> addFilmsLift(DataFetchingEnvironment env, DSLContext dsl,
@@ -453,9 +455,16 @@ public final class ChildLoadEmitter {
                 KeyedValues.INDEX, Integer.class)
             .addStatement("for ($T r : rows) byParent.get(r.get(idx)).add(r)", RECORD);
         if (load.answersRowPerKey()) {
-            // Each key's one row, or null where it reaches none, its record's row gone or hidden.
-            method.addStatement("for (int i = 0; i < parents.size(); i++) out.put(parents.get(i),"
-                + " byParent.get(i).isEmpty() ? null : byParent.get(i).get(0))");
+            // Each key's one row, or null where it reaches none, its record's row gone or hidden. A key
+            // reaching several has no one row to answer, so jOOQ's TooManyRowsException refuses it, as a
+            // root's single read refuses a second row rather than picking one.
+            method.beginControlFlow("for (int i = 0; i < parents.size(); i++)")
+                .beginControlFlow("if (byParent.get(i).size() > 1)")
+                .addStatement("throw new $T($S + parents.get(i) + $S)", TOO_MANY_ROWS,
+                    "A key answering one row reached several: ", ", so no one of them is its answer")
+                .endControlFlow()
+                .addStatement("out.put(parents.get(i), byParent.get(i).isEmpty() ? null : byParent.get(i).get(0))")
+                .endControlFlow();
         } else {
             method.addStatement("for (int i = 0; i < parents.size(); i++) out.put(parents.get(i), byParent.get(i))");
         }

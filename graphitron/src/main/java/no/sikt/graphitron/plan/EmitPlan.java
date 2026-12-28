@@ -7,7 +7,7 @@ import no.sikt.graphitron.emit.ConnectionQuery;
 import no.sikt.graphitron.emit.ErrorChannelRelation;
 import no.sikt.graphitron.emit.FrameQuery;
 import no.sikt.graphitron.emit.OutboxQuery;
-import no.sikt.graphitron.emit.LiftQuery;
+import no.sikt.graphitron.emit.ChildLoadQuery;
 import no.sikt.graphitron.emit.RootQuery;
 import no.sikt.graphitron.emit.RoutineWriteQuery;
 import no.sikt.graphitron.model.read.StoreHandle;
@@ -158,6 +158,18 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             store == null ? SessionIdentityRows.empty() : SessionIdentityRows.read(store), ownership, childLoads);
     }
 
+    /**
+     * The graph's routine writes, each with its frame, connection and re-read beside it, and the decodes
+     * and session-reading projections they resolve against.
+     */
+    private static RoutineWriteQuery.Rows framedRoutineWrites(StoreHandle store, List<FrameQuery.Row> frames) {
+        var read = RoutineWriteQuery.read(store);
+        return read.framed(frames, ConnectionQuery.read(store),
+            ChildLoadQuery.lifts(store, read.rows().stream().map(r -> r.typeName() + "." + r.fieldName()).toList()),
+            no.sikt.graphitron.emit.NodeIdDecodeQuery.read(store),
+            no.sikt.graphitron.emit.ProjectionSessionQuery.read(store));
+    }
+
     private static EmitPlan produce(GraphitronSchema schema,
                                     boolean federationLink,
                                     boolean usesOneOf,
@@ -215,11 +227,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         // graph's node id decodes too, which a node id argument's decode is resolved against, and the
         // types whose projection reads the session, which a lift onto one hands the connection.
         var frames = store == null ? List.<FrameQuery.Row>of() : FrameQuery.read(store);
-        var routineWrites = store == null ? RoutineWriteQuery.Rows.empty()
-            : RoutineWriteQuery.read(store).framed(frames,
-                ConnectionQuery.read(store), LiftQuery.read(store),
-                no.sikt.graphitron.emit.NodeIdDecodeQuery.read(store),
-                no.sikt.graphitron.emit.ProjectionSessionQuery.read(store));
+        var routineWrites = store == null ? RoutineWriteQuery.Rows.empty() : framedRoutineWrites(store, frames);
         var errorChannels = store == null ? ErrorChannelRelation.empty() : ErrorChannelRelation.read(store);
         // The dispatch tables and the containers whose type choice the schema class wires, read once
         // for both units so the two cannot disagree on which containers have one.

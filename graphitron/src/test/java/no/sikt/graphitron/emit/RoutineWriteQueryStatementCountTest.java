@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>The query is the body's only store read. The frame around the body reads its outcome and its
  * connection through {@link FrameQuery} and {@link ConnectionQuery}, and a records result's lift is
- * read through {@link LiftQuery}, each read once per run beside these rows
+ * read through {@link ChildLoadQuery#lifts}, each read once per run beside these rows
  * ({@link RoutineWriteQuery.Rows#framed}), so none of them is counted here. The lift reads the path,
  * so the hops after a records result's anchor cost this query nothing.
  */

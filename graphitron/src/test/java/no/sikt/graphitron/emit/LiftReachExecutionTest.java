@@ -55,20 +55,24 @@ class LiftReachExecutionTest {
 
     @BeforeAll
     static void emit() throws Exception {
-        var rows = FACTS.read("scenarios/routine-write-reach", graph -> LiftQuery.read(graph.handle()));
-        var selection = ClassName.get(PACKAGE, "SelectionOccurrences");
+        var rows = FACTS.read("scenarios/routine-write-reach", graph -> ChildLoadQuery.lifts(graph.handle(),
+            RoutineWriteQuery.read(graph.handle()).rows().stream().map(r -> r.typeName() + "." + r.fieldName()).toList()));
+        var names = HandedLoadHarness.names(PACKAGE);
         var host = TypeSpec.classBuilder("Lifts").addModifiers(Modifier.PUBLIC);
         var units = new HashMap<String, TypeSpec>();
         for (var row : rows) {
-            units.putIfAbsent(PACKAGE + "." + row.targetType(),
-                LiftEmitterPipelineTest.projectionStub(row.targetType()));
-            host.addMethod(LiftEmitter.lift(row, row.coordinate().substring(row.coordinate().indexOf('.') + 1),
-                ClassName.get(PACKAGE, row.targetType()), selection));
+            var type = row.page().returnType();
+            units.putIfAbsent(PACKAGE + "." + type, LiftEmitterPipelineTest.projectionStub(type));
+            var reread = ChildLoadEmitter.reread(row, names, row.coordinate().substring(row.coordinate().indexOf('.') + 1),
+                ChildLoadEmitter.Handed.of(true, row.list()));
+            host.addMethod(reread.body());
+            reread.helpers().forEach(host::addMethod);
         }
         units.put(PACKAGE + ".Lifts", host.build());
         units.put(PACKAGE + ".SelectionOccurrences", LiftEmitterPipelineTest.selectionStub());
         harness = EmittedCodeHarness.compile(units);
         lifts = Arrays.stream(harness.load(PACKAGE + ".Lifts").getDeclaredMethods())
+            .filter(m -> java.lang.reflect.Modifier.isPublic(m.getModifiers()))
             .collect(Collectors.toMap(Method::getName, Function.identity()));
     }
 

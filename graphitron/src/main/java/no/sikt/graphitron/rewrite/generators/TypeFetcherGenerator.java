@@ -2130,12 +2130,14 @@ public class TypeFetcherGenerator {
         Optional<no.sikt.graphitron.emit.CallEmitter.Lift> liftRef = Optional.empty();
         var lift = routineWrites.liftFor(row);
         if (lift.isPresent()) {
-            var liftRow = lift.get();
+            var load = lift.get();
             String liftName = field.name() + "Lift";
-            builder.addMethod(no.sikt.graphitron.emit.LiftEmitter.lift(liftRow, liftName,
-                className(units.typeClass(liftRow.targetType())), className(units.selectionOccurrences()),
-                Optional.empty(), routineWrites.projectsWithSession(liftRow.targetType())));
-            liftRef = Optional.of(new no.sikt.graphitron.emit.CallEmitter.Lift(fetchers, liftName, liftRow.list()));
+            // The rows the routine returns re-read by their keys, every row in one statement.
+            var reread = no.sikt.graphitron.emit.ChildLoadEmitter.reread(load, rootReadNames(units, outputPackage),
+                liftName, no.sikt.graphitron.emit.ChildLoadEmitter.Handed.of(true, load.list()));
+            builder.addMethod(reread.body());
+            reread.helpers().forEach(builder::addMethod);
+            liftRef = Optional.of(new no.sikt.graphitron.emit.CallEmitter.Lift(fetchers, liftName, load.list()));
         }
         var rendered = no.sikt.graphitron.emit.RoutineWriteEmitter.render(row, routineWrites, bodyName, liftRef,
             new no.sikt.graphitron.emit.NodeIdDecodeEmitter.Runtime(

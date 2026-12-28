@@ -131,10 +131,10 @@ class RoutineWriteQueryTest {
         assertMatchesItsClassifiedChain("rentFilmCustomer");
         var hop1 = (JoinStep.Hop) hopsOf("rentFilmCustomer").get(1);
         assertThat(liftOf("rentFilmCustomer").hops())
-            .extracting(h -> h.table().tableClassName())
+            .extracting(h -> h.target().tableClassName())
             .as("one hop after the anchor, to the classified second hop's table")
             .containsExactly(CatalogRefs.tableClass(hop1.targetTable()).canonicalName());
-        assertThat(liftOf("rentFilmCustomer").terminal().sqlName())
+        assertThat(liftOf("rentFilmCustomer").page().table().tableName())
             .as("the lift reads its target off the last hop's table")
             .isEqualTo("customer");
         assertThat(liftOf("rentFilm").hops())
@@ -155,9 +155,9 @@ class RoutineWriteQueryTest {
             .extracting(p -> p.from().javaName(), p -> p.to().javaName())
             .as("and pairs the two ends of that key, side for side")
             .containsExactly(tuple("CUSTOMER_ID", "CUSTOMER_ID"));
-        assertThat(lift.reach())
-            .as("a rental reaches one customer along the key it declares, so the path reaches one row")
-            .isEqualTo(LiftQuery.Reach.ONE);
+        assertThat(lift.slotted())
+            .as("a rental reaches one customer along the key it declares, so each record answers in a slot of its own")
+            .isTrue();
     }
 
     @Test
@@ -186,7 +186,7 @@ class RoutineWriteQueryTest {
         assertThat(row.anchor().tableClassName())
             .as("the write captures the key of hop 0's table, carried as its captured class name")
             .isEqualTo(CatalogRefs.tableClass(hop0.targetTable()).canonicalName());
-        assertThat(liftOf(fieldName).table().tableClassName())
+        assertThat(liftOf(fieldName).anchor().tableClassName())
             .as("and the lift departs from that table")
             .isEqualTo(row.anchor().tableClassName());
         assertThat(liftOf(fieldName).hops())
@@ -213,7 +213,7 @@ class RoutineWriteQueryTest {
     }
 
     /** The lift read beside a records result's row. */
-    private static LiftQuery.Row liftOf(String fieldName) {
+    private static ChildLoadQuery.Load liftOf(String fieldName) {
         return plan.routineWrites().liftFor(chainRow(fieldName)).orElseThrow();
     }
 

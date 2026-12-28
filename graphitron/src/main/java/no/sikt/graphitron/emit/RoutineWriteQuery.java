@@ -263,14 +263,14 @@ public final class RoutineWriteQuery {
      * Every admitted coordinate, in coordinate order, keyed by the coordinate: a second row for one
      * coordinate fails here rather than emitting two methods of one name. Beside them, by the same
      * coordinate, each one's frame from {@link FrameQuery}, in a graph whose connection key has a
-     * part its connection from {@link ConnectionQuery}, and for a records result its lift from
-     * {@link LiftQuery}: the fetcher is {@link FrameEmitter}'s frame around the body
+     * part its connection from {@link ConnectionQuery}, and for a records result its re-read from
+     * {@link ChildLoadQuery#lifts}: the fetcher is {@link FrameEmitter}'s frame around the body
      * {@link RoutineWriteEmitter} renders, the frame reads the first two, and the body hands its
      * captured keys to the lift. Beside them too, the graph's types whose projection reads the
      * session, from {@link ProjectionSessionQuery}, which a lift onto one hands the connection.
      */
     public record Rows(List<Row> rows, Map<String, FrameQuery.Row> frames,
-                       Map<String, ConnectionQuery.Row> connections, Map<String, LiftQuery.Row> lifts,
+                       Map<String, ConnectionQuery.Row> connections, Map<String, ChildLoadQuery.Load> lifts,
                        Optional<NodeIdDecodeQuery> decodes, Set<String> sessionProjections) {
 
         public Rows {
@@ -311,15 +311,15 @@ public final class RoutineWriteQuery {
          * one with none is a defect in one of them.
          */
         public Rows framed(List<FrameQuery.Row> graphFrames, Map<String, ConnectionQuery.Row> graphConnections,
-                           List<LiftQuery.Row> graphLifts, NodeIdDecodeQuery graphDecodes,
+                           List<ChildLoadQuery.Load> graphLifts, NodeIdDecodeQuery graphDecodes,
                            Set<String> graphSessionProjections) {
             var framed = new LinkedHashMap<String, FrameQuery.Row>();
             graphFrames.forEach(f -> framed.put(f.coordinate(), f));
-            var lifted = new LinkedHashMap<String, LiftQuery.Row>();
+            var lifted = new LinkedHashMap<String, ChildLoadQuery.Load>();
             graphLifts.forEach(l -> lifted.put(l.coordinate(), l));
             var ownFrames = new LinkedHashMap<String, FrameQuery.Row>();
             var ownConnections = new LinkedHashMap<String, ConnectionQuery.Row>();
-            var ownLifts = new LinkedHashMap<String, LiftQuery.Row>();
+            var ownLifts = new LinkedHashMap<String, ChildLoadQuery.Load>();
             for (var r : rows) {
                 String coordinate = coordinate(r);
                 var frame = framed.get(coordinate);
@@ -374,8 +374,11 @@ public final class RoutineWriteQuery {
             return sessionProjections.contains(typeName);
         }
 
-        /** {@code row}'s lift, empty for an object result or where these rows were read with none. */
-        public Optional<LiftQuery.Row> liftFor(Row row) {
+        /**
+         * {@code row}'s re-read of the records its routine returns, empty for an object result or where
+         * these rows were read with none.
+         */
+        public Optional<ChildLoadQuery.Load> liftFor(Row row) {
             return Optional.ofNullable(lifts.get(coordinate(row)));
         }
 
