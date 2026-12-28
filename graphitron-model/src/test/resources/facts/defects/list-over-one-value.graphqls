@@ -55,3 +55,32 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   code,                coordinate
   LIST_OVER_ONE_VALUE, FilmShelfOne.film
   """)
+
+# A write taking a list of rows and declaring a list of payloads, one per row, is the same defect:
+# the write hands its payload back once, holding every row it wrote, so there is no payload per row
+# to list, and the payload's single field is asked to hold many keys. addFilmsListed and
+# dropFilmsListed draw both codes. addFilmsOnce, the same rows under one payload whose field is a
+# list, draws nothing.
+input FilmAddInput { title: String }
+input FilmDropInput { filmId: Int! @field(name: "film_id") }
+type FilmAdded { film: Film }
+type FilmsAdded { films: [Film] }
+
+extend type Mutation {
+  addFilmsListed(in: [FilmAddInput!]!): [FilmAdded!] @mutation(typeName: INSERT, table: "film")
+  dropFilmsListed(in: [FilmDropInput!]!): [FilmAdded!] @mutation(typeName: DELETE, table: "film")
+  addFilmsOnce(in: [FilmAddInput!]!): FilmsAdded @mutation(typeName: INSERT, table: "film")
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                coordinate
+  LIST_OVER_ONE_VALUE, Mutation.addFilmsListed
+  LIST_OVER_ONE_VALUE, Mutation.dropFilmsListed
+  MANY_KEYS_INTO_ONE,  FilmAdded.film
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                coordinate
+  LIST_OVER_ONE_VALUE, Mutation.addFilmsOnce
+  MANY_KEYS_INTO_ONE,  FilmsAdded.films
+  """)
