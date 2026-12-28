@@ -128,11 +128,11 @@ class ParticipantLookupExecutionTest {
     void eachJoinIsReadWithItsKeyPairedToTheBaseAndItsPageResidentNames() {
         assertThat(rows.keySet()).contains("Note@jti_event", "Badge@jti_event", "Memo@jti_event",
             "Memo@jti_ledger", "AppAccount@jti_subject");
-        assertThat(pairs("Note@jti_event")).as("the primary key, one of the composite foreign key's columns")
-            .containsExactly("event_id=event_id");
-        assertThat(rows.get("Badge@jti_event").keyConstraint())
-            .as("a unique key, not the surrogate primary key").isEqualTo("jti_event_badge_event_key");
-        assertThat(pairs("Badge@jti_event")).containsExactly("event_id=event_id");
+        assertThat(pairs("Note@jti_event")).as("every column of the composite foreign key, not only the primary key it covers")
+            .containsExactly("event_id=event_id", "event_kind=event_kind");
+        assertThat(rows.get("Badge@jti_event").joinConstraint()).isEqualTo("jti_event_badge_event_fk");
+        assertThat(pairs("Badge@jti_event")).as("the foreign key's columns, whichever keys they cover")
+            .containsExactly("event_id=event_id", "event_kind=event_kind");
         assertThat(pairs("Memo@jti_ledger")).as("filled from the other base's key by the other join")
             .containsExactly("event_id=ledger_id");
         assertThat(pairs("AppAccount@jti_subject")).as("a composite key, in key order")
@@ -154,10 +154,10 @@ class ParticipantLookupExecutionTest {
                     Tables.JTI_EVENT_NOTE.NOTE)
                 .values(910001, "NOTE", "first").values(910003, "NOTE", "third").execute();
             var page = new ArrayList<JtiEventRecord>();
-            page.add(eventRow(910003));
+            page.add(eventRow(910003, "NOTE"));
             page.add(null);
-            page.add(eventRow(910002));
-            page.add(eventRow(910001));
+            page.add(eventRow(910002, "NOTE"));
+            page.add(eventRow(910001, "NOTE"));
             return call(tx, "noteOnJtiEvent", page);
         });
         assertThat(ran.statements()).as("one lookup for the page").isEqualTo(1);
@@ -170,6 +170,25 @@ class ParticipantLookupExecutionTest {
     }
 
     @Test
+    void aPageRowIsMatchedOnEveryColumnOfTheForeignKey() throws Exception {
+        // jti_event_note_event_fk is (event_id, event_kind) and covers the primary key event_id alone. A
+        // page row sharing a note's event_id but not its event_kind is another base row, which that note
+        // does not specialise, so it gets no participant row: matching on the covered key alone would
+        // hand it the note's fields.
+        select(selected("note", "Note"));
+        var ran = rolledBack(tx -> {
+            event(tx, 910041, "NOTE");
+            tx.insertInto(Tables.JTI_EVENT_NOTE, Tables.JTI_EVENT_NOTE.EVENT_ID, Tables.JTI_EVENT_NOTE.EVENT_KIND,
+                    Tables.JTI_EVENT_NOTE.NOTE)
+                .values(910041, "NOTE", "the note's own").execute();
+            return call(tx, "noteOnJtiEvent", List.of(eventRow(910041, "MEMO"), eventRow(910041, "NOTE")));
+        });
+        assertThat(ran.statements()).isEqualTo(1);
+        assertThat(ran.rows().get(0)).as("the other base row the event_id alone would reach").isNull();
+        assertThat(ran.rows().get(1).get("note")).isEqualTo("the note's own");
+    }
+
+    @Test
     void aParticipantIsLookedUpByTheUniqueKeyItsJoinCovers() throws Exception {
         select(selected("badge", "Badge"));
         var ran = rolledBack(tx -> {
@@ -178,7 +197,7 @@ class ParticipantLookupExecutionTest {
             tx.insertInto(Tables.JTI_EVENT_BADGE, Tables.JTI_EVENT_BADGE.JTI_EVENT_BADGE_ID,
                     Tables.JTI_EVENT_BADGE.EVENT_ID, Tables.JTI_EVENT_BADGE.EVENT_KIND, Tables.JTI_EVENT_BADGE.BADGE)
                 .values(920012, 910011, "BADGE", "gold").values(920011, 910012, "BADGE", "silver").execute();
-            return call(tx, "badgeOnJtiEvent", List.of(eventRow(910012), eventRow(910011)));
+            return call(tx, "badgeOnJtiEvent", List.of(eventRow(910012, "BADGE"), eventRow(910011, "BADGE")));
         });
         assertThat(ran.rows()).extracting(r -> r.get("badge")).containsExactly("silver", "gold");
         assertThat(ran.rows()).extracting(r -> r.get("jti_event_badge_id")).as("not by the surrogate key")
@@ -198,7 +217,7 @@ class ParticipantLookupExecutionTest {
                 .values(910021, "MEMO", "remember").execute();
             var ledger = new JtiLedgerRecord();
             ledger.set(Tables.JTI_LEDGER.LEDGER_ID, 910021);
-            return List.of(call(tx, "memoOnJtiEvent", List.of(eventRow(910021))),
+            return List.of(call(tx, "memoOnJtiEvent", List.of(eventRow(910021, "MEMO"))),
                 call(tx, "memoOnJtiLedger", List.of(ledger)));
         });
         assertThat(ran.get(0).rows().get(0).get("memo")).isEqualTo("remember");
@@ -221,7 +240,7 @@ class ParticipantLookupExecutionTest {
     @Test
     void aSelectionOfPageResidentFieldsAloneRunsNoStatement() throws Exception {
         select(selected("title", "Note"), selected("note", "Badge"));
-        var ran = rolledBack(tx -> call(tx, "noteOnJtiEvent", List.of(eventRow(910031), eventRow(910032))));
+        var ran = rolledBack(tx -> call(tx, "noteOnJtiEvent", List.of(eventRow(910031, "NOTE"), eventRow(910032, "NOTE"))));
         assertThat(ran.statements()).isZero();
         assertThat(ran.rows()).hasSize(2).containsOnlyNulls();
         assertThat(projected()).isEmpty();
@@ -249,9 +268,10 @@ class ParticipantLookupExecutionTest {
             .values(id, kind, "event " + id).execute();
     }
 
-    private static JtiEventRecord eventRow(int id) {
+    private static JtiEventRecord eventRow(int id, String kind) {
         var r = new JtiEventRecord();
         r.set(Tables.JTI_EVENT.EVENT_ID, id);
+        r.set(Tables.JTI_EVENT.EVENT_KIND, kind);
         return r;
     }
 

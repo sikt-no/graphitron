@@ -26,11 +26,9 @@ import static org.jooq.impl.DSL.selectDistinct;
  * rows are looked up by, each key column beside the base column it is filled from, and the names of
  * the participant's fields read off the base row of a page under that base.
  *
- * <p>The key is the join's {@code key_constraint}, the primary or unique key of the participant's
- * table the join's foreign key covers, in key order. A key column is one of the foreign key's
- * columns, since the foreign key covers the key, and the foreign key pairs it with the column of the
- * base it references, which a page of the base holds: so the lookup reads each key position off the
- * page row, whatever produced the page. The page-resident names are what the page row of this base
+ * <p>The key is the join's foreign key, every column of it in its own order, each paired with the
+ * column of the base it references, which a page of the base holds: so the lookup reads each key
+ * position off the page row, whatever produced the page. The page-resident names are what the page row of this base
  * answers for the participant, {@code graphitron_occurrence_page_resident}'s, by field name, which the
  * lookup leaves out.
  */
@@ -51,17 +49,17 @@ public final class ParticipantLookupQuery {
     }
 
     /**
-     * One participant on one base: its type, the base table and its own table, the name of the key
-     * it is looked up by and that key's columns, and the names of its fields read off the page row
+     * One participant on one base: its type, the base table and its own table, the name of its join's
+     * foreign key and that key's columns, by which it is looked up, and the names of its fields read off the page row
      * under this base, in name order.
      */
-    public record Row(String participantType, KeyedTables.Table base, KeyedTables.Table detail, String keyConstraint,
+    public record Row(String participantType, KeyedTables.Table base, KeyedTables.Table detail, String joinConstraint,
                       List<KeyColumn> key, List<String> pageResidentFieldNames) {
         public Row {
             Objects.requireNonNull(participantType, "participantType");
             Objects.requireNonNull(base, "base");
             Objects.requireNonNull(detail, "detail");
-            Objects.requireNonNull(keyConstraint, "keyConstraint");
+            Objects.requireNonNull(joinConstraint, "joinConstraint");
             key = List.copyOf(key);
             pageResidentFieldNames = List.copyOf(pageResidentFieldNames);
         }
@@ -75,7 +73,7 @@ public final class ParticipantLookupQuery {
         var dt = SQL_TABLE.as("detail_table");
         var ds = SQL_SCHEMA.as("detail_table_schema");
         return store.dsl()
-            .select(j.PARTICIPANT_TYPE, j.KEY_CONSTRAINT,
+            .select(j.PARTICIPANT_TYPE, j.CONSTRAINT_NAME,
                 bt.TABLE_NAME, bt.CLASS_FQN, bs.TABLES_CLASS_FQN, bt.JOOQ_NAME, bt.RECORD_CLASS_FQN,
                 dt.TABLE_NAME, dt.CLASS_FQN, ds.TABLES_CLASS_FQN, dt.JOOQ_NAME, dt.RECORD_CLASS_FQN,
                 key(j), pageResident(j))
@@ -95,27 +93,25 @@ public final class ParticipantLookupQuery {
     }
 
     /**
-     * The join's key, in key order: each column of {@code key_constraint}, the same column among the
-     * foreign key's, the base column the foreign key references at that position, and both columns'
-     * bindings.
+     * The key a participant row is looked up by, in the foreign key's column order: each column of the
+     * join's foreign key, with the base column it references and both columns' bindings. Every column
+     * is compared, not only those of the key the foreign key covers: covering a key of the participant's
+     * table makes each foreign-key value meet at most one participant row, and referencing a unique key
+     * of the base makes each participant row meet at most one base row, which the covered key's columns
+     * alone do not where the base columns they pair with repeat in the base.
      */
-    private static Field<List<KeyColumn>> key(no.sikt.graphitron.model.tables.GraphitronParticipantDetailJoin j) {
-        var kc = SQL_CONSTRAINT_COLUMN.as("key_column");
+    static Field<List<KeyColumn>> key(no.sikt.graphitron.model.tables.GraphitronParticipantDetailJoin j) {
         var fc = SQL_CONSTRAINT_COLUMN.as("join_column");
-        var rc = SQL_REFERENTIAL_CONSTRAINT_COLUMN;
+        var rc = SQL_REFERENTIAL_CONSTRAINT_COLUMN.as("join_reference");
         var bc = SQL_CONSTRAINT_COLUMN.as("referenced_column");
         var c = SQL_COLUMN.as("detail_column");
         var b = SQL_COLUMN.as("base_column");
         return multiset(
             select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
                 b.COLUMN_NAME, b.JOOQ_NAME, b.BINDING_TYPE, b.DATABASE_TYPE)
-                .from(kc)
-                .join(c).on(c.SOURCE_NAME.eq(kc.SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
-                    c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-                // The key column among the foreign key's, which the foreign key's columns cover.
-                .join(fc).on(fc.SOURCE_NAME.eq(j.CONSTRAINT_SOURCE_NAME), fc.TABLE_SCHEMA.eq(j.CONSTRAINT_SCHEMA),
-                    fc.TABLE_NAME.eq(j.CONSTRAINT_TABLE), fc.CONSTRAINT_NAME.eq(j.CONSTRAINT_NAME),
-                    fc.COLUMN_NAME.eq(kc.COLUMN_NAME))
+                .from(fc)
+                .join(c).on(c.SOURCE_NAME.eq(fc.SOURCE_NAME), c.TABLE_SCHEMA.eq(fc.TABLE_SCHEMA),
+                    c.TABLE_NAME.eq(fc.TABLE_NAME), c.COLUMN_NAME.eq(fc.COLUMN_NAME))
                 .join(rc).on(rc.SOURCE_NAME.eq(fc.SOURCE_NAME), rc.TABLE_SCHEMA.eq(fc.TABLE_SCHEMA),
                     rc.TABLE_NAME.eq(fc.TABLE_NAME), rc.CONSTRAINT_NAME.eq(fc.CONSTRAINT_NAME),
                     rc.POSITION.eq(fc.POSITION))
@@ -124,9 +120,9 @@ public final class ParticipantLookupQuery {
                     bc.POSITION.eq(rc.REFERENCED_POSITION))
                 .join(b).on(b.SOURCE_NAME.eq(bc.SOURCE_NAME), b.TABLE_SCHEMA.eq(bc.TABLE_SCHEMA),
                     b.TABLE_NAME.eq(bc.TABLE_NAME), b.COLUMN_NAME.eq(bc.COLUMN_NAME))
-                .where(kc.SOURCE_NAME.eq(j.KEY_SOURCE_NAME), kc.TABLE_SCHEMA.eq(j.KEY_SCHEMA),
-                    kc.TABLE_NAME.eq(j.KEY_TABLE), kc.CONSTRAINT_NAME.eq(j.KEY_CONSTRAINT))
-                .orderBy(kc.POSITION))
+                .where(fc.SOURCE_NAME.eq(j.CONSTRAINT_SOURCE_NAME), fc.TABLE_SCHEMA.eq(j.CONSTRAINT_SCHEMA),
+                    fc.TABLE_NAME.eq(j.CONSTRAINT_TABLE), fc.CONSTRAINT_NAME.eq(j.CONSTRAINT_NAME))
+                .orderBy(fc.POSITION))
             .convertFrom(rs -> rs.map(r -> new KeyColumn(
                 new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
                 new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));

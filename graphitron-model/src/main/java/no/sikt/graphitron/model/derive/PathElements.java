@@ -80,8 +80,7 @@ public final class PathElements {
         var j = GRAPHITRON_PARTICIPANT_DETAIL_JOIN;
         List<Field<?>> jKey = j.getPrimaryKey().getFields().stream().<Field<?>>map(f -> f).toList();
         List<Field<?>> jColumns = List.of(j.GRAPH_NAME, j.PARTICIPANT_TYPE, j.BASE_SOURCE_NAME, j.BASE_SCHEMA,
-            j.BASE_TABLE, j.DETAIL_SOURCE_NAME, j.DETAIL_SCHEMA, j.DETAIL_TABLE, j.CONSTRAINT_NAME, j.SOURCE,
-            j.KEY_CONSTRAINT);
+            j.BASE_TABLE, j.DETAIL_SOURCE_NAME, j.DETAIL_SCHEMA, j.DETAIL_TABLE, j.CONSTRAINT_NAME, j.SOURCE);
         RuleText.fill(dsl, j, jKey, jColumns, GATHERER, STAGE,
             List.of("graphitron_participant_detail_join_declared_rule", "graphitron_participant_detail_join_inferred_rule"),
             List.of(new Object[] {graphName}, new Object[] {graphName}));

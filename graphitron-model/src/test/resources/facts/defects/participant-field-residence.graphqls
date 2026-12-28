@@ -4,7 +4,7 @@
 # no condition, landing on the base column it reads (HOP), or when it reads with no path a column of
 # the participant's table that the join's foreign key pairs with a column of the base (JOIN_COLUMN).
 # The page-resident identity hop at its simplest is pinned in scenarios/participant-detail-join; this
-# document pins the near misses, the grain, and the key each join names.
+# document pins the near misses, the grain, and the joins over a key covering several keys.
 #
 # Event sits on jti_event and Ledger on jti_ledger. Note, on jti_event_note, joins jti_event by
 # jti_event_note_event_fk: its title rides that key and is read off the page row, and its eventKind is
@@ -21,11 +21,10 @@
 # is why the base is in the relation's key. Its ledgerId, event_id of jti_event_memo, is held by both
 # keys, so each base's page answers it, by the column its own key pairs event_id with. Its cycled reaches jti_event too, but over three steps.
 #
-# The key each join names: jti_event_memo_event_fk covers both Memo's primary key event_id and its
-# UNIQUE (event_id, event_kind), and the primary key is named, though the unique key sorts first by
-# name. Badge's jti_event_badge_event_fk covers two unique keys of jti_event_badge and not its
-# surrogate primary key, and the first by name is named. Its title rides that join, read off the
-# page row as Note's is.
+# A foreign key covering several keys of its table is still one join: jti_event_memo_event_fk covers
+# both Memo's primary key event_id and its UNIQUE (event_id, event_kind), and Badge's
+# jti_event_badge_event_fk covers two unique keys of jti_event_badge and not its surrogate primary
+# key. Each is a join all the same. Badge's title rides it, read off the page row as Note's is.
 #
 # Mark, on jti_event_mark, has a key to jti_event covering no key of its table, so it has no join:
 # PARTICIPANT_JOIN_UNRESOLVED, the defect this document stores. Its title rides that key, one step to
@@ -78,11 +77,11 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows: """
-  participant_type, base_table, detail_table,    constraint_name,          key_constraint
-  Badge,            jti_event,  jti_event_badge, jti_event_badge_event_fk, jti_event_badge_event_key
-  Memo,             jti_event,  jti_event_memo,  jti_event_memo_event_fk,  jti_event_memo_pkey
-  Memo,             jti_ledger, jti_event_memo,  jti_event_memo_ledger_fk, jti_event_memo_pkey
-  Note,             jti_event,  jti_event_note,  jti_event_note_event_fk,  jti_event_note_pkey
+  participant_type, base_table, detail_table,    constraint_name
+  Badge,            jti_event,  jti_event_badge, jti_event_badge_event_fk
+  Memo,             jti_event,  jti_event_memo,  jti_event_memo_event_fk
+  Memo,             jti_ledger, jti_event_memo,  jti_event_memo_ledger_fk
+  Note,             jti_event,  jti_event_note,  jti_event_note_event_fk
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_page_resident", rows: """

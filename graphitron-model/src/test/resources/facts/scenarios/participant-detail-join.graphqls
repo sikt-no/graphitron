@@ -46,10 +46,10 @@ type Film @table(name: "film") { title: String }
 type Query { films: [Film!]! }
 
 extend schema @expectEquals(relation: "graphitron_participant_detail_join", rows: """
-  participant_type, base_table,  detail_table,     constraint_name,                source,   key_constraint
-  AppAccount,       jti_subject, jti_app_account,  jti_app_account_subject_fk,     INFERRED, jti_app_account_pkey
-  Company,          party,       party_company,    party_company_party_id_fkey,    INFERRED, party_company_pkey
-  Individual,       party,       party_individual, party_individual_party_id_fkey, INFERRED, party_individual_pkey
+  participant_type, base_table,  detail_table,     constraint_name,                source
+  AppAccount,       jti_subject, jti_app_account,  jti_app_account_subject_fk,     INFERRED
+  Company,          party,       party_company,    party_company_party_id_fkey,    INFERRED
+  Individual,       party,       party_individual, party_individual_party_id_fkey, INFERRED
   """)
 
 # Each participant's displayName rides its join, one step with no condition, to the base: the base

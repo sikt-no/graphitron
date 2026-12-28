@@ -33,8 +33,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
-import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
-import static no.sikt.graphitron.model.Tables.SQL_REFERENTIAL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.coalesce;
@@ -234,10 +232,10 @@ public final class DiscriminatedPageQuery {
         var ds = SQL_SCHEMA.as("page_detail_schema");
         var out = new LinkedHashMap<String, Detail.Join>();
         store.dsl()
-            .select(j.PARTICIPANT_TYPE, j.KEY_CONSTRAINT,
+            .select(j.PARTICIPANT_TYPE, j.CONSTRAINT_NAME,
                 bt.TABLE_NAME, bt.CLASS_FQN, bs.TABLES_CLASS_FQN, bt.JOOQ_NAME, bt.RECORD_CLASS_FQN,
                 dt.TABLE_NAME, dt.CLASS_FQN, ds.TABLES_CLASS_FQN, dt.JOOQ_NAME, dt.RECORD_CLASS_FQN,
-                key(j), pageReads(j))
+                ParticipantLookupQuery.key(j), pageReads(j))
             .from(j)
             .join(bt).on(bt.SOURCE_NAME.eq(j.BASE_SOURCE_NAME), bt.TABLE_SCHEMA.eq(j.BASE_SCHEMA),
                 bt.TABLE_NAME.eq(j.BASE_TABLE))
@@ -256,42 +254,6 @@ public final class DiscriminatedPageQuery {
                 out.put(r.value1() + "@" + r.value3(), new Detail.Join(lookup, r.value14()));
             });
         return out;
-    }
-
-    /**
-     * The join's key, in key order: each column of {@code key_constraint}, the same column among the
-     * foreign key's, and the base column the foreign key references at that position.
-     */
-    private static Field<List<ParticipantLookupQuery.KeyColumn>> key(GraphitronParticipantDetailJoin j) {
-        var kc = SQL_CONSTRAINT_COLUMN.as("page_key_column");
-        var fc = SQL_CONSTRAINT_COLUMN.as("page_join_column");
-        var rc = SQL_REFERENTIAL_CONSTRAINT_COLUMN.as("page_join_reference");
-        var bc = SQL_CONSTRAINT_COLUMN.as("page_referenced_column");
-        var c = SQL_COLUMN.as("page_detail_key");
-        var b = SQL_COLUMN.as("page_base_key");
-        return multiset(
-            select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
-                b.COLUMN_NAME, b.JOOQ_NAME, b.BINDING_TYPE, b.DATABASE_TYPE)
-                .from(kc)
-                .join(c).on(c.SOURCE_NAME.eq(kc.SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
-                    c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
-                .join(fc).on(fc.SOURCE_NAME.eq(j.CONSTRAINT_SOURCE_NAME), fc.TABLE_SCHEMA.eq(j.CONSTRAINT_SCHEMA),
-                    fc.TABLE_NAME.eq(j.CONSTRAINT_TABLE), fc.CONSTRAINT_NAME.eq(j.CONSTRAINT_NAME),
-                    fc.COLUMN_NAME.eq(kc.COLUMN_NAME))
-                .join(rc).on(rc.SOURCE_NAME.eq(fc.SOURCE_NAME), rc.TABLE_SCHEMA.eq(fc.TABLE_SCHEMA),
-                    rc.TABLE_NAME.eq(fc.TABLE_NAME), rc.CONSTRAINT_NAME.eq(fc.CONSTRAINT_NAME),
-                    rc.POSITION.eq(fc.POSITION))
-                .join(bc).on(bc.SOURCE_NAME.eq(rc.REFERENCED_SOURCE_NAME), bc.TABLE_SCHEMA.eq(rc.REFERENCED_SCHEMA),
-                    bc.TABLE_NAME.eq(rc.REFERENCED_TABLE), bc.CONSTRAINT_NAME.eq(rc.REFERENCED_CONSTRAINT_NAME),
-                    bc.POSITION.eq(rc.REFERENCED_POSITION))
-                .join(b).on(b.SOURCE_NAME.eq(bc.SOURCE_NAME), b.TABLE_SCHEMA.eq(bc.TABLE_SCHEMA),
-                    b.TABLE_NAME.eq(bc.TABLE_NAME), b.COLUMN_NAME.eq(bc.COLUMN_NAME))
-                .where(kc.SOURCE_NAME.eq(j.KEY_SOURCE_NAME), kc.TABLE_SCHEMA.eq(j.KEY_SCHEMA),
-                    kc.TABLE_NAME.eq(j.KEY_TABLE), kc.CONSTRAINT_NAME.eq(j.KEY_CONSTRAINT))
-                .orderBy(kc.POSITION))
-            .convertFrom(rs -> rs.map(r -> new ParticipantLookupQuery.KeyColumn(
-                new ColumnRef(r.value1(), r.value2(), r.value3(), r.value4()),
-                new ColumnRef(r.value5(), r.value6(), r.value7(), r.value8()))));
     }
 
     /**
