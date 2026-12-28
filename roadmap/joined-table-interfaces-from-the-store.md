@@ -1,7 +1,7 @@
 ---
 id: R1274
 title: "A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants"
-status: In Review
+status: Ready
 bucket: feature
 priority: 1
 theme: classification-model
@@ -318,3 +318,37 @@ The round 3 finding is answered. The Goal, the Direction's stage 2 and the Cost 
 * the inline child's landing is a `feat`.
 
 Non-blocking: a child connection's lookups batch across every parent page in one load, so the bound on k there is the distinct participants across the batch's pages, not one page's size. The fixture's counts are for a single parent, and an assertion under several parents should expect the union.
+
+### Round 5, In Review → Done (session_01WkW2JJhXuJLCsY7eeiSuF8, 2026-12-28): rework requested
+
+This round reviews the item as handed over at `e8a30a52`, with the scope ruling AQ left it: landings 1 to 7i. This session wrote rounds 1 and 2 and made no implementation commit. The first trunk CI run after the last code commit, at `273d6695`, is green, and so is every later one.
+
+What holds:
+* **The read.** The store reads a joined-table interface under a root list, a root connection and a child connection as a page on the base table, then one lookup per participant on the page. `GraphQLQueryTest`'s `allEvents_*`, `allEventsConnection_*` and `eventStreams_*`, `DiscriminatedRootEmitterExecutionTest`, `ChildLoadEmitterExecutionTest` and `ParticipantLookupExecutionTest` show this on PostgreSQL. A selection of page-resident fields runs only the page.
+* **The consumer's defects 1, 4 and 5.** A `@condition` (argument and input field) filters at the root and under the child (`eventsTitled_*`, `partyCircles`, `scenarios/joined-table-conditions`). A foreign key covering the detail table's primary key, or a unique key, is inferred (`jti_event_note_event_fk`, `jti_event_badge_event_key`). A path ending on the base resolves (`defects/joined-interface-needs`).
+* **The join's four defects** are pinned in `defects/participant-join`.
+* **Reference check.** `discriminator.adoc` states `reference:`, the covering rule and a joined-table example, and corrects the stale "must match the interface's table" constraint. `discriminate.adoc`, `polymorphic-types.adoc`, `condition.adoc` (`$parentKeys`), `referenceFor.adoc` and `tenantFanOut.adoc` state their new rules. Every new code has a `graphitron_defect_type` row and a guidance fragment.
+* **User-facing-doc check.** No roadmap markers in the manual pages the item touched.
+* **Retirement sweep.** Every term this item retires in landings 1 to 7i is gone outside `roadmap/`. The walk's joined-table terms survive as live code, and R1228 now names every one of them, in its "The walk's joined-table route is deleted" and its own retired vocabulary.
+
+Question 4 fails: the Goal's named deliverables and the Tests section's promises are not all demonstrated. Question 3 has one correctness finding.
+
+1. **`@construct`, `@externalField` and `@nodeId` on a joined-table participant are not shown anywhere (question 4).** The Goal says the item is "wanted in RC67, together with `@construct` under such participants". "What the consumer found" also asks for `@externalField` and `@nodeId` on participants, at the root and under the child connection. No sakila participant, fact document or test carries any of the three on a participant on its own table. The only discriminated `@nodeId` scenario, `scenarios/node-id-discriminated-members`, is single-table. Satisfied when the sakila fixture has a participant on its own table with each of the three, read at the root and under `EventStream.events`, and an execution test asserts the values.
+
+2. **Consumer defect 2 has no runtime evidence (question 4).** The defect: a participant's `@reference` made of a key step plus a condition, or a condition straight off the detail table, failed every query selecting it. Only its residence is stored, in `defects/participant-field-residence` (`titledTitle`, `changedTitle`, `tagged`). No execution test selects such a field. The runtime `@reference` coverage (`EventNote.title`, `Individual.displayName`) is a plain key step, which the page row answers. Satisfied when a participant field of each shape is selected in an execution test, at the root and under the child, and its value is asserted.
+
+3. **Consumer defect 3 and the promised statement counts have no fixture to run on (question 4).** No two sakila participants share a detail table: Note and Badge are on separate tables, and Plain is on the base. So two participants on one detail table selecting the same column name is never run. The Tests section's own count, "two participants on one detail table and one on another ... exactly 1 + 3 statements", is also not run as worded; the counts asserted are 1 + 2 and 1 + 1. That shape is the one that tells one lookup per participant apart from one per table, and it is FS's shape: 22 participants on `feilhendelse`. `defects/participant-join` (Note and NoteRevision on `jti_event_note`) states the join only. Satisfied when the fixture has two participants on one detail table with a column name in common, and an execution test asserts each participant's value and the 1 + 3 and 1 + 1 counts.
+
+4. **The declared join has no runtime evidence (question 4).** `@discriminator(reference:)` resolving an ambiguous pair is pinned only by a fact document. `jti_event_flag` is in the DDL, but no sakila participant uses it. Satisfied when a participant whose join is declared over an ambiguous pair is read at the root by an execution test.
+
+5. **The participant lookup matches on the covered key only, not on the whole foreign key (question 3).** `DiscriminatedPageQuery.key` (and `ParticipantLookupQuery`'s copy) builds the lookup's key from `key_constraint`'s columns alone. `ParticipantLookupEmitter` then joins the page to the participant's table on just those columns, and the foreign key's other columns are never compared. Covering a key of the detail table proves that each base row has at most one detail row. It does not prove the converse. Where the base columns paired with that key are not unique in the base, two base rows reach one detail row, and the row that row does not specialise silently takes its fields. Example: a foreign key `(sakshendelse_id, hendelsestype, table_name)` referencing a base `UNIQUE (id, hendelsestype, table_name)`, where `id` alone is not unique, and two participants share the detail table. Satisfied when the lookup compares every column pair of the foreign key (the page already holds the referenced base columns), or the join's rule requires the base columns paired with the key to be unique in the base and refuses otherwise, and an execution test pins it.
+
+Non-blocking:
+* **Ruling M's interim silences too much.** `GraphQLRewriteGenerator` drops every walk error whose coordinate is a page-only participant's type name, not just the walk's join refusal. `DiscriminatedPageQuery.pageOnlyParticipants` decides a participant is page-only from the fields returning its joined interfaces alone; a field returning the participant directly, a union holding it, or `Node` is never counted. Any other type-level walk error at such a participant is therefore suppressed. Narrowing the filter to the refusal ruling M names, or counting every occurrence that reaches the type, would close it. It goes with the interim in R1228's landing 9, but until then it can hide a real error.
+* `DiscriminatedPageQuery` keys its joins map on `participantType@baseTableName`, with no schema or source. A participant over two bases with the same name in different schemas would read one base's key for the other.
+* `scenarios/discriminated-child-connection-ordered` is the only place a joined-table child under `@defaultOrder` is shown, and no Java test reads it. `EventStream.events` carries no `@defaultOrder`, though the consumer's `Sak.hendelser` does. An execution assertion on the order would close it.
+* The Tests section names the compile-and-call tests "unit tier". They run at execution tier (`DiscriminatedRootEmitterExecutionTest`, `ParticipantLookupExecutionTest`), which is stronger, but the section should say so.
+* `## Retired vocabulary` lists the walk's terms (`JoinedTableReprojection` through the diagnostic wording) as if this item retired them; since ruling AQ they are R1228's. Mark them as moved, so the next Done reviewer does not count them as survivors.
+* **The handover.** `e8a30a52` carries no note of what the principles architect raised at the landings, and only landing 2's commit records a consultation. CLAUDE.md asks the handover to name what it raised and what the author did with it.
+
+Done once findings 1 to 5 are answered, with the named tests on trunk. Findings 1 to 4 are fixture and test work, unless the run turns up a defect; finding 5 is a code change. This session can take the next round.
