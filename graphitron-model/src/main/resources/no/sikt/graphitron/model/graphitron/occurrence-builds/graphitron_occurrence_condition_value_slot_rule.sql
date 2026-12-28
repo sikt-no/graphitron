@@ -33,7 +33,13 @@ SELECT pl.graph_name,
             WHEN POSITION('.' IN pl.element_class) > 0 AND LEFT(pl.element_class, 5) <> 'java.'
              AND EXISTS (SELECT 1 FROM graphitron_type_arrival ar
                           WHERE ar.graph_name = it.graph_name AND ar.type_name = it.type_name
-                            AND ar.arrival_kind = 'ANY_NON_JDK') THEN 'ANY_NON_JDK' END AS arrival_kind
+                            AND ar.arrival_kind = 'ANY_NON_JDK')
+             -- A table parameter takes the table's class, which no input object is built into and no
+             -- enum is a constant of.
+             AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_declared_parameter_class dc
+                              WHERE dc.graph_name = pl.graph_name AND dc.coordinate = pl.call_coordinate
+                                AND dc.call = pl.call AND dc.position = pl.position AND dc.takes_table)
+            THEN 'ANY_NON_JDK' END AS arrival_kind
   FROM graphitron_occurrence_value_place pl
   JOIN graphitron_occurrence_input_type it ON it.graph_name = pl.graph_name AND it.coordinate = pl.coordinate
  WHERE pl.graph_name = ?1 AND pl.kind = ?2 AND pl.stated_by = 'CONDITION'

@@ -3,7 +3,9 @@
 # customerOfPrincipal takes a customer table and a String principal, and an entry naming principals,
 # from an argument or from the session, names no parameter of it and leaves principal unfilled, the
 # argument then bound to nothing. A session member naming the table parameter does not fit it, the
-# table taking no String. The near misses name principal.
+# table taking no String; nor does an argument a pair sends there, which the table parameter takes as
+# any parameter takes what a pair sends it, a String arriving where a Customer is taken. The near
+# misses name principal.
 
 extend schema @withConfiguration(
   sessionState: true,
@@ -11,6 +13,7 @@ extend schema @withConfiguration(
 )
 
 type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+input PrincipalInput { name: String }
 
 type Query {
   customersNamed(name: String!): [Customer!]! @defaultOrder(primaryKey: true)
@@ -29,6 +32,14 @@ type Query {
     @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
       method: "customerOfPrincipal", argMapping: "principals: $session.principal"})
+  customersNamedIntoTable(name: String!): [Customer!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "customerOfPrincipal", argMapping: "table: name, principal: name"}, override: true)
+  customersByIntoTable(by: PrincipalInput!): [Customer!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "customerOfPrincipal", argMapping: "table: by, principal: by.name"}, override: true)
   customersOfPrincipalIntoTable: [Customer!]! @defaultOrder(primaryKey: true)
     @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
@@ -40,6 +51,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   Query.customersMisnamed,             ARGMAPPING_PARAMETER_UNKNOWN
   Query.customersMisnamed,             PARAMETER_UNFILLED
   Query.customersMisnamed(name:),      ARGUMENT_UNBOUND
+  Query.customersByIntoTable,          PARAMETER_MISMATCH
+  Query.customersNamedIntoTable,       PARAMETER_MISMATCH
   Query.customersOfMisnamedPrincipal,  ARGMAPPING_PARAMETER_UNKNOWN
   Query.customersOfMisnamedPrincipal,  PARAMETER_UNFILLED
   Query.customersOfPrincipalIntoTable, SESSION_BINDING_TYPE_MISMATCH

@@ -1,5 +1,6 @@
 -- The named rungs of the manual's @condition reference, How the method's parameters are bound: the
--- table parameter takes the table the call is applied to; any other takes, first that applies, a
+-- table parameter takes the table the call is applied to unless a pair names an argument for it; any
+-- other takes, first that applies, a
 -- $session pair, a pair's path or a contextArguments key of its name, all three written, then an
 -- element of its name, and nothing by its type alone. Each arm reads the method each CONDITION call pinned, m, the call
 -- itself, oc, whose application's key finds what the author wrote, and the call's declared
@@ -9,10 +10,14 @@
 -- an arm: H2 keeps a parsed copy of a union at every level of its nesting.
 (
 (
--- A table parameter takes the table the condition is applied to, the call's bound table.
+-- A table parameter takes the table the condition is applied to, the call's bound table, unless a
+-- pair names an argument path for it: that pair fills it as it fills any other parameter, and what
+-- the argument delivers is judged against the table's class like any other value.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'TABLE' AS fill,
        CAST(NULL AS VARCHAR) AS landing_coordinate
   FROM graphitron_occurrence_call_method m
+  JOIN graphitron_occurrence_call oc
+    ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
   JOIN graphitron_occurrence_call_declared_parameter_class pc
@@ -20,6 +25,11 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'TABLE' AS f
    AND pc.position = p.position
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
    AND pc.takes_table
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_occurrence l
+                    WHERE l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
+                      AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
+                      AND l.owner = oc.application_owner AND l.target_name = p.parameter_name
+                      AND l.target_kind = 'NAME' AND l.call_coordinate = oc.coordinate)
 UNION ALL
 -- $session, or one member of it, named by a pair: a member where what the pair wrote names one, sm.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position,
@@ -62,7 +72,6 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'ARGUMENT',
    AND l.owner = oc.application_owner
    AND l.target_name = p.parameter_name AND l.target_kind = 'NAME' AND l.call_coordinate = oc.coordinate
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
-   AND NOT pc.takes_table
 UNION ALL
 -- An element of the parameter's name, where nothing is written for it.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'ARGUMENT',

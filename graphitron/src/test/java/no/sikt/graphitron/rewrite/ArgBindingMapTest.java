@@ -10,8 +10,7 @@ import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 
 /**
  * Unit coverage for {@link ArgBindingMap#parseArgMapping} (the mini-DSL parser) and
- * {@link ArgBindingMap#of} (the axis-agnostic factory). The reflect-side typo guard and
- * Table&lt;?&gt;-slot rejection live in {@link ServiceCatalogTest}; the SDL-driven cases are in
+ * {@link ArgBindingMap#of} (the axis-agnostic factory). The SDL-driven cases are in
  * {@link GraphitronSchemaBuilderTest}.
  */
 @UnitTier

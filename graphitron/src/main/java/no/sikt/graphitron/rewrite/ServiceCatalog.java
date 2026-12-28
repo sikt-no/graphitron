@@ -208,18 +208,15 @@ class ServiceCatalog {
      * {@code java.lang.reflect.Method} survives admission, which is what makes a privileged
      * representative unconstructable instead of merely discouraged.
      *
-     * <p>The two name components are disjoint and carry the whole of the table-slot-name rule by
-     * <em>which component a consumer receives</em>: {@link AgreedConditionShape#reservedTableSlotNames()} is the union of
-     * every admitted declaration's table-slot names, handed to the one check that asks whether an
-     * {@code argMapping} target is bindable; {@link AgreedConditionShape#bindableParamNames()} holds the non-table names
-     * alone and is what every reader that treats a parameter name as a binding target, or prints
-     * one, receives. A table parameter therefore cannot claim a GraphQL slot or appear in a
-     * fall-through message listing targets an {@code argMapping} entry may name.
+     * <p>{@link AgreedConditionShape#bindableParamNames()} holds the non-table names alone and is
+     * what every reader that treats a parameter name as a binding target, or prints one, receives.
+     * A table parameter therefore cannot claim a GraphQL slot or appear in a fall-through message
+     * listing targets an {@code argMapping} entry may name; an entry sending an argument there the
+     * store refuses as {@code PARAMETER_MISMATCH} before the walk reads it.
      */
     private record AgreedConditionShape(
             List<ShapeSlot> slots,
             Set<String> bindableParamNames,
-            Set<String> reservedTableSlotNames,
             boolean allStatic,
             boolean allParameterNamesPresent,
             Class<?> returnType,
@@ -228,7 +225,6 @@ class ServiceCatalog {
         private AgreedConditionShape {
             slots = List.copyOf(slots);
             bindableParamNames = Set.copyOf(bindableParamNames);
-            reservedTableSlotNames = Set.copyOf(reservedTableSlotNames);
             declaredExceptions = List.copyOf(declaredExceptions);
         }
 
@@ -322,7 +318,6 @@ class ServiceCatalog {
         }
         var slots = new ArrayList<ShapeSlot>();
         var bindableParamNames = new java.util.LinkedHashSet<String>();
-        var reservedTableSlotNames = new java.util.LinkedHashSet<String>();
         boolean allNamesPresent = true;
         for (int position = 0; position < arity; position++) {
             int at = position;
@@ -341,7 +336,6 @@ class ServiceCatalog {
                     .distinct()
                     .toList();
                 boolean oneType = declaredTypeNames.size() == 1;
-                reservedTableSlotNames.addAll(declaredNames);
                 slots.add(new ShapeSlot.TableSlot(position,
                     declaredNames.size() == 1 ? declaredNames.iterator().next() : "table",
                     oneType ? declaredTypeNames.get(0) : org.jooq.Table.class.getName(),
@@ -360,7 +354,7 @@ class ServiceCatalog {
                 p.getParameterizedType()));
         }
         return new AgreedConditionShape(slots,
-            bindableParamNames, reservedTableSlotNames, allStatic, allNamesPresent,
+            bindableParamNames, allStatic, allNamesPresent,
             returnType, List.copyOf(declaredExceptions));
     }
 
@@ -456,8 +450,7 @@ class ServiceCatalog {
      * shape is an error, as is a method with no {@code Table<?>} parameter at all.
      *
      * <p>{@code argBindings} carries the Java-target to GraphQL-arg-name mapping, under the
-     * override typo guard; an override entry targeting the reserved Table slot is additionally
-     * rejected by {@link #checkConditionOverrideTargets}.
+     * override typo guard.
      *
      * <p>If the compiler was not invoked with {@code -parameters}, a warning is logged as soon
      * as any nameless parameter is detected.
@@ -568,11 +561,6 @@ class ServiceCatalog {
         }
         if (!shape.allParameterNamesPresent()) {
             emitParametersWarning();
-        }
-        String tableTypoGuard = checkConditionOverrideTargets(argByJavaName,
-            shape.reservedTableSlotNames(), methodName, className);
-        if (tableTypoGuard != null) {
-            return new ServiceReflectionResult(null, Rejection.structural(tableTypoGuard));
         }
         for (var entry : sessionBound.entrySet()) {
             if (!shape.bindableParamNames().contains(entry.getKey())) {
@@ -834,34 +822,6 @@ class ServiceCatalog {
         return new IllegalStateException("method '" + methodName + "' in class '" + className
             + "' does not accept the parent table '" + parentTable.tableName() + "', which the store"
             + " refuses as PARAMETER_MISMATCH before the walk reads it");
-    }
-
-    /**
-     * Override-target check for {@link #reflectTableMethod}'s {@code @condition} callers:
-     * rejects argMapping entries that target a reserved {@code Table<?>} parameter slot. An entry
-     * naming no parameter at all the store refuses as {@code ARGMAPPING_PARAMETER_UNKNOWN} before
-     * the walk reads it.
-     *
-     * <p>The one place a table slot's <em>name</em> is read set-wide. {@code reservedTableSlotNames}
-     * is the union across every admitted declaration, so a target hitting any admitted table slot
-     * renders the reserved-slot message no matter which declaration named the slot.
-     */
-    private static String checkConditionOverrideTargets(Map<String, PathExpr> argByJavaName,
-                                                        Set<String> reservedTableSlotNames,
-                                                        String methodName, String className) {
-        var tableParamNames = reservedTableSlotNames;
-        for (var entry : argByJavaName.entrySet()) {
-            String javaTarget = entry.getKey();
-            PathExpr path = entry.getValue();
-            if (path.isHead() && javaTarget.equals(path.headName())) continue;
-            if (tableParamNames.contains(javaTarget)) {
-                return "argMapping entry '" + javaTarget + ": " + path.asString()
-                    + "' targets the Table<?> parameter of method '" + methodName
-                    + "' in class '" + className + "' — the Table<?> slot is reserved and cannot be"
-                    + " bound to a GraphQL argument";
-            }
-        }
-        return null;
     }
 
     private void emitParametersWarning() {
