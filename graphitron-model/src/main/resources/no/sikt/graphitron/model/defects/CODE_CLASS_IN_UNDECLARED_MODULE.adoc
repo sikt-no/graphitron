@@ -1,0 +1,5 @@
+Reported where the class is named: at a code reference's `className:` (`@service`, `@condition`, `@externalField`, a path's or a sort's condition, `@enum`, `@record`), at a `GENERIC` `@error` handler, or at a `@scalarType`. The detail names the class and the module that carries it.
+
+Graphitron hands the generator the output of every module in the build, including modules this one does not depend on, so a class written in a module next door is read as soon as it compiles. Naming it is still wrong: the generated code calls the class, and the module's own compile sees only the modules it declares. The rule is decided per module, so a class one module may name can be refused in another that does not declare its carrier.
+
+*Next step.* Declare a dependency on the module the detail names in this module's `<dependencies>`, or move the class into a module this one already declares. See xref:../how-to/external-code.adoc#make-the-class-nameable[Make the class nameable].

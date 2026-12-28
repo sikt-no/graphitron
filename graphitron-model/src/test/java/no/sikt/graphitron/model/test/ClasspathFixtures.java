@@ -78,6 +78,23 @@ public final class ClasspathFixtures {
                     entry.coordinate(), entry.suppliedStamp())
                 : entry)
             .toList());
+        // The corpus with its service half a reactor module this one declares no dependency on: the
+        // build hands its output over, so its classes are read, but naming one is refused. Ahead of it,
+        // FilmService copied into a module this one declares: the copy the graph sees of that one
+        // name is the declared module's.
+        fixtures.put("corpus-service-undeclared", () -> {
+            var entries = new ArrayList<ClasspathEntry>();
+            entries.add(new ClasspathEntry(
+                copyOf("service-copy", "no.sikt.graphitron.rewrite.test.services.FilmService"),
+                ClasspathEntry.Origin.REACTOR, "no.sikt:graphitron-sakila-service-copy", null));
+            ClasspathCorpus.entries().stream()
+                .map(entry -> entry.equals(ClasspathCorpus.service())
+                    ? new ClasspathEntry(entry.path(), ClasspathEntry.Origin.SIBLING,
+                        entry.coordinate(), entry.suppliedStamp())
+                    : entry)
+                .forEach(entries::add);
+            return List.copyOf(entries);
+        });
         // The corpus with the jOOQ runtime inherited rather than declared, which the corpus no longer
         // does: a module reaching jOOQ only through another one. The reading never opens the jar, so
         // a class it holds is no class the graph reads, and a generated record's chain leaves what

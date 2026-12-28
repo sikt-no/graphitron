@@ -18,7 +18,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Structural guard for the nameability rule's site coverage: every {@code Class.forName} call in
  * {@code graphitron} main sources carries an explicit {@code nameability:} marker comment, either
- * {@code nameability: checked} at a site gated through {@link ClasspathNameability} or
+ * {@code nameability: checked} at a site gated through {@link ClasspathNameability}, or reached
+ * only for a name the store has already judged nameable, or
  * {@code nameability: exempt (<reason>)} at one that resolves a name no author wrote (a jOOQ
  * catalog class, a reflected signature's type, a revalidation of a name an earlier gate already
  * judged). Enumerating checked sites is how enforcement goes stale: the next

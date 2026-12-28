@@ -9,7 +9,7 @@ Four of the rewrite's directives (`@service`, `@externalField`, `@condition`, `@
 [[make-the-class-nameable]]
 == Make the class nameable
 
-A named class must live in this module, in another module of the same Maven project, or in a dependency this module declares itself. A class that is only reachable through another dependency's dependencies is not nameable: declare it, and it becomes nameable. The generator rejects a schema that names an undeclared class, and the editor marks it before you build.
+A named class must live in this module, in another module of the same Maven project that this module declares a dependency on, or in a dependency this module declares itself. A class that is only reachable through another dependency's dependencies is not nameable: declare it, and it becomes nameable. The same holds for a module next door: the generator reads every module of the build, so a class there is seen as soon as it compiles, but naming it before this module declares that module is refused as `CODE_CLASS_IN_UNDECLARED_MODULE`, naming the module to declare. The generator rejects a schema that names an undeclared class, and the editor marks it before you build.
 
 The recipe is one ordinary `<dependency>` block on the consumer module:
 

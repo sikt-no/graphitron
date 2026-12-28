@@ -1,3 +1,6 @@
+-- The arms are bracketed as a balanced tree, which nests them about log2 n deep: H2 keeps a parsed
+-- copy of a union at every level of its nesting.
+(
 SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'CODE_REFERENCE_METHOD_UNFIT' AS code,
        CASE WHEN NOT m.is_static THEN 'not static'
             WHEN m.result_erased_class IS NULL OR m.result_erased_class <> 'org.jooq.Field'
@@ -90,6 +93,35 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
            AND EXISTS (SELECT 1 FROM code_classpath_class k WHERE k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1))) s
  WHERE s.graph_name = ?1 AND (s.classes = 0 OR s.methods = 0
     OR (s.methods > 1 AND s.directive_name IN ('service', 'externalField')))
+)
+UNION ALL
+(
+-- A code reference naming a class the graph's classpath resolves to a reactor module this module
+-- declares no dependency on, at the reference: the build hands the generator that module's output so
+-- the class is read before it is declared, but the module's own compile does not see it. The entry is
+-- the one whose copy the graph sees, and how the build reached it is the graph's own dependency row,
+-- since one module can be undeclared to one graph and declared by another. The detail is the class and
+-- the module to declare.
+SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
+       'CODE_CLASS_IN_UNDECLARED_MODULE' AS code,
+       c.class_name || ' in ' || (SELECT COALESCE(d.coordinate, d.source_name) FROM store_graph_dependency d WHERE d.graph_name = c.graph_name AND d.source_name = k.source_name) AS detail,
+       'code-references' AS stage
+  FROM graphitron_code_reference c
+  JOIN code_graph_classpath gc ON gc.graph_name = c.graph_name
+  JOIN code_classpath_class k ON k.classpath_id = gc.classpath_id AND k.class_name = c.class_name
+ WHERE c.graph_name = ?1 AND (EXISTS (SELECT 1 FROM store_graph_dependency d
+                WHERE d.graph_name = c.graph_name AND d.source_name = k.source_name
+                  AND d.origin = 'SIBLING'))
+UNION ALL
+-- The same for a GENERIC @error handler's class, at the handler.
+SELECT hs.graph_name, hs.source_name, hs.source_line, hs.source_column,
+       'CODE_CLASS_IN_UNDECLARED_MODULE' AS code,
+       hs.class_name || ' in ' || (SELECT COALESCE(d.coordinate, d.source_name) FROM store_graph_dependency d WHERE d.graph_name = hs.graph_name AND d.source_name = hs.class_source_name) AS detail,
+       'code-references' AS stage
+  FROM graphitron_error_handler_source hs
+ WHERE hs.graph_name = ?1 AND (hs.kind = 'CLASS' AND EXISTS (SELECT 1 FROM store_graph_dependency d
+                WHERE d.graph_name = hs.graph_name AND d.source_name = hs.class_source_name
+                  AND d.origin = 'SIBLING'))
 UNION ALL
 -- A @condition whose overloads disagree in shape, at the reference. The declarations of one name are
 -- one condition where they differ only in their jOOQ table parameters, the generated call being the
@@ -242,3 +274,4 @@ SELECT DISTINCT hs.graph_name, el.source_name, el.source_line, el.source_column,
                          OR EXISTS (SELECT 1 FROM graphitron_type_arrival x
                                      WHERE x.graph_name = f.graph_name AND x.type_name = f.named_type
                                        AND x.arrival_kind = 'EXACT' AND x.type_kind = 'SCALAR' AND x.arrival_class = c.erased_class))))
+)

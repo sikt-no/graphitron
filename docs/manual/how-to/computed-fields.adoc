@@ -154,7 +154,7 @@ The wrapper types in the two lift forms above are class-backed: the `@externalFi
 * `method:` is optional. When omitted, the rewrite uses the GraphQL field name as the static-method name. Set `method:` only when the two diverge.
 * `argMapping:` on the reference is structurally inert and is rejected at parse time. `@externalField` consumes no GraphQL-argument-bound parameters, the method's only formal parameter is the parent table.
 * The static method must return `Field<T>` where `T` matches the GraphQL scalar, or one of the lift forms (`Field<TableRecord<?>>`, `Field<CustomJavaRecord>`) when the field's GraphQL type is class-backed (the method's `Field<...>` return type supplies the binding).
-* The carrying class must be nameable: this module, a reactor sibling once declared, or a dependency this module declares itself; see xref:external-code.adoc#make-the-class-nameable[Make the class nameable]. Resolution failures surface as `external field reference could not be resolved -- <reason>`, the reason naming the coordinate to declare when the class sits in an undeclared dependency.
+* The carrying class must be nameable: this module, a reactor sibling once declared, or a dependency this module declares itself; see xref:external-code.adoc#make-the-class-nameable[Make the class nameable]. A class in a module of the build this module does not declare is refused as `CODE_CLASS_IN_UNDECLARED_MODULE`, naming the module to declare, and one the build does not hand the generator as `CODE_REFERENCE_CLASS_NOT_READ`.
 * Combining `@externalField` with a `@reference` path (the condition-join lift form) is not yet supported; the build rejects this with a deferred-validation error.
 
 == See also

@@ -514,11 +514,8 @@ class ServiceCatalog {
             throw new IllegalStateException("a condition reference names no className or no method, which"
                 + " the store refuses as CONDITION_WITHOUT_METHOD before the walk reads it");
         }
-        if (ctx.nameability().verdictFor(className)
-                instanceof ClasspathNameability.Verdict.Rejected rejected) {
-            return new ServiceReflectionResult(null, Rejection.structural("@condition " + rejected.reason()));
-        }
-        // nameability: checked (author-written @condition className, gated above)
+        // nameability: checked (a class in a module this one does not declare is refused by the store
+        // as CODE_CLASS_IN_UNDECLARED_MODULE, one it did not read as CODE_REFERENCE_CLASS_NOT_READ)
         var load = ConsumerClassLoad.reflect(className, ctx.codegenLoader());
         if (!(load instanceof ConsumerClassLoad.Loaded loaded)) {
             return new ServiceReflectionResult(null, load.rejection());
@@ -709,22 +706,8 @@ class ServiceCatalog {
      */
     ServiceReflectionResult reflectExternalField(String className, String methodName,
             TableRef parentTable) {
-        return reflectExternalField(className, methodName, parentTable, "@externalField");
-    }
-
-    /**
-     * {@link #reflectExternalField(String, String, TableRef)} reached from another directive that
-     * shares the calling convention ({@code FieldSort.method:} on {@code @order} and
-     * {@code @defaultOrder}); {@code directiveLabel} is the directive the nameability rejection
-     * names, so the author is pointed at the site they wrote.
-     */
-    ServiceReflectionResult reflectExternalField(String className, String methodName,
-            TableRef parentTable, String directiveLabel) {
-        if (ctx.nameability().verdictFor(className)
-                instanceof ClasspathNameability.Verdict.Rejected rejected) {
-            return new ServiceReflectionResult(null, Rejection.structural(directiveLabel + " " + rejected.reason()));
-        }
-        // nameability: checked (author-written className, gated above)
+        // nameability: checked (a class in a module this one does not declare is refused by the store
+        // as CODE_CLASS_IN_UNDECLARED_MODULE, one it did not read as CODE_REFERENCE_CLASS_NOT_READ)
         var load = ConsumerClassLoad.reflect(className, ctx.codegenLoader());
         if (!(load instanceof ConsumerClassLoad.Loaded loaded)) {
             return new ServiceReflectionResult(null, load.rejection());

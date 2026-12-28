@@ -608,7 +608,7 @@ final class OrderByResolver {
             return new SortKeyResolution.Failed("method: is missing method; a sort key has no field name"
                 + " to default it from");
         }
-        var reflected = svc.reflectExternalField(className, methodName, scope.table, "@" + directiveName);
+        var reflected = svc.reflectExternalField(className, methodName, scope.table);
         if (reflected.failed()) {
             return new SortKeyResolution.Failed("method: could not be resolved: " + reflected.rejection().message());
         }

@@ -18541,6 +18541,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @service field whose type is bound to a table writes a path on from the records the service hands back, and graphitron does not yet generate a service''s lift followed by a path: it lifts the records only onto their own table.'),
   ('CODE_REFERENCE_CLASS_NOT_READ', 'error', 'GRAPHITRON', 'GRAPHITRON_CODE_REFERENCE_CLASS_NOT_READ',
    'A code reference names a class the classpath reading did not read, so no method of it can be called: the name is misspelt, or the class sits in an entry the build does not hand the generator.'),
+  ('CODE_CLASS_IN_UNDECLARED_MODULE', 'error', 'GRAPHITRON', 'GRAPHITRON_CODE_CLASS_IN_UNDECLARED_MODULE',
+   'A schema names a class that sits in another module of the same build, one this module declares no dependency on: the generator reads it, but the module''s own compile cannot see the class the generated code calls.'),
   ('CLASS_SUPERTYPE_NOT_READ', 'error', 'GRAPHITRON', 'GRAPHITRON_CLASS_SUPERTYPE_NOT_READ',
    'A producer hands over an object of a class whose supertypes reach a class the classpath reading did not read, so whether it is a jOOQ record, read through the Record API, or an object read by its getters cannot be told: the jar declaring that supertype is not on the classpath the graph is captured against.'),
   ('CODE_REFERENCE_METHOD_NOT_FOUND', 'error', 'GRAPHITRON', 'GRAPHITRON_CODE_REFERENCE_METHOD_NOT_FOUND',

@@ -1245,7 +1245,7 @@ class TypeBuilder {
                     + " before the walk reads it");
             }
             var resolution = ScalarTypeResolver.resolveFromDirectiveValue(
-                scalarFqn, name, ctx.codegenLoader(), ctx.nameability());
+                scalarFqn, name, ctx.codegenLoader());
             if (resolution instanceof ScalarResolution.Successful s) {
                 return new no.sikt.graphitron.rewrite.model.GraphitronType.ScalarType(name, location, s, scalarType);
             }
@@ -1310,10 +1310,6 @@ class TypeBuilder {
             case ScalarResolution.Rejected.ClassNotFound r -> throw new IllegalStateException(
                 "scalar '" + scalarName + "': @scalarType references class '" + r.fqn()
                     + "', not on the codegen classpath, which the store refuses as"
-                    + " SCALAR_TYPE_CLASS_NOT_READ before the walk reads it");
-            case ScalarResolution.Rejected.UndeclaredClass r -> throw new IllegalStateException(
-                "scalar '" + scalarName + "': @scalarType references class '" + r.fqn()
-                    + "', in no entry the build declares, which the store refuses as"
                     + " SCALAR_TYPE_CLASS_NOT_READ before the walk reads it");
             case ScalarResolution.Rejected.FieldNotFound r -> throw new IllegalStateException(
                 "scalar '" + scalarName + "': @scalarType references field '" + r.fieldName()

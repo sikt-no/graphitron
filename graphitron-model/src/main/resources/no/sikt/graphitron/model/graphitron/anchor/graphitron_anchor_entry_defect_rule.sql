@@ -42,6 +42,25 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
  WHERE a.graph_name = ?1 AND (a.directive_name = 'scalarType' AND a.ordinal = 0
    AND (e.scalar_ref_class_part IS NULL OR e.scalar_ref_field_part IS NULL))
 UNION ALL
+-- A @scalarType naming a class the graph's classpath resolves to a reactor module this module declares
+-- no dependency on, on the code-reference arm's terms: the copy the graph sees, judged by the graph's
+-- own dependency row. The detail is the class and the module to declare.
+SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
+       'CODE_CLASS_IN_UNDECLARED_MODULE' AS code,
+       e.scalar_ref_class_part || ' in ' || (SELECT COALESCE(d.coordinate, d.source_name) FROM store_graph_dependency d WHERE d.graph_name = e.graph_name AND d.source_name = k.source_name) AS detail,
+       'anchor' AS stage
+  FROM graphql_directive_application a
+  JOIN graphitron_ast_scalar_type_entry e
+    ON e.graph_name = a.graph_name AND e.source_name = a.source_name
+   AND e.source_line = a.source_line AND e.source_column = a.source_column
+  JOIN code_graph_classpath gc ON gc.graph_name = e.graph_name
+  JOIN code_classpath_class k ON k.classpath_id = gc.classpath_id AND k.class_name = e.scalar_ref_class_part
+ WHERE a.graph_name = ?1 AND (a.directive_name = 'scalarType' AND a.ordinal = 0
+   AND e.scalar_ref_field_part IS NOT NULL
+   AND EXISTS (SELECT 1 FROM store_graph_dependency d
+                WHERE d.graph_name = e.graph_name AND d.source_name = k.source_name
+                  AND d.origin = 'SIBLING'))
+UNION ALL
 -- A @scalarType naming a class the classpath reading did not read: misspelt, or in an entry the
 -- build does not hand the generator, which is the walk's not-found and not-nameable cases at once.
 -- Only a reading that read something can say a class is absent, on the code-reference arm's terms.

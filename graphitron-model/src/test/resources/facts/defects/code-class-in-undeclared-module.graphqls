@@ -1,0 +1,58 @@
+# A class named from a module of the same build that this module declares no dependency on: the
+# service corpus is handed over as a reactor sibling here, so its classes are read, but every place
+# that names one of them, a @service, a @condition, a GENERIC @error handler and a @scalarType, is
+# refused at the name, the detail giving the class and the module to declare. The near misses name a
+# class from a declared library, the extended scalars, one from the platform, and FilmService, which
+# the undeclared module declares too but whose copy the graph sees is a declared module's, ahead of
+# it on the classpath; they draw nothing.
+
+extend schema @withConfiguration(classpath: "corpus-service-undeclared")
+
+scalar Money @scalarType(scalar: "no.sikt.graphitron.rewrite.test.scalars.Scalars.MONEY")
+scalar Decimal @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
+
+type Film @table(name: "film") {
+  title: String
+  titleUppercase: String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+}
+
+type FilmNotFound @error(handlers: [{handler: GENERIC, className: "no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException"}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Broken @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+
+type Query {
+  boxedCount(count: Int): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PrimitiveParameterService", method: "byBoxedCount"})
+  films(filmId: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "filmIdCondition"})): [Film!]!
+  money: Money
+  decimal: Decimal
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'CODE_CLASS_IN_UNDECLARED_MODULE'", rows: """
+  code,                            coordinate
+  CODE_CLASS_IN_UNDECLARED_MODULE, Money
+  CODE_CLASS_IN_UNDECLARED_MODULE, FilmNotFound
+  CODE_CLASS_IN_UNDECLARED_MODULE, Query.boxedCount
+  CODE_CLASS_IN_UNDECLARED_MODULE, Query.films(filmId:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'CODE_CLASS_IN_UNDECLARED_MODULE'", rows: """
+  code,                            detail
+  CODE_CLASS_IN_UNDECLARED_MODULE, no.sikt.graphitron.rewrite.test.scalars.Scalars in no.sikt:graphitron-sakila-service
+  CODE_CLASS_IN_UNDECLARED_MODULE, no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException in no.sikt:graphitron-sakila-service
+  CODE_CLASS_IN_UNDECLARED_MODULE, no.sikt.graphitron.rewrite.test.services.PrimitiveParameterService in no.sikt:graphitron-sakila-service
+  CODE_CLASS_IN_UNDECLARED_MODULE, no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures in no.sikt:graphitron-sakila-service
+  """)
+
+# The declared library's scalar, the platform's exception and the declared copy are nameable.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site",
+    where: "code = 'CODE_CLASS_IN_UNDECLARED_MODULE' AND coordinate IN ('Decimal', 'Broken', 'Film.titleUppercase')")
