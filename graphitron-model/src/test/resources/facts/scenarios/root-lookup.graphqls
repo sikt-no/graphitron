@@ -36,4 +36,13 @@ extend schema @assertContains(relation: "graphitron_occurrence_lookup_key", rows
   Query.customersByKey, public.customer, Query.customersByKey(key.store:), public.store,    NODE_ID,  0,                1
   """)
 
+# A root lookup's node id of its own table's node lands on the node's key column, and an input object's
+# column field on its own column.
+extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing", where: "coordinate IN ('Query.storesById', 'Query.customersByKey')", rows: """
+  coordinate,           key_coordinate,                   position, key_kind, node_type_name, table_name, column_name
+  Query.customersByKey, Query.customersByKey(key.email:), 0,        COLUMN,   ,              customer,   email
+  Query.customersByKey, Query.customersByKey(key.store:), 0,        NODE_ID,  Store,          customer,   store_id
+  Query.storesById,     Query.storesById(id:),            0,        NODE_ID,  Store,          store,      store_id
+  """)
+
 extend schema @assertEmpty(relation: "graphitron_entry_defect")

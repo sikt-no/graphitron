@@ -92,4 +92,20 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_carried", w
   Query.customersByKey(key.store:), public.store, 0,        customer,   store_id
   """)
 
+# Where each key position lands on the list's table: a column key on its own column, a node id of the
+# list's own node on that node's key column, and the store's node id on the column of customer it is
+# carried back to; the near miss is Film.allActors, which holds no key and lands nothing.
+extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing", rows: """
+  coordinate,           bound,             key_coordinate,                   position, key_kind, node_type_name, table_name, column_name
+  Film.actors,          public.actor,      Film.actors(actor_id:),           0,        COLUMN,   ,              actor,      actor_id
+  Film.actorsNamed,     public.actor,      Film.actorsNamed(actor_id:),      0,        COLUMN,   ,              actor,      actor_id
+  Film.cast,            public.film_actor, Film.cast(key.filmId:),           0,        COLUMN,   ,              film_actor, film_id
+  Film.cast,            public.film_actor, Film.cast(key.actorId:),          0,        COLUMN,   ,              film_actor, actor_id
+  Film.actorsById,      public.actor,      Film.actorsById(id:),             0,        NODE_ID,  Actor,          actor,      actor_id
+  Film.actorsSplit,     public.actor,      Film.actorsSplit(actor_id:),      0,        COLUMN,   ,              actor,      actor_id
+  Query.filmsByKey,     public.film,       Query.filmsByKey(film_id:),       0,        COLUMN,   ,              film,       film_id
+  Query.customersByKey, public.customer,   Query.customersByKey(key.email:), 0,        COLUMN,   ,              customer,   email
+  Query.customersByKey, public.customer,   Query.customersByKey(key.store:), 0,        NODE_ID,  Store,          customer,   store_id
+  """)
+
 extend schema @assertEmpty(relation: "graphitron_entry_defect")

@@ -510,6 +510,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_condition", Arm.DERIVED);
         registrations.put("graphitron_occurrence_expression", Arm.DERIVED);
         registrations.put("graphitron_occurrence_lookup_key", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_lookup_key_landing", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_carried", Arm.DERIVED);
         registrations.put("graphitron_field_many", Arm.DERIVED);
         registrations.put("graphitron_occurrence_input_order", Arm.DERIVED);

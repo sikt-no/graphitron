@@ -14,12 +14,14 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_WRITE_OVERLAP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RETURNING;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The {@code occurrence-lookup-keys} stage: the keys a caller narrows each list by, into
- * {@code graphitron_occurrence_lookup_key}, from its rule file over the whole graph, staged; then the
+ * {@code graphitron_occurrence_lookup_key}, from its rule file over the whole graph, staged, and the column of
+ * the reading table each key position lands on, into {@code graphitron_occurrence_lookup_key_landing}; then the
  * producers owing their answer in the order of their input, into
  * {@code graphitron_occurrence_input_order}, a list {@code @lookupKey} among them read off the keys just
  * staged; then, for each update and delete, the key its input covers, into
@@ -58,6 +60,13 @@ public final class OccurrenceLookupKeys {
         RuleText.fill(dsl, k, key, columns, "graphitron", STAGE, "graphitron_occurrence_lookup_key_rule", graph);
         RuleText.prune(dsl, k, columns, noCondition(), graph);
         RuleText.merge(dsl, k, key, columns, columns, graph);
+        // Where each key position lands on the reading table, off the keys just merged: a key pruned
+        // above takes its landings with it, and they are staged again here.
+        var kl = GRAPHITRON_OCCURRENCE_LOOKUP_KEY_LANDING;
+        RuleText.stage(dsl, kl, List.of(kl.GRAPH_NAME, kl.COORDINATE, kl.BOUND, kl.KEY_COORDINATE, kl.POSITION),
+            List.of(kl.GRAPH_NAME, kl.COORDINATE, kl.BOUND, kl.KEY_COORDINATE, kl.POSITION, kl.KEY_BOUND, kl.KEY_KIND,
+                kl.NODE_TYPE_NAME, kl.TABLE_SOURCE_NAME, kl.TABLE_SCHEMA, kl.TABLE_NAME, kl.COLUMN_NAME),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_lookup_key_landing_rule", graph);
         var io = GRAPHITRON_OCCURRENCE_INPUT_ORDER;
         RuleText.stage(dsl, io, List.of(io.GRAPH_NAME, io.COORDINATE),
             List.of(io.GRAPH_NAME, io.COORDINATE, io.ARGUMENT_COORDINATE, io.DECLARED_BY),

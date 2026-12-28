@@ -5,8 +5,11 @@
 # input field. Beside them the near misses: Store.customersById takes the same node id as a top-level
 # argument, Store.customersByEmailKey an input object of columns only, and Query.customersByIdKey reads
 # the same input object at the root, whose lookup states the node id as a key and is refused by nothing.
+# Address.customersByStoreKey takes a store's node id in an input object under a customer list, carried
+# back to customer.store_id, and is refused as the two on the store are.
 
-type Store @table(name: "store") {
+type Store implements Node @table(name: "store") @node(typeId: "Store", keyColumns: ["store_id"]) {
+    id: ID!
     customersByIdKey(key: [CustomerIdKey!]! @lookupKey): [Customer]!
         @reference(path: [{key: "customer_store_id_fkey"}])
     customersByIdKeySplit(key: [CustomerIdKey!]! @lookupKey): [Customer]! @splitQuery
@@ -22,6 +25,15 @@ type Customer implements Node @table(name: "customer") @node(typeId: "Customer",
     email: String
 }
 
+type Address @table(name: "address") {
+    customersByStoreKey(key: [CustomerStoreKey!]! @lookupKey): [Customer]!
+        @reference(path: [{key: "customer_address_id_fkey"}])
+}
+
+input CustomerStoreKey {
+    store: ID! @nodeId(typeName: "Store")
+}
+
 input CustomerIdKey {
     id: ID! @nodeId(typeName: "Customer")
 }
@@ -32,6 +44,7 @@ input CustomerEmailKey {
 
 type Query {
     stores: [Store!]!
+    addresses: [Address!]!
     customersByIdKey(key: [CustomerIdKey!]! @lookupKey): [Customer]!
     node(id: ID!): Node
 }
@@ -42,6 +55,7 @@ interface Node {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED'", rows: """
   code,                                 coordinate
+  LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, Address.customersByStoreKey(key:)
   LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, Store.customersByIdKey(key:)
   LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, Store.customersByIdKeySplit(key:)
   """)
@@ -50,9 +64,18 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
     rows: """
   code,                                 detail
   LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, id
+  LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED, store
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", where: "coordinate = 'Query.customersByIdKey'", rows: """
   coordinate,             bound,           key_coordinate,                 key_bound,       key_kind, argument_ordinal, field_ordinal
   Query.customersByIdKey, public.customer, Query.customersByIdKey(key.id:), public.customer, NODE_ID,  0,                0
+  """)
+
+# Where the child lists' node id keys land: the customer's own id on customer.customer_id, and the
+# store's carried back to customer.store_id.
+extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing", where: "coordinate IN ('Store.customersByIdKey', 'Address.customersByStoreKey')", rows: """
+  coordinate,                  key_coordinate,                             position, key_kind, node_type_name, table_name, column_name
+  Store.customersByIdKey,      Store.customersByIdKey(key.id:),            0,        NODE_ID,  Customer,       customer,   customer_id
+  Address.customersByStoreKey, Address.customersByStoreKey(key.store:),    0,        NODE_ID,  Store,          customer,   store_id
   """)

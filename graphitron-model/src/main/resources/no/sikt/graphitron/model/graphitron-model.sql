@@ -14061,6 +14061,9 @@ CREATE TABLE graphitron_occurrence_lookup_key (
   argument_ordinal INT       NOT NULL,
   field_ordinal    INT       NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound, key_coordinate),
+  -- What graphitron_occurrence_lookup_key_landing references, so a landing holds the key's binding and
+  -- kind as the key states them: free, the primary key already implying it.
+  UNIQUE (graph_name, coordinate, bound, key_coordinate, key_bound, key_kind),
   -- The key order: no two keys of one list share a place.
   UNIQUE (graph_name, coordinate, bound, argument_ordinal, field_ordinal),
   -- The table the list reads, so a key cannot outlive the list's binding.
@@ -14081,6 +14084,52 @@ COMMENT ON COLUMN graphitron_occurrence_lookup_key.field_ordinal IS 'within an a
 COMMENT ON COLUMN graphitron_occurrence_lookup_key.key_coordinate IS 'the occurrence whose value the caller passes: the argument written @lookupKey, or a field of the input object it takes. Its binding names the column, graphitron_occurrence_column for COLUMN and graphitron_occurrence_node_id for NODE_ID, so the column is joined and never copied';
 COMMENT ON COLUMN graphitron_occurrence_lookup_key.key_bound IS 'the table the key occurrence''s binding sits at: the list''s own table, or for an input field''s node id of a node on another table that node''s table, whose key graphitron_occurrence_node_id_carried carries back to the list''s table column by column';
 COMMENT ON COLUMN graphitron_occurrence_lookup_key.key_kind IS 'what the key occurrence binds, COLUMN or NODE_ID, carried so the foreign key holds the row to a binding of that kind';
+
+CREATE TABLE graphitron_occurrence_lookup_key_landing (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  bound             VARCHAR   NOT NULL,
+  key_coordinate    VARCHAR   NOT NULL,
+  position          INT       NOT NULL,
+  key_bound         VARCHAR   NOT NULL,
+  key_kind          VARCHAR   NOT NULL,
+  node_type_name    VARCHAR,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  column_name       VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, bound, key_coordinate, position),
+  -- The key it lands, with the binding and kind the key states, so a landing cannot outlive its key.
+  FOREIGN KEY (graph_name, coordinate, bound, key_coordinate, key_bound, key_kind)
+    REFERENCES graphitron_occurrence_lookup_key (graph_name, coordinate, bound, key_coordinate, key_bound, key_kind)
+    ON DELETE CASCADE,
+  -- The table the list reads, so the column it lands on is one of the reading table's.
+  FOREIGN KEY (graph_name, coordinate, bound, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_occurrence_binding_table (graph_name, coordinate, bound, table_source_name, table_schema,
+                                                    table_name) ON DELETE CASCADE,
+  -- A node id's key column at this position, which the id decodes from: the node, its table and column.
+  FOREIGN KEY (graph_name, key_coordinate, node_type_name, key_bound, position)
+    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, node_type_name, bound, position) ON DELETE CASCADE,
+  CHECK (key_kind IN ('COLUMN', 'NODE_ID')),
+  CHECK ((key_kind = 'NODE_ID') = (node_type_name IS NOT NULL)),
+  CHECK (key_kind = 'NODE_ID' OR position = 0),
+  CHECK (position >= 0)
+);
+ALTER TABLE graphitron_occurrence_lookup_key_landing ADD FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+  REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE;
+COMMENT ON TABLE graphitron_occurrence_lookup_key_landing IS 'The column of the reading table one lookup key position lands on: one row per field occurrence, table it reads, key occurrence and key position. For example Query.customersByKey(key.store:), a Store id, lands its position 0 on customer.store_id, carried back from store.store_id, and Query.customersByKey(key.email:) lands on customer.email.';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.coordinate IS 'the field occurrence the keys narrow, as on graphitron_occurrence_lookup_key';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.bound IS 'the table the field reads, as its TABLE binding spells it';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.key_coordinate IS 'the key occurrence, the argument written @lookupKey or a field of the input object it takes';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.position IS 'the key position: 0 for a column key, a node id''s key position in graphitron_occurrence_node_id''s order otherwise; with the four columns before it, the key';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.key_bound IS 'the table the key occurrence''s binding sits at, graphitron_occurrence_lookup_key''s';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.key_kind IS 'what the key occurrence binds, COLUMN or NODE_ID, graphitron_occurrence_lookup_key''s';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.node_type_name IS 'for a node id, the node type it decodes as, whose key column at this position graphitron_occurrence_node_id names; null for a column key';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.table_source_name IS 'the catalog source of the reading table';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.table_schema IS 'the reading table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.table_name IS 'the table the field reads';
+COMMENT ON COLUMN graphitron_occurrence_lookup_key_landing.column_name IS 'the reading table''s column the value lands on: a column key''s own column, a node id''s key column where its node is on the reading table, and otherwise the column graphitron_occurrence_node_id_carried carries the position back to';
 
 CREATE TABLE graphitron_occurrence_input_order (
   graph_name          VARCHAR   NOT NULL,
@@ -16215,6 +16264,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-lookup-keys', 'graphitron_defect'),
   ('occurrence-lookup-keys', 'graphitron_defect_detail'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_lookup_key'),
+  ('occurrence-lookup-keys', 'graphitron_occurrence_lookup_key_landing'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_input_order'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_identifying_write_key'),
   ('occurrence-lookup-keys', 'graphitron_occurrence_identifying_write_column'),
@@ -17588,6 +17638,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-lookup-key',
    'one argument or input-field occurrence written @lookupKey that one field occurrence narrows by, at one table it reads, in one graph',
    'graph_name, coordinate, bound, key_coordinate', 'sdl'),
+  ('occurrence-lookup-key-position',
+   'one key position of one argument or input-field occurrence written @lookupKey that one field occurrence narrows by, at one table it reads, in one graph',
+   'graph_name, coordinate, bound, key_coordinate, position', 'sdl'),
   ('occurrence-ordering',
    'one list or connection occurrence read in an order it states, in one graph',
    'graph_name, coordinate', 'sdl'),
@@ -19924,6 +19977,10 @@ INSERT INTO meta_relation VALUES
    'One key a caller narrows a list by: one row per field occurrence, table it reads, and argument or input-field occurrence written @lookupKey that binds a column or node id there, in key order.',
    'For example Film.actors(actor_id:) narrows Film.actors at public.actor by actor_id, the field''s first argument.',
    'An inline list''s multiset filters and orders by the given keys as a root lookup does, so the keys are stated at the occurrence, for root, split and inline lists alike, where the producer says where the lookup runs. The row names the key occurrence and the kind of its binding at the table rather than copying the column, which graphitron_occurrence_column or graphitron_occurrence_node_id hold, so the key and its column cannot disagree. Written by the occurrence-lookup-keys stage after occurrence-bindings, staged. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
+  ('graphitron_occurrence_lookup_key_landing', 'occurrence-lookup-key-position', 'graphitron',
+   'The column of the reading table one lookup key position lands on: one row per field occurrence, table it reads, key occurrence and key position.',
+   'For example Query.customersByKey(key.store:), a Store id, lands its position 0 on customer.store_id, carried back from store.store_id, and Query.customersByKey(key.email:) lands on customer.email.',
+   'Whether a key position lands on the reading table''s own column or on one a foreign key carries it back to is decided once, here, where the lookup key rule already proves every position lands, so the root lookup and the single child each read the answer with a query of their own rather than deciding own or carried again. A node id''s row names the node type it decodes as, the key column and table coming through the reference into graphitron_occurrence_node_id. Written by the occurrence-lookup-keys stage after the keys, staged.'),
   ('graphitron_occurrence_identifying_write_column', 'occurrence-identifying-write-column', 'graphitron',
    'One column of the written table an identifying write''s input binds, and what the write does with it: one row per update or delete, input field occurrence and column it binds.',
    'For example Mutation.deleteFilm(in: FilmDeleteInput!) @mutation(typeName: DELETE, table: "film") binds film_id by in.filmId as a KEY, and a release year beside it as a FILTER; an update binding the title beside it binds that as a SET.',

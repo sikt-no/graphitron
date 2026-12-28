@@ -125,7 +125,8 @@ SELECT DISTINCT c.graph_name, ra.source_name, ra.source_line, ra.source_column, 
                         OR ca.binding_type IS DISTINCT FROM cb.binding_type)))
 UNION ALL
 -- A field below the root returning one object, looked up by keys covering no identifying key of its
--- table, its keys' columns direct, a node id's own or carried back: several rows could match.
+-- table, each key position where graphitron_occurrence_lookup_key_landing lands it: several rows could
+-- match.
 SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column, 'LOOKUP_KEY_NOT_IDENTIFYING',
        lk.bound, 'occurrence-orderings'
   FROM graphitron_occurrence_lookup_key lk
@@ -146,31 +147,11 @@ SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column,
                          WHERE ic.graph_name = ik.graph_name AND ic.coordinate = ik.coordinate
                            AND ic.bound = ik.bound AND ic.rank = ik.rank
                            AND NOT EXISTS (
-                             SELECT 1 FROM graphitron_occurrence_lookup_key k
-                              WHERE k.graph_name = lk.graph_name AND k.coordinate = lk.coordinate
-                                AND k.bound = lk.bound
-                                AND (EXISTS (SELECT 1 FROM graphitron_occurrence_column kc
-                                              WHERE k.key_kind = 'COLUMN' AND kc.graph_name = k.graph_name
-                                                AND kc.coordinate = k.key_coordinate AND kc.bound = k.key_bound
-                                                AND kc.table_source_name = ic.table_source_name
-                                                AND kc.table_schema = ic.table_schema
-                                                AND kc.table_name = ic.table_name
-                                                AND kc.column_name = ic.column_name)
-                                  OR EXISTS (SELECT 1 FROM graphitron_occurrence_node_id kn
-                                              WHERE k.key_kind = 'NODE_ID' AND k.key_bound = k.bound
-                                                AND kn.graph_name = k.graph_name
-                                                AND kn.coordinate = k.key_coordinate AND kn.bound = k.key_bound
-                                                AND kn.table_source_name = ic.table_source_name
-                                                AND kn.table_schema = ic.table_schema
-                                                AND kn.table_name = ic.table_name
-                                                AND kn.column_name = ic.column_name)
-                                  OR EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_carried kr
-                                              WHERE k.key_kind = 'NODE_ID' AND kr.graph_name = k.graph_name
-                                                AND kr.coordinate = k.key_coordinate AND kr.bound = k.key_bound
-                                                AND kr.table_source_name = ic.table_source_name
-                                                AND kr.table_schema = ic.table_schema
-                                                AND kr.table_name = ic.table_name
-                                                AND kr.column_name = ic.column_name)))))
+                             SELECT 1 FROM graphitron_occurrence_lookup_key_landing kl
+                              WHERE kl.graph_name = lk.graph_name AND kl.coordinate = lk.coordinate
+                                AND kl.bound = lk.bound AND kl.table_source_name = ic.table_source_name
+                                AND kl.table_schema = ic.table_schema AND kl.table_name = ic.table_name
+                                AND kl.column_name = ic.column_name)))
 UNION ALL
 -- A @defaultOrder on a field taking a @lookupKey argument, at the root or below it, at the directive:
 -- a lookup answers one position per key in its keys' order, so a written order states nothing it

@@ -654,7 +654,7 @@ public final class RootReadEmitter {
                     String record = localFor(local + "Record", used);
                     decoded.add(decode(nodeId.decode(), nodeId.container(), element, local + "Wire", record, true,
                         encoder, clientException, used));
-                    var columns = nodeId.decode().keyColumns();
+                    var columns = nodeId.targetColumns();
                     for (int j = 0; j < columns.size(); j++) {
                         cells.add(new KeyCell(columns.get(j), CodeBlock.of("$L == null ? null : $L.value$L()",
                             record, record, j + 1)));
