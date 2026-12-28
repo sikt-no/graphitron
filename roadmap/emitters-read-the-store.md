@@ -50,10 +50,13 @@ none before the walk is deleted.
 
 **Where it stands (2026-12-28).** Emitted from the store: root reads over one table, discriminated
 and faceted roots, Query-root routine reads, the node fetcher, the order methods and their dispatch,
-`INSERT`, `DELETE` and `UPDATE` with their re-reads, and the schema-shape classes. Still the walk's:
-the projection units and the child reads inline, narrowed lists, pivots, batched children, a root
-over several tables, routine writes, the fixed runtime's planning, and the schema the generator
-builds for itself.
+`INSERT`, `DELETE` and `UPDATE`, `@service` fields at the root and under an object, root routine
+writes, the re-read after each of them as a child load, the fields of an object a producer hands
+its records to, most batched child lists and pages, and the schema-shape classes. Still the walk's:
+the projection units and the child reads inline, single children, children over participants on
+tables of their own, narrowed lists, pivots, a root over several tables, what "Routine writes read
+only the store" and "A `Mutation` root's `@routine` is store-owned" still wait on, the fixed
+runtime's planning, and the schema the generator builds for itself.
 
 Spun off from R876 on 2026-12-01 (Alf: "We'll take the entire emitter part of R876 and extract it to a
 spin off that we work on focused with a handful of sub agents."). R876's emission destination, its
