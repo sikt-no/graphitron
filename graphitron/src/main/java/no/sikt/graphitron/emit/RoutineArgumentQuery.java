@@ -65,15 +65,16 @@ public final class RoutineArgumentQuery {
      * spelling ({@code [Ljava.lang.Integer;} for an array). {@code pathNames} is where the value is
      * read from the request, the names from the argument down to the argument or input field the fill
      * lands on, and {@code lists} the positions on it whose value is a list; a parameter nothing fills
-     * has no names. {@code extraction} is how the value reaches the parameter, as
-     * {@code graphitron_occurrence_binding_extraction} states it, {@code null} where nothing fills it.
+     * has no names. {@code extraction} is what each value is turned into and {@code container} what
+     * the values are gathered in, as {@code graphitron_occurrence_binding_extraction} states them,
+     * {@code null} where nothing fills it.
      * {@code decode} is how a node id is decoded into the one key column the parameter takes, where the
      * store states a {@code KEY_VALUE} shape at its slot. {@code component} is the component of a
      * generated scalar the fill's pair names past its landing, read through the pair's landing, and
      * {@code scalar} what the call decodes that scalar's value as.
      */
     public record Argument(String parameterName, String javaTypeName, List<String> pathNames, Set<Integer> lists,
-                           String extraction, Optional<KeyValue> decode, Optional<String> component,
+                           String extraction, String container, Optional<KeyValue> decode, Optional<String> component,
                            Optional<GeneratedScalarQuery.Decode> scalar) {
         public Argument {
             Objects.requireNonNull(parameterName, "parameterName");
@@ -146,7 +147,7 @@ public final class RoutineArgumentQuery {
             .select(pr.COORDINATE, p.POSITION, p.JOOQ_NAME, p.BINDING_TYPE, path, sp.COORDINATE,
                 sh.DECODE_SHAPE, sto.BOUND, col.JOOQ_NAME,
                 when(e.EXTRACTION.eq("SCALAR_COMPONENT"), e.COMPONENT), scalar, e.EXTRACTION, sco.NODE_TYPE_NAME,
-                when(sco.NODE_TYPE_NAME.isNotNull(), pj.KEY_POSITION))
+                when(sco.NODE_TYPE_NAME.isNotNull(), pj.KEY_POSITION), e.CONTAINER)
             .from(pr)
             .join(p).on(p.SOURCE_NAME.eq(pr.ROUTINE_SOURCE_NAME), p.TABLE_SCHEMA.eq(pr.TABLE_SCHEMA),
                 p.ROUTINE_NAME.eq(pr.ROUTINE_NAME))
@@ -193,7 +194,7 @@ public final class RoutineArgumentQuery {
                     : Optional.of(new KeyValue(r.value6(), r.value8(), r.value9()));
                 Optional<String> named = Optional.ofNullable(r.value10());
                 arguments.add(new Argument(r.value3(), r.value4(), steps.stream().map(Step::name).toList(),
-                    lists, r.value12(), decode, named, named.flatMap(n -> r.value11())));
+                    lists, r.value12(), r.value15(), decode, named, named.flatMap(n -> r.value11())));
             });
         return byKey;
     }

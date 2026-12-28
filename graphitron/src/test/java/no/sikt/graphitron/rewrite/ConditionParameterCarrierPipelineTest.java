@@ -149,6 +149,13 @@ class ConditionParameterCarrierPipelineTest {
             .contains("move the @condition to the consuming field");
     }
 
+    /** A set of beans is built as a list of them is and copied into the set; scenarios/binding-container states its store side. */
+    @Test
+    void aSetOfBeansIsBuiltAsAListIs() {
+        assertThat(fieldLevel("filter: [CarrierFilter!]", "carrierRecordSet", "input: filter"))
+            .isNotInstanceOf(UnclassifiedField.class);
+    }
+
     @Test
     void aNonCarrierTypeIsRefusedAsAssignability() {
         var a = assignability(fieldLevel("filter: CarrierFilter", "carrierString", "input: filter"));

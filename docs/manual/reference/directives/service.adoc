@@ -110,6 +110,9 @@ the `@service`, and one names what the client sends:
   input field, so a jOOQ record member filled from an `ID` needs `@nodeId` to decode it, with
   `typeName:` where the record's table has no one node.
   A node id decoded onto a parameter is the `@nodeId` rules' to judge.
+  A list reaches a `List` or a `Collection` as graphql-java delivers it, and a `Set` or an array
+  copied in the list's order, whether its elements are scalars, enum constants or beans built from
+  input objects.
 * *Missing constant* (`ENUM_CONSTANT_MISSING`): a GraphQL enum value it takes as a Java enum constant
   names no constant the enum declares, its `@field(name:)` or else its own name, so `Enum.valueOf`
   would throw when a client sends it. A list of enum values taken as a `List`, a `Set` or an array

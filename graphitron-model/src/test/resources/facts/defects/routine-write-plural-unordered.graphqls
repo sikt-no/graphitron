@@ -101,9 +101,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_ordering",
 # the function takes, the customer id as it arrives.
 extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
     where: "coordinate LIKE 'Mutation.rentFilmsInOrder(%'", rows: """
-  coordinate,                               extraction
-  Mutation.rentFilmsInOrder(customerId:),   AS_SENT
-  Mutation.rentFilmsInOrder(inventoryIds:), LIST_TO_ARRAY
+  coordinate,                               extraction, container
+  Mutation.rentFilmsInOrder(customerId:),   AS_SENT,    SINGLE
+  Mutation.rentFilmsInOrder(inventoryIds:), AS_SENT,    ARRAY
   """)
 
 # The table the read's ordering reads, stated per choice and bound table: the table the field reads,

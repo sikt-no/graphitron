@@ -31,24 +31,19 @@ import java.util.function.Function;
  * Service.method(dsl, limit, ids, userId, summary)
  * }</pre>
  *
- * <p>A value the wire hands over as the parameter takes it is passed as it is: the jOOQ context, a
- * context value, the session handle or one of its members, the batch's keys where the parameter
- * takes them in the frame's shape, and an argument or input field of a scalar type, read null-safe
- * through the input objects above it. An enum arrives as its runtime value's string, so it is
- * passed as it is into a {@code String} and through {@code valueOf} into a Java enum, one constant
- * or each element's, as the binding's stored extraction says. Anything else
- * has to be built into the parameter's type first, an input object into a class, a node id into its
- * key, keys into another shape, and this emitter does not build: it says which parameter needs
- * building and why, and emits nothing.
+ * <p>The jOOQ context, a context value, the session handle or one of its members, and the batch's
+ * keys where the parameter takes them in the frame's shape are passed as they are. An argument or an
+ * input field is read null-safe through the input objects above it and turned into what the
+ * parameter takes by {@link ArgumentConversion}, as the binding's stored extraction and container
+ * say: an enum value as its constant, an input object built into its class, a node id decoded into
+ * its key, a list copied into the set or array taken. A parameter the store refuses is a generator
+ * bug here, named with why.
  */
 public final class FillEmitter {
 
     private FillEmitter() {}
 
-    private static final ClassName MAP = ClassName.get("java.util", "Map");
     private static final ClassName LIST = ClassName.get("java.util", "List");
-    private static final ClassName SET = ClassName.get("java.util", "Set");
-    private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
     /** The landing types a fill reads as they arrive: an enum arrives as its runtime value's string. */
     private static final Set<String> SCALAR_OR_ENUM = Set.of("SCALAR", "ENUM");
     private static final String CONFIGURATION = "org.jooq.Configuration";
@@ -171,90 +166,69 @@ public final class FillEmitter {
                 }
                 case "ARGUMENT" -> {
                     var landing = fill.landing().orElseThrow();
-                    if (landing.component().isPresent()) {
-                        // A generated scalar's component: the value is decoded and checked once, ahead
-                        // of the call, and the parameter takes the component off the record.
-                        var decode = landing.decode().orElseThrow(() -> unfilled(row, fill,
-                            "it takes component " + landing.component().get() + " of "
-                                + String.join(".", landing.path()) + ", which the store states no decode for"));
-                        var record = GeneratedScalarDecodeEmitter.local(decode);
-                        if (decodedScalars.add(decode.coordinate())) {
-                            statements.addAll(GeneratedScalarDecodeEmitter.statements(decode, record,
-                                generatedScalars(row, fill, runtime)));
-                        }
-                        statements.add(CodeBlock.of("$T $L = $L", type, local,
-                            GeneratedScalarDecodeEmitter.component(record, landing.component().get())));
-                        arguments.add(CodeBlock.of("$L", local));
-                        continue;
-                    }
                     if (unreadThroughList(landing, type)) {
                         throw unfilled(row, fill,
                             String.join(".", landing.path()) + " is read through a list, which only a scalar or an enum"
                                 + " taken by name is here, and the store refuses it as SERVICE_ARGUMENT_PATH_UNSUPPORTED");
                     }
-                    if (landing.nodeId() && builds.get(fill.position()) instanceof BuildQuery.Result.Decoded decoded) {
-                        var helper = "decode" + row.coordinate().replaceAll("[^A-Za-z0-9]", "_") + "_" + fill.position();
-                        helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type, decoded, runtime.decode()));
-                        statements.add(ArgumentReads.value(ClassName.get(Object.class), local + "Wire", landing.path()));
-                        statements.add(CodeBlock.of("$T $L = $L($LWire)", type, local, helper, local));
-                        arguments.add(CodeBlock.of("$L", local));
-                        continue;
-                    }
-                    if (landing.nodeId() && builds.get(fill.position()) instanceof BuildQuery.Result.Refused refused) {
-                        throw unfilled(row, fill, refused.reason());
-                    }
-                    if (!landing.nodeId() && "INPUT_OBJECT".equals(landing.typeKind())) {
-                        var build = builds.get(fill.position());
-                        var helper = "build" + row.coordinate().replaceAll("[^A-Za-z0-9]", "_") + "_" + fill.position();
-                        // A Set parameter is built as a list of its elements, which validation walks, and
-                        // copied into a set keeping the list's order.
-                        var asList = listOfSetElements(type);
-                        var madeType = asList.orElse(type);
-                        var madeLocal = asList.isPresent() ? local + "Elements" : local;
-                        if (build instanceof BuildQuery.Result.Built made) {
-                            helpers.addAll(BuildEmitter.helpers(made.build(), helper, runtime.decode()));
-                            built.add(new Result.Built(madeLocal, landing.path(), isList(madeType),
-                                new Result.Into.AClass(made.build())));
-                        } else if (build instanceof BuildQuery.Result.Columns columns) {
-                            helpers.add(BuildEmitter.recordHelper(columns.build(), helper, runtime.decode()));
-                            built.add(new Result.Built(madeLocal, landing.path(), isList(madeType),
-                                new Result.Into.ARecord(columns.build())));
-                        } else {
-                            throw unfilled(row, fill,
-                                build instanceof BuildQuery.Result.Refused refused ? refused.reason()
-                                    : "nothing says how input object " + String.join(".", landing.path())
-                                        + " is made into " + type);
+                    java.util.function.Function<String, IllegalStateException> bug = what -> unfilled(row, fill, what);
+                    var container = ArgumentConversion.container(landing.container(), bug);
+                    ArgumentConversion.Element element = switch (landing.extraction()) {
+                        case "AS_SENT" -> new ArgumentConversion.Element.AsSent();
+                        case "ENUM_VALUE_OF" -> new ArgumentConversion.Element.EnumValueOf();
+                        case "SCALAR_COMPONENT" -> {
+                            // A generated scalar's component: the value is decoded and checked once,
+                            // ahead of the call, and the parameter takes the component off the record.
+                            var decode = landing.decode().orElseThrow(() -> unfilled(row, fill,
+                                "it takes component " + landing.component().orElseThrow() + " of "
+                                    + String.join(".", landing.path()) + ", which the store states no decode for"));
+                            var record = GeneratedScalarDecodeEmitter.local(decode);
+                            if (decodedScalars.add(decode.coordinate())) {
+                                statements.addAll(GeneratedScalarDecodeEmitter.statements(decode, record,
+                                    generatedScalars(row, fill, runtime)));
+                            }
+                            yield new ArgumentConversion.Element.ScalarComponent(
+                                GeneratedScalarDecodeEmitter.component(record, landing.component().orElseThrow()));
                         }
-                        statements.add(ArgumentReads.value(ClassName.get(Object.class), madeLocal + "Wire", landing.path()));
-                        statements.add(made(madeType, madeLocal, helper, helpers));
-                        asList.ifPresent(list -> statements.add(CodeBlock.of("$T $L = $L == null ? null : new $T<>($L)",
-                            type, local, madeLocal, LINKED_HASH_SET, madeLocal)));
-                        arguments.add(CodeBlock.of("$L", local));
-                        continue;
-                    }
-                    if (landing.nodeId() || !SCALAR_OR_ENUM.contains(landing.typeKind())) {
-                        throw unfilled(row, fill,
-                            landing.nodeId() ? "it takes a node id, which is decoded into its key"
-                                : "it takes " + landing.typeKind().toLowerCase().replace('_', ' ')
-                                    + " " + String.join(".", landing.path())
-                                    + ", which is built into " + type);
-                    }
-                    // A list arrives as a java.util.List, so a Set parameter is read as a list of its
-                    // elements and copied into a set keeping the list's order.
-                    var asList = listOfSetElements(type);
-                    var readType = asList.orElse(type);
-                    var readLocal = asList.isPresent() ? local + "Elements" : local;
-                    switch (landing.extraction()) {
-                        case "ENUM_VALUE_OF", "ENUM_VALUE_OF_EACH" ->
-                            statements.addAll(ArgumentReads.enumConstant(readType, readLocal, landing.path()));
-                        case "AS_SENT" -> statements.add(liftsThroughList(landing)
-                            ? readThroughLists(row, fill, landing, readType, readLocal, helpers)
-                            : ArgumentReads.value(readType, readLocal, landing.path()));
+                        case "NODE_ID_RECORD" -> {
+                            if (!(builds.get(fill.position()) instanceof BuildQuery.Result.Decoded decoded)) {
+                                throw unfilled(row, fill, builds.get(fill.position()) instanceof BuildQuery.Result.Refused refused
+                                    ? refused.reason() : "it takes a node id, which is decoded into its key");
+                            }
+                            var helper = "decode" + row.coordinate().replaceAll("[^A-Za-z0-9]", "_") + "_" + fill.position();
+                            helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type, decoded, runtime.decode()));
+                            yield new ArgumentConversion.Element.NodeIdRecord(helper);
+                        }
+                        case "BUILT" -> {
+                            var build = builds.get(fill.position());
+                            var helper = "build" + row.coordinate().replaceAll("[^A-Za-z0-9]", "_") + "_" + fill.position();
+                            // A list of objects, made into a list first, which validation walks.
+                            var made = container == ArgumentConversion.Container.SINGLE
+                                || container == ArgumentConversion.Container.LIST
+                                ? local : ArgumentConversion.elements(local);
+                            boolean many = container != ArgumentConversion.Container.SINGLE;
+                            if (build instanceof BuildQuery.Result.Built b) {
+                                helpers.addAll(BuildEmitter.helpers(b.build(), helper, runtime.decode()));
+                                built.add(new Result.Built(made, landing.path(), many, new Result.Into.AClass(b.build())));
+                            } else if (build instanceof BuildQuery.Result.Columns columns) {
+                                helpers.add(BuildEmitter.recordHelper(columns.build(), helper, runtime.decode()));
+                                built.add(new Result.Built(made, landing.path(), many,
+                                    new Result.Into.ARecord(columns.build())));
+                            } else {
+                                throw unfilled(row, fill,
+                                    build instanceof BuildQuery.Result.Refused refused ? refused.reason()
+                                        : "nothing says how input object " + String.join(".", landing.path())
+                                            + " is made into " + type);
+                            }
+                            yield new ArgumentConversion.Element.Built(helper);
+                        }
                         default -> throw unfilled(row, fill, "it takes " + String.join(".", landing.path())
                             + " " + landing.extraction() + ", which no service call reads");
-                    }
-                    asList.ifPresent(list -> statements.add(CodeBlock.of("$T $L = $L == null ? null : new $T<>($L)",
-                        type, local, readLocal, LINKED_HASH_SET, readLocal)));
+                    };
+                    statements.addAll(ArgumentConversion.declare(element, container, type, local,
+                        (declared, name) -> liftsThroughList(landing)
+                            ? readThroughLists(row, fill, landing, declared, name, helpers)
+                            : ArgumentReads.value(declared, name, landing.path()), bug));
                     arguments.add(CodeBlock.of("$L", local));
                 }
                 default -> throw new IllegalStateException("no fill " + fill.fill() + " at "
@@ -339,13 +313,6 @@ public final class FillEmitter {
         return lifts <= 2;
     }
 
-    /** {@code List<E>} where {@code type} is {@code Set<E>}, which a list argument is read as before it is copied. */
-    private static Optional<TypeName> listOfSetElements(TypeName type) {
-        return type instanceof ParameterizedTypeName set && SET.equals(set.rawType())
-            ? Optional.of(ParameterizedTypeName.get(LIST, set.typeArguments().getFirst()))
-            : Optional.empty();
-    }
-
     /**
      * A path read through lists into {@code local}, of the parameter's {@code type}: the walk is a
      * helper of its own, added to {@code helpers}, which takes the argument and hands back the value
@@ -384,54 +351,6 @@ public final class FillEmitter {
             leaf = elementOf(leaf);
         }
         return leaf.box();
-    }
-
-    /**
-     * An input object, or a list of them, made into the parameter's class by {@code helper}; a list
-     * through a helper of its own, {@link #madeList}, added to {@code helpers}.
-     */
-    static CodeBlock made(TypeName type, String local, String helper, List<MethodSpec> helpers) {
-        var wire = local + "Wire";
-        if (type instanceof ParameterizedTypeName list && LIST.equals(list.rawType())) {
-            helpers.add(madeList(list, helper));
-            return CodeBlock.of("$T $L = $LList($L)", type, local, helper, wire);
-        }
-        return CodeBlock.of("$T $L = $L instanceof $T m ? $L(m) : null", type, local, wire, ANY_MAP, helper);
-    }
-
-    /**
-     * The helper making each element of a list of input objects by {@code helper}, null where the
-     * list is absent. A null element is refused rather than passed on: the method takes the objects it
-     * is handed.
-     */
-    private static MethodSpec madeList(ParameterizedTypeName type, String helper) {
-        var name = helper + "List";
-        return MethodSpec.methodBuilder(name)
-            .addModifiers(javax.lang.model.element.Modifier.PRIVATE, javax.lang.model.element.Modifier.STATIC)
-            .returns(type)
-            .addParameter(Object.class, "wire")
-            .beginControlFlow("if (!(wire instanceof $T<?> elements))", LIST)
-            .addStatement("return null")
-            .endControlFlow()
-            .addStatement("$T out = new $T<>(elements.size())", type, ClassName.get("java.util", "ArrayList"))
-            .beginControlFlow("for (Object element : elements)")
-            .beginControlFlow("if (!(element instanceof $T m))", ANY_MAP)
-            .addStatement("throw new $T($S)", IllegalArgumentException.class,
-                name + ": null element not allowed in list argument")
-            .endControlFlow()
-            .addStatement("out.add($L(m))", helper)
-            .endControlFlow()
-            .addStatement("return out")
-            .build();
-    }
-
-    private static final TypeName ANY_MAP = ParameterizedTypeName.get(MAP,
-        com.palantir.javapoet.WildcardTypeName.subtypeOf(Object.class),
-        com.palantir.javapoet.WildcardTypeName.subtypeOf(Object.class));
-
-    /** Whether {@code type} is a {@code List}. */
-    private static boolean isList(TypeName type) {
-        return type instanceof ParameterizedTypeName list && LIST.equals(list.rawType());
     }
 
     /** A type's element: the type a {@code List} holds, or the type itself. */

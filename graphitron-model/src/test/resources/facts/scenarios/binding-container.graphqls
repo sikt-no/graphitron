@@ -1,0 +1,67 @@
+# The container a bound value is gathered in, decided once from the type the parameter or member is
+# declared as, beside what each value is turned into: SINGLE for one value, LIST for a List or a
+# Collection, SET for a Set, which the list the client sends is copied into, and ARRAY for a Java
+# array. The same at a @service and a @condition, as a parameter and as a member of a bean built
+# from an input object, for strings, enum values and input objects alike. A routine's array is an
+# ARRAY too; defects/root-routine-read shows it.
+
+enum MpaaRating { G PG PG_13 R NC_17 }
+
+input TitlesInput { titles: [String!] }
+
+type Film @table(name: "film") { title: String }
+
+type Query {
+  titlesViaSet(titles: [String!]!): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SetParameterService",
+      method: "titlesSet"})
+  ratingsViaSet(ratings: [MpaaRating!]!): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SetParameterService",
+      method: "ratingsSet"})
+  filtersViaSet(filters: [TitlesInput!]!): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SetParameterService",
+      method: "filtersSet"})
+  titlesViaBean(filter: TitlesInput): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SetParameterService",
+      method: "titlesBean"})
+  ratingsViaList(ratings: [MpaaRating!]!): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.EnumListParameterService",
+      method: "ratingsList"})
+  ratingsViaArray(ratings: [MpaaRating!]!): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.EnumListParameterService",
+      method: "ratingsArray"})
+  filmsTitledIn(titles: [String!]): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.SetConditionFixtures",
+      method: "titledIn"}, override: true)
+  filmsRatedInSet(ratings: [MpaaRating!]): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.SetConditionFixtures",
+      method: "ratedIn"}, override: true)
+  filmsTitledInAny(filters: [TitlesInput!]): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.SetConditionFixtures",
+      method: "titledInAny"}, override: true)
+  filmsTitledInBean(filter: TitlesInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.SetConditionFixtures",
+      method: "titledInBean"}, override: true)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
+    where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                              kind,      extraction,    container
+  Query.titlesViaSet(titles:),             PARAMETER, AS_SENT,       SET
+  Query.ratingsViaSet(ratings:),           PARAMETER, ENUM_VALUE_OF, SET
+  Query.filtersViaSet(filters:),           PARAMETER, BUILT,         SET
+  Query.filtersViaSet(filters.titles:),    MEMBER,    AS_SENT,       SET
+  Query.titlesViaBean(filter:),            PARAMETER, BUILT,         SINGLE
+  Query.titlesViaBean(filter.titles:),     MEMBER,    AS_SENT,       SET
+  Query.ratingsViaList(ratings:),          PARAMETER, ENUM_VALUE_OF, LIST
+  Query.ratingsViaArray(ratings:),         PARAMETER, ENUM_VALUE_OF, ARRAY
+  Query.filmsTitledIn(titles:),            PARAMETER, AS_SENT,       SET
+  Query.filmsRatedInSet(ratings:),         PARAMETER, ENUM_VALUE_OF, SET
+  Query.filmsTitledInAny(filters:),        PARAMETER, BUILT,         SET
+  Query.filmsTitledInAny(filters.titles:), MEMBER,    AS_SENT,       SET
+  Query.filmsTitledInBean(filter:),        PARAMETER, BUILT,         SINGLE
+  Query.filmsTitledInBean(filter.titles:), MEMBER,    AS_SENT,       SET
+  """)
+
+# No refusal at any of them.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "coordinate LIKE 'Query.%'")

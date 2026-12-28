@@ -32,7 +32,6 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * {@link BuildEmitter}'s helpers, through the fills that call them, compiled strictly and run: an
@@ -136,11 +135,11 @@ class BuildEmitterTest {
         assertThat(run("bean", null)).isNull();
     }
 
+    /** An absent element stays absent in its place, as every list a call takes is read. */
     @Test
-    void aNullElementOfAListIsRefused() {
-        assertThatThrownBy(() -> run("drafts", java.util.Arrays.asList(Map.of("title", "a"), null)))
-            .hasRootCauseInstanceOf(IllegalArgumentException.class)
-            .rootCause().hasMessageEndingWith("null element not allowed in list argument");
+    void aNullElementOfAListStaysNull() throws Exception {
+        assertThat(run("drafts", java.util.Arrays.asList(Map.of("title", "a"), null)))
+            .isEqualTo(java.util.Arrays.asList(new FilmDraft("a"), null));
     }
 
 }

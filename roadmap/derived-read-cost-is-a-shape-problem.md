@@ -3330,6 +3330,18 @@ not surviving the harvest, so they are recorded here as they land rather than fo
 
 ## Retired vocabulary
 
+**`LIST_TO_ARRAY` and `ENUM_VALUE_OF_EACH`** (2026-12-28). The two values of
+`graphitron_occurrence_binding_extraction.extraction` that said a container: each binding states what
+each value is turned into (`AS_SENT`, `ENUM_VALUE_OF`, `NODE_ID_RECORD`, `BUILT`, `SCALAR_COMPONENT`)
+and, in the new `container` column, what the values are gathered in (`SINGLE`, `LIST`, `SET`,
+`ARRAY`), decided in the extraction rule from the declared parameter or member class. With them the
+per-emitter conversions went: `ArgumentReads.enumConstant`, `enumWire`, `enumConstants`,
+`enumConstantOf`, `array` and `decoded`; `RoutineArgumentEmitter.asTaken`; `FillEmitter.made`,
+`madeList` and `listOfSetElements`; `BuildEmitter.listOf` and `elementOf`. Every call, fill, build and
+routine argument is converted by `ArgumentConversion`. A node id's member and a routine step's node id
+parameter now have an extraction row too, `NODE_ID_RECORD`, so no reader defaults a missing row to
+`AS_SENT`.
+
 **`graphitron_occurrence_node_id_slot_service`** (2026-12-27). Renamed
 `graphitron_occurrence_node_id_slot_call`, stating every call's parameter whatever its kind; each
 reader names the call kinds it judges.

@@ -247,12 +247,14 @@ public final class ConditionQuery {
      * occurrence's path of names from its argument, its type's kind and whether it is a node id; for a
      * {@code CONTEXT_KEY} the key, for a {@code SESSION_MEMBER} the member; the class the parameter
      * delivers once its containers are peeled off, as the census states it; whether the occurrence
-     * it takes is read once per element of a list above it; and for a node id, how it lands at the
-     * parameter per node table, none where no shape fits.
+     * it takes is read once per element of a list above it; for a node id, how it lands at the
+     * parameter per node table, none where no shape fits; and for an {@code ARGUMENT} the container
+     * the values are gathered in, as the binding's extraction states it.
      */
     public record Fill(int position, String parameterType, String extraction, String fill, String landing,
                        ArgumentPath path, String landingKind, boolean landingNodeId, String contextKey,
-                       String sessionMember, String element, boolean throughList, List<NodeIdShape> shapes) {
+                       String sessionMember, String element, boolean throughList, List<NodeIdShape> shapes,
+                       String container) {
         public Fill {
             Objects.requireNonNull(parameterType, "parameterType");
             Objects.requireNonNull(fill, "fill");
@@ -574,7 +576,7 @@ public final class ConditionQuery {
                     field(exists(selectOne().from(GRAPHITRON_OCCURRENCE_LIST_ELEMENT)
                         .where(GRAPHITRON_OCCURRENCE_LIST_ELEMENT.GRAPH_NAME.eq(cp.GRAPH_NAME),
                             GRAPHITRON_OCCURRENCE_LIST_ELEMENT.COORDINATE.eq(bp.COORDINATE)))),
-                    shapes)
+                    shapes, be.CONTAINER)
                 .from(mp)
                 .leftJoin(cp).on(cp.GRAPH_NAME.eq(cc.GRAPH_NAME), cp.COORDINATE.eq(cc.COORDINATE), cp.CALL.eq(cc.CALL),
                     cp.POSITION.eq(mp.POSITION))
@@ -651,7 +653,7 @@ public final class ConditionQuery {
                     var filled = k.value7().map(x -> new Fill(x.value1(), x.value2(), x.value3(),
                         x.value4(), x.value5(), x.value5() == null ? null : paths.get(x.value5()), x.value6(),
                         Boolean.TRUE.equals(x.value7()), x.value8(), x.value9(), x.value10(),
-                        Boolean.TRUE.equals(x.value11()), x.value12()));
+                        Boolean.TRUE.equals(x.value11()), x.value12(), x.value13()));
                     if (!seen.add(List.of(k.value1(), k.value9()))) continue;
                     var reached = k.value8() == null ? List.<Step>of()
                         : steps.getOrDefault(List.of(k.value1(), k.value8()), List.of());

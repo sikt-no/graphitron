@@ -879,8 +879,8 @@ class ServiceCatalog {
      *       the consuming coordinate the bound path descends from, and refused as
      *       {@link WireCoercionError.ConditionBeanAtInputField} at a {@link ConditionSite.InputField}
      *       one, which has no consuming coordinate to key it on. A bean that cannot be built fails
-     *       with the message naming why. A {@code Set} of beans the store refuses as
-     *       {@code LIST_INTO_SET_UNSUPPORTED} before the walk reads it.</li>
+     *       with the message naming why. A {@code Set} of beans is built as a list is and copied
+     *       into the set.</li>
      *   <li>{@link InputBeanResolver.SlotCarrier.Rejected} is refused as
      *       {@link WireCoercionError.Assignability}: the declared type against the {@code Map} (or
      *       {@code List} of it) graphql-java delivers, the input-object arm of the cast guard
@@ -922,10 +922,6 @@ class ServiceCatalog {
                     throw new IllegalStateException(where + " takes the jOOQ record '" + typeName
                         + "', which the store refuses as CONDITION_PARAMETER_RECORD before the walk"
                         + " reads it");
-                }
-                if (typeName.startsWith("java.util.Set<")) {
-                    throw new IllegalStateException(where + " takes the list as '" + typeName
-                        + "', which the store refuses as LIST_INTO_SET_UNSUPPORTED before the walk reads it");
                 }
                 yield switch (site) {
                     case ConditionSite.InputField inputField -> new ArgExtraction.Rejected(

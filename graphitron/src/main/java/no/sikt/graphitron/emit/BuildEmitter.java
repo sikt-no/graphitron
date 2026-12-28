@@ -22,11 +22,12 @@ import java.util.Optional;
  * <pre>{@code
  * @SuppressWarnings("unchecked")
  * private static FilmBundleDraft buildDrafts(Map<?, ?> in) {
- *     return new FilmBundleDraft(
- *         (String) in.get("name"),
- *         in.get("limits") instanceof Map<?, ?> group1 ? (Integer) group1.get("capacity") : null,
- *         in.get("films") instanceof List<?> list1
- *             ? list1.stream().map(e -> e instanceof Map<?, ?> m ? buildDrafts_films(m) : null).toList() : null);
+ *     String name1 = (String) in.get("name");
+ *     Integer capacity2 = in.get("limits") instanceof Map<?, ?> group3 ? (Integer) group3.get("capacity") : null;
+ *     List<Map<String, Object>> films4In = (List<Map<String, Object>>) in.get("films");
+ *     List<FilmDraft> films4 = films4In == null ? null
+ *         : films4In.stream().map(films4Element -> films4Element == null ? null : buildDrafts_films(films4Element)).toList();
+ *     return new FilmBundleDraft(name1, capacity2, films4);
  * }
  * }</pre>
  *
@@ -34,17 +35,16 @@ import java.util.Optional;
  * field fills taking its default. Anything else is made empty and filled by its setters, a setter
  * called only for a field the client sent, so a member it did not send keeps the value the class
  * gives it. A field's value is read off its map, through a grouping's map where it is grouped, and is
- * {@code null} wherever a map on the way is absent: a scalar or an enum's string as the member takes
- * it, an enum through {@code valueOf} into a Java enum, one constant or each element's as the stored
- * extraction says, and a nested input object, or a list of them, through the helper that makes the
- * member's class.
+ * {@code null} wherever a map on the way is absent, and turned into what the member takes by
+ * {@link ArgumentConversion}, as the binding's stored extraction and container say: an enum value as
+ * its constant, a nested input object through the helper that makes the member's class, each element
+ * so where the member gathers a list, a set or an array of them.
  */
 public final class BuildEmitter {
 
     private BuildEmitter() {}
 
     private static final ClassName MAP = ClassName.get("java.util", "Map");
-    private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName STRING = ClassName.get("java.lang", "String");
     private static final TypeName ANY_MAP = ParameterizedTypeName.get(MAP,
         WildcardTypeName.subtypeOf(Object.class), WildcardTypeName.subtypeOf(Object.class));
@@ -299,7 +299,7 @@ public final class BuildEmitter {
                 }
                 arguments.add(member.get().decode().isPresent() && !member.get().list()
                         ? CodeBlock.of("$L", records.get(slot.slotName()))
-                    : value(member.get(), name, runtime, counter, out));
+                    : value(method, member.get(), name, runtime, counter, out));
             }
             method.addStatement("return new $T($L)", type, CodeBlock.join(arguments, ", "));
         } else {
@@ -309,8 +309,8 @@ public final class BuildEmitter {
                     continue;
                 }
                 var sent = sent(member.path(), counter);
-                method.beginControlFlow("if ($L)", sent)
-                    .addStatement("out.$L($L)", member.slot().methodName(), value(member, name, runtime, counter, out))
+                method.beginControlFlow("if ($L)", sent);
+                method.addStatement("out.$L($L)", member.slot().methodName(), value(method, member, name, runtime, counter, out))
                     .endControlFlow();
             }
             var records = decodes(method, decoded, runtime, counter);
@@ -362,46 +362,57 @@ public final class BuildEmitter {
         return maps.guard().isEmpty() ? contains : CodeBlock.of("$L && $L", maps.guard(), contains);
     }
 
-    /** A member's value, read off its map and made into what the member takes. */
-    private static CodeBlock value(BuildQuery.Member member, String name, NodeIdDecodeEmitter.Runtime runtime,
-                                   int[] counter,
-                                   List<MethodSpec> out) {
+    /**
+     * A member's value, read off its map and made into what the member takes by
+     * {@link ArgumentConversion}, as the binding's stored extraction and container say: the statements
+     * declaring it are added to {@code method}, and the value is answered. A primitive member taking
+     * the value as sent and left out takes its type's default.
+     */
+    private static CodeBlock value(MethodSpec.Builder method, BuildQuery.Member member, String name,
+                                   NodeIdDecodeEmitter.Runtime runtime, int[] counter, List<MethodSpec> out) {
         var slotType = SessionIdentityRows.typeOf(member.slot().slotType());
-        var maps = maps(member.path(), counter);
-        var read = CodeBlock.of("$L.get($S)", maps.last(), member.path().getLast());
-        CodeBlock made;
-        if (member.decoded().isPresent()) {
-            // Decoded as a parameter is: a list of node ids each into a record of its own.
-            var helperName = name + "_" + member.slot().slotName();
-            out.add(NodeIdDecodeEmitter.parameterHelper(helperName, slotType, member.decoded().get(), runtime));
-            made = CodeBlock.of("$L($L)", helperName, read);
-        } else if (member.nested().isPresent()) {
-            var helperName = name + "_" + member.slot().slotName();
-            switch (member.nested().get()) {
-                case BuildQuery.Build build -> helper(build, helperName, runtime, out);
-                case BuildQuery.RecordBuild record -> out.add(recordHelper(record, helperName, runtime));
-            }
-            made = member.list()
-                ? listOf(read, CodeBlock.of("e instanceof $T m ? $L(m) : null", ANY_MAP, helperName), counter)
-                : CodeBlock.of("$L instanceof $T map$L ? $L(map$L) : null", read, ANY_MAP, ++counter[0], helperName, counter[0]);
-        } else if ("ENUM_VALUE_OF_EACH".equals(member.extraction())) {
-            made = listOf(read, ArgumentReads.enumConstantOf(CodeBlock.of("e"), elementOf(slotType), "s"), counter);
-        } else if ("ENUM_VALUE_OF".equals(member.extraction())) {
-            made = ArgumentReads.enumConstantOf(read, slotType, "text" + ++counter[0]);
-        } else if (slotType.isPrimitive()) {
-            made = CodeBlock.of("$L instanceof $T number$L ? number$L : $L", read, slotType.box(), ++counter[0],
-                counter[0], defaultOf(slotType));
-        } else {
-            made = CodeBlock.of("($T) $L", slotType, read);
+        java.util.function.Function<String, IllegalStateException> bug = what -> new IllegalStateException(
+            "Graphitron generator bug (build): member " + member.slot().slotName() + " of " + name + " " + what);
+        if (member.extraction() == null) {
+            throw bug.apply("has no extraction the store states");
         }
-        return maps.guard().isEmpty() ? made : CodeBlock.of("($L ? $L : null)", maps.guard(), made);
-    }
-
-    /** A list read off a map, each element mapped, {@code null} where the map holds no list. */
-    private static CodeBlock listOf(CodeBlock read, CodeBlock element, int[] counter) {
-        int n = ++counter[0];
-        return CodeBlock.of("$L instanceof $T<?> list$L ? list$L.stream().map(e -> $L).toList() : null",
-            read, LIST, n, n, element);
+        var container = ArgumentConversion.container(member.container(), bug);
+        if ("AS_SENT".equals(member.extraction()) && container == ArgumentConversion.Container.SINGLE
+                && slotType.isPrimitive()) {
+            var maps = maps(member.path(), counter);
+            var read = CodeBlock.of("$L.get($S)", maps.last(), member.path().getLast());
+            var made = CodeBlock.of("$L instanceof $T number$L ? number$L : $L", read, slotType.box(), ++counter[0],
+                counter[0], defaultOf(slotType));
+            return maps.guard().isEmpty() ? made : CodeBlock.of("($L ? $L : $L)", maps.guard(), made, defaultOf(slotType));
+        }
+        ArgumentConversion.Element element = switch (member.extraction()) {
+            case "NODE_ID_RECORD" -> {
+                // Decoded as a parameter is: a list of node ids each into a record of its own.
+                var helperName = name + "_" + member.slot().slotName();
+                out.add(NodeIdDecodeEmitter.parameterHelper(helperName, slotType, member.decoded().orElseThrow(
+                    () -> bug.apply("takes a node id the build states no decode for")), runtime));
+                yield new ArgumentConversion.Element.NodeIdRecord(helperName);
+            }
+            case "BUILT" -> {
+                var helperName = name + "_" + member.slot().slotName();
+                switch (member.nested().orElseThrow(() -> bug.apply("takes an input object the build states no class for"))) {
+                    case BuildQuery.Build build -> helper(build, helperName, runtime, out);
+                    case BuildQuery.RecordBuild record -> out.add(recordHelper(record, helperName, runtime));
+                }
+                yield new ArgumentConversion.Element.Built(helperName);
+            }
+            case "ENUM_VALUE_OF" -> new ArgumentConversion.Element.EnumValueOf();
+            case "AS_SENT" -> new ArgumentConversion.Element.AsSent();
+            default -> throw bug.apply("is read " + member.extraction() + ", which no member is");
+        };
+        var local = member.slot().slotName() + ++counter[0];
+        ArgumentConversion.declare(element, container, slotType, local, (declared, into) -> {
+            var maps = maps(member.path(), counter);
+            var read = ArgumentReads.typed(declared, CodeBlock.of("$L.get($S)", maps.last(), member.path().getLast()));
+            return ArgumentReads.declare(declared, into,
+                maps.guard().isEmpty() ? read : CodeBlock.of("$L ? $L : null", maps.guard(), read));
+        }, bug).forEach(method::addStatement);
+        return CodeBlock.of("$L", local);
     }
 
     /**
@@ -419,12 +430,6 @@ public final class BuildEmitter {
             at = group;
         }
         return new Maps(CodeBlock.join(conditions, " && "), at);
-    }
-
-    /** A type's element: the type a {@code List} holds, or the type itself. */
-    private static TypeName elementOf(TypeName type) {
-        return type instanceof ParameterizedTypeName list && LIST.equals(list.rawType())
-            ? list.typeArguments().getFirst() : type;
     }
 
     /** What a member no field fills is made with: zero or false for a primitive, else null. */

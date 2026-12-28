@@ -90,16 +90,15 @@ public final class BuildQuery {
     /**
      * What fills a member: the input field occurrence at {@code coordinate}, read along {@code path}
      * from the build's own input map, a grouping's names first; the kind of type it is; whether it is
-     * a list; how its value reaches the member, as {@code graphitron_occurrence_binding_extraction}
-     * states it, an enum value as its constant ({@code ENUM_VALUE_OF}) or each element so
-     * ({@code ENUM_VALUE_OF_EACH}) among them, {@code AS_SENT} where it states none, a node id's; for an
-     * input object, how the member's class is made; and for a node id, how it is decoded.
+     * a list; what each value is turned into and the container the values are gathered in, as
+     * {@code graphitron_occurrence_binding_extraction} states them, {@code null} where it states none;
+     * for an input object, how the member's class is made; and for a node id, how it is decoded.
      */
     public record Member(Slot slot, String coordinate, List<String> path, String typeKind, boolean list,
-                         String extraction, Optional<Nested> nested, Optional<Result.Decoded> decoded) {
+                         String extraction, String container, Optional<Nested> nested,
+                         Optional<Result.Decoded> decoded) {
         public Member {
             Objects.requireNonNull(coordinate, "coordinate");
-            Objects.requireNonNull(extraction, "extraction");
             path = List.copyOf(path);
             Objects.requireNonNull(nested, "nested");
             Objects.requireNonNull(decoded, "decoded");
@@ -220,10 +219,13 @@ public final class BuildQuery {
      * the class is read from, the member each field fills, by field and the class it is of, and the
      * fields something other than a member takes, at or under them, which fill none and are no refusal.
      */
-    private record Builds(Map<String, Built> classes, Map<String, String> members, Map<String, String> extractions,
+    private record Builds(Map<String, Built> classes, Map<String, String> members, Map<String, Taken> extractions,
                           Set<String> taken) {
 
         record Built(String declaredVia, String sourceRef, boolean record) {}
+
+        /** What each value is turned into, and the container the values are gathered in. */
+        record Taken(String extraction, String container) {}
 
         static String key(String coordinate, String className) {
             return coordinate + "|" + className;
@@ -245,12 +247,12 @@ public final class BuildQuery {
                 .forEach(r -> members.put(key(r.value1(), r.value2()), slotKey(r.value3(), r.value4(), r.value5())));
             // How each field's value reaches its member, as the store states it per member binding.
             var e = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
-            var extractions = new HashMap<String, String>();
-            store.dsl().select(m.COORDINATE, m.CLASS_NAME, e.EXTRACTION)
+            var extractions = new HashMap<String, Taken>();
+            store.dsl().select(m.COORDINATE, m.CLASS_NAME, e.EXTRACTION, e.CONTAINER)
                 .from(m)
                 .join(e).on(e.GRAPH_NAME.eq(m.GRAPH_NAME), e.COORDINATE.eq(m.COORDINATE), e.BOUND.eq(m.BOUND))
                 .where(m.GRAPH_NAME.eq(store.graphName()))
-                .forEach(r -> extractions.put(key(r.value1(), r.value2()), r.value3()));
+                .forEach(r -> extractions.put(key(r.value1(), r.value2()), new Taken(r.value3(), r.value4())));
             // Taken at or under the field, as MEMBER_UNKNOWN reads it: a field whose value a call's
             // parameter, a tenant, an outbox key or a predicate reads off the request fills no member
             // and needs none.
@@ -628,7 +630,7 @@ public final class BuildQuery {
                 }
                 var decode = ((NodeIdDecodeQuery.Resolution.Resolved) resolution).decode();
                 var slot = new Slot(null, null, 0, field.boundName(), recordClass, recordClass, null);
-                decodes.add(new Member(slot, field.coordinate(), path, field.typeKind(), false, "AS_SENT",
+                decodes.add(new Member(slot, field.coordinate(), path, field.typeKind(), false, "NODE_ID_RECORD", "SINGLE",
                     Optional.empty(),
                     Optional.of(new Result.Decoded(List.of(decode), "RECORD", Optional.empty(), recordClass))));
                 continue;
@@ -717,9 +719,9 @@ public final class BuildQuery {
                         "input field " + String.join(".", path) + " is an input object made as " + result);
                 });
             }
+            var taken = builds.extractions().get(Builds.key(field.coordinate(), className));
             members.add(new Member(slot.get(), field.coordinate(), path, field.typeKind(), field.list(),
-                builds.extractions().getOrDefault(Builds.key(field.coordinate(), className), "AS_SENT"), nested,
-                decode));
+                taken == null ? null : taken.extraction(), taken == null ? null : taken.container(), nested, decode));
         }
         return null;
     }

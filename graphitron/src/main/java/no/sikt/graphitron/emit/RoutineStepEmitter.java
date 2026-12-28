@@ -13,7 +13,7 @@ import java.util.ArrayList;
  * argument of the field, read off the request ahead of the statement as the store states its value
  * reaches the parameter ({@code graphitron_occurrence_binding_extraction}), an enum value as its
  * constant and a list copied into the array the parameter takes, as a root routine's argument is
- * ({@link RoutineArgumentEmitter#asTaken}). The step is joined laterally,
+ * ({@link ArgumentConversion}). The step is joined laterally,
  * its arguments reading the alias to its left, so a row the call answers nothing for is no row:
  *
  * <pre>{@code
@@ -61,10 +61,18 @@ public final class RoutineStepEmitter {
             }
             var type = CatalogRefs.decodeBindingType(parameter.bindingType());
             String local = alias + "_" + parameter.name();
+            java.util.function.Function<String, IllegalStateException> bug = what -> new IllegalStateException(
+                "Graphitron generator bug (routine step): parameter " + parameter.name() + " of the routine "
+                + coordinate + " steps through " + what);
             // Read as the store states the value reaches the parameter, as a root routine's is.
-            RoutineArgumentEmitter.asTaken(parameter.extraction(), type, local, parameter.argumentPath(),
-                    what -> new IllegalStateException("Graphitron generator bug (routine step): parameter "
-                        + parameter.name() + " of the routine " + coordinate + " steps through " + what))
+            ArgumentConversion.Element element = switch (parameter.extraction()) {
+                case "AS_SENT" -> new ArgumentConversion.Element.AsSent();
+                case "ENUM_VALUE_OF" -> new ArgumentConversion.Element.EnumValueOf();
+                default -> throw bug.apply("is read " + parameter.extraction()
+                    + ", which the build defers at a routine step");
+            };
+            ArgumentConversion.declare(element, ArgumentConversion.container(parameter.container(), bug), type, local,
+                    (declared, name) -> ArgumentReads.value(declared, name, parameter.argumentPath()), bug)
                 .forEach(reads::addStatement);
             // The Field overload, as every other argument of a correlated call is a Field.
             arguments.add(CodeBlock.of("$T.val($L, $T.class)", DSL, local, type.box()));

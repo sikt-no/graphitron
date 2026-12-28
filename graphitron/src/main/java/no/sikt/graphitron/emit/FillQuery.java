@@ -29,7 +29,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_SPELLED_SESSION_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectCount;
@@ -53,38 +52,29 @@ public final class FillQuery {
 
     /**
      * Where an argument fill lands: the path of names from the argument, the positions on it whose
-     * value is a list, and what is there. {@code extraction} is how the value reaches the parameter,
-     * as {@code graphitron_occurrence_binding_extraction} states it: an enum value as its constant
-     * ({@code ENUM_VALUE_OF}) or each element so ({@code ENUM_VALUE_OF_EACH}) among them. Where the
+     * value is a list, and what is there. {@code extraction} is what each value is turned into and
+     * {@code container} what the values are gathered in, as {@code graphitron_occurrence_binding_extraction}
+     * states them: an enum value as its constant ({@code ENUM_VALUE_OF}) in a list, a set or an array
+     * among them, {@code null} where the store states none. Where the
      * value reaches the parameter as a component of a generated scalar, {@code component} is that
      * component, as the binding's extraction names it, and {@code decode} what the call decodes the
      * scalar's value as.
      */
     public record Landing(List<String> path, Set<Integer> lists, String typeKind, boolean nodeId,
-                          String extraction, Optional<String> component,
+                          String extraction, String container, Optional<String> component,
                           Optional<GeneratedScalarQuery.Decode> decode) {
         public Landing {
             path = List.copyOf(path);
             lists = Set.copyOf(lists);
             Objects.requireNonNull(typeKind, "typeKind");
-            Objects.requireNonNull(extraction, "extraction");
             Objects.requireNonNull(component, "component");
             Objects.requireNonNull(decode, "decode");
         }
 
-        /** A landing whose value reaches the parameter as {@code extraction} states. */
-        public Landing(List<String> path, Set<Integer> lists, String typeKind, boolean nodeId, String extraction) {
-            this(path, lists, typeKind, nodeId, extraction, Optional.empty(), Optional.empty());
-        }
-
-        /** A landing that hands over the value as it arrives. */
-        public Landing(List<String> path, Set<Integer> lists, String typeKind, boolean nodeId) {
-            this(path, lists, typeKind, nodeId, "AS_SENT");
-        }
-
-        /** A landing no step of which is a list. */
-        public Landing(List<String> path, String typeKind, boolean nodeId) {
-            this(path, Set.of(), typeKind, nodeId);
+        /** A landing whose value reaches the parameter as {@code extraction} and {@code container} state. */
+        public Landing(List<String> path, Set<Integer> lists, String typeKind, boolean nodeId, String extraction,
+                       String container) {
+            this(path, lists, typeKind, nodeId, extraction, container, Optional.empty(), Optional.empty());
         }
     }
 
@@ -115,7 +105,7 @@ public final class FillQuery {
 
     private record Raw(int position, String parameterName, String parameterType, String erasedClass,
                        String fill, String contextKey, String sessionMember, String landingCoordinate,
-                       String typeKind, Boolean nodeId, String component, String extraction) {}
+                       String typeKind, Boolean nodeId, String component, String extraction, String container) {}
 
     /** Where a landing lies under its argument: the names from the argument down, and which are lists. */
     private record LandingPath(List<String> names, Set<Integer> lists) {}
@@ -211,7 +201,7 @@ public final class FillQuery {
             select(c.POSITION, d.PARAMETER_NAME, p.PARAMETER_TYPE, p.ERASED_CLASS, c.FILL,
                 w.CONTEXT_KEY, sm.MEMBER_NAME, b.COORDINATE, lt.KIND,
                 field(e.EXTRACTION.eq("NODE_ID_RECORD")), when(e.EXTRACTION.eq("SCALAR_COMPONENT"), e.COMPONENT),
-                coalesce(e.EXTRACTION, inline("AS_SENT")))
+                e.EXTRACTION, e.CONTAINER)
                 .from(c)
                 .join(p).on(p.SOURCE_NAME.eq(s.METHOD_SOURCE_NAME), p.CLASS_NAME.eq(s.METHOD_CLASS_NAME),
                     p.METHOD_NAME.eq(s.METHOD_NAME), p.DESCRIPTOR.eq(s.METHOD_DESCRIPTOR),
@@ -260,7 +250,7 @@ public final class FillQuery {
                     raw.sessionMember(),
                     Optional.ofNullable(raw.landingCoordinate()).map(landing -> new Landing(
                         paths.get(landing).names(), paths.get(landing).lists(), raw.typeKind(),
-                        Boolean.TRUE.equals(raw.nodeId()), raw.extraction(), Optional.ofNullable(raw.component()),
+                        Boolean.TRUE.equals(raw.nodeId()), raw.extraction(), raw.container(), Optional.ofNullable(raw.component()),
                         Optional.ofNullable(raw.component()).map(named -> decodes.get(landing))))))
                     .toList(),
                 rec.value3().size() == rec.value4()));

@@ -46,24 +46,24 @@ class FillQueryTest {
                 org.assertj.core.groups.Tuple.tuple(0, "DSL_CONTEXT", "org.jooq.DSLContext"),
                 org.assertj.core.groups.Tuple.tuple(1, "ARGUMENT", "java.util.List<java.lang.Integer>"));
         assertThat(row.fills().get(1).landing())
-            .contains(new FillQuery.Landing(List.of("ids"), Set.of(0), "SCALAR", false));
+            .contains(new FillQuery.Landing(List.of("ids"), Set.of(0), "SCALAR", false, "AS_SENT", "LIST"));
     }
 
     @Test
     void anInputFieldsLandingIsThePathFromItsArgument() {
         assertThat(rows.get("Query.callFilmsByPath").fills().get(1).landing())
-            .contains(new FillQuery.Landing(List.of("input", "ids"), Set.of(1), "SCALAR", false));
+            .contains(new FillQuery.Landing(List.of("input", "ids"), Set.of(1), "SCALAR", false, "AS_SENT", "LIST"));
     }
 
     @Test
     void aLandingSaysWhichStepsAreLists() {
         assertThat(rows.get("Query.callFilmsByListPath").fills().get(1).landing())
-            .contains(new FillQuery.Landing(List.of("input", "items", "id"), Set.of(1), "SCALAR", false));
+            .contains(new FillQuery.Landing(List.of("input", "items", "id"), Set.of(1), "SCALAR", false, "AS_SENT", "LIST"));
     }
 
     @Test
     void anInputObjectsLandingSaysSoForBuildingToTake() {
         assertThat(rows.get("Query.countDrafts").fills().getFirst().landing())
-            .contains(new FillQuery.Landing(List.of("in"), Set.of(0), "INPUT_OBJECT", false, "BUILT"));
+            .contains(new FillQuery.Landing(List.of("in"), Set.of(0), "INPUT_OBJECT", false, "BUILT", "LIST"));
     }
 }

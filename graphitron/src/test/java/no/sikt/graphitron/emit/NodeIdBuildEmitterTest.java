@@ -59,7 +59,7 @@ class NodeIdBuildEmitterTest {
                                               String field) {
         var slot = new BuildQuery.Slot("<init>", "()V", position, slotName, decode.recordClass(),
             decode.recordClass(), null);
-        return new BuildQuery.Member(slot, field, List.of(field), "SCALAR", false, "AS_SENT", Optional.empty(),
+        return new BuildQuery.Member(slot, field, List.of(field), "SCALAR", false, "NODE_ID_RECORD", "SINGLE", Optional.empty(),
             Optional.of(new BuildQuery.Result.Decoded(List.of(decode), "RECORD", Optional.empty(), decode.recordClass())));
     }
 

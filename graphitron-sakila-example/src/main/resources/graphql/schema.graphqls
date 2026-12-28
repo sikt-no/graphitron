@@ -204,6 +204,7 @@ input CustomerLastNameOnly  { name: String @field(name: "last_name") }
 # Inputs a bean-typed @condition parameter mirrors (Query.filmsByTitleBean and its siblings).
 input FilmTitleInput { title: String }
 input RatingsInput { ratings: [MpaaRating!] }
+input TitlesInput { titles: [String!] }
 input FilmLengthRangeInput { min: Int max: Int }
 input FilmSearchInput { title: String length: FilmLengthRangeInput }
 input FilmSearchWrapInput { search: FilmSearchInput }
@@ -567,6 +568,34 @@ type Query {
         @condition(condition: {
             className: "no.sikt.graphitron.rewrite.test.conditions.EnumListConditionFixtures",
             method: "ratedInBean"}, override: true)
+    # A list bound to a Java parameter or bean member taking a Set: the list copied into a set, in the
+    # list's order, of strings, of enum constants and of beans alike, at a @service and at a @condition.
+    titlesViaSet(titles: [String!]!): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.SetParameterService",
+        method: "titlesSet"})
+    ratingsViaSet(ratings: [MpaaRating!]!): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.SetParameterService",
+        method: "ratingsSet"})
+    filtersViaSet(filters: [TitlesInput!]!): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.SetParameterService",
+        method: "filtersSet"})
+    titlesViaBean(filter: TitlesInput): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.SetParameterService",
+        method: "titlesBean"})
+    filmsTitledInSet(titles: [String!] @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.SetConditionFixtures",
+            method: "titledIn"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+    filmsRatedInSet(ratings: [MpaaRating!] @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.SetConditionFixtures",
+            method: "ratedIn"}, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+    filmsTitledInAnySet(filters: [TitlesInput!]): [Film!]! @defaultOrder(primaryKey: true)
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.SetConditionFixtures",
+            method: "titledInAny"}, override: true)
+    filmsTitledInBeanSet(filter: TitlesInput): [Film!]! @defaultOrder(primaryKey: true)
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.SetConditionFixtures",
+            method: "titledInBean"}, override: true)
     # An omitted @nodeId in a key projection reaches the routine as null, and the NULL-tolerant
     # function decides what absence means. Three coordinates, one rule, differing only in where the
     # optionality sits and which consumer reads the projected value.

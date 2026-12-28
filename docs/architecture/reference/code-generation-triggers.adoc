@@ -350,7 +350,11 @@ decoded from a generated scalar into one of its components, and how it is conver
 a fact the store states per parameter binding, `graphitron_occurrence_binding_extraction`,
 and every reader of a call's parameters takes it from there, a `@service`'s fill, a routine write's
 argument and a root `@routine`'s alike, rather than each working it out again from the flags of the
-binding.
+binding. Beside it the store states the container the values are gathered in, one value, a list, a
+set or an array, from the type the parameter or member is declared as. Argument handling is the same
+everywhere: one emitter, `ArgumentConversion`, writes the conversion for every call, fill, build and
+routine argument from those two facts, so a `Set<String>` or an array is taken the same way at a
+`@condition`, a `@service`, a bean's member and a routine.
 
 A node id reaches a parameter as its decoded record, and never as sent: "Note that a @nodeId means we
 do something with that value as a composite. The AS_SENT is not compatible with this, so if the user

@@ -61,13 +61,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding",
 
 # How each value reaches its parameter: an enum value as its constant where the parameter takes one
 # value of the generated MpaaRating, each element so where it takes an array of them, and a list of
-# ints copied into the Integer[] films_by_ids takes.
+# ints copied as they are into the Integer[] films_by_ids takes.
 extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction",
     where: "kind = 'STEP_PARAMETER'", rows: """
-  coordinate,                                    kind,           extraction,         component
-  Mutation.retitleFilm.ratedFilms(rating:),      STEP_PARAMETER, ENUM_VALUE_OF,
-  Mutation.retitleFilm.anyRatedFilms(ratings:),  STEP_PARAMETER, ENUM_VALUE_OF_EACH,
-  Mutation.retitleFilm.filmsByIds(ids:),         STEP_PARAMETER, LIST_TO_ARRAY,
+  coordinate,                                    kind,           extraction,    container, component
+  Mutation.retitleFilm.ratedFilms(rating:),      STEP_PARAMETER, ENUM_VALUE_OF, SINGLE,
+  Mutation.retitleFilm.anyRatedFilms(ratings:),  STEP_PARAMETER, ENUM_VALUE_OF, ARRAY,
+  Mutation.retitleFilm.filmsByIds(ids:),         STEP_PARAMETER, AS_SENT,       ARRAY,
   """)
 
 # Each payload field is lifted off the film written, starting at film, the routine a hop after it.

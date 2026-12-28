@@ -440,7 +440,7 @@ final class RoutineDirectiveResolver {
             return isRoot ? null : rejected.rejection(); // at a root, the store's PARAMETER_MISMATCH
         }
         var resolved = ((ServiceCatalog.ArgExtraction.Resolved) extraction).extraction();
-        // At a root the store states the enum read, ENUM_VALUE_OF or ENUM_VALUE_OF_EACH.
+        // At a root the store states the enum read, ENUM_VALUE_OF, one value or each in an array.
         if (!(resolved instanceof CallSiteExtraction.Direct) && !isRoot) {
             return Rejection.deferred(
                 "@routine parameter '" + param.name() + "' binds to '" + path.asString()

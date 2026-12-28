@@ -312,7 +312,7 @@ public final class ConditionEmitter {
         }
         if (calls(row, plain).stream().flatMap(call -> call.fills().stream())
                 .anyMatch(fill -> "ARGUMENT".equals(fill.fill()) && !fill.landingNodeId()
-                    && !"ENUM_VALUE_OF".equals(fill.extraction()) && !"ENUM_VALUE_OF_EACH".equals(fill.extraction())
+                    && !"ENUM_VALUE_OF".equals(fill.extraction())
                     && javaType(fill.parameterType()).orElseThrow() instanceof ParameterizedTypeName)) {
             method.addAnnotation(com.palantir.javapoet.AnnotationSpec.builder(SuppressWarnings.class)
                 .addMember("value", "$S", "unchecked").build());
@@ -590,7 +590,8 @@ public final class ConditionEmitter {
                         return Optional.of(Reason.AUTHORED_BEAN);
                     }
                     if (javaType(fill.parameterType()).isEmpty()) return Optional.of(Reason.UNSPELLED_TYPE);
-                    if ("ENUM_VALUE_OF".equals(fill.extraction()) && fill.path().lists().contains(fill.path().names().size() - 1)) {
+                    if ("ENUM_VALUE_OF".equals(fill.extraction()) && "SINGLE".equals(fill.container())
+                            && fill.path().lists().contains(fill.path().names().size() - 1)) {
                         return Optional.of(Reason.UNSPELLED_TYPE);
                     }
                 }
@@ -671,9 +672,8 @@ public final class ConditionEmitter {
 
     /**
      * The value one parameter of an authored call takes: the table the condition is applied to, as
-     * {@code table} names it, or an argument's value off the map, cast to the parameter's declared type,
-     * an enum by its constant's name, or each element's into the list, set or array taken, as the
-     * binding's stored extraction says, a node id decoded by a helper of its own.
+     * {@code table} names it, or an argument's value off the map turned into what the parameter takes
+     * by {@link ArgumentConversion}, as the binding's stored extraction and container say.
      */
     private static CodeBlock argument(MethodSpec.Builder method, List<MethodSpec> helpers, String name,
                                       ConditionQuery.Call call, ConditionQuery.Fill fill, String table, int[] counter,
@@ -706,39 +706,33 @@ public final class ConditionEmitter {
             default -> { }
         }
         var type = javaType(fill.parameterType()).orElseThrow();
-        var read = read(fill.path().names(), counter);
-        if (fill.landingNodeId()) {
-            var boxed = type.isPrimitive() ? type.box() : type;
-            var local = "d" + ++counter[0];
+        java.util.function.Function<String, IllegalStateException> bug = what -> new IllegalStateException(
+            "Graphitron generator bug: parameter " + fill.position() + " of the condition at " + call.coordinate()
+            + " " + what);
+        var local = fill.path().names().getLast() + "_" + ++counter[0];
+        ArgumentConversion.Element element;
+        if ("NODE_ID_RECORD".equals(fill.extraction())) {
             var helper = name + "_decode" + counter[0];
-            helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, boxed, decoded(fill, decodes).orElseThrow(),
+            helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type.box(), decoded(fill, decodes).orElseThrow(),
                 runtime.decode()));
-            method.addStatement("$T $L = $L($L)", boxed, local, helper, read);
-            return CodeBlock.of("$L", local);
-        }
-        // An input object a bean takes: the map made into it by a helper of its own, before the call.
-        if (builds.get(new BuildQuery.Root(call.coordinate(), fill.position(), fill.landing()))
-                instanceof BuildQuery.Result.Built made && !takesMap(fill)) {
-            var local = "b" + ++counter[0];
+            element = new ArgumentConversion.Element.NodeIdRecord(helper);
+        } else if ("BUILT".equals(fill.extraction())
+                && builds.get(new BuildQuery.Root(call.coordinate(), fill.position(), fill.landing()))
+                    instanceof BuildQuery.Result.Built made && !takesMap(fill)) {
+            // An input object a bean takes: the map made into it by a helper of its own, before the call.
             var helper = name + "_build" + counter[0];
             helpers.addAll(BuildEmitter.helpers(made.build(), helper, runtime.decode()));
-            method.addStatement("$T $LWire = $L", Object.class, local, read);
-            method.addStatement(FillEmitter.made(type, local, helper, helpers));
-            return CodeBlock.of("$L", local);
+            element = new ArgumentConversion.Element.Built(helper);
+        } else if ("ENUM_VALUE_OF".equals(fill.extraction())) {
+            element = new ArgumentConversion.Element.EnumValueOf();
+        } else {
+            element = new ArgumentConversion.Element.AsSent();
         }
-        return switch (fill.extraction()) {
-            case "ENUM_VALUE_OF" -> {
-                yield ArgumentReads.enumConstantOf(read, type, "s" + ++counter[0]);
-            }
-            case "ENUM_VALUE_OF_EACH" -> {
-                // The names arrive as a list, each read as its constant into the list, set or array taken.
-                var wire = "names" + ++counter[0];
-                var wireType = ArgumentReads.enumWire(type);
-                method.addStatement(ArgumentReads.declare(wireType, wire, CodeBlock.of("($T) $L", wireType, read)));
-                yield ArgumentReads.enumConstants(type, wire);
-            }
-            default -> CodeBlock.of("($T) $L", type.isPrimitive() ? type.box() : type, read);
-        };
+        ArgumentConversion.declare(element, ArgumentConversion.container(fill.container(), bug), type, local,
+                (declared, into) -> ArgumentReads.declare(declared, into,
+                    ArgumentReads.typed(declared, read(fill.path().names(), counter))), bug)
+            .forEach(method::addStatement);
+        return CodeBlock.of("$L", local);
     }
 
     private static final ClassName COLLECTION = ClassName.get("java.util", "Collection");

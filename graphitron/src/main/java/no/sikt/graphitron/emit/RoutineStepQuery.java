@@ -47,12 +47,12 @@ public final class RoutineStepQuery {
      * table the step departs ({@code columnJavaName}, the column's generated field name) or an
      * argument of the field ({@code argumentPath}, the names from the argument down to the argument
      * or input field binding it). Exactly one of the two is stated. An argument's value reaches the
-     * parameter as {@code extraction} says, {@code graphitron_occurrence_binding_extraction} at the
-     * argument's {@code STEP_PARAMETER} binding; {@code null} for a column, or where the store states
-     * none.
+     * parameter as {@code extraction} and {@code container} say, {@code graphitron_occurrence_binding_extraction}
+     * at the argument's {@code STEP_PARAMETER} binding; {@code null} for a column, or where the store
+     * states none.
      */
     public record Parameter(String name, String bindingType, String columnJavaName, List<String> argumentPath,
-                            String extraction) {
+                            String extraction, String container) {
         public Parameter {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(bindingType, "bindingType");
@@ -85,7 +85,7 @@ public final class RoutineStepQuery {
             .convertFrom(rs -> rs.map(Records.mapping(name -> name)));
         var bs = GRAPHITRON_OCCURRENCE_BINDING_STEP_PARAMETER.as("step_parameter_binding");
         var e = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION.as("step_parameter_extraction");
-        var parameters = multiset(select(p.PARAMETER_NAME, rp.BINDING_TYPE, c.JOOQ_NAME, path, e.EXTRACTION)
+        var parameters = multiset(select(p.PARAMETER_NAME, rp.BINDING_TYPE, c.JOOQ_NAME, path, e.EXTRACTION, e.CONTAINER)
                 .from(p)
                 .join(rp).on(rp.SOURCE_NAME.eq(r.ROUTINE_SOURCE_NAME), rp.TABLE_SCHEMA.eq(r.TABLE_SCHEMA),
                     rp.ROUTINE_NAME.eq(r.ROUTINE_NAME), rp.POSITION.eq(p.PARAMETER_POSITION))

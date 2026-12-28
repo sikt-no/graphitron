@@ -8724,6 +8724,98 @@ class GraphQLQueryTest {
         });
     }
 
+    // ===== Set parameters: a list argument copied into the Set a @service or @condition takes =====
+
+    /** Film ids titled any of {@code titles}, in film id order. */
+    private static List<Integer> filmIdsTitled(DSLContext context, String... titles) {
+        return context.select(DSL.field("film_id", Integer.class)).from(DSL.table("film"))
+            .where(DSL.field("title").in((Object[]) titles))
+            .orderBy(DSL.field("film_id")).fetch(0, Integer.class);
+    }
+
+    /** Two titles of the seed's films, in the order a client sends them. */
+    private List<String> twoTitles() {
+        var titles = dsl.select(DSL.field("title", String.class)).from(DSL.table("film"))
+            .orderBy(DSL.field("film_id")).limit(2).fetch(0, String.class);
+        return List.of(titles.get(1), titles.get(0));
+    }
+
+    /** A list of strings reaches a @service's Set<String> as a LinkedHashSet, in the list's order. */
+    @Test
+    void setParameter_serviceTakingASetOfStrings() {
+        var titles = twoTitles();
+        assertThat(execute("{ titlesViaSet(titles: [\"" + titles.get(0) + "\", \"" + titles.get(1) + "\", \""
+                + titles.get(0) + "\"]) }"))
+            .containsEntry("titlesViaSet", "LinkedHashSet:" + titles.get(0) + "," + titles.get(1));
+    }
+
+    /** A list of enum values reaches a @service's Set of the Java enum, each element its constant. */
+    @Test
+    void setParameter_serviceTakingASetOfTheJavaEnum() {
+        assertThat(execute("{ ratingsViaSet(ratings: [NC_17, G]) }"))
+            .containsEntry("ratingsViaSet", "LinkedHashSet:NC-17,G");
+    }
+
+    /** A list of input objects reaches a @service's Set of beans, each built, each with a Set member. */
+    @Test
+    void setParameter_serviceTakingASetOfBeans() {
+        assertThat(execute("{ filtersViaSet(filters: [{titles: [\"b\", \"a\"]}, {titles: [\"c\"]}]) }"))
+            .containsEntry("filtersViaSet", "LinkedHashSet:LinkedHashSet:b,a;LinkedHashSet:c");
+    }
+
+    /** A list reaches the Set member of the bean a @service's input object is built into. */
+    @Test
+    void setParameter_serviceTakingABeanWithASetMember() {
+        assertThat(execute("{ titlesViaBean(filter: {titles: [\"b\", \"a\"]}) }"))
+            .containsEntry("titlesViaBean", "LinkedHashSet:b,a");
+    }
+
+    /** A @condition taking a Set<String> filters on its titles. */
+    @Test
+    void setParameter_conditionTakingASetOfStrings() {
+        var titles = twoTitles();
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ filmsTitledInSet(titles: [\"" + titles.get(0) + "\", \""
+                + titles.get(1) + "\"]) { filmId } }");
+            assertThat(filmIds(data, "filmsTitledInSet"))
+                .containsExactlyInAnyOrderElementsOf(filmIdsTitled(snapshot, titles.toArray(String[]::new)));
+        });
+    }
+
+    /** A @condition taking a Set of the Java enum filters on each element's constant. */
+    @Test
+    void setParameter_conditionTakingASetOfTheJavaEnum() {
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ filmsRatedInSet(ratings: [G, NC_17]) { filmId } }");
+            assertThat(filmIds(data, "filmsRatedInSet"))
+                .containsExactlyInAnyOrderElementsOf(filmIdsRated(snapshot, "G", "NC-17"));
+        });
+    }
+
+    /** A @condition taking a Set of beans built from a list of input objects filters on all their titles. */
+    @Test
+    void setParameter_conditionTakingASetOfBeans() {
+        var titles = twoTitles();
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ filmsTitledInAnySet(filters: [{titles: [\"" + titles.get(0)
+                + "\"]}, {titles: [\"" + titles.get(1) + "\"]}]) { filmId } }");
+            assertThat(filmIds(data, "filmsTitledInAnySet"))
+                .containsExactlyInAnyOrderElementsOf(filmIdsTitled(snapshot, titles.toArray(String[]::new)));
+        });
+    }
+
+    /** A @condition taking a bean with a Set member filters on the member's titles. */
+    @Test
+    void setParameter_conditionTakingABeanWithASetMember() {
+        var titles = twoTitles();
+        inSnapshot(snapshot -> {
+            var data = executeOn(snapshot, "{ filmsTitledInBeanSet(filter: {titles: [\"" + titles.get(0)
+                + "\"]}) { filmId } }");
+            assertThat(filmIds(data, "filmsTitledInBeanSet"))
+                .containsExactlyInAnyOrderElementsOf(filmIdsTitled(snapshot, titles.get(0)));
+        });
+    }
+
     // ===== Routine write: @routine on Mutation commits before the follow-up query =====
 
     /** Rentals of one (inventory, customer) pair: a count over rows the calling test names, not the table. */
