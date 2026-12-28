@@ -73,7 +73,7 @@ The walk's read path is gone
     │   ├── A child list in its default order calls its order's method
     │   ├── A list's orders are a choice set with its default among them
     │   │   └── S0, S0a, S0c, S1, S3, S4 done; S0b after the walk
-    │   ├── The root's @orderBy helper calls its choices' order methods
+    │   ├── The root's @orderBy helper calls its choices' order methods (done)
     │   ├── A child list's choices call their order methods
     │   └── A connection page calls its order's method
     └── A sort key's table element infers its key at the element (R876) (done)
@@ -558,11 +558,11 @@ consider an sql query a private thing and each emitter should have its own").
         their grains and their gate rows; each fact document's claim on one is restated on the
         occurrence ordering relation stating the same fact, at its grain. `graphitron_order_input`
         stays, the ordering rules reading it.
-    * **The root's `@orderBy` helper calls its choices' order methods** `open`, taken by R1274 in its
-      landing 7f (Alf, 2026-12-18), which renders roots', child lists' and child pages' choices as one
-      dispatch over the stored facts. It is a dispatch, one call per choice with the request's direction and the default's call when
-      the client gives none; roots with a connection page keep today's helper until the page calls
-      the method too.
+    * **The root's `@orderBy` helper calls its choices' order methods** `done` (`923283c53e`, by R1274's
+      landing 7f, taken 2026-12-18): roots', child lists' and child pages' choices, a root's connection
+      page included, are one dispatch over the stored facts, `OrderDispatchQuery` and
+      `OrderDispatchEmitter`, and `OrderByHelperEmitter` and `OrderKeys` are deleted. Each choice is one call with the request's direction, and the default's call answers when the
+      client gives none.
     * **A child list's choices call their order methods** `done` (`422ea62176`). The arm runs only in
       `ProjectionEmitterExecutionTest` while `ORDER_CHOICE_ON_INLINE_LIST` refuses `@orderBy` on an
       inline list.
