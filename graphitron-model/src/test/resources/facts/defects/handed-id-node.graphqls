@@ -31,9 +31,9 @@ type FilmPayload {
   id: ID
   "The same id, the node named."
   named: ID @nodeId(typeName: "Film")
-  "Another node's id, over film's foreign key: no id of the written row."
+  "Another node's id, over film's foreign key: the language the written row refers to."
   languageId: ID @nodeId @reference(path: [{key: "film_language_id_fkey"}])
-  "Another node named, whose table is not film."
+  "Another node named, whose table two of film's foreign keys reach, neither named."
   languageNamed: ID @nodeId(typeName: "Language")
 }
 
@@ -47,7 +47,7 @@ type ContentPayload {
 type CarriedFilmPayload {
   "The handed film's id, the node named."
   named: ID @nodeId(typeName: "Film")
-  "Another node named, whose table is not film."
+  "Another node named, whose table two of film's foreign keys reach, neither named."
   languageNamed: ID @nodeId(typeName: "Language")
 }
 
@@ -80,11 +80,12 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_over_t
 
 # The interface's id has nothing to encode from, so it is refused at its @nodeId; an id of another
 # node than the records' is refused there too, and under a write as an id of another table.
+# An id with a path to its node's table is valid and not generated yet.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "coordinate LIKE '%Payload.%'", rows: """
   coordinate,                        code
   ContentPayload.contentId,          NODE_ID_CONTAINER_NOT_AT_A_SLOT
-  FilmPayload.languageId,            WRITE_ID_OF_ANOTHER_TABLE
+  FilmPayload.languageId,            HANDED_ID_OVER_PATH_UNSUPPORTED
   FilmPayload.languageNamed,         NODE_ID_LANDS_ON_TABLE
   FilmPayload.languageNamed,         WRITE_ID_OF_ANOTHER_TABLE
   CarriedFilmPayload.languageNamed,  NODE_ID_LANDS_ON_TABLE

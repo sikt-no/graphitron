@@ -1,0 +1,5 @@
+Reported at the `ID` field, the detail naming the node's type. Valid: the written rows are joined to that node, by the `@reference` the field writes or, with none, by the one foreign key between the two tables.
+
+An `ID` on the object a write returns is encoded as the written row's own node id. The id of a node on the other side of a path, a parent row in the same table included, takes a read along that path, which graphitron generates for a field returning the node and not yet for its id alone.
+
+*Instead.* On an `INSERT` or an `UPDATE`, return the node, `film: Film` in place of `filmId: ID @nodeId(typeName: "Film")`, and select its `id`. Nothing is read back after a `DELETE`, so there read the id with a query before deleting. See xref:directives/mutation.adoc[`@mutation`] and xref:directives/nodeId.adoc[`@nodeId`].

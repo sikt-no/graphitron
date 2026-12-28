@@ -96,34 +96,3 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type AND t.kind <> 'INPUT_OBJECT'
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE w.graph_name = ?1 AND w.kind IN ('UPDATE', 'DELETE')
-UNION ALL
--- An id a write hands, on its own field or a field of the object it returns, that the node id
--- decisions place on a node of another table than the one it writes, at that field: an id a write
--- hands is encoded off the rows it wrote, which carry no other table's key.
-SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
-       'WRITE_ID_OF_ANOTHER_TABLE', t.table_name, 'occurrence-lookup-keys'
-  FROM graphitron_occurrence_producer_write w
-  JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
-  JOIN graphitron_occurrence_node_id_type_over_table t ON t.graph_name = o.graph_name AND t.coordinate = o.coordinate
-  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE w.graph_name = ?1
-   AND NOT (t.table_source_name = w.table_source_name AND t.table_schema = w.table_schema
-            AND t.table_name = w.table_name)
-   -- An id of several node types decodes by each member's key and is no one table's.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_several_types s
-                    WHERE s.graph_name = t.graph_name AND s.coordinate = t.coordinate)
-UNION ALL
--- and on a field of the object the write returns.
-SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
-       'WRITE_ID_OF_ANOTHER_TABLE', t.table_name, 'occurrence-lookup-keys'
-  FROM graphitron_occurrence_producer_write w
-  JOIN graphitron_occurrence o
-    ON o.graph_name = w.graph_name AND o.parent_coordinate = w.coordinate AND o.kind = 'FIELD'
-  JOIN graphitron_occurrence_node_id_type_over_table t ON t.graph_name = o.graph_name AND t.coordinate = o.coordinate
-  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE w.graph_name = ?1
-   AND NOT (t.table_source_name = w.table_source_name AND t.table_schema = w.table_schema
-            AND t.table_name = w.table_name)
-   -- An id of several node types decodes by each member's key and is no one table's.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_several_types s
-                    WHERE s.graph_name = t.graph_name AND s.coordinate = t.coordinate)

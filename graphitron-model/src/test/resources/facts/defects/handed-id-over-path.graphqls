@@ -1,0 +1,74 @@
+# An id on the object a write returns, of a node on another table that the returned rows
+# reach by a path, is valid and not generated yet: without the deferral no fetcher is registered and the
+# id answers null. RefersPayload's fields reach film from inventory, filmId over the one foreign key
+# between the tables and viaPath over the @reference it writes, under an insert, an update and a delete.
+# CategoryPayload.parentId reaches category from category, over the key the table holds to itself: read as
+# the written row's own id it would answer the wrong category. StrayPayload.filmId writes a path ending
+# on store, so no path reaches film whatever foreign key joins it: the id is WRITE_ID_OF_ANOTHER_TABLE
+# and the path NODE_ID_LANDS_ON_TABLE. An id a level further down is not judged here: the object holding it,
+# NestedPayload.refs, is refused itself.
+#
+# The near misses draw nothing: RefersPayload.id is the written row's own id;
+# WholePayload.film returns the node itself, whose id is read with it; and Mutation.addInventoryRow
+# returns the written row, whose film field is an id read off that row's table.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
+type Category implements Node @table(name: "category") @node { id: ID! @nodeId }
+type Inventory implements Node @table(name: "inventory") @node {
+  id: ID! @nodeId
+  film: ID @nodeId(typeName: "Film")
+}
+
+input InventoryInput { filmId: Int! @field(name: "film_id") storeId: Int! @field(name: "store_id") }
+input InventoryMoveInput { inventoryId: Int! @field(name: "inventory_id") storeId: Int @field(name: "store_id") }
+input CategoryInput { name: String! }
+input InventoryKeyInput { inventoryId: Int! @field(name: "inventory_id") }
+
+type RefersPayload {
+  id: ID @nodeId(typeName: "Inventory")
+  filmId: ID @nodeId(typeName: "Film")
+  viaPath: ID @nodeId(typeName: "Film") @reference(path: [{key: "inventory_film_id_fkey"}])
+}
+type WholePayload { film: Film }
+type CategoryPayload {
+  id: ID @nodeId(typeName: "Category")
+  parentId: ID @nodeId(typeName: "Category") @reference(path: [{key: "category_parent_category_id_fkey"}])
+}
+type StrayPayload { filmId: ID @nodeId(typeName: "Film") @reference(path: [{key: "inventory_store_id_fkey"}]) }
+type NestedPayload { refs: Refs }
+type Refs { filmId: ID @nodeId(typeName: "Film") }
+
+type Query {
+  films: [Film!]!
+}
+
+type Mutation {
+  addInventory(in: InventoryInput!): RefersPayload @mutation(typeName: INSERT, table: "inventory")
+  moveInventory(in: InventoryMoveInput!): RefersPayload @mutation(typeName: UPDATE, table: "inventory")
+  dropInventory(in: InventoryKeyInput!): RefersPayload @mutation(typeName: DELETE, table: "inventory")
+  addInventoryWhole(in: InventoryInput!): WholePayload @mutation(typeName: INSERT, table: "inventory")
+  addCategory(in: CategoryInput!): CategoryPayload @mutation(typeName: INSERT, table: "category")
+  addInventoryStray(in: InventoryInput!): StrayPayload @mutation(typeName: INSERT, table: "inventory")
+  addInventoryNested(in: InventoryInput!): NestedPayload @mutation(typeName: INSERT, table: "inventory")
+  addInventoryRow(in: InventoryInput!): Inventory @mutation(typeName: INSERT)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                            coordinate
+  HANDED_ID_OVER_PATH_UNSUPPORTED, RefersPayload.filmId
+  HANDED_ID_OVER_PATH_UNSUPPORTED, RefersPayload.viaPath
+  HANDED_ID_OVER_PATH_UNSUPPORTED, CategoryPayload.parentId
+  WRITE_ID_OF_ANOTHER_TABLE,       StrayPayload.filmId
+  NODE_ID_LANDS_ON_TABLE,          StrayPayload.filmId
+  WRITE_RESULT_HOLDS_ONLY_KEYS,    NestedPayload.refs
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('HANDED_ID_OVER_PATH_UNSUPPORTED', 'WRITE_ID_OF_ANOTHER_TABLE')", rows: """
+  code,                            detail
+  HANDED_ID_OVER_PATH_UNSUPPORTED, Film
+  HANDED_ID_OVER_PATH_UNSUPPORTED, Film
+  HANDED_ID_OVER_PATH_UNSUPPORTED, Category
+  WRITE_ID_OF_ANOTHER_TABLE,       film
+  """)
