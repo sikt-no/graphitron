@@ -1537,6 +1537,12 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       `COLUMN_UNRESOLVED` and it does not; `@scalarType` on a built-in scalar; a minted Edge or
       PageInfo name that is also a `@table` type; a class that cannot be linked on `@externalField`
       and `@service`, a raw `NoClassDefFoundError`.
+    * **A `@referenceFor` path under an object is followed by the store** `open`, held by no
+      session. Found by the sidekick on 2026-12-29 under the node above and not solved there. Where
+      the object a `@service` hands over holds its record in a member, the store does not follow the
+      `@referenceFor` path at all (no `graphitron_join_path` rows), so a path naming a wrong key, or
+      a condition typed for another table, throws in `FieldBuilder.classifyParticipantRoute`. It
+      needs a starting point for the path at the member's table, not one more refusal rule.
     * **No schema both accept generates code that fails** `open`, held by no session. Read in
       generated code, not run against a database: a filter enum in an input field with a value the
       jOOQ enum lacks (`valueOf` throws at the call; as an argument the walk refuses it); `[Int!]`
