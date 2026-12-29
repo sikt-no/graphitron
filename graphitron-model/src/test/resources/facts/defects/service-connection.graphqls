@@ -1,5 +1,5 @@
-# A @service whose field returns a connection: the service answers film rows and graphitron would page
-# them, which is not generated for a service yet.
+# A @service whose field returns a connection: the service answers a finished list, so no
+# query is left to fetch a page with.
 #
 # A field with more than this wrong is refused for each defect beside this one, none masking another;
 # which an author reads first is the report's to order. Each defect is pinned once, in its own
@@ -23,8 +23,8 @@ type Mutation {
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
-    where: "code = 'SERVICE_CONNECTION_UNSUPPORTED'", rows: """
-  code,                           coordinate
-  SERVICE_CONNECTION_UNSUPPORTED, Mutation.touchFilmsPage
-  SERVICE_CONNECTION_UNSUPPORTED, Query.filmsPage
+    where: "code = 'SERVICE_CONNECTION'", rows: """
+  code,               coordinate
+  SERVICE_CONNECTION, Mutation.touchFilmsPage
+  SERVICE_CONNECTION, Query.filmsPage
   """)

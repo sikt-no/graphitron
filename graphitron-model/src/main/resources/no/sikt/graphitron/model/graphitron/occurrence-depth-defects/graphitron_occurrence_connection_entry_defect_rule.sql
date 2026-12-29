@@ -22,7 +22,8 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE p.graph_name = ?1 AND p.start = 'CHILD'
-   -- A union or interface whose members are on tables of their own is paged over their branches.
+   -- Rows graphitron reads itself may be paged, and the read over the tables of a union's or an
+   -- interface's members pages them off a handed record too.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant pt
                     WHERE pt.graph_name = p.graph_name AND pt.coordinate = p.coordinate
                       AND pt.recognized_by = 'TABLE')

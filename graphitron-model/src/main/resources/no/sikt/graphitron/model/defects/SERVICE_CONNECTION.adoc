@@ -1,0 +1,5 @@
+Reported at the `@service` field, whatever its rows are: one table's, a union's or an interface's.
+
+A service answers a finished list. The method has read every row by the time graphitron receives them, so there is no query left to fetch a page with, and cutting a list that is already in memory into pages saves nothing.
+
+*Next step.* Return a list from the `@service`, or read the rows with a field graphitron fetches and pages, with xref:directives/asConnection.adoc[`@asConnection`]. See the xref:directives/service.adoc#constraints[`@service` constraints].

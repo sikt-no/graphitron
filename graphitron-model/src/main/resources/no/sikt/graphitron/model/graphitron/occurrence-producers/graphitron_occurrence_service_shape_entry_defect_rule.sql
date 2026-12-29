@@ -1,11 +1,11 @@
 -- Service shape defect rule: the rows the occurrence-producers stage writes into graphitron_entry_defect.
--- A @service whose field returns a connection, at the field: the service answers rows and graphitron
--- would page them, which is not generated for a service yet, so it is refused until then.
+-- A @service whose field returns a connection, at the field: the service answers a finished
+-- list, so no query is left to fetch a page with, whatever its rows are.
 SELECT DISTINCT p.graph_name,
        el.source_name,
        el.source_line,
        el.source_column,
-       'SERVICE_CONNECTION_UNSUPPORTED' AS code,
+       'SERVICE_CONNECTION' AS code,
        CAST(NULL AS VARCHAR) AS detail,
        'occurrence-producers' AS stage
   FROM graphitron_occurrence_producer p

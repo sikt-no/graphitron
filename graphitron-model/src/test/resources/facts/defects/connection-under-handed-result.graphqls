@@ -11,6 +11,14 @@
 type Address @table(name: "address") { address: String }
 type Occupants { addresses: [Address!]! @asConnection }
 
+# The same list of address records with a union read off it: a finished list is not paged whatever its
+# rows are.
+type Residents { people: [Person!] @field(name: "addresses") @asConnection }
+union Person = Customer | Staff
+type Resident { neighbours: [Person!] @asConnection }
+type Customer @table(name: "customer") { email: String }
+type Staff @table(name: "staff") { email: String }
+
 # The control: a child connection graphitron fetches itself, keyed on the film it hangs off, is paged
 # and not refused, whether the film is a row graphitron selected (Query.films) or one a @service
 # handed over (Query.producedFilm): the path off the film is a query graphitron owns.
@@ -32,16 +40,23 @@ type Mutation {
 type Query {
   occupants(addressId: Int): Occupants
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.OccupantsWithErrorsService", method: "listByAddressId"})
+  residents(addressId: Int): Residents
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.OccupantsWithErrorsService", method: "listByAddressId"})
+  resident(addressId: Int): Resident
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.OccupantsWithErrorsService", method: "addressById"})
   films: [Film!]!
   producedFilm(id: Int): Film
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
 }
 
-# Occupants.addresses and RetitledFilms.actors: Film.actors, the control, is not refused.
+# Occupants.addresses, Residents.people and RetitledFilms.actors: Film.actors, the control, is not
+# refused, and neither is Resident.neighbours, a union graphitron reads itself off one record the
+# service handed over.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'CONNECTION_UNDER_HANDED_RESULT'", rows: """
   code,                           coordinate
   CONNECTION_UNDER_HANDED_RESULT, Occupants.addresses
+  CONNECTION_UNDER_HANDED_RESULT, Residents.people
   CONNECTION_UNDER_HANDED_RESULT, RetitledFilms.actors
   """)
 
