@@ -1447,11 +1447,16 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       a database). The candidate has `key_of` `SOURCE`, so the field gets no binding; "A field read
       off a getter of a service's object keeps its filters, and refuses a condition on its path"
       does not reach it.
-    * **A list read off a getter follows the order it declares, or declares none** `open`, held by
-      no session; which of the two is Alf's to rule. `@defaultOrder` and `@orderBy` on a list read
-      off a getter are ignored with no advisory, the list following the getter's order (read,
-      2026-12-29). Once the getter node above lands, the store states an ordering for such a list
-      that the list does not follow.
+    * **A list read off a getter follows the order the store states for it** `open`, the sidekick's
+      after the four refusals. Ruled by Alf on 2026-12-29: "Alle lister må være sortert riktig."
+      `@defaultOrder` and `@orderBy` on a list read off a getter are ignored with no advisory today,
+      the list following the getter's order (read, 2026-12-29), and since `c6694b68e` the store
+      states an ordering for such a list that the list does not follow. Done when such a list
+      answers in the order `graphitron_occurrence_ordering` states, a declared one or the default,
+      with an execution test for `@defaultOrder`, for `@orderBy` with an argument, and for no
+      directive; the planner's reading is that the ruling covers every list graphitron reads, so the
+      same test is owed for a union or interface read off a getter when its node lands, and a list
+      whose order the store cannot state is a defect rather than the source's order.
     * **No schema the store accepts stops the build with an exception** `open`, held by no session.
       Run: a sort path naming no key or table, or empty, at a root (its own node, "A sort key's path
       naming no key is a defect, not a generator bug"); a child `@routine` with an argument the
