@@ -18864,7 +18864,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('OUTBOX_BEGIN_FIELDS_INVALID', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTBOX_BEGIN_FIELDS_INVALID',
    'The <outbox> block''s <begin><fields> says which fields write a begin message, and names neither WITH_OUTBOX, every field with @outbox, nor EVERY_MUTATION, every top-level mutation field that can change rows: write one of the two, or remove the element to mean the first.'),
   ('PIVOT_AT_ROOT', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_AT_ROOT',
-   'A field whose parent has no row, a root field or a field of an object a @service returns, carries @pivot, which folds an aggregate of the rows its path reaches into its parent''s row: move the field onto a @table type and read it from there.'),
+   'A field whose parent has no row, a root field or a field of an object a @service or an @externalField returns, carries @pivot, which folds an aggregate of the rows its path reaches into its parent''s row: move the field onto a @table type and read it from there.'),
   ('PIVOT_OFF_HANDED_ROW_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_PIVOT_OFF_HANDED_ROW_UNSUPPORTED',
    'A field of a record handed to graphitron, by a @service for example, carries @pivot, and graphitron generates a pivot only into a row its own statement reads: move the field onto a @table type and return that type, whose rows are read by their keys.'),
   ('PIVOT_PROJECTION_NOT_OBJECT', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_PROJECTION_NOT_OBJECT',

@@ -133,18 +133,18 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column,
  WHERE p.graph_name = ?1
 UNION ALL
 -- A pivot declared a list or a connection, at the field: it answers one object for each row of its
--- parent, a value to each slot, and no list of them. The detail is the field.
+-- parent, a value to each slot, and no list of them.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'LIST_OVER_ONE_VALUE', d.coordinate, d.coordinate
+       'LIST_OVER_ONE_VALUE', CAST(NULL AS VARCHAR), d.coordinate
   FROM graphitron_ast_pivot_entry p
   JOIN graphql_directive_application d
     ON d.graph_name = p.graph_name AND d.source_name = p.source_name
    AND d.source_line = p.source_line AND d.source_column = p.source_column
   JOIN graphitron_field f ON f.graph_name = d.graph_name AND f.coordinate = d.coordinate
-  LEFT JOIN graphitron_field_target ft
-    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
+  JOIN graphitron_field_many fm
+    ON fm.graph_name = f.graph_name AND fm.type_name = f.type_name AND fm.field_name = f.field_name
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE p.graph_name = ?1 AND (f.is_list OR ft.wrapper_type_name IS NOT NULL)
+ WHERE p.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
                     WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name)
 ) x

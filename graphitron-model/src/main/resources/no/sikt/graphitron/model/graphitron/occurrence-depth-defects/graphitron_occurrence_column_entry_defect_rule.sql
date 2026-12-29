@@ -124,6 +124,10 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
    AND NOT EXISTS (SELECT 1 FROM code_jooq_class j WHERE j.class_name = n.start_class)
    AND NOT EXISTS (SELECT 1 FROM code_tuple_class t WHERE t.class_name = n.start_class)
    AND gs.is_jooq_record = FALSE
+   -- A pivot reads the rows its path reaches, never a member: under an object it is PIVOT_AT_ROOT's.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
+                    WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
+                      AND x.kind = 'PIVOT')
    -- A field under a @construct reads the slot its parent's mapping fills, never a member of its own
    -- name; a mapping naming no member is ARGMAPPING_PATH_UNRESOLVED's.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_construct_bound cb
