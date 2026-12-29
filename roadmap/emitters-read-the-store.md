@@ -83,9 +83,11 @@ own: `611a85c3f`, `fd9d8dff6`, `efa14cbac` and `5b375cf30` (R1228 session), and
 `ProjectionCommands.mintSplitPivots` in the sidekick's unlanded P3, taken out before it lands in
 favour of an emitter writing the pivot units. R876 C reports `EmitPlan.servesNodes` (`6ade888f07`)
 as its own and holds it: the node fetcher asks for itself, a `NodeFetcherQuery` in `emit` read where
-the unit is written, so `EmitPlan` loses `servesNodes` and the `QUERY_NODE_FETCHER` row; it starts
-on the R1228 session's word, `FetcherEdgeCommands` naming the same unit, and `servesNodes` is so out
-of step (a). Its `2b5866b17e` took 176 lines out of `plan` and added 17.
+the unit is written, so `EmitPlan` loses `servesNodes` and the `QUERY_NODE_FETCHER` row; it has the
+R1228 session's word to start, in any order, the later of the two to land rebasing `EmitPlan`,
+`FetcherEdgeCommands` naming the same unit, and `servesNodes` is so out of step (a). Its
+`2b5866b17e` took 176 lines out of `plan` and added 17. Steps (a) to (c) come after the R1228
+session's three walk-dissolving nodes, on Alf's order of work as that session reports it.
 
 **Where it stands (2026-12-29).** Emitted from the store: root reads over one table, discriminated
 and faceted roots, Query-root routine reads, the node fetcher, the order methods and their dispatch,
@@ -133,6 +135,8 @@ The walk's read path is gone
     │   ├── A single child is looked up by its keys
     │   └── An inline child whose path step is joined by a condition method is emitted from the store (done)
     ├── A narrowed inline list is emitted from the store
+    ├── An inline child whose path steps by a routine is emitted from the store
+    ├── A child looked up by keys is loaded by the child load
     ├── A node id down a path is projected from the store
     ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
@@ -819,13 +823,28 @@ consider an sql query a private thing and each emitter should have its own").
     "enig. Plan-laget skal dissolves! Det er viktig! Emitters eier sine egne queries. Simplicity rules.":
     the condition method's name is minted emit-side, as `FieldHelperNames` mints the helpers, and
     `ConditionEmitter` and every caller read it there, not through `GeneratedUnits`.
+  * **A child looked up by keys is loaded by the child load** `open` (R1228 session's, 2026-12-29).
+    A `@splitQuery` child whose argument is a `@lookupKey` is loaded by `ChildLoadQuery`, the load
+    binding the shared keyset `LookupKeyset`, the one the root and the narrowed inline list call,
+    beside the parent's key. `ReadAdmission`'s exception `LOOKUP` and the walk's split lookup go.
+    Six coordinates: `Film.actorsBySplitLookup`, `Film.actorsBySplitLookupGenerated`,
+    `Film.info.castByKey`, `Query.filmDetailsBatch.actorsByLookup`, `RoleHolder.rolesByCode` and
+    `TooWide.childrenByKey`. The session's order after the narrowed inline list, as it reports Alf's
+    "Ja" to taking the nodes that dissolve the walk before moving what is in `plan`: this node; then
+    "A node id down a path is projected from the store", which holds Customer back; then "An inline
+    child whose path steps by a routine is emitted from the store", which holds Actor and Film back
+    and with them Language and Store. `LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED` goes once the inline
+    units have flipped and the split lookup is the store's (Alf, as reported: "ok"). Steps (a) to
+    (c) of paying down `plan` follow these three.
   * **An inline child whose path steps by a routine is emitted from the store** `open` (filed on Alf's
-    ruling, 2026-12-29). A child `@routine` list or a scalar down a path stepping by a routine
+    ruling, 2026-12-29). Held by the
+    R1228 session, in the order given under "A child looked up by keys is loaded by the child load". A child `@routine` list or a scalar down a path stepping by a routine
     (`graphitron_join_path_step_routine`) is refused by `ProjectionEmitter.renders(step)`, which renders
     only column pairs and condition methods; the census counts it on `ROUTINE_STEP`. The multiset calls
     the routine with its arguments as call parameters (`taken_by = 'PARAMETER'`), as the root's routine
     read does.
-  * **A node id down a path is projected from the store** `open` (filed on Alf's ruling, 2026-12-27).
+  * **A node id down a path is projected from the store** `open` (filed on Alf's ruling, 2026-12-27). Held by the
+    R1228 session, in the order given under "A child looked up by keys is loaded by the child load".
     A scalar `@nodeId` read down a join path, the census's `SCALAR_PATH` member `Customer.addressNodeId`,
     is the "node id down a path" the projection unit node leaves: the store emitter renders a column
     down a path as a correlated subselect over the steps' column pairs, but not a node id's key
