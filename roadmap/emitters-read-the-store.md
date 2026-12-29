@@ -48,6 +48,22 @@ emitters, and `CommandSeamRatchetTest` counts the generator entry points that ta
 model and the sites that dispatch on its leaves; the first holds nothing back and the second counts
 none before the walk is deleted.
 
+**No landing adds to `plan` (Alf, 2026-12-29).** "Det virker som om noen av sesjonene lager ting i
+plan-laget i stedet for som emitters direkte. Dette strider mot beslutningen om å avvikle
+FCIS-eksperimentet og la emitters kjøre sine egne spørringer." Checked on trunk the same day and
+true: the package `plan` (17 files, 4,441 lines) shrinks in net, and landings still add wiring to
+it. `LauncherRelation.withChildLoads` carries `emit.ChildLoadQuery.Loads` (`611a85c3f`),
+`EmitPlan.framedRoutineWrites` calls `RoutineWriteQuery.read` and `ChildLoadQuery.lifts`
+(`fd9d8dff6`), `EmitPlan.servesNodes` runs a query on the store from `plan` (`6ade888f0`), and
+`LauncherCommands` and `ProjectionCommands` take new arms (`99f0c501a`, `5b375cf30`); `plan` names
+28 classes of `emit`. The ruling of 2026-12-01 stands, "an emitter queries for what it needs; no
+commands, no shell", and binds every landing from here: nothing new in `plan`, no field on a
+relation, no arm in a commands class, no query on the store from there; what a store emitter needs
+it asks for in its own query class, and it is called from where generated units are written. A
+landing that must touch `plan` to flip leaves it smaller, and says in its commit what stayed and
+why. The wiring already there is debt this item pays before it is done, each session reporting its
+own.
+
 **Where it stands (2026-12-29).** Emitted from the store: root reads over one table, discriminated
 and faceted roots, Query-root routine reads, the node fetcher, the order methods and their dispatch,
 `INSERT`, `DELETE` and `UPDATE`, `@service` fields at the root and under an object, root routine
