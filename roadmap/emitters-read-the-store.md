@@ -1184,8 +1184,20 @@ consider an sql query a private thing and each emitter should have its own").
         ranks the participants by type name compared by character code when the store is written
         (`scenarios/participant-rank`: declared `Mid | apple | Zebra`, ranked `Mid`, `Zebra`,
         `apple`, which neither the declaration nor a case-folding collation gives). No reader yet:
-        the page selects it as a number in each branch, and the walk's multi-table root reads it in
-        the same commit, so the walk's order does not change on its own.
+        the page selects it as a number in each branch.
+        Split in two landings by the R1274 session (2026-12-29). The first is the list and the
+        single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
+        narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per
+        type in `ChildLoadEmitter`, the condition per participant through the method
+        `ConditionUnitRenderer` already writes for each binding table, `TABLE_PARTICIPANTS`
+        narrowed to connections, and the walk's batched list branch and
+        `MultiTablePolymorphicEmitter.emitBatchedListMethods` deleted. The second is connections:
+        `TABLE_PARTICIPANTS` goes whole and the walk's batched connection branch with it. The
+        walk's multi-table root reads the rank in the second landing and not with the first
+        (planner, 2026-12-29, on the R1274 session's finding): the root orders and builds its
+        cursor on `__typename`, so the rank changes the cursor text a client holds, which a child
+        list, having no cursor, does not need. It lands as breaking, with the child's connection,
+        so the two order and build cursors alike from one commit. Alf told, not yet heard.
     * **The inline discriminated child is the load.** `done` (2026-12-29, `bdf35e165b`): answer-neutral,
       it landed ahead of the flip under ruling (4) of 2026-12-29, the walk's fetcher having had no
       presence collapse; the `SINGLE_RECORD` exclusion skips a discriminated participant, and the
