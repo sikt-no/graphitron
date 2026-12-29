@@ -1118,6 +1118,13 @@ consider an sql query a private thing and each emitter should have its own").
         support is the store's condition units, which the page calls per branch, so nothing is built
         in `MultiTablePolymorphicEmitter`. A condition on a child over participants, which the walk
         does not apply today, is rendered per branch or refused, never dropped.
+        Landed first (`8fbd4bca9f`): the order among participants is stored.
+        `graphitron_occurrence_participant.participant_rank`, from 1 per occurrence and unique,
+        ranks the participants by type name compared by character code when the store is written
+        (`scenarios/participant-rank`: declared `Mid | apple | Zebra`, ranked `Mid`, `Zebra`,
+        `apple`, which neither the declaration nor a case-folding collation gives). No reader yet:
+        the page selects it as a number in each branch, and the walk's multi-table root reads it in
+        the same commit, so the walk's order does not change on its own.
     * **The inline discriminated child is the load.** `done` (2026-12-29, `bdf35e165b`): answer-neutral,
       it landed ahead of the flip under ruling (4) of 2026-12-29, the walk's fetcher having had no
       presence collapse; the `SINGLE_RECORD` exclusion skips a discriminated participant, and the
