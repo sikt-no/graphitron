@@ -593,8 +593,8 @@ consider an sql query a private thing and each emitter should have its own").
     no table that exists, or neither, is `ELEMENT_UNRESOLVED` at the element, at any place in the
     path and in an `@order` as in a `@defaultOrder`; a path of no elements is `REFERENCE_PATH_EMPTY`
     at the `fields` element. Pinned by `defects/sort-key-path-names-nothing`.
-  * **A path element naming a key and a table that disagree is a defect** `open`, held by no
-    session; Alf's to rule. An element giving both `key` and `table`, one misspelled or pointing
+  * **A path element naming a key and a table that disagree is a defect** `open`, held by the
+    sidekick after P3. Ruled by Alf on 2026-12-29: "4. Avvis". An element giving both `key` and `table`, one misspelled or pointing
     elsewhere, follows the other with no defect, alike for `@reference` and a sort path: `{key:
     "no_such", table: "film"}` goes by the one key to `film`, and `{key: "inventory_film_id_fkey",
     table: "store"}` lands on `film`. Measured in the model's facts on 2026-12-29.
@@ -817,6 +817,11 @@ consider an sql query a private thing and each emitter should have its own").
       `ProjectionFlip` no longer counts the pivot's type as a callee. A pivot occurrence with no
       pivot row on a graph the store accepts is an invariant failure. A test compiles the emitted
       unit and calls it.
+    * **A `@pivot` under a nested type is deferred or supported by the store** `open`, held by no
+      session. Found by the sidekick writing P3 on 2026-12-29: only the walk refuses it
+      (`GraphitronSchemaValidator`, "not yet supported under NestingField") and the store says
+      nothing, so the walk's refusal cannot be deleted until the store states a deferral for the
+      form or renders it.
     * **P4. A pivot's author errors are stored defects** `open`. The walk's pivot refusals still
       stop the build; each becomes a defect a stage writes, so the store's verdict alone accepts or
       refuses a pivot, and the walk's refusals stay until all of it has landed and go together.
@@ -1582,10 +1587,11 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       aside for a service's list, `LIST_ORDER_UNDETERMINED` for every handed list. No example schema
       field is hit. The order itself is pinned by execution tests for the root list, the child list,
       the getter's list and the payload's list. The first ruling stands for every list graphitron
-      itself reads. Open, Alf's to rule: whether an order directive on a list from an
-      `@externalField`'s object is refused too, where it never works and is accepted today; and a
-      type reached both from a service and from a table row, which is refused at the field although
-      the order would hold under the row. Left standing: `ORDER_INPUT_SHAPE`, `ORDER_INPUT_LIST`,
+      itself reads. Ruled by Alf on 2026-12-29, to the sidekick: an order directive on a list from
+      an `@externalField`'s object is refused too ("1. Sortering på lister fra externalField skal
+      avvises, dette er samme regel som lister fra service"), owed and held by the sidekick after
+      P3; and a type reached both from a service and from a table row stays refused at the field
+      ("2. Behold avvisning"), although the order would hold under the row. Left standing: `ORDER_INPUT_SHAPE`, `ORDER_INPUT_LIST`,
       `ORDER_ON_LOOKUP` and the connection refusals can be drawn beside `ORDER_ON_SERVICE` on one
       field.
     * **No schema the store accepts stops the build with an exception** `done` for the shapes found
@@ -2029,8 +2035,10 @@ the store is not, each emitter's query being its own.
       which had grown past the union depth ceiling. The right read is "A read across a tenant's
       tables and global ones is decided in the store".
     * **An `@asConnection` list under a tenant's row over a global table runs on the key with no
-      tenant** `open`, held by no session; Alf's to rule, with a record an `@externalField` hands
-      over, which starts as the refused payload fields do and is not judged. Such a list gets its
+      tenant** `open`, held by the sidekick after P3, with a record an `@externalField` hands
+      over, which starts as the refused payload fields do and is not judged. Ruled by Alf on
+      2026-12-29 ("3. Ja"): both are run against a database per tenant, and refused where they
+      read wrong. Such a list gets its
       connection `INHERIT`, not `UNSCOPED`, so it reads the global table in the tenant's database,
       against `tenant-scoping.adoc` ("Every read of a global table runs on the key with no tenant").
       Read from the model's facts (`Film.actorsPaged` over `film_actor` to `actor`) on 2026-12-29,
