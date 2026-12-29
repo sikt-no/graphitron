@@ -380,7 +380,7 @@ public final class EntryDefects {
     /**
      * The keys and lift defects' rule, {@link OccurrenceDepthDefects}. The stage raises its other
      * families from rules of their own beside it, {@link #RESULT_SHAPES}, {@link #ROUTINE_RETURNS}, {@link #COLUMNS},
-     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
+     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #PIVOT_PARENTS}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
      * at every level of its nesting, so no rule nests one deeper than seven.
      */
     public static final Rule DEPTHS = Rule.file("graphitron", "occurrence-depth-defects",
@@ -426,6 +426,11 @@ public final class EntryDefects {
     public static final Rule ROUTINE_READ_PAYLOADS =
         Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_routine_read_entry_defect_rule");
+
+    /** A {@code @pivot} whose parent is no row a statement of graphitron's reads. */
+    public static final Rule PIVOT_PARENTS =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_pivot_entry_defect_rule");
 
     /** A {@code @splitQuery} that changes nothing, the field's rows being fetched on their own anyway. */
     public static final Rule SPLIT_QUERIES =

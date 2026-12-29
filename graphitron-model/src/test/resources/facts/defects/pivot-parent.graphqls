@@ -1,0 +1,56 @@
+# A @pivot folds one object of aggregates into the row of its parent. Declared a list or a connection it
+# lists what is one value: LIST_OVER_ONE_VALUE at the field, inline and split alike. On a root field,
+# and under an object a @service returns, there is no row to fold it into: PIVOT_AT_ROOT at the @pivot.
+# Under the film record a @service hands over there is one no statement of graphitron's reads, valid and
+# not generated: PIVOT_OFF_HANDED_ROW_UNSUPPORTED. Shared.titles is reached under Film, where it is a
+# pivot, and under the @service's object, where it is not, and draws its one row for the second.
+#
+# The near misses draw nothing: Film.single, Nested.titles, whose plain parent is Film's row, and
+# Unreached.titles, which nothing returns. Query.many is a root field alone, its list no second
+# mistake, and Written.titles is WRITE_RESULT_HOLDS_ONLY_KEYS alone.
+
+type Film @table(name: "film") {
+  title: String
+  single: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  many: [Titles!] @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  manySplit: [Titles] @splitQuery @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  paged: [Titles] @asConnection @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  nested: Nested
+  shared: Shared
+}
+type Nested { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
+type Shared { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
+type Held { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
+type Handed { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
+type Unreached { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
+type Written {
+  film: Film
+  titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+}
+type Titles { nob: String }
+
+type Query {
+  films: [Film!]!
+  many: [Titles] @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  held(filmId: Int!): Held
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
+  shared(filmId: Int!): Shared
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
+  handed: Handed
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+}
+
+input FilmInput { title: String! languageId: Int! @field(name: "language_id") }
+type Mutation { write(in: FilmInput!): Written @mutation(typeName: INSERT, table: "film") }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'PIVOT%' OR code IN ('LIST_OVER_ONE_VALUE', 'WRITE_RESULT_HOLDS_ONLY_KEYS')", rows: """
+  code,                             coordinate
+  LIST_OVER_ONE_VALUE,              Film.many
+  LIST_OVER_ONE_VALUE,              Film.manySplit
+  LIST_OVER_ONE_VALUE,              Film.paged
+  PIVOT_AT_ROOT,                    Query.many
+  PIVOT_AT_ROOT,                    Held.titles
+  PIVOT_AT_ROOT,                    Shared.titles
+  PIVOT_OFF_HANDED_ROW_UNSUPPORTED, Handed.titles
+  WRITE_RESULT_HOLDS_ONLY_KEYS,     Written.titles
+  """)

@@ -131,6 +131,22 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column,
   JOIN graphql_field_element fe ON fe.graph_name = d.graph_name AND fe.coordinate = d.coordinate
   JOIN graphql_root_operation ro ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
  WHERE p.graph_name = ?1
+UNION ALL
+-- A pivot declared a list or a connection, at the field: it answers one object for each row of its
+-- parent, a value to each slot, and no list of them. The detail is the field.
+SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
+       'LIST_OVER_ONE_VALUE', d.coordinate, d.coordinate
+  FROM graphitron_ast_pivot_entry p
+  JOIN graphql_directive_application d
+    ON d.graph_name = p.graph_name AND d.source_name = p.source_name
+   AND d.source_line = p.source_line AND d.source_column = p.source_column
+  JOIN graphitron_field f ON f.graph_name = d.graph_name AND f.coordinate = d.coordinate
+  LEFT JOIN graphitron_field_target ft
+    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
+  JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
+ WHERE p.graph_name = ?1 AND (f.is_list OR ft.wrapper_type_name IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
+                    WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name)
 ) x
  WHERE NOT EXISTS (SELECT 1 FROM graphitron_claim_contender o
                     WHERE o.graph_name = x.graph_name AND o.coordinate = x.pivot_coordinate
