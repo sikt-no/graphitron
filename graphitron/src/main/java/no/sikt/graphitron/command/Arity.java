@@ -15,6 +15,6 @@ package no.sikt.graphitron.command;
 public enum Arity {
     /** Many rows: a subselect honours the field's own runtime limit, a fetcher fetches a result. */
     LIST,
-    /** At most one row: a subselect caps at {@code .limit(1)} and its reader unwraps. */
+    /** At most one row: a subselect caps at {@code .limit(2)} and its reader unwraps the one row, failing on a second. */
     SINGLE
 }

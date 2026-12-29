@@ -235,10 +235,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_table", whe
   Stream.eventsWhere, public.jti_event
   """)
 
-# The child load takes every connection and list here, the faceted connection included: no read exclusion
-# names one. EventRow.stream, the same hop as EventRow.streams read as one record, is the near miss: a
-# single child stays on the walk until the inline single child moves to the store with it.
-extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Stream.%' OR coordinate LIKE 'EventRow.%' OR coordinate LIKE 'Film.%'", rows: """
-  coordinate,      exclusion
-  EventRow.stream, SINGLE_RECORD
-  """)
+# The child load takes every read here, the faceted connection included, and EventRow.stream, the same hop
+# as EventRow.streams read as one record: no read exclusion names one.
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion", where: "coordinate LIKE 'Stream.%' OR coordinate LIKE 'EventRow.%' OR coordinate LIKE 'Film.%'")

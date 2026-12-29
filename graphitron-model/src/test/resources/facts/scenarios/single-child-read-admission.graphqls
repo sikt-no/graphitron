@@ -1,15 +1,13 @@
 # Which single children read off a selected row the store loads and which it holds back, each field
 # paired with the near miss beside it.
 #
-# A non-null single child is never answered absent, so the store's rule and the walk's answer it alike
-# and the store loads it: Film.languageRequired over the film's own foreign key, and
-# Film.inventoryRequired down a path to many rows, whose key reaching two rows fails at run time rather
-# than answering the first. Film.language, the same hop nullable, is held back (SINGLE_RECORD): the walk
-# answers it absent also where the row it reaches holds nothing, and it is loaded with the inline single
-# child. A @pivot's row is no page the store loads, nullable or not: Film.titlesRequired is held back
-# (PIVOT), and Film.titles both PIVOT and SINGLE_RECORD. A nullable single child over participants a
-# discriminator tells apart, Film.content, is absent only where its read finds no row, in the walk as in
-# the store, so it is loaded. Filtered, by an argument on the shared table's column
+# A single child is answered absent exactly where its read finds no row, so the store loads every one
+# off a selected row, nullable or not: Film.languageRequired and Film.language over the film's own
+# foreign key, and Film.inventoryRequired down a path to many rows, whose key reaching two rows fails at
+# run time rather than answering the first. A @pivot's row is no page the store loads, nullable or not:
+# Film.titlesRequired and Film.titles are held back (PIVOT). A nullable single child over participants a
+# discriminator tells apart, Film.content, is loaded the same way. Filtered, by an argument on the
+# shared table's column
 # (Film.contentTitled) or an argument's @condition (Film.contentByPrefix), it is loaded all the same:
 # the load folds the condition method over the shared table, so the field answers the one row left once
 # its rows are filtered, null where none is left, and fails where two are.
@@ -58,9 +56,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coor
 
 extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
   coordinate,          exclusion
-  Film.language,       SINGLE_RECORD
   Film.titles,         PIVOT
-  Film.titles,         SINGLE_RECORD
   Film.titlesRequired, PIVOT
   """)
 

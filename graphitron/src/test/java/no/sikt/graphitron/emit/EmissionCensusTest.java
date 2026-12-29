@@ -490,8 +490,8 @@ class EmissionCensusTest {
                 "FilmInlineBundle", "FilmOriginalLanguage", "FilmProjectedLeaves", "FilmSameRowNest",
                 "FilmSpokenLanguage", "FilmSummary", "HostLabels", "HostLabelsComputed", "HostLabelsMixed",
                 "HostOrigin", "OccupantLocation", "StockSheet", "TranslatedTexts"))
-            // PresenceHost's unit is emitted, but the single children it reads inline are read by the
-            // walk's readers, so it stays the walk's.
+            // PresenceHost's unit is emitted, but the single children it reads inline, PresenceDetail
+            // and PresenceDetailNode, nest nothing, so their units stay the walk's and it stays with them.
             .containsEntry("UNIT_NOT_FLIPPED", List.of("PresenceDetailRefs", "PresenceHoldings",
                 "PresenceHoldingsSplit"))
             // Film.info.meta and Film.projected.inner.
@@ -523,16 +523,19 @@ class EmissionCensusTest {
             .containsExactlyInAnyOrder(
                 "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.categoryFilmCountsConnection",
                 "Actor.filmCountsByCategory", "Actor.recentFilmsConnection", "Actor.recentFilmsSplit",
-                "ActorMember.films", "ConverterOrg.campuses", "Customer.addressSplitRequired", "DivergedRefOrg.splitChildren",
+                "ActorMember.films", "ConverterCampus.organisation", "ConverterOrg.campuses", "Customer.addressSplit",
+                "Customer.addressSplitRequired", "Customer.storeAddressSplit", "DivergedRefChild.splitOrganisation",
+                "DivergedRefOrg.splitChildren",
                 "EventStream.events", "EventStream.eventsByTitle",
                 "TooWide.children",
-                "EventStream.eventsTitled", "FanOwner.fanItemsConnection", "Film.actorsByCondition",
+                "EventStream.eventsTitled", "FanAlpha.targetLoaded", "FanBeta.targetLoaded", "FanOwner.fanItemsConnection",
+                "Film.actorsByCondition",
                 "Film.actorsConnection", "Film.actorsExceptEdFaceted", "Film.actorsFaceted",
                 "Film.actorsOrderedBySplit", "Film.actorsOrderedConnection", "Film.actorsViaJunctionCondition",
                 "Film.castCategoryFilmCounts", "Film.filmContent", "Film.filmContentByPrefix",
                 "Film.filmContentTitled", "Film.filmContents", "Film.filmContentsByFilmTitle",
                 "Film.filmContentsConnection", "Film.filmContentsFaceted", "Film.info.cast",
-                "Film.info.castFaceted", "Film.soleInventory", "Film.stock.items", "FilmActor.categoryFilmCounts", "FilmInventory.films",
+                "Film.info.castFaceted", "Film.sameRowSplit", "Film.soleInventory", "Film.stock.items", "FilmActor.categoryFilmCounts", "FilmInventory.films",
                 "Inventory.filmCardData.film", "Inventory.filmCardDataMaybeMissing.film", "Language.films",
                 "Language.filmsByMixedFilterSplit", "Language.filmsByOriginalLanguage",
                 "Language.filmsByRentalRate", "Language.filmsListByOriginalLanguage", "Language.filmsLoad",
@@ -591,7 +594,8 @@ class EmissionCensusTest {
                 "Mutation.updateFilmsWithOriginalLanguages.originalLanguages",
                 "Mutation.updateInventoryItem.inventoryItem", "Mutation.updateInventoryItems.inventoryItems",
                 "Mutation.updateInventoryUnit.inventoryUnit", "Mutation.updateInventoryUnits.inventoryUnits",
-                "PartyCircle.members", "PresenceHost.holdingsSplit.items", "Query.actorFilmsPayload.films",
+                "PartyCircle.members", "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit",
+                "PresenceHost.holdingsSplit.items", "Query.actorFilmsPayload.films",
                 "Query.categoryKeys.children", "Query.categoryKeys.parent", "Query.filmDetailsBatch.inventories",
                 "Query.filmDetailsBatch.language", "Query.filmKeysBatch.language",
                 "Query.nestedRecentlyCreatedFilms.films", "Query.recentlyCreatedFilmsBatched.films",
@@ -604,25 +608,16 @@ class EmissionCensusTest {
                 "Query.recentlyCreatedFilmsOutOfKeyOrder.filmsPrefixed",
                 "Query.sharedFilmsPayloads.films", "RoleAssignment.peers", "RoleHolder.roles", "SplitParent.tags",
                 "Store.customersByAddressDistrictSplit", "Store.customersByFirstNameSplit",
-                "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.stock.items");
+                "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.manager", "Store.stock.items",
+                "SplitFilterParent.targetSplit");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
             excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate)));
         excluded.values().forEach(java.util.Collections::sort);
         assertThat(excluded)
-            // Each read counts under every exclusion that holds for it, the store stating them all.
-            // One record of a nullable field off a parent the store selected, which it loads with the
-            // inline single child rather than ahead of it; a non-null one, Customer.addressSplitRequired
-            // and Film.soleInventory, is loaded, and so is one over participants a discriminator tells
-            // apart, Film.filmContent. One under records a producer handed is the KEY and
-            // TABLE_PARTICIPANTS exclusions' below.
-            .containsEntry("SINGLE_RECORD", List.of(
-                "Category.parentRef", "ConverterCampus.organisation", "Customer.addressSplit",
-                "Customer.storeAddressSplit", "DivergedRefChild.polyOrg", "DivergedRefChild.splitOrganisation",
-                "FanAlpha.targetLoaded", "FanBeta.targetLoaded", "Film.firstByCondition",
-                "Film.firstMemberViaJunction", "Film.pricesSplit", "Film.sameRowSplit", "Film.titleTranslationsSplit",
-                "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit",
-                "SplitFilterParent.targetSplit", "Store.contact", "Store.manager"))
+            // Each read counts under every exclusion that holds for it, the store stating them all. One
+            // record off a parent the store selected is loaded, nullable or not, but under the exclusions
+            // below.
             // A @pivot's row, which the walk's batched pivot reads, nullable or not.
             .containsEntry("PIVOT", List.of("Film.pricesSplit", "Film.titleTranslationsSplit"))
             // A path ending in a table-valued routine's rows, read as a type bound to no table; one stepping
@@ -645,7 +640,7 @@ class EmissionCensusTest {
             .containsEntry("LOOKUP", List.of(
                 "Film.actorsBySplitLookup", "Film.actorsBySplitLookupGenerated", "Film.info.castByKey",
                 "Query.filmDetailsBatch.actorsByLookup", "RoleHolder.rolesByCode", "TooWide.childrenByKey"))
-            .containsOnlyKeys("SINGLE_RECORD", "PIVOT", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "LOOKUP");
+            .containsOnlyKeys("PIVOT", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "LOOKUP");
     }
 
     /**

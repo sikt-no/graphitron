@@ -260,68 +260,27 @@ public record GraphitronSchema(
     }
 
     /**
-     * The presence of an object of type {@code typeName}: the {@link Presence} rule's leaves over
-     * every field of the type, whatever the query selects, or the field that blocks the collapse.
-     * A pure per-type fold over this schema's own components (the {@link #nestingReach}
-     * precedent), read by both the projection producer, which projects the presence columns and
-     * the probe, and the fetcher emitter, which checks them, so the two cannot disagree. A
-     * same-table cycle terminates because a reference child is a probe over its target's column
-     * leaves, which never recurses into the target's own references.
+     * The {@link Presence.ParentConnections} lookup over this schema, read off its tenant bindings:
+     * a {@code @splitQuery} child shares its parent's connection when the build is single-tenant or
+     * the child {@linkplain no.sikt.graphitron.rewrite.model.TenantBinding.Inherited inherits} its
+     * parent's tenant; any other arm routes it to a connection whose database may not hold the
+     * parent's tables, so a probe of it cannot run in the parent's statement.
      */
-    public Presence.SubtreePresence presenceOf(String typeName) {
-        // A store-owned field stays in, blocking the collapse as any service child does.
-        var fields = fieldsOf(typeName).stream()
-            .filter(f -> f instanceof no.sikt.graphitron.rewrite.model.ChildField
-                || f instanceof GraphitronField.StoreOwnedField)
-            .toList();
-        return Presence.SubtreePresence.over(fields, presenceLookup());
-    }
-
-    /**
-     * The {@link Presence.TypeFields} lookup over this schema: its fields by type, and its tenant
-     * bindings for whether a {@code @splitQuery} child shares its parent's connection. One does
-     * when the build is single-tenant or the child {@linkplain
-     * no.sikt.graphitron.rewrite.model.TenantBinding.Inherited inherits} its parent's tenant; any
-     * other arm routes it to a connection whose database may not hold the parent's tables, so a
-     * probe of it cannot run in the parent's statement.
-     */
-    public Presence.TypeFields presenceLookup() {
-        return new Presence.TypeFields() {
-            @Override public List<? extends GraphitronField> of(String typeName) {
-                return fieldsOf(typeName);
-            }
-
-            @Override public boolean sharesParentConnection(
-                    no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField field) {
-                var binding = tenantBindingOf(field.parentTypeName(), field.name());
-                return binding == null
-                    || binding instanceof no.sikt.graphitron.rewrite.model.TenantBinding.Inherited;
-            }
+    public Presence.ParentConnections presenceLookup() {
+        return field -> {
+            var binding = tenantBindingOf(field.parentTypeName(), field.name());
+            return binding == null
+                || binding instanceof no.sikt.graphitron.rewrite.model.TenantBinding.Inherited;
         };
     }
 
     /**
-     * The null contract of a single-object child the {@link Presence} rule decides: a nesting
-     * field over its own per-edge fields, a child with a table of its own over its return type's
-     * {@link #presenceOf presence}. A batched child of a producer-handed record (a
-     * {@code @service} or DML payload's data field) is outside the rule and always an object.
-     *
-     * @throws IllegalArgumentException for a field kind the rule does not reach
+     * The null contract of a nesting field, the one field kind the {@link Presence} rule decides:
+     * over its own per-edge fields, with this schema's {@link #presenceLookup lookup}. A child with
+     * a table of its own is outside it, null exactly where its read finds no row.
      */
-    public Presence.NullContract nullContractOf(no.sikt.graphitron.rewrite.model.ChildField field) {
-        return switch (field) {
-            case no.sikt.graphitron.rewrite.model.ChildField.NestingField nf -> nf.nullContract(presenceLookup());
-            case no.sikt.graphitron.rewrite.model.ChildField.TableField tf ->
-                Presence.NullContract.of(tf.returnType().wrapper(), presenceOf(tf.returnType().returnTypeName()));
-            case no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf
-                    when btf.sourceShape() == no.sikt.graphitron.rewrite.model.SourceShape.Record ->
-                new Presence.NullContract.AlwaysObject(new Presence.NullContract.Reason.RecordSource());
-            case no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField btf ->
-                Presence.NullContract.of(btf.returnType().wrapper(), presenceOf(btf.returnType().returnTypeName()));
-            default -> throw new IllegalArgumentException(
-                "the presence rule does not reach '" + field.qualifiedName() + "' ("
-                + field.getClass().getSimpleName() + ")");
-        };
+    public Presence.NullContract nullContractOf(no.sikt.graphitron.rewrite.model.ChildField.NestingField field) {
+        return field.nullContract(presenceLookup());
     }
 
     /**

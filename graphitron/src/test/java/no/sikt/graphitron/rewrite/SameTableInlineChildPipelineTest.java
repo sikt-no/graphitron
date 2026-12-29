@@ -2,13 +2,9 @@ package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.command.CallWrap;
-import no.sikt.graphitron.command.Contribution;
 import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.rewrite.model.On;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
-import no.sikt.graphitron.rewrite.model.Presence.NullContract;
-import no.sikt.graphitron.rewrite.model.Presence.PresenceLeaf;
 import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Nested;
@@ -16,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -498,130 +493,6 @@ class SameTableInlineChildPipelineTest {
                             k -> assertSelfKey(k.on(), "category_id", "parent_category_id")));
             assertThat(errorsAt(schema, "Category.parentLink")).isEmpty();
             assertThat(errorsAt(schema, "Category.links")).isEmpty();
-        }
-    }
-
-    @Nested
-    class NullContractOverTheReturnType {
-
-        private static NullContract contractOf(GraphitronSchema schema, String type, String fieldName) {
-            return schema.nullContractOf((ChildField.TableField) schema.field(type, fieldName));
-        }
-
-        @Test
-        void columnLeaves_collapseWhenAbsent() {
-            var schema = TestSchemaHelper.buildSchema("""
-                type FilmYears @table(name: "film") {
-                    releaseYear: Int @field(name: "release_year")
-                    originalLanguageId: Int @field(name: "original_language_id")
-                }
-                type Film @table(name: "film") {
-                    title: String
-                    years: FilmYears @reference(path: [{key: "film_pkey"}])
-                }
-                type Query { films: [Film!]! }
-                """);
-
-            assertThat(contractOf(schema, "Film", "years"))
-                .isInstanceOfSatisfying(NullContract.CollapsesWhenAbsent.class, c ->
-                    assertThat(c.columnLeaves()).extracting(PresenceLeaf.Columns::columns)
-                        .extracting(cols -> cols.getFirst().sqlName())
-                        .containsExactly("release_year", "original_language_id"));
-        }
-
-        @Test
-        void nonNullField_alwaysObject() {
-            var schema = TestSchemaHelper.buildSchema(SAME_ROW + """
-                type Film @table(name: "film") {
-                    title: String
-                    sameRow: FilmSameRow! @reference(path: [{key: "film_pkey"}])
-                }
-                type Query { films: [Film!]! }
-                """);
-
-            assertThat(contractOf(schema, "Film", "sameRow"))
-                .isEqualTo(new NullContract.AlwaysObject(new NullContract.Reason.NonNull()));
-        }
-
-        @Test
-        void listChild_probesInsideTheMultiset() {
-            var schema = TestSchemaHelper.buildSchema("""
-                type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
-                type FilmCast @table(name: "film") {
-                    title: String
-                    actors: [Actor!]! @reference(path: [
-                        {key: "film_actor_film_id_fkey"},
-                        {key: "film_actor_actor_id_fkey"}
-                    ])
-                }
-                type Film @table(name: "film") {
-                    title: String
-                    cast: FilmCast @reference(path: [{key: "film_pkey"}])
-                }
-                type Query { films: [Film!]! }
-                """);
-
-            assertThat(contractOf(schema, "Film", "cast"))
-                .isInstanceOfSatisfying(NullContract.CollapsesWhenAbsent.class, c ->
-                    assertThat(c.probed()).singleElement()
-                        .isInstanceOfSatisfying(PresenceLeaf.Probe.class, p -> assertThat(p.field().name()).isEqualTo("actors")));
-            var wrap = (CallWrap.Multiset) ((Contribution.Call) ProjectionRenderTestSupport.contribution(
-                schema, DEFAULT_OUTPUT_PACKAGE, "Film", "cast")).wrap();
-            assertThat(wrap.presence()).extracting(c -> c.sqlName()).containsExactly("title");
-            assertThat(wrap.probe()).isPresent();
-        }
-
-        @Test
-        void namesInEveryLanguageShape_columnsAndAReference_collapsesThroughItsProbe() {
-            // The sis Karakter.navnAlleSprak shape, migrated to the primary-key reference: a
-            // nullable same-table child whose type reads columns of the parent row and also holds
-            // a reference, which counts by the row it reaches, not by its join column.
-            var schema = TestSchemaHelper.buildSchema("""
-                type Language @table(name: "language") { name: String }
-                type FilmNames @table(name: "film") {
-                    nb: String @field(name: "title")
-                    en: String @field(name: "description")
-                    language: Language @reference(path: [{key: "film_original_language_id_fkey"}])
-                }
-                type Film @table(name: "film") {
-                    title: String
-                    names: FilmNames @reference(path: [{key: "film_pkey"}])
-                }
-                type Query { films: [Film!]! }
-                """);
-
-            assertThat(contractOf(schema, "Film", "names"))
-                .isInstanceOfSatisfying(NullContract.CollapsesWhenAbsent.class, c -> {
-                    assertThat(c.presenceColumns()).extracting(col -> col.sqlName())
-                        .containsExactly("title", "description");
-                    assertThat(c.probed()).singleElement()
-                        .isInstanceOfSatisfying(PresenceLeaf.Probe.class, p -> assertThat(p.targetColumns()).extracting(col -> col.sqlName())
-                            .containsExactly("name"));
-                });
-        }
-
-        @Test
-        void sameTableCycle_overTwoPrimaryKeyReferences_terminates() {
-            var schema = TestSchemaHelper.buildSchema("""
-                type FilmProfile @table(name: "film") {
-                    title: String
-                    film: Film @reference(path: [{key: "film_pkey"}])
-                }
-                type Film @table(name: "film") {
-                    title: String
-                    profile: FilmProfile @reference(path: [{key: "film_pkey"}])
-                }
-                type Query { films: [Film!]! }
-                """);
-
-            assertThat(schema.field("FilmProfile", "film")).isInstanceOf(ChildField.TableField.class);
-            assertThat(contractOf(schema, "Film", "profile"))
-                .isInstanceOfSatisfying(NullContract.CollapsesWhenAbsent.class, c -> {
-                    assertThat(c.presenceColumns()).extracting(col -> col.sqlName()).containsExactly("title");
-                    assertThat(c.probed()).singleElement()
-                        .isInstanceOfSatisfying(PresenceLeaf.Probe.class, p -> assertThat(p.field().name()).isEqualTo("film"));
-                });
-            assertThat(errorsAt(schema, "Film.profile")).isEmpty();
         }
     }
 }

@@ -477,7 +477,7 @@ class NestingFieldValidationTest {
         var schema = twoParentSchema(List.of(filmNames), List.of(adNames));
         assertThat(validate(schema)).extracting(ValidationError::message).isEmpty();
         for (var site : List.of(filmNames, adNames)) {
-            assertThat(site.nullContract(Presence.TypeFields.none()))
+            assertThat(site.nullContract(Presence.ParentConnections.none()))
                 .isInstanceOfSatisfying(Presence.NullContract.CollapsesWhenAbsent.class, c ->
                     assertThat(c.leaves()).extracting(l -> ((Presence.PresenceLeaf.Computed) l).field().name())
                         .containsExactly("en", "nb"));

@@ -33,7 +33,7 @@ type FilmCategory @table(name: "film_category") {
     @reference(path: [{key: "film_category_category_id_fkey"}, {condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
       method: "categoryToParent"}}])
-  # The same row again, absent where the one value read off it is, which is the existence of a parent.
+  # The same row again, found for every film category, its one value read down a path to the parent.
   parentage: FilmCategoryParentage @reference(path: [{key: "film_category_pkey"}])
 }
 

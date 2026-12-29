@@ -771,13 +771,13 @@ public final class ProjectionEmitter {
 
     /**
      * A single child read inline as the readers read one: a multiset of the listed type's unit over
-     * the table the steps land on, correlated to the unit's row and narrowed by its lookup keys, at most
-     * one row of it. Each key's value is read once off the field's arguments, an input object's field off
+     * the table the steps land on, correlated to the unit's row and narrowed by its lookup keys, null
+     * exactly where it finds no row. Each key's value is read once off the field's arguments, an input object's field off
      * the object it takes, absent where the object is: a column key's value read at its column as the
      * store states its conversion, and a node id decoded through {@link NodeIdDecodeEmitter} onto the
      * columns it lands on, an id that does not decode failing the field. A key with no value matches no
-     * row. Its keys identify a row, or its path reaches one row; a path that fans out reads its first
-     * row, as the walk's does.
+     * row. Its keys identify a row, or its path reaches one row; a path that fans out reads two rows, so
+     * the field's reader fails where a second comes back rather than answering the first.
      */
     private static CodeBlock singleRow(ProjectionQuery.Arm arm, ClassName occurrences, String outputPackage) {
         var steps = arm.steps();
@@ -835,7 +835,7 @@ public final class ProjectionEmitter {
         }
         select.add(".where($L)$L", on(steps.get(0), "table", "x0"), rowGate(arm));
         matches.forEach(select::add);
-        select.add(".limit(1)");
+        select.add(".limit(2)");
         body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         return body.unindent().add("}\n").build();

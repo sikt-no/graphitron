@@ -17,6 +17,7 @@ import org.jooq.ExecuteListener;
 import org.jooq.Query;
 import org.jooq.Record;
 import org.jooq.Record1;
+import org.jooq.Record2;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.jooq.impl.DefaultExecuteListenerProvider;
@@ -31,7 +32,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The batched rows method and the child list and connection loads of the fact scenario
+ * The child list, connection and single loads of the fact scenario
  * {@code batch-key-restriction.graphqls}, called directly against the shared database. Each is a target lift over the grouping view
  * {@code actor_category_film_count_keyed}, so its statement restricts the view's key columns to the
  * batch's values beside the parent-input join. The restriction is redundant by construction, so
@@ -114,18 +115,30 @@ class BatchKeyRestrictionExecutionTest {
 
     @Test
     void aTwoColumnKeyReadsExactlyEachParentsOwnRow_noRowTheColumnsCrossInto() {
-        // The restriction is one qualifier per key column, actor_id in (1, 2) and category_id in
-        // (1, 4), which admits (1, 4) and (2, 1) as well. (1, 4) is a row of the view; neither
-        // parent may receive it, the parent-input join pairing the columns exactly.
-        List<Record> rows = ActorCategoryFilmCountFetchers.rowsSameRow(
-            List.of(DSL.row(1, 1), DSL.row(2, 4)),
-            env(TestDatabase.dsl(), Map.of(), countFields("ActorCategoryFilmCountRow")));
+        // A single child the store loads: one qualifier per key column, actor_id in (1, 2) and
+        // category_id in (1, 4), which admits (1, 4) and (2, 1) as well. (1, 4) is a row of the view;
+        // neither parent may receive it, the parent-input join pairing the columns exactly.
+        var first = countRow(1, 1);
+        var second = countRow(2, 4);
+        Map<Record2<Integer, Integer>, Record> rows = ActorCategoryFilmCountFetchers.sameRow$Load(
+            new LinkedHashSet<>(List.of(first, second)),
+            env(TestDatabase.dsl(), Map.of(), Selection.of(
+                new Selected("actorId", "actorId", List.of("ActorCategoryFilmCountRow")),
+                new Selected("categoryId", "categoryId", List.of("ActorCategoryFilmCountRow")),
+                new Selected("filmCount", "filmCount", List.of("ActorCategoryFilmCountRow")))),
+            TestDatabase.dsl());
 
         assertThat(rows).hasSize(2);
-        assertThat(rows.get(0).get("actor_id", Integer.class)).isEqualTo(1);
-        assertThat(countOf(rows.get(0))).isEqualTo("1:1");
-        assertThat(rows.get(1).get("actor_id", Integer.class)).isEqualTo(2);
-        assertThat(countOf(rows.get(1))).isEqualTo("4:2");
+        assertThat(rows.get(first).get("actor_id", Integer.class)).isEqualTo(1);
+        assertThat(countOf(rows.get(first))).isEqualTo("1:1");
+        assertThat(rows.get(second).get("actor_id", Integer.class)).isEqualTo(2);
+        assertThat(countOf(rows.get(second))).isEqualTo("4:2");
+    }
+
+    /** A count row's key, as the load reads it off the parent's row. */
+    private static Record2<Integer, Integer> countRow(int actorId, int categoryId) {
+        return DSL.using(SQLDialect.POSTGRES).newRecord(DSL.field(DSL.name("actor_id"), Integer.class),
+            DSL.field(DSL.name("category_id"), Integer.class)).values(actorId, categoryId);
     }
 
     @Test

@@ -347,25 +347,8 @@ public final class ProjectionUnitRenderer {
         // The subquery's own WHERE confines the callee's rows, so it is handed no gate of its own.
         var callee = ProjectionCall.fromOccurrences(c.callee(), CodeBlock.of("entry.getValue()"),
             CodeBlock.of("$L", terminalAlias), NO_ROW_GATE, outputPackage, c.calleeTakesDsl());
-        CodeBlock selectList = callee;
-        if (!m.presence().isEmpty() || m.probe().isPresent()) {
-            // A single child's null contract reads its presence columns and probe off the child's
-            // own row, so both land inside the multiset beside the callee's fields; one set, so a
-            // column both project lands once.
-            code.addStatement("$T<$T> single = new $T<>()", SET, fieldWildcard(), LINKED_HASH_SET);
-            for (var column : m.presence()) {
-                code.addStatement("single.add($L.$L)", terminalAlias, column.javaName());
-            }
-            if (m.probe().isPresent()) {
-                code.addStatement("single.add($L)",
-                    PresenceProbeFragments.declare(code, m.probe().get(), terminalAlias, "",
-                    TableAliasFragments.tableAliasesClass(outputPackage)));
-            }
-            code.addStatement("single.addAll($L)", callee);
-            selectList = CodeBlock.of("single");
-        }
         code.addStatement("fields.add($T.multiset($L).as($L))",
-            DSL, multisetInnerSelect(m, terminalAlias, selectList, rowGate), rkAlias(c));
+            DSL, multisetInnerSelect(m, terminalAlias, callee, rowGate), rkAlias(c));
         return code.build();
     }
 
@@ -415,7 +398,9 @@ public final class ProjectionUnitRenderer {
         }
 
         if (m.arity() == Arity.SINGLE) {
-            sel.add("\n        .limit(1)");
+            // Two rows at most: a single child reaching a second fails at its reader, never
+            // answering the first.
+            sel.add("\n        .limit(2)");
         } else if (m.limitByFirstArgument()) {
             // Read `first` off the inline field's own SelectedField, not the ancestor env
             // (which has no such argument). The (Integer) cast is checked; no unchecked warning.

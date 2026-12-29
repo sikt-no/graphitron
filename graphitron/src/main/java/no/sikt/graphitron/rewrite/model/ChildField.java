@@ -941,11 +941,11 @@ public sealed interface ChildField extends OutputField
 
         /**
          * The null contract of this field: whether an absent object resolves to {@code null},
-         * by the {@link Presence} rule over this edge's nested fields. {@code types} serves the
-         * target types of the object reference probes among them.
+         * by the {@link Presence} rule over this edge's nested fields. {@code connections} says
+         * which {@code @splitQuery} children among them share the parent's connection.
          */
-        public Presence.NullContract nullContract(Presence.TypeFields types) {
-            return Presence.NullContract.of(returnType.wrapper(), Presence.SubtreePresence.of(this, types));
+        public Presence.NullContract nullContract(Presence.ParentConnections connections) {
+            return Presence.NullContract.of(returnType.wrapper(), Presence.SubtreePresence.of(this, connections));
         }
 
         /**
@@ -957,7 +957,7 @@ public sealed interface ChildField extends OutputField
          * ({@link no.sikt.graphitron.rewrite.GraphitronSchema#nullContractOf}).
          */
         @Override public List<ColumnRef> parentRowColumns() {
-            return nullContract(Presence.TypeFields.none()).presenceColumns();
+            return nullContract(Presence.ParentConnections.none()).presenceColumns();
         }
     }
 

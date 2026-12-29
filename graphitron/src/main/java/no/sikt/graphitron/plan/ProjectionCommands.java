@@ -224,13 +224,12 @@ public final class ProjectionCommands {
     }
 
     /**
-     * Whether a call's wrap names a condition glue that reads the session: its own filter, or a
-     * presence probe term's filter. Both wraps that carry a filter are read, as
-     * {@code PlanCompileGraph} reads both.
+     * Whether a call's wrap names a condition glue that reads the session: a multiset's own filter,
+     * or a nesting splice's presence probe term's filter.
      */
     private static boolean readsSessionGlue(CallWrap wrap) {
         return switch (wrap) {
-            case CallWrap.Multiset m -> takesDsl(m.filter()) || probeTakesDsl(m.probe());
+            case CallWrap.Multiset m -> takesDsl(m.filter());
             case CallWrap.LookupMultiset lm -> takesDsl(lm.filter());
             case CallWrap.Splice s -> probeTakesDsl(s.probe());
             case CallWrap.PivotMultiset ignored -> false;
@@ -321,7 +320,6 @@ public final class ProjectionCommands {
                 tableTargetContribution(schema, ttf, owner, units, glueEnvByMethod, nested);
             // The splice carries the columns the field's null-collapse check reads and its probe,
             // both off the schema's contract, the one the fetcher emitter reads.
-            // The probe rides beside it, minted from the same contract the fetcher emitter reads.
             case ChildField.NestingField nf -> {
                 var nested2 = mintNestedUnit(schema, nf, anchorTypeName, units, glueEnvByMethod, census,
                     serviceKeys);
@@ -423,11 +421,6 @@ public final class ProjectionCommands {
                     ttf.returnType().wrapper() instanceof FieldWrapper.Single ? Arity.SINGLE : Arity.LIST),
                 aliasOwnerOf(ttf), aliasScopeOf(ttf)));
         }
-        // A single inline child carries its null contract inside the multiset; a list has none.
-        var contract = ttf.returnType().wrapper() instanceof FieldWrapper.Single
-            ? schema.nullContractOf(ttf)
-            : new no.sikt.graphitron.rewrite.model.Presence.NullContract.AlwaysObject(
-                new no.sikt.graphitron.rewrite.model.Presence.NullContract.Reason.NotSingle());
         return Optional.of(new Contribution.Call(ttf.name(),
             units.typeClass(ttf.returnType().returnTypeName()),
             new CallWrap.Multiset(
@@ -442,9 +435,7 @@ public final class ProjectionCommands {
                 !(ttf.returnType().wrapper() instanceof FieldWrapper.Single)
                     && ttf.pagination() != null && ttf.pagination().first() != null,
                 glueFor(ttf.parentTypeName(), ttf.name(), ttf.filters(), units, glueEnvByMethod),
-                readsSelectedFieldArguments(ttf),
-                contract.presenceColumns(),
-                probeOf(ttf, contract, units, glueEnvByMethod)),
+                readsSelectedFieldArguments(ttf)),
             aliasOwnerOf(ttf), aliasScopeOf(ttf)));
     }
 
@@ -452,7 +443,7 @@ public final class ProjectionCommands {
      * The field's presence probe under {@code contract}, its terms' filters resolved off the
      * condition relation like every other glue call this producer copies.
      */
-    private static Optional<no.sikt.graphitron.command.PresenceProbe> probeOf(ChildField field,
+    private static Optional<no.sikt.graphitron.command.PresenceProbe> probeOf(ChildField.NestingField field,
             no.sikt.graphitron.rewrite.model.Presence.NullContract contract, GeneratedUnits units,
             Map<UnitMethodRef, GlueCall> glueEnvByMethod) {
         return PresenceProbes.of(field, contract, probe -> glueFor(probe.field().parentTypeName(),

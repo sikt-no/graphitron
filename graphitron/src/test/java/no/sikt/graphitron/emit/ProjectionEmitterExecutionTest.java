@@ -329,7 +329,12 @@ class ProjectionEmitterExecutionTest {
     @DisplayName("a nullable single child is rendered as a non-null one is, null exactly where no row is read")
     void aNullableSingleChildIsRendered() {
         var film = FACTS.read("defects/lookup-key-refusals", graph -> ProjectionQuery.read(graph.handle()).get("Film"));
-        assertThat(ProjectionEmitter.emit(film, PACKAGE)).isInstanceOf(ProjectionEmitter.Result.Emitted.class);
+        var result = ProjectionEmitter.emit(film, PACKAGE);
+        assertThat(result).isInstanceOf(ProjectionEmitter.Result.Emitted.class);
+        // Capped at two rows, not one: a path that reaches a second row hands its reader both, and the
+        // reader fails rather than answering the first.
+        assertThat(((ProjectionEmitter.Result.Emitted) result).unit().toString())
+            .contains(".limit(2)").doesNotContain(".limit(1)");
     }
 
     /** The name of the city address 1's single child selected under {@code alias} reads, or null. */

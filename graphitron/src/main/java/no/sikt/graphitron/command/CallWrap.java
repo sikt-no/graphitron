@@ -61,7 +61,8 @@ public sealed interface CallWrap {
      * @param correlation     the step-0 parent correlation, never null
      * @param terminalTable   the callee's table, the alias-naming read for the terminal hop
      * @param arity           result cardinality; {@link Arity#SINGLE} caps the inner select at
-     *                        {@code .limit(1)}
+     *                        {@code .limit(2)}, so its reader sees a second row and fails the
+     *                        field rather than answer the first
      * @param orderBy         the field's authoritative ordering; only the
      *                        {@link OrderBySpec.Fixed} arm renders inline, matching the emit
      *                        this command replaced
@@ -76,12 +77,6 @@ public sealed interface CallWrap {
      *                        serving the canonical occurrence's arguments (true exactly when the
      *                        emitted arm reads runtime state off the canonical
      *                        {@code SelectedField})
-     * @param presence        columns of the callee's row the calling field's fetcher checks for
-     *                        its null contract, projected inside the single-row multiset beside
-     *                        the callee's fields; empty on a {@link Arity#LIST} arity
-     * @param probe           the calling field's presence probe, projected inside the multiset
-     *                        and correlated on the callee's row; empty on a {@link Arity#LIST}
-     *                        arity
      */
     record Multiset(
         List<JoinStep> path,
@@ -92,9 +87,7 @@ public sealed interface CallWrap {
         List<SortKeyMethod> sortKeyMethods,
         boolean limitByFirstArgument,
         GlueCall filter,
-        boolean guardArguments,
-        List<ColumnRef> presence,
-        Optional<PresenceProbe> probe
+        boolean guardArguments
     ) implements CallWrap {
         public Multiset {
             path = List.copyOf(path);
@@ -104,13 +97,6 @@ public sealed interface CallWrap {
             if (!(orderBy instanceof OrderBySpec.Fixed) && !sortKeyMethods.isEmpty()) {
                 throw new IllegalArgumentException(
                     "Multiset sort-key methods belong to a fixed order, the only arm the subselect renders");
-            }
-            presence = List.copyOf(presence);
-            Objects.requireNonNull(probe, "probe");
-            if (arity == Arity.LIST && (!presence.isEmpty() || probe.isPresent())) {
-                throw new IllegalArgumentException(
-                    "Multiset with a list arity has no null contract, so it carries no presence "
-                    + "columns or probe");
             }
             Objects.requireNonNull(terminalTable, "terminalTable");
             Objects.requireNonNull(orderBy, "orderBy");
@@ -122,7 +108,7 @@ public sealed interface CallWrap {
             Objects.requireNonNull(correlation, "correlation");
             if (arity == Arity.SINGLE && limitByFirstArgument) {
                 throw new IllegalArgumentException(
-                    "Multiset cannot both cap at limit(1) and honour a runtime first argument");
+                    "Multiset cannot both cap a single child's rows and honour a runtime first argument");
             }
         }
     }

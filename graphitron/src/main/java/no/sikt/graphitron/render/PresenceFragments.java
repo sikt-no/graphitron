@@ -7,12 +7,12 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Renders the presence check a nullable single object is decided by, over a {@code row} local
+ * Renders the presence check a nullable nesting field is decided by, over a {@code row} local
  * holding the object's record: each column leaf is present when all its columns are non-null, the
  * probe when its column is non-null, and the object when any of them is, in which case the check
  * returns {@code present}; otherwise it returns {@code null}. Plain {@code if} statements:
- * generated code targets Java 17. A child's fetcher decides a single child's presence with it; a
- * root single read is null only where it finds no row, and checks nothing.
+ * generated code targets Java 17. A single read of a {@code @table} type, root or child, is null
+ * only where it finds no row, and checks nothing.
  */
 public final class PresenceFragments {
 

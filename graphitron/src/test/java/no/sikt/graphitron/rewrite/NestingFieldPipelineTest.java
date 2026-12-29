@@ -290,7 +290,7 @@ class NestingFieldPipelineTest {
     // ===== Reference leaves =====
 
     @Test
-    void singleFkReference_probesItsTargetsColumnsAndTheSpliceCarriesTheProbe() {
+    void singleFkReference_probesForItsTargetRowAndTheSpliceCarriesTheProbe() {
         var sdl = """
             type Language @table(name: "language") { name: String }
             type FilmInfo {
@@ -301,14 +301,14 @@ class NestingFieldPipelineTest {
             type Query { film: Film }
             """;
         var nf = (NestingField) TestSchemaHelper.buildSchema(sdl).field("Film", "info");
-        // The join column no longer stands in for the reference: a set column whose target row is
-        // missing (the studiesemesterPeriode shape) must still collapse, so the probe asks for a
-        // referenced row holding a non-null column of Language.
+        // The join column does not stand in for the reference: a set column whose target row is
+        // missing (the studiesemesterPeriode shape) must still collapse, so the probe asks whether
+        // the referenced row exists, the rule the reference answers by itself, naming no column.
         assertThat(nf.parentRowColumns()).extracting(c -> c.sqlName()).containsExactly("release_year");
         var probe = splice(sdl, "Film", "info").probe().orElseThrow();
         assertThat(probe.terms()).singleElement().isInstanceOfSatisfying(no.sikt.graphitron.command.PresenceProbe.ProbeTerm.Exists.class, t -> {
             assertThat(t.reach().size()).isEqualTo(1);
-            assertThat(t.targetColumns()).extracting(c -> c.sqlName()).containsExactly("name");
+            assertThat(t.targetColumns()).isEmpty();
         });
     }
 
@@ -389,7 +389,7 @@ class NestingFieldPipelineTest {
 
     private static NullContract contractOf(String sdl, String type, String field) {
         var schema = TestSchemaHelper.buildSchema(sdl);
-        return schema.nullContractOf((ChildField) schema.field(type, field));
+        return schema.nullContractOf((ChildField.NestingField) schema.field(type, field));
     }
 
     private static CallWrap.Splice splice(String sdl, String type, String field) {

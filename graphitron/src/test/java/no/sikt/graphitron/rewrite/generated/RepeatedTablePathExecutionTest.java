@@ -73,10 +73,14 @@ class RepeatedTablePathExecutionTest {
     }
 
     @Test
-    void anObjectAbsentWithItsParent_isPresentWhereThereIsOne() {
-        var data = execute("{ filmCategories { filmId parentage { __typename } } }");
-        assertThat(row(data, "filmCategories", "filmId", 1).get("parentage")).isNotNull();
-        assertThat(row(data, "filmCategories", "filmId", 2).get("parentage")).isNull();
+    void theSameRowAgain_isAnObjectOnEveryRow_itsValueReadFromThePathItWalks() {
+        // A @table child is null exactly where its read finds no row, and the film category's own
+        // row is always found: film 2, in Genre, which has no parent, is an object whose value is null.
+        var data = execute("{ filmCategories { filmId parentage { parentCategoryName } } }");
+        assertThat(row(data, "filmCategories", "filmId", 1).get("parentage"))
+            .isEqualTo(java.util.Map.of("parentCategoryName", "Genre"));
+        assertThat(row(data, "filmCategories", "filmId", 2).get("parentage"))
+            .isEqualTo(java.util.Collections.singletonMap("parentCategoryName", null));
     }
 
     /** The condition is rendered from the store, whose joins were on the column pairs already. */

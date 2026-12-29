@@ -427,8 +427,8 @@ type Query {
     # serves all three sources.
     pivotHosts: [PivotNestingHost!]!
     presenceHosts(hostIds: [Int!] @field(name: "host_id")): [PresenceHost!]!
-    # The null contract at the root, over the same fixture: a nullable single read of a type
-    # that can hold nothing resolves to null when its row does, anchored or @lookupKey; a
+    # The null contract at the root, over the same fixture: a nullable single read resolves to
+    # null exactly when no row matches, anchored or @lookupKey, a row of nulls being an object; a
     # non-null one and a @nodeId type stay objects.
     presenceDetail(detailId: Int @field(name: "detail_id")): PresenceDetail
     presenceDetailByKey(detailId: Int! @lookupKey @field(name: "detail_id")): PresenceDetail
@@ -3520,6 +3520,9 @@ type Film implements Node & Searchable @table(name: "film") @node {
     # inventory rows has no one row to answer, so the load fails at run time rather than answering
     # the first.
     soleInventory: Inventory! @splitQuery @reference(path: [{key: "inventory_film_id_fkey"}])
+    # The same path read inline and nullable: null for a film with no inventory row, that row for a film
+    # with one, and an error for a film with two rather than the first of them.
+    soleInventoryInline: Inventory @reference(path: [{key: "inventory_film_id_fkey"}])
     sameRowNested: FilmSameRowNest
     # One type, two uses: a @pivot over a text column met first, then a nested field over film.rating.
     enumLiteralPivotFirst: EnumLiteralShared
@@ -8289,7 +8292,7 @@ type HostLabelsComputed {
 }
 
 # The table-type twin of HostLabelsComputed, reached from PivotNestingHost.labelsComputedRow over
-# the host's primary key: the same null contract over the joined row.
+# the host's primary key: null exactly where no row matches, so an object on every host.
 type HostLabelsComputedRow @table(name: "pivot_nesting_host") {
     nn: String @externalField(reference: {
         className: "no.sikt.graphitron.rewrite.test.extensions.PivotNestingHostExtensions", method: "nn"
@@ -8309,8 +8312,8 @@ type HostLabelsMixed {
 }
 
 # A @table child made only of @externalFields, reached inline and @splitQuery from
-# PivotNestingHost: host 1 reaches Italian, so italianName keeps it an object whichever field is
-# selected; hosts 2 and 3 reach no language and resolve to null.
+# PivotNestingHost: host 1 reaches Italian, an object whichever field is selected; hosts 2 and 3
+# reach no language and resolve to null.
 type HostLanguageNames @table(name: "language") {
     englishName: String @externalField(reference: {
         className: "no.sikt.graphitron.rewrite.test.extensions.PivotNestingHostExtensions", method: "englishName"
@@ -8326,13 +8329,13 @@ type HostLanguageNames @table(name: "language") {
 # object resolves to null turns on the referenced rows and their values alone.
 type PresenceHost @table(name: "presence_host") {
     hostId: Int! @field(name: "host_id")
-    # A child with a table of its own, inline and @splitQuery: null when no row matches or every
-    # column of the row is null.
+    # A child with a table of its own, inline and @splitQuery: null exactly when no row matches, a
+    # row of nulls being an object of nulls.
     detail: PresenceDetail @reference(path: [{key: "presence_detail_host_id_fkey"}])
     detailSplit: PresenceDetail @splitQuery @reference(path: [{key: "presence_detail_host_id_fkey"}])
     # Non-null: always an object, even over a row of nulls.
     detailRequired: PresenceDetail! @reference(path: [{key: "presence_detail_host_id_fkey"}])
-    # A type with a @nodeId field never collapses while its row exists.
+    # A type with a @nodeId field, null exactly when no row matches like any @table child.
     detailNode: PresenceDetailNode @reference(path: [{key: "presence_detail_host_id_fkey"}])
     # A nested object of references whose join column is set but whose target row may be missing.
     detailRefs: PresenceDetailRefs
@@ -8370,8 +8373,8 @@ type PresenceItem @table(name: "presence_item") {
     name: String
 }
 
-# A host read at the root for its reference alone: it resolves to null when no detail row with a
-# value matches, the probe correlated on the root's own table.
+# A host read at the root for its reference alone: an object while the host's own row exists, its
+# detail null exactly where no detail row matches.
 type PresenceHostRefs @table(name: "presence_host") {
     detail: PresenceDetail @reference(path: [{key: "presence_detail_host_id_fkey"}])
 }

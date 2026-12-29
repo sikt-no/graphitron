@@ -87,7 +87,7 @@ class ReadAdmissionTest {
             graph -> ChildLoadQuery.read(graph.handle()));
         assertThat(loads.coordinates()).containsExactlyInAnyOrder("Stream.events", "Stream.eventsWhere",
             "Stream.eventsOfBatch", "Stream.eventsFaceted", "Film.contents", "Film.contentList", "Stream.rows",
-            "EventRow.sameStream", "EventRow.streams", "Stream.rowsList", "Stream.eventsList");
+            "EventRow.sameStream", "EventRow.stream", "EventRow.streams", "Stream.rowsList", "Stream.eventsList");
         // A path opening on a condition starts at the key's own table and joins on by the condition.
         var sameStream = loads.loadFor("EventRow", "sameStream").orElseThrow();
         assertThat(sameStream.anchor().tableName()).isEqualTo("jti_event");

@@ -93,19 +93,6 @@ public final class BatchedRowsFragments {
             ProjectionCall.fromLauncher(className(chain.projection()), prelude.terminalAlias(),
                 no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row));
         body.addStatement("selectFields.add($L.as($S))", parentIndex(), IDX_COLUMN);
-        // A single child's null contract: the presence columns its fetcher checks (skipped when
-        // the projection already selects one) and its probe, both over the terminal row, so the
-        // field's own continuation can collapse an absent object without another statement.
-        for (var column : chain.presence()) {
-            body.beginControlFlow("if (!selectFields.contains($L.$L))", prelude.terminalAlias(), column.javaName());
-            body.addStatement("selectFields.add($L.$L)", prelude.terminalAlias(), column.javaName());
-            body.endControlFlow();
-        }
-        if (chain.probe().isPresent()) {
-            body.addStatement("selectFields.add($L)",
-                PresenceProbeFragments.declare(body, chain.probe().get(), prelude.terminalAlias(), "",
-                    TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
-        }
 
         // The lookup sibling's key-set narrowing: the emitted input-rows helper's typed key rows
         // (one per @lookupKey position), the arm-entailed empty-input short-circuit (every parent

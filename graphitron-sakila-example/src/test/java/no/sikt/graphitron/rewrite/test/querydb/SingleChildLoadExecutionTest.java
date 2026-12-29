@@ -19,9 +19,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A non-null {@code @splitQuery} single child off a row graphitron selected, which the store loads: one
+ * A {@code @splitQuery} single child off a row graphitron selected, which the store loads: one
  * statement for the batch, each parent answering the one row its key reaches, and a key reaching
- * several rows failing the field rather than answering the first of them.
+ * several rows failing the field rather than answering the first of them. The same child read inline
+ * answers alike: null where its read finds no row, the row where it finds one, and an error where it
+ * finds two.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
@@ -50,8 +52,8 @@ class SingleChildLoadExecutionTest {
 
     @Test
     void addressSplitRequired_answersTheRowAddressSplitAnswers() {
-        // Customer 1's address_id is NOT NULL, so both forms reach address 5; the non-null one is the
-        // store's load and the nullable one the walk's, and they answer alike.
+        // Customer 1's address_id is NOT NULL, so both forms reach address 5; the store loads both,
+        // nullable or not, and they answer alike.
         var result = execute("{ customerByPk(customerId: 1) { addressSplit { addressId address }"
             + " addressSplitRequired { addressId address } } }");
         assertThat(result.getErrors()).isEmpty();
@@ -90,6 +92,33 @@ class SingleChildLoadExecutionTest {
         var result = execute("{ filmById(film_id: [\"" + film + "\"]) { filmId soleInventory { inventoryId } } }");
         assertThat(result.getErrors()).singleElement()
             .satisfies(error -> assertThat(error.getPath()).contains("soleInventory"));
+        assertThat(String.valueOf(result.<Object>getData()))
+            .doesNotContain("inventoryId=" + one)
+            .doesNotContain("inventoryId=" + other);
+    }
+
+    @Test
+    void soleInventoryInline_noRowOneRowAndTwoRows() {
+        // Read inside the film's own statement: a film with no inventory row answers null, one with a
+        // single row answers it, and one with two fails the field, never answering the first of them,
+        // while the other films in the same request still answer.
+        int none = ownFilm();
+        int single = ownFilm();
+        int singleInventory = inventoryOf(single);
+        int twice = ownFilm();
+        int one = inventoryOf(twice);
+        int other = inventoryOf(twice);
+        var result = execute("{ filmById(film_id: [\"" + none + "\", \"" + single + "\", \"" + twice
+            + "\"]) { filmId soleInventoryInline { inventoryId } } }");
+        assertThat(result.getErrors()).singleElement()
+            .satisfies(error -> assertThat(error.getPath()).contains("soleInventoryInline"));
+        var films = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("filmById");
+        var byId = new java.util.HashMap<Integer, Map<String, Object>>();
+        films.forEach(film -> byId.put(Integer.parseInt(String.valueOf(film.get("filmId"))), film));
+        assertThat(byId.get(none)).containsEntry("soleInventoryInline", null);
+        assertThat((Map<String, Object>) byId.get(single).get("soleInventoryInline"))
+            .containsEntry("inventoryId", singleInventory);
+        assertThat(byId.get(twice)).containsEntry("soleInventoryInline", null);
         assertThat(String.valueOf(result.<Object>getData()))
             .doesNotContain("inventoryId=" + one)
             .doesNotContain("inventoryId=" + other);

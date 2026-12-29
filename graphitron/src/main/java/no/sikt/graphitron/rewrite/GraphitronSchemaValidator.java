@@ -951,7 +951,7 @@ public class GraphitronSchemaValidator {
      */
     private void comparePresenceColumns(ChildField.NestingField rep, ChildField.NestingField other,
                                         String nestedTypeName, String repParent, String otherParent,
-                                        String coord, Presence.TypeFields presence,
+                                        String coord, Presence.ParentConnections presence,
                                         List<ValidationError> errors) {
         var repLeaves = presenceLeafNames(rep.nullContract(presence));
         var otherLeaves = presenceLeafNames(other.nullContract(presence));
@@ -994,13 +994,13 @@ public class GraphitronSchemaValidator {
     }
 
     private void compareNestedFieldsShape(ChildField.NestingField rep, ChildField.NestingField other,
-                                          Presence.TypeFields presence, List<ValidationError> errors) {
+                                          Presence.ParentConnections presence, List<ValidationError> errors) {
         compareNestedFieldsShape(rep, other, rep.parentTypeName(), other.parentTypeName(), presence, errors);
     }
 
     private void compareNestedFieldsShape(ChildField.NestingField rep, ChildField.NestingField other,
                                           String repParent, String otherParent,
-                                          Presence.TypeFields presence, List<ValidationError> errors) {
+                                          Presence.ParentConnections presence, List<ValidationError> errors) {
         var nestedTypeName = rep.returnType().returnTypeName();
         var repByName = new java.util.LinkedHashMap<String, ChildField>();
         rep.nestedFields().forEach(f -> repByName.put(f.name(), f));

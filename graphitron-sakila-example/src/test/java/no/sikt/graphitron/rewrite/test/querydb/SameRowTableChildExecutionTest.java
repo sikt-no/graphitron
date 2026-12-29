@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code Film.sameRowNested: FilmSameRowNest}, a plain nested object holding the same child;
  * {@code PivotNestingHost.labelsRow: HostLabelsRow} (both on {@code pivot_nesting_host}) for the
  * null rule, where host 1 carries {@code nn} and {@code nb}, host 2 neither and host 3 only
- * {@code nb}.
+ * {@code nb}: the parent's own row is always found, so the child is an object on every host.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
@@ -161,29 +161,33 @@ class SameRowTableChildExecutionTest {
     }
 
     @Test
-    void nullableField_withEveryColumnNull_resolvesToNull() {
+    void nullableField_withEveryColumnNull_isAnObjectOfNulls() {
+        // The child reads its parent's own row, which is always found, so a row whose columns are
+        // all null is an object whose fields are null.
         var hosts = hosts("labelsRow { nn nb }");
-        assertThat(hosts.get(2)).containsEntry("labelsRow", null);
+        assertThat(child(hosts.get(2), "labelsRow")).isNotNull().containsEntry("nn", null).containsEntry("nb", null);
         assertThat(child(hosts.get(1), "labelsRow")).containsEntry("nn", "nn-vert").containsEntry("nb", "nb-vert");
     }
 
     @Test
-    void nullRule_isDecidedOverEveryField_notTheSelection() {
+    void nullRule_doesNotDependOnTheSelection() {
         var hosts = hosts("labelsRow { nn }");
         assertThat(child(hosts.get(3), "labelsRow")).isNotNull().containsEntry("nn", null);
-        assertThat(hosts.get(2)).containsEntry("labelsRow", null);
+        assertThat(child(hosts.get(2), "labelsRow")).isNotNull().containsEntry("nn", null);
     }
 
     /**
      * The sis {@code Karakter.navnAlleSprak} shape: a same-table child whose type holds a list
      * besides its columns. Host 2's columns are null and its language is unset, so the list is
-     * empty and the child resolves to null, as Graphitron 9 resolved it; host 3 carries nb.
+     * empty; the child's row is still found, so it is an object, where Graphitron 9 answered null.
+     * Host 3 carries nb.
      */
     @Test
-    void sameTableChildHoldingAList_withColumnsNullAndTheListEmpty_resolvesToNull() {
+    void sameTableChildHoldingAList_withColumnsNullAndTheListEmpty_isAnObject() {
         var hosts = hosts("labelsWithFilms { nn nb languageFilms { title } }");
-        assertThat(hosts.get(2)).containsEntry("labelsWithFilms", null);
+        assertThat(child(hosts.get(2), "labelsWithFilms")).isNotNull()
+            .containsEntry("nn", null).containsEntry("nb", null).containsEntry("languageFilms", List.of());
         assertThat(child(hosts.get(3), "labelsWithFilms")).containsEntry("nb", "nb-only");
-        assertThat(hosts("labelsWithFilms { nn }").get(2)).containsEntry("labelsWithFilms", null);
+        assertThat(child(hosts("labelsWithFilms { nn }").get(2), "labelsWithFilms")).isNotNull().containsEntry("nn", null);
     }
 }

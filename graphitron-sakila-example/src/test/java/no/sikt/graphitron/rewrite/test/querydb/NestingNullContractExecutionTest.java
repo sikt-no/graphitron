@@ -25,11 +25,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * counts by the row it reaches: {@code PivotNestingHost.origin} is a {@code HostOrigin} holding
  * only references from {@code pivot_nesting_host.language_id}, which reaches a language on host 1
  * and nothing on hosts 2 and 3. A scalar {@code @externalField} counts as a column does:
- * {@code labelsComputed}, its table-type twin {@code labelsComputedRow} over the host's primary key,
- * and {@code labelsMixed} (one
- * column, one {@code @externalField}) read the same two columns through expressions, and agree with
- * {@code labels} on every host. The references-and-lists cases over a join column that is always
- * set are {@code TableChildNullContractExecutionTest}'s.
+ * {@code labelsComputed} and {@code labelsMixed} (one column, one {@code @externalField}) read the
+ * same two columns through expressions, and agree with {@code labels} on every host. A
+ * {@code @table} child is outside the rule, null exactly where its read finds no row: the table-type
+ * twin {@code labelsComputedRow}, over the host's primary key, finds the host's own row on every
+ * host. The references-and-lists cases over a join column that is always set are
+ * {@code TableChildNullContractExecutionTest}'s.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
@@ -132,14 +133,19 @@ class NestingNullContractExecutionTest {
     }
 
     @Test
-    void computedOnlySameRowTwin_agreesWithTheNestingType() {
+    void computedOnlySameRowTwin_isAnObjectOnEveryHost() {
+        // A @table child is null exactly where its read finds no row, and the host's own row is
+        // always found: host 2, whose expressions are both null, is an object of nulls where the
+        // nesting type labelsComputed answers null.
         var byId = hosts("labelsComputedRow { nn nb }");
-        assertThat(byId.get(2)).containsEntry("labelsComputedRow", null);
+        assertThat((Map<String, Object>) byId.get(2).get("labelsComputedRow"))
+            .containsEntry("nn", null).containsEntry("nb", null);
         assertThat((Map<String, Object>) byId.get(3).get("labelsComputedRow"))
             .containsEntry("nn", null).containsEntry("nb", "nb-only");
         assertThat((Map<String, Object>) byId.get(1).get("labelsComputedRow"))
             .containsEntry("nn", "nn-vert").containsEntry("nb", "nb-vert");
-        assertThat(hosts("labelsComputedRow { nn }").get(2)).containsEntry("labelsComputedRow", null);
+        assertThat((Map<String, Object>) hosts("labelsComputedRow { nn }").get(2).get("labelsComputedRow"))
+            .isNotNull().containsEntry("nn", null);
     }
 
     @Test
@@ -156,9 +162,9 @@ class NestingNullContractExecutionTest {
     }
 
     @Test
-    void computedOnlyTableChild_inlineAndSplit_decidesOverEveryField() {
-        // The inline multiset and the batched rows method carry the same null terms: host 1's
-        // Italian row keeps the object even when only the null englishName is selected.
+    void computedOnlyTableChild_inlineAndSplit_isNullExactlyWhereNoRowIsFound() {
+        // The inline multiset and the batched load answer alike: host 1 reaches its Italian row, an
+        // object whatever its expressions answer, and hosts 2 and 3 reach no language row.
         for (var field : List.of("languageNames", "languageNamesSplit")) {
             var byId = hosts(field + " { englishName }");
             assertThat((Map<String, Object>) byId.get(1).get(field)).as(field)

@@ -134,7 +134,7 @@ public final class ReservedAliases {
     public static final String TYPENAME = "__typename";
 
     /**
-     * The presence probe column of a nullable single-object field ({@link PresenceProbe}): written
+     * The presence probe column of a nullable nesting field ({@link PresenceProbe}): written
      * by the projection beside the field's object, read back by the field's fetcher. Keyed on
      * the field's declaring type and name, both build-time SDL names, because one fetcher serves
      * every site of the field, a shared nested type's among them, and must read one alias at all

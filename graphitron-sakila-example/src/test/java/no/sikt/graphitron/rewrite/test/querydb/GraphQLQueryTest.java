@@ -4205,15 +4205,14 @@ class GraphQLQueryTest {
     }
 
     @Test
-    void splitTableField_singleCardinality_nullFk_shortCircuitsWithoutLoaderDispatch() {
-        // Store 2 has manager_staff_id = NULL in init.sql. The null-FK short-circuit in
-        // StoreFetchers.manager returns CompletableFuture.completedFuture(null) before
-        // dispatching to the DataLoader, so no rows-method round-trip fires for that store.
+    void splitTableField_singleCardinality_nullFk_resolvesToNull() {
+        // Store 2 has manager_staff_id = NULL in init.sql. The store's load keys the batch on the
+        // foreign key as it stands, so the null key goes into the one child statement, matches no
+        // staff row, and answers null: the parent query and that statement.
         QUERY_COUNT.set(0);
         Map<String, Object> data = execute(
             "{ storeById(store_id: [2]) { storeId manager { staffId } } }");
-        // Parent query only — null-FK short-circuit eliminates the child round-trip entirely.
-        assertThat(QUERY_COUNT.get()).isEqualTo(1);
+        assertThat(QUERY_COUNT.get()).isEqualTo(2);
         assertThat(data).extractingByKey("storeById", as(LIST))
             .hasSize(1)
             .first(as(MAP))

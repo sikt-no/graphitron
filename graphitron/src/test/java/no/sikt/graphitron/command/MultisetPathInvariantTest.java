@@ -10,7 +10,6 @@ import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Optional;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,7 +24,7 @@ class MultisetPathInvariantTest {
     @Test
     void multiset_refusesAnEmptyPath() {
         assertThatThrownBy(() -> new CallWrap.Multiset(List.of(), null, TestFixtures.filmTable(), Arity.LIST,
-                new OrderBySpec.None(), List.of(), false, null, false, List.of(), Optional.empty()))
+                new OrderBySpec.None(), List.of(), false, null, false))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("an empty one correlates nothing to the parent");
     }

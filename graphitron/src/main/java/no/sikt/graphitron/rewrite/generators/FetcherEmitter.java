@@ -497,7 +497,7 @@ public final class FetcherEmitter {
      * so the constants resolve by name on any site's record, as the column leaves' reads do.
      */
     private static CodeBlock nestingBody(GraphitronSchema schema, ChildField.NestingField nf) {
-        var contract = schema == null ? nf.nullContract(Presence.TypeFields.none()) : schema.nullContractOf(nf);
+        var contract = schema == null ? nf.nullContract(Presence.ParentConnections.none()) : schema.nullContractOf(nf);
         return switch (contract) {
             case NullContract.AlwaysObject ignored -> CodeBlock.of("return source;\n");
             case NullContract.CollapsesWhenAbsent c -> CodeBlock.builder()
@@ -508,33 +508,32 @@ public final class FetcherEmitter {
     }
 
     /**
-     * The fetcher body of a child read as a single-row multiset aliased {@code __rk_<resultKey>}:
-     * unwrap the row, then apply {@code contract} over the presence columns and probe the
-     * projection placed inside the multiset beside the child's fields.
+     * The fetcher body of a single child read as a multiset aliased {@code __rk_<resultKey>}: null
+     * exactly where its read finds no row, the row where it finds one, and a failure of the field
+     * where it finds more, never the first of them. The multiset reads at most two rows, so a second
+     * is seen without reading the rest.
      */
-    private static <F extends ChildField & ResultKeyAliasedField> CodeBlock singleRowBody(F field, TableRef table, NullContract contract,
-            String outputPackage) {
+    private static <F extends ChildField & ResultKeyAliasedField> CodeBlock singleRowBody(F field, String outputPackage) {
         var resultClass = ClassName.get("org.jooq", "Result");
         var resultWildcard = ParameterizedTypeName.get(resultClass, WildcardTypeName.subtypeOf(Object.class));
-        var body = CodeBlock.builder()
+        return CodeBlock.builder()
             .add("Object raw = (($T) env.getSource()).get($L, $T.class);\n",
                 RECORD, resultKeyAliasRead(field, outputPackage), resultClass)
             .add("if (!(raw instanceof $T r) || r.isEmpty()) return null;\n", resultWildcard)
-            .add("$T row = r.get(0);\n", RECORD);
-        return switch (contract) {
-            case NullContract.AlwaysObject ignored -> body.add("return row;\n").build();
-            case NullContract.CollapsesWhenAbsent c -> body.add(presenceCheck(table, c, field, "row")).build();
-        };
+            .add("if (r.size() > 1) throw new $T($S);\n", ClassName.get("org.jooq.exception", "TooManyRowsException"),
+                "The single child " + field.qualifiedName() + " reached more than one row, so no one of them is its answer")
+            .add("return r.get(0);\n")
+            .build();
     }
 
     /**
-     * A child's presence check over a {@code row} local, rendered by
-     * {@link no.sikt.graphitron.render.PresenceFragments#check}, the emitter the root table
-     * read's launcher shares: the contract's column leaves read off the table's catalog constant,
+     * A nesting field's presence check over a {@code present} local, rendered by
+     * {@link no.sikt.graphitron.render.PresenceFragments#check}: the contract's column leaves read off
+     * the table's catalog constant,
      * and the probe column read by name ({@link no.sikt.graphitron.command.ReservedAliases#presenceProbe}),
      * keyed on the field, so one fetcher reads it at every site.
      */
-    static CodeBlock presenceCheck(TableRef table, NullContract.CollapsesWhenAbsent contract,
+    private static CodeBlock presenceCheck(TableRef table, NullContract.CollapsesWhenAbsent contract,
             ChildField field, String present) {
         return no.sikt.graphitron.render.PresenceFragments.check(
             CodeBlock.of("$T.$L", CatalogRefs.constantsClass(table), table.javaFieldName()),
@@ -609,21 +608,8 @@ public final class FetcherEmitter {
             boolean single = tf.returnType().wrapper() instanceof FieldWrapper.Single;
             if (single) {
                 // Env-dependent: the single-record multiset is aliased __rk_<resultKey>, so unwrap
-                // the Result read by the runtime result key (aliased duplicates each read their own),
-                // then collapse an absent object by the null contract the projection's multiset
-                // arm projected the presence columns and probe for. Without a schema (a model-only
-                // assembly) the projection carries neither, so the row is returned as it is.
-                if (schema == null) {
-                    var resultWildcard = ParameterizedTypeName.get(ClassName.get("org.jooq", "Result"),
-                        WildcardTypeName.subtypeOf(Object.class));
-                    return envDependent(field.name(), fetchersClass, CodeBlock.builder()
-                        .add("Object raw = (($T) env.getSource()).get($L, $T.class);\n",
-                            RECORD, resultKeyAliasRead(tf, outputPackage), ClassName.get("org.jooq", "Result"))
-                        .add("return raw instanceof $T r && !r.isEmpty() ? r.get(0) : null;\n", resultWildcard)
-                        .build());
-                }
-                return envDependent(field.name(), fetchersClass,
-                    singleRowBody(tf, tf.returnType().table(), schema.nullContractOf(tf), outputPackage));
+                // the Result read by the runtime result key (aliased duplicates each read their own).
+                return envDependent(field.name(), fetchersClass, singleRowBody(tf, outputPackage));
             }
             return columnByAlias(tf, fetchersClass, new CallSiteCompaction.Direct(), outputPackage);
         }

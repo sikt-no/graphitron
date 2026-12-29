@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The presence probe of a nullable single-object field: one projected column, aliased
+ * The presence probe of a nullable nesting field: one projected column, aliased
  * {@link #alias()}, that is non-null exactly when the object holds a value no own-row column
  * shows, read by the field's fetcher beside its presence columns. It renders as
  * {@code CASE WHEN <every column leaf absent> AND (<term> OR ...) THEN 1 END}, each term a

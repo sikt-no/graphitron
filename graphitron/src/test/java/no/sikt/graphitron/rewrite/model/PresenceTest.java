@@ -8,7 +8,7 @@ import no.sikt.graphitron.rewrite.model.ChildField.NestingField;
 import no.sikt.graphitron.rewrite.model.Presence.NullContract;
 import no.sikt.graphitron.rewrite.model.Presence.PresenceLeaf;
 import no.sikt.graphitron.rewrite.model.Presence.SubtreePresence;
-import no.sikt.graphitron.rewrite.model.Presence.TypeFields;
+import no.sikt.graphitron.rewrite.model.Presence.ParentConnections;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.junit.jupiter.api.Test;
 
@@ -39,20 +39,8 @@ class PresenceTest {
     private static final ColumnRef COUNTRY_ID = TestFixtures.col("country_id", "COUNTRY_ID", "java.lang.Integer");
     private static final ColumnRef NAME = TestFixtures.col("name", "NAME", "java.lang.String");
 
-    /**
-     * {@code Language}: a type of columns only, so an object reference to it probes them.
-     * {@code LanguageWithFilms} also holds a scalar {@code @externalField}, which a probe's target
-     * columns do not carry.
-     */
-    private static final TypeFields TYPES = typeName -> switch (typeName) {
-        case "Language" -> List.of(new ChildField.ColumnBackedField("Language", "name", null,
-            List.of(NAME), new CallSiteCompaction.Direct()));
-        case "LanguageWithFilms" -> List.of(
-            new ChildField.ColumnBackedField("LanguageWithFilms", "name", null, List.of(NAME),
-                new CallSiteCompaction.Direct()),
-            computed("films"));
-        default -> List.of();
-    };
+    /** Every {@code @splitQuery} child shares its parent's connection. */
+    private static final ParentConnections CONNECTIONS = ParentConnections.none();
 
     private static ChildField column(String name, ColumnRef column) {
         return new ChildField.ColumnBackedField("Release", name, null, List.of(column),
@@ -146,7 +134,7 @@ class PresenceTest {
     }
 
     private static NullContract contract(NestingField nf) {
-        return nf.nullContract(TYPES);
+        return nf.nullContract(CONNECTIONS);
     }
 
     private static NullContract blockedBy(ChildField blocker) {
@@ -195,7 +183,7 @@ class PresenceTest {
         assertThat(contract(nf)).isEqualTo(new NullContract.AlwaysObject(new NullContract.Reason.NonNull()));
         assertThat(nf.parentRowColumns()).isEmpty();
         // Its own subtree still answers its leaves, for an enclosing wrapper to count.
-        assertThat(SubtreePresence.over(nf.nestedFields(), TYPES))
+        assertThat(SubtreePresence.over(nf.nestedFields(), CONNECTIONS))
             .isEqualTo(new SubtreePresence.Leaves(List.of(columns(YEAR))));
     }
 
@@ -218,7 +206,7 @@ class PresenceTest {
     void otherChild_blocksTheWrapperNamingThatChild() {
         var blocker = pagedList("languages");
         var nf = nullable("release", column("year", YEAR), blocker);
-        assertThat(SubtreePresence.over(nf.nestedFields(), TYPES)).isEqualTo(new SubtreePresence.Blocked(blocker));
+        assertThat(SubtreePresence.over(nf.nestedFields(), CONNECTIONS)).isEqualTo(new SubtreePresence.Blocked(blocker));
         assertThat(contract(nf)).isEqualTo(blockedBy(blocker));
         assertThat(nf.parentRowColumns()).isEmpty();
     }
@@ -236,27 +224,16 @@ class PresenceTest {
     // ===== Probe leaves =====
 
     @Test
-    void singleObjectReference_probesItsTargetTypesColumnLeaves() {
-        // Its join column being set does not prove a row exists, so the reference counts by value:
-        // a referenced row holding a non-null column of the target type.
+    void singleObjectReference_probesForItsRow() {
+        // Its join column being set does not prove a row exists, so the reference counts by the row
+        // it reaches, the rule the child answers by itself: null exactly where its read finds no row.
         var reference = singleReference("originalLanguage", languageHop());
         var nf = nullable("release", column("year", YEAR), reference);
         assertThat(contract(nf)).isEqualTo(new NullContract.CollapsesWhenAbsent(List.of(
             columns(YEAR),
-            new PresenceLeaf.Probe(reference, reference.joinPath(), List.of(), List.of(NAME)))));
+            new PresenceLeaf.Probe(reference, reference.joinPath(), List.of(), List.of()))));
         // The probe is not a parent-row column: the demand is the column leaves alone.
         assertThat(nf.parentRowColumns()).containsExactly(YEAR);
-    }
-
-    @Test
-    void objectReferenceWhoseTargetHoldsMoreThanColumns_countsItsRowsExistence() {
-        // LanguageWithFilms holds a scalar @externalField beside its column: the probe does not
-        // carry its expression into the terminal row, so the row's existence alone counts.
-        var reference = reference("language", "LanguageWithFilms", new FieldWrapper.Single(true),
-            List.of(languageHop()), List.of(), null);
-        var nf = nullable("release", reference);
-        assertThat(contract(nf).probed()).singleElement()
-            .isInstanceOfSatisfying(PresenceLeaf.Probe.class, p -> assertThat(p.targetColumns()).isEmpty());
     }
 
     @Test
@@ -290,7 +267,7 @@ class PresenceTest {
         var split = splitReference("originalLanguage", new FieldWrapper.Single(true));
         var nf = nullable("release", split);
         assertThat(contract(nf)).isEqualTo(new NullContract.CollapsesWhenAbsent(List.of(
-            new PresenceLeaf.Probe(split, split.joinPath(), List.of(), List.of(NAME)))));
+            new PresenceLeaf.Probe(split, split.joinPath(), List.of(), List.of()))));
     }
 
     @Test
@@ -298,15 +275,7 @@ class PresenceTest {
         // Routed to another tenant or a global source, the split field may read tables the
         // parent's database does not hold, so no probe of it can run in the parent's statement.
         var split = splitReference("originalLanguage", new FieldWrapper.Single(true));
-        var otherConnection = new TypeFields() {
-            @Override public List<? extends GraphitronField> of(String typeName) {
-                return TYPES.of(typeName);
-            }
-
-            @Override public boolean sharesParentConnection(ChildField.BatchedTableField field) {
-                return false;
-            }
-        };
+        ParentConnections otherConnection = field -> false;
         var nf = nullable("release", column("year", YEAR), split);
         assertThat(nf.nullContract(otherConnection)).isEqualTo(blockedBy(split));
         // An inline reference needs no connection of its own and still probes.
@@ -334,15 +303,6 @@ class PresenceTest {
         assertThat(contract(nf).probed()).singleElement()
             .isInstanceOfSatisfying(PresenceLeaf.Probe.class, p -> assertThat(p.field()).isSameAs(reference));
         assertThat(nf.parentRowColumns()).containsExactly(YEAR);
-    }
-
-    @Test
-    void probeTargetColumns_needATypeLookup_butNothingElseDoes() {
-        var nf = nullable("release", column("year", YEAR), singleReference("originalLanguage", languageHop()));
-        var withoutTypes = nf.nullContract(TypeFields.none());
-        assertThat(withoutTypes.probed()).singleElement()
-            .isInstanceOfSatisfying(PresenceLeaf.Probe.class, p -> assertThat(p.targetColumns()).isEmpty());
-        assertThat(withoutTypes.presenceColumns()).isEqualTo(contract(nf).presenceColumns());
     }
 
     // ===== Computed leaves =====
@@ -408,7 +368,7 @@ class PresenceTest {
         var nf = nullable("release", column("year", YEAR), label, reference);
         assertThat(contract(nf).probed()).containsExactly(
             new PresenceLeaf.Computed(label),
-            new PresenceLeaf.Probe(reference, reference.joinPath(), List.of(), List.of(NAME)));
+            new PresenceLeaf.Probe(reference, reference.joinPath(), List.of(), List.of()));
         assertThat(contract(nf).columnLeaves()).containsExactly(columns(YEAR));
     }
 

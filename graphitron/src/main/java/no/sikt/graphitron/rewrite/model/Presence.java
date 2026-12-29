@@ -8,14 +8,10 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The one presence rule a nullable single-object child resolves to {@code null} by: an object
- * is absent when every {@link PresenceLeaf} it carries is absent, decided over every field of
- * its type whatever the query selects. Three field kinds are decided by it: a
- * {@link ChildField.NestingField}, whose leaves are its own per-edge nested fields
- * ({@link ChildField.NestingField#nullContract}), and a child with a table of its own
- * ({@link ChildField.TableField}, {@link ChildField.BatchedTableField}), whose leaves are its
- * return type's
- * ({@link no.sikt.graphitron.rewrite.GraphitronSchema#presenceOf}).
+ * The one presence rule a nullable nesting field resolves to {@code null} by: an object is absent
+ * when every {@link PresenceLeaf} it carries is absent, decided over every field of its type
+ * whatever the query selects ({@link ChildField.NestingField#nullContract}). A child with a table
+ * of its own is outside it: it is null exactly where its read finds no row.
  *
  * <p>A leaf is a column of the object's own row, a reference or list probed by a correlated
  * existence test, or a scalar {@code @externalField}: its method returns a SQL expression over
@@ -26,15 +22,12 @@ public final class Presence {
     private Presence() {}
 
     /**
-     * What the rule needs from the schema beyond a field's own model: the fields of a type by
-     * name, which an object reference {@link PresenceLeaf.Probe} reads its target type's column
-     * leaves from, and whether a {@code @splitQuery} child shares its parent's connection, which
-     * a probe of it requires. {@link no.sikt.graphitron.rewrite.GraphitronSchema#presenceLookup}
-     * is the production lookup.
+     * What the rule needs from the schema beyond a field's own model: whether a {@code @splitQuery}
+     * child shares its parent's connection, which a probe of it requires.
+     * {@link no.sikt.graphitron.rewrite.GraphitronSchema#presenceLookup} is the production lookup.
      */
     @FunctionalInterface
-    public interface TypeFields {
-        List<? extends GraphitronField> of(String typeName);
+    public interface ParentConnections {
 
         /**
          * Whether {@code field}'s own fetch runs on its parent's connection, so a probe of it in
@@ -42,18 +35,14 @@ public final class Presence {
          * another tenant, or to a global source, may read tables the parent's database does not
          * hold; it blocks the collapse. True when the build is single-tenant.
          */
-        default boolean sharesParentConnection(ChildField.BatchedTableField field) {
-            return true;
-        }
+        boolean sharesParentConnection(ChildField.BatchedTableField field);
 
         /**
-         * A lookup that knows no type and no tenant routing: every object reference probe counts
-         * its row's existence alone, and every {@code @splitQuery} child is taken to share its
-         * parent's connection. For a schema-free caller; its column leaves agree with the
-         * schema's whenever the schema's contract collapses at all.
+         * A lookup that knows no tenant routing: every {@code @splitQuery} child is taken to share
+         * its parent's connection. For a schema-free caller.
          */
-        static TypeFields none() {
-            return typeName -> List.of();
+        static ParentConnections none() {
+            return field -> true;
         }
     }
 
@@ -90,7 +79,8 @@ public final class Presence {
         /**
          * A reference or argument-free list, present when its join path, under its filters,
          * reaches a row in which some of {@code targetColumns} is non-null, or any row at all
-         * when {@code targetColumns} is empty. The path and filters are the ones the field's own
+         * when {@code targetColumns} is empty: a scalar read down a path names its column, and a
+         * child with a table of its own names none, since it is present exactly where its row is. The path and filters are the ones the field's own
          * fetch is built from, so a probe cannot disagree with the value the field resolves to.
          *
          * <p>The path is never empty and never runs through a database routine: a probe renders
@@ -168,7 +158,7 @@ public final class Presence {
          *   <li>A single reference, scalar or object, keyed or {@code condition:}-joined, inline or
          *       {@code @splitQuery}, and a list of a table type taking no arguments, is a
          *       {@link PresenceLeaf.Probe}. A {@code @splitQuery} child probes only when it shares
-         *       its parent's connection ({@link TypeFields#sharesParentConnection}).</li>
+         *       its parent's connection ({@link ParentConnections#sharesParentConnection}).</li>
          *   <li>A scalar {@code @externalField} on the own row is a {@link PresenceLeaf.Computed}
          *       leaf.</li>
          *   <li>A nesting child contributes its own leaves.</li>
@@ -179,13 +169,8 @@ public final class Presence {
          *       through a routine, an uncorrelated read of the own table, a {@code @splitQuery}
          *       child fetched on another tenant's or a global connection.</li>
          * </ul>
-         *
-         * <p>A same-table cycle (two {@code @table} types on one table referencing each other
-         * through the primary-key {@code @reference}) terminates because a reference is a
-         * {@link PresenceLeaf.Probe} over its target's column leaves alone
-         * ({@code targetColumnLeaves}), which never recurses into the target's own references.
          */
-        static SubtreePresence over(List<? extends GraphitronField> fields, TypeFields types) {
+        static SubtreePresence over(List<? extends GraphitronField> fields, ParentConnections connections) {
             var leaves = new ArrayList<PresenceLeaf>();
             for (var child : fields) {
                 switch (child) {
@@ -200,14 +185,14 @@ public final class Presence {
                         }
                     }
                     case ChildField.TableField tf -> {
-                        var probe = tableProbe(tf, types);
+                        var probe = tableProbe(tf);
                         if (probe.isEmpty()) {
                             return new Blocked(child);
                         }
                         leaves.add(probe.get());
                     }
                     case ChildField.BatchedTableField btf when btf.sourceShape() == SourceShape.Table -> {
-                        var probe = types.sharesParentConnection(btf) ? tableProbe(btf, types) : Optional.<PresenceLeaf>empty();
+                        var probe = connections.sharesParentConnection(btf) ? tableProbe(btf) : Optional.<PresenceLeaf>empty();
                         if (probe.isEmpty()) {
                             return new Blocked(child);
                         }
@@ -221,7 +206,7 @@ public final class Presence {
                         leaves.add(new PresenceLeaf.Computed(cf));
                     }
                     case ChildField.NestingField inner -> {
-                        switch (of(inner, types)) {
+                        switch (of(inner, connections)) {
                             case Leaves l -> leaves.addAll(l.leaves());
                             case Blocked b -> {
                                 return b;
@@ -240,11 +225,11 @@ public final class Presence {
          * The presence of a nesting field's subtree: a store-owned child blocks it, as it would
          * among the nested fields, and otherwise the nested fields decide ({@link #over}).
          */
-        static SubtreePresence of(ChildField.NestingField nesting, TypeFields types) {
+        static SubtreePresence of(ChildField.NestingField nesting, ParentConnections connections) {
             if (!nesting.storeOwned().isEmpty()) {
                 return new Blocked(nesting.storeOwned().getFirst());
             }
-            return over(nesting.nestedFields(), types);
+            return over(nesting.nestedFields(), connections);
         }
 
         /** Every value in the subtree is a presence leaf; the subtree is absent when all are. */
@@ -263,13 +248,13 @@ public final class Presence {
     }
 
     /**
-     * The probe a table-target child contributes, or empty when it blocks. A single child probes
-     * for a row holding one of its target type's column leaves; a list probes for any row and
-     * must take no arguments, since its emptiness would otherwise depend on the query. Either
-     * way the filters may bind request context only: an unselected field has no arguments to
-     * serve.
+     * The probe a table-target child contributes, or empty when it blocks: a probe for any row its
+     * path reaches, the rule a single child answers by, null exactly where its read finds no row.
+     * A list must take no arguments, since its emptiness would otherwise depend on the query.
+     * Either way the filters may bind request context only: an unselected field has no arguments
+     * to serve.
      */
-    private static Optional<PresenceLeaf> tableProbe(ChildField.TableTargetField field, TypeFields types) {
+    private static Optional<PresenceLeaf> tableProbe(ChildField.TableTargetField field) {
         var wrapper = field.returnType().wrapper();
         if (!probeablePath(field.joinPath())
                 || wrapper instanceof FieldWrapper.Connection
@@ -283,10 +268,7 @@ public final class Presence {
                 && (field.pagination() != null || field.orderBy() instanceof OrderBySpec.Argument)) {
             return Optional.empty();
         }
-        var targetColumns = wrapper instanceof FieldWrapper.Single
-            ? targetColumnLeaves(types.of(field.returnType().returnTypeName())).orElse(List.of())
-            : List.<ColumnRef>of();
-        return Optional.of(new PresenceLeaf.Probe(field, field.joinPath(), field.filters(), targetColumns));
+        return Optional.of(new PresenceLeaf.Probe(field, field.joinPath(), field.filters(), List.of()));
     }
 
     /**
@@ -305,37 +287,7 @@ public final class Presence {
         return params.stream().anyMatch(p -> p.source() instanceof ParamSource.Sources);
     }
 
-    /**
-     * The column leaves of a probe's target type, empty when the type holds anything but columns:
-     * then the referenced row's existence alone counts, which errs toward keeping an object and
-     * stops the rule from recursing through the schema.
-     */
-    private static Optional<List<ColumnRef>> targetColumnLeaves(List<? extends GraphitronField> fields) {
-        var columns = new ArrayList<ColumnRef>();
-        for (var field : fields) {
-            switch (field) {
-                case ChildField.ColumnBackedField cbf -> columns.addAll(cbf.columns());
-                case ChildField.ColumnBackedReferenceField crf when crf.joinPath().isEmpty() ->
-                    columns.addAll(crf.columns());
-                case ChildField.NestingField nf -> {
-                    if (!nf.storeOwned().isEmpty()) {
-                        return Optional.empty();
-                    }
-                    var inner = targetColumnLeaves(nf.nestedFields());
-                    if (inner.isEmpty()) {
-                        return Optional.empty();
-                    }
-                    columns.addAll(inner.get());
-                }
-                default -> {
-                    return Optional.empty();
-                }
-            }
-        }
-        return columns.isEmpty() ? Optional.empty() : Optional.of(columns.stream().distinct().toList());
-    }
-
-    /** Whether a nullable single-object field resolves to {@code null} over an absent object. */
+    /** Whether a nullable nesting field resolves to {@code null} over an absent object. */
     public sealed interface NullContract {
 
         /**
@@ -393,7 +345,7 @@ public final class Presence {
                 .toList();
         }
 
-        /** A nullable single field over presence leaves only: {@code null} when every leaf is absent. */
+        /** A nullable nesting field over presence leaves only: {@code null} when every leaf is absent. */
         record CollapsesWhenAbsent(List<PresenceLeaf> leaves) implements NullContract {
             public CollapsesWhenAbsent {
                 leaves = List.copyOf(leaves);
@@ -435,12 +387,6 @@ public final class Presence {
              * mints: a collapse over no leaf would answer {@code null} for every row.
              */
             record NoLeaf() implements Reason {}
-
-            /**
-             * The field's parent is a producer-handed record (the data field of a {@code @service}
-             * or DML payload), outside the rule: it returns what it fetches.
-             */
-            record RecordSource() implements Reason {}
         }
     }
 }
