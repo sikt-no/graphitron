@@ -1816,6 +1816,19 @@ the store is not, each emitter's query being its own.
       2026-12-29, not run against such a database. Cause: the connection is decided by the target
       table alone (`rtc.table_name IS NULL` is `UNSCOPED`). An ordinary shape, unlike the payload's,
       so refusing it breaks more schemas.
+      Run against two tenant databases on 2026-12-29, and it reads wrongly: `films(filmId: 1) {
+      actors { actorId } people { actorId } }` answered `actors` [10], the tenant's, and `people`
+      [1, 2], the links of the default database, with no error. So it is refused, in a breaking
+      commit of its own, under `TENANT_READ_ACROSS_SCOPES`, which held for root fields alone, and
+      which also covers a path of a condition alone starting at the tenant's own row; no field of
+      the example schemas has the shape.
+    * **An `@asConnection` list under a tenant's row over a global table runs on the key with no
+      tenant** `open`, held by no session; Alf's to rule, with a record an `@externalField` hands
+      over, which starts as the refused payload fields do and is not judged. Such a list gets its
+      connection `INHERIT`, not `UNSCOPED`, so it reads the global table in the tenant's database,
+      against `tenant-scoping.adoc` ("Every read of a global table runs on the key with no tenant").
+      Read from the model's facts (`Film.actorsPaged` over `film_actor` to `actor`) on 2026-12-29,
+      not run. Likely cause: the connection rule finds no `producer_result` table for a connection.
     * **The closed UPDATE node's rulings each have a witness** `done` (`e5b6e43aa`), but for one
       test. Checked against trunk on 2026-12-28, 38 of the node's rulings stood in code, tests or
       the manual; the rest are pinned now: an `UPDATE` payload with two data fields reading the
