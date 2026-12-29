@@ -1,0 +1,7 @@
+# The second reading: Scene.slots pivots over the scenes under this one, a slot named as the column was.
+
+type Slots { label: ID }
+type Scene @table(name: "film_scene") {
+  slots: Slots @reference(path: [{key: "film_scene_parent_fk"}]) @pivot(on: "label", value: "label")
+}
+type Query { scenes: [Scene!]! }

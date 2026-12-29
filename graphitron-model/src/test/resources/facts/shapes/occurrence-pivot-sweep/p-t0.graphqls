@@ -1,0 +1,7 @@
+# The first reading: Scene.slots is nested in the scene's row, so label is its column.
+
+type Slots { label: ID }
+type Scene @table(name: "film_scene") {
+  slots: Slots
+}
+type Query { scenes: [Scene!]! }

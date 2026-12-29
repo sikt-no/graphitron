@@ -9427,6 +9427,8 @@ CREATE TABLE graphitron_join_path (
   target_schema_ref  VARCHAR,
   target_table_ref   VARCHAR,
   PRIMARY KEY (graph_name, coordinate, target_type),
+  -- What a relation copying the table reached references, so its copy cannot disagree with the path.
+  UNIQUE (graph_name, coordinate, target_type, target_source_name, target_schema, target_table),
   FOREIGN KEY (graph_name, coordinate, target_type, kind)
     REFERENCES graphitron_path (graph_name, coordinate, target_type, kind) ON DELETE CASCADE,
   -- The table reached, through the row's own copy of its key: a key to what an anchor was built from
@@ -10835,13 +10837,13 @@ CREATE TABLE graphitron_occurrence_binding (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (kind IN ('COLUMN', 'TABLE', 'NODE_ID', 'FOREIGN_NODE_ID', 'VALUE', 'MEMBER', 'EXPRESSION', 'RESULT_EXPRESSION',
-                  'VOUCHER', 'PARAMETER', 'STEP_PARAMETER', 'TENANT'))
+                  'VOUCHER', 'PARAMETER', 'STEP_PARAMETER', 'TENANT', 'PIVOT_SLOT'))
 );
 COMMENT ON TABLE graphitron_occurrence_binding IS 'One place an occurrence binds, and what kind of thing it takes there: one row per occurrence and bound place. For example Film.title binds the column title at public.film, and Query.film(id:), written @nodeId, binds the node identity it unpacks into film_id.';
 COMMENT ON COLUMN graphitron_occurrence_binding.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_binding.coordinate IS 'the binding occurrence, at its nested coordinate';
-COMMENT ON COLUMN graphitron_occurrence_binding.bound IS 'the place bound, spelled from names: the schema-qualified table for TABLE, COLUMN, NODE_ID and FOREIGN_NODE_ID, one row per table a forked end reaches; the table the method takes for EXPRESSION, the method for RESULT_EXPRESSION; the class and member for VALUE. With the coordinate the key, since one occurrence can bind several places';
-COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; FOREIGN_NODE_ID, the identity of a node another subgraph owns, packed from key columns of the parent''s own row, bound at that row''s table; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its vouched-for fields'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; STEP_PARAMETER, a parameter of the routine a step of a join path calls that an argument or input field supplies, bound at the step parameter; TENANT, the tenant of a call an argument or input field names, bound at the call. The column identifying the binding''s subtype, and the column its writing stages split ownership by, MEMBER and PARAMETER further by their subtype''s stated_by and call_kind';
+COMMENT ON COLUMN graphitron_occurrence_binding.bound IS 'the place bound, spelled from names: the schema-qualified table for TABLE, COLUMN, NODE_ID and FOREIGN_NODE_ID, one row per table a forked end reaches; the schema-qualified table whose rows the slot aggregates for PIVOT_SLOT; the table the method takes for EXPRESSION, the method for RESULT_EXPRESSION; the class and member for VALUE. With the coordinate the key, since one occurrence can bind several places';
+COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; FOREIGN_NODE_ID, the identity of a node another subgraph owns, packed from key columns of the parent''s own row, bound at that row''s table; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; PIVOT_SLOT, one aggregate of a @pivot over the rows its token picks; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its vouched-for fields'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; STEP_PARAMETER, a parameter of the routine a step of a join path calls that an argument or input field supplies, bound at the step parameter; TENANT, the tenant of a call an argument or input field names, bound at the call. The column identifying the binding''s subtype, and the column its writing stages split ownership by, MEMBER and PARAMETER further by their subtype''s stated_by and call_kind';
 
 CREATE TABLE graphitron_occurrence_binding_value (
   graph_name       VARCHAR   NOT NULL,
@@ -11287,6 +11289,61 @@ COMMENT ON COLUMN graphitron_entry_defect_key_column.node_type_name IS 'the node
 COMMENT ON COLUMN graphitron_entry_defect_key_column.bound IS 'that node''s table, the node binding at the landing, held to the node type''s by the reference';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.position IS 'the key column''s position in that binding''s key, completing the key';
 
+-- What a @pivot reads and what each slot under it filters on: the pivot at its occurrence, and the
+-- PIVOT_SLOT subtype of the binding, pinned to its kind through the binding's unique key.
+CREATE TABLE graphitron_occurrence_pivot (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  target_type       VARCHAR   NOT NULL,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  on_column_name    VARCHAR   NOT NULL,
+  value_column_name VARCHAR   NOT NULL,
+  bound             VARCHAR GENERATED ALWAYS AS (table_schema || '.' || table_name) NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  -- What a slot references, so the place a slot binds is its pivot's table.
+  UNIQUE (graph_name, coordinate, bound),
+  -- The path, held to the table it reaches: a path landing elsewhere takes the row.
+  FOREIGN KEY (graph_name, coordinate, target_type, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_join_path (graph_name, coordinate, target_type, target_source_name, target_schema,
+                                     target_table) ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name, on_column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name, value_column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_pivot IS 'The columns a @pivot reads where its path lands: one row per occurrence of a field carrying @pivot whose on: and value: each name one column of that table. For example Film.titleTexts @pivot(on: "lang_code", value: "title_txt") reads lang_code and title_txt at public.film_translation.';
+COMMENT ON COLUMN graphitron_occurrence_pivot.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_pivot.coordinate IS 'the occurrence of the field carrying @pivot, at its nested coordinate';
+COMMENT ON COLUMN graphitron_occurrence_pivot.target_type IS 'the type the pivot returns, whose fields are its slots; the need its path meets';
+COMMENT ON COLUMN graphitron_occurrence_pivot.table_source_name IS 'the catalog source of the table the path reaches';
+COMMENT ON COLUMN graphitron_occurrence_pivot.table_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_pivot.table_name IS 'the table holding the rows the pivot aggregates, which the foreign key holds to the path''s own';
+COMMENT ON COLUMN graphitron_occurrence_pivot.on_column_name IS 'the column on: names, as the catalog spells it: what a slot''s token is compared with';
+COMMENT ON COLUMN graphitron_occurrence_pivot.value_column_name IS 'the column value: names, as the catalog spells it: what every slot aggregates, so a slot''s Java class is this column''s';
+COMMENT ON COLUMN graphitron_occurrence_pivot.bound IS 'the table, schema-qualified, as graphitron_occurrence_binding spells a place. Generated from the two columns beside it, so nothing writes it';
+CREATE TABLE graphitron_occurrence_pivot_slot (
+  graph_name       VARCHAR   NOT NULL,
+  coordinate       VARCHAR   NOT NULL,
+  bound            VARCHAR   NOT NULL,
+  kind             VARCHAR   NOT NULL,
+  token            VARCHAR   NOT NULL,
+  pivot_coordinate VARCHAR GENERATED ALWAYS AS (REGEXP_REPLACE(coordinate, '\.[^.]+$', '')) NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate, bound, kind)
+    REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, pivot_coordinate, bound)
+    REFERENCES graphitron_occurrence_pivot (graph_name, coordinate, bound) ON DELETE CASCADE,
+  CHECK (kind = 'PIVOT_SLOT')
+);
+COMMENT ON TABLE graphitron_occurrence_pivot_slot IS 'What one slot of a @pivot filters on: one row per slot occurrence, a scalar field of the type the pivot returns. For example Film.titleTexts.nb, whose vocabulary enum writes nb @field(name: "nob"), reads title_txt of the film_translation rows whose lang_code is nob.';
+COMMENT ON COLUMN graphitron_occurrence_pivot_slot.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_pivot_slot.coordinate IS 'the slot''s occurrence, one step under its pivot''s';
+COMMENT ON COLUMN graphitron_occurrence_pivot_slot.bound IS 'the table whose rows the slot aggregates, schema-qualified, as the binding spells it: its pivot''s, which the foreign key holds';
+COMMENT ON COLUMN graphitron_occurrence_pivot_slot.kind IS 'always PIVOT_SLOT, carried so the foreign key into graphitron_occurrence_binding holds the kind as well as the place';
+COMMENT ON COLUMN graphitron_occurrence_pivot_slot.token IS 'the value of the pivot''s on: column that picks the slot''s rows: the runtime name of the vocabulary''s value named as the slot is, or, with no vocabulary, the slot''s own name. A slot the vocabulary has no value for has no row';
+COMMENT ON COLUMN graphitron_occurrence_pivot_slot.pivot_coordinate IS 'the occurrence of the pivot the slot is under. Generated from the coordinate''s grammar, so nothing writes it';
 -- The column a scalar occurrence reads where its path lands: the COLUMN subtype of the binding,
 -- keyed as the binding is and pinned to its kind through the binding's unique key.
 CREATE TABLE graphitron_occurrence_column (
@@ -16351,6 +16408,8 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_absence_value'),
   ('occurrence-bindings', 'graphitron_occurrence_nesting_absence'),
   ('occurrence-bindings', 'graphitron_occurrence_expression'),
+  ('occurrence-bindings', 'graphitron_occurrence_pivot'),
+  ('occurrence-bindings', 'graphitron_occurrence_pivot_slot'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id_several_types'),
   ('occurrence-bindings', 'graphitron_occurrence_foreign_node_id'),
@@ -16978,6 +17037,7 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'NODE_ID'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'FOREIGN_NODE_ID'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'COLUMN'),
+  ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'PIVOT_SLOT'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'VOUCHER'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'EXPRESSION'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'TABLE'),
@@ -19303,6 +19363,14 @@ INSERT INTO meta_relation VALUES
    'One member call an accessor path makes: one row per path and position, naming the member''s code_read_slot row.',
    'For example Query.filmBlurbHolder.blurb calls FilmBlurbHolder.blurb() at position 0; a path where the object passes through calls nothing and has no step.',
    'What an accessor path calls, as a join path''s steps say what it joins, so a reader renders the call off the row rather than finding the member again. One step today, a bound name being one member. Written by the occurrence-depths stage with its path.'),
+  ('graphitron_occurrence_pivot', 'graph-occurrence', 'graphitron',
+   'The columns a @pivot reads where its path lands: one row per occurrence of a field carrying @pivot whose on: and value: each name one column of that table.',
+   'For example Film.titleTexts @pivot(on: "lang_code", value: "title_txt") reads lang_code and title_txt at public.film_translation.',
+   'The two spellings @pivot writes, graphitron_ast_pivot_entry''s, resolved once against the table the occurrence''s path reaches, for the slots under it and every reader of a slot''s value column. Written by occurrence-bindings before the columns, whose rule skips the fields under a pivot.'),
+  ('graphitron_occurrence_pivot_slot', 'graph-occurrence', 'graphitron',
+   'What one slot of a @pivot filters on: one row per slot occurrence, a scalar field of the type the pivot returns.',
+   'For example Film.titleTexts.nb, whose vocabulary enum writes nb @field(name: "nob"), reads title_txt of the film_translation rows whose lang_code is nob.',
+   'The PIVOT_SLOT subtype of graphitron_occurrence_binding: a slot reads an aggregate and no column of its own name, so it is no COLUMN binding. The value column is its pivot''s and not copied. Written by occurrence-bindings with its pivot.'),
   ('graphitron_occurrence_expression', 'graph-occurrence-binding', 'graphitron',
    'An @externalField computed at one table its occurrence''s values are rows of: one row per occurrence carrying @externalField and table its values are rows of whose call pinned a method.',
    'For example Film.isEnglish calls FilmExtensions#isEnglish on public.film, and OutboxMessage.payload.eventKind, under a nesting type, calls OutboxExtensions#eventKind on public.outbox, the parent''s row.',

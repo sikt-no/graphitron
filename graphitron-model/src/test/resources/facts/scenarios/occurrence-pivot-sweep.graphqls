@@ -1,0 +1,72 @@
+# A field that becomes a @pivot, changes what it reads, moves to another table and stops being one, read
+# in steps. Its slot is named as a column of the table, so the place it binds passes from the column to
+# the slot and back, one binding at a time, and each step leaves only what its reading states.
+
+extend schema @withFacts(docs: [
+  {path: "shapes/occurrence-pivot-sweep/p-t0", as: "occurrence-pivot-sweep.p"}])
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "coordinate = 'Scene.slots.label'", rows: """
+  bound, kind
+  public.film_scene, COLUMN
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_pivot")
+extend schema @assertEmpty(relation: "graphitron_occurrence_pivot_slot")
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/occurrence-pivot-sweep/p-t60", as: "occurrence-pivot-sweep.p"}])
+
+extend schema @expectEquals(relation: "graphitron_occurrence_pivot", rows: """
+  coordinate, bound, on_column_name, value_column_name
+  Scene.slots, public.film_scene, label, label
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "coordinate = 'Scene.slots.label'", rows: """
+  bound, kind
+  public.film_scene, PIVOT_SLOT
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/occurrence-pivot-sweep/p-t120", as: "occurrence-pivot-sweep.p"}])
+
+extend schema @expectEquals(relation: "graphitron_occurrence_pivot", rows: """
+  coordinate, bound, on_column_name, value_column_name
+  Scene.slots, public.film_scene, label, film_id
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "coordinate = 'Scene.slots.label'", rows: """
+  bound, kind
+  public.film_scene, PIVOT_SLOT
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/occurrence-pivot-sweep/p-t180", as: "occurrence-pivot-sweep.p"}])
+
+extend schema @expectEquals(relation: "graphitron_occurrence_pivot", rows: """
+  coordinate, bound, on_column_name, value_column_name
+  Scene.slots, public.film, title, description
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "coordinate = 'Scene.slots.label'", rows: """
+  bound, kind
+  public.film, PIVOT_SLOT
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/occurrence-pivot-sweep/p-t240", as: "occurrence-pivot-sweep.p"}])
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "coordinate = 'Scene.slots.label'", rows: """
+  bound, kind
+  public.film_scene, COLUMN
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_pivot")
+extend schema @assertEmpty(relation: "graphitron_occurrence_pivot_slot")

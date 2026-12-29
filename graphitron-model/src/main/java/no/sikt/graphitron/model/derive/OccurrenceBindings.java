@@ -18,7 +18,7 @@ import static org.jooq.impl.DSL.noCondition;
 /**
  * The {@code occurrence-bindings} stage: what each occurrence binds once {@link OccurrenceDepths} has
  * resolved where every occurrence's rows come from. Where each {@code @construct}'s mapping entries
- * land in their parent ({@link ArgMappingLandings#constructs}), the producers' lifts, the node ids, the columns
+ * land in their parent ({@link ArgMappingLandings#constructs}), the producers' lifts, the pivots and their slots, the node ids, the columns
  * a node id's key is carried back to through its path's one foreign key, and the key
  * columns argMapping paths project out of them, the columns and how a caller's value becomes each, the nesting fields read off their
  * parent's row, the vouchers, the {@code @externalField} expressions and their calls, the tables and
@@ -57,6 +57,9 @@ public final class OccurrenceBindings {
         // The nesting fields first: a producer beneath one is lifted off the row it reads.
         OccurrenceNestings.write(dsl, graph);
         OccurrenceLifts.write(dsl, graph);
+        // The pivots and their slots before the bindings of other kinds, whose places a field gives up
+        // when it becomes a slot and takes back when it stops being one.
+        OccurrencePivots.write(dsl, graph);
         OccurrenceNodeIds.write(dsl, graph);
         OccurrenceForeignNodeIds.write(dsl, graph);
         OccurrenceNodeIdCarriedColumns.write(dsl, graph);

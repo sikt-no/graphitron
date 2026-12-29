@@ -1,7 +1,8 @@
 -- A scalar or enum occurrence that reads or binds a column, on each table its path lands on: the
 -- element's slot (graphitron_element_slot) at position 0, folded by case, the SQL
 -- name before the generated one, and exactly one column answering. An occurrence claiming a node id
--- or an expression, or running a call or a pivot of its own, reads no column here, and neither does
+-- or an expression, or running a call or a pivot of its own, reads no column here, nor does a slot
+-- under a pivot, which reads an aggregate whatever column is named as it is, and neither does
 -- a field that is its node's own id by convention (graphitron_node_own_id_field), nor at an argument or input field
 -- whose need reaches a node: such an id is the node's identity, and where its table also has a column
 -- of the name the manual makes the collision an error rather than either reading. Nor does an
@@ -49,6 +50,12 @@ SELECT DISTINCT o.graph_name,
                       AND d.directive_name IN ('service', 'routine'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id ni
                     WHERE ni.graph_name = o.graph_name AND ni.coordinate = o.coordinate)
+   AND NOT (o.kind = 'FIELD'
+            AND EXISTS (SELECT 1 FROM graphitron_occurrence po
+                          JOIN graphitron_binding_claim x
+                            ON x.graph_name = po.graph_name AND x.coordinate = po.element_coordinate
+                           AND x.kind = 'PIVOT'
+                         WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
                      JOIN graphql_directive_application d
                        ON d.graph_name = po.graph_name AND d.coordinate = po.element_coordinate
@@ -80,7 +87,8 @@ UNION ALL
 -- need lands on. A field writing a path
 -- of its own reads no slot and has no pairing; a foreign node id's key slots are the foreign node id
 -- rules', and a constructed node's own id binds no column, its key slots filled straight from the
--- pairs (graphitron_occurrence_slot_fill_column).
+-- pairs (graphitron_occurrence_slot_fill_column). Nor does a slot under a field that is a @pivot too,
+-- which is CLAIMS_CONFLICT.
 SELECT DISTINCT o.graph_name,
        o.coordinate,
        lc.table_schema || '.' || lc.table_name,
@@ -105,4 +113,7 @@ SELECT DISTINCT o.graph_name,
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
                       AND x.kind = 'FOREIGN_NODE_ID')
    AND NOT EXISTS (SELECT 1 FROM graphitron_constructed_node_id ci
-                    WHERE ci.graph_name = o.graph_name AND ci.coordinate = o.element_coordinate))
+                    WHERE ci.graph_name = o.graph_name AND ci.coordinate = o.element_coordinate)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
+                    WHERE x.graph_name = po.graph_name AND x.coordinate = po.element_coordinate
+                      AND x.kind = 'PIVOT'))

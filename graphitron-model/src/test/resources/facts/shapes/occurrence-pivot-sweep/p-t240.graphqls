@@ -1,0 +1,7 @@
+# The fifth reading: Scene.slots is nested in the scene's row again.
+
+type Slots { label: ID }
+type Scene @table(name: "film_scene") {
+  slots: Slots
+}
+type Query { scenes: [Scene!]! }

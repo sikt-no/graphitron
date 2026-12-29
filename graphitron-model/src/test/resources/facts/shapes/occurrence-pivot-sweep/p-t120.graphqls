@@ -1,0 +1,7 @@
+# The third reading: the pivot reads another column of the same table.
+
+type Slots { label: ID }
+type Scene @table(name: "film_scene") {
+  slots: Slots @reference(path: [{key: "film_scene_parent_fk"}]) @pivot(on: "label", value: "film_id")
+}
+type Query { scenes: [Scene!]! }

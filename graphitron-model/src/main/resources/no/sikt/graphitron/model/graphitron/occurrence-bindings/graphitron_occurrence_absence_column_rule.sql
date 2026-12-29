@@ -20,7 +20,6 @@ SELECT m.graph_name,
        n.coordinate AS nesting_coordinate
   FROM graphitron_occurrence_nesting n
   JOIN graphitron_occurrence m ON m.graph_name = n.graph_name AND m.parent_coordinate = n.coordinate
-  JOIN graphitron_field f ON f.graph_name = m.graph_name AND f.coordinate = m.element_coordinate
   JOIN graphitron_occurrence_column oc ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate
  WHERE n.graph_name = ?1 AND (m.kind = 'FIELD'
    AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step s
@@ -28,10 +27,7 @@ SELECT m.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_reader r
                     WHERE r.graph_name = m.graph_name AND r.coordinate = m.coordinate AND r.reads = 'EXPRESSION')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer op
-                    WHERE op.graph_name = m.graph_name AND op.coordinate = m.coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_result_pivot pv
-                    WHERE pv.graph_name = f.graph_name AND pv.pivot_type_name = f.type_name
-                      AND pv.pivot_field_name = f.field_name))
+                    WHERE op.graph_name = m.graph_name AND op.coordinate = m.coordinate))
 UNION
 SELECT m.graph_name,
        m.coordinate,
@@ -59,9 +55,9 @@ SELECT m.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer op
                     WHERE op.graph_name = m.graph_name AND op.coordinate = m.coordinate
                       AND op.kind IN ('SERVICE', 'ROUTINE'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_result_pivot pv
-                    WHERE pv.graph_name = f.graph_name AND pv.pivot_type_name = f.type_name
-                      AND pv.pivot_field_name = f.field_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
+                    WHERE x.graph_name = m.graph_name AND x.coordinate = m.element_coordinate
+                      AND x.kind = 'PIVOT'))
 UNION
 SELECT m.graph_name,
        m.coordinate,

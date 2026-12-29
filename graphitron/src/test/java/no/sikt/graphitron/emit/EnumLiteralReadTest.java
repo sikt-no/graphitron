@@ -43,18 +43,19 @@ class EnumLiteralReadTest {
     }
 
     @Test
-    void theWalkReadsTheTextScalarsAndThePivotResultTypes() {
+    void theWalkReadsTheTextScalarsAndTheFieldsOverAnEnumColumn() {
         var literals = FACTS.read("scenarios/scalar-enum-literal", graph -> EnumLiteralQuery.read(graph.handle()));
         assertThat(literals.reads("String", MPAA)).isTrue();
         assertThat(literals.reads("ID", MPAA)).isTrue();
         assertThat(literals.readsAny("Int")).isFalse();
         assertThat(literals.readsAny("Path")).isFalse();
-        assertThat(literals.pivotResultTypes()).isEmpty();
+        assertThat(literals.literalFields()).contains("Film.rating", "Film.ratingId")
+            .doesNotContain("Film.title", "Film.id", "RatingStub.label");
     }
 
     @Test
-    void aTypeAPivotReturnsIsAPivotResultType() {
-        var literals = FACTS.read("scenarios/occurrence-source", graph -> EnumLiteralQuery.read(graph.handle()));
-        assertThat(literals.pivotResultTypes()).contains("TranslatedTexts");
+    void aFieldReadsALiteralWhenAnyUseOfItDoes() {
+        var literals = FACTS.read("scenarios/enum-literal-shared", graph -> EnumLiteralQuery.read(graph.handle()));
+        assertThat(literals.literalFields()).containsExactlyInAnyOrder("PivotOverEnum.text_rating", "NestedOverEnum.rating");
     }
 }

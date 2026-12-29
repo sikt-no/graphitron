@@ -265,6 +265,9 @@ and place it binds, keyed by the place and stating its kind.
 | `MEMBER`
 | A member of the class its parent input object is built into, which its value fills.
 
+| `PIVOT_SLOT`
+| One aggregate of a `@pivot`, over the rows of the pivot's table that its token picks.
+
 | `EXPRESSION`
 | A value an `@externalField` method computes in its producer's query, bound at the table its
 values are rows of; the method is a call on that table, the table bound to its one parameter.

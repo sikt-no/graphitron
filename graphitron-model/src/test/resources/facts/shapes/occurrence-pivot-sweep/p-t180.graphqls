@@ -1,0 +1,7 @@
+# The fourth reading: the pivot's path lands on another table.
+
+type Slots { label: ID }
+type Scene @table(name: "film_scene") {
+  slots: Slots @reference(path: [{key: "film_scene_film_id_fkey"}]) @pivot(on: "title", value: "description")
+}
+type Query { scenes: [Scene!]! }

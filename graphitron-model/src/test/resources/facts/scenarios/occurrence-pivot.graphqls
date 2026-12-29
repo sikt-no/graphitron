@@ -1,0 +1,49 @@
+# A pivot and its slots, stated where they are reached. Each @pivot reads two columns of the table its path
+# lands on, resolved as any written name is, so LANG_CODE is lang_code; each scalar field of the type it
+# returns is a slot, and its token picks the slot's rows: the runtime name of the vocabulary's value
+# named as the slot is, or without a vocabulary the slot's own name.
+#
+# A slot reads an aggregate and never the column it happens to be named as: Tagged.title_txt is no
+# COLUMN under the pivot Film.tagged, and is one under Translation.nested, the same type nested in the
+# table's own. A slot's @field(name:) names no token.
+
+enum Sprak {
+  nn @field(name: "nno")
+  nb @field(name: "nob")
+}
+type Texts { nn: String nb: String }
+type Tokens { nno: String nob: String @field(name: "bokmaal") }
+type Tagged { title_txt: String }
+
+type Film @table(name: "film") {
+  titles: Texts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak")
+  taglines: Tokens @splitQuery
+    @reference(path: [{table: "film_translation"}]) @pivot(on: "LANG_CODE", value: "TAGLINE_TXT")
+  tagged: Tagged @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  translations: [Translation!]! @reference(path: [{table: "film_translation"}])
+}
+type Translation @table(name: "film_translation") { nested: Tagged }
+
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_occurrence_pivot", rows: """
+  coordinate,    target_type, bound,                   on_column_name, value_column_name
+  Film.titles,   Texts,       public.film_translation, lang_code,      title_txt
+  Film.taglines, Tokens,      public.film_translation, lang_code,      tagline_txt
+  Film.tagged,   Tagged,      public.film_translation, lang_code,      title_txt
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_pivot_slot", rows: """
+  coordinate,            pivot_coordinate, bound,                   token
+  Film.titles.nn,        Film.titles,      public.film_translation, nno
+  Film.titles.nb,        Film.titles,      public.film_translation, nob
+  Film.taglines.nno,     Film.taglines,    public.film_translation, nno
+  Film.taglines.nob,     Film.taglines,    public.film_translation, nob
+  Film.tagged.title_txt, Film.tagged,      public.film_translation, title_txt
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "coordinate LIKE '%.title_txt'", rows: """
+  coordinate,                   bound,                   kind
+  Film.tagged.title_txt,        public.film_translation, PIVOT_SLOT
+  Translation.nested.title_txt, public.film_translation, COLUMN
+  """)

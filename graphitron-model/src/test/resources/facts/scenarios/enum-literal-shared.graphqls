@@ -1,0 +1,28 @@
+# One type, two uses, each over a different column: a field of it is read off an enum column at one place and
+# off a text column at the other. PivotOverEnum.text_rating aggregates film.rating under a pivot of
+# Language and reads the text column text_rating nested in Film; NestedOverEnum.rating reads
+# film.rating nested in Film and aggregates title_txt under a pivot. TextOnly is a pivot over text.
+
+type PivotOverEnum { text_rating: String }
+type NestedOverEnum { rating: String }
+type TextOnly { nob: String }
+
+type Film @table(name: "film") {
+  first: PivotOverEnum
+  second: NestedOverEnum
+  third: NestedOverEnum @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  texts: TextOnly @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+}
+type Language @table(name: "language") {
+  first: PivotOverEnum @reference(path: [{key: "film_language_id_fkey"}]) @pivot(on: "title", value: "rating")
+}
+type Query { films: [Film!]! languages: [Language!]! }
+
+extend schema @assertContains(relation: "graphitron_occurrence_binding", rows: """
+  coordinate,                 bound,                   kind
+  Film.first.text_rating,     public.film,             COLUMN
+  Language.first.text_rating, public.film,             PIVOT_SLOT
+  Film.second.rating,         public.film,             COLUMN
+  Film.third.rating,          public.film_translation, PIVOT_SLOT
+  Film.texts.nob,             public.film_translation, PIVOT_SLOT
+  """)

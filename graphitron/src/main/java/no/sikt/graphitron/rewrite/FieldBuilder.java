@@ -1826,7 +1826,7 @@ class FieldBuilder {
             String readName = argString(slotDef, DIR_FIELD, ARG_NAME).orElse(slotDef.getName());
             slots.add(new ChildField.PivotSlotField(
                 returnTypeName, slotDef.getName(), locationOf(slotDef), readName,
-                enumLiteralCompaction(returnTypeName, scalar.getName(), value.get().columnClass())));
+                enumLiteralCompaction(returnTypeName, slotDef.getName(), scalar.getName(), value.get().columnClass())));
         }
         if (declaredScalar != null && !valueColumnMapsToScalar(value.get(), declaredScalar)) {
             return new UnclassifiedField(parentTypeName, name, location,
@@ -5045,7 +5045,7 @@ class FieldBuilder {
         }
         String typeName = baseTypeName(fieldDef);
         if (!(typeBuilder.lookAheadVerdict(typeName) instanceof GraphitronType.EnumType)) {
-            return enumLiteralCompaction(parentTypeName, typeName, column == null ? null : column.columnClass());
+            return enumLiteralCompaction(parentTypeName, fieldDef.getName(), typeName, column == null ? null : column.columnClass());
         }
         if (column != null) {
             boolean text = switch (enumMappingResolver.validateEnumFilter(typeName, column)) {
@@ -5070,19 +5070,21 @@ class FieldBuilder {
      * enum classes that way ({@link BuildContext#enumLiterals}); a read of {@code columnClass} takes
      * the wrap when the scalar reads that class so.
      *
-     * <p>Two reads ask only whether the scalar reads any class that way, and the helper then tests
-     * the value: a read whose class is not known ({@code columnClass} {@code null}, a read by name),
-     * and every read on a type some {@code @pivot} returns. A type with several uses gets one fetcher
-     * per field from the use met first, and nothing holds a pivot's value column to a nested field's
-     * column, so on such a type every use must pick the same arm whichever comes first. The helper
-     * hands any other value back unchanged, so the wrap costs a text read nothing.
+     * <p>A read whose class is not known ({@code columnClass} {@code null}, a read by name) asks only
+     * whether the scalar reads any class that way, and the helper then tests the value. A type with
+     * several uses gets one fetcher per field from the use met first, and nothing holds one use's
+     * column to another's, a pivot's value column to a nested field's for one, so a read also takes
+     * the wrap when the store states another use of the field that needs it or may: every use then picks the
+     * same arm. The helper hands any other value back unchanged, so the wrap costs a text read
+     * nothing.
      */
     no.sikt.graphitron.rewrite.model.CallSiteCompaction.PlainValue enumLiteralCompaction(
-            String parentTypeName, String scalarName, String columnClass) {
+            String parentTypeName, String fieldName, String scalarName, String columnClass) {
         var literals = ctx.enumLiterals;
-        boolean wrap = columnClass == null || literals.pivotResultTypes().contains(parentTypeName)
+        boolean wrap = columnClass == null
             ? literals.readsAny(scalarName)
-            : literals.reads(scalarName, columnClass);
+            : literals.reads(scalarName, columnClass)
+                || literals.literalFields().contains(parentTypeName + "." + fieldName);
         if (!wrap) {
             return new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct();
         }

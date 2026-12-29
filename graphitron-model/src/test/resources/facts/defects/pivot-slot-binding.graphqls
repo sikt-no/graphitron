@@ -1,0 +1,46 @@
+# A @pivot and a @construct on one field are CLAIMS_CONFLICT where both would fill the field's slots from one
+# table too: the path comes back over the table's own key to the table the @construct is read from. Both
+# claims bind Scene.both.label at film_scene, so the slot is the pivot's alone and the conflict is told.
+# The near misses each write one of the two and draw nothing.
+#
+# A slot named as a column of its pivot's table binds no column where it has no token to bind instead.
+# Sprak names no value title_txt, so Translated.wordless has a pivot row and its slot none, and
+# Translated.unknownOn, whose on: names no column of the table, has neither.
+
+type Slots { label: String }
+type Scene @table(name: "film_scene") {
+  both: Slots @construct(argMapping: "label: label")
+    @reference(path: [{key: "film_scene_parent_fk"}]) @pivot(on: "label", value: "label")
+  pivoted: Slots @reference(path: [{key: "film_scene_parent_fk"}]) @pivot(on: "label", value: "label")
+  constructed: Slots @construct(argMapping: "label: label")
+}
+enum Sprak { nob }
+type Tagged { title_txt: String }
+type Translated @table(name: "film") {
+  wordless: Tagged @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak")
+  unknownOn: Tagged @reference(path: [{table: "film_translation"}]) @pivot(on: "language", value: "title_txt")
+}
+type Query { scenes: [Scene!]! translated: [Translated!]! }
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,            coordinate
+  CLAIMS_CONFLICT, Scene.both
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site",
+  where: "coordinate LIKE 'Scene.pivoted%' OR coordinate LIKE 'Scene.constructed%' OR code = 'CLAIMS_CONFLICT' AND coordinate <> 'Scene.both'")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: "coordinate LIKE 'Scene.%.label'", rows: """
+  coordinate,              bound,             kind
+  Scene.both.label,        public.film_scene, PIVOT_SLOT
+  Scene.pivoted.label,     public.film_scene, PIVOT_SLOT
+  Scene.constructed.label, public.film_scene, COLUMN
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_pivot", where: "coordinate LIKE 'Translated.%'", rows: """
+  coordinate,          on_column_name, value_column_name
+  Translated.wordless, lang_code,      title_txt
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_pivot_slot", where: "coordinate LIKE 'Translated.%'")
+extend schema @assertEmpty(relation: "graphitron_occurrence_binding", where: "coordinate LIKE 'Translated.%.title_txt'")

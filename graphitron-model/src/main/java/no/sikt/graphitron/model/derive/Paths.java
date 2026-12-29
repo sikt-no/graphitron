@@ -36,6 +36,7 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.notExists;
+import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectDistinct;
 import static org.jooq.impl.DSL.selectOne;
@@ -108,6 +109,14 @@ public final class Paths {
         GRAPHITRON_JOIN_PATH.TARGET_SCHEMA_REF, GRAPHITRON_JOIN_PATH.TARGET_TABLE_REF);
     static final List<Field<?>> JOIN_KEY = List.of(GRAPHITRON_JOIN_PATH.GRAPH_NAME,
         GRAPHITRON_JOIN_PATH.COORDINATE, GRAPHITRON_JOIN_PATH.TARGET_TYPE);
+    /**
+     * The key and the table reached, which a relation copying it holds: a path landing elsewhere is
+     * deleted by {@link #pruneJoinPaths}, what hangs off it with it, and inserted again.
+     */
+    static final List<Field<?>> JOIN_IDENTITY = List.of(GRAPHITRON_JOIN_PATH.GRAPH_NAME,
+        GRAPHITRON_JOIN_PATH.COORDINATE, GRAPHITRON_JOIN_PATH.TARGET_TYPE,
+        GRAPHITRON_JOIN_PATH.TARGET_SOURCE_NAME, GRAPHITRON_JOIN_PATH.TARGET_SCHEMA,
+        GRAPHITRON_JOIN_PATH.TARGET_TABLE);
     static final List<Field<?>> JOIN_STAGED = Stream.concat(JOIN_COLUMNS.stream(),
         Stream.of(GRAPHITRON_PATH.ORIGIN)).toList();
 
@@ -148,7 +157,9 @@ public final class Paths {
 
     /**
      * Prunes the join paths, then the paths, of the occurrences at {@code depth} whose origin is one
-     * of {@code origins} that their stages lack: the slice of the path its caller owns.
+     * of {@code origins} that their stages lack: the slice of the path its caller owns. A staged join
+     * path whose row names another table takes that row too, of whatever origin: a path can land
+     * elsewhere by changing owner, a written {@code @reference} giving way to an inferred one.
      */
     static void pruneJoinPaths(DSLContext dsl, String graph, int depth, List<String> origins) {
         var j = GRAPHITRON_JOIN_PATH;
@@ -156,6 +167,12 @@ public final class Paths {
         RuleText.prune(dsl, j, JOIN_KEY, atDepth(j.GRAPH_NAME, j.COORDINATE, depth)
             .and(exists(selectOne().from(jp).where(jp.GRAPH_NAME.eq(j.GRAPH_NAME), jp.COORDINATE.eq(j.COORDINATE),
                 jp.TARGET_TYPE.eq(j.TARGET_TYPE), jp.ORIGIN.in(origins)))), graph);
+        dsl.deleteFrom(j)
+            .where(j.GRAPH_NAME.eq(graph), exists(selectOne().from(RuleText.staged(j).as("s"))
+                .where(at("s", j.COORDINATE).eq(j.COORDINATE), at("s", j.TARGET_TYPE).eq(j.TARGET_TYPE),
+                    row(at("s", j.TARGET_SOURCE_NAME), at("s", j.TARGET_SCHEMA), at("s", j.TARGET_TABLE))
+                        .ne(j.TARGET_SOURCE_NAME, j.TARGET_SCHEMA, j.TARGET_TABLE))))
+            .execute();
         var p = GRAPHITRON_PATH;
         RuleText.prune(dsl, p, PATH_IDENTITY, atDepth(p.GRAPH_NAME, p.COORDINATE, depth)
             .and(p.KIND.eq(JOIN)).and(p.ORIGIN.in(origins)), graph);
@@ -164,7 +181,7 @@ public final class Paths {
     /** Merges the staged paths, then the staged join paths, an origin updating in place. */
     static void mergeJoinPaths(DSLContext dsl, String graph) {
         RuleText.merge(dsl, GRAPHITRON_PATH, PATH_KEY, PATH_IDENTITY, PATH_COLUMNS, graph);
-        RuleText.merge(dsl, GRAPHITRON_JOIN_PATH, JOIN_KEY, JOIN_KEY, JOIN_COLUMNS, graph);
+        RuleText.merge(dsl, GRAPHITRON_JOIN_PATH, JOIN_KEY, JOIN_IDENTITY, JOIN_COLUMNS, graph);
     }
 
     /** {@code column} of the stage table under {@code alias}, typed as the target's. */
