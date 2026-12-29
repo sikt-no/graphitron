@@ -1230,16 +1230,22 @@ consider an sql query a private thing and each emitter should have its own").
         statement as leaving a child's connection free to cut a cursor of its own: "Jeg mener vi
         ikke bør endre utseende uten å innføre versjonering og at vi derfor bør søke bakverk
         ikke gjøre en brytende endring på nåværende tidspunkt." ("søke bakverk" as transcribed,
-        read as backward compatibility.) No cursor changes its appearance in this item: a
-        connection over participants, a child's as the root's, cuts the cursor and the order it
-        cuts today and reads the same, character for character, so the move to the store is not
-        seen by a client holding one, and the second landing is not breaking for cursors. A
-        parity test holds it there: the walk's cursors and page order, before its branch is
-        deleted, against the store's, for a first page, a page after a cursor inside one type
-        and one at the edge between two. The parity is against a breaking change and not
-        because the walk is right; what its cursor does wrong is reported to R1279 and
-        corrected there, under a version. A form the store cannot page with an identical cursor
-        does not land. The first landing was corrected on the same ruling before it landed (R1274 session):
+        read as backward compatibility.) And, the planner having then held the store to the walk:
+        "Bare for å være veldig tydelig: 9.4 er autorativ. Walken er uviktig. Storen skal følge
+        9.4." So the reference for every cursor and order the store cuts is Graphitron 9.4
+        (`v9.4.4`, `cd5d7c73`; `v9.4.5` leaves the multi-table generator as it is) and never the
+        walk: where the two agree it is chance, and where they differ the store follows 9.4. A
+        connection over participants, a child's as the root's, cuts 9.4's cursor, the base64url
+        of `{"typeName": ..., "fields": [...]}`, reads it as 9.4 does, and orders as 9.4 does,
+        the type name as a text literal the database sorts and then the row's place within its
+        type, with the seek `typeName >= cursor's` and the key compared in the matching branch
+        alone (`FetchMultiTableDBMethodGenerator`, `QueryHelper`). The second landing's test
+        holds the store to that: the cursors and page order 9.4 gives, for a first page, a page
+        after a cursor inside one type and one at the edge between two, run on 9.4 where it can
+        be and else written off the tag's code and said to be read, not run. The first landing's
+        list order is checked against 9.4's list branch the same way before it lands. A version
+        and new cursor forms stay R1279's, and where the walk departs from 9.4 it is reported
+        there. A form the store cannot page as 9.4 does not land. The first landing was corrected on the same ruling before it landed (R1274 session):
         a child list over participants orders on the key and then `__typename`, the database's
         comparison of the text as the walk did, and the rank orders the branches inside
         `ChildLoadQuery` alone, where nothing sees it.
