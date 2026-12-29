@@ -273,6 +273,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_discriminate_column", Arm.DERIVED);
         registrations.put("graphitron_discriminated_participant", Arm.DERIVED);
         registrations.put("graphitron_shared_table_member", Arm.DERIVED);
+        registrations.put("graphitron_off_table_member", Arm.DERIVED);
         registrations.put("graphitron_node", Arm.DERIVED);
         registrations.put("graphitron_node_table", Arm.DERIVED);
         registrations.put("graphitron_key_field_binding", Arm.DERIVED);

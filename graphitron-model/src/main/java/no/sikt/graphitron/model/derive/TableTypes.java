@@ -11,6 +11,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATED_PARTICIPA
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_INTERFACE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOINED_PARTICIPANT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OFF_TABLE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SHARED_TABLE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
@@ -57,9 +58,11 @@ import static org.jooq.impl.DSL.upper;
  * each discriminated interface bound to a table one of whose members is such a participant, whose
  * page read looks those participants up after the page. Then {@code graphitron_discriminate_column}:
  * the column each discriminated container tells its rows apart by, and
- * {@code graphitron_discriminated_participant}: the value that says each of its members. Last,
+ * {@code graphitron_discriminated_participant}: the value that says each of its members. Then
  * {@code graphitron_shared_table_member}: the members of a container sharing a table nothing tells
- * apart, which the stage refuses at the container's declaration.
+ * apart, and last {@code graphitron_off_table_member}: the members of a table-bound interface writing
+ * no {@code @discriminate} that are bound to another table; the stage refuses each at the container's
+ * declaration.
  */
 public final class TableTypes {
 
@@ -210,5 +213,23 @@ public final class TableTypes {
             graphName);
         RuleText.prune(dsl, s, columns, noCondition(), graphName);
         RuleText.merge(dsl, s, key, columns, columns, graphName);
+        offTableMembers(dsl, graphName);
+    }
+
+    /**
+     * The members of a table-bound interface writing no {@code @discriminate} that are bound to another
+     * table, staged from their rule off the bindings and memberships; a member or an interface that
+     * moves table, or a declaration that moves, is deleted and written again.
+     */
+    private static void offTableMembers(DSLContext dsl, String graphName) {
+        var o = GRAPHITRON_OFF_TABLE_MEMBER;
+        List<Field<?>> key = List.of(o.GRAPH_NAME, o.CONTAINER_NAME, o.MEMBER_TYPE_NAME);
+        List<Field<?>> columns = List.of(o.GRAPH_NAME, o.CONTAINER_NAME, o.MEMBER_TYPE_NAME,
+            o.TABLE_SOURCE_NAME, o.TABLE_SCHEMA, o.TABLE_NAME, o.CONTAINER_SOURCE_NAME, o.CONTAINER_SCHEMA,
+            o.CONTAINER_TABLE, o.SOURCE_NAME, o.SOURCE_LINE, o.SOURCE_COLUMN);
+        RuleText.fill(dsl, o, key, columns, "graphitron", "table-types", "graphitron_off_table_member_rule",
+            graphName);
+        RuleText.prune(dsl, o, columns, noCondition(), graphName);
+        RuleText.merge(dsl, o, key, columns, columns, graphName);
     }
 }

@@ -6,10 +6,11 @@
 -- lands on the records' table and every step joins by column pairs: its rows are its function's, so
 -- the query starts at the path's first hop, whose arrival is keyed by the routine's columns matched to
 -- it, and every later step is a hop after it. Either lands as the field's type. A root service
--- handing back records of an interface whose participants are on tables of their own lifts each
--- participant's records from that participant's table, by its primary key, landing as the
--- participant its table tells apart: one lift per participant table. Participants a discriminator
--- tells apart share their table, and the interface's own lift reads it for all of them.
+-- handing back records of an interface binding no table, whose participants are on tables of their
+-- own, lifts each participant's records from that participant's table, by its primary key, landing as
+-- the participant its table tells apart: one lift per participant table. An interface binding a table
+-- is lifted onto it by the first arm, for every participant, whether a discriminator tells them apart
+-- or the one member on its table is every row, so the two arms never both lift one field.
 SELECT p.graph_name, p.coordinate, ft.target_type_name AS landing_type, 'TARGET' AS origin,
        FALSE AS walks_path, 'KEY_TABLE' AS start
   FROM graphitron_occurrence_producer p
@@ -58,5 +59,11 @@ SELECT p.graph_name, p.coordinate, pt.participant_type, 'TARGET', FALSE, 'KEY_TA
     ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
   JOIN graphitron_occurrence_participant pt
     ON pt.graph_name = p.graph_name AND pt.coordinate = p.coordinate AND pt.recognized_by = 'TABLE'
+  JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
+  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphitron_field_target ft
+    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND p.start = 'ROOT'
    AND r.shape IN ('SINGLE_RECORD', 'RECORD_LIST')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+                    WHERE tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name)

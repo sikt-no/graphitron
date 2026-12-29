@@ -1,0 +1,46 @@
+# A @table interface whose one member is on the interface's own table, no @discriminate written: the
+# single-table layout with nothing to tell apart, every row of film a Clip. Valid, and generated.
+#
+# Query.clips is a root @service handing back film's records, the table MediaItem binds, so they are
+# re-read once, onto MediaItem: the interface's own lift reads film for its member, and no lift per
+# participant is stated beside it, that lift being for an interface binding no table. Both lifts at
+# one field were what the call refused to generate.
+#
+# Clip is on the interface's table, so it is no off-table member, and MediaItem raises nothing.
+
+interface MediaItem @table(name: "film") {
+  filmId: Int! @field(name: "film_id")
+  title: String @field(name: "title")
+}
+
+type Clip implements MediaItem @table(name: "film") {
+  filmId: Int! @field(name: "film_id")
+  title: String @field(name: "title")
+}
+
+type Query {
+  clips(ids: [Int!]!): [MediaItem!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+}
+
+# The occurrence's rows may be a Clip, told apart by its table, as at any interface writing no
+# @discriminate.
+extend schema @expectEquals(relation: "graphitron_occurrence_participant", rows: """
+  coordinate,  participant_type, recognized_by, table_name
+  Query.clips, Clip,             TABLE,         film
+  """)
+
+# The records are film's.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_result", rows: """
+  coordinate,  shape,       table_name
+  Query.clips, RECORD_LIST, film
+  """)
+
+# The service's records are re-read once, landing as MediaItem.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "origin = 'TARGET'", rows: """
+  coordinate,  landing_type, path_target_type, start
+  Query.clips, MediaItem,    ,                 KEY_TABLE
+  """)
+
+# No member is off the interface's table.
+extend schema @assertEmpty(relation: "graphitron_off_table_member")

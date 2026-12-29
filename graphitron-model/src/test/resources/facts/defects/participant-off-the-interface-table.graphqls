@@ -1,0 +1,122 @@
+# An interface carrying @table and no @discriminate, with a member on another table: refused at the
+# interface's declaration as PARTICIPANT_OFF_THE_INTERFACE_TABLE, a part per such member. Subtypes on
+# one table are told apart by a column of it and subtypes on several by their tables; Searchable binds
+# film, so its rows are film's, and Actor, on actor, fits neither layout. Film, on film, is the one
+# member its table holds, and no part.
+#
+# The member off the table is the interface's mistake and draws its one finding there: the occurrences
+# returning Searchable state no participant for Actor, so none of their readers refuses anything on
+# its account. Query.search is a root @service handing back film's records, re-read once as
+# Searchable and not once more per participant table, the two lifts the generator could not emit
+# together. Query.searchByUpdate filters by last_update, a column of film and of actor, which
+# NO_ROUTE_TO_TARGET would refuse from film to actor were the argument to land on Actor's table.
+# Inventory.searchable returns Searchable under inventory, whose one foreign key reaches film and none
+# actor, so the field needs film alone.
+#
+# The near misses draw nothing: Subject binds jti_subject and writes @discriminate, its member
+# AppAccount on a detail table joined to it, and Findable binds no table, its members FilmHit and
+# ActorHit told apart by their tables.
+
+interface Searchable @table(name: "film") {
+  title: String
+}
+
+type Film implements Searchable @table(name: "film") {
+  title: String @field(name: "TITLE")
+}
+
+type Actor implements Searchable @table(name: "actor") {
+  title: String @field(name: "FIRST_NAME")
+}
+
+interface Subject @table(name: "jti_subject") @discriminate(on: "subject_kind") {
+  displayName: String! @field(name: "display_name")
+}
+
+type AppAccount implements Subject @table(name: "jti_app_account") @discriminator(value: "APP") {
+  displayName: String! @reference(path: [{key: "jti_app_account_subject_fk"}]) @field(name: "display_name")
+}
+
+interface Findable {
+  title: String
+}
+
+type FilmHit implements Findable @table(name: "film") {
+  title: String @field(name: "TITLE")
+}
+
+type ActorHit implements Findable @table(name: "actor") {
+  title: String @field(name: "FIRST_NAME")
+}
+
+type Inventory @table(name: "inventory") {
+  searchable: Searchable
+}
+
+type Query {
+  inventories: [Inventory!]!
+  search(ids: [Int!]!): [Searchable!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  searchByUpdate(lastUpdate: String @field(name: "last_update")): [Searchable!]!
+  subjects: [Subject!]!
+  findables: [Findable!]!
+}
+
+# Actor, off Searchable's table; neither near miss has a member here.
+extend schema @expectEquals(relation: "graphitron_off_table_member", rows: """
+  container_name, member_type_name, table_name, container_table
+  Searchable,     Actor,            actor,      film
+  """)
+
+# The refusal at Searchable's declaration, a part naming Actor and its table.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'PARTICIPANT_OFF_THE_INTERFACE_TABLE'", rows: """
+  coordinate, code
+  Searchable, PARTICIPANT_OFF_THE_INTERFACE_TABLE
+  """)
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'PARTICIPANT_OFF_THE_INTERFACE_TABLE'", rows: """
+  code,                                part, detail
+  PARTICIPANT_OFF_THE_INTERFACE_TABLE, 0,    public.actor Actor
+  """)
+# The author error is the defect's basis.
+extend schema @assertContains(relation: "graphitron_defect_type", rows: """
+  code,                                basis
+  PARTICIPANT_OFF_THE_INTERFACE_TABLE, GRAPHITRON
+  """)
+
+# An occurrence of Searchable is told apart only as Film; Actor is no participant of any of them.
+extend schema @expectEquals(relation: "graphitron_occurrence_participant",
+    where: "coordinate IN ('Query.search', 'Query.searchByUpdate')", rows: """
+  coordinate,           participant_type, recognized_by, table_name
+  Query.search,         Film,             TABLE,         film
+  Query.searchByUpdate, Film,             TABLE,         film
+  """)
+
+# The service's records are re-read once, as Searchable, and not once more per participant.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "origin = 'TARGET'", rows: """
+  coordinate,   landing_type, path_target_type, start
+  Query.search, Searchable,   ,                 KEY_TABLE
+  """)
+
+# The filter compares on film, the table Searchable's rows are on, and lands nowhere else.
+extend schema @expectEquals(relation: "graphitron_occurrence_row_input",
+    where: "coordinate = 'Query.searchByUpdate(lastUpdate:)'", rows: """
+  coordinate,                        field_coordinate,     table_name
+  Query.searchByUpdate(lastUpdate:), Query.searchByUpdate, film
+  """)
+extend schema @expectEquals(relation: "graphitron_path_need_table",
+    where: "coordinate = 'Query.searchByUpdate(lastUpdate:)'", rows: """
+  target_type, start_table, landing_table
+  Film,        film,        film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_path_need_table",
+    where: "coordinate = 'Inventory.searchable'", rows: """
+  target_type, start_table, landing_table
+  Film,        inventory,   film
+  """)
+
+# No occurrence finding, at any field: the one finding is at the declaration.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site",
+    where: "coordinate LIKE 'Query.%' OR coordinate LIKE 'Inventory.%'")

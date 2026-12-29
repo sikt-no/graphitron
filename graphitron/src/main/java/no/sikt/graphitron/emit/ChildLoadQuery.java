@@ -26,6 +26,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_COMPLETION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_KEY_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_COLUMN;
@@ -281,6 +282,44 @@ public final class ChildLoadQuery {
     }
 
     /**
+     * The occurrences of {@code coordinates} whose field returns an interface bound to a table, each
+     * with the participant its occurrence states told apart by that table, as the selection its re-read
+     * reads rows as: the interface writes no {@code @discriminate}, so its one member on its table is
+     * every row, the store refusing a second member there and a member on another table at the
+     * interface's declaration.
+     */
+    private static Map<String, PageValues.Typed> soleMembers(StoreHandle store, java.util.Set<String> coordinates) {
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var ft = GRAPHITRON_FIELD_TARGET;
+        var it = GRAPHITRON_TABLETYPE;
+        var pt = GRAPHITRON_OCCURRENCE_PARTICIPANT;
+        var ts = GRAPHITRON_TABLETYPE_SESSION;
+        var out = new LinkedHashMap<String, PageValues.Typed>();
+        store.dsl()
+            .select(o.COORDINATE, pt.PARTICIPANT_TYPE, field(exists(selectOne().from(ts)
+                .where(ts.GRAPH_NAME.eq(pt.GRAPH_NAME), ts.TYPE_NAME.eq(pt.PARTICIPANT_TYPE)))))
+            .from(o)
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
+            .join(it).on(it.GRAPH_NAME.eq(ft.GRAPH_NAME), it.TYPE_NAME.eq(ft.TARGET_TYPE_NAME),
+                it.NAMED_TYPE_KIND.eq("INTERFACE"))
+            .join(pt).on(pt.GRAPH_NAME.eq(o.GRAPH_NAME), pt.COORDINATE.eq(o.COORDINATE), pt.RECOGNIZED_BY.eq("TABLE"),
+                pt.TABLE_SOURCE_NAME.eq(it.TABLE_SOURCE_NAME), pt.TABLE_SCHEMA.eq(it.TABLE_SCHEMA),
+                pt.TABLE_NAME.eq(it.TABLE_NAME))
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(coordinates))
+            .forEach(row -> {
+                var previous = out.put(row.value1(), new PageValues.Typed(row.value2(), Boolean.TRUE.equals(row.value3())));
+                if (previous != null) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the store states "
+                        + row.value1() + " two participants on the table its interface binds, which it refuses as"
+                        + " PARTICIPANTS_SHARE_A_TABLE");
+                }
+            });
+        return out;
+    }
+
+    /**
      * The loads of {@code coordinates}, the lifts of origin {@code TARGET} where {@code target}, those
      * landing as their field's type where {@code asField} and the others otherwise, and of origin
      * {@code SOURCE} where not {@code target}, each source load in its frame out of {@code frames}.
@@ -352,6 +391,7 @@ public final class ChildLoadQuery {
         // Whether the lift answers each key in a slot of its own, as the store decides it.
         var slot = GRAPHITRON_OCCURRENCE_LIFT_SLOT;
         var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
+        var soleMembers = target && asField ? soleMembers(store, coordinates) : Map.<String, PageValues.Typed>of();
         var out = new ArrayList<Load>();
         store.dsl()
             .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
@@ -427,8 +467,11 @@ public final class ChildLoadQuery {
                 // A re-read landing as a participant rather than its field's type is that participant's,
                 // its rows carrying their type's name.
                 boolean takesSession = Boolean.TRUE.equals(row.value14());
+                // A re-read landing as an interface bound to its table with no discriminator selects its
+                // rows as the one participant the table holds, the only member such an interface has.
                 PageValues.Selection selection = target && !asField ? new PageValues.Typed(row.value4(), takesSession)
                     : told != null ? new PageValues.Participants(told)
+                    : soleMembers.containsKey(coordinate) ? soleMembers.get(coordinate)
                     : new PageValues.Projected(row.value4(), takesSession);
                 var frame = Optional.ofNullable(frames.get(coordinate));
                 if (!target && frame.isEmpty()) {

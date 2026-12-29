@@ -2,4 +2,4 @@ Reported at the union's or interface's declaration, with a part for each member 
 
 A union or interface tells its rows apart by the table each is a row of, so the type a row is follows from its table. Two members bound to one table give rows of one record class, which no read, id decode or dispatch can assign to one of them. Only a discriminating column tells such rows apart, and only an interface carrying `@table` and `@discriminate` names one. The `Node` interface is not reported: an id's type id says which of its types a row is.
 
-*Instead.* Put each member on a table of its own, or make the container an interface with `@table` and `@discriminate`, writing `@discriminator(value:)` on each member. See xref:directives/discriminate.adoc[`@discriminate`] and xref:../how-to/polymorphic-types.adoc[How-to: Polymorphic types].
+*Instead.* Put each member on a table of its own and drop the container's `@table`, or make the container an interface with `@table` and `@discriminate`, writing `@discriminator(value:)` on each member. See xref:directives/discriminate.adoc[`@discriminate`] and xref:../how-to/polymorphic-types.adoc[How-to: Polymorphic types].

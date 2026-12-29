@@ -1,7 +1,6 @@
 # A faceted connection graphitron does not generate facets for yet: one whose rows are not one table's.
-# Query.people returns a union and Query.occupants an interface naming a @table of its own over
-# participants on tables of their own, which their tables tell apart; each takes a filter declaring a
-# facet, so each draws FACETED_CONNECTION_UNSUPPORTED at the field.
+# Query.people returns a union over participants on tables of their own, which their tables tell
+# apart, and takes a filter declaring a facet, so it draws FACETED_CONNECTION_UNSUPPORTED at the field.
 #
 # The near misses are every shape whose facets are generated: Query.customers at the root over a
 # @table-bound object, Store.customers under a table-bound type, fetched in a batch over its stores and
@@ -55,10 +54,6 @@ input SubjectFilter { displayName: [String!] @field(name: "display_name") @asFac
 
 union Person = Customer | Staff
 
-interface Occupant @table(name: "customer") { firstName: String @field(name: "first_name") }
-type Tenant implements Occupant @table(name: "customer") { firstName: String @field(name: "first_name") }
-type Keeper implements Occupant @table(name: "staff") { firstName: String @field(name: "first_name") }
-
 input PersonFilter { firstName: [String!] @field(name: "first_name") @asFacet }
 
 type Query {
@@ -68,17 +63,15 @@ type Query {
   contents(filter: ContentFilter): [Content!]! @asConnection @defaultOrder(primaryKey: true)
   subjects(filter: SubjectFilter): [Subject!]! @asConnection @defaultOrder(primaryKey: true)
   people(filter: PersonFilter): [Person!]! @asConnection
-  occupants(filter: PersonFilter): [Occupant!]! @asConnection
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'FACET%'", rows: """
   code,                           coordinate
-  FACETED_CONNECTION_UNSUPPORTED, Query.occupants
   FACETED_CONNECTION_UNSUPPORTED, Query.people
   """)
 
 # The connections whose facets are generated, each a row, the two discriminated roots among them; the
-# two refused draw none.
+# one refused draws none.
 extend schema @expectEquals(relation: "graphitron_occurrence_table_facets", rows: """
   coordinate
   Film.contents

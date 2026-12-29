@@ -29,3 +29,9 @@ SELECT o.graph_name, o.coordinate, m.member_type_name AS participant_type,
         OR NOT EXISTS (SELECT 1 FROM graphql_directive_application ca
                         WHERE ca.graph_name = m.graph_name AND ca.coordinate = m.container_name
                           AND ca.directive_name = 'discriminate'))
+   -- A member of a table-bound interface writing no @discriminate, bound to another table, is none of
+   -- the interface's rows: graphitron_off_table_member's, refused once at the interface's declaration,
+   -- so no reader of the occurrence learns of it.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_off_table_member ot
+                    WHERE ot.graph_name = m.graph_name AND ot.container_name = m.container_name
+                      AND ot.member_type_name = m.member_type_name)
