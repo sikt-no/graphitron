@@ -594,7 +594,15 @@ consider an sql query a private thing and each emitter should have its own").
     path and in an `@order` as in a `@defaultOrder`; a path of no elements is `REFERENCE_PATH_EMPTY`
     at the `fields` element. Pinned by `defects/sort-key-path-names-nothing`.
   * **A path element naming a key and a table that disagree is a defect** `open`, held by the
-    sidekick after P3. Ruled by Alf on 2026-12-29: "4. Avvis". An element giving both `key` and `table`, one misspelled or pointing
+    sidekick after P3. Ruled by Alf on 2026-12-29: "4. Avvis", and bounded the same day: "For
+    stielement hvor det oppgis en PK så er kravet at kolonnene i PK finnes i tabellen (eller
+    rutineresultatet) vi går fra OG i tabellen vi går til. Tabellen som oppgitt PK passer til
+    trenger altså ikke matche tabellene på begge sider, det hadde vært unyttig." So a primary key
+    named in an element is no disagreement for being another table's: its columns must be on the
+    side the path leaves, a table or a routine's result, and on the side it reaches. Refused are a
+    key that does not exist, a foreign key that does not join to the table named, and a primary
+    key whose columns one side lacks; a valid step by a primary key between two tables neither of
+    which is the key's own is pinned beside them. An element giving both `key` and `table`, one misspelled or pointing
     elsewhere, follows the other with no defect, alike for `@reference` and a sort path: `{key:
     "no_such", table: "film"}` goes by the one key to `film`, and `{key: "inventory_film_id_fkey",
     table: "store"}` lands on `film`. Measured in the model's facts on 2026-12-29.
