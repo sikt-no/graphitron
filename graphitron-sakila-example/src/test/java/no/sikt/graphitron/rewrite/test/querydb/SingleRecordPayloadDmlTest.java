@@ -321,12 +321,22 @@ class SingleRecordPayloadDmlTest {
                 languageByKey(language_id: [1]) { films { title } filmsLoad { title } }
             }
             """);
-        assertThat((java.util.List<Map<String, Object>>) read.get("films")).isNotEmpty();
-        assertThat((java.util.List<Map<String, Object>>) read.get("rowsFilms"))
-            .containsExactlyInAnyOrderElementsOf((java.util.List<Map<String, Object>>) read.get("films"));
+        assertThat(ownOrSeeded(read.get("films"), m)).isNotEmpty();
+        assertThat(ownOrSeeded(read.get("rowsFilms"), m))
+            .containsExactlyInAnyOrderElementsOf(ownOrSeeded(read.get("films"), m));
         assertThat(read.get("actorFilmsPayloadCall")).isNotNull().isEqualTo(read.get("actorFilmsPayload"));
         assertThat((java.util.List<Map<String, Object>>) read.get("languageByKey")).isNotEmpty().allSatisfy(language ->
-            assertThat((java.util.List<Map<String, Object>>) language.get("filmsLoad"))
-                .containsExactlyInAnyOrderElementsOf((java.util.List<Map<String, Object>>) language.get("films")));
+            assertThat(ownOrSeeded(language.get("filmsLoad"), m)).hasSizeGreaterThan(4)
+                .containsExactlyInAnyOrderElementsOf(ownOrSeeded(language.get("films"), m)));
+    }
+
+    /**
+     * The titles of {@code films} this test wrote or the fixture seeds. Two fields read the films in two
+     * statements, and a class running beside this one may commit a film, or remove it, between them.
+     */
+    private static java.util.List<Object> ownOrSeeded(Object films, String marker) {
+        var kept = java.util.Set.of(marker, "ACADEMY DINOSAUR", "ACE GOLDFINGER", "ADAPTATION HOLES",
+            "AFFAIR PREJUDICE", "AGENT TRUMAN");
+        return ((java.util.List<Map<String, Object>>) films).stream().map(f -> f.get("title")).filter(kept::contains).toList();
     }
 }
