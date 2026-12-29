@@ -1415,24 +1415,32 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
     NL `NodeIdLeafResolver`, RD `RoutineDirectiveResolver`, SC `ServiceCatalog`, TI
     `TenantBindingIndex`.
     * **A field read off a getter of a service's object keeps its filters, and refuses a condition
-      on its path** `open`, the sidekick's, first: it is wrong data with no error. Where a field
-      takes its records from a getter on an object a `@service` returns, every filter on the field
-      is lost. Run against the database on 2026-12-29: `language(name: String): GlobalLanguage` in
-      the payload of `rateFilmsWithLanguage` answers `English` to `language(name: "No such
-      language")`, and a `@reference` whose path holds a condition excluding Italian answers
-      `name=Italian`. Read in generated code (`Condition condition = DSL.noCondition()`): the same
-      holds of `@condition` on the field and on an argument, and of a condition on a later step. A
-      root, an inline child, a list, a `@splitQuery` and a field under a table row a service hands
-      over keep their filters. Cause, in the model: the field has no row in
-      `graphitron_occurrence_binding_table`, its path need lacking a start table, so neither
-      `filter_term` nor `condition_signature` exists and `ChildLoadQuery` reads rightly that there
-      is no filter. Two parts, landing together since the refusal's guidance points at `@condition`
-      on the field: the binding is stated so the filters hold; and a condition anywhere on such a
-      path is refused as `PATH_CONDITION_UNDER_OBJECT`, its method taking two tables where the
-      object has none to give as the first, which also closes `FieldBuilder:4824`. Left standing,
-      unruled: a path with no condition under such an object is ignored, a wrong key included
-      (`{key: "film_actor_film_id_fkey"}` is accepted and the data is right, the getter deciding);
-      refusing it would break schemas that build.
+      on its path** `done` (`c6694b68e`, breaking). Before it, where a field took its records from a
+      getter on an object a `@service` returns, every filter on the field was lost: run against the
+      database on 2026-12-29, `language(name: String): GlobalLanguage` in the payload of
+      `rateFilmsWithLanguage` answered `English` to `language(name: "No such language")`, the field
+      having no row in `graphitron_occurrence_binding_table` since its path need lacked a start
+      table. The binding is stated now, and an argument on a column, a `@condition` on an argument
+      and one on the field hold, for a single value and a list (run against the database). A record
+      the field's own filter excludes is left out of a list, the rest in the source's order, not
+      answered null; F2 was ruled for rows that do not exist. Such a field also leaves out a record
+      whose row is gone, even when the request supplies the filter no value, where an unfiltered
+      field still answers null in its place; what a `@service` or a write itself returns keeps null
+      in its place. Refused, ruled by Alf on 2026-12-29 ("Ja til 1. A på alle.", 1 being this
+      landing): a condition anywhere on such a field's path, `PATH_CONDITION_UNDER_OBJECT`, its
+      method taking two tables where the object has none to give as the first, which also closes
+      `FieldBuilder:4824`; and `@lookupKey` on its argument, `LOOKUP_KEY_UNDER_OBJECT`, the key
+      having been ignored before. Left standing, unruled: a path with no condition under such an
+      object is ignored, a wrong key included.
+    * **Four refusals ruled on 2026-12-29 are stored defects** `open`, the sidekick's, ahead of the
+      sort path. Alf, to four questions each put with refusing as A: "A på alle." A lifted child
+      that starts at a tenant's table and ends at a global one is refused until it is read rightly
+      (the node of that name). A `@pivot` under a row inside an object a service returns is refused,
+      narrowly, on the pivot rule alone; the wide source claim for a member a record fills
+      (`d98427b07`) does not land, its five findings standing for a node of its own if it is taken
+      up. A slot of a `@pivot` carrying a directive of its own is refused. An `ID` field with
+      `@field(name:)` in a payload is refused with a message saying so; it builds today and likely
+      answers null (read), and the manual's sentence that it reads the column goes.
     * **A union or interface read off a getter keeps its filters** `open`, held by no session.
       `OccupantsBatchPayload.occupants(name: String @field(name: "first_name"))` builds and the
       generated code never names the argument (run through the generator on 2026-12-29, not against
