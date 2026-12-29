@@ -1412,19 +1412,16 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
   after which the refusal of two fields differing only in the case of a first letter (`films`,
   `Films`) can loosen; and the fixed name `graphitronContext` is not covered, so a field of that
   name would draw "already defined", read and not run.
-* **A `@mutation` outside the `Mutation` root is refused** `open`, the R1274 session's beside 7k.
-  Ruled by Alf on 2026-12-29: "Hva gjelder mutation på ikke mutation root, så blir det en ny avvisning. Der
-  klarer dere å finne på noe bra." The planner's choice of code: `MUTATION_MISPLACED`, as
-  `REFERENCE_FOR_MISPLACED` names a directive where it claims nothing, drawn at the directive, with a
-  guidance page and a fact document for a `Query` root field and for a field of a `@table` type.
-  Ruled further (Alf, 2026-12-29: "Ja, mutation skal kun fungere på mutation-roten, og den er en
-  rotnode."): it is refused everywhere but the mutation root, also on a type nothing reaches, so
-  `Query.addFilm` leaves `scenarios/producer-root-by-binding` and is the defect document's third case.
-  It stands in `directive-applications` beside `MUTATION_WITHOUT_VERB`. Run on `7c6e94a40` with `@mutation(typeName: INSERT, table: "film")`: on a
-  `Query` root field and on a `Film` field returning a `String` the schema builds with no defect,
-  and on a `Film` field returning `Language` over a `@reference` the defects are the same with the
-  directive and without it. The producer rule asks for the `Mutation` root, so elsewhere the
-  directive is no claim and is ignored silently.
+* **A `@mutation` outside the `Mutation` root is refused** `done` (`a2de34de23`, breaking). Ruled by
+  Alf on 2026-12-29: "Ja, mutation skal kun fungere på mutation-roten, og den er en rotnode."
+  `MUTATION_MISPLACED` is raised at the `@mutation`, in `directive-applications` beside
+  `MUTATION_WITHOUT_VERB`, on a field of any type but the one `graphql_root_operation` binds as
+  `MUTATION` (read off the field definition the application is written on, as
+  `SERVICE_TRANSACTION_OUTSIDE_MUTATION` reads it), a type nothing reaches included.
+  `defects/mutation-misplaced` holds four cases: a `Query` field, a `@table` type's field returning
+  a scalar and one over a `@reference`, and an unreached type's field, and nothing on `Mutation` or
+  `extend type Mutation`; `scenarios/producer-root-by-binding` no longer carries `Query.addFilm`.
+  Guidance page and a constraint on `directives/mutation.adoc`.
 * **The corpus goes** `blocked`, on "The shadow tests go with their walk side". The corpus
   documents and `CorpusStore` are deleted, each reader becoming a fact document or going with the walk
   it tests; `CorpusExpectations` and `CorpusDocuments` stay, the fact documents' assertions and loader.
