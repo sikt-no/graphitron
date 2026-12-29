@@ -1571,6 +1571,28 @@ the store is not, each emitter's query being its own.
       rule writes no row for such a member, so the occurrence readers fall silent rather than each learning
       the predicate. `root-read-refusals`, `faceted-connection-unsupported` and `filter-term-no-route` are
       built on the refused shape and are rebuilt.
+      Landed 2026-12-29: `graphitron_off_table_member` and `PARTICIPANT_OFF_THE_INTERFACE_TABLE` at the
+      declaration, pinned by `defects/participant-off-the-interface-table`; the participant rule and the
+      `argumentMember` / `fieldMember` need claims read the participants, so no occurrence reader refuses on
+      the member's account; the sole member under a root `@service` generates and runs
+      (`scenarios/table-interface-sole-member`, `TableInterfaceSoleMemberExecutionTest`), its re-read
+      selecting rows as that member; generated output otherwise byte-identical. `root-read-refusals` and
+      `faceted-connection-unsupported` are rebuilt; `filter-term-no-route` is folded into the defect
+      document, its refusal having no valid shape left. Still open here:
+      * **A lookup on a sole-member `@table` interface is not refused** `open`. `LOOKUP_KEY_ON_UNBOUND_TYPE`
+        keeps its clause on an interface naming a table of its own: lifted, the walk refuses instead
+        (`LookupKeyDirectiveResolver.resolveAtRoot` reads the interface as polymorphic). Whether it waits
+        for the root's lookups to leave the walk's classification or the walk learns the shape is put to
+        Alf.
+      * **The filter term's start off the landing table is gone** `open`. Its `NO_ROUTE_TO_TARGET` arm in
+        `graphitron_occurrence_need_entry_defect_rule.sql` and the `COALESCE(it.…)` start in
+        `argumentMember` look unreachable now that only the refused layout produced the shape; confirmed
+        unreachable, both go.
+      * **A TABLE participant is not read as several tables** `open`. `graphitron_occurrence_table_facets_rule.sql`
+        (`FACETED_CONNECTION_UNSUPPORTED`), the sort-key path rule (`SORT_KEY_ACROSS_PARTICIPANTS`) and the
+        service-shape rule (`SERVICE_CHILD_VALIDATION_UNSUPPORTED` at a root) still take a TABLE
+        participant for a multi-table container, so a sole-member `@table` interface would be refused
+        through them; no document hits it today. Each reads the target's binding instead.
     * **Every producer states what a record it hands over holds** `open`, held by no session. Ruled
       2026-12-18, carried from the closed UPDATE node, whose text at `5804a2103~1` holds the ruling
       in full: a write states its `RETURNING` columns and a service the whole record, and a field
