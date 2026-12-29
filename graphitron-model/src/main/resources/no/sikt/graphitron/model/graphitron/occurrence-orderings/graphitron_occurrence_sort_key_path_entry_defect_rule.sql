@@ -131,7 +131,7 @@ SELECT DISTINCT a.graph_name,
                               AND h.choice = k.choice AND h.bound = k.bound AND h.position = k.position
                               AND h.hop = e.position)
            -- An element naming a key or a table that resolves: one naming neither, or what nothing
-           -- resolves, is refused where it is resolved.
+           -- resolves, is the next arm's.
            AND (EXISTS (SELECT 1 FROM graphitron_path_element_key r
                          WHERE r.graph_name = e.graph_name AND r.source_name = e.source_name
                            AND r.source_line = e.source_line AND r.source_column = e.source_column)
@@ -151,6 +151,68 @@ SELECT DISTINCT a.graph_name,
      GROUP BY x.graph_name, x.coordinate, x.choice, x.bound, x.position, x.source_name, x.source_line,
               x.source_column, x.element_source_name, x.element_line, x.element_column
   ) a
+UNION ALL
+-- An element of a sort key's path, reached by the hops before it, naming no key and no table that
+-- exists, at the element, as a join path's is: the key it writes is misspelled, or the table where it
+-- writes none, or it names nothing. The detail is the name written. One writing a condition is
+-- SORT_KEY_PATH_CONDITION's, or CONDITION_WITHOUT_METHOD's.
+SELECT DISTINCT k.graph_name, e.source_name, e.source_line, e.source_column, 'ELEMENT_UNRESOLVED',
+       (SELECT NULLIF(TRIM(COALESCE(ks.key_ref, ts.table_ref)), '')
+          FROM graphitron_ast_reference_element_entry n
+          LEFT JOIN graphitron_ast_reference_key_step_entry ks
+            ON ks.graph_name = n.graph_name AND ks.source_name = n.source_name
+           AND ks.source_line = n.source_line AND ks.source_column = n.source_column
+          LEFT JOIN graphitron_ast_reference_table_step_entry ts
+            ON ts.graph_name = n.graph_name AND ts.source_name = n.source_name
+           AND ts.source_line = n.source_line AND ts.source_column = n.source_column
+         WHERE n.graph_name = e.graph_name AND n.source_name = e.source_name
+           AND n.source_line = e.source_line AND n.source_column = e.source_column),
+       'occurrence-orderings'
+  FROM graphitron_occurrence_ordering_key k
+  JOIN graphitron_directive_application_authored ra
+    ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice
+   AND ra.directive_name IN ('defaultOrder', 'order')
+  JOIN graphitron_ast_order_field_entry fe
+    ON fe.graph_name = ra.graph_name AND fe.source_name = ra.source_name
+   AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
+   AND fe.position = k.position
+  JOIN graphitron_ast_reference_element_entry e
+    ON e.graph_name = fe.graph_name AND e.source_name = fe.source_name
+   AND e.application_line = fe.source_line AND e.application_column = fe.source_column
+ WHERE k.graph_name = ?1 AND k.kind = 'PATH'
+   AND (e.position = 0
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_ordering_key_hop p
+                    WHERE p.graph_name = k.graph_name AND p.coordinate = k.coordinate
+                      AND p.choice = k.choice AND p.bound = k.bound AND p.position = k.position
+                      AND p.hop = e.position - 1))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_key r
+                    WHERE r.graph_name = e.graph_name AND r.source_name = e.source_name
+                      AND r.source_line = e.source_line AND r.source_column = e.source_column)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_table r
+                    WHERE r.graph_name = e.graph_name AND r.source_name = e.source_name
+                      AND r.source_line = e.source_line AND r.source_column = e.source_column)
+   AND NOT EXISTS (SELECT 1 FROM graphql_ast_entry ae
+                     JOIN graphitron_ast_code_reference_entry c
+                       ON c.graph_name = ae.graph_name AND c.source_name = ae.source_name
+                      AND c.source_line = ae.source_line AND c.source_column = ae.source_column
+                    WHERE ae.graph_name = e.graph_name AND ae.source_name = e.source_name
+                      AND ae.parent_line = e.source_line AND ae.parent_column = e.source_column)
+UNION ALL
+-- A sort key writing a path of no elements, at the fields element writing it: it goes nowhere.
+SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 'REFERENCE_PATH_EMPTY',
+       CAST(NULL AS VARCHAR), 'occurrence-orderings'
+  FROM graphitron_occurrence_ordering_key k
+  JOIN graphitron_directive_application_authored ra
+    ON ra.graph_name = k.graph_name AND ra.coordinate = k.choice
+   AND ra.directive_name IN ('defaultOrder', 'order')
+  JOIN graphitron_ast_order_field_entry fe
+    ON fe.graph_name = ra.graph_name AND fe.source_name = ra.source_name
+   AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
+   AND fe.position = k.position
+ WHERE k.graph_name = ?1 AND k.kind = 'PATH'
+   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_element_entry e
+                    WHERE e.graph_name = fe.graph_name AND e.source_name = fe.source_name
+                      AND e.application_line = fe.source_line AND e.application_column = fe.source_column)
 UNION ALL
 -- A sort key's whole path landing on a table with no column its name spells.
 SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_COLUMN_OFF_PATH',

@@ -1,0 +1,45 @@
+# A sort key's path names what the catalog does not have, or nothing, and is refused where it is
+# written: at the path element for a misspelled key, a misspelled table and an element naming neither,
+# the second element of a path as well as the first, and in an @order as in a @defaultOrder; at the
+# fields element for a path of no elements. Only the first such element of a path is reported. The
+# near misses draw nothing: a path along a key, and one along a table a single key joins.
+
+type Film @table(name: "film") { title: String }
+type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
+
+enum FilmSort {
+  MISSPELLED @order(fields: [{name: "name", path: [{key: "no_such_enum_fkey"}]}])
+  LANGUAGE @order(fields: [{name: "name", path: [{key: "film_language_id_fkey"}]}])
+}
+input FilmOrderBy { field: FilmSort!  direction: SortDirection }
+
+type Query {
+  byKey: [Film!]! @defaultOrder(fields: [{name: "name", path: [{key: "no_such_fkey"}]}])
+  byTable: [Film!]! @defaultOrder(fields: [{name: "name", path: [{table: "no_such_table"}]}])
+  byNothing: [Film!]! @defaultOrder(fields: [{name: "name", path: [{}]}])
+  bySecond: [Inventory!]! @defaultOrder(fields: [
+    {name: "name", path: [{key: "inventory_film_id_fkey"}, {key: "no_such_second_fkey"}, {key: "nor_this"}]}])
+  byEmptyPath: [Film!]! @defaultOrder(fields: [{name: "title", path: []}])
+  byChoice(order: FilmOrderBy @orderBy): [Film!]!
+
+  byLanguage: [Film!]! @defaultOrder(fields: [{name: "name", path: [{key: "film_language_id_fkey"}]}])
+  byFilm: [Inventory!]! @defaultOrder(fields: [{name: "title", path: [{table: "film"}]}])
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  source_line, code,                 coordinate
+  11,          ELEMENT_UNRESOLVED,   FilmSort.MISSPELLED
+  17,          ELEMENT_UNRESOLVED,   Query.byKey
+  18,          ELEMENT_UNRESOLVED,   Query.byTable
+  19,          ELEMENT_UNRESOLVED,   Query.byNothing
+  21,          ELEMENT_UNRESOLVED,   Query.bySecond
+  22,          REFERENCE_PATH_EMPTY, Query.byEmptyPath
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'ELEMENT_UNRESOLVED'", rows: """
+  code,               detail
+  ELEMENT_UNRESOLVED, no_such_enum_fkey
+  ELEMENT_UNRESOLVED, no_such_fkey
+  ELEMENT_UNRESOLVED, no_such_table
+  ELEMENT_UNRESOLVED, no_such_second_fkey
+  """)
