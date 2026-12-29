@@ -1,0 +1,74 @@
+# A filter input field's @reference path may take a condition step anywhere in it, as an argument's
+# may: alone, first before a table or a key, or after a key. The path is walked from the table the
+# filtered field lands on, each condition step moving by the overload of its method that takes the
+# step's two tables, its arrival read off the method's second parameter since a filter has no return
+# type to name it. Beside the field's own @condition the condition is called on the table the path
+# reaches. None of these draws a defect.
+
+type Film @table(name: "film") { title: String }
+
+type Customer @table(name: "customer") { customerId: Int @field(name: "customer_id") }
+
+input FilmActorFilter {
+  # A condition step, then a table: film to film_actor by the condition, then to actor by its key.
+  conditionThenTable: String @field(name: "first_name") @reference(path: [
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "filmToFilmActor"}},
+    {table: "actor"}])
+  # The same with the key written.
+  conditionThenKey: String @field(name: "first_name") @reference(path: [
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "filmToFilmActor"}},
+    {key: "film_actor_actor_id_fkey"}])
+  # A key, then a condition step bridging the junction to actor.
+  keyThenCondition: String @field(name: "first_name") @reference(path: [
+    {key: "film_actor_film_id_fkey"},
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "filmActorJunctionToActor"}}])
+  # A condition step alone.
+  conditionOnly: Int @field(name: "actor_id") @reference(path: [
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "filmToFilmActor"}}])
+}
+
+input CustomerAddressFilter {
+  # A condition step alone, its column on the table the step arrives on.
+  district: String @field(name: "district") @reference(path: [
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "customerToAddressConcrete"}}])
+  # A condition step alone beside the field's own @condition, which owns the predicate.
+  inDistrict: String @reference(path: [
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "customerToAddressConcrete"}}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "addressInDistrict"}, override: true)
+  # The same with a @condition taking the arrival's own table class.
+  inAlberta: Boolean @reference(path: [
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "customerToAddressConcrete"}}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "addressInAlberta"}, override: true)
+}
+
+type Query {
+  films(filter: FilmActorFilter): [Film!]!
+  customers(filter: CustomerAddressFilter): [Customer!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                                  position, from_table, to_table
+  Query.customers(filter.district:),           0,        customer,   address
+  Query.customers(filter.inAlberta:),          0,        customer,   address
+  Query.customers(filter.inDistrict:),         0,        customer,   address
+  Query.films(filter.conditionOnly:),          0,        film,       film_actor
+  Query.films(filter.conditionThenKey:),       0,        film,       film_actor
+  Query.films(filter.conditionThenKey:),       1,        film_actor, actor
+  Query.films(filter.conditionThenTable:),     0,        film,       film_actor
+  Query.films(filter.conditionThenTable:),     1,        film_actor, actor
+  Query.films(filter.keyThenCondition:),       0,        film,       film_actor
+  Query.films(filter.keyThenCondition:),       1,        film_actor, actor
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_method", where: "coordinate LIKE 'Query.%'", rows: """
+  coordinate,                                  position, method_name
+  Query.customers(filter.district:),           0,        customerToAddressConcrete
+  Query.customers(filter.inAlberta:),          0,        customerToAddressConcrete
+  Query.customers(filter.inDistrict:),         0,        customerToAddressConcrete
+  Query.films(filter.conditionOnly:),          0,        filmToFilmActor
+  Query.films(filter.conditionThenKey:),       0,        filmToFilmActor
+  Query.films(filter.conditionThenTable:),     0,        filmToFilmActor
+  Query.films(filter.keyThenCondition:),       1,        filmActorJunctionToActor
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

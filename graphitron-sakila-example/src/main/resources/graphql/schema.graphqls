@@ -1890,6 +1890,8 @@ type Query {
             method: "customerToAddressConcrete"
         }}])
     ): [Customer!]!
+    # The same condition hop on an input field of a filter input, the other filter surface.
+    customersByConditionDistrictFilter(filter: CustomerConditionDistrictFilter): [Customer!]!
     # FK-then-condition bridge: an FK first hop to the film_actor junction, then a terminal
     # condition hop to actor. Hop 0 correlates on the FK slots and the bridging join dispatches
     # the predicate, so both dispatch points fire in one path. One film reaches many actors, so
@@ -1956,6 +1958,15 @@ type Query {
 # never read.
 input CityCountryFilter @table(name: "city") {
     countryName: String @reference(path: [{table: "country"}]) @field(name: "country")
+}
+
+# A filter input field whose path is a condition step alone: the input-field surface of
+# Query.customersByConditionDistrict.
+input CustomerConditionDistrictFilter {
+    district: String @field(name: "district") @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+        method: "customerToAddressConcrete"
+    }}])
 }
 
 # R380 fixture: minimal City projection for the reference-filter execution tests.

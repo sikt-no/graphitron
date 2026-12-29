@@ -3806,6 +3806,18 @@ class GraphQLQueryTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    void referenceFilter_terminalConditionHopOnInputField_filtersAsTheArgumentDoes() {
+        // The input-field surface of the case above: the same condition hop written on a filter
+        // input's field gives the same customers.
+        Map<String, Object> data = execute(
+            "{ customersByConditionDistrictFilter(filter: {district: \"Alberta\"}) { customerId } }");
+        assertThat(data).extractingByKey("customersByConditionDistrictFilter", as(list(Map.class)))
+            .extracting(c -> c.get("customerId"))
+            .containsExactlyInAnyOrder(1, 3, 4);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     void referenceFilter_fkThenConditionBridge_matchesEachParentOnce() {
         // Both dispatch points in one path: an FK hop-0 correlation, then a bridging join whose ON
         // is the developer's predicate. Actor 1 plays in films 1, 2 and 3, and film 1 has two
