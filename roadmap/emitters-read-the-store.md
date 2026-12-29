@@ -741,7 +741,8 @@ consider an sql query a private thing and each emitter should have its own").
     "The generator's key-projection route goes" waited on it. Landed as that closing: a hop supertype
     with a key and a matched subtype and its column pairs, `SORT_KEY_PATH_UNRESOLVED` and
     `ROUTE_AMBIGUOUS` raised at the element, and a routine read's matched path rendered at the root.
-  * **A narrowed inline list is emitted from the store** `open`.
+  * **A narrowed inline list is emitted from the store** `open`. Taken up by the R1228 session on 2026-12-29,
+    after the single-child flip.
     An inline list an argument besides its `@orderBy` or a `@condition` narrows is the census's
     `NARROWED_LIST` line: the multiset renders no filter yet. It reads the conditions and the
     bindings that narrow it, the positive facts, rather than the reader's present test of any other
@@ -1537,6 +1538,12 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       `COLUMN_UNRESOLVED` and it does not; `@scalarType` on a built-in scalar; a minted Edge or
       PageInfo name that is also a `@table` type; a class that cannot be linked on `@externalField`
       and `@service`, a raw `NoClassDefFoundError`.
+    * **An `@asConnection` under a handed result is never supported** `open`, held by the sidekick
+      with the node above. Ruled by Alf on 2026-12-29: "Jeg har sagt at vi aldri støtter
+      asConnection under et handed result." It is a rule with a defect of its own
+      (`CONNECTION_UNDER_HANDED_RESULT`, the sidekick's name for it), not a form that is unsupported
+      for now. Not yet confirmed by Alf: whether it takes the unions and interfaces under a handed
+      record that build today, which the ruling's words cover and which would break them.
     * **A `@referenceFor` path under an object is followed by the store** `open`, held by no
       session. Found by the sidekick on 2026-12-29 under the node above and not solved there. Where
       the object a `@service` hands over holds its record in a member, the store does not follow the
