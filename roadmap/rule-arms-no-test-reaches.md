@@ -52,7 +52,7 @@ On the branch `spike/rule-graph-lookup` (`41e016a24`, not for trunk), 2026-12-29
 
 **5. The nested operands are listed, not gated.** The gate names the rules holding a union inside brackets in a list that only shrinks, so the claim it makes is true of the arms it covers. Taking them in is a later item: an operand feeding a count over its union has to be judged with it, and the four in `graphitron_result_step_rule` are copies of one parent list.
 
-**6. The rule is written down.** The fact model page states beside its other rule-shape gates that every arm yields in some fact document's capture, with its *Enforced by* line. See *To be signed off*.
+**6. The rule is written down.** The fact model page states beside its other rule-shape gates that every arm yields in some fact document's capture, with its *Enforced by* line. The testing page already carries the exception, see *Signed off*.
 
 No parser is needed: the splitter is enough. Neither the spike's statement recording nor its report lands.
 
@@ -75,13 +75,9 @@ No parser is needed: the splitter is enough. Neither the spike's statement recor
 - The verification build passes with the gate on, no arm unasked, and the exemption list holding `graphitron_module_defect_rule` alone.
 - `FactExpectationTest` is timed with and without the key on one machine, three runs each, and the medians recorded here. Above 10 s of added wall clock, the check is made cheaper before it lands, first by not asking the arms of a rule that yielded nothing as a whole. R1131 holds the build's time to a budget.
 
-## To be signed off
+## Signed off
 
-`docs/architecture/how-to/testing.adoc`, § "Pipeline tier", says "a check that could only be stated across documents is not made, since no document's correctness depends on another's". This gate is such a check. The proposal is one sentence after it:
-
-> The exception is a check whose subject is the rules rather than a document: `FactExpectationTest` holds, once every document is captured, that each arm of each rule file yielded a row in one of them.
-
-Alf or Filip decides. Without it the plan has no home for the gate, and the item stops at the documents and the deletion.
+`docs/architecture/how-to/testing.adoc`, § "Pipeline tier", says that a check that could only be stated across documents is not made. Alf signed off the exception this gate needs on 2026-12-29, and the page states it: a check whose subject is the rules rather than a document. The page names the gate ahead of its landing, so discarding this item takes the sentence out again.
 
 ## Architect consultation
 
