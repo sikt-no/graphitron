@@ -1532,6 +1532,18 @@ the store is not, each emitter's query being its own.
       meant.
       Still so after the deferral landed (`865007e36`): a field whose `@reference` names the wrong
       table draws both `WRITE_ID_OF_ANOTHER_TABLE` and `NODE_ID_LANDS_ON_TABLE`.
+    * **A payload `ID` with a path of its own is not the written row's id** `open`, the sidekick's
+      after "A payload id field draws one defect, not two". `type P { languageId: ID
+      @reference(path: [{key: "film_language_id_fkey"}]) }`, returned by an `UPDATE` on `film` where
+      one node (`Film`) lies over the table: `graphitron_occurrence_node_id_type` says `Film` for
+      the field, the binding is `NODE_ID`, and no defect is drawn, so the field likely answers the
+      film's id under the name `languageId`. Shown in the model on 2026-12-29, not run in generated
+      code. Cause, read: `graphitron_occurrence_node_id_type_written_table_rule.sql` does not look
+      at the field's own path. With `@nodeId` beside it the same field is
+      `HANDED_ID_OVER_PATH_UNSUPPORTED`, rightly. Done when the rule holds only for a field with no
+      path of its own, and a field with a path ending at a table with a node draws
+      `HANDED_ID_OVER_PATH_UNSUPPORTED`, until "A payload id over a foreign key is delivered"
+      delivers it.
     * **A payload id over a foreign key is delivered** `open`. Ruled 2026-12-15 (Alf) that a
       foreign-key reference stays allowed, but no emitter delivers it: `HandedChildQuery.fields`
       takes an id only where the node lies over the handed rows' own table, so without a refusal the
