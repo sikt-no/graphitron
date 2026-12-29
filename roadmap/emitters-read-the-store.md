@@ -1593,22 +1593,31 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       one per participant from the source's key (`scenarios/as-connection`,
       `Address.occupantsConnection`), so the rule tells the two apart on a fact the store already
       holds: a list read by a lift is graphitron's own, a list read off what was handed is not.
-    * **A `@referenceFor` path under an object is followed by the store** `open`, held by the R1274 session from 2026-12-29. Found by the sidekick on 2026-12-29 under the node above and not solved there. Where
-      the object a `@service` hands over holds its record in a member, the store does not follow the
-      `@referenceFor` path at all (no `graphitron_join_path` rows), so a path naming a wrong key, or
-      a condition typed for another table, throws in `FieldBuilder.classifyParticipantRoute`. It
-      needs a starting point for the path at the member's table, not one more refusal rule. Read by
-      the planner on 2026-12-29, on Alf's word that this was modelled already, and not yet run: the
-      start is in the store and is not what the path reads.
-      `graphitron_occurrence_source_key_candidate` finds the member by the field's bound name,
-      returning records of any table where the field returns a union or an interface, and
-      `graphitron_occurrence_source_key` states its table as the key's; a path need starts on
-      `graphitron_occurrence_source_table` alone
-      (`graphitron_path_need_claim_field_member_rule.sql`), and an object's claim carries a class
-      and no table. Where the service hands the records over directly the path is followed and
-      pinned (`scenarios/path-origin`, `HandedLanguage.thing`). If the candidate row is there for
-      the sidekick's schema, what is missing is one path need rule for a field under an object,
-      starting on the candidate's table.
+    * **A `@referenceFor` path under an object is followed by the store** `done` (`c38bff92b1`, the
+      R1274 session's). Found by the sidekick on 2026-12-29, and read by the planner on Alf's word
+      that this was modelled already: the start was in the store, as
+      `graphitron_occurrence_source_key_candidate`, and the path did not read it. A field read off
+      an object over participants on tables of their own is now needed per participant from the
+      records its member hands over: the new claim `fieldMemberHanded` (priority 35) reads the
+      depth's one source key candidate of `key_of` SOURCE and starts each participant's need on its
+      table, the object being no table's row; `PathNeeds` stages no object need on the union beside
+      them. So the field lifts once per participant (`KEY_TABLE`, as every lift off handed records
+      starts, now true of an ACCESSOR key of the source too), binds each participant's table and
+      states its filter terms there (`scenarios/multitable-child-handed`; `field-key-row`'s
+      `occupantsBatch.occupants` and `handedReferredFilm.film` follow). A `@referenceFor` under the
+      object is followed from those records: a condition typed for tables the path does not depart
+      from is `NO_ROUTE_FROM_DEPARTURE`, a key not reaching its member `NO_ROUTE_TO_TARGET`, where
+      the walk threw in `classifyParticipantRoute` (`defects/reference-for-under-object`, with a
+      correct route drawing nothing). The architect, consulted at the fork, chose this over giving
+      the field a source table, which would have misstated the source and removed the
+      `source_object` the candidate rule reads. The read stays the walk's under `TABLE_PARTICIPANTS`
+      until the participants page lands, which renders these filters per branch.
+    * **The handed member an occurrence reads is decided once, as a staged fact** `open`, held by no
+      session. The architect's point at `c38bff92b1`: the test that an occurrence has one source key
+      candidate now stands in five rules (`source_key_member`, `accessor_path`,
+      `depth_entry_defect`, `fieldMemberHanded`, and `binding_table`, whose `key_of` TARGET arm
+      lacks it). It belongs as one staged fact, the handed member decided per occurrence, that all
+      of them read.
     * **No schema both accept generates code that fails** `open`, held by no session. Read in
       generated code, not run against a database: a filter enum in an input field with a value the
       jOOQ enum lacks (`valueOf` throws at the call; as an argument the walk refuses it); `[Int!]`
