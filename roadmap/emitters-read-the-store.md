@@ -1193,11 +1193,22 @@ consider an sql query a private thing and each emitter should have its own").
         narrowed to connections, and the walk's batched list branch and
         `MultiTablePolymorphicEmitter.emitBatchedListMethods` deleted. The second is connections:
         `TABLE_PARTICIPANTS` goes whole and the walk's batched connection branch with it. The
-        walk's multi-table root reads the rank in the second landing and not with the first
-        (planner, 2026-12-29, on the R1274 session's finding): the root orders and builds its
-        cursor on `__typename`, so the rank changes the cursor text a client holds, which a child
-        list, having no cursor, does not need. It lands as breaking, with the child's connection,
-        so the two order and build cursors alike from one commit. Alf told, not yet heard.
+        walk's multi-table root does not read the rank with the first landing: the root orders
+        and builds its cursor on `__typename`, so the rank would change the cursor text a client
+        holds, which a child list, having no cursor, does not need. The planner's plan to change
+        it in the second landing as breaking is withdrawn (Alf, 2026-12-29: "Dette er ikke en
+        trygg endring. Jeg mener jeg nylig gjorde en analyse av dette sammen med en annen agent.
+        Vi må være bakoverkompatibel med det som virker i Graphitron 9.4 (se tags i
+        gitlab.sikt.no/fs/graphitron)."). The analysis is R1279's "A baseline against 9.4.4":
+        the reference is 9.4.4 (tag `v9.4.4`, `cd5d7c73`) and not the walk, and a multi-table
+        interface's cursor there is a shape of its own, `{"typeName": ..., "fields": [...]}`,
+        ordered by type name and then key. So a connection over participants, a child's and the
+        root's, writes and reads a cursor carrying the type name, and orders its participants as
+        9.4.4's order on the type name does. The rank orders the branches only where it is shown
+        to give that same order, the collation 9.4.4's SQL ordered under against the rank's
+        character codes; otherwise the type name orders as before. The second landing's first
+        step is R1279's baseline test for this shape, the cursor 9.4.4 cuts held against the
+        store's.
     * **The inline discriminated child is the load.** `done` (2026-12-29, `bdf35e165b`): answer-neutral,
       it landed ahead of the flip under ruling (4) of 2026-12-29, the walk's fetcher having had no
       presence collapse; the `SINGLE_RECORD` exclusion skips a discriminated participant, and the

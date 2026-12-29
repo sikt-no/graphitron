@@ -7,7 +7,7 @@ priority: 3
 theme: codegen-correctness
 depends-on: []
 created: 2026-12-18
-last-updated: 2026-12-18
+last-updated: 2026-12-29
 ---
 
 # A connection whose cursors clients keep is marked, and its cursor stays readable
@@ -31,6 +31,8 @@ The connections whose cursors clients keep run on Graphitron 9.4.4 today (tag `v
 * Its cursor columns are exactly the order's columns: a `@defaultOrder(fields:)` or `index:` default, or an `@orderBy` choice, appends no key. Where the store cuts `title, event_id`, 9.4.4 cuts `title`; a primary-key order agrees. Its non-unique orders lose rows at a page edge.
 * Its decode is lenient: `Record.fromArray` pads a short cursor with nulls, drops extra values and coerces types, so a cursor of the wrong arity seeks silently rather than failing. The store's decode is strict, so a 9.4.4 cursor over a non-unique default order is refused by the store today.
 * A multi-table interface's cursor is another shape, `{"typeName": ..., "fields": [...]}`, ordering by type name and then key; renaming an implementing type breaks it.
+
+Held to on 2026-12-29 (Alf, when R1228's page over participants was about to order its root by a stored rank and change the cursor: "Vi må være bakoverkompatibel med det som virker i Graphitron 9.4"): R1228's node "A child over participants on tables of their own is one narrow `UNION ALL` page per parent" keeps the multi-table cursor's shape and order, and its connection landing starts with this baseline's test for that shape.
 
 Whether a 9.4.4 cursor of fewer values is read as its seek was (the missing completion values as nulls under an ascending completion) is untested and is the decision this item owes.
 
