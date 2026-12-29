@@ -1617,23 +1617,21 @@ the store is not, each emitter's query being its own.
       `scenarios/write-payload-child-connection.graphqls` states the outcome on trunk (`languages`
       `UNSCOPED`, start `KEY_TABLE`, key `film`). Whether every lifted child from a tenant's table
       to a global one does the same is not checked.
-    * **The closed UPDATE node's rulings each have a witness** `open`, held by no session; checked
-      against trunk on 2026-12-28, 38 of its rulings standing in code, tests or the manual. Owed: a
-      near miss in `update-write.graphqls` for an `UPDATE` payload with two data fields re-reading
-      the written table, valid as the `INSERT` twin pinned in `insert-write.graphqls` is;
-      `mutation.adoc`, which tells an author to "return the node type you mean" where the ruling of
-      2026-12-17 resolves a payload id ambiguous between nodes by `@nodeId(typeName:)`, corrected,
-      with a near miss; a test for each lifted child running on its own occurrence's stated connection, which
-      `mutation.adoc` says and nothing pins; and the comment in `facts/scenarios/write-count.graphqls`
-      saying "leaves the miss out" where the claim below it is `ANSWER_NULL`.
-      One loader per occurrence batching across a list of payloads (2026-12-25) is pinned: `ListCarrierServiceProducerExecutionTest`
-      counts two statements for four payloads and `AccessorDerivedSourceTest` one for two, the loader
-      named by the response path without its list indices. Only a `@service` answers a list of
-      payloads; a write or a routine doing so is refused (`LIST_OVER_ONE_VALUE`, `MANY_KEYS_INTO_ONE`,
-      `ROUTINE_READ_PAYLOAD_IN_A_LIST`), so R1300 had no shape left and was discarded on 2026-12-28 (Alf), `defects/list-over-one-value` pinning a write that declares a list of payloads as refused.
-      The ruling of 2026-12-24 that the read rule does not decide lifted children no longer holds and owes
-      nothing: `efa14cbac` (2026-12-27) gave `graphitron_occurrence_read` rows for payload fields, as
-      `write-payload-lift.graphqls` shows.
+    * **The closed UPDATE node's rulings each have a witness** `done` (`e5b6e43aa`), but for one
+      test. Checked against trunk on 2026-12-28, 38 of the node's rulings stood in code, tests or
+      the manual; the rest are pinned now: an `UPDATE` payload with two data fields reading the
+      written row (`update-write`), a payload id field naming its node by `@nodeId(typeName:)` where
+      several share the table (`node-id-target-write-payload`), and a bare `ID` with `@nodeId`
+      beside `@mutation` as `CLAIMS_CONFLICT` (`claims-conflict`); `mutation.adoc`, `node.adoc` and
+      the guidance of `NODE_ID_TARGET_AMBIGUOUS` say the same. The ruling of 2026-12-24 that the
+      read rule does not decide lifted children no longer holds, `efa14cbac` (2026-12-27) giving
+      `graphitron_occurrence_read` rows for payload fields. A lifted child's own connection is
+      stated in the model by `write-payload-child-connection`; its execution test waits on "A lifted
+      child that starts at a tenant's table and ends at a global one reads the tenant's database",
+      so it pins no wrong read. One loader per occurrence batching across a list of payloads is
+      pinned by `ListCarrierServiceProducerExecutionTest` and `AccessorDerivedSourceTest`, and R1300
+      was discarded on 2026-12-28 (Alf), `defects/list-over-one-value` pinning a write that declares
+      a list of payloads as refused.
     * **A DML write's transaction body is emitted from the store** `done`. `OwnedTransactionBody`
       renders the `OwnedScope.transactionResult` body of every DML write and of a graphitron-owned
       service write, the walk handing in its statement through `renderTransactionalKeyFetch` and
