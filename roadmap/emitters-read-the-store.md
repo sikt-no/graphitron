@@ -1578,9 +1578,15 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
     * **An `@asConnection` under a handed result is never supported** `open`, held by the sidekick
       with the node above. Ruled by Alf on 2026-12-29: "Jeg har sagt at vi aldri støtter
       asConnection under et handed result." It is a rule with a defect of its own
-      (`CONNECTION_UNDER_HANDED_RESULT`, the sidekick's name for it), not a form that is unsupported
-      for now. Not yet confirmed by Alf: whether it takes the unions and interfaces under a handed
-      record that build today, which the ruling's words cover and which would break them.
+      (`CONNECTION_UNDER_HANDED_RESULT`), not a form that is unsupported for now, and
+      `SERVICE_CONNECTION_UNSUPPORTED` becomes `SERVICE_CONNECTION` for the same reason. Asked
+      whether it also takes rows read out from one handed record, a union field under a record a
+      service returned, which builds and is tested today, Alf answered: "Ja, regelen er uten unntak.
+      Den gjelder for mottatte lister uavhengig av innholdet. Det gir ikke mening å gi
+      connection-paginering over en liste som vi ikke selv har generert." So it lands without
+      exception, breaking for unions and interfaces. Noted by the planner, not a reservation: the
+      ground given speaks of lists graphitron did not generate, and the form that stops working is
+      rows graphitron itself fetches from one handed record.
     * **A `@referenceFor` path under an object is followed by the store** `open`, held by the R1274 session from 2026-12-29. Found by the sidekick on 2026-12-29 under the node above and not solved there. Where
       the object a `@service` hands over holds its record in a member, the store does not follow the
       `@referenceFor` path at all (no `graphitron_join_path` rows), so a path naming a wrong key, or
