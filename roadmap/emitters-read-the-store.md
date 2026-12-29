@@ -1123,7 +1123,7 @@ consider an sql query a private thing and each emitter should have its own").
       shared `ArgumentConversion` together with the refusal of a `Map` (Alf, 2026-12-29: "skal
       avvises samtidig som støtte for records etc legges til"), is rendered by the store's page too,
       so the support does not go with the walk's emitter. The same holds for L5's root page.
-        Taken up by the R1274 session on 2026-12-29. R876 is suspended (Alf, 2026-12-29); its record
+        Taken up by the R1274 session on 2026-12-29. R876 was suspended and taken up again the same day (Alf, 2026-12-29); its record
         support for a `@condition` over an interface or union on several tables landed before that,
         for root fields alone (`d3f0ab1269`, with `INPUT_AS_MAP` in `5e4e6a5342`): the record
         support is the store's condition units, which the page calls per branch, so nothing is built
@@ -1552,6 +1552,37 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       DependencyVersionWarnings:78, a pom advisory rather than a schema's. `ServiceCatalog:185` is
       covered by `CODE_REFERENCE_METHOD_AMBIGUOUS` but stricter than it, refusing also where the
       other overload is private.
+    * **Five of R876's duplicated refusals stay in the walk, each for a stated reason** `open`, held
+      by R876 C. Of the 44 sites R876 counted, 37 were deleted at `91ebcbcb46` and six of the seven
+      kept then have since landed as stored defects (`de160acd52`, `8d44d6ffc2`, `058d53f439`,
+      `7f7b3f519b`). Left, by line at `91ebcbcb46`: `FieldBuilder` about 1722, the NestingField
+      catch-all, whose reaching shapes are not listed and need a reading first; `TypeRegistry` about
+      84, the demotion on an incompatible repeat, a general guard that also catches conflicts inside
+      the walk no stored code covers, and goes with the walk; `OrderByResolver` about 693, where the
+      arm with no ground is deleted and the refusals carrying a ground of their own stand, each with
+      a stored code not yet gone through; `TypeBuilder.validateExceptionClass`, nameability of an
+      `@error` class, kept because the store refuses no `@error` class it never read; and
+      `FieldBuilder` about 6310, the cardinality refusal in the polymorphic hub, which R876's count
+      missed. Reported by R876 C on 2026-12-29; its reconciliation files are not in the tree.
+    * **A node id's parameter takes the container the store states** `open`, R876 C's, from the
+      shared argument emitter (`058d53f439`). `graphitron_occurrence_binding_extraction` states a
+      binding's element and container (SINGLE, LIST, SET, ARRAY), and `ArgumentConversion` writes
+      every other binding from the two. A node id decoded into a parameter (`NODE_ID_RECORD`) still
+      decides List or Set from the parameter's Java type inside
+      `NodeIdDecodeEmitter.parameterHelper`, a decision the store already holds. The helper reads
+      the stored container instead; witnessed by an execution test of a `Set<FilmRecord>` and a
+      `FilmRecord[]` parameter taking `[ID!]`.
+    * **Whether a declared class is an array is captured, not parsed** `open`, R876 C's. The
+      extraction rule and its neighbours decide ARRAY and the element class from the class name's
+      text (`RIGHT(..., '[]')`, `element_stated`). The code family captures the declared parameter
+      and member classes, so whether one is an array, and its component class, is a fact of that
+      capture: capture it there (`code_method_parameter`, `code_write_slot` and the routine's
+      delivery) and have the rules read it. Upstream of the binding rules; no behaviour changes.
+    * **A value read through lists is read typed** `open`, R876 C's. `FillEmitter.readThroughLists`
+      walks an argument path through nested lists as untyped `Object` with casts, the one place left
+      that the shared conversion's "typed, straight-line, one cast per map read" does not hold (Alf,
+      2026-12-28: "Her er det mye casting og det skal ikke være nødvendig"). It reads each level as
+      the list its GraphQL type states, so the generated code declares a typed local per level.
     * **The throws in `plan` and `render` the validator alone holds back have a stored defect**
       `open`, held by no session. Of 71 throws no schema tried reached one. Five are held back only
       by `GraphitronSchemaValidator` and need a stored defect before it is deleted, that they throw
