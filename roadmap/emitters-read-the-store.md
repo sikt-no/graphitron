@@ -1390,9 +1390,79 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
   generates (an MCP server that only captures) sees neither; each becomes a defect a stage writes
   from captured facts, and `ReportFacts`, `RejectionFacts`, `BuildWarningFacts` and the `rejection_`
   arm of `diagnostic` go (Alf, 2026-12-19: the generator is not allowed to write to the store).
-  * **The walk's refusals and advisories with no stored defect are listed** `open`. Every
-    `Rejection` leaf and `BuildWarning` the walk raises is matched to the stage-written defect that
-    states it, or named as a gap a node here drains, as the pivot's and the UPDATE's refusals are.
+  * **The walk's refusals and advisories with no stored defect are listed** `done` as a list,
+    measured on `73883ede5` (2026-12-29, the sidekick; no code changed), `open` for the gaps below.
+    Every schema runs through the whole generator, so a gap is a schema the store accepts and the
+    walk refuses. All 414 schemas of the test suite the walk refuses or warns on were run, with
+    witnesses written for the rest; a dead site rests mostly on reading. Of 201 sites in `rewrite`,
+    134 are gaps, 46 covered by a stored defect, 20 dead and 1 unknown
+    (`GraphitronSchemaValidator:433`, an array in a DataLoader key, the catalog holding no such
+    key); many gaps share a rule. The witnesses and the table by site are in the sidekick's
+    container and come with each node as it is taken. Line numbers are of `73883ede5`: FB
+    `FieldBuilder`, SB `GraphitronSchemaBuilder`, V `GraphitronSchemaValidator`, TB `TypeBuilder`,
+    NL `NodeIdLeafResolver`, RD `RoutineDirectiveResolver`, SC `ServiceCatalog`, TI
+    `TenantBindingIndex`.
+    * **A path of a condition alone under a service's object keeps its condition** `open`, the
+      sidekick's, first: it is wrong data with no error. `lang: Language @reference(path:
+      [{condition: ...}])` in a type a `@service` returns: the generated fetcher loads the language
+      by key alone and never names the condition's method (read in generated code, not run against a
+      database). `FieldBuilder:5385` lets it through on an empty path.
+    * **No schema the store accepts stops the build with an exception** `open`, held by no session.
+      Run: a sort path naming no key or table, or empty, at a root (its own node, "A sort key's path
+      naming no key is a defect, not a generator bug"); a child `@routine` with an argument the
+      routine does not use, and one with a parameter read through a list (`ElementRows requires at
+      least one cell`); `@asConnection` on a list in the payload of a `@service` handing a table
+      row; a `@lookupKey` input holding only a nested input (child), or a column under an override
+      `@condition` (root), where `FieldBuilder:2442` says the store refuses it as
+      `COLUMN_UNRESOLVED` and it does not; `@scalarType` on a built-in scalar; a minted Edge or
+      PageInfo name that is also a `@table` type; a class that cannot be linked on `@externalField`
+      and `@service`, a raw `NoClassDefFoundError`.
+    * **No schema both accept generates code that fails** `open`, held by no session. Read in
+      generated code, not run against a database: a filter enum in an input field with a value the
+      jOOQ enum lacks (`valueOf` throws at the call; as an argument the walk refuses it); `[Int!]`
+      into a single `Integer` parameter of a child `@routine`, a `ClassCastException` at the call; a
+      step with a key and a condition whose method returns `String`, which does not compile; a
+      `@service` returning `String` into an object type; `$source.nope` in a `@routine` under a
+      service's object, no error and no fetcher; `@asConnection` on a declared connection whose
+      `totalCount` is `String`; `{key: "film_language_id_fkey", table: "actor"}`, the contradicting
+      table ignored. Not looked at in generated code: an unknown collation, a doubled argMapping at
+      a root `@routine` and in a `@service`, a scalar `@reference` along a to-many key, an interface
+      with an implementer without `@table`.
+    * **Each group of gaps gets its stored defect** `open`, held by no session, a node per group as
+      it is taken; (p) marks a site partly covered. A primary key step is allowed only as the whole
+      path, single-valued, with no condition (FB:1408(p), 1469(p), 1755(p), 5930(p), 2332; one rule
+      likely closes all). `@referenceFor` (FB:2105(p), 6401, 6496; NL:551). Paths (FB:1478, 4781(p),
+      4824; NL:703(p); TB:859). `@nodeId` (FB:698, 2579, 834, 2295, 4943, 6134(p), 6021(p);
+      NL:299(p); V:703, 725; InputBean:615; NodeIdDecodeCoverage:70). More than 22 columns (FB:3087;
+      NL:351; V:616, 693, 712). An array column as a node key (V:523). Enums (EnumMapping:182,
+      FB:2354, 2394; InputBean:525). Methods (SC:544(p), 555, 657, 739; ConsumerClassLoad:103;
+      ExternalField:65(p), 71; ConditionResolver:71(p), 124(p); TB:1016). A child `@routine`, the
+      root's being covered (RD:148, 188, 237, 272, 363, 408, 427, 445; WireCoercion:91; FB:3656(p),
+      3895(p)). A mutation's `@routine` (FB:3793, 3804, 3813(p)). `@lookupKey` (FB:2457(p), 2609(p);
+      V:651). `@asFacet` (SB:1312, 1332, 1350). Tenants (TI:212(p), 696; FB:916; V:287).
+      `@splitQuery` on a type with no table (FB:1639). `@pivot` (FB:1747(p), 4626(p), the latter
+      Alf's to rule). Polymorphic children (FB:5696, 5703, 5727, 5773, whose refusal looks needless,
+      5786, 5791(p), 6569; V:120, 94; TB:948). A shared nested type (V:994, 1076, 1091, 1163, 1189,
+      1220, 800, 917, 179). Name collisions (SB:1170(p); V:146, 216). Types (SB:839, 1054, 1058;
+      FB:1705(p), 4482(p); TB:1080, 1135; V:572). Scalars (TB:1255, 1322, 1329, 1334). `@error`
+      (TB:1600(p), 13 causes run and only a blank `@field(name:)` covered; FB:4111(p)). Classes
+      (FB:4982(p), 5388(p), 4647). Sorting (OrderBy:277(p), 691(p)). Advisories the store has none
+      of (FB:531, 4226, 4867; SB:1220; TB:659, 676, 684). Assembly, before the store is asked
+      (SB:1381, 1384, a federation directive without `@link`), which needs a home when the walk
+      goes. Follow-on lines of another refusal only: FB:1241, 2630, 3685, 6590, 6591;
+      BuildContext:3239; InputFieldResolver:115; TB:1070, 1658.
+    * **The walk's dead refusals are deleted** `open`, held by no session, weakest grounds first:
+      V:1080 (rests on a code comment), 1115, 683, 1321, 417, 1049, 1233, 1291; SB:977; TB:1712;
+      BuildContext:1480; FB:1789, 2199, 2427, 3077, 3258, 5744, 5753; RD:258; and
+      DependencyVersionWarnings:78, a pom advisory rather than a schema's. `ServiceCatalog:185` is
+      covered by `CODE_REFERENCE_METHOD_AMBIGUOUS` but stricter than it, refusing also where the
+      other overload is private.
+    * **The throws in `plan` and `render` the validator alone holds back have a stored defect**
+      `open`, held by no session. Of 71 throws no schema tried reached one. Five are held back only
+      by `GraphitronSchemaValidator` and need a stored defect before it is deleted, that they throw
+      being read: ConditionCommands:94, ProjectionCommands:302 and 738, ProjectionRelation:31,
+      LauncherRelation:119. The facet throws in `LauncherCommands` are not settled; the rest count
+      as internal assertions.
 
 ### An emitter reaches a fact one way `open`
 
