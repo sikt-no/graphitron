@@ -98,8 +98,7 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column,
 UNION ALL
 -- A name the expansion would mint that its applications disagree about. The coordinate is in
 -- graphitron_minted_conflict and nothing is minted there, so each application coining it is told so
--- at its @asConnection, one row per carrier naming the first contested coordinate it coins by name. An
--- argument's carrier is the field the argument sits on.
+-- at its @asConnection, one row per carrier naming the first contested coordinate it coins by name.
 SELECT k.graph_name, c.source_name, c.source_line, c.source_column,
        'MINTED_NAME_CONTESTED' AS code, MIN(k.coordinate) AS detail,
        'macro-expansion' AS stage
@@ -113,13 +112,7 @@ SELECT k.graph_name, c.source_name, c.source_line, c.source_column,
           FROM graphitron_minted_conflict m
           JOIN graphitron_field_minted_candidate f
             ON f.graph_name = m.graph_name AND f.coordinate = m.coordinate
-         WHERE m.element_kind = 'FIELD'
-        UNION
-        SELECT a.graph_name, a.type_name || '.' || a.field_name, a.coordinate
-          FROM graphitron_minted_conflict m
-          JOIN graphitron_argument_minted_candidate a
-            ON a.graph_name = m.graph_name AND a.coordinate = m.coordinate
-         WHERE m.element_kind = 'FIELD_ARGUMENT') k
+         WHERE m.element_kind = 'FIELD') k
   JOIN graphitron_connection_carrier c
     ON c.graph_name = k.graph_name AND c.coordinate = k.carrier_coordinate
  WHERE k.graph_name = ?1

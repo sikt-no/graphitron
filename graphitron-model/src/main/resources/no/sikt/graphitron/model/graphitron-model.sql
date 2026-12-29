@@ -3331,8 +3331,8 @@ COMMENT ON COLUMN graphitron_argument.description IS 'the docstring the generato
 
 -- ==== Macro synthesis provenance ==================================================
 -- What macro expansion mints is stated by views and anchored by MacroExpansion, beside the authored
--- sets, into the tables above. Per element kind a stored candidate relation holds what the arms mint
--- before any disagreement between them is resolved, and a minted set states what survives:
+-- sets, into the tables above. Per element kind a stored candidate relation holds what the arms mint,
+-- at a type or a field before any disagreement between them is resolved, and a minted set states what survives:
 -- graphitron_type_minted_candidate and graphitron_type's MINTED rows, and the field and argument pairs.
 -- graphitron_minted_coinage says which application coined each minted type. A coordinate the
 -- applications disagree about is withheld from every set, recorded in graphitron_minted_conflict
@@ -3357,14 +3357,14 @@ CREATE TABLE graphitron_minted_conflict (
   variants     INT     NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
-  CHECK (element_kind IN ('NAMED_TYPE', 'FIELD', 'FIELD_ARGUMENT')),
+  CHECK (element_kind IN ('NAMED_TYPE', 'FIELD')),
   CHECK (variants >= 2)
 );
 COMMENT ON TABLE graphitron_minted_conflict IS 'A coordinate several macro applications would mint and disagree about: one row per contested coordinate in the graph. For example two carriers naming one connection through connectionName over different element types disagree about that connection''s own nodes field, which draws a row here, no row in graphitron_field, and a MINTED_NAME_CONTESTED defect at each carrier.';
 COMMENT ON COLUMN graphitron_minted_conflict.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_minted_conflict.coordinate IS 'the contested coordinate, spelled as graphitron_element spells one. No foreign key there, and the absence is the fact: a contested coordinate is exactly the one the anchor declined to hold, so a key into the anchor could never be satisfied by a row of this relation. Never withheld silently: each carrier coining it draws MINTED_NAME_CONTESTED naming it';
-COMMENT ON COLUMN graphitron_minted_conflict.element_kind IS 'which kind of schema element the contested coordinate names, which is also which minted relation a reader joins to see what each application would have written. Three of the four the emitted family holds, an input field being minted by nothing today';
-COMMENT ON COLUMN graphitron_minted_conflict.variants IS 'how many distinct readings were minted here, always at least two, which the CHECK holds: at a type the arms that coin it, at a field or an argument its distinct payloads. A count of readings and not of applications: two carriers minting one coordinate the same way are no conflict and draw no row, and three carriers holding two opinions between them are two. Carried rather than left to a reader''s own count, on graphitron_spelled_table.candidates'' terms, so a message can say how many ways the schema disagrees with itself';
+COMMENT ON COLUMN graphitron_minted_conflict.element_kind IS 'which kind of schema element the contested coordinate names, which is also which minted relation a reader joins to see what each application would have written. Two of the four the emitted family holds: an argument is minted by one arm on one carrier, so nothing can disagree about it, and an input field is minted by nothing today';
+COMMENT ON COLUMN graphitron_minted_conflict.variants IS 'how many distinct readings were minted here, always at least two, which the CHECK holds: at a type the arms that coin it, at a field its distinct payloads. A count of readings and not of applications: two carriers minting one coordinate the same way are no conflict and draw no row, and three carriers holding two opinions between them are two. Carried rather than left to a reader''s own count, on graphitron_spelled_table.candidates'' terms, so a message can say how many ways the schema disagrees with itself';
 
 -- ==== The sets the emitted element family is staged from ==========================
 -- graphitron_element is four populations, and they used to be four arms of one statement with
@@ -3374,8 +3374,9 @@ COMMENT ON COLUMN graphitron_minted_conflict.variants IS 'how many distinct read
 -- argument or enum value of the emitted schema stands at it, of the origin that level states.
 --
 -- Two rules are shared and are stated once per set rather than once: a coordinate several
--- applications would mint and disagree about belongs to none of them, and a coordinate the
--- transcription already anchors is not minted over. Stating them per set is what lets each set be
+-- applications would mint and disagree about belongs to none of them, which only a type or
+-- a field can be, an argument going with the one it hangs under; and a coordinate the transcription
+-- already anchors is not minted over. Stating them per set is what lets each set be
 -- read alone and be true.
 
 -- The carriers the expansion expands, which every arm of the mint reads and which the facet
@@ -3849,12 +3850,12 @@ CREATE TABLE graphitron_argument_minted_candidate (
   PRIMARY KEY (graph_name, type_name, field_name, argument_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
-COMMENT ON TABLE graphitron_argument_minted_candidate IS 'What the arms of the argument mint state before any disagreement between them is resolved. For example a carrier whose author already wrote first is one row here and none in graphitron_argument_minted.';
+COMMENT ON TABLE graphitron_argument_minted_candidate IS 'What the arms of the argument mint state, whatever the author wrote. For example a carrier whose author already wrote first is one row here and none in graphitron_argument_minted.';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.graph_name IS 'the owning graph''s partition, carried from the carrier';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.type_name IS 'the type the carrier is declared on';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.field_name IS 'the carrier, which is the field the argument belongs to';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.argument_name IS 'the argument''s own name, which is also the arm that adds it: first or after';
-COMMENT ON COLUMN graphitron_argument_minted_candidate.coordinate IS 'Type.field(argument:), what graphitron_minted_conflict counts disagreements at. Generated from the key columns, so nothing writes it';
+COMMENT ON COLUMN graphitron_argument_minted_candidate.coordinate IS 'Type.field(argument:), as graphitron_element spells one. Generated from the key columns, so nothing writes it, and no two rows of a graph share one';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.ordinal IS 'where the arm puts it among the field''s arguments, after every authored one';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.type_sdl IS 'the type expression the arm writes, wrappers included';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.named_type IS 'the name at the bottom of that expression';
@@ -3868,9 +3869,6 @@ COMMENT ON INDEX graphitron_field_minted_candidate_coordinate_ix IS 'The contest
 CREATE INDEX graphitron_field_minted_candidate_carrier_ix
   ON graphitron_field_minted_candidate (graph_name, type_name, carrier_coordinate, arm);
 COMMENT ON INDEX graphitron_field_minted_candidate_carrier_ix IS 'A rule holding a declared type a carrier would mint asks for the fields that carrier''s arm mints on it, and the primary key, which puts the field name before the carrier, serves only its graph: MINTED_TYPE_DECLARED_SHORT reads it.';
-CREATE INDEX graphitron_argument_minted_candidate_coordinate_ix
-  ON graphitron_argument_minted_candidate (graph_name, coordinate);
-COMMENT ON INDEX graphitron_argument_minted_candidate_coordinate_ix IS 'The contested-name defect holds a contested argument coordinate and asks for the field it sits on, which the primary key, leading with the type and field names, does not serve.';
 
 CREATE VIEW graphitron_argument_minted (graph_name, type_name, field_name, argument_name,
                                         coordinate, ordinal, type_sdl, named_type, non_null,
@@ -3880,9 +3878,7 @@ SELECT m.graph_name, m.type_name, m.field_name, m.argument_name, m.coordinate, m
        m.type_sdl, m.named_type, m.non_null, m.list_depth, m.item_non_null,
        m.default_value_sdl, CAST(NULL AS VARCHAR)
   FROM graphitron_argument_minted_candidate m
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_minted_conflict c
-                    WHERE c.graph_name = m.graph_name AND c.coordinate = m.coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphql_argument_element a
+ WHERE NOT EXISTS (SELECT 1 FROM graphql_argument_element a
                     WHERE a.graph_name = m.graph_name AND a.type_name = m.type_name
                       AND a.field_name = m.field_name AND a.argument_name = m.argument_name)
    -- An argument of a field or a type a conflict withheld goes with it.
@@ -18955,7 +18951,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('AUTHORED_CONNECTION_FACET_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_AUTHORED_CONNECTION_FACET_UNSUPPORTED',
    'An @asFacet filter field is taken only by fields returning a connection type declared in the schema, which is valid, and graphitron does not yet generate the facets field on a connection type it did not generate, so the counts are not surfaced. Return an @asConnection connection from a field taking the filter, or remove @asFacet until then.'),
   ('MINTED_NAME_CONTESTED', 'error', 'GRAPHITRON', 'GRAPHITRON_MINTED_NAME_CONTESTED',
-   'A name @asConnection would mint is coined more than one way, a type in two roles or a field or argument in two shapes, so graphitron mints none of them: give the connections distinct names, or their carriers one element type.'),
+   'A name @asConnection would mint is coined more than one way, a type in two roles or a field in two shapes, so graphitron mints none of them: give the connections distinct names, or their carriers one element type.'),
   ('MINTED_TYPE_DECLARED_SHORT', 'error', 'GRAPHITRON', 'GRAPHITRON_MINTED_TYPE_DECLARED_SHORT',
    'A type @asConnection would generate is declared in the schema, so graphitron uses the declaration, and the declaration lacks a field the shape requires or gives one the wrong type: Relay''s edges and pageInfo on a connection, node and cursor on an edge and the four page-info fields, and graphitron''s own facets shape where the connection has facets; the edges list the edge the field would generate and its node, and its nodes where declared, are the field''s element type, non-null only where the field''s items are. Add or correct the field, or remove the declaration and let graphitron generate the type.'),
   ('DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM', 'error', 'GRAPHITRON', 'GRAPHITRON_DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM',
@@ -20509,9 +20505,9 @@ INSERT INTO meta_relation VALUES
    'For example two carriers naming one connection through connectionName over different element types are two Shared.nodes rows here, one per carrier, whose type expressions disagree, so graphitron_minted_conflict holds Shared.nodes and graphitron_field_minted does not.',
    'On graphitron_type_minted_candidate''s terms, the arm naming which of the carrier''s types the field sits on. It carries the rewrite flag its set does not need to expose, because whether a row restates an authored field or adds a new one decides which arm of the element anchor owns its coordinate.'),
   ('graphitron_argument_minted_candidate', 'expanded-argument', 'graphitron',
-   'What the arms of the argument mint state before any disagreement between them is resolved.',
+   'What the arms of the argument mint state, whatever the author wrote.',
    'For example a carrier whose author already wrote first is one row here and none in graphitron_argument_minted.',
-   'On graphitron_type_minted_candidate''s terms, keyed by the argument''s coordinate with no carrier or arm beside it: each arm adds its own argument to its own carrier, so the coordinate names both.'),
+   'On graphitron_type_minted_candidate''s terms, keyed by the argument''s coordinate with no carrier or arm beside it: each arm adds its own argument to its own carrier, so the coordinate names both and no two arms disagree at one.'),
   ('graphitron_field_authored', 'expanded-field', 'graphitron',
    'One of the two sets graphitron_field is the union of: a field an author declared that no expansion rewrote, carried across whole.',
    'For example the title in type Film { title: String }, where films: [Film!]! @asConnection is not here, the expansion having restated it.',
@@ -20527,7 +20523,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_argument_minted', 'expanded-argument', 'graphitron',
    'One of the two sets graphitron_argument is the union of: an argument macro expansion adds where the author wrote none, which today is a connection carrier''s pagination.',
    'For example the first and after on Query.films(first:).',
-   'The complement of graphitron_argument_authored. No rule of the field set''s second kind is owed: every argument minted today lands on the carrier the directive sits on, and that field survives whether the expansion rewrote it or left it, so there is no owning element whose fate an argument could have to share.'),
+   'The complement of graphitron_argument_authored. No rule of the field set''s second kind is owed: every argument minted today lands on the carrier the directive sits on, and shares its fate only where a conflict withholds that field or its type.'),
   ('graphitron_field', 'expanded-field', 'graphitron',
    'Every field the generator works with, at the type expression it works with: one row per field coordinate, output and input alike, carrying the wrapping columns graphql_field carries.',
    'For example a field the connection macro rewrote reads here as the Connection it returns, where graphql_field is where a reader goes for what the author wrote instead.',
