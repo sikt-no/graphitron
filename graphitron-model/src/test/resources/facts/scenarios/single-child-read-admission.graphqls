@@ -1,0 +1,45 @@
+# Which split single children off a selected row the store loads and which it holds back, each field
+# paired with the near miss beside it.
+#
+# A non-null single child is never answered absent, so the store's rule and the walk's answer it alike
+# and the store loads it: Film.languageRequired over the film's own foreign key, and
+# Film.inventoryRequired down a path to many rows, whose key reaching two rows fails at run time rather
+# than answering the first. Film.language, the same hop nullable, is held back (SINGLE_RECORD): the walk
+# answers it absent also where the row it reaches holds nothing, and it is loaded with the inline single
+# child. A @pivot's row is no page the store loads, nullable or not: Film.titlesRequired is held back
+# (PIVOT), and Film.titles both PIVOT and SINGLE_RECORD.
+
+type Language @table(name: "language") { name: String }
+type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
+type Texts { nno: String nob: String }
+
+type Film @table(name: "film") {
+  languageRequired: Language! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+  language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+  inventoryRequired: Inventory! @splitQuery @reference(path: [{key: "inventory_film_id_fkey"}])
+  titlesRequired: Texts! @splitQuery
+    @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  titles: Texts @splitQuery
+    @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+}
+
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Film.%'", rows: """
+  coordinate
+  Film.inventoryRequired
+  Film.language
+  Film.languageRequired
+  Film.titles
+  Film.titlesRequired
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
+  coordinate,          exclusion
+  Film.language,       SINGLE_RECORD
+  Film.titles,         PIVOT
+  Film.titles,         SINGLE_RECORD
+  Film.titlesRequired, PIVOT
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

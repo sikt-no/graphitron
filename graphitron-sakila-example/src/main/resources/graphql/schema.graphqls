@@ -2673,6 +2673,9 @@ type Customer implements Node @table(name: "customer") @node {
         {key: "customer_store_id_fkey"},
         {key: "store_address_id_fkey"}
     ])
+    # The non-null twin of addressSplit: a non-null single child is never answered absent, so the
+    # store loads it ahead of the inline single child it would otherwise join.
+    addressSplitRequired: Address! @splitQuery @reference(path: [{key: "customer_address_id_fkey"}])
     # R232 execution-tier fixture: inline TableField + ConditionJoin first hop. The condition
     # method `customerToAddress` expresses the natural customer.address_id = address.address_id
     # FK as a two-arg Java predicate; the emitter routes step-0 correlation through the
@@ -3491,6 +3494,10 @@ type Film implements Node & Searchable @table(name: "film") @node {
     # @reference names film's own primary key, so it joins this film's row to itself and reads it.
     sameRow: FilmSameRow @reference(path: [{key: "film_pkey"}])
     sameRowSplit: FilmSameRow @splitQuery @reference(path: [{key: "film_pkey"}])
+    # A non-null single child down a path to many rows, which nothing narrows to one: a film with two
+    # inventory rows has no one row to answer, so the load fails at run time rather than answering
+    # the first.
+    soleInventory: Inventory! @splitQuery @reference(path: [{key: "inventory_film_id_fkey"}])
     sameRowNested: FilmSameRowNest
     # One type, two uses: a @pivot over a text column met first, then a nested field over film.rating.
     enumLiteralPivotFirst: EnumLiteralShared

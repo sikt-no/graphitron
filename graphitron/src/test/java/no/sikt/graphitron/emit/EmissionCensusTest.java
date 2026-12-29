@@ -502,14 +502,15 @@ class EmissionCensusTest {
             .containsExactlyInAnyOrder(
                 "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.categoryFilmCountsConnection",
                 "Actor.filmCountsByCategory", "Actor.recentFilmsConnection", "Actor.recentFilmsSplit",
-                "ActorMember.films", "ConverterOrg.campuses", "DivergedRefOrg.splitChildren", "EventStream.events", "EventStream.eventsByTitle",
+                "ActorMember.films", "ConverterOrg.campuses", "Customer.addressSplitRequired", "DivergedRefOrg.splitChildren",
+                "EventStream.events", "EventStream.eventsByTitle",
                 "TooWide.children",
                 "EventStream.eventsTitled", "FanOwner.fanItemsConnection", "Film.actorsByCondition",
                 "Film.actorsConnection", "Film.actorsExceptEdFaceted", "Film.actorsFaceted",
                 "Film.actorsOrderedBySplit", "Film.actorsOrderedConnection", "Film.actorsViaJunctionCondition",
                 "Film.castCategoryFilmCounts", "Film.filmContents", "Film.filmContentsByFilmTitle",
                 "Film.filmContentsConnection", "Film.filmContentsFaceted", "Film.info.cast",
-                "Film.info.castFaceted", "Film.stock.items", "FilmActor.categoryFilmCounts", "FilmInventory.films",
+                "Film.info.castFaceted", "Film.soleInventory", "Film.stock.items", "FilmActor.categoryFilmCounts", "FilmInventory.films",
                 "Inventory.filmCardData.film", "Inventory.filmCardDataMaybeMissing.film", "Language.films",
                 "Language.filmsByMixedFilterSplit", "Language.filmsByOriginalLanguage",
                 "Language.filmsByRentalRate", "Language.filmsListByOriginalLanguage", "Language.filmsLoad",
@@ -567,9 +568,10 @@ class EmissionCensusTest {
         excluded.values().forEach(java.util.Collections::sort);
         assertThat(excluded)
             // Each read counts under every exclusion that holds for it, the store stating them all.
-            // One record of a parent the store selected, which it loads with the inline single child
-            // rather than ahead of it; one under records a producer handed is the KEY and TABLE_PARTICIPANTS
-            // exclusions' below.
+            // One record of a nullable field off a parent the store selected, which it loads with the
+            // inline single child rather than ahead of it; a non-null one, Customer.addressSplitRequired
+            // and Film.soleInventory, is loaded. One under records a producer handed is the KEY and
+            // TABLE_PARTICIPANTS exclusions' below.
             .containsEntry("SINGLE_RECORD", List.of(
                 "Category.parentRef", "ConverterCampus.organisation", "Customer.addressSplit",
                 "Customer.storeAddressSplit", "DivergedRefChild.polyOrg", "DivergedRefChild.splitOrganisation",
@@ -577,6 +579,8 @@ class EmissionCensusTest {
                 "Film.firstMemberViaJunction", "Film.pricesSplit", "Film.sameRowSplit", "Film.titleTranslationsSplit",
                 "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit",
                 "SplitFilterParent.targetSplit", "Store.contact", "Store.manager"))
+            // A @pivot's row, which the walk's batched pivot reads, nullable or not.
+            .containsEntry("PIVOT", List.of("Film.pricesSplit", "Film.titleTranslationsSplit"))
             // A path ending in a table-valued routine's rows, read as a type bound to no table; one stepping
             // on to a table, Actor.recentFilmsConnection and Actor.recentFilmsSplit, is loaded.
             .containsEntry("ROUTINE_STEP", List.of(
@@ -597,7 +601,7 @@ class EmissionCensusTest {
             .containsEntry("LOOKUP", List.of(
                 "Film.actorsBySplitLookup", "Film.actorsBySplitLookupGenerated", "Film.info.castByKey",
                 "Query.filmDetailsBatch.actorsByLookup", "RoleHolder.rolesByCode", "TooWide.childrenByKey"))
-            .containsOnlyKeys("SINGLE_RECORD", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "LOOKUP");
+            .containsOnlyKeys("SINGLE_RECORD", "PIVOT", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "LOOKUP");
     }
 
     /**

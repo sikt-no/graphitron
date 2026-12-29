@@ -59,11 +59,18 @@ public final class ReadAdmission {
          */
         TABLE_PARTICIPANTS,
         /**
-         * Under an object, one record off a row graphitron selected rather than a list or a connection,
-         * which the store loads with the inline single child: the store answers a single child absent exactly when its read finds no
-         * row, and a split field answers as its inline form.
+         * Under an object, one record of a nullable field off a row graphitron selected rather than a
+         * list or a connection, which the store loads with the inline single child: the store answers a
+         * single child absent exactly when its read finds no row, the walk also where the row it reaches
+         * holds nothing, and a split field answers as its inline form. A non-null field is never answered
+         * absent, so the two rules agree on it and it is loaded.
          */
         SINGLE_RECORD,
+        /**
+         * A {@code @pivot}'s row, one record per parent aggregated over the rows its path reaches, which no
+         * page the store loads reads.
+         */
+        PIVOT,
         /**
          * No key the parent's value is read by: no source key column is stated, off the parent's columns
          * or through a member. A parent with no primary key is keyed on its path's first key, and one
