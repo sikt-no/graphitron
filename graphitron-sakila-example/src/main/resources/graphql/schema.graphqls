@@ -1989,6 +1989,10 @@ type ConstructFilm @table(name: "film") {
     originalLanguage: LanguageStub @construct(argMapping: "language_id: original_language_id")
     rated: FilmRatingStub @construct(argMapping: "rating: rating")
     originalLanguageNode: ConstructedLanguage @construct(argMapping: "language_id: original_language_id")
+    # The same pivot in the film's own statement and in a batch, off a type the store projects.
+    titles: TranslatedTexts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt", vocabulary: "PivotLang")
+    titlesSplit: TranslatedTexts @splitQuery
+        @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt", vocabulary: "PivotLang")
 }
 
 # A language built into the same stub from its own key, language_id.
@@ -8211,7 +8215,7 @@ type ScopeDeferredChildCatchAllPayload {
 
 # ===== @pivot fixtures =====
 # The projection types are plain, directive-free output types: nothing on them says "pivot".
-# TranslatedTexts is deliberately reused across four @pivot usages (two value columns on
+# TranslatedTexts is deliberately reused across several @pivot usages (two value columns on
 # film_translation, one on film_actor_note), as a nested object on PivotNestingHost, and as the
 # class-backed PivotTexts @service result. Every slot is nullable: a pivot slot is a filtered
 # aggregate that is SQL null whenever no row carries its discriminator token.

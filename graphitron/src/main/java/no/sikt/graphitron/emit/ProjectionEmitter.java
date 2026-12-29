@@ -84,8 +84,6 @@ public final class ProjectionEmitter {
          * routine, or a node id down a path.
          */
         SCALAR_PATH,
-        /** A {@code @pivot}: held back until the store states the pivot at its occurrence. */
-        PIVOT,
         /**
          * A field the store states no way of reading on the unit's row, an {@code @externalField}
          * among them where no method is stated computing it from the unit's table.
@@ -473,12 +471,12 @@ public final class ProjectionEmitter {
     /** Why {@code arm} is not rendered, or null where it is. */
     private static Reason reasonFor(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
                                     Map<String, ProjectionQuery.Unit> callable, Map<String, ProjectionQuery.Unit> units) {
-        if (arm.pivot()) return Reason.PIVOT;
         if ("PRODUCER".equals(arm.side())) return handed(arm, unitTable) ? null : Reason.CHILD_PRODUCER_COLUMNS;
         if (arm.reads() == null) return Reason.UNSTATED;
         return switch (arm.reads()) {
             case "EXPRESSION" -> expression(arm, unitTable) != null ? null : Reason.UNSTATED;
-            case "NESTED" -> nesting(arm) ? null : inlineReason(arm, unitTable, callable, units);
+            case "NESTED" -> nesting(arm) ? null
+                : arm.pivoted() ? pivotReason(arm, unitTable) : inlineReason(arm, unitTable, callable, units);
             case "COLUMN" -> sameRow(arm) && !projected(arm, unitTable).isEmpty() || terminal(arm, unitTable) != null
                 ? null : Reason.SCALAR_PATH;
             default -> Reason.UNSTATED;
@@ -566,6 +564,19 @@ public final class ProjectionEmitter {
         boolean shaped = arm.listDepth() > 0 ? inlineList(arm, unitTable, target) : singleChild(arm, unitTable, target);
         if (!shaped) return Reason.INLINE_CHILD;
         return callable.containsKey(arm.targetType()) ? null : Reason.CALLEE_NOT_EMITTED;
+    }
+
+    /**
+     * Why a {@code @pivot} read inline is not rendered, or null where it is: a path that is no chain of
+     * rendered steps to the table its columns are on. The store refuses a pivot it states nothing
+     * for, so one without a row here is a fault of the model.
+     */
+    private static Reason pivotReason(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable) {
+        if (arm.pivot() == null) {
+            throw new IllegalStateException("Graphitron model bug: " + arm.coordinate()
+                + " carries @pivot, but the store states no columns it reads and no defect at it");
+        }
+        return arm.pivot().table().equals(landing(arm, unitTable)) ? null : Reason.INLINE_CHILD;
     }
 
     /**
@@ -677,6 +688,7 @@ public final class ProjectionEmitter {
     private static CodeBlock armBody(ProjectionQuery.Arm arm, ClassName occurrences, ProjectionQuery.TableKey unitTable,
                                      Map<String, ProjectionQuery.Unit> callable, String outputPackage) {
         if ("NESTED".equals(arm.reads()) && !nesting(arm)) {
+            if (arm.pivoted()) return pivot(arm, occurrences, outputPackage);
             return arm.listDepth() > 0 ? multiset(arm, occurrences, outputPackage) : singleRow(arm, occurrences, outputPackage);
         }
         if (nesting(arm)) {
@@ -764,6 +776,33 @@ public final class ProjectionEmitter {
         if (dispatch != null) {
             select.add(".orderBy($L.$L())", OrderDispatchEmitter.ORDERED, OrderedEmitter.SORT_FIELDS);
         }
+        body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
+            aliasPrefix(arm.aliasOwner()));
+        return body.unindent().add("}\n").build();
+    }
+
+    /**
+     * A {@code @pivot} as one correlated multiset of one row: each selected slot's aggregate
+     * ({@link PivotUnitEmitter#selected}) over the rows the steps land on. An aggregate gives its row whether
+     * or not any row matches, so the object is never null.
+     */
+    private static CodeBlock pivot(ProjectionQuery.Arm arm, ClassName occurrences, String outputPackage) {
+        var steps = arm.steps();
+        var body = CodeBlock.builder().add("{\n").indent();
+        for (int i = 0; i < steps.size(); i++) {
+            var step = steps.get(i);
+            body.addStatement("$T x$L = $T.$L.as($L)", ClassName.bestGuess(step.tableClassName()), i,
+                ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(),
+                TableAliasFragments.nested(outputPackage, "table", step.javaFieldName(), String.valueOf(i)));
+        }
+        String read = "x" + (steps.size() - 1);
+        body.add(PivotUnitEmitter.selected(arm.pivot(), read,
+            CodeBlock.of("$T.mergeByResultKey(entry.getValue())", occurrences)));
+        var select = CodeBlock.builder().add("$T.select(slots.values()).from(x0)", DSL);
+        for (int i = 1; i < steps.size(); i++) {
+            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
+        }
+        select.add(".where($L)$L", on(steps.get(0), "table", "x0"), rowGate(arm));
         body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         return body.unindent().add("}\n").build();

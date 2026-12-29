@@ -264,6 +264,11 @@ public final class PlanCompileGraph {
                 var units = units();
                 plan.projections().flip().units().keySet().forEach(type -> graph.addNode(units.typeClass(type)));
             }
+            var pivots = no.sikt.graphitron.emit.PivotQuery.fields(store);
+            if (!pivots.isEmpty()) {
+                var units = units();
+                pivots.forEach(pivot -> graph.addNode(units.pivotUnit(pivot.declaringType(), pivot.field())));
+            }
             if (!plan.projections().flip().constructRecords().isEmpty()) {
                 var units = units();
                 plan.projections().flip().constructRecords().keySet()

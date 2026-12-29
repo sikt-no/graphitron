@@ -72,6 +72,8 @@ class ProjectionEmitterExecutionTest {
     private static Method projectSteppedCustomer;
     private static Method projectSteppedFilm;
     private static Method projectSteppedFanAlpha;
+    private static final String PIVOTED = "pivoted";
+    private static EmittedCodeHarness pivotedHarness;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -120,6 +122,10 @@ class ProjectionEmitterExecutionTest {
             FILM.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         projectSteppedFanAlpha = steppedHarness.load(STEPPED + ".types.FanAlpha").getMethod("$project", Map.class,
             Tables.FAN_BASE.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        // Pivots over each kind of column a token picks by and a slot reads.
+        var pivoted = read("scenarios/pivot-read");
+        pivotedHarness = compile(PIVOTED, ProjectionEmitter.emitAll(pivoted.units(), PIVOTED), pivoted.orders(),
+            "Film", "FilmActor", "Address", "Language", "Org");
     }
 
     /** A fact document's units, and the orders whose methods an inline list calls. */
@@ -188,6 +194,7 @@ class ProjectionEmitterExecutionTest {
         if (handedHarness != null) handedHarness.close();
         if (gatedHarness != null) gatedHarness.close();
         if (steppedHarness != null) steppedHarness.close();
+        if (pivotedHarness != null) pivotedHarness.close();
     }
 
     @Test
@@ -272,6 +279,130 @@ class ProjectionEmitterExecutionTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> probed(org.jooq.impl.DSL.noCondition(), 2))
             .as("ungated, the probe raises for the BETA row, so the gate is what keeps it out")
             .hasStackTraceContaining("fan_kind_probe");
+    }
+
+    @Test
+    @DisplayName("a pivot is one row beside its parent, each slot the value its token's row holds, null where none does")
+    void aPivotReadsItsSlots() throws Exception {
+        assertThat(slots(pivoted("Film", FILM, FILM.FILM_ID.eq(1), field("titles", field("nn"), field("nb"))), "titles"))
+            .as("a slot is named as its reader reads it")
+            .isEqualTo(Map.of("nn", "AKADEMIET DINOSAUR (nynorsk)", "bokmaal", "AKADEMIET DINOSAUR"));
+        var untranslated = new HashMap<String, Object>();
+        untranslated.put("nn", null);
+        untranslated.put("bokmaal", null);
+        assertThat(slots(pivoted("Film", FILM, FILM.FILM_ID.eq(2), field("titles", field("nn"), field("nb"))), "titles"))
+            .as("a film with no translation still has its row").isEqualTo(untranslated);
+    }
+
+    @Test
+    @DisplayName("a pivot reads the slots selected, one selected under two names once, and one row where none is")
+    void aPivotReadsTheSlotsSelected() throws Exception {
+        assertThat(slots(pivoted("Film", FILM, FILM.FILM_ID.eq(1),
+            field("titles", field("nb"), aliased("again", "nb"), field("__typename"))), "titles"))
+            .isEqualTo(Map.of("bokmaal", "AKADEMIET DINOSAUR"));
+        assertThat((org.jooq.Result<?>) pivoted("Film", FILM, FILM.FILM_ID.eq(1), field("titles", field("__typename")))
+            .get("__rk_titles")).as("no slot, but the object").hasSize(1);
+        assertThat((org.jooq.Result<?>) pivoted("Film", FILM, FILM.FILM_ID.eq(2), field("titles", field("__typename")))
+            .get("__rk_titles")).as("nor any row to read, but the object").hasSize(1);
+        var twice = pivoted("Film", FILM, FILM.FILM_ID.eq(1), aliased("a", "titles", field("nn")),
+            aliased("b", "titles", field("nb")));
+        assertThat(slots(twice, "a")).containsOnlyKeys("nn");
+        assertThat(slots(twice, "b")).containsOnlyKeys("bokmaal");
+    }
+
+    @Test
+    @DisplayName("a pivot over a key of two columns reads the rows of both")
+    void aPivotOverACompositeKey() throws Exception {
+        var note = Tables.FILM_ACTOR_NOTE;
+        var expected = TestDatabase.dsl().select(note.NOTE_TXT).from(note)
+            .where(note.ACTOR_ID.eq(1), note.FILM_ID.eq(1), note.LANG_CODE.eq("nob")).fetchOne(note.NOTE_TXT);
+        var fa = Tables.FILM_ACTOR;
+        assertThat(expected).isNotNull();
+        assertThat(slots(pivoted("FilmActor", fa, fa.ACTOR_ID.eq(1).and(fa.FILM_ID.eq(1)), field("notes", field("nb"))),
+            "notes")).containsEntry("bokmaal", expected);
+        assertThat(slots(pivoted("FilmActor", fa, fa.ACTOR_ID.eq(2).and(fa.FILM_ID.eq(1)), field("notes", field("nb"))),
+            "notes")).as("the same film's other actor has none").containsEntry("bokmaal", null);
+    }
+
+    @Test
+    @DisplayName("a token is compared as its column's type: a number, a boolean and a database enum")
+    void aTokenIsConvertedToItsColumnsType() throws Exception {
+        var c = Tables.CUSTOMER;
+        var customers = TestDatabase.dsl().select(c.ADDRESS_ID, c.STORE_ID, c.FIRST_NAME, c.ACTIVEBOOL).from(c)
+            .where(c.ADDRESS_ID.le(20)).fetch();
+        assertThat(customers.intoSet(c.STORE_ID)).as("customers of both stores").contains(1, 2);
+        for (var at : customers.intoGroups(c.ADDRESS_ID).entrySet()) {
+            var row = pivoted("Address", Tables.ADDRESS, Tables.ADDRESS.ADDRESS_ID.eq(at.getKey()),
+                field("names", field("first"), field("second")), field("active", field("first"), field("second")),
+                field("byActive", field("yes"), field("no")));
+            for (int store = 1; store <= 2; store++) {
+                int in = store;
+                String slot = store == 1 ? "first" : "second";
+                var own = at.getValue().stream().filter(r -> r.get(c.STORE_ID) == in).toList();
+                assertThat(slots(row, "names").get(slot)).as("by a number").isEqualTo(own.stream()
+                    .map(r -> r.get(c.FIRST_NAME)).max(String::compareTo).orElse(null));
+                assertThat(slots(row, "active").get(slot)).as("a boolean value").isEqualTo(own.stream()
+                    .map(r -> r.get(c.ACTIVEBOOL)).reduce(Boolean::logicalOr).orElse(null));
+            }
+            for (boolean active : new boolean[]{true, false}) {
+                assertThat(slots(row, "byActive").get(active ? "yes" : "no")).as("by a boolean").isEqualTo(
+                    at.getValue().stream().filter(r -> r.get(c.ACTIVEBOOL) == active).map(r -> r.get(c.FIRST_NAME))
+                        .max(String::compareTo).orElse(null));
+            }
+        }
+        var rated = TestDatabase.dsl().select(FILM.LANGUAGE_ID, FILM.RATING, org.jooq.impl.DSL.max(FILM.TITLE)).from(FILM)
+            .where(FILM.RATING.in(no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating.PG,
+                no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating.NC_17))
+            .groupBy(FILM.LANGUAGE_ID, FILM.RATING).fetch();
+        assertThat(rated.intoSet(FILM.RATING)).as("a rating spelled as no constant of its class among them").hasSize(2);
+        for (var film : rated) {
+            assertThat(slots(pivoted("Language", Tables.LANGUAGE, Tables.LANGUAGE.LANGUAGE_ID.eq(film.value1()),
+                field("lastTitles", field("pg"), field("adult"))), "lastTitles")).as("by an enum")
+                .containsEntry("PG".equals(film.value2().getLiteral()) ? "pg" : "adult", film.value3());
+        }
+    }
+
+    @Test
+    @DisplayName("a split pivot is read by its own query, so the unit renders none for it")
+    void aSplitPivotIsNotRendered() throws Exception {
+        var row = pivoted("Film", FILM, FILM.FILM_ID.eq(1), field("titles", field("nn")), field("titlesSplit", field("nn")));
+        assertThat(java.util.Arrays.stream(row.fields()).filter(f -> f.getType() == org.jooq.Result.class))
+            .extracting(Field::getName).containsExactly("__rk_titles");
+    }
+
+    @Test
+    @DisplayName("a column a converter binds to text is compared as the number the database holds")
+    void aPivotOverAConvertedColumn() throws Exception {
+        var org = Tables.CONVERTER_ORG;
+        var campuses = slots(pivoted("Org", org, org.ORG_NAME.eq("UiT"), field("campuses", field("uit"), field("ntnu"))),
+            "campuses");
+        assertThat(campuses).containsEntry("uit", "Tromsø").containsEntry("ntnu", null);
+    }
+
+    @Test
+    @DisplayName("a boolean a converter reads off another type is folded as the type the database holds")
+    void aConvertedBooleanIsNoDatabaseBoolean() {
+        assertThat(PivotAggregate.of("t", "V", "java.lang.Boolean", "java.lang.Boolean", "O", "a", "s").toString())
+            .contains("DSL.boolOr(");
+        assertThat(PivotAggregate.of("t", "V", "java.lang.Boolean", "java.lang.String", "O", "a", "s").toString())
+            .contains("DSL.max(");
+    }
+
+    /** The one row of {@code table} at {@code where} as {@code type}'s unit projects {@code selected}. */
+    private static Record pivoted(String type, org.jooq.Table<?> table, org.jooq.Condition where,
+                                  SelectedField... selected) throws Exception {
+        var unit = pivotedHarness.load(PIVOTED + ".types." + type).getMethod("$project", Map.class, table.getClass(),
+            DataFetchingEnvironment.class, org.jooq.Condition.class);
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) unit.invoke(null, grouped(selected), table, null, org.jooq.impl.DSL.noCondition());
+        return TestDatabase.dsl().select(fields).from(table).where(where).fetchOne();
+    }
+
+    /** The one row of the pivot under {@code resultKey}, by name. */
+    private static Map<String, Object> slots(Record row, String resultKey) {
+        var pivot = (org.jooq.Result<?>) row.get("__rk_" + resultKey);
+        assertThat(pivot).hasSize(1);
+        return pivot.get(0).intoMap();
     }
 
     private static Record probed(org.jooq.Condition rowGate, int id) throws Exception {

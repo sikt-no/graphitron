@@ -3,7 +3,8 @@
 -- defect's, at the entry's position. The $parentKeys entries first; where the fill rule wrote a
 -- SOURCE fill, the pair is judged off graphitron_condition_parent_keys_fill, which the stage stores
 -- first. Then a @construct's entries that land nowhere, off the landings the stage stores first, and last,
--- of no argMapping, the slots a @pivot has no token for or gives one token twice, a part per slot.
+-- of no argMapping, the slots a @pivot has no token for, gives one token twice or gives one its on:
+-- column cannot hold, a part per slot.
 -- One row per entry and code, the detail the least of the code's at the entry.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, d.code,
        'occurrence-bindings' AS stage, MIN(d.detail) AS detail
@@ -201,6 +202,55 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
                      ON s2.graph_name = o2.graph_name AND s2.coordinate = o2.coordinate
                   WHERE o2.graph_name = o.graph_name AND o2.parent_coordinate = o.parent_coordinate
                     AND o2.coordinate <> o.coordinate AND s2.token = sl.token)
+     AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender c
+                      WHERE c.graph_name = d.graph_name AND c.coordinate = d.coordinate AND c.kind <> 'PIVOT')
+  UNION ALL
+  -- A slot whose token is no value of the column on: names, which jOOQ would compare as null or as
+  -- another number. jOOQ reads a token as the type it exchanges with the database, so a column a
+  -- converter binds to text is judged by the type behind it. A boolean is one of the common spellings, a
+  -- whole number has digits alone and fits its column's class, any other number may have a fraction, and
+  -- a database enum's value is one the type declares. A column of any other type is not judged: text
+  -- takes any token, and one no token is converted to is PIVOT_ON_TYPE_UNSUPPORTED's. A part per slot,
+  -- the detail the slot and its token.
+  SELECT p.graph_name, d.source_name, d.source_line, d.source_column, s.ordinal,
+         'PIVOT_SLOT_TOKEN_UNREADABLE', s.field_name || ': ' || sl.token
+    FROM graphitron_occurrence_pivot p
+    JOIN graphitron_occurrence po ON po.graph_name = p.graph_name AND po.coordinate = p.coordinate
+    JOIN graphql_directive_application d
+      ON d.graph_name = po.graph_name AND d.coordinate = po.element_coordinate AND d.directive_name = 'pivot'
+     AND d.ordinal = 0
+    JOIN graphitron_occurrence_pivot_slot sl ON sl.graph_name = p.graph_name AND sl.pivot_coordinate = p.coordinate
+    JOIN graphitron_occurrence o ON o.graph_name = sl.graph_name AND o.coordinate = sl.coordinate
+    JOIN graphitron_field s ON s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate
+   WHERE p.graph_name = ?1
+     AND EXISTS (
+         SELECT 1 FROM sql_column sc
+          WHERE sc.source_name = p.table_source_name AND sc.table_schema = p.table_schema
+            AND sc.table_name = p.table_name AND sc.column_name = p.on_column_name
+            AND (sc.binding_type = sc.database_type OR sc.binding_type = 'java.lang.String')
+            AND (CASE
+                 WHEN sc.database_type = 'java.lang.Boolean' THEN
+                   CASE WHEN LOWER(sl.token) IN ('true', 't', 'yes', 'y', 'on', '1',
+                                                 'false', 'f', 'no', 'n', 'off', '0') THEN 0 ELSE 1 END
+                 WHEN sc.database_type IN ('java.lang.Byte', 'java.lang.Short', 'java.lang.Integer', 'java.lang.Long') THEN
+                   CASE WHEN NOT REGEXP_LIKE(sl.token, '^[+-]?[0-9]+$') OR CHAR_LENGTH(sl.token) > 30 THEN 1
+                        WHEN CAST(sl.token AS NUMERIC(38, 0)) BETWEEN
+                             CASE sc.database_type WHEN 'java.lang.Byte' THEN -128 WHEN 'java.lang.Short' THEN -32768
+                                  WHEN 'java.lang.Integer' THEN -2147483648 ELSE -9223372036854775808 END
+                         AND CASE sc.database_type WHEN 'java.lang.Byte' THEN 127 WHEN 'java.lang.Short' THEN 32767
+                                  WHEN 'java.lang.Integer' THEN 2147483647 ELSE 9223372036854775807 END THEN 0
+                        ELSE 1 END
+                 WHEN sc.database_type = 'java.math.BigInteger' THEN
+                   CASE WHEN REGEXP_LIKE(sl.token, '^[+-]?[0-9]+$') THEN 0 ELSE 1 END
+                 WHEN sc.database_type IN ('java.math.BigDecimal', 'java.lang.Double', 'java.lang.Float') THEN
+                   CASE WHEN REGEXP_LIKE(sl.token, '^[+-]?[0-9]+(\.[0-9]+)?$') THEN 0 ELSE 1 END
+                 ELSE 0 END = 1
+                 OR EXISTS (SELECT 1 FROM sql_enum_binding eb
+                             WHERE eb.source_name = sc.source_name AND eb.class_fqn = sc.database_type
+                               AND eb.type_name IS NOT NULL
+                               AND NOT EXISTS (SELECT 1 FROM sql_enum_binding_literal l
+                                                WHERE l.source_name = eb.source_name AND l.class_fqn = eb.class_fqn
+                                                  AND l.literal = sl.token))))
      AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender c
                       WHERE c.graph_name = d.graph_name AND c.coordinate = d.coordinate AND c.kind <> 'PIVOT')
   )

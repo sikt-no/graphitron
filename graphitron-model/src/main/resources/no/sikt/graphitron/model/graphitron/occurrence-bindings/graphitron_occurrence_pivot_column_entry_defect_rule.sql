@@ -110,3 +110,34 @@ SELECT a.graph_name, a.source_name, a.source_line, a.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender c
                     WHERE c.graph_name = d.graph_name AND c.coordinate = d.coordinate AND c.kind <> 'PIVOT')
  GROUP BY a.graph_name, a.source_name, a.source_line, a.source_column
+UNION ALL
+-- An on: column of a class no slot's token is converted to, at on:. A token is text, and is read as a
+-- number, a boolean or a value of a database enum too. One bound to text or to Object is compared as the
+-- text it is written as, whatever the database holds. A converter to any other class reads the token as
+-- the database's value, true as a stored J or N say, so such a column is refused whatever it is bound
+-- to. The detail is the column and its class.
+SELECT a.graph_name, a.source_name, a.source_line, a.source_column,
+       'PIVOT_ON_TYPE_UNSUPPORTED', MIN(sc.column_name || ': ' || sc.binding_type), 'occurrence-bindings'
+  FROM graphitron_occurrence_pivot p
+  JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
+  JOIN graphql_directive_application d
+    ON d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate AND d.directive_name = 'pivot'
+   AND d.ordinal = 0
+  JOIN graphql_ast_applied_argument_entry a
+    ON a.graph_name = d.graph_name AND a.source_name = d.source_name
+   AND a.parent_line = d.source_line AND a.parent_column = d.source_column AND a.name = 'on'
+  JOIN sql_column sc
+    ON sc.source_name = p.table_source_name AND sc.table_schema = p.table_schema
+   AND sc.table_name = p.table_name AND sc.column_name = p.on_column_name
+ WHERE p.graph_name = ?1
+   AND sc.binding_type NOT IN ('java.lang.String', 'java.lang.Object')
+   AND NOT (sc.binding_type = sc.database_type
+            AND sc.binding_type IN ('java.lang.Boolean', 'java.lang.Byte', 'java.lang.Short',
+                                    'java.lang.Integer', 'java.lang.Long', 'java.math.BigInteger',
+                                    'java.math.BigDecimal', 'java.lang.Double', 'java.lang.Float'))
+   AND NOT EXISTS (SELECT 1 FROM sql_enum_binding eb
+                    WHERE eb.source_name = sc.source_name AND eb.class_fqn = sc.binding_type
+                      AND sc.binding_type = sc.database_type AND eb.type_name IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender c
+                    WHERE c.graph_name = d.graph_name AND c.coordinate = d.coordinate AND c.kind <> 'PIVOT')
+ GROUP BY a.graph_name, a.source_name, a.source_line, a.source_column

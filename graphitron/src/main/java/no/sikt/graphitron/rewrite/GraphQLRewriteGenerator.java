@@ -735,8 +735,8 @@ public class GraphQLRewriteGenerator {
                     emittedThisRun);
             }
         }
-        // The projection command relation: one $project unit per row (anchor types, anchor-prefixed
-        // nesting units, per-coordinate pivot units), each landing at the address its row committed.
+        // The projection command relation: one $project unit per row (anchor types and anchor-prefixed
+        // nesting units), each landing at the address its row committed.
         writeUnits("projection units",
             plan.projections().units(),
             no.sikt.graphitron.render.ProjectionUnitRenderer.render(plan.projections().rows(), outputPackage),
@@ -747,6 +747,12 @@ public class GraphQLRewriteGenerator {
             storeUnits.keySet().stream().map(addresses::typeClass).toList(),
             List.copyOf(storeUnits.values()),
             emittedThisRun);
+        // Each pivot field's own unit, which its batched read and a projection of the walk's call.
+        for (var pivot : no.sikt.graphitron.emit.PivotQuery.fields(store)) {
+            var ref = addresses.pivotUnit(pivot.declaringType(), pivot.field());
+            writeUnits("pivot units", List.of(ref),
+                List.of(no.sikt.graphitron.emit.PivotUnitEmitter.render(pivot, ref.simpleName())), emittedThisRun);
+        }
         // The record each type a construct builds is, which its construct fetchers build and its fields read.
         var constructRecords = plan.projections().flip().constructRecords();
         writeUnits("construct records",

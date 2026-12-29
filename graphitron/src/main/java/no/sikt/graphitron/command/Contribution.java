@@ -78,7 +78,6 @@ public sealed interface Contribution {
                 case SelectTerm.Column c -> c.alias() == TermAlias.BY_RESULT_KEY;
                 case SelectTerm.HelperCall ignored -> true;
                 case SelectTerm.ScalarSubselect sub -> sub.asName() == null;
-                case SelectTerm.Aggregate ignored -> false;
             });
         }
     }

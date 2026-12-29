@@ -20,10 +20,8 @@ import java.util.Set;
  * root launcher's select list, a multiset subselect's inner list); a nested unit projects the
  * <em>anchor's</em> row and is reachable only by splicing into its anchor's list (settled: a
  * {@code @splitQuery} on the embedding field is a build-time deferred rejection at the
- * classifier's nesting arm, so no launcher reaches a nested unit);
- * a pivot unit projects slot aggregates over an attribute table and renders through its own
- * body shape (slot dedupe by name, the one-record sentinel). The keying follows the structure:
- * type name, {@code (anchor, typeName)}, coordinate.
+ * classifier's nesting arm, so no launcher reaches a nested unit). The keying follows the structure:
+ * type name, {@code (anchor, typeName)}.
  */
 public sealed interface ProjectionCommand {
 
@@ -109,48 +107,13 @@ public sealed interface ProjectionCommand {
         }
     }
 
-    /**
-     * A {@code @pivot} projection's unit, keyed by the pivot-bearing coordinate (the
-     * {@link no.sikt.graphitron.rewrite.model.PivotSpec} is coordinate-grain: two coordinates
-     * can reach the same projection type over different attribute tables). {@code table} is the
-     * attribute table; contributions are the slots, each landing one filtered aggregate. The
-     * renderer's body dedupes selected slots by name (one projected column serves every alias
-     * of a slot, since the read is by name) and appends the one-record sentinel when the
-     * selection carries no slot.
-     */
-    record PivotUnit(
-        UnitRef unit,
-        TableRef table,
-        List<Contribution> contributions
-    ) implements ProjectionCommand {
-        /** A pivot unit projects slot aggregates and calls no condition glue, so it never takes {@code dsl}. */
-        @Override
-        public Set<UnitRef> dslProjections() {
-            return Set.of();
-        }
-
-        public PivotUnit {
-            requireCore(unit, table);
-            contributions = List.copyOf(contributions);
-            for (Contribution c : contributions) {
-                if (!(c instanceof Contribution.Project p)
-                        || p.terms().stream().anyMatch(t -> !(t instanceof SelectTerm.Aggregate))) {
-                    throw new IllegalArgumentException(
-                        "PivotUnit contributions are slot aggregates (Project with Aggregate "
-                        + "terms only); got " + c);
-                }
-            }
-        }
-    }
-
-    /** This row with the closure's answer stamped on it; a pivot row is returned as it is. */
+    /** This row with the closure's answer stamped on it. */
     static ProjectionCommand withDslProjections(ProjectionCommand row, Set<UnitRef> dslProjections) {
         return switch (row) {
             case AnchorUnit a -> new AnchorUnit(a.typeName(), a.unit(), a.table(),
                 stamped(a.contributions(), dslProjections), dslProjections);
             case NestedUnit n -> new NestedUnit(n.unit(), n.table(),
                 stamped(n.contributions(), dslProjections), dslProjections);
-            case PivotUnit p -> p;
         };
     }
 

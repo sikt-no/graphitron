@@ -50,9 +50,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_C
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_RESULT_PIVOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
@@ -257,7 +257,8 @@ public final class ProjectionQuery {
      * type down to it, whether the field is non-null and how many lists wrap it, the columns it
      * binds, the key columns its node id packs in key order, the origin of each path that meets
      * one of its needs, the side its field is fetched on with the producer's kind or the reader's
-     * way of reading, the type it returns and whether that type is table-bound or a pivot's result,
+     * way of reading, the type it returns and whether that type is table-bound, whether the field
+     * carries {@code @pivot} and what the store states it reads, null where it states nothing,
      * whether it is a nesting field, its fields read off its parent's row, its join path's steps
      * in order, the type owning the name a projection writes for it where that is not shared
      * (an interface a discriminated participant's field is declared by, else the participant),
@@ -273,7 +274,7 @@ public final class ProjectionQuery {
     public record Arm(String coordinate, List<String> chain, boolean nonNull, int listDepth,
                       List<Column> columns, List<Column> nodeKeys, List<String> pathOrigins, String side,
                       String producerKind, String reads, String targetType, boolean targetTable,
-                      boolean pivot, boolean nesting, List<Step> steps, String aliasOwner,
+                      boolean pivoted, PivotQuery.Pivot pivot, boolean nesting, List<Step> steps, String aliasOwner,
                       boolean participantOwned, List<Column> liftColumns,
                       ListRead list, SingleRead single, List<Arm> nested, Absence absence,
                       List<Expression> expressions, List<Slot> slots) {
@@ -339,7 +340,7 @@ public final class ProjectionQuery {
         var pr = GRAPHITRON_PRODUCER;
         var rd = GRAPHITRON_OCCURRENCE_READER;
         var target = GRAPHITRON_TABLETYPE.as("target");
-        var pv = GRAPHITRON_RESULT_PIVOT;
+        var pv = GRAPHQL_DIRECTIVE_APPLICATION;
         var oc = GRAPHITRON_OCCURRENCE_COLUMN;
         var on = GRAPHITRON_OCCURRENCE_NODE_ID;
         var fk = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
@@ -386,7 +387,7 @@ public final class ProjectionQuery {
                     .convertFrom(rs -> rs.map(rec -> rec.value1())),
                 fe.SIDE, pr.KIND, rd.READS, ft.TARGET_TYPE_NAME, target.TYPE_NAME,
                 exists(selectOne().from(pv).where(pv.GRAPH_NAME.eq(f.GRAPH_NAME),
-                    pv.PIVOT_TYPE_NAME.eq(f.TYPE_NAME), pv.PIVOT_FIELD_NAME.eq(f.FIELD_NAME))),
+                    pv.COORDINATE.eq(f.COORDINATE), pv.DIRECTIVE_NAME.eq("pivot"))),
                 exists(selectOne().from(ns).where(ns.GRAPH_NAME.eq(o.GRAPH_NAME), ns.COORDINATE.eq(o.COORDINATE))),
                 steps(o.GRAPH_NAME, o.COORDINATE),
                 aliasOwner(f.GRAPH_NAME, f.TYPE_NAME, f.FIELD_NAME),
@@ -430,6 +431,7 @@ public final class ProjectionQuery {
         var singles = singles(store);
         var absences = absences(store);
         var slots = slots(store);
+        var pivots = PivotQuery.read(store);
 
         // A chain starts at an occurrence with no parent; the type declaring its field is the unit
         // it belongs to.
@@ -446,7 +448,7 @@ public final class ProjectionQuery {
         for (var entry : tables.entrySet()) {
             String type = entry.getKey();
             units.put(type, new Unit(type, entry.getValue(), tableKeys.get(type),
-                arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, singles, absences, slots)));
+                arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, singles, absences, slots, pivots)));
         }
         return units;
     }
@@ -512,7 +514,8 @@ public final class ProjectionQuery {
     /** The arms of {@code facts}, siblings in declaration order, each with its nested arms beneath. */
     private static List<Arm> arms(List<Fact> facts, List<String> above, Map<String, List<Fact>> children,
                                   Map<String, ListRead> lists, Map<String, SingleRead> singles,
-                                  Map<String, Absence> absences, Map<String, List<Slot>> slots) {
+                                  Map<String, Absence> absences, Map<String, List<Slot>> slots,
+                                  Map<String, PivotQuery.Pivot> pivots) {
         return facts.stream()
             .sorted(Comparator.comparingInt(Fact::ordinal).thenComparing(Fact::coordinate))
             .map(fact -> {
@@ -520,11 +523,12 @@ public final class ProjectionQuery {
                 chain.add(fact.name());
                 return new Arm(fact.coordinate(), chain, fact.nonNull(), fact.listDepth(), fact.columns(),
                     fact.nodeKeys(), fact.pathOrigins(), fact.side(), fact.producerKind(), fact.reads(),
-                    fact.targetType(), fact.targetTable(), fact.pivot(), fact.nesting(), fact.steps(), fact.aliasOwner(),
+                    fact.targetType(), fact.targetTable(), fact.pivoted(), pivots.get(fact.coordinate()),
+                    fact.nesting(), fact.steps(), fact.aliasOwner(),
                     fact.participantOwned(), fact.liftColumns(), lists.get(fact.coordinate()),
                     singles.getOrDefault(fact.coordinate(), NOT_NARROWED),
                     arms(children.getOrDefault(fact.coordinate(), List.of()), chain, children, lists, singles,
-                        absences, slots),
+                        absences, slots, pivots),
                     absences.get(fact.coordinate()), fact.expressions(),
                     slots.getOrDefault(fact.coordinate(), List.of()));
             })
@@ -927,7 +931,7 @@ public final class ProjectionQuery {
     private record Fact(String coordinate, String parent, String name, String declaringType, boolean nonNull,
                         int listDepth, int ordinal, List<Column> columns, List<Column> nodeKeys,
                         List<String> pathOrigins, String side, String producerKind, String reads,
-                        String targetType, boolean targetTable, boolean pivot, boolean nesting,
+                        String targetType, boolean targetTable, boolean pivoted, boolean nesting,
                         List<Step> steps, String aliasOwner, boolean participantOwned, List<Column> liftColumns,
                         List<Expression> expressions) {}
 }

@@ -1,0 +1,5 @@
+Reported at `on:`, the detail giving the column and its Java type. Valid: a token could be compared with a column of any type it converts to.
+
+Graphitron compares a slot's token with a column of text, a number, a boolean or a database enum. A date and a UUID are not compared yet, and neither is a column a converter of yours binds to anything but `String`.
+
+*Instead.* Name a column of one of those types, or reach a view that gives this one as text. See the xref:directives/pivot.adoc[`@pivot` constraints].

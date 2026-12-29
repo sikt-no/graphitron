@@ -91,7 +91,7 @@ public final class EntryDefects {
      * occurrence-bindings' parts: a {@code $parentKeys} pair no batch fills, or fills in no key shape,
      * and a {@code @construct} entry landing nowhere in its parent, the construct entries' slice of the
      * refusal {@link #ARGMAPPING_LANDING_PARTS} makes of an argument path; then the slots a
-     * {@code @pivot} has no token for, or gives one token twice.
+     * {@code @pivot} has no token for, gives one token twice, or gives one its column cannot hold.
      */
     public static final Parts OCCURRENCE_BINDING_PARTS = new Parts("occurrence-bindings", "graphitron",
         "graphitron_occurrence_binding_entry_defect_pair_rule");
@@ -212,7 +212,7 @@ public final class EntryDefects {
     public static final Rule METHOD_BINDINGS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_method_binding_entry_defect_rule");
 
-    /** The columns a {@code @pivot} names that its table lacks, or whose type its slots cannot answer. */
+    /** The columns a {@code @pivot} names that its table lacks, or whose type its slots cannot answer or be picked by. */
     public static final Rule PIVOT_COLUMNS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_pivot_column_entry_defect_rule");
 

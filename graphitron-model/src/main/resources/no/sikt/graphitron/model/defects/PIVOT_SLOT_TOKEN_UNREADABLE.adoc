@@ -1,0 +1,5 @@
+Reported at the `@pivot`, the detail giving each slot and its token.
+
+A slot picks the rows whose `on:` column holds its token, and the token is converted to that column's type first. One that cannot be converted would pick no rows, and a whole number too large for the column would pick another number's. A whole number is digits with an optional sign, another number may have a fraction, a boolean is `true` or `false`, or a common spelling of either such as `yes` and `0`, and a database enum's token is a value the database type declares. A column a converter of yours binds to `String` is judged by the type the database holds.
+
+*Next step.* Correct the `@field(name:)` on the slot's value of the `vocabulary:` enum. Where the `@pivot` has no `vocabulary:`, the slot's name is its token, and a number is no name, so write one. See xref:directives/pivot.adoc[`@pivot`].

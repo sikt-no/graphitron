@@ -487,7 +487,8 @@ public class TypeFetcherGenerator {
      * only attached to input-object types (which {@link #generate} doesn't process), and
      * {@link GraphitronField.UnclassifiedField} and {@link GraphitronField.StoreOwnedField} are
      * filtered out inside {@link #generateForType} before dispatch, or emitted from the store where
-     * the store owns them. The switch still has a "cannot occur" arm for each (so the compiler sees
+     * the store owns them. A {@link ChildField.PivotSlotField} is read by name off its pivot's record and
+     * needs no fetcher method. The switch still has a "cannot occur" arm for each (so the compiler sees
      * the switch as exhaustive) but the arm throws {@link AssertionError} rather than emitting code.
      */
     public static final Set<Class<? extends GraphitronField>> NOT_DISPATCHED_LEAVES = Set.of(
@@ -497,7 +498,8 @@ public class TypeFetcherGenerator {
         InputField.ColumnBackedReferenceField.class,
         InputField.NestingField.class,
         InputField.UnboundField.class,
-        InputField.ConditionOwnedField.class);
+        InputField.ConditionOwnedField.class,
+        ChildField.PivotSlotField.class);
 
     /**
      * Maps each unimplemented field variant class to the {@link Rejection.Deferred} that both the

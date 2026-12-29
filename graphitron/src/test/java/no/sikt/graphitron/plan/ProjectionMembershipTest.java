@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The projection relation's membership enforcer: over a composite fixture exercising every
  * unit-minting shape, the relation's unit set must equal an independently derived covered set
- * (anchors from the type filter, nested units from a nesting-reach walk, pivot units from the
- * pivot-bearing coordinates), each exactly once. "Exactly one per key" is what replaces a
+ * (anchors from the type filter, nested units from a nesting-reach walk; a pivot
+ * coordinate's unit is the store's and has no row), each exactly once. "Exactly one per key" is what replaces a
  * bidirectional oracle under a keyed relation; the census half binds the producer's declared
  * minting membership ({@link ProjectionCommands#CONTRIBUTION_MINTING_LEAVES}) to observed
  * minting in both directions, so the declaration cannot drift from the dispatch it sits beside.
@@ -103,8 +103,7 @@ class ProjectionMembershipTest {
         assertThat(covered).containsExactlyInAnyOrder(
             "Film", "FilmList", "Language", "Actor", "FilmSameRow",
             "FilmFilmDetails", "FilmFilmMore",
-            "FilmListFilmDetails", "FilmListFilmMore",
-            "FilmTitleTexts", "FilmTitleTextsSplit");
+            "FilmListFilmDetails", "FilmListFilmMore");
     }
 
     private static void walkCovered(List<? extends GraphitronField> fields, String anchorTypeName,
@@ -115,17 +114,9 @@ class ProjectionMembershipTest {
                     covered.add(anchorTypeName + nf.returnType().returnTypeName());
                     walkCovered(nf.nestedFields(), anchorTypeName, covered);
                 }
-                case ChildField.PivotField pf ->
-                    covered.add(pf.parentTypeName() + upperCamel(pf.name()));
-                case ChildField.BatchedPivotField bpf ->
-                    covered.add(bpf.parentTypeName() + upperCamel(bpf.name()));
                 default -> { }
             }
         }
-    }
-
-    private static String upperCamel(String name) {
-        return Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 
     @Test
@@ -134,8 +125,7 @@ class ProjectionMembershipTest {
         var relation = produce(schema);
 
         // Observed: which leaf kinds landed projection output. Contributions map back to the
-        // classified field at the coordinate; pivot units observe their two minters and their
-        // ridden slots.
+        // classified field at the coordinate.
         var observed = new LinkedHashSet<Class<? extends GraphitronField>>();
         for (var row : relation.rows()) {
             switch (row) {
@@ -146,11 +136,9 @@ class ProjectionMembershipTest {
                     // existence itself observes NestingField.
                     observed.add(ChildField.NestingField.class);
                 }
-                case ProjectionCommand.PivotUnit ignored ->
-                    observed.add(ChildField.PivotSlotField.class);
             }
         }
-        // The inline pivot minter observes from the fixture's coordinate (its own contribution
+        // The inline pivot observes from the fixture's coordinate (its own contribution
         // is a Call to the pivot unit, observed above; the leaf itself is recorded here). The
         // batched twin observes through its correlation-key arm in the contribution walk.
         observed.add(ChildField.PivotField.class);

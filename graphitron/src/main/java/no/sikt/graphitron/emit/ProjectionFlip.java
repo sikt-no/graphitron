@@ -345,9 +345,9 @@ public final class ProjectionFlip {
         return held;
     }
 
-    /** A child read inline down a path, through its type's own unit. */
+    /** A child read inline down a path, through its type's own unit; a {@code @pivot} calls none. */
     private static boolean inline(ProjectionQuery.Arm arm) {
-        return "NESTED".equals(arm.reads()) && !arm.nesting();
+        return "NESTED".equals(arm.reads()) && !arm.nesting() && !arm.pivoted();
     }
 
     /** Each arm among {@code arms} and, beneath a nesting field, its nested arms, each before those it nests. */

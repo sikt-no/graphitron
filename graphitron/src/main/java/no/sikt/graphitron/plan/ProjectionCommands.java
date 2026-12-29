@@ -47,8 +47,8 @@ import no.sikt.graphitron.model.jooq.ColumnRef;
 /**
  * Produces the projection command relation: one {@link ProjectionCommand} row per projection
  * unit. Anchor units are minted for every {@code TableType} / {@code NodeType}; nested units for
- * every {@code (anchor, nesting type)} reach; pivot units for every {@code @pivot}-bearing
- * coordinate (inline and batched delivery alike, since both hosts consume the same unit).
+ * every {@code (anchor, nesting type)} reach. A {@code @pivot} coordinate's unit, which both its
+ * deliveries call, has no row: the store emits it.
  *
  * <p>The table-target family's contribution fork reads the operation members and the delivery
  * fact (a batched delivery routes to correlation-key arms, the lookup
@@ -72,9 +72,7 @@ public final class ProjectionCommands {
 
     /**
      * The leaf kinds the producer mints projection output for: a contribution on the walked
-     * unit's own row, a unit row of its own ({@code PivotField} / {@code BatchedPivotField}
-     * mint their coordinate's pivot unit), or slot contributions ridden into a pivot unit's row
-     * ({@code PivotSlotField}). The leaves whose fetchers read parent-row columns off
+     * unit's own row or a unit row of its own. The leaves whose fetchers read parent-row columns off
      * {@code env.getSource()} (every {@link no.sikt.graphitron.rewrite.model.BatchKeyField} /
      * {@link no.sikt.graphitron.rewrite.model.ParentRowDemand} implementer in the
      * {@link ChildField} seal) belong here because their correlation keys are gated
@@ -93,7 +91,6 @@ public final class ProjectionCommands {
         ChildField.ComputedField.class,
         ChildField.PivotField.class,
         ChildField.BatchedPivotField.class,
-        ChildField.PivotSlotField.class,
         ChildField.BatchedTableField.class,
         ChildField.TableInterfaceField.class,
         ChildField.BatchedTableInterfaceField.class,
@@ -252,7 +249,7 @@ public final class ProjectionCommands {
 
     /**
      * Maps each walked field to its contribution (empty for the leaf kinds that project
-     * nothing), side-minting the nested and pivot unit rows the walk discovers. The switch is
+     * nothing), side-minting the nested unit rows the walk discovers. The switch is
      * exhaustive over {@link ChildField} with no default arm, so a new leaf fails compilation
      * here until it declares its projection verdict; a leaf whose projection the producer cannot
      * yet mint surfaces as a validate-time rejection, never a silent skip.
@@ -331,25 +328,19 @@ public final class ProjectionCommands {
             }
             case ChildField.ComputedField cmp -> Optional.of(new Contribution.Project(cmp.name(),
                 List.of(new SelectTerm.HelperCall(cmp.method())), aliasOwnerOf(cmp), aliasScopeOf(cmp)));
-            case ChildField.PivotField pf -> {
-                var pivotUnit = mintPivotUnit(pf, units, census);
-                yield Optional.of(new Contribution.Call(pf.name(), pivotUnit,
-                    new CallWrap.PivotMultiset(pf.pivot().table(), pf.spec().pairs()),
-                    aliasOwnerOf(pf), aliasScopeOf(pf)));
-            }
+            case ChildField.PivotField pf -> Optional.of(new Contribution.Call(pf.name(),
+                units.pivotUnit(pf.parentTypeName(), pf.name()),
+                new CallWrap.PivotMultiset(pf.pivot().table(), pf.spec().pairs()),
+                aliasOwnerOf(pf), aliasScopeOf(pf)));
             // The batched pivot delivers through the DataLoader seam (the projection itself is
             // still this coordinate's pivot unit, which the batched rows method consumes), so
             // the anchor's contribution is the correlation-key arm alone.
-            case ChildField.BatchedPivotField bpf -> {
-                mintPivotUnit(bpf, units, census);
-                yield correlationKeyArm(bpf, bpf.sourceKey() == null
-                    ? List.of() : bpf.sourceKey().columns());
-            }
-            // Slots mint their contributions inside their pivot unit's row, from
-            // PivotSpec.slots(); a slot on a table-context walk is a classifier bug.
+            case ChildField.BatchedPivotField bpf -> correlationKeyArm(bpf, bpf.sourceKey() == null
+                ? List.of() : bpf.sourceKey().columns());
+            // Slots are the pivot unit's, which the store emits; a slot on a table-context walk is a classifier bug.
             case ChildField.PivotSlotField slot -> throw new IllegalStateException(
                 "PivotSlotField '" + slot.qualifiedName() + "' reached a table-context projection "
-                + "walk; slots live on the pivot projection type and mint inside their pivot unit");
+                + "walk; slots live on the pivot projection type and are read by their pivot unit");
             // Correlation-key arms: these leaves deliver their data through their own fetcher
             // methods (polymorphic dispatch), but the fetchers extract
             // their key / correlation columns off the parent row, so the parent SELECT must
@@ -502,23 +493,6 @@ public final class ProjectionCommands {
         return unit;
     }
 
-    private static UnitRef mintPivotUnit(ChildField.PivotSpecField field,
-            GeneratedUnits units, AddressCensus census) {
-        var unit = units.pivotUnit(field.parentTypeName(), field.name());
-        var pivot = field.pivot();
-        var contributions = field.spec().slots().stream()
-            // A slot's aggregate projects under its own fixed read name, not a result-key
-            // alias, so the namespace axis does not reach it.
-            .map(slot -> (Contribution) new Contribution.Project(slot.name(), List.of(
-                new SelectTerm.Aggregate(pivot.value(), pivot.discriminator(),
-                    pivot.tokenBySlot().get(slot.name()), slot.readName())),
-                AliasOwner.shared(), AliasScope.rowOwner()))
-            .toList();
-        census.add(new ProjectionCommand.PivotUnit(unit, pivot.table(), contributions),
-            "@pivot coordinate '" + field.parentTypeName() + "." + field.name() + "'");
-        return unit;
-    }
-
     // ------------------------------------------------------------------------------------------
     // Row facts
     // ------------------------------------------------------------------------------------------
@@ -586,7 +560,6 @@ public final class ProjectionCommands {
                 case SelectTerm.Column c -> c.alias() == TermAlias.BY_RESULT_KEY;
                 case SelectTerm.ScalarSubselect ignored -> true;
                 case SelectTerm.HelperCall ignored -> true;
-                case SelectTerm.Aggregate ignored -> false;
             });
         };
         if (!aliased) {

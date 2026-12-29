@@ -8,8 +8,7 @@ import java.util.List;
 
 /**
  * The projection command relation: one row per projection unit, keyed by the unit's address
- * (type name for anchor units, {@code (anchor, typeName)} for nested units, coordinate for
- * pivot units — the key is structural in the minted {@link UnitRef}). The producer registers
+ * (type name for anchor units, {@code (anchor, typeName)} for nested units; the key is structural in the minted {@link UnitRef}). The producer registers
  * rows through an address census keyed on {@link UnitRef#foldedAddress()}, so a duplicate address
  * never reaches this constructor with two distinct rows; the check here is the relation's own
  * integrity backstop, keyed at the same grain. {@code flip} names the units the store emits in place

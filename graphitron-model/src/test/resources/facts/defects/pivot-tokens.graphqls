@@ -1,0 +1,63 @@
+# A slot's token is converted to the type of the column on: names, so one that is no value of it would
+# pick no rows: PIVOT_SLOT_TOKEN_UNREADABLE at the @pivot, a part per such slot, the detail the slot and its
+# token. Without a vocabulary: a slot's name is its token, and Address.named's are no numbers. Address.large is told of the first number an integer cannot
+# hold and of a fraction, and not of the last it can. A date is compared with no token:
+# PIVOT_ON_TYPE_UNSUPPORTED at on:, once, though none of its tokens is a date either. A bigint a converter
+# binds to String is judged as the number the database holds: Org.named is told of both its slots.
+#
+# The near misses draw nothing: a signed number, a boolean in capitals, a database enum's value that is no
+# name of its class (PG-13), any token at all over text, and a number over the converted bigint.
+
+enum Numbers {
+  largest @field(name: "2147483647")
+  larger @field(name: "2147483648")
+  part @field(name: "1.5")
+  signed @field(name: "-1")
+}
+enum Switch { yes @field(name: "TRUE") no @field(name: "nope") }
+enum Rated { teen @field(name: "PG-13") constant @field(name: "PG_13") }
+
+type Named { first: String second: String }
+type Large { largest: String larger: String part: String signed: String }
+type Switched { yes: String no: String }
+type ByRating { teen: String constant: String }
+
+type Address @table(name: "address") {
+  named: Named @reference(path: [{key: "customer_address_id_fkey"}]) @pivot(on: "store_id", value: "first_name")
+  large: Large @reference(path: [{key: "customer_address_id_fkey"}]) @pivot(on: "store_id", value: "first_name", vocabulary: "Numbers")
+  switched: Switched @reference(path: [{key: "customer_address_id_fkey"}]) @pivot(on: "activebool", value: "first_name", vocabulary: "Switch")
+  dated: Named @reference(path: [{key: "customer_address_id_fkey"}]) @pivot(on: "create_date", value: "first_name")
+  texts: Large @reference(path: [{key: "customer_address_id_fkey"}]) @pivot(on: "last_name", value: "first_name", vocabulary: "Numbers")
+}
+type Language @table(name: "language") {
+  rated: ByRating @reference(path: [{key: "film_language_id_fkey"}]) @pivot(on: "rating", value: "title", vocabulary: "Rated")
+}
+enum Orgs { uit @field(name: "186") ntnu @field(name: "1120") }
+type ByOrg { uit: String ntnu: String }
+type Org @table(name: "converter_org") {
+  campuses: ByOrg @reference(path: [{table: "converter_campus"}]) @pivot(on: "org_code", value: "campus_name", vocabulary: "Orgs")
+  named: Named @reference(path: [{table: "converter_campus"}]) @pivot(on: "org_code", value: "campus_name")
+}
+type Query { orgs: [Org!]! addresses: [Address!]! languages: [Language!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                        coordinate
+  PIVOT_SLOT_TOKEN_UNREADABLE, Address.named
+  PIVOT_SLOT_TOKEN_UNREADABLE, Address.large
+  PIVOT_SLOT_TOKEN_UNREADABLE, Address.switched
+  PIVOT_ON_TYPE_UNSUPPORTED,   Address.dated
+  PIVOT_SLOT_TOKEN_UNREADABLE, Language.rated
+  PIVOT_SLOT_TOKEN_UNREADABLE, Org.named
+  """)
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code LIKE 'PIVOT%'", rows: """
+  code,                        part, detail
+  PIVOT_SLOT_TOKEN_UNREADABLE, 0,    first: first
+  PIVOT_SLOT_TOKEN_UNREADABLE, 1,    second: second
+  PIVOT_SLOT_TOKEN_UNREADABLE, 1,    larger: 2147483648
+  PIVOT_SLOT_TOKEN_UNREADABLE, 2,    part: 1.5
+  PIVOT_SLOT_TOKEN_UNREADABLE, 1,    no: nope
+  PIVOT_SLOT_TOKEN_UNREADABLE, 1,    constant: PG_13
+  PIVOT_SLOT_TOKEN_UNREADABLE, 0,    first: first
+  PIVOT_SLOT_TOKEN_UNREADABLE, 1,    second: second
+  PIVOT_ON_TYPE_UNSUPPORTED,   0,    create_date: java.time.LocalDate
+  """)

@@ -1,0 +1,56 @@
+# The @pivots a projection unit renders in its parent's statement, one per kind of column a slot reads:
+# text picked by text, over a key of one column and of two, and by a number, a boolean and a database
+# enum, whose tokens are the text the column's own type converts from; and a boolean folded over the rows
+# a number picks. Org's column is a bigint a converter binds to String. Film.titlesSplit is read by
+# a query of its own, so the unit renders no pivot for it.
+
+enum Sprak {
+  nn @field(name: "nno")
+  nb @field(name: "nob")
+}
+enum Store { first @field(name: "1") second @field(name: "2") }
+enum Active { yes @field(name: "true") no @field(name: "false") }
+enum Rated { pg @field(name: "PG") adult @field(name: "NC-17") }
+
+type Texts { nn: String nb: String @field(name: "bokmaal") }
+type ByStore { first: String second: String }
+type ActiveByStore { first: Boolean second: Boolean }
+type ByActive { yes: String no: String }
+type ByRating { pg: String adult: String }
+
+type Film @table(name: "film") {
+  titles: Texts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak")
+  titlesSplit: Texts @splitQuery
+    @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak")
+}
+enum Orgs { uit @field(name: "186") ntnu @field(name: "1120") }
+type ByOrg { uit: String ntnu: String }
+type Org @table(name: "converter_org") {
+  campuses: ByOrg @reference(path: [{table: "converter_campus"}]) @pivot(on: "org_code", value: "campus_name", vocabulary: "Orgs")
+}
+type FilmActor @table(name: "film_actor") {
+  notes: Texts @reference(path: [{table: "film_actor_note"}]) @pivot(on: "lang_code", value: "note_txt", vocabulary: "Sprak")
+}
+type Address @table(name: "address") {
+  names: ByStore @reference(path: [{key: "customer_address_id_fkey"}]) @pivot(on: "store_id", value: "first_name", vocabulary: "Store")
+  active: ActiveByStore @reference(path: [{key: "customer_address_id_fkey"}]) @pivot(on: "store_id", value: "activebool", vocabulary: "Store")
+  byActive: ByActive @reference(path: [{key: "customer_address_id_fkey"}]) @pivot(on: "activebool", value: "first_name", vocabulary: "Active")
+}
+type Language @table(name: "language") {
+  lastTitles: ByRating @reference(path: [{key: "film_language_id_fkey"}]) @pivot(on: "rating", value: "title", vocabulary: "Rated")
+}
+
+type Query { orgs: [Org!]! films: [Film!]! filmActors: [FilmActor!]! addresses: [Address!]! languages: [Language!]! }
+
+extend schema @expectEquals(relation: "graphitron_occurrence_pivot", rows: """
+  coordinate,          target_type,   bound,                   on_column_name, value_column_name
+  Film.titles,         Texts,         public.film_translation, lang_code,      title_txt
+  Film.titlesSplit,    Texts,         public.film_translation, lang_code,      title_txt
+  Org.campuses,        ByOrg,         public.converter_campus, org_code,      campus_name
+  FilmActor.notes,     Texts,         public.film_actor_note,  lang_code,      note_txt
+  Address.names,       ByStore,       public.customer,         store_id,       first_name
+  Address.active,      ActiveByStore, public.customer,         store_id,       activebool
+  Address.byActive,    ByActive,      public.customer,         activebool,     first_name
+  Language.lastTitles, ByRating,      public.film,             rating,         title
+  """)
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "1 = 1")

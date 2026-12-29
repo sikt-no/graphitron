@@ -15,9 +15,9 @@ import java.util.Objects;
  * {@link Column} does is {@link Column}, whatever fact motivated it.
  *
  * <p>Aliasing is a slot, not an arm: {@link Column} carries {@link TermAlias} (both cases occur
- * on that shape today); {@link ScalarSubselect} and {@link Aggregate} carry a fixed projected
- * name or fall back to the runtime result key, since neither has a column identity and their
- * read sides address them by the name the producer decided.
+ * on that shape today); {@link ScalarSubselect} carries a fixed projected
+ * name or falls back to the runtime result key, since it has no column identity and its read
+ * side addresses it by the name the producer decided.
  */
 public sealed interface SelectTerm {
 
@@ -102,28 +102,6 @@ public sealed interface SelectTerm {
     record HelperCall(MethodRef method) implements SelectTerm {
         public HelperCall {
             Objects.requireNonNull(method, "method");
-        }
-    }
-
-    /**
-     * One {@code @pivot} slot's filtered aggregate over the attribute-table context:
-     * {@code DSL.max(table.<value>).filterWhere(table.<discriminator>.eq(DSL.inline(token)))
-     * .as(asName)}. Carried by pivot-unit contributions only; {@code asName} is the slot's
-     * read name, fixed across occurrences because the slot fetcher reads by name.
-     */
-    record Aggregate(
-        ColumnRef value,
-        ColumnRef discriminator,
-        String token,
-        String asName
-    ) implements SelectTerm {
-        public Aggregate {
-            Objects.requireNonNull(value, "value");
-            Objects.requireNonNull(discriminator, "discriminator");
-            Objects.requireNonNull(token, "token");
-            if (asName == null || asName.isBlank()) {
-                throw new IllegalArgumentException("Aggregate.asName must be non-blank");
-            }
         }
     }
 }

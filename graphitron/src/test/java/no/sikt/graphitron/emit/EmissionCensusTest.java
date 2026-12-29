@@ -420,12 +420,8 @@ class EmissionCensusTest {
                 "Language.filmsByMixedFilter", "SessionStore.customersOfPrincipal",
                 "Store.customersByAddressDistrict", "Store.customersByFirstName", "Store.customersByNodeId",
                 "Store.customersByOccupant", "Store.customersFirstN", "TooWide.childrenByKeyInline"))
-            .containsEntry("PIVOT", List.of("Film.enumLiteralPivotFirst", "Film.prices", "Film.pricesSplit",
-                "Film.taglineTranslations", "Film.titleTranslations", "Film.titleTranslationsSplit",
-                "FilmActor.noteTranslations", "Language.enumLiteralPivotSecond", "Language.ratingIdsByTitle",
-                "Language.ratingTextsByTitle"))
             .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId"))
-            .containsOnlyKeys("INLINE_CHILD", "CALLEE_NOT_EMITTED", "NARROWED_LIST", "PIVOT", "SCALAR_PATH");
+            .containsOnlyKeys("INLINE_CHILD", "CALLEE_NOT_EMITTED", "NARROWED_LIST", "SCALAR_PATH");
     }
 
     /**
@@ -619,7 +615,7 @@ class EmissionCensusTest {
             // record off a parent the store selected is loaded, nullable or not, but under the exclusions
             // below.
             // A @pivot's row, which the walk's batched pivot reads, nullable or not.
-            .containsEntry("PIVOT", List.of("Film.pricesSplit", "Film.titleTranslationsSplit"))
+            .containsEntry("PIVOT", List.of("ConstructFilm.titlesSplit", "Film.pricesSplit", "Film.titleTranslationsSplit"))
             // A path ending in a table-valued routine's rows, read as a type bound to no table; one stepping
             // on to a table, Actor.recentFilmsConnection and Actor.recentFilmsSplit, is loaded.
             .containsEntry("ROUTINE_STEP", List.of(

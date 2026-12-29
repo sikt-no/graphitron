@@ -88,6 +88,22 @@ class PivotExecutionTest {
     }
 
     @Test
+    void bothDeliveries_offAParentTheStoreProjects() {
+        // Film 1 has two translations and film 2 none, so a selection of no slot has rows to repeat and none to read.
+        var films = (List<Map<String, Object>>) execute(
+            "{ constructFilms { title titles { nn nb } titlesSplit { nn nb } empty: titles { __typename }"
+            + " emptySplit: titlesSplit { __typename } } }").get("constructFilms");
+        var first = films.stream().filter(f -> "ACADEMY DINOSAUR".equals(f.get("title"))).findFirst().orElseThrow();
+        assertThat((Map<String, Object>) first.get("titles")).containsEntry("nb", "AKADEMIET DINOSAUR")
+            .containsEntry("nn", "AKADEMIET DINOSAUR (nynorsk)");
+        assertThat(films).hasSizeGreaterThan(1).allSatisfy(film -> {
+            assertThat(film.get("titlesSplit")).isEqualTo(film.get("titles"));
+            assertThat(film.get("empty")).isEqualTo(Map.of("__typename", "TranslatedTexts"));
+            assertThat(film.get("emptySplit")).isEqualTo(Map.of("__typename", "TranslatedTexts"));
+        });
+    }
+
+    @Test
     void inlineAndSplit_returnIdenticalResults() {
         var film = filmById(1,
             "titleTranslations { nn nb se en } titleTranslationsSplit { nn nb se en }"

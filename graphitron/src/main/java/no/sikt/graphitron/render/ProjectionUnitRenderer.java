@@ -49,7 +49,6 @@ public final class ProjectionUnitRenderer {
     private static final CodeBlock NO_ROW_GATE = no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE;
     private static final ClassName MAP = ClassName.get("java.util", "Map");
     private static final ClassName LIST = ClassName.get("java.util", "List");
-    private static final ClassName SET = ClassName.get("java.util", "Set");
     private static final ClassName ARRAY_LIST = ClassName.get(ArrayList.class);
     private static final ClassName LINKED_HASH_SET = ClassName.get(LinkedHashSet.class);
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
@@ -73,7 +72,6 @@ public final class ProjectionUnitRenderer {
                     buildTableContextMethod(argHelpers, a.table(), a.contributions(), a.typeName(), a.takesDsl(), outputPackage));
                 case ProjectionCommand.NestedUnit n -> builder.addMethod(
                     buildTableContextMethod(argHelpers, n.table(), n.contributions(), null, n.takesDsl(), outputPackage));
-                case ProjectionCommand.PivotUnit p -> builder.addMethod(buildPivotMethod(p, argHelpers, outputPackage));
             }
         });
         // Per-field VALUES-rows helpers for this unit's own lookup contributions; the switch arm
@@ -317,9 +315,6 @@ public final class ProjectionUnitRenderer {
                     ? CodeBlock.of("$T.field($L).as($L)", DSL, inner, rkAlias)
                     : CodeBlock.of("$T.field($L).as($S)", DSL, inner, s.asName());
             }
-            case SelectTerm.Aggregate a ->
-                CodeBlock.of("$T.max(table.$L).filterWhere(table.$L.eq($T.inline($S))).as($S)",
-                    DSL, a.value().javaName(), a.discriminator().javaName(), DSL, a.token(), a.asName());
         };
     }
 
@@ -522,52 +517,6 @@ public final class ProjectionUnitRenderer {
                 CodeBlock.of("$L", aliasVar), outputPackage),
             aliasVar, gated(correlation.build(), rowGate), rkAlias(c));
         return code.build();
-    }
-
-    // ------------------------------------------------------------------------------------------
-    // The pivot unit's $project method
-    // ------------------------------------------------------------------------------------------
-
-    /**
-     * The pivot unit's body deviates from the table-context skeleton in one way its unit kind
-     * dictates: selected slots dedupe <em>by name</em> before the switch (one projected column
-     * serves every alias of a slot, since the read side addresses the fixed slot name, and
-     * per-occurrence emission would mint duplicate identically-named aggregates), and a
-     * selection carrying no slot (introspection-only) appends the one-record sentinel so the
-     * enclosing subselect stays well-formed and the one-record-per-parent invariant holds.
-     */
-    private static MethodSpec buildPivotMethod(ProjectionCommand.PivotUnit p, ArgPathHelperRegistry argHelpers,
-            String outputPackage) {
-        var builder = MethodSpec.methodBuilder(ProjectionCall.METHOD_NAME)
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(listOfFieldWildcard())
-            .addParameter(groupedType(), "grouped")
-            .addParameter(CatalogRefs.tableClass(p.table()), "table")
-            .addParameter(ENV, "env");
-
-        builder.addStatement("$T<String> slots = new $T<>()", SET, LINKED_HASH_SET);
-        builder.beginControlFlow("for ($T occ : grouped.values())",
-            ParameterizedTypeName.get(LIST, SELECTED_FIELD));
-        builder.addStatement("slots.add(occ.get(0).getName())");
-        builder.endControlFlow();
-        builder.addStatement("$T<$T> fields = new $T<>()", LIST, fieldWildcard(), ARRAY_LIST);
-        builder.beginControlFlow("for (String slot : slots)");
-        builder.addCode("switch (slot) {\n");
-        for (var contribution : p.contributions()) {
-            var project = (Contribution.Project) contribution;
-            for (var term : project.terms()) {
-                builder.addCode("    case $S -> fields.add($L);\n", project.field(),
-                    termExpression(argHelpers, term, CodeBlock.builder(), rkAlias(project), null, outputPackage));
-            }
-        }
-        builder.addCode("    default -> { } // non-slot selections (__typename) project nothing\n");
-        builder.addCode("}\n");
-        builder.endControlFlow();
-        builder.beginControlFlow("if (fields.isEmpty())");
-        builder.addStatement("fields.add($T.inline(1).as($S))", DSL, "__pivot_present__");
-        builder.endControlFlow();
-        builder.addStatement("return fields");
-        return builder.build();
     }
 
     // ------------------------------------------------------------------------------------------
