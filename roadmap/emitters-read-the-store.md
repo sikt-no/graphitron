@@ -743,9 +743,7 @@ consider an sql query a private thing and each emitter should have its own").
       2. Ja 3. Ja", the second being that a `@condition` on a pivot field is an error, the third
       that `@externalField`, `@nodeId` and `@construct` are conflicts too; and "Jeg mener @pivot
       ikke skal kunne kombineres med hverken routine eller lookupkey." A projection type a
-      `@routine` also returns is allowed ("Ok"), so the walk's refusal of it becomes no defect. Left
-      of the first slice, in `occurrence-depth-defects`: a list return, and `PIVOT_AT_ROOT` on a
-      parent with no row. The second slice waits on P2, which looks up the very columns and tokens
+      `@routine` also returns is allowed ("Ok"), so the walk's refusal of it becomes no defect. The rest of the first slice is `88dc4a4a0`: a `@pivot` declared a list or a connection is `LIST_OVER_ONE_VALUE` at the field, at path-claims; under an object a `@service` or an `@externalField` returns it is `PIVOT_AT_ROOT`, and under a table record either hands over, filling a type without `@table`, the deferral `PIVOT_OFF_HANDED_ROW_UNSUPPORTED`, both in `graphitron_occurrence_pivot_entry_defect_rule.sql` at occurrence-depth-defects. A pivot under an object no longer draws `MEMBER_UNRESOLVED` beside it. Left before `PivotError.RecordBackedParent` can go, held by no session: a pivot in a plain type that a member of a service's object fills from a table record (`FilmRatingShelf.film` under `film: Plain`). The occurrence has no source, since `graphitron_occurrence_source_claim_object_member_rule.sql` excludes record classes and no other rule claims it, so the store is silent and only the walk refuses it; read from the rules and not run, the fix likely a `HANDED` source claim for such a member. The second slice waits on P2, which looks up the very columns and tokens
       it judges: the `on:` and `value:` columns, the value's type against the slots', a slot outside
       the vocabulary and a token repeated. An enum value column is valid for `String` and `ID` (a
       database enum's class pairs with both in `graphitron_scalar_enum_literal`); the stored rule
