@@ -1433,6 +1433,17 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       unruled: a path with no condition under such an object is ignored, a wrong key included
       (`{key: "film_actor_film_id_fkey"}` is accepted and the data is right, the getter deciding);
       refusing it would break schemas that build.
+    * **A union or interface read off a getter keeps its filters** `open`, held by no session.
+      `OccupantsBatchPayload.occupants(name: String @field(name: "first_name"))` builds and the
+      generated code never names the argument (run through the generator on 2026-12-29, not against
+      a database). The candidate has `key_of` `SOURCE`, so the field gets no binding; "A field read
+      off a getter of a service's object keeps its filters, and refuses a condition on its path"
+      does not reach it.
+    * **A list read off a getter follows the order it declares, or declares none** `open`, held by
+      no session; which of the two is Alf's to rule. `@defaultOrder` and `@orderBy` on a list read
+      off a getter are ignored with no advisory, the list following the getter's order (read,
+      2026-12-29). Once the getter node above lands, the store states an ordering for such a list
+      that the list does not follow.
     * **No schema the store accepts stops the build with an exception** `open`, held by no session.
       Run: a sort path naming no key or table, or empty, at a root (its own node, "A sort key's path
       naming no key is a defect, not a generator bug"); a child `@routine` with an argument the
