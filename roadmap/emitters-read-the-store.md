@@ -1539,14 +1539,12 @@ the store is not, each emitter's query being its own.
       shaped. Standing from them: an `ID` with no directive in a payload is the written row's node
       id, also where the table has a column of that name, the manual showing `@field(name:)` for the
       column (Alf, 2026-12-28: "Ok").
-    * **A payload id field draws one defect, not two** `open`, held by no session. Under a write, a
-      payload id field draws both `COLUMN_UNRESOLVED` and `NODE_ID_TARGET_UNRESOLVED` where its
-      table has no node, and `NODE_ID_LANDS_ON_TABLE` beside `WRITE_ID_OF_ANOTHER_TABLE`. The
-      architect's reading (2026-12-28): the node-id codes say more than `COLUMN_UNRESOLVED`, and
-      `WRITE_ID_OF_ANOTHER_TABLE` more than `NODE_ID_LANDS_ON_TABLE`; no ruling says the pair is
-      meant.
-      Still so after the deferral landed (`865007e36`): a field whose `@reference` names the wrong
-      table draws both `WRITE_ID_OF_ANOTHER_TABLE` and `NODE_ID_LANDS_ON_TABLE`.
+    * **A payload id field draws one defect, not two** `done` (`def815dfc`). An `ID` field with no
+      `@nodeId` and no `@field`, in the object a write returns, draws only
+      `NODE_ID_TARGET_UNRESOLVED` or `NODE_ID_TARGET_AMBIGUOUS`, and an id of a node on another
+      table only `WRITE_ID_OF_ANOTHER_TABLE`. It is judged per occurrence, so the same field under a
+      `@service` keeps its own defect. An id of the written table's node with a path leading away is
+      still `NODE_ID_LANDS_ON_TABLE`.
     * **A payload `ID` with a path of its own is not the written row's id** `open`, the sidekick's
       after "A payload id field draws one defect, not two". `type P { languageId: ID
       @reference(path: [{key: "film_language_id_fkey"}]) }`, returned by an `UPDATE` on `film` where
