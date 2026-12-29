@@ -412,7 +412,7 @@ consider an sql query a private thing and each emitter should have its own").
     `graphitron_occurrence_call_method` under its call for the method, and calls the method on the
     unit's row under today's result-key formula, beneath a nullable nesting field too, where the
     expression is an unprovable member of the nesting's absence.
-  * **A child read inline is emitted from the store** `open`, its three prerequisites done ("An inline list is emitted from the store in its stated or chosen order", "A single child is looked up by its keys" and "An inline child whose path step is joined by a condition method is emitted from the store"). A
+  * **A child read inline is emitted from the store** `done` (2026-12-29, `e13b747abb`), its three prerequisites done ("An inline list is emitted from the store in its stated or chosen order", "A single child is looked up by its keys" and "An inline child whose path step is joined by a condition method is emitted from the store"). A
     `NESTED` occurrence read down a path rather than off its parent's row, a table-bound type joined
     or listed, or a plain type over a routine's rows, is rendered by `ProjectionEmitter` as a single
     join or a list multiset over the rows its path reaches, calling the child type's own unit where
@@ -473,6 +473,30 @@ consider an sql query a private thing and each emitter should have its own").
     for the walk's other nesting until the census empties (not with this commit, as AJ's list had it).
     `PresenceHost`'s nesting types are expected to flip by themselves once its single-child readers are
     the store's, `ProjectionFlip` taught nothing; if they do not, that is a finding.
+    Landed 2026-12-29 as `feat!` (`e13b747abb`): a nullable single child, inline or split, is null
+    exactly where its read finds no row; the inline multiset reads two rows and a second fails the field
+    with `TooManyRowsException`, as the batched load does; the walk's nesting probe for a single
+    reference asks whether the row exists; the `SINGLE_RECORD` exclusion is deleted, eleven nullable
+    splits loading from the store; `presenceOf`, `ChainPresence`, `presenceCollapse`,
+    `Presence.targetColumnLeaves` and the multiset's presence slots go, net 294 lines of main source.
+    `TableChildNullContractExecutionTest`, `SameRowTableChildExecutionTest`, `RepeatedTablePathExecutionTest`
+    and the four manual pages re-pin by the stated rule; `roadmap/changelog.md` names FS's `foer`/`etter`
+    and sis `Karakter.navnAlleSprak`. Finding: `PresenceHost` did not flip; `ProjectionFlip` holds it
+    `InlineChildHeld` because its inline callees `PresenceDetail` and `PresenceDetailNode` are held
+    `NestsNothing`, no longer for presence, so its nesting types stay `UNIT_NOT_FLIPPED` and go with
+    the nesting node. The narrowed single child `Film.inlineBundle.languageFiltered` is the narrowed
+    list node's, as ruled 2026-12-27.
+  * **A single child with a null key costs no statement** `open` (filed 2026-12-29). The walk answered
+    a split single child null before dispatching where its foreign key was null; the store's load
+    batches the null key, which matches nothing, so the answer holds but a batch whose keys are all
+    null runs one statement (`GraphQLQueryTest.splitTableField_singleCardinality_nullFk_resolvesToNull`
+    pins two). The load's frame skips a null key where the first hop joins on column pairs.
+  * **A single child down a path that can reach two rows is refused at build** `open` (filed on Alf's
+    ruling, 2026-12-29: "vi ønsker ideelt sett en feil på byggetidspunkt"). Today such a child fails at
+    run time when a parent reaches two rows. The store refuses a single child whose path is neither
+    to-one nor narrowed by identifying lookup keys, and `Film.soleInventory` and
+    `Film.soleInventoryInline` in the sakila example move to a `defects/` pair with their execution
+    tests.
   * **A projection's SQL names read like the schema** `blocked`, on "The projection units are rendered
     from the store", with whose readers' flip it lands; off the critical path. The generated
     SQL is to be easy to read; a hashed name is hostile to that (Alf, 2026-11-13). Today an aliased
@@ -1074,7 +1098,8 @@ consider an sql query a private thing and each emitter should have its own").
     what its consumer needed and landed as its landings 1 to 7i; the session that drove those
     landings goes on with the nodes below until Alf says otherwise. The read admission is a stored
     verdict, and `ReadAdmission.Exclusion` names what the walk still loads: `ROUTINE_STEP`,
-    `TABLE_PARTICIPANTS` and `SINGLE_RECORD`, each with a node below or elsewhere in this graph, and
+    `TABLE_PARTICIPANTS` and `PIVOT`, each with a node below or elsewhere in this graph (`SINGLE_RECORD`
+    deleted with the single-child flip, 2026-12-29), and
     `LOOKUP`, `ROUTINE` and `KEY`. `TENANT_SLOT` is still a stored exclusion
     (`graphitron_occurrence_read_placement_exclusion_rule.sql`), with a node below. Each landing deletes an exclusion and the walk pieces it was the
     last reader of, and `EmissionCensusTest` counts the remainder by reason. The rulings that came
