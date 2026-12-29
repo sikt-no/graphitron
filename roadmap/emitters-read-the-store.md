@@ -1402,11 +1402,25 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
     `FieldBuilder`, SB `GraphitronSchemaBuilder`, V `GraphitronSchemaValidator`, TB `TypeBuilder`,
     NL `NodeIdLeafResolver`, RD `RoutineDirectiveResolver`, SC `ServiceCatalog`, TI
     `TenantBindingIndex`.
-    * **A path of a condition alone under a service's object keeps its condition** `open`, the
-      sidekick's, first: it is wrong data with no error. `lang: Language @reference(path:
-      [{condition: ...}])` in a type a `@service` returns: the generated fetcher loads the language
-      by key alone and never names the condition's method (read in generated code, not run against a
-      database). `FieldBuilder:5385` lets it through on an empty path.
+    * **A field read off a getter of a service's object keeps its filters, and refuses a condition
+      on its path** `open`, the sidekick's, first: it is wrong data with no error. Where a field
+      takes its records from a getter on an object a `@service` returns, every filter on the field
+      is lost. Run against the database on 2026-12-29: `language(name: String): GlobalLanguage` in
+      the payload of `rateFilmsWithLanguage` answers `English` to `language(name: "No such
+      language")`, and a `@reference` whose path holds a condition excluding Italian answers
+      `name=Italian`. Read in generated code (`Condition condition = DSL.noCondition()`): the same
+      holds of `@condition` on the field and on an argument, and of a condition on a later step. A
+      root, an inline child, a list, a `@splitQuery` and a field under a table row a service hands
+      over keep their filters. Cause, in the model: the field has no row in
+      `graphitron_occurrence_binding_table`, its path need lacking a start table, so neither
+      `filter_term` nor `condition_signature` exists and `ChildLoadQuery` reads rightly that there
+      is no filter. Two parts, landing together since the refusal's guidance points at `@condition`
+      on the field: the binding is stated so the filters hold; and a condition anywhere on such a
+      path is refused as `PATH_CONDITION_UNDER_OBJECT`, its method taking two tables where the
+      object has none to give as the first, which also closes `FieldBuilder:4824`. Left standing,
+      unruled: a path with no condition under such an object is ignored, a wrong key included
+      (`{key: "film_actor_film_id_fkey"}` is accepted and the data is right, the getter deciding);
+      refusing it would break schemas that build.
     * **No schema the store accepts stops the build with an exception** `open`, held by no session.
       Run: a sort path naming no key or table, or empty, at a root (its own node, "A sort key's path
       naming no key is a defect, not a generator bug"); a child `@routine` with an argument the
