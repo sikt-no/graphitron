@@ -1549,7 +1549,18 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       the object a `@service` hands over holds its record in a member, the store does not follow the
       `@referenceFor` path at all (no `graphitron_join_path` rows), so a path naming a wrong key, or
       a condition typed for another table, throws in `FieldBuilder.classifyParticipantRoute`. It
-      needs a starting point for the path at the member's table, not one more refusal rule.
+      needs a starting point for the path at the member's table, not one more refusal rule. Read by
+      the planner on 2026-12-29, on Alf's word that this was modelled already, and not yet run: the
+      start is in the store and is not what the path reads.
+      `graphitron_occurrence_source_key_candidate` finds the member by the field's bound name,
+      returning records of any table where the field returns a union or an interface, and
+      `graphitron_occurrence_source_key` states its table as the key's; a path need starts on
+      `graphitron_occurrence_source_table` alone
+      (`graphitron_path_need_claim_field_member_rule.sql`), and an object's claim carries a class
+      and no table. Where the service hands the records over directly the path is followed and
+      pinned (`scenarios/path-origin`, `HandedLanguage.thing`). If the candidate row is there for
+      the sidekick's schema, what is missing is one path need rule for a field under an object,
+      starting on the candidate's table.
     * **No schema both accept generates code that fails** `open`, held by no session. Read in
       generated code, not run against a database: a filter enum in an input field with a value the
       jOOQ enum lacks (`valueOf` throws at the call; as an argument the walk refuses it); `[Int!]`
