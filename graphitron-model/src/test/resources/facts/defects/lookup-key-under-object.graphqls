@@ -1,0 +1,47 @@
+# A @lookupKey argument on a field reading the records a member of its parent's object hands over:
+# LOOKUP_KEY_UNDER_OBJECT at the application, on one value and on a list, through a scalar argument
+# and an input object. The records are the keys, so a request's keys have no position to answer. The
+# same argument without @lookupKey, on filtered, is a filter and draws nothing, and so does Film.actors,
+# a lookup off a table's row.
+
+type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
+
+type Film @table(name: "film") {
+  title: String
+  actors(actorId: [Int!] @lookupKey @field(name: "actor_id")): [Actor]!
+    @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+
+input FilmKey { filmId: Int! @field(name: "film_id") }
+
+type FilmKeySummary {
+  label: String
+  film(filmId: Int @lookupKey @field(name: "film_id")): Film
+  filtered(filmId: Int @field(name: "film_id")): Film @field(name: "film")
+}
+
+type CreateFilmsPayload {
+  films(filmId: [Int!] @lookupKey @field(name: "film_id")): [Film]!
+  filmsByInput(keys: [FilmKey!] @lookupKey): [Film]! @field(name: "films")
+}
+
+type Query {
+  films: [Film!]!
+  summaries: [FilmKeySummary!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "summaries"})
+  created: [CreateFilmsPayload!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService", method: "recentlyCreatedFilmsBatched"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                    coordinate
+  LOOKUP_KEY_UNDER_OBJECT, FilmKeySummary.film(filmId:)
+  LOOKUP_KEY_UNDER_OBJECT, CreateFilmsPayload.films(filmId:)
+  LOOKUP_KEY_UNDER_OBJECT, CreateFilmsPayload.filmsByInput(keys:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('LOOKUP_KEY_UNDER_OBJECT')",
+    rows: """
+  code,                    detail
+  LOOKUP_KEY_UNDER_OBJECT, film
+  """)

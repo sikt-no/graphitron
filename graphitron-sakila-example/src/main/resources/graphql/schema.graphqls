@@ -1773,6 +1773,13 @@ type Query {
             method: "recentlyCreatedFilmsBatchedWithMissingRow"
         })
 
+    # Accessor-many over films [2, 3, 1], for the order a filtered list keeps.
+    recentlyCreatedFilmsOutOfKeyOrder: [CreateFilmsPayload!]!
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService",
+            method: "recentlyCreatedFilmsOutOfKeyOrder"
+        })
+
     # R366 compilation-tier fixture: free-form record-backed payload whose typed
     # List<AddressRecord> accessor drives a list-cardinality multi-table polymorphic child
     # (OccupantsBatchPayload.occupants). The classifier derives a KeyLift.Accessor lift
@@ -2040,6 +2047,11 @@ type CreateFilmsPayload {
     # KeyLift.Accessor (Arity.MANY). Each parent contributes N keys (one per FilmRecord); loadMany
     # supplies one record per element-PK key, returned as List<Record> matching the field shape.
     films: [Film!]!
+    # The same films under a filter: one it excludes is left out of the list, the rest in the
+    # accessor's order.
+    filmsPrefixed(titlePrefix: String @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition"}, override: true)): [Film!]! @field(name: "films")
 }
 
 # R366 fixture: free-form record-backed payload whose typed List<AddressRecord> accessor
@@ -2306,6 +2318,16 @@ union FilmsWithActorsErr = FilmsWithActorsError
 type FilmWithActorsResult {
     film: Film! @field(name: "filmRecord")
     actors: [Actor!] @field(name: "actorRecords")
+    # The same records under a filter: an argument on a column, a @condition on the argument and one
+    # on the field, and an argument over the list. A record the filter leaves out is not answered.
+    filmTitled(title: String): Film @field(name: "filmRecord")
+    filmArgumentConditioned(titlePrefix: String @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition"}, override: true)): Film @field(name: "filmRecord")
+    filmConditioned(titlePrefix: String): Film @field(name: "filmRecord") @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "filmTitlePrefixCondition"}, override: true)
+    actorsNamed(firstName: String @field(name: "FIRST_NAME")): [Actor!] @field(name: "actorRecords")
 }
 
 type FilmsWithActorsPayload {

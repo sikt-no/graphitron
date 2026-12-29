@@ -1,0 +1,5 @@
+Reported at the `@lookupKey`; the detail names the table the field reads.
+
+Under a parent holding an object of a class, such as one a `@service` returns, a field typed by a table reads the records a member of that object hands over, each by its primary key. A lookup answers one position for each key a request gives, but here the records decide the positions, and a request's keys could only pick among them.
+
+*Next step.* Drop xref:directives/lookupKey.adoc[`@lookupKey`]. The argument is then a filter, and a record it does not match is left out.

@@ -68,4 +68,18 @@ public final class CreateFilmsPayloadService {
         f2.setFilmId(2);
         return List.of(new CreateFilmsPayload(List.of(f1, missing, f2)));
     }
+
+    /**
+     * Fixture: one payload whose {@code films} accessor lists films [2, 3, 1], an order no key gives,
+     * so a filter leaving out film 3 shows whether the others keep the accessor's order.
+     */
+    public static List<CreateFilmsPayload> recentlyCreatedFilmsOutOfKeyOrder() {
+        FilmRecord f1 = new FilmRecord();
+        f1.setFilmId(1);
+        FilmRecord f2 = new FilmRecord();
+        f2.setFilmId(2);
+        FilmRecord f3 = new FilmRecord();
+        f3.setFilmId(3);
+        return List.of(new CreateFilmsPayload(List.of(f2, f3, f1)));
+    }
 }

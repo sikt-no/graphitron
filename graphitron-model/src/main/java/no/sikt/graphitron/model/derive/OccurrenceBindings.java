@@ -81,6 +81,8 @@ public final class OccurrenceBindings {
         // What each condition method takes, once the conditions and their fills hold this reading's
         // rows alone.
         OccurrenceConditionSignatures.derive(dsl, graph);
+        // Which lifts answer each key in a slot of its own: none a field's filter holds rows back from.
+        OccurrenceLifts.writeSlots(dsl, graph);
         // The participant fields a discriminated read scopes each participant by.
         ParticipantFields.derive(dsl, graph);
         // Which projection reads each field occurrence, once the nesting fields hold this reading's

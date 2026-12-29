@@ -137,3 +137,16 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
                 WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
                   AND x.recognized_by = 'DISCRIMINATOR')
+UNION ALL
+-- A @lookupKey argument on a field reading the records a member of its parent's object hands over, at
+-- the application: the records are looked up by their own primary keys, so the request's keys have no
+-- position to answer. The detail is the field's table.
+SELECT DISTINCT k.graph_name, da.source_name, da.source_line, da.source_column,
+       'LOOKUP_KEY_UNDER_OBJECT', k.key_table, 'occurrence-lookup-keys'
+  FROM graphitron_occurrence_source_key k
+  JOIN graphitron_occurrence a
+    ON a.graph_name = k.graph_name AND a.parent_coordinate = k.coordinate AND a.kind = 'FIELD_ARGUMENT'
+  JOIN graphql_directive_application da
+    ON da.graph_name = a.graph_name AND da.coordinate = a.element_coordinate
+   AND da.directive_name = 'lookupKey'
+ WHERE k.graph_name = ?1 AND k.read = 'ACCESSOR' AND k.key_of = 'TARGET'

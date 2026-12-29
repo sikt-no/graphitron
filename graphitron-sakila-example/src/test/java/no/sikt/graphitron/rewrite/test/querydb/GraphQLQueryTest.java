@@ -11290,6 +11290,68 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void recentlyCreatedFilmsOutOfKeyOrder_aFilteredListLeavesOutTheExcludedFilm_andKeepsTheAccessorsOrder() {
+        // The accessor hands films [2, 3, 1]; film 3, ADAPTATION HOLES, is the one the prefix excludes.
+        Map<String, Object> data = execute("""
+            { recentlyCreatedFilmsOutOfKeyOrder {
+                all: filmsPrefixed { filmId }
+                kept: filmsPrefixed(titlePrefix: "AC") { filmId }
+                none: filmsPrefixed(titlePrefix: "No such film") { filmId }
+            } }
+            """);
+        assertThat(data).containsEntry("recentlyCreatedFilmsOutOfKeyOrder", List.of(Map.of(
+            "all", List.of(Map.of("filmId", 2), Map.of("filmId", 3), Map.of("filmId", 1)),
+            "kept", List.of(Map.of("filmId", 2), Map.of("filmId", 1)),
+            "none", List.of())));
+    }
+
+    @Test
+    void recentlyCreatedFilmsBatchedWithMissingRow_aFilteredListLeavesOutTheMissingFilm_suppliedAValueOrNot() {
+        // Film 999999 has no row. An unfiltered list answers null in its place; one with a filter
+        // answers only the rows it finds, whether or not the request supplies the filter a value.
+        Map<String, Object> data = execute("""
+            { recentlyCreatedFilmsBatchedWithMissingRow {
+                unsupplied: filmsPrefixed { filmId }
+                supplied: filmsPrefixed(titlePrefix: "ACADEMY") { filmId }
+            } }
+            """);
+        assertThat(data).containsEntry("recentlyCreatedFilmsBatchedWithMissingRow", List.of(Map.of(
+            "unsupplied", List.of(Map.of("filmId", 1), Map.of("filmId", 2)),
+            "supplied", List.of(Map.of("filmId", 1)))));
+    }
+
+    @Test
+    void createFilmWithActors_aFilterOnRecordsTheObjectHandsOver_leavesOutThoseItExcludes() {
+        // The records are read by the keys the composite's accessors hand over, under the field's own
+        // filter: film 1 is ACADEMY DINOSAUR, its actors PENELOPE and NICK.
+        Map<String, Object> data = execute("""
+            mutation {
+                createFilmWithActors(filmId: 1) {
+                    result {
+                        titled: filmTitled(title: "ACADEMY DINOSAUR") { title }
+                        notTitled: filmTitled(title: "ACE GOLDFINGER") { title }
+                        unfiltered: filmTitled { title }
+                        argument: filmArgumentConditioned(titlePrefix: "ACADEMY") { title }
+                        notArgument: filmArgumentConditioned(titlePrefix: "ACE") { title }
+                        field: filmConditioned(titlePrefix: "ACADEMY") { title }
+                        notField: filmConditioned(titlePrefix: "ACE") { title }
+                        named: actorsNamed(firstName: "NICK") { firstName }
+                        allNamed: actorsNamed { firstName }
+                    }
+                }
+            }
+            """);
+        var result = assertThat(data).extractingByKey("createFilmWithActors", as(MAP))
+            .extractingByKey("result", as(MAP));
+        var film = Map.of("title", "ACADEMY DINOSAUR");
+        result.containsEntry("titled", film).containsEntry("notTitled", null).containsEntry("unfiltered", film)
+            .containsEntry("argument", film).containsEntry("notArgument", null)
+            .containsEntry("field", film).containsEntry("notField", null)
+            .containsEntry("named", List.of(Map.of("firstName", "NICK")))
+            .containsEntry("allNamed", List.of(Map.of("firstName", "PENELOPE"), Map.of("firstName", "NICK")));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void createFilmWithActors_singleComposite_roundTrips() {
         // The single arm: one composite onto one result, its film and actors re-fetched off it.

@@ -1,0 +1,95 @@
+# A condition on the path of a field reading the records a member of its parent's object hands over is
+# lost: the records are read by their primary key and the path is never walked, so the rows the
+# condition excludes would be answered (run against the example database: a payload's language came
+# back Italian under a condition excluding it). PATH_CONDITION_UNDER_OBJECT at the element, the detail
+# the field.
+#
+# RatedFilmsLanguagePayload.language writes the condition alone; keyed writes it beside a key, and
+# later on the path's second step, which is lost the same way. Inherited.language writes no path and
+# takes Languaged.language's, at whose element it is reported. Overriding implements both Languaged
+# and Narrower, which extends it and writes a path of its own with no condition, so it draws nothing.
+#
+# None of these draws it: plain, whose path has no condition and so narrows nothing; filtered, whose
+# @condition on the field is called with the field's own table; Film.language, off a table's row; and
+# FilmCarrier.language, off a film record a service hands over, whose path is walked.
+
+interface Node { id: ID! }
+
+type Language @table(name: "language") { name: String }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  title: String
+  language: Language @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "languageOtherThanItalian"}}])
+}
+
+type RatedFilmsLanguagePayload {
+  language: Language @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "languageOtherThanItalian"}}])
+  keyed: Language @field(name: "language") @reference(path: [{key: "film_language_id_fkey", condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "languageOtherThanItalian"}}])
+  later: Language @field(name: "language") @reference(path: [{key: "film_actor_film_id_fkey"}, {condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "languageOtherThanItalian"}}])
+  plain: Language @field(name: "language") @reference(path: [{key: "film_language_id_fkey"}])
+  filtered: Language @field(name: "language") @condition(condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ConditionShapeFixtures", method: "parameterCount"})
+}
+
+interface Languaged {
+  language: Language @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "languageOtherThanItalian"}}])
+}
+
+interface Narrower implements Languaged {
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Inherited implements Languaged { ranOn: String, language: Language }
+type Overriding implements Languaged & Narrower { ranOn: String, language: Language }
+
+type FilmCarrier {
+  language: [Language!]! @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "languageOtherThanItalian"}}])
+}
+
+type Query {
+  film: Film
+  filmCarriers(ids: [Int!]!): [FilmCarrier!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+}
+
+input FilmRatingInput { film: ID! @nodeId(typeName: "Film") }
+
+type Mutation {
+  rate(in: [FilmRatingInput!]!): RatedFilmsLanguagePayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "rateFilmsWithLanguage", argMapping: "ratings: in"})
+  rateInherited(in: [FilmRatingInput!]!): Inherited
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "rateFilmsWithLanguage", argMapping: "ratings: in"})
+  rateOverriding(in: [FilmRatingInput!]!): Overriding
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "rateFilmsWithLanguage", argMapping: "ratings: in"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'PATH_CONDITION_UNDER_OBJECT'", rows: """
+  code,                        coordinate
+  PATH_CONDITION_UNDER_OBJECT, RatedFilmsLanguagePayload.language
+  PATH_CONDITION_UNDER_OBJECT, RatedFilmsLanguagePayload.keyed
+  PATH_CONDITION_UNDER_OBJECT, RatedFilmsLanguagePayload.later
+  PATH_CONDITION_UNDER_OBJECT, Languaged.language
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('PATH_CONDITION_UNDER_OBJECT')",
+    rows: """
+  code,                        detail
+  PATH_CONDITION_UNDER_OBJECT, RatedFilmsLanguagePayload.language
+  PATH_CONDITION_UNDER_OBJECT, RatedFilmsLanguagePayload.keyed
+  PATH_CONDITION_UNDER_OBJECT, RatedFilmsLanguagePayload.later
+  PATH_CONDITION_UNDER_OBJECT, Inherited.language
+  """)

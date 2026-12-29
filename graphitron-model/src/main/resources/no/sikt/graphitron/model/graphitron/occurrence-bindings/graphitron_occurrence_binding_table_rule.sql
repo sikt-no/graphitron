@@ -20,6 +20,18 @@ SELECT n.graph_name,
   JOIN graphitron_tabletype tt ON tt.graph_name = n.graph_name AND tt.type_name = n.target_type
  WHERE n.graph_name = ?1 AND o.kind = 'FIELD' AND COALESCE(jp.target_table, n.landing_table) IS NOT NULL
 UNION
+-- A field reading the records a member of its parent's object hands over: the field's own table, whose
+-- rows they are. The object is no table's row, so the field's need starts at none and lands nowhere.
+SELECT c.graph_name,
+       c.coordinate,
+       c.table_schema || '.' || c.table_name AS bound,
+       'TABLE' AS kind,
+       c.table_source_name,
+       c.table_schema,
+       c.table_name
+  FROM graphitron_occurrence_source_key_candidate c
+ WHERE c.graph_name = ?1 AND c.key_of = 'TARGET'
+UNION
 -- A root field, which has no source and so no need: a service's the table its result's records
 -- are rows of, which the lift reaches; any other's each participant's table, and its type's where
 -- every participant is one a discriminator tells apart, the type a connection carries for a field

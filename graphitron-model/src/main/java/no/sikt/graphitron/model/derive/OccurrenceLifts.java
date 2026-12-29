@@ -51,7 +51,7 @@ public final class OccurrenceLifts {
 
     /**
      * The source keys the producers take and the lifts their queries start from them, then the source
-     * keys' members, columns and slots, each statement at its own grain. A rule file per way of taking
+     * keys' members and columns, each statement at its own grain. A rule file per way of taking
      * the keys states each producer's one source key, staged on the producer, so two rule files
      * stating one collide; merged before anything reads it. The lifts are stated over the stored
      * source keys, one per need a producer walks, a call's none, beside the re-reads of what an
@@ -122,6 +122,13 @@ public final class OccurrenceLifts {
             Collections.nCopies(boundRules.size(), new Object[] {graph}));
         RuleText.prune(dsl, b, boundIdentity, noCondition(), graph);
         RuleText.merge(dsl, b, boundKey, boundIdentity, boundColumns, graph);
+    }
+
+    /**
+     * States which lifts answer each key in a slot of its own, once the condition signatures hold this
+     * reading's rows alone: a lift under its field's filter holds rows back, so it answers none.
+     */
+    static void writeSlots(DSLContext dsl, String graph) {
         var sl = GRAPHITRON_OCCURRENCE_LIFT_SLOT;
         RuleText.stage(dsl, sl, List.of(sl.GRAPH_NAME, sl.COORDINATE, sl.LANDING_TYPE),
             List.of(sl.GRAPH_NAME, sl.COORDINATE, sl.LANDING_TYPE), noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_lift_slot_rule",

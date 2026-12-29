@@ -3,6 +3,13 @@
 -- and the query binds the key's own table by its primary key. The re-read of records an occurrence
 -- returned that starts at their own table walks no path, but binds that table by its primary key,
 -- one row per key.
+--
+-- Not where the field reads the records a member of its parent's object hands over and has a filter, a
+-- condition method on its table: a record the filter excludes is left out of the list, as one a
+-- condition on a path excludes is, rather than answered null in its place. The filter is the field's
+-- whatever a request supplies, so a record whose row is gone is left out too, supplied a value or not.
+-- A re-read of what a @service or a write returned keeps its slots under a filter, its rows being
+-- placed back at their records' positions.
 SELECT l.graph_name,
        l.coordinate,
        l.landing_type
@@ -14,3 +21,8 @@ SELECT l.graph_name,
  WHERE l.graph_name = ?1 AND (l.path_target_type IS NOT NULL
    AND (jp.coordinate IS NULL OR r.reach = 'ONE' AND NOT r.filtered)
     OR l.origin = 'TARGET' AND l.start = 'KEY_TABLE')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key k
+                     JOIN graphitron_occurrence_condition_signature cs
+                       ON cs.graph_name = k.graph_name AND cs.coordinate = k.coordinate
+                    WHERE k.graph_name = l.graph_name AND k.coordinate = l.source_key_coordinate
+                      AND k.read = 'ACCESSOR' AND k.key_of = 'TARGET')

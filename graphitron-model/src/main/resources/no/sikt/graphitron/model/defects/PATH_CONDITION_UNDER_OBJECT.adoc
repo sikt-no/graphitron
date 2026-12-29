@@ -1,0 +1,5 @@
+Reported at the path element that names the condition; for a path inherited from an interface, at the interface's element. The detail names the field.
+
+Under a parent holding an object of a class, such as one a `@service` returns, a field typed by a table reads the records a member of that object hands over, each by its primary key. The path is not followed, so the condition would never be called and the rows it excludes would be answered. A `condition` in a path is called with the table the step leaves, and an object of a class is no table's row.
+
+*Next step.* To narrow the records by their own columns, write xref:directives/condition.adoc[`@condition`] on the field, its method taking the field's table alone. Otherwise leave the excluded records out in the service.

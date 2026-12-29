@@ -1,0 +1,71 @@
+# A field reading the records a member of its parent's object hands over stands on its own table, so
+# what filters it lands there: each such field binds film, and a condition method is stated for the
+# ones with a filter, an argument on a column, a @condition on an argument or one on the field. The
+# object is no table's row, so the field's need starts nowhere and the table is the records' own.
+#
+# A filter holds records back, so a filtered field's lift answers no key in a slot of its own: a
+# record it excludes is left out of a list, the others in the member's order, where the unfiltered
+# film and films answer null in the place of one whose row is gone. Query.search, whose @service hands
+# back the records of an interface under a @condition, keeps a slot per record for each participant:
+# the call places each participant's rows back at their records' positions.
+
+type Film @table(name: "film") { title: String }
+
+interface Searchable { name: String }
+type Titled implements Searchable @table(name: "film") { name: String @field(name: "title") }
+type Named implements Searchable @table(name: "actor") { name: String @field(name: "first_name") }
+
+type FilmKeySummary {
+  label: String
+  film: Film
+  titled(title: String): Film @field(name: "film")
+  argument(titlePrefix: String @condition(condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+    method: "filmTitlePrefixCondition"}, override: true)): Film @field(name: "film")
+  conditioned: Film @field(name: "film") @condition(condition: {
+    className: "no.sikt.graphitron.rewrite.test.nameless.NamelessConditions", method: "any"})
+}
+
+type CreateFilmsPayload {
+  films: [Film!]!
+  filmsTitled(title: String): [Film!]! @field(name: "films")
+}
+
+type Query {
+  summaries: [FilmKeySummary!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "summaries"})
+  created: [CreateFilmsPayload!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService", method: "recentlyCreatedFilmsBatched"})
+  search(ids: [Int!]!): [Searchable!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.nameless.NamelessConditions", method: "any"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_table", rows: """
+  coordinate,                  bound
+  Query.summaries.film,        public.film
+  Query.summaries.titled,      public.film
+  Query.summaries.argument,    public.film
+  Query.summaries.argument(titlePrefix:), public.film
+  Query.summaries.conditioned, public.film
+  Query.created.films,         public.film
+  Query.created.filmsTitled,   public.film
+  Query.search,                public.film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature", rows: """
+  coordinate,                  bound
+  Query.summaries.titled,      public.film
+  Query.summaries.argument,    public.film
+  Query.summaries.conditioned, public.film
+  Query.created.filmsTitled,   public.film
+  Query.search,                public.film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_slot", rows: """
+  coordinate,           landing_type
+  Query.summaries.film, Film
+  Query.created.films,  Film
+  Query.search,         Titled
+  Query.search,         Named
+  """)
