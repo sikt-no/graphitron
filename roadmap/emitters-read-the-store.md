@@ -1577,34 +1577,51 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       the order would hold under the row. Left standing: `ORDER_INPUT_SHAPE`, `ORDER_INPUT_LIST`,
       `ORDER_ON_LOOKUP` and the connection refusals can be drawn beside `ORDER_ON_SERVICE` on one
       field.
-    * **No schema the store accepts stops the build with an exception** `open`, held by no session.
-      Run: a sort path naming no key or table, or empty, at a root (its own node, "A sort key's path
-      naming no key is a defect, not a generator bug"); a child `@routine` with an argument the
-      routine does not use, and one with a parameter read through a list (`ElementRows requires at
-      least one cell`); `@asConnection` on a list in the payload of a `@service` handing a table
-      row; a `@lookupKey` input holding only a nested input (child), or a column under an override
-      `@condition` (root), where `FieldBuilder:2442` says the store refuses it as
-      `COLUMN_UNRESOLVED` and it does not; `@scalarType` on a built-in scalar; a minted Edge or
-      PageInfo name that is also a `@table` type; a class that cannot be linked on `@externalField`
-      and `@service`, a raw `NoClassDefFoundError`.
-    * **An `@asConnection` over a list graphitron was handed is never supported** `open`, held by
-      the sidekick with the node above. Ruled by Alf on 2026-12-29, in three statements: "Jeg har
-      sagt at vi aldri støtter asConnection under et handed result."; "Ja, regelen er uten unntak.
-      Den gjelder for mottatte lister uavhengig av innholdet. Det gir ikke mening å gi
-      connection-paginering over en liste som vi ikke selv har generert."; and "Regelen gjelder
-      selvsagt ikke for rader Graphitron-generert kode henter fra databasen selv." The line is who
-      made the list, not what it holds. Refused, with a defect of its own
-      (`CONNECTION_UNDER_HANDED_RESULT`) and no exception: a connection over a list a `@service`, a
-      write or a routine handed over, or a getter of their object, whether its elements are a
-      `@table` type, a union or an interface. Not refused: a connection over rows the generated code
-      itself fetches from the database, also where it starts from the keys of one handed record, the
-      union field under a record a service returned, which builds and is tested today
-      (`OutcomePolymorphicChildExecutionTest`) and stays. `SERVICE_CONNECTION_UNSUPPORTED` becomes
-      `SERVICE_CONNECTION`, being a rule too and not something to come. Shown the example, Alf named
-      the form that stays: "Dette er en lift." It is the lift `graphitron_occurrence_lift` states,
-      one per participant from the source's key (`scenarios/as-connection`,
-      `Address.occupantsConnection`), so the rule tells the two apart on a fact the store already
-      holds: a list read by a lift is graphitron's own, a list read off what was handed is not.
+    * **No schema the store accepts stops the build with an exception** `done` for the shapes found
+      (`45e8250fa`, `910d64da1`, `0b6e2b540`, the sidekick's, breaking). The schemas found to pass
+      the store and then throw in the walk are refused by it: a child `@routine` read inside its
+      parent's query with a filter, a `@condition` or a `first`
+      (`ROUTINE_INLINE_FILTER_UNSUPPORTED`), or a parameter read through a list
+      (`PARAMETER_MISMATCH`, `ROUTINE_ARGUMENT_PATH_UNSUPPORTED`); a member of a union or interface
+      on the handed record's own table (`PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED`); a connection's
+      edge or `PageInfo` read as rows (`CONNECTION_PART_READ_AS_ROW`); a `@lookupKey` input holding
+      an input object, or a field only its own `@condition` reads
+      (`LOOKUP_KEY_NESTED_INPUT_UNSUPPORTED`, `LOOKUP_KEY_FIELD_CONDITION_UNSUPPORTED`);
+      `@scalarType` or `@generatedScalar` on a built-in scalar (`SCALAR_BUILT_IN_REDEFINED`); and
+      one table's connection off one handed record under a type with no `@table`
+      (`CONNECTION_OFF_HANDED_RECORD_UNSUPPORTED`). A class that cannot be linked is reported at its
+      `@externalField`; a `@service` on one generates. Breaking: `SERVICE_CONNECTION_UNSUPPORTED` is
+      `SERVICE_CONNECTION`; `@scalarType` on an extension of a built-in scalar, and a single routine
+      parameter bound to a list on a child field, were accepted and are refused. Not proven
+      complete: it covers the shapes found. Not checked: a child `@routine` under an object nested
+      in a table type, and `@orderBy` on a single value from a child `@routine`.
+    * **An `@asConnection` over a list graphitron was handed is never supported** `done`
+      (`0b6e2b540`, the sidekick's, with the node above). Ruled by Alf on 2026-12-29. To the
+      planner: "Jeg har sagt at vi aldri støtter asConnection under et handed result."; "Ja, regelen
+      er uten unntak. Den gjelder for mottatte lister uavhengig av innholdet. Det gir ikke mening å
+      gi connection-paginering over en liste som vi ikke selv har generert."; "Regelen gjelder
+      selvsagt ikke for rader Graphitron-generert kode henter fra databasen selv."; and, shown the
+      example, "Dette er en lift." To the sidekick: "Hvorvidt det er interface, union eller noe
+      annet så ser jeg ikke noen verdi i å støtte @asConnection på en handed liste."; "Det er godt
+      mulig noen vil be om denne funksjonaliteten på et tidspunkt, men jeg ser ikke noen grunn til
+      at vi skal forskuttere dette behovet. Det er smalt og trolig dårlig design."; and of
+      `occupantsConnection`, "Dette er en lift og er selvsagt ikke underlagt ruling angående leverte
+      lister." The line is who made the list, not what it holds. A connection over a list graphitron
+      was handed is refused whatever its elements are (`CONNECTION_UNDER_HANDED_RESULT`,
+      `SERVICE_CONNECTION`), a union read by a getter returning a list pinned as refused. One read
+      by a lift from one handed record is graphitron's own: a union's or an interface's is paged as
+      before (`AddressOccupantsRecordPayload.occupantsConnection`,
+      `OutcomePolymorphicChildExecutionTest`, untouched), and one table's is not generated yet, the
+      node below.
+    * **One table's connection off one handed record is generated** `open`, held by no session.
+      Under a type with no `@table`, a connection over one table's rows read by a lift from the one
+      record a producer handed is graphitron's own list and valid by the rule above; the generator
+      throws on it, so `CONNECTION_OFF_HANDED_RECORD_UNSUPPORTED` refuses it for now. The node is
+      done when it pages and the defect is gone.
+    * **A `@condition` on an argument a child `@routine` already binds is refused by the store**
+      `open`, held by no session. Only the walk refuses it (`RoutineDirectiveResolver`);
+      `ROUTINE_BOUND_INPUT_FILTERED` covers the root alone. A walk refusal that remains, found by
+      the sidekick on 2026-12-29.
     * **A `@referenceFor` path under an object is followed by the store** `done` (`c38bff92b1`, the
       R1274 session's). Found by the sidekick on 2026-12-29, and read by the planner on Alf's word
       that this was modelled already: the start was in the store, as
