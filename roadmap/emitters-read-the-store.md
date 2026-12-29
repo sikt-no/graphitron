@@ -2097,7 +2097,12 @@ the store is not, each emitter's query being its own.
       * **The filter term's start off the landing table is gone** `open`. Its `NO_ROUTE_TO_TARGET` arm in
         `graphitron_occurrence_need_entry_defect_rule.sql` and the `COALESCE(it.…)` start in
         `argumentMember` look unreachable now that only the refused layout produced the shape; confirmed
-        unreachable, both go.
+        unreachable, both go. Reachable still, found 2026-12-29: `graphitron_off_table_member` judges object
+        members, so an interface on another table that is a member of a table-bound interface is a
+        participant, and an argument lands on its table. The refusal is then drawn even at an argument
+        binding a column both tables have, a valid schema. Participants that are object members alone
+        would close it; `defects/filter-term-interface-member-off-table` holds the arm till then and
+        goes with it.
       * **A TABLE participant is not read as several tables** `open`. `graphitron_occurrence_table_facets_rule.sql`
         (`FACETED_CONNECTION_UNSUPPORTED`), the sort-key path rule (`SORT_KEY_ACROSS_PARTICIPANTS`) and the
         service-shape rule (`SERVICE_CHILD_VALIDATION_UNSUPPORTED` at a root) still take a TABLE

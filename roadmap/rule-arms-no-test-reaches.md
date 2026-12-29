@@ -41,6 +41,27 @@ On the branch `spike/rule-graph-lookup` (`41e016a24`, not for trunk), 2026-12-29
 - Nine operands inside derived tables yielded nothing: operands 1002, 1006, 1010 and 1011 of `graphitron_result_step_rule`, each a copy of one of the three lists of parents it reads; 1001, 1003 and 1005 of `graphitron_write_entry_defect_rule`, the errors field's own container in three refusals; the `PARAMETER` operand in the third arm of `graphitron_occurrence_generated_scalar_entry_defect_rule`; and the dead one in `graphitron_macro_expansion_entry_defect_rule`. The numbers are the spike's, in reading order from 1000. An operand feeding a count over its union can never yield alone.
 - The cost: 152,000 questions, 49 s summed over the threads that asked, in a class that takes 225 s without them. The run took 494 s, most of the rest being the spike's recording and matching of every statement, which this plan does not have. What the check alone adds to the build is not measured.
 
+## What landed, and where it left the plan
+
+The gate, the observer, the splitter, the documents and the deletion are delivered as planned but for these.
+
+- **When the question is asked** (steps 1 and 2). The observer is told right after the statement, and before it only where the rule names the relation it writes or is read through `RuleText.table`. That is the cheaper form *Acceptance* names, and it lets the row count answer: no arm yields where the rule stated no row, and a rule of one arm yields where it stated any. It cut the questions from 152,000 to 18,000, 8.6 s summed over the threads. `RuleObserver` states what it rests on: no rule reads its target through a view, nor the stage table it fills. The architect searched the rules for the first and found none.
+- **How it is asked.** Asked as a `SELECT`, those 8.6 s added 83 s to the class (medians 348 s against 265 s). H2 keeps each prepared query in the session's cache and walks every cached query at each write, to drop what it kept of the result. The question is therefore an insert into a session-local table, which H2 walks past, run without the store's listeners.
+- **The arm the plan did not know.** The first measurement on trunk named one more: `NO_ROUTE_TO_TARGET` at a filter term, in `graphitron_occurrence_need_entry_defect_rule`, whose document went when the refusal of off-table object members landed. A row still reaches it, through an interface that is a member of a table-bound interface, so it is covered by `defects/filter-term-interface-member-off-table` and not deleted. That the row should be drawn is not claimed: the same shape refuses a valid argument, one binding a column both tables have. The finding is with the open point on that arm in `emitters-read-the-store.md`; when it settles, arm and document go together.
+- **The two classpath rules** yield under documents alone, as the second consultation expected.
+- **The property's absence is held.** `RuleArmsTest` fails where this module's run does not carry it, so the gate cannot be switched off unseen.
+
+### What it costs
+
+`FactExpectationTest` on one machine of four cores, 2026-12-29, runs with and without the property taken in turn, nothing else running:
+
+| | Run 1 | Run 2 | Run 3 | Median |
+|---|---|---|---|---|
+| With | 269.3 s | 259.6 s | 285.8 s | 269.3 s |
+| Without | 254.5 s | 273.9 s | 278.2 s | 273.9 s |
+
+The difference is within the runs' spread. The peak heap is the 6 GB ceiling in all six, which the population fills with or without the check, and it has not had to grow.
+
 ## Plan
 
 **1. `RuleText` reports what it is about to run.** `RuleText` runs every rule and holds the path, the text and the values. It gets a test-only configuration key beside `VERIFY_SHAPES`, absent in production, naming an observer that is handed all three before the statement runs. The five callers of `RuleText.table`, which takes no `DSLContext`, hand theirs over; `add` and `sweep`, which nothing calls, are deleted rather than threaded through. The question has to be put then and not to the finished store: a step rule reads the depth above less what is already held, stage tables are emptied, and a later step of a scenario overwrites an earlier one.
@@ -88,3 +109,5 @@ No parser is needed: the splitter is enough. Neither the spike's statement recor
 Consulted 2026-12-29 on taking the item up. Taken: asking from `RuleText` rather than from a statement listener; counting rules of one arm; measuring over the documents alone; no parser; one splitter; no extension of `ViewCensusReport`, which answers another question; the relation lookup as an item of its own; the conflict with the testing page, stated above; a deletion naming what excludes the row. Weighed otherwise: it offered nested operands in scope or as listed debt, and the plan lists those in derived tables.
 
 Consulted again the same day before the handover, on the whole plan. All eight points are taken: brackets around a set operand are opened, which found two more refusals without an example; the two classpath rules' exception is dropped, since documents naming a fixture of their own capture in stores no inline capture shares, to be confirmed by the first measurement; where the key is turned on; the statement cache in the cost; how a narrowed run is known; the observer's precisions; the full reach of the deletion; and lists held by equality.
+
+Consulted a third time the same day, on what was delivered. Taken: the sentences the deletion left behind in the DDL, one of them `MINTED_NAME_CONTESTED`'s own message; the observer's premises written down; the property held by a test; the new document saying it pins what happens and not a ruling. Its reading that the arm above also refuses a valid schema was tried in a scratch document and holds. Left to Alf and Filip: a gate that no rule file names a view.
