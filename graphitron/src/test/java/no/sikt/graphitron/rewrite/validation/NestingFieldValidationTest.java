@@ -33,6 +33,7 @@ import java.util.Map;
 
 import static no.sikt.graphitron.rewrite.validation.FieldValidationTestHelper.validate;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import no.sikt.graphitron.rewrite.TestFixtures;
 
@@ -229,29 +230,15 @@ class NestingFieldValidationTest {
     }
 
     @Test
-    void multiParentCompat_missingFieldOnSecondParent_reported() {
+    void multiParentCompat_missingFieldOnSecondParent_isAClassifierBug() {
+        // A nesting field's members are its type's fields bar the @service ones, so the classifier
+        // never builds two nesting fields of one type with different names.
         var schema = twoParentSchema(
             List.of(titleOn("FilmDetails", "title", "java.lang.String")),
             List.of());
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .containsExactly(
-                "Nested type 'FilmDetails' shared across 'Film' and 'Advertisement': field 'title' exists on the first but not the second");
-    }
-
-    @Test
-    void multiParentCompat_extraFieldOnSecondParent_reported() {
-        var schema = twoParentSchema(
-            List.of(titleOn("FilmDetails", "title", "java.lang.String")),
-            List.of(
-                titleOn("FilmDetails", "title", "java.lang.String"),
-                new ColumnBackedField("FilmDetails", "extra", null,
-                    List.of(new ColumnRef("extra", "EXTRA", "java.lang.String")),
-                    new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct())));
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .containsExactly(
-                "Nested type 'FilmDetails' shared across 'Film' and 'Advertisement': field 'extra' exists on the second but not the first");
+        assertThatThrownBy(() -> validate(schema))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("nested type 'FilmDetails' carries field 'title' under 'Film' but not under 'Advertisement'");
     }
 
     @Test
@@ -394,43 +381,6 @@ class NestingFieldValidationTest {
                     + "the second, because the two parents enter the same node target from opposite "
                     + "ends of their foreign keys: one resolves to the parent's own key columns and "
                     + "the other needs a join, and one generated fetchers class carries one read");
-    }
-
-    @Test
-    void multiParentCompat_tableFieldDivergentFilters_reported() {
-        // The arm-ordering guard. TableField is a ResultKeyAliasedField too, so an alias-projected
-        // arm placed above its arm would swallow it and silently stop comparing filters(). One
-        // generated condition method serves every reuse site, so diverging filters at two sites is
-        // a real conflict; this test is what makes the ordering a build failure rather than a
-        // review note.
-        var schema = twoParentSchema(
-            List.of(sharedTableLeaf("film_address_id_fkey", FILM_TABLE, List.of())),
-            List.of(sharedTableLeaf("advertisement_address_id_fkey", ADVERTISEMENT_TABLE, List.of(
-                new no.sikt.graphitron.rewrite.model.ConditionFilter(
-                    "com.example.Conditions", "addressCondition", List.of())))));
-        assertThat(validate(schema))
-            .extracting(ValidationError::message)
-            .contains(
-                "Nested type 'FilmDetails' shared across 'Film' and 'Advertisement': field 'address' "
-                    + "classifies different condition filters at the two reuse sites, and one "
-                    + "generated condition method serves every site");
-    }
-
-    /**
-     * An inline {@code TableField} leaf with the filter list as the variable, reached from
-     * {@code anchor} over the one-hop path {@code fk} states.
-     */
-    private static ChildField.TableField sharedTableLeaf(String fk, TableRef anchor,
-                                                         List<no.sikt.graphitron.rewrite.model.WhereFilter> filters) {
-        var addressId = TestFixtures.col("address_id", "ADDRESS_ID", "java.lang.Integer");
-        var address = TestFixtures.joinTarget("address");
-        var path = List.<JoinStep>of(TestFixtures.fkJoin(TestFixtures.foreignKeyRef(fk), anchor,
-            List.of(addressId), address, List.of(addressId), null, ""));
-        return new ChildField.TableField("FilmDetails", "address", null,
-            new ReturnTypeRef.TableBoundReturnType("Address", address, new FieldWrapper.Single(true)),
-            path, filters, new OrderBySpec.None(), null,
-            no.sikt.graphitron.rewrite.model.LookupResolution.None.INSTANCE,
-            TestFixtures.pcFor(path, anchor), AliasOwner.shared(), no.sikt.graphitron.rewrite.model.AliasScope.spliced());
     }
 
     @Test

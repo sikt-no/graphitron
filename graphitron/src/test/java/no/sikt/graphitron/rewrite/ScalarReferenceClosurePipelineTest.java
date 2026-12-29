@@ -22,6 +22,7 @@ import java.util.Set;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.schema.AttributedRegistry;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
@@ -34,9 +35,8 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
  *
  * <p>Three arms. The quiet arm is the reported bug's own schema shape, which the demand sweep in
  * {@link ConnectionPromoter} now covers, so the guard finds nothing left to say. The suppression arm
- * is an author-misconfigured scalar, whose demotion diagnostic is the richer report and must not be
- * doubled here. The firing arm has no SDL fixture once the sweep is in place, so it drives the guard
- * over a hand-built model row.
+ * is an author-misconfigured scalar, whose demotion diagnostic is the report. The throwing arm has
+ * no SDL fixture, the sweep being in place, so it drives the guard over a hand-built model row.
  */
 @PipelineTier
 class ScalarReferenceClosurePipelineTest {
@@ -62,7 +62,7 @@ class ScalarReferenceClosurePipelineTest {
     }
 
     @Test
-    void modelRowReferencingAnUnregisteredBuiltIn_isReportedAsAGeneratorDefect() {
+    void modelRowReferencingAnUnregisteredBuiltIn_throws() {
         // No @asConnection anywhere, so nothing demands Int and the assembled schema, whose SDL
         // never names Int either, does not carry it. Registering a row whose form references Int
         // reproduces the emitted-but-unregistered state the guard exists to catch, which no SDL can
@@ -81,13 +81,11 @@ class ScalarReferenceClosurePipelineTest {
             .build();
         ctx.typeRegistry.register("Tally", new GraphitronType.NestingType("Tally", null, form));
 
-        GraphitronSchemaBuilder.rejectUnregisteredScalarReferences(ctx, ctx.schema);
-
-        assertThat(ctx.diagnostics()).singleElement().satisfies(e -> assertThat(e.message())
-            .contains("scalar 'Int'")
-            .contains("Tally.totalCount")
-            .contains("type Int not found in schema")
-            .contains("generator defect"));
+        assertThatThrownBy(() -> GraphitronSchemaBuilder.rejectUnregisteredScalarReferences(ctx, ctx.schema))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("scalar 'Int'")
+            .hasMessageContaining("Tally.totalCount")
+            .hasMessageContaining("type Int not found in schema");
     }
 
     /**

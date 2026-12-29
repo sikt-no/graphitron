@@ -1780,14 +1780,10 @@ class FieldBuilder {
         }
         TableRef pivotTable = hop.targetTable();
 
-        String onArg = argString(fieldDef, DIR_PIVOT, ARG_ON).orElse(null);
-        String valueArg = argString(fieldDef, DIR_PIVOT, ARG_VALUE).orElse(null);
-        if (onArg == null || valueArg == null) {
-            // Unreachable through the parser (both arguments are non-null in the SDL declaration);
-            // kept as a defensive structural rejection rather than an NPE downstream.
-            return new UnclassifiedField(parentTypeName, name, location,
-                Rejection.structural("@pivot requires both on: and value: arguments"));
-        }
+        // Both arguments are non-null in the directive's declaration, so graphql-java refuses a
+        // schema missing either before the walk runs.
+        String onArg = argString(fieldDef, DIR_PIVOT, ARG_ON).orElseThrow();
+        String valueArg = argString(fieldDef, DIR_PIVOT, ARG_VALUE).orElseThrow();
         List<String> pivotColumnCandidates = pivotTable.allColumns().stream()
             .map(ColumnRef::sqlName).toList();
         Optional<ColumnRef> discriminator = pivotTable.column(onArg);
@@ -2191,16 +2187,13 @@ class FieldBuilder {
                     { return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list, r.rejection()); }
                 case NodeIdLeafResolver.Resolved.AuthorOwnedPredicate ignored -> {
                     // No route resolved and this argument's own @condition(override: true) took the
-                    // predicate. The condition build has already run above, and a failed reflection
-                    // refused the argument there; an argCondition still empty here falls through as
-                    // unclassified rather than minting a carrier whose invariant it cannot satisfy.
-                    if (argCondition.isEmpty()) {
-                        return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                            Rejection.structural("@condition(override: true) owns this @nodeId"
-                            + " argument's predicate, but the condition method could not be resolved"));
-                    }
+                    // predicate. The resolver mints this arm only where the argument carries that
+                    // directive, whose condition was built above or refused the argument there.
+                    var owned = argCondition.orElseThrow(() -> new IllegalStateException("argument '"
+                        + name + "' on '" + parentTypeName + "." + fieldDef.getName() + "' carries"
+                        + " @condition(override: true) yet built no condition"));
                     return new ArgumentRef.ScalarArg.ConditionOwnedArg(
-                        name, typeName, nonNull, list, argCondition.get(), Optional.of(slotDecode));
+                        name, typeName, nonNull, list, owned, Optional.of(slotDecode));
                 }
                 case NodeIdLeafResolver.Resolved.SameTable st -> {
                     // Same-table @nodeId arg = filter semantics (WHERE pk IN (decoded_ids) /
@@ -2422,11 +2415,6 @@ class FieldBuilder {
         TableRef rt, Optional<ArgConditionRef> argCondition, ClassifyContext.UseSite useSite,
         List<String> errors
     ) {
-        if (rt == null) {
-            return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                Rejection.structural("@lookupKey argument '" + name + "': the consuming field does not "
-                + "resolve to a table, so the lookup input's fields cannot be bound to columns"));
-        }
         var resolution = typeBuilder.resolveInputFields(typeName, iot.getFieldDefinitions(), rt, useSite);
         if (resolution instanceof TypeBuilder.InputFieldsResolution.Failed failed) {
             return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
@@ -3037,9 +3025,7 @@ class FieldBuilder {
      * <p>An element field the row cannot express (a {@code @condition}, a node id, a list) is a
      * defect the store states before the walk runs, so reaching one here is an invariant breach. A
      * suppressed list level (an enclosing {@code @condition(override: true)}, or one on the list
-     * field itself, which receives the whole list) emits no predicate and owes no cell. A value read
-     * through an extraction a row cell does not take is still refused here, as a located diagnostic
-     * at the field with one consequence rejection per list level.
+     * field itself, which receives the whole list) emits no predicate and owes no cell.
      *
      * <p>The list field's own {@code @condition} runs as it does on any other field, rewrapped onto
      * the list field's value; one binding a parameter below the list the store refuses first.
@@ -3068,17 +3054,10 @@ class FieldBuilder {
                 : conditionResolver.rewrapForNested(filter, outerArgName, level.listPath()));
         }
         var collected = new ArrayList<CollectedCell>();
-        int offending = collectCells(level, elementFields, List.of(), true, useSiteCoordinate, outerArgName,
-            level.listPath(), suppressed, lookupBoundNames, columnSlots, collected, containerSummary);
+        collectCells(elementFields, List.of(), true, outerArgName, level.listPath(), suppressed,
+            lookupBoundNames, columnSlots, collected);
         if (!suppressed) {
             checkReachAgreement(collected);
-        }
-        if (offending > 0) {
-            walkRejections.add(Rejection.structural(listLevelMessage(containerSummary, level.name(),
-                useSiteCoordinate, outerArgName, level.listPath())
-                + " has " + offending + " element field" + (offending == 1 ? "" : "s")
-                + " that cannot be compared as a row"));
-            return;
         }
         if (suppressed) {
             return;
@@ -3114,19 +3093,17 @@ class FieldBuilder {
     }
 
     /**
-     * Walks one element's fields (recursing through non-list nested inputs) into {@code cells},
-     * minting a located diagnostic for every field whose value a row cell does not take. Returns the
-     * number of offending fields. {@code elementPrefix} is the descent from the element's {@code Map};
+     * Walks one element's fields (recursing through non-list nested inputs) into {@code cells}.
+     * {@code elementPrefix} is the descent from the element's {@code Map};
      * {@code slotPrefix} the same position from the outer argument, which is where the column slots
      * address the field. {@code pathRequired} is true while every nested
      * input from the element down to here is non-null; a cell below a nullable one is optional.
      */
-    private int collectCells(ListLevel level, List<InputField> fields, List<String> elementPrefix,
-            boolean pathRequired, String useSiteCoordinate, String outerArgName, List<String> slotPrefix,
+    private void collectCells(List<InputField> fields, List<String> elementPrefix,
+            boolean pathRequired, String outerArgName, List<String> slotPrefix,
             boolean suppressed, Set<String> lookupBoundNames,
             List<ColumnBindingLedger.ColumnBoundSlot> columnSlots,
-            List<CollectedCell> cells, String containerSummary) {
-        int offending = 0;
+            List<CollectedCell> cells) {
         for (var f : fields) {
             var leafPath = new ArrayList<>(slotPrefix);
             leafPath.add(f.name());
@@ -3135,22 +3112,22 @@ class FieldBuilder {
             if (!lookupBoundNames.contains(f.name())) {
                 columnBindingOf(f, outerArgName, leafPath, suppressed).ifPresent(columnSlots::add);
             }
-            String refusal = switch (f) {
+            switch (f) {
                 case InputField.ColumnBackedField cf when cf.condition().isPresent() ->
                     throw storeRefusesElement(f, "LIST_ELEMENT_CONDITION");
-                case InputField.ColumnBackedField cf when suppressed -> null;
+                case InputField.ColumnBackedField cf when suppressed -> { }
                 case InputField.ColumnBackedField cf -> {
                     var column = cf.columns().get(0);
                     var leaf = implicitLeaf(cf.extraction(), cf.typeName(), column);
                     if (cf.isComposite() || leaf instanceof CallSiteExtraction.NodeIdDecodeKeys) {
                         throw storeRefusesElement(f, "LIST_ELEMENT_NODE_ID");
                     }
-                    yield addCell(cells, f, cf.list(), cf.nonNull() && pathRequired, cellPath,
+                    addCell(cells, f, cf.list(), cf.nonNull() && pathRequired, cellPath,
                         column, leaf, List.of());
                 }
                 case InputField.ColumnBackedReferenceField rf when rf.condition().isPresent() ->
                     throw storeRefusesElement(f, "LIST_ELEMENT_CONDITION");
-                case InputField.ColumnBackedReferenceField rf when suppressed -> null;
+                case InputField.ColumnBackedReferenceField rf when suppressed -> { }
                 case InputField.ColumnBackedReferenceField rf -> {
                     if (rf.extraction() instanceof CallSiteExtraction.NodeIdDecodeKeys) {
                         throw storeRefusesElement(f, "LIST_ELEMENT_NODE_ID");
@@ -3159,33 +3136,25 @@ class FieldBuilder {
                     // empty-path @reference) binds the filter's own column, as the plain walk does.
                     var column = predicateColumns(rf.binding(), rf.columns()).get(0);
                     var reach = rf.binding() instanceof FilterBinding.Remote ? rf.joinPath() : List.<JoinStep>of();
-                    yield addCell(cells, f, rf.list(), rf.nonNull() && pathRequired, cellPath,
+                    addCell(cells, f, rf.list(), rf.nonNull() && pathRequired, cellPath,
                         column, implicitLeaf(rf.extraction(), rf.typeName(), column), reach);
                 }
                 case InputField.ConditionOwnedField cof -> throw storeRefusesElement(f, "LIST_ELEMENT_CONDITION");
                 case InputField.NestingField nf when nf.condition().isPresent() ->
                     throw storeRefusesElement(f, "LIST_ELEMENT_CONDITION");
-                case InputField.NestingField nf when nf.list() && suppressed -> null;
+                case InputField.NestingField nf when nf.list() && suppressed -> { }
                 case InputField.NestingField nf when nf.list() ->
                     throw storeRefusesElement(f, "LIST_ELEMENT_NOT_ONE_VALUE");
                 case InputField.NestingField nf -> {
                     // Left out, a nullable nested input leaves every cell below it out, so those
                     // cells are optional whatever their own nullability.
-                    offending += collectCells(level, nf.fields(), cellPath, pathRequired && nf.nonNull(),
-                        useSiteCoordinate, outerArgName, leafPath, suppressed, lookupBoundNames,
-                        columnSlots, cells, containerSummary);
-                    yield null;
+                    collectCells(nf.fields(), cellPath, pathRequired && nf.nonNull(), outerArgName,
+                        leafPath, suppressed, lookupBoundNames, columnSlots, cells);
                 }
                 // Naming no column, it is no cell: COLUMN_UNRESOLVED in the store.
-                case InputField.UnboundField uf -> null;
-            };
-            if (refusal != null) {
-                offending++;
-                mintElementFieldRefusal(level, f, leafPath, refusal, useSiteCoordinate, outerArgName,
-                    containerSummary);
+                case InputField.UnboundField uf -> { }
             }
         }
-        return offending;
     }
 
     /**
@@ -3196,25 +3165,26 @@ class FieldBuilder {
     private record CollectedCell(CallSiteExtraction.Cell cell, List<JoinStep> reach, InputField field) {}
 
     /**
-     * The checks every column-bound element field takes, whichever table its column is on; adds the
-     * cell and returns {@code null} when it passes, or returns the refusal. {@code required} is the
-     * field's own non-nullness conjoined with every nested input's on the way down from the element.
+     * The checks every column-bound element field takes, whichever table its column is on, then adds
+     * the cell. {@code required} is the field's own non-nullness conjoined with every nested input's
+     * on the way down from the element.
      */
-    private static String addCell(List<CollectedCell> cells, InputField field, boolean list,
+    private static void addCell(List<CollectedCell> cells, InputField field, boolean list,
             boolean required, List<String> cellPath, ColumnRef column,
             CallSiteExtraction leaf, List<JoinStep> reach) {
         if (list) {
             throw storeRefusesElement(field, "LIST_ELEMENT_NOT_ONE_VALUE");
         }
+        // An input field's column is read Direct, or decoded as a node id, which is thrown above as
+        // LIST_ELEMENT_NODE_ID; implicitLeaf turns Direct into JooqConvert on an ID.
         if (!(leaf instanceof CallSiteExtraction.Direct
                 || leaf instanceof CallSiteExtraction.JooqConvert
                 || leaf instanceof CallSiteExtraction.EnumValueOf)) {
-            return "its value is read as " + leaf.getClass().getSimpleName()
-                + ", which a row cell does not take";
+            throw new IllegalStateException("element field '" + field.qualifiedName() + "' is read as "
+                + leaf.getClass().getSimpleName() + ", which a row cell does not take");
         }
         cells.add(new CollectedCell(new CallSiteExtraction.Cell(cellPath, column, leaf, required), reach,
             field));
-        return null;
     }
 
     /**
@@ -3250,17 +3220,6 @@ class FieldBuilder {
             }
         }
         return true;
-    }
-
-    /** The located diagnostic for one element field a list level's row cannot express. */
-    private void mintElementFieldRefusal(ListLevel level, InputField f, List<String> leafPath,
-            String refusal, String useSiteCoordinate, String outerArgName, String containerSummary) {
-        ctx.addDiagnostic(new ValidationError(f.qualifiedName(), Rejection.structural(
-            containerSummary + ": input field '" + f.name() + "' at occurrence '"
-            + occurrencePath(useSiteCoordinate, outerArgName, leafPath)
-            + "' is an element field of list-of-input filter field '" + level.name()
-            + "', whose elements are compared as rows: " + refusal),
-            f.location()));
     }
 
     /** The widest typed row jOOQ offers ({@code Row22}). */
@@ -5722,7 +5681,8 @@ class FieldBuilder {
                 // that accessor return (mirroring the list arm's parentKey extraction) and reads
                 // the hub FK columns off it inline. The list cardinality routes through the
                 // DataLoader-batched buildBatchedListFetcher.
-                derivePolymorphicHubSource(fieldName, accessorBaseName, fieldIsList, parentResultType);
+                derivePolymorphicHubSource(fieldName, accessorBaseName, fieldIsList,
+                    parentResultType.fqClassName());
             case GraphitronType.JooqRecordType jrt ->
                 new PolymorphicRecordParentResolution.Rejected(Rejection.structural(
                     "parent backed by jOOQ Record '" + jrt.fqClassName()
@@ -5732,27 +5692,21 @@ class FieldBuilder {
         };
     }
 
+    /**
+     * {@code parentFqClassName} is the name of the class the walk reflected the parent's type from
+     * ({@code Class.getName()} of a class the codegen loader already loaded), so it is non-null and
+     * loads again.
+     */
     private PolymorphicRecordParentResolution derivePolymorphicHubSource(
             String fieldName, String accessorBaseName, boolean fieldIsList,
-            GraphitronType.ResultType parentResultType) {
-        String parentFqClassName = switch (parentResultType) {
-            case GraphitronType.JavaRecordType jrt -> jrt.fqClassName();
-            case GraphitronType.PojoResultType prt -> prt.fqClassName();
-            case GraphitronType.JooqRecordCarrier _ -> null;
-        };
-        if (parentFqClassName == null) {
-            return new PolymorphicRecordParentResolution.Rejected(Rejection.structural(
-                "polymorphic child field '" + fieldName + "' " + POLYMORPHIC_HUB_AUTHOR_ERROR_TAIL));
-        }
-
+            String parentFqClassName) {
         Class<?> parentClass;
         try {
             // nameability: exempt (parent backing class from an already-classified type verdict)
             parentClass = Class.forName(parentFqClassName, false, ctx.codegenLoader());
         } catch (ClassNotFoundException e) {
-            return new PolymorphicRecordParentResolution.Rejected(Rejection.structural(
-                "polymorphic child field '" + fieldName + "': record-backed parent backing class '"
-                + parentFqClassName + "' could not be loaded; " + POLYMORPHIC_HUB_AUTHOR_ERROR_TAIL));
+            throw new IllegalStateException("the backing class '" + parentFqClassName + "' of the parent of"
+                + " polymorphic child field '" + fieldName + "' was reflected by the walk yet does not load", e);
         }
 
         List<AccessorMatch> matches = collectAccessorMatches(parentClass, fieldName, accessorBaseName, fieldIsList, null);

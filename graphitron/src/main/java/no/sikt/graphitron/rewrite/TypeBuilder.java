@@ -1708,10 +1708,6 @@ class TypeBuilder {
      */
     private GraphitronType buildPlainInputType(GraphQLInputObjectType inputType, String name, SourceLocation location) {
         var shape = buildInputRecordShape(name, inputType);
-        if (shape == null) {
-            return new UnclassifiedType(name, location, Rejection.structural(
-                "input-record component types could not be resolved for '" + name + "'"));
-        }
         Class<?> cls = bindings.resolveInput(name).orElse(null);
         if (cls == null) {
             return new GraphitronType.PojoInputType(name, location, null, inputType, shape);
@@ -1737,25 +1733,15 @@ class TypeBuilder {
      * {@code String} (graphql-java delivers enum values as their name string); SDL list wraps
      * compose {@code List<X>}; nested input refs resolve to the emitted record's
      * {@link ClassName} (forward-declared; javapoet does not require the class to exist at
-     * codegen). An SDL field whose scalar fails to classify surfaces as a {@code null} return,
-     * causing the caller to route the input type through {@link UnclassifiedType}.
-     *
-     * <p>Producer-side rejection: empty {@code components} fails the compact constructor on
-     * {@link InputRecordShape} (an SDL input type without fields is structurally rejected by
-     * graphql-java earlier in the pipeline, so the guard is defence in depth).
+     * codegen). An assembled schema's input type has at least one field (graphql-java refuses an
+     * empty one) and only those wrapper and leaf kinds, so every field resolves.
      */
     private InputRecordShape buildInputRecordShape(String name, GraphQLInputObjectType inputType) {
         ClassName recordClass = ClassName.get(ctx.ctx.outputPackage() + ".inputs", name);
         var fields = inputType.getFieldDefinitions();
-        if (fields.isEmpty()) {
-            return null;
-        }
         var components = new ArrayList<InputComponent>(fields.size());
         for (var f : fields) {
             var resolution = resolveInputFieldJavaType(f.getType());
-            if (resolution == null) {
-                return null;
-            }
             components.add(new InputComponent(
                 f.getName(),
                 f.getName(),
@@ -1770,9 +1756,7 @@ class TypeBuilder {
 
     /**
      * Walks an SDL {@code GraphQLInputType} (with its non-null and list wrappers) into a Java
-     * {@link TypeName} for an {@link InputComponent}. Returns {@code null} when a leaf type
-     * cannot be resolved (scalar with no classification, etc.); the caller maps that into
-     * {@link UnclassifiedType} on the parent input type.
+     * {@link TypeName} for an {@link InputComponent}.
      *
      * <p>List wrapping always boxes in {@code java.util.List}; the {@code nullable} flag tracks
      * the outermost non-null wrap on the field declaration, not on the list element.
@@ -1784,11 +1768,7 @@ class TypeBuilder {
             nullable = false;
             current = nn.getWrappedType();
         }
-        TypeName javaType = resolveInputElementJavaType(current);
-        if (javaType == null) {
-            return null;
-        }
-        return new InputFieldTypeResolution(javaType, nullable);
+        return new InputFieldTypeResolution(resolveInputElementJavaType(current), nullable);
     }
 
     private TypeName resolveInputElementJavaType(GraphQLType type) {
@@ -1798,7 +1778,6 @@ class TypeBuilder {
         }
         if (current instanceof GraphQLList list) {
             TypeName elem = resolveInputElementJavaType(list.getWrappedType());
-            if (elem == null) return null;
             return ParameterizedTypeName.get(ClassName.get(List.class), elem);
         }
         if (current instanceof GraphQLInputObjectType nested) {
@@ -1832,7 +1811,9 @@ class TypeBuilder {
             }
             return ClassName.get(Object.class);
         }
-        return null;
+        // An input type's fields are input objects, enums, scalars and their list and non-null
+        // wrappings, each handled above.
+        throw new IllegalStateException("input type '" + type + "' is no input kind graphql-java admits");
     }
 
     /**

@@ -877,17 +877,14 @@ public class GraphitronSchemaBuilder {
      * <p>Names starting with {@code _} are skipped on both sides, mirroring the generator's own
      * registration filter: federation injects those types after {@code schemaBuilder.build()}.
      *
-     * <p>Rejection arms. A referenced-but-unregistered scalar behind a synthesised surface is a
-     * <em>generator</em> defect, not an authoring mistake, so the diagnostic names the referencing
-     * coordinate and the missing scalar and says so plainly rather than borrowing the
-     * author-actionable "give X a binding" shape. A name that already carries an
-     * {@link UnclassifiedType} row is suppressed: that is the author-caused case
-     * ({@code classifyScalarType}'s rejected arms), it already has its own richer report, and the
-     * guard must not double-report it.
+     * <p>A referenced-but-unregistered scalar is a generator bug, not an authoring mistake: every
+     * scalar the SDL declares or names is classified, and the demand sweep in
+     * {@code ConnectionPromoter} registers the ones a synthesised surface mints, so no schema
+     * reaches it and it throws. A name that already carries an {@link UnclassifiedType} row is
+     * skipped: that is the author-caused case ({@code classifyScalarType}'s rejected arms), which
+     * has its own report.
      *
-     * <p>Package-private rather than private so the generator-defect arm is reachable from a test:
-     * once the demand sweep in {@code ConnectionPromoter} is in place no SDL fixture produces that
-     * arm, so the only way to exercise it is a hand-built model row.
+     * <p>Package-private so a test can drive the throw over a hand-built model row.
      */
     static void rejectUnregisteredScalarReferences(BuildContext ctx, GraphQLSchema rebuiltAssembled) {
         // The registered set is re-derived by the same filter GraphitronSchemaClassGenerator's
@@ -903,7 +900,6 @@ public class GraphitronSchemaBuilder {
         // The generator's loop leaves a generated scalar to the store-rendered unit, which registers
         // every one the store states; each is registered whatever the walk made of it.
         registered.addAll(ctx.generatedScalars);
-        var reported = new LinkedHashSet<String>();
         for (var entry : ctx.types.entrySet()) {
             String typeName = entry.getKey();
             if (typeName.startsWith("_")) continue;
@@ -916,16 +912,16 @@ public class GraphitronSchemaBuilder {
                 : variant instanceof CarriesObjectForm carrier ? carrier.schemaType() : null;
             if (form instanceof GraphQLFieldsContainer fields) {
                 for (var field : fields.getFieldDefinitions()) {
-                    checkScalarReference(ctx, rebuiltAssembled, registered, reported,
+                    checkScalarReference(ctx, rebuiltAssembled, registered,
                         typeName + "." + field.getName(), field.getType());
                     for (var arg : field.getArguments()) {
-                        checkScalarReference(ctx, rebuiltAssembled, registered, reported,
+                        checkScalarReference(ctx, rebuiltAssembled, registered,
                             typeName + "." + field.getName() + "(" + arg.getName() + ":)", arg.getType());
                     }
                 }
             } else if (form instanceof GraphQLInputObjectType input) {
                 for (var field : input.getFieldDefinitions()) {
-                    checkScalarReference(ctx, rebuiltAssembled, registered, reported,
+                    checkScalarReference(ctx, rebuiltAssembled, registered,
                         typeName + "." + field.getName(), field.getType());
                 }
             }
@@ -943,16 +939,14 @@ public class GraphitronSchemaBuilder {
                 if (scalarName == null
                     || ScalarTypeResolver.isSpecBuiltIn(scalarName)
                     || ScalarTypeResolver.isFederationNamespaceScalar(scalarName)) continue;
-                checkScalarReference(ctx, rebuiltAssembled, registered, reported,
+                checkScalarReference(ctx, rebuiltAssembled, registered,
                     "@" + dir.getName() + "(" + arg.getName() + ":)", arg.getType());
             }
         }
     }
 
     /**
-     * Registers a diagnostic when {@code type}'s named base is a scalar with no registration row.
-     * At most one per missing scalar name ({@code reported} is the dedup): the fix is one
-     * registration, and every coordinate referencing it would otherwise repeat the same report.
+     * Throws when {@code type}'s named base is a scalar with no registration row.
      *
      * <p>Scalar-hood is read three ways because a referenced scalar need not be in the schema at
      * all: an instance in the rebuilt schema settles it, a spec built-in name settles it without
@@ -964,7 +958,7 @@ public class GraphitronSchemaBuilder {
      */
     private static void checkScalarReference(
             BuildContext ctx, GraphQLSchema rebuiltAssembled, Set<String> registered,
-            Set<String> reported, String coordinate, GraphQLType type) {
+            String coordinate, GraphQLType type) {
         String scalarName = referencedTypeName(type);
         if (scalarName == null || scalarName.startsWith("_") || registered.contains(scalarName)) return;
         boolean isScalar = rebuiltAssembled.getType(scalarName) instanceof GraphQLScalarType
@@ -972,17 +966,10 @@ public class GraphitronSchemaBuilder {
             || ScalarTypeResolver.isFederationNamespaceScalar(scalarName);
         if (!isScalar) return;
         if (ctx.types.get(scalarName) instanceof UnclassifiedType) return;
-        if (!reported.add(scalarName)) return;
-        ctx.addDiagnostic(ValidationError.forType(scalarName,
-            Rejection.invalidSchema(
-                "scalar '" + scalarName + "' is referenced by '" + coordinate + "' in the schema "
-                + "Graphitron is about to emit, but no scalar registration was resolved for it, so "
-                + "the generated schema class would name it through a type reference with no "
-                + "matching additionalType and assembly would fail with \"type " + scalarName
-                + " not found in schema\". This is a generator defect rather than a schema-authoring "
-                + "mistake: the surface referencing the scalar is one Graphitron synthesised. "
-                + "Please report it."),
-            null));
+        throw new IllegalStateException("scalar '" + scalarName + "' is referenced by '" + coordinate
+            + "' in the schema Graphitron is about to emit, but no scalar registration was resolved for"
+            + " it, so assembly of the generated schema would fail with \"type " + scalarName
+            + " not found in schema\"");
     }
 
     /**

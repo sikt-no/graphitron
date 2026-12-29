@@ -18,11 +18,13 @@ import java.util.List;
 import static no.sikt.graphitron.rewrite.validation.FieldValidationTestHelper.schema;
 import static no.sikt.graphitron.rewrite.validation.FieldValidationTestHelper.validate;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The record-read leaf's cross-axis gating rule: each {@link ValueLocator} arm is only
- * admissible under the parent source-object shape whose cast the emitter's corresponding read
- * arm performs. One positive and one negative case per constrained arm, plus the unconstrained
+ * The record-read leaf's cross-axis invariant: each {@link ValueLocator} arm is only admissible
+ * under the parent source-object shape whose cast the emitter's corresponding read arm performs.
+ * The classifier picks the arm from that same parent verdict, so a mismatch is a classifier bug
+ * and throws. One positive and one negative case per constrained arm, plus the unconstrained
  * {@link ValueLocator.DefaultRead}.
  */
 @UnitTier
@@ -64,19 +66,22 @@ class RecordReadFieldValidationTest {
     }
 
     @Test
-    void typedColumnUnderClassBackedParent_rejected() {
+    void typedColumnUnderClassBackedParent_throws() {
         var parent = new GraphitronType.PojoResultType.Backed("Film", null, "fake.FilmDto");
-        var errors = validateUnder(parent, new ValueLocator.TypedColumn(new ColumnRef("title", "TITLE", "java.lang.String")));
-        assertThat(errors).extracting(ValidationError::message).anyMatch(m ->
-            m.contains("Film.title") && m.contains("TypedColumn") && m.contains("Backed"));
+        assertThatThrownBy(() -> validateUnder(parent, new ValueLocator.TypedColumn(new ColumnRef("title", "TITLE", "java.lang.String"))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Film.title")
+            .hasMessageContaining("TypedColumn")
+            .hasMessageContaining("Backed");
     }
 
     @Test
-    void typedColumnUnderTableRecordParentWithoutResolvedTable_rejected() {
+    void typedColumnUnderTableRecordParentWithoutResolvedTable_throws() {
         var parent = new GraphitronType.JooqTableRecordType("Film", null, "fake.tables.records.FilmRecord", null);
-        var errors = validateUnder(parent, new ValueLocator.TypedColumn(new ColumnRef("title", "TITLE", "java.lang.String")));
-        assertThat(errors).extracting(ValidationError::message).anyMatch(m ->
-            m.contains("Film.title") && m.contains("TypedColumn"));
+        assertThatThrownBy(() -> validateUnder(parent, new ValueLocator.TypedColumn(new ColumnRef("title", "TITLE", "java.lang.String"))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Film.title")
+            .hasMessageContaining("TypedColumn");
     }
 
     @Test
@@ -88,11 +93,12 @@ class RecordReadFieldValidationTest {
     }
 
     @Test
-    void javaAccessorUnderJooqRecordParent_rejected() {
+    void javaAccessorUnderJooqRecordParent_throws() {
         var parent = new GraphitronType.JooqRecordType("Film", null, "org.jooq.Record");
-        var errors = validateUnder(parent, new ValueLocator.JavaAccessor(anyAccessor()));
-        assertThat(errors).extracting(ValidationError::message).anyMatch(m ->
-            m.contains("Film.title") && m.contains("JavaAccessor"));
+        assertThatThrownBy(() -> validateUnder(parent, new ValueLocator.JavaAccessor(anyAccessor())))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Film.title")
+            .hasMessageContaining("JavaAccessor");
     }
 
     @Test
@@ -104,11 +110,12 @@ class RecordReadFieldValidationTest {
     }
 
     @Test
-    void byNameUnderClassBackedParent_rejected() {
+    void byNameUnderClassBackedParent_throws() {
         var parent = new GraphitronType.JavaRecordType("Film", null, "fake.FilmDto");
-        var errors = validateUnder(parent, new ValueLocator.ByName("title"));
-        assertThat(errors).extracting(ValidationError::message).anyMatch(m ->
-            m.contains("Film.title") && m.contains("ByName"));
+        assertThatThrownBy(() -> validateUnder(parent, new ValueLocator.ByName("title")))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Film.title")
+            .hasMessageContaining("ByName");
     }
 
     @Test

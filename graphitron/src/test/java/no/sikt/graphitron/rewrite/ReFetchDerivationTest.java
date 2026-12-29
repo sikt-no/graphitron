@@ -42,13 +42,13 @@ class ReFetchDerivationTest {
 
         // The dispatchPerformsReFetch mirror was retired (the reentry emit routes on the
         // model facts, so the per-leaf enumeration became a second derivation of the same facts);
-        // its replacement is the implementedness guard — a site-level reentry classification on a
-        // leaf outside the implemented shapes fails at validate time. No current leaf can fire it
-        // (the sealed hierarchy admits no such combination), so the corpus assertion is that the
-        // guard stays quiet on every implemented reentry shape.
+        // its replacement is the reentry invariant: a site-level reentry classification on a leaf
+        // outside the implemented shapes throws at validate time. No current leaf can fire it
+        // (the sealed hierarchy admits no such combination), so the corpus assertion is that
+        // validation runs through every implemented reentry shape.
         assertThat(validate(schema))
             .extracting(ValidationError::message)
-            .noneMatch(m -> m.contains("carries no reentry emit"));
+            .noneMatch(m -> m.contains("carries no DataLoader"));
     }
 
     private static final String RECORD_SOURCE_SINGLE = """
@@ -93,11 +93,11 @@ class ReFetchDerivationTest {
         assertThat(film.emitsKeyedReQuery()).isTrue();
         assertThat(films.emitsKeyedReQuery()).isTrue();
 
-        // The reentry implementedness guard (the retired mirror's replacement) stays quiet on
+        // The reentry invariant (the retired mirror's replacement) holds on
         // the Record-source family: both carriers are BatchKeyField-backed implemented shapes.
         assertThat(validate(single)).extracting(ValidationError::message)
-            .noneMatch(m -> m.contains("carries no reentry emit"));
+            .noneMatch(m -> m.contains("carries no DataLoader"));
         assertThat(validate(list)).extracting(ValidationError::message)
-            .noneMatch(m -> m.contains("carries no reentry emit"));
+            .noneMatch(m -> m.contains("carries no DataLoader"));
     }
 }

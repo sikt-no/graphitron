@@ -12,7 +12,6 @@ import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ResultKeyAliasedField;
-import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 import no.sikt.graphitron.rewrite.model.SqlGeneratingField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.TableBackedType;
@@ -329,7 +328,7 @@ public class GraphitronSchemaValidator {
     }
 
     private void validateField(GraphitronField field, GraphitronSchema schema, Map<String, GraphitronType> types, List<ValidationError> errors) {
-        validateVariantSpecific(field, schema, types, null, errors);
+        validateVariantSpecific(field, schema, types, errors);
     }
 
     /**
@@ -344,51 +343,30 @@ public class GraphitronSchemaValidator {
      * so every per-variant check was shadowed at nested depth by the blanket nested-depth
      * deferral; a leaf admitted there would have reached the emitter unchecked.
      *
-     * <p>{@code nestedAnchor} is the enclosing {@link ChildField.NestingField}'s table-bound
-     * return type when the field sits at nested depth, and {@code null} at ordinary depth. A
-     * plain-object nesting type carries no {@code @table} of its own and inherits the anchor's
-     * table context, so an arm that asks "is there a table behind this field" cannot read the
-     * immediate parent type and must read the anchor; see {@link #validateColumnBackedField}.
-     *
-     * <p>The two guards ahead of the switch and the two cross-cutting checks after it belong at
-     * every depth, so they moved in here whole rather than staying behind at the top level:
+     * <p>The guards ahead of the switch and the cross-cutting checks after it belong at every
+     * depth, so they moved in here whole rather than staying behind at the top level:
      *
      * <ul>
      *   <li>The array-typed DataLoader-key guard is live at nested depth. {@code BatchedTableField}
      *       implements {@link no.sikt.graphitron.rewrite.model.BatchKeyField} and its Table-sourced
      *       arm is already admitted under a nesting field, so a nested batched leaf keyed on an
      *       array column mis-batched silently while the guard ran only at the top level.</li>
-     *   <li>The reentry implementedness guard fires on no current leaf at any depth (the sealed
-     *       hierarchy admits no such combination); running it uniformly is what keeps that true
-     *       as new arms land, which is the guard's whole job.</li>
+     *   <li>The reentry invariant: the only leaf whose value comes from a received record and lands
+     *       on a catalog table is {@code BatchedTableField}, a {@code BatchKeyField}, so a leaf
+     *       minting the keyed re-query without carrying a DataLoader is a classifier bug, thrown
+     *       rather than reported.</li>
      * </ul>
      */
     private void validateVariantSpecific(GraphitronField field, GraphitronSchema schema,
             Map<String, GraphitronType> types,
-            ReturnTypeRef.TableBoundReturnType nestedAnchor,
             List<ValidationError> errors) {
-        // Reentry implementedness guard: a leaf that derives site-level reentry
-        // (emitsKeyedReQuery) without being one of the shapes the reentry emit handles
-        // (the DataLoader-backed BatchKeyField leaves) must fail at validate time,
-        // not reach the generator. No current leaf can fire this (the sealed hierarchy admits no
-        // such combination); preserving that state is the guard's job.
+        // The keyed re-query is emitted only for the DataLoader-backed leaves, and the one leaf that
+        // mints it (a record-sourced child landing on a catalog table) is BatchedTableField.
         if (field instanceof no.sikt.graphitron.rewrite.model.OutputField out
                 && out.emitsKeyedReQuery()
                 && !(field instanceof no.sikt.graphitron.rewrite.model.BatchKeyField)) {
-            var memberKinds = schema
-                .operationMembersOf(graphql.schema.FieldCoordinates.coordinates(
-                    out.parentTypeName(), out.name()))
-                .stream()
-                .map(m -> m.kind().name())
-                .toList();
-            errors.add(new ValidationError(
-                out.qualifiedName(),
-                Rejection.invalidSchema("Field '" + out.qualifiedName() + "': site-level reentry "
-                    + "(a reentry member among " + memberKinds + " x target " + out.target()
-                    + ") on " + out.getClass().getSimpleName() + ", which carries no reentry emit — "
-                    + "the keyed re-query is emitted only for DataLoader-backed leaves and "
-                    + "projected/discriminated DML arms"),
-                out.location()));
+            throw new IllegalStateException("'" + out.qualifiedName() + "' mints the keyed re-query on "
+                + out.getClass().getSimpleName() + ", which carries no DataLoader to emit it");
         }
         // An array-typed column used as a DataLoader batch key (@splitQuery / SourceKey key
         // element) would key the RowN / Set<K> tuple by array reference identity, so equal-content
@@ -417,7 +395,7 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.QueryField.QueryUnionField f         -> validateQueryUnionField(f, errors);
             case no.sikt.graphitron.rewrite.model.MutationField.MutationRoutineWriteField f    -> {} // RoutineDirectiveResolver pins routine resolution + arg binding at classify time; RoutineChain's compact constructor and the leaf's own pins (hops non-empty, terminus rule, ColumnPairs hop 0 via the classifier's re-read-anchor verdict) carry the structural shape
             case no.sikt.graphitron.rewrite.model.MutationField.MutationRoutineWriteRecordField f -> {} // Narrow ResultReturnType + Mapped channel + the compact ctor's two-statements pins (pairs non-empty, name-matched, target side == target PK) carry the structural shape; the classify-time rejections (scan rejects, the D7 non-null data field, the unmatched-PK keying, the fourth-cell directive conflict) surface as UnclassifiedField through validateUnclassifiedField, per the validator-mirrors-classifier rule
-            case no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField f       -> validateColumnBackedField(f, types, nestedAnchor, errors);
+            case no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField f       -> validateColumnBackedField(f, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedReferenceField f -> validateColumnBackedReferenceField(f, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.ParticipantColumnReferenceField f -> {} // structural; the interface fetcher's subselect materialises and aliases the value
             case no.sikt.graphitron.rewrite.model.ChildField.TableField f              -> validateTableField(f, types, errors);
@@ -433,11 +411,11 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.ChildField.PivotSlotField f          -> {} // readName-only leaf; every pivot admission check fires at classify time (PivotError via UnclassifiedField), and the consuming leaf's validatePivotSpec walks the slots
             case no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdField f -> {} // Narrow ScalarReturnType + SourceKey compact-constructor invariants (ResultRowWalk, Wrap.TableRecord) pin the structural shape; admission-time checks (encoder-pins-to-producer-table, @node resolution) live in the serviceEmitted classifier branch
             case no.sikt.graphitron.rewrite.model.ChildField.RecordCompositeField f    -> {} // Narrow ResultReturnType + non-null fqClassName / envelope compact-constructor invariants pin the structural shape; the near-miss rejections (mismatched producer, a @field child neither @table-backed nor a resolvable composite accessor, the re-leveled cardinality mismatch) fire at classify time as UnclassifiedField (accessor-mismatch / the composite-carrier cardinality reject; a mismatched producer is the store's TYPE_BACKING_CONTESTED), surfaced via validateUnclassifiedField
-            case no.sikt.graphitron.rewrite.model.ChildField.RecordReadField f         -> validateRecordReadField(f, types, errors);
+            case no.sikt.graphitron.rewrite.model.ChildField.RecordReadField f         -> requireLocatorFitsParent(f, types);
             case no.sikt.graphitron.rewrite.model.ChildField.ComputedField f           -> validateComputedField(f, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.ErrorsField f             -> {} // structural; @error type checks already ran at classify time
             case no.sikt.graphitron.rewrite.model.InputField.ColumnBackedField f     -> {} // column resolution guaranteed by the builder; arity/extraction invariants enforced by the record ctor
-            case no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField f -> validateInputColumnBackedReferenceField(f, errors);
+            case no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField f -> {} // a plain @reference filter path may carry any hop kind the reach emission dispatches on; a @nodeId leaf's path holds foreign-key hops only (NodeIdLeafResolver)
             case no.sikt.graphitron.rewrite.model.InputField.NestingField f          -> validateInputNestingField(f, errors);
             case no.sikt.graphitron.rewrite.model.InputField.UnboundField f          -> {} // a genuine miss with no @condition of its own; the cascade verdict is use-keyed and minted by the consumer walk
             case no.sikt.graphitron.rewrite.model.InputField.ConditionOwnedField f   -> {} // the field's own @condition method owns the predicate; the carrier's compact constructor pins the shape and the store owns the write-side refusals
@@ -632,27 +610,8 @@ public class GraphitronSchemaValidator {
     private void validateQueryUnionField(no.sikt.graphitron.rewrite.model.QueryField.QueryUnionField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
     }
-    /**
-     * {@code nestedAnchor} non-null means the leaf sits under a {@link ChildField.NestingField},
-     * where the immediate parent type is the plain-object nesting type. That type classifies as
-     * {@link GraphitronType.NestingType} and carries no {@code @table} of its own: it inherits
-     * the anchor's table context, and the leaf's columns resolved against that table. So the
-     * parent-type read below answers the wrong question at nested depth, and reading the anchor
-     * instead answers the right one, {@link ReturnTypeRef.TableBoundReturnType} being table-bound
-     * by construction (its {@code table} is always fully resolved, or the containing field would
-     * have classified as {@code UnclassifiedField}).
-     */
     private void validateColumnBackedField(no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField field,
-            Map<String, GraphitronType> types,
-            ReturnTypeRef.TableBoundReturnType nestedAnchor,
             List<ValidationError> errors) {
-        if (nestedAnchor == null && !(types.get(field.parentTypeName()) instanceof GraphitronType.TableBackedType)) {
-            errors.add(new ValidationError(
-                field.qualifiedName(),
-            Rejection.invalidSchema("Field '" + field.qualifiedName() + "': @column is not valid on a non-table-backed type"),
-                field.location()
-            ));
-        }
         // The record's compact constructor enforces the arity floor and the composite-implies-
         // NodeIdEncodeKeys narrowing; the upper bound matches the RecordN / RowN ceiling
         // (jOOQ's 22-slot cap). Any breach indicates a classifier bug.
@@ -750,7 +709,7 @@ public class GraphitronSchemaValidator {
         // NestingField.nestedFields(), not in schema.fields()). Walk them here — this is the
         // integration point the emitter's projection helper relies on for unreachability of its
         // fallthrough arm.
-        walkNestedVariants(field.nestedFields(), schema, types, field.returnType(), errors);
+        walkNestedVariants(field.nestedFields(), schema, types, errors);
     }
 
     /**
@@ -780,9 +739,7 @@ public class GraphitronSchemaValidator {
      * {@code UnclassifiedField}; what remains checkable on the classified leaf is the
      * distinct-token invariant (the emitter would otherwise project two identical aggregates
      * under different aliases) plus the slot leaves' own validation, routed through the same
-     * {@link #validateVariantSpecific} the top-level walk and the nested walk use. A slot sits at
-     * ordinary depth (its parent is the {@code @pivot} coordinate's own type, table-backed), so it
-     * passes no nesting anchor.
+     * {@link #validateVariantSpecific} the top-level walk and the nested walk use.
      */
     private void validatePivotSpec(no.sikt.graphitron.rewrite.model.ChildField.PivotSpecField field,
             GraphitronSchema schema, Map<String, GraphitronType> types, List<ValidationError> errors) {
@@ -799,15 +756,14 @@ public class GraphitronSchemaValidator {
             }
         });
         for (var slot : field.spec().slots()) {
-            validateVariantSpecific(slot, schema, types, null, errors);
+            validateVariantSpecific(slot, schema, types, errors);
         }
     }
 
     /**
      * Validates the leaves of a {@link ChildField.NestingField}, recursively. Each non-nesting leaf
      * runs the full {@link #validateVariantSpecific} pass plus the nested-depth wireability gate;
-     * each nested nesting field runs its own {@link #validateNestingFieldShape} and hands its
-     * return type down as the anchor for its own leaves.
+     * each nested nesting field runs its own {@link #validateNestingFieldShape} and descends.
      *
      * <p>Nesting fields are not routed through {@link #validateVariantSpecific}: its
      * {@code NestingField} arm walks the subtree, which would re-enter this walk and double-report
@@ -815,14 +771,13 @@ public class GraphitronSchemaValidator {
      */
     private void walkNestedVariants(List<ChildField> fields, GraphitronSchema schema,
             Map<String, GraphitronType> types,
-            ReturnTypeRef.TableBoundReturnType anchor,
             List<ValidationError> errors) {
         for (var f : fields) {
             if (f instanceof ChildField.NestingField nf) {
                 validateNestingFieldShape(nf, errors);
-                walkNestedVariants(nf.nestedFields(), schema, types, nf.returnType(), errors);
+                walkNestedVariants(nf.nestedFields(), schema, types, errors);
             } else {
-                validateVariantSpecific(f, schema, types, anchor, errors);
+                validateVariantSpecific(f, schema, types, errors);
                 validateVariantIsSupportedAtNestedDepth(f, errors);
             }
         }
@@ -909,9 +864,10 @@ public class GraphitronSchemaValidator {
      *       because the one shared nested-type fetchers class reads through jOOQ's name-based typed
      *       {@code Record.get(Field)} and a wiring emitted with the representative's {@code Field<T>}
      *       must resolve against any anchor's {@code Record}.</li>
-     *   <li>{@link ChildField.TableField}: compares {@code filters()}, because one generated condition
-     *       method serves every reuse site; skips {@code joinPath} / {@code orderBy} /
-     *       {@code pagination}, whose projection unit is minted per anchor.</li>
+     *   <li>{@link ChildField.TableField}: compares nothing; its {@code filters()}, which one
+     *       generated condition method serves at every reuse site, resolve from the declaration and
+     *       the return table alone, and {@code joinPath} / {@code orderBy} / {@code pagination} are
+     *       minted per anchor.</li>
      *   <li>{@link ResultKeyAliasedField} projected leaves ({@link ChildField.ComputedField},
      *       {@link ChildField.ColumnBackedReferenceField}): compares {@code domainReturnType()} and,
      *       for the reference half, the {@code joinPath()} terminus, because the shared fetchers class
@@ -1013,14 +969,10 @@ public class GraphitronSchemaValidator {
             var of = otherByName.get(name);
             String coord = otherParent + "." + other.name();
             if (of == null) {
-                errors.add(new ValidationError(
-                    coord,
-            Rejection.structural("Nested type '" + nestedTypeName + "' shared across '" + repParent
-                        + "' and '" + otherParent + "': field '" + name
-                        + "' exists on the first but not the second"),
-                    other.location()
-                ));
-                continue;
+                // A nesting field's members are its type's fields bar the @service ones, so two
+                // nesting fields of one type always carry the same names.
+                throw new IllegalStateException("nested type '" + nestedTypeName + "' carries field '"
+                    + name + "' under '" + repParent + "' but not under '" + otherParent + "'");
             }
             if (!rf.getClass().equals(of.getClass())) {
                 // A membership split on ResultKeyAliasedField is not an authored mistake, so it is
@@ -1066,28 +1018,18 @@ public class GraphitronSchemaValidator {
                 }
                 // Same columns, different Java types is the store's NESTING_SLOT_TYPES_DIFFER,
                 // refused before the walk reads the nesting type.
-            } else if (rf instanceof ChildField.TableField rtf && of instanceof ChildField.TableField otf) {
+            } else if (rf instanceof ChildField.TableField && of instanceof ChildField.TableField) {
                 // TableField's join topology is safe to share across parents: each parent's $project
                 // emits its own DSL.multiset arm (per-parent joinPath / orderBy / pagination are
                 // intentionally not compared), and the reified projected read (the plan-derived projected dispatch) reads
                 // by field name from the source Record without consulting the outer parent table;
                 // returnType() derives from the single SDL declaration on the shared nested type and
-                // is identical by construction. The FILTERS are not per-parent any more: one condition
-                // glue method per nested coordinate serves every reuse site, so the sites must agree
-                // on the filter list (the condition producer's dedup fails hard on the same fact; this
-                // is the build-boundary mirror that names the diverging parents). A reference
-                // that counts toward an inner nesting field's presence check is the exception the
-                // NestingField arm below holds to the same columns at every site.
-                if (!rtf.filters().equals(otf.filters())) {
-                    errors.add(new ValidationError(
-                        coord,
-            Rejection.structural("Nested type '" + nestedTypeName + "' shared across '" + repParent
-                            + "' and '" + otherParent + "': field '" + name
-                            + "' classifies different condition filters at the two reuse sites, and "
-                            + "one generated condition method serves every site"),
-                        other.location()
-                    ));
-                }
+                // is identical by construction. So are the filters, which one condition glue method
+                // per nested coordinate serves at every reuse site: they resolve from the declaration
+                // against the return table, never against the parent. A reference that counts toward
+                // an inner nesting field's presence check is the exception the NestingField arm below
+                // holds to the same columns at every site. The arm stays so a TableField never falls
+                // into the ResultKeyAliasedField arm below.
             } else if (rf instanceof ChildField.NestingField rnf && of instanceof ChildField.NestingField onf) {
                 // Two-level nesting: recurse so divergent inner columns don't slip past the
                 // outer class-equality check. Thread the outer @table parent names so inner
@@ -1100,8 +1042,7 @@ public class GraphitronSchemaValidator {
                 }
             } else if (rf instanceof ResultKeyAliasedField && !(rf instanceof ChildField.PivotField)) {
                 // MUST STAY BELOW THE TableField ARM. TableField is a ResultKeyAliasedField too, so
-                // an arm placed above it swallows it and its filters() comparison silently stops
-                // running; the negative test on that message is what holds this ordering.
+                // an arm placed above it would compare it as a projected leaf.
                 //
                 // The projected leaves ColumnBackedReferenceField and ComputedField need no emitter
                 // work to be shared: every address they mint under a nested type carries the anchor
@@ -1194,18 +1135,6 @@ public class GraphitronSchemaValidator {
                 ));
             }
         }
-        String coord = otherParent + "." + other.name();
-        for (var name : otherByName.keySet()) {
-            if (!repByName.containsKey(name)) {
-                errors.add(new ValidationError(
-                    coord,
-            Rejection.structural("Nested type '" + nestedTypeName + "' shared across '" + repParent
-                        + "' and '" + otherParent + "': field '" + name
-                        + "' exists on the second but not the first"),
-                    other.location()
-                ));
-            }
-        }
     }
 
     /**
@@ -1222,22 +1151,19 @@ public class GraphitronSchemaValidator {
         return ((JoinStep.HasTargetTable) joinPath.get(joinPath.size() - 1)).targetTable();
     }
     /**
-     * The record-read leaf's cross-axis gating rule: each {@link ValueLocator} arm is only
+     * The record-read leaf's cross-axis invariant: each {@link ValueLocator} arm is only
      * admissible under the parent source-object shape whose cast the emitter's corresponding
      * read arm performs ({@code FetcherEmitter.recordReadBinding}). The leaf cannot carry the
-     * parent classification, so a compact constructor cannot see this; checking it here is what
-     * makes the emitter's parent-shape casts guaranteed by a checked fact instead of
-     * construction-site coincidence. {@link ValueLocator.DefaultRead} is unconstrained:
-     * graphitron locates nothing, so no cast depends on the parent shape.
-     *
-     * <p>Accessor-resolution rejection routes through {@code UnclassifiedField} at classify time
-     * (FieldBuilder), so the {@link ValueLocator.JavaAccessor} arm is statically
-     * {@code AccessorResolution.Resolved}.
+     * parent classification, so a compact constructor cannot see this. The classifier picks the
+     * arm from the very parent verdict checked here, so a mismatch is a classifier bug and throws.
+     * {@link ValueLocator.DefaultRead} is unconstrained: graphitron locates nothing, so no cast
+     * depends on the parent shape.
      */
-    private void validateRecordReadField(no.sikt.graphitron.rewrite.model.ChildField.RecordReadField field,
-            Map<String, GraphitronType> types, List<ValidationError> errors) {
+    private static void requireLocatorFitsParent(no.sikt.graphitron.rewrite.model.ChildField.RecordReadField field,
+            Map<String, GraphitronType> types) {
         var parent = types.get(field.parentTypeName());
-        if (parent == null) return;
+        // A parent demoted after its fields classified is reported by the unclassified-type pass.
+        if (!(parent instanceof GraphitronType.ResultType)) return;
         String incompatible = switch (field.locator()) {
             case ValueLocator.TypedColumn ignored ->
                 parent instanceof GraphitronType.JooqTableRecordType jtrt && jtrt.table() != null
@@ -1255,50 +1181,15 @@ public class GraphitronSchemaValidator {
             case ValueLocator.DefaultRead ignored -> null;
         };
         if (incompatible != null) {
-            errors.add(new ValidationError(
-                field.qualifiedName(),
-                Rejection.structural("Field '" + field.qualifiedName() + "': " + incompatible
-                    + "; parent type '" + field.parentTypeName() + "' classifies as "
-                    + parent.getClass().getSimpleName()),
-                field.location()
-            ));
+            throw new IllegalStateException("'" + field.qualifiedName() + "': " + incompatible
+                + "; parent type '" + field.parentTypeName() + "' classifies as "
+                + parent.getClass().getSimpleName());
         }
     }
 
     private void validateComputedField(no.sikt.graphitron.rewrite.model.ChildField.ComputedField field, List<ValidationError> errors) {
         // An @externalField writing a @reference path is the store's EXTERNAL_FIELD_PATH_UNSUPPORTED.
         validateReferencePath(field.qualifiedName(), field.location(), field.joinPath(), errors);
-    }
-    private static void validateInputColumnBackedReferenceField(no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField field, List<ValidationError> errors) {
-        // Column and join path resolution is guaranteed by the builder (unresolved → UnclassifiedType).
-        //
-        // A plain @reference filter path may carry any hop kind the path parser mints: the reach
-        // emission dispatches per hop on the On seal, so a developer-supplied predicate hop
-        // correlates through its two-argument call. There is no check for that shape here, and its
-        // absence is the contract; the pipeline cases on both filter surfaces are its enforcer.
-        //
-        // What stays closed is the FK-target @nodeId + @condition shape below. This is a policy
-        // deferral, not an emitter precondition: that carrier binds *decoded id columns* to the
-        // path's FK slots, a different mechanism from a wire value compared against a terminal
-        // column, and nobody has designed what a predicate hop means for it. So it is stated as a
-        // deferral and the pinned validator case stands on its own rather than riding an
-        // FK-only-reach invariant the emitter no longer has.
-        if (field.condition().isPresent() && !field.joinPath().isEmpty()
-                && field.joinPath().stream().anyMatch(h -> !(h instanceof no.sikt.graphitron.rewrite.model.JoinStep.Hop hh && hh.on() instanceof no.sikt.graphitron.rewrite.model.On.ColumnPairs))) {
-            errors.add(new ValidationError(
-                field.qualifiedName(),
-                Rejection.deferred("Input field '" + field.qualifiedName()
-                    + "': @condition on " + (field.isComposite()
-                        ? "a composite-key FK-target @nodeId field"
-                        : "an FK-target @nodeId field")
-                    + " requires a foreign-key join path; the resolved path contains a "
-                    + "non-foreign-key hop, which is not yet supported for this carrier. The "
-                    + "decoded id columns bind to the path's foreign-key slots, so a "
-                    + "developer-supplied predicate hop has nothing to bind them to; a plain "
-                    + "`@reference` filter on the same path is supported."),
-                field.location()
-            ));
-        }
     }
     private void validateInputNestingField(no.sikt.graphitron.rewrite.model.InputField.NestingField field, List<ValidationError> errors) {
         // Nested field columns are resolved at classification time; no additional structural checks needed.

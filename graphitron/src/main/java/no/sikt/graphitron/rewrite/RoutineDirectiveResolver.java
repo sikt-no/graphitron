@@ -252,13 +252,8 @@ final class RoutineDirectiveResolver {
                 if (isRoot) {
                     continue;
                 }
-                if (standingTableSqlName == null) {
-                    // A record-backed parent: the column would be one of the record's accessors,
-                    // which a routine cannot bind yet.
-                    return new NodeResolved.Rejected(Rejection.deferred("@routine binds parameter '"
-                        + param.name() + "' to '" + sigils.get(param.name()).raw()
-                        + "' under a parent without a catalog table, which is not yet supported"));
-                }
+                // Off a root the chain stands on a table: a child @routine is walked only under a
+                // table-backed parent, and every node after its head is a catalog or routine table.
                 var column = ctx.catalog.resolveColumn(standingTableSqlName, columnName);
                 if (column.isEmpty()) {
                     throw new IllegalStateException("@routine on " + parentTypeName + "." + fieldDef.getName()
