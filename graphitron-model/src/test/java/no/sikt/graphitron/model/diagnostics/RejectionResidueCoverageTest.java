@@ -270,11 +270,6 @@ class RejectionResidueCoverageTest {
             return new no.sikt.graphitron.model.diagnostics.ReflectionError.ParameterNamesMissing(
                 "com.example.Svc", "getFilm");
         }
-        if (permit == no.sikt.graphitron.model.diagnostics.ReflectionError.AmbiguousMethod.class) {
-            return new no.sikt.graphitron.model.diagnostics.ReflectionError.AmbiguousMethod(
-                "com.example.Svc", "getFilm",
-                List.of("getFilm(java.lang.String)", "getFilm(java.lang.String, int)"));
-        }
         // WireCoercionError sub-seal of AuthorError. One sample per arm; the residue loader's
         // switch on Rejection.AuthorError catches them uniformly (Error severity), and lspCodeOf
         // forwards each arm's stable graphitron.wire-coercion.* code.

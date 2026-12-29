@@ -44,6 +44,21 @@ public final class FilmExtensions {
     }
 
     /**
+     * Returns the film's title upper-cased and trimmed. A private helper shares the name: the
+     * store reads public methods only, so the reference still names exactly one method and the
+     * helper takes no part in it.
+     *
+     * <p>Wired by {@code Film.upperTitle}.
+     */
+    public static Field<String> upperTitle(Film table) {
+        return upperTitle(table.TITLE);
+    }
+
+    private static Field<String> upperTitle(Field<String> title) {
+        return DSL.trim(DSL.upper(title));
+    }
+
+    /**
      * Widened form of the contract: the sole parameter is {@code Table<?>} rather than the
      * generated {@code Film}, which the parameter check accepts because it still takes the parent
      * table. A widened helper has no typed column accessors, so it addresses the column by name

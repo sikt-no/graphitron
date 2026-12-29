@@ -4175,3 +4175,6 @@ with its arms `NameShared`, `StaticModifier`, `ReturnType`, `ParameterCount`, `T
 disagree in shape is `CONDITION_OVERLOAD_SHAPE_DISAGREES` alone, an invariant in the walk; a path
 step's condition is the public static `Condition` declarations of two tables its call reaches, as the
 store's step reads them, and `AmbiguousMethod` is the single-declaration coordinates' refusal only.
+`ReflectionError.AmbiguousMethod` itself (2026-12-29): it counted private and synthetic declarations the
+store does not read, so it refused a public method beside a private helper of the same name; the walk
+now takes the one public declaration and `CODE_REFERENCE_METHOD_AMBIGUOUS` alone refuses several.

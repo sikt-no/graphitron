@@ -1105,6 +1105,16 @@ class GraphQLQueryTest {
         films.extracting(f -> f.get("title")).doesNotContainNull();
     }
 
+    @Test
+    void films_upperTitle_resolvesThePublicMethodBesideAPrivateOverload() {
+        // FilmExtensions declares a private upperTitle(Field<String>) beside the public
+        // upperTitle(Film): the reference names the public one, which the generator calls.
+        Map<String, Object> data = execute("{ films { title upperTitle } }");
+        var films = assertThat(seededByTitle(data, "films")).hasSize(5);
+        films.allSatisfy(f -> assertThat(f.get("upperTitle"))
+            .isEqualTo(((String) f.get("title")).strip().toUpperCase(java.util.Locale.ROOT)));
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Aliased duplicate reference selections (result-key-aware projection).
     //

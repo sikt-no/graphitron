@@ -48,7 +48,7 @@ class RejectionResidueDrainageTest {
         // the lspCode()-bearing sub-seals' leaves, by sub-seal:
         "ReflectionError.ClassNotLoaded", "ReflectionError.ClassUnlinkable",
         "ReflectionError.ReturnTypeMismatch",
-        "ReflectionError.ParameterNamesMissing", "ReflectionError.AmbiguousMethod",
+        "ReflectionError.ParameterNamesMissing",
         "WireCoercionError.Assignability", "WireCoercionError.EnumConstantDivergence",
         "PivotError.NonNullSlot", "PivotError.NonScalarSlot", "PivotError.DivergentSlotType",
         "PivotError.VocabularyNotTextEnum", "PivotError.SlotMissingFromVocabulary",

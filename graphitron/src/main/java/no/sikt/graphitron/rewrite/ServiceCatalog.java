@@ -138,54 +138,40 @@ class ServiceCatalog {
     // ===== Service method reflection =====
 
     /**
-     * Outcome of {@link #pickMethod}: sealed ok-or-rejected, so the resolution arms arrive as
-     * variants rather than as a null combination every caller re-tests. {@link Rejected} carries
-     * the {@link ReflectionError.AmbiguousMethod} when more than one declaration shares the name.
-     */
-    private sealed interface MethodPick {
-        record Picked(java.lang.reflect.Method method) implements MethodPick {}
-        record Rejected(Rejection rejection) implements MethodPick {}
-    }
-
-    /** A candidate's rendered parameter list for the ambiguity rejection message. */
-    private static String renderSignature(java.lang.reflect.Method m) {
-        return m.getName() + Arrays.stream(m.getParameters())
-            .map(p -> p.getParameterizedType().getTypeName())
-            .collect(Collectors.joining(", ", "(", ")"));
-    }
-
-    /**
-     * The name filter alone, as {@link #pickMethod}'s sibling entry: every declaration sharing the
-     * referenced name. The {@code @condition} coordinate judges the <em>set</em> rather than picking
-     * from it, so it needs the candidates where the other coordinates need a pick. A name the class
-     * does not declare never reaches here: the store refuses it first as
+     * The declarations of the referenced name the store reads: the public, non-synthetic ones, which
+     * are the reference's overloads. Declarations the store does not read (private, package-private,
+     * synthetic) may share the name without taking part. The {@code @condition} coordinate judges the
+     * <em>set</em>; the others call one declaration and take it through {@link #pickMethod}. A name no
+     * such declaration answers never reaches here: the store refuses it first as
      * {@code CODE_REFERENCE_METHOD_NOT_FOUND}.
      */
     private static List<java.lang.reflect.Method> candidateMethods(Class<?> cls, String className,
                                                                    String methodName) {
         var methods = Arrays.stream(cls.getDeclaredMethods())
-            .filter(m -> m.getName().equals(methodName))
+            .filter(m -> m.getName().equals(methodName)
+                && java.lang.reflect.Modifier.isPublic(m.getModifiers()) && !m.isSynthetic())
             .toList();
         if (methods.isEmpty()) {
-            throw new IllegalStateException("method '" + methodName + "' not found in class '"
-                + className + "', which the store refuses as CODE_REFERENCE_METHOD_NOT_FOUND before"
-                + " the walk reads it");
+            throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                + "' has no public declaration, which the store refuses as"
+                + " CODE_REFERENCE_METHOD_NOT_FOUND before the walk reads it");
         }
         return methods;
     }
 
     /**
-     * The single method-resolution point: the exact-name behaviour the directive reflect helpers
-     * rely on. More than one same-named declaration is an {@link ReflectionError.AmbiguousMethod}
-     * naming every candidate's rendered signature.
+     * The one declaration a coordinate that calls one method takes: the reference's single
+     * overload, the one the store resolved it to. Several never reach here: the store refuses the
+     * name first as {@code CODE_REFERENCE_METHOD_AMBIGUOUS}.
      */
-    private static MethodPick pickMethod(Class<?> cls, String className, String methodName) {
+    private static java.lang.reflect.Method pickMethod(Class<?> cls, String className, String methodName) {
         var methods = candidateMethods(cls, className, methodName);
         if (methods.size() > 1) {
-            return new MethodPick.Rejected(new ReflectionError.AmbiguousMethod(className, methodName,
-                methods.stream().map(ServiceCatalog::renderSignature).toList()));
+            throw new IllegalStateException("method '" + methodName + "' in class '" + className
+                + "' has " + methods.size() + " public declarations, which the store refuses as"
+                + " CODE_REFERENCE_METHOD_AMBIGUOUS before the walk reads it");
         }
-        return new MethodPick.Picked(methods.get(0));
+        return methods.get(0);
     }
 
     /**
@@ -521,15 +507,7 @@ class ServiceCatalog {
             return new ServiceReflectionResult(null, load.rejection());
         }
         Class<?> cls = loaded.cls();
-        // The public declarations are the reference's overloads as the store reads them.
-        var named = candidateMethods(cls, className, methodName).stream()
-            .filter(m -> java.lang.reflect.Modifier.isPublic(m.getModifiers()))
-            .toList();
-        if (named.isEmpty()) {
-            throw new IllegalStateException("method '" + methodName + "' in class '" + className
-                + "' has no public declaration, which the store refuses as"
-                + " CODE_REFERENCE_METHOD_NOT_FOUND before the walk reads it");
-        }
+        var named = candidateMethods(cls, className, methodName);
         // A path step's candidates are the condition methods its call reaches, public static
         // methods returning a Condition and taking two tables, as the store's step reads them.
         var reachable = pathStep
@@ -713,16 +691,12 @@ class ServiceCatalog {
             return new ServiceReflectionResult(null, load.rejection());
         }
         Class<?> cls = loaded.cls();
-        MethodPick pick = pickMethod(cls, className, methodName);
-        if (pick instanceof MethodPick.Rejected rejected) {
-            return new ServiceReflectionResult(null, rejected.rejection());
-        }
-        var javaMethod = ((MethodPick.Picked) pick).method();
+        var javaMethod = pickMethod(cls, className, methodName);
         int mods = javaMethod.getModifiers();
-        if (!java.lang.reflect.Modifier.isStatic(mods) || !java.lang.reflect.Modifier.isPublic(mods)) {
+        if (!java.lang.reflect.Modifier.isStatic(mods)) {
             throw new IllegalStateException("method '" + methodName + "' in class '" + className
-                + "' is not public static, which the store refuses as CODE_REFERENCE_METHOD_UNFIT"
-                + " (CODE_REFERENCE_METHOD_NOT_FOUND where it is not public) before the walk reads it");
+                + "' is not static, which the store refuses as CODE_REFERENCE_METHOD_UNFIT before the"
+                + " walk reads it");
         }
         if (javaMethod.getParameterCount() != 1
                 || !org.jooq.Table.class.isAssignableFrom(javaMethod.getParameterTypes()[0])

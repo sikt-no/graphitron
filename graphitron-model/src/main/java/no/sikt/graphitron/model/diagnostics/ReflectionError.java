@@ -1,14 +1,12 @@
 package no.sikt.graphitron.model.diagnostics;
 
-import java.util.List;
-
 /**
  * Sealed sub-family of {@link Rejection.AuthorError} for the <em>reflection-intrinsic</em>
  * failures shared across the paths that reflect a developer method:
  * {@code ServiceCatalog.reflectTableMethod} and {@code reflectExternalField}. These failures are
  * not directive-specific: a class that
  * cannot be loaded, a method whose return type does not match the field's declared type, a class
- * compiled without {@code -parameters}, or an overloaded method name are all properties of the
+ * compiled without {@code -parameters} are all properties of the
  * reflected Java method regardless of which directive references it, so these arms live in their
  * own sub-seal under {@code graphitron.reflect.}.
  *
@@ -23,8 +21,7 @@ public sealed interface ReflectionError extends Rejection.AuthorError permits
     ReflectionError.ClassNotLoaded,
     ReflectionError.ClassUnlinkable,
     ReflectionError.ReturnTypeMismatch,
-    ReflectionError.ParameterNamesMissing,
-    ReflectionError.AmbiguousMethod
+    ReflectionError.ParameterNamesMissing
 {
     /** LSP wire code under the {@code graphitron.reflect.} namespace. */
     String lspCode();
@@ -179,31 +176,5 @@ public sealed interface ReflectionError extends Rejection.AuthorError permits
                 + className + "' — compile with -parameters flag (see warning above for instructions)";
         }
         @Override public String lspCode() { return "graphitron.reflect.parameter-names-missing"; }
-    }
-
-    /**
-     * A coordinate that admits exactly one declaration found several. The {@code @service},
-     * {@code @externalField}, and enum-mapping paths resolve by name alone, so any second
-     * declaration lands here.
-     *
-     * <p>Carries the class/method coordinate and every same-named declaration's rendered signature,
-     * so a consumer (the LSP included) sees the overload set the author actually wrote without
-     * parsing prose.
-     */
-    record AmbiguousMethod(
-        String className,
-        String methodName,
-        List<String> candidateSignatures
-    ) implements ReflectionError {
-        public AmbiguousMethod {
-            candidateSignatures = List.copyOf(candidateSignatures);
-        }
-        @Override public String message() {
-            return "method '" + methodName + "' in class '" + className + "' has "
-                + candidateSignatures.size() + " declarations ("
-                + String.join("; ", candidateSignatures) + "): graphitron cannot pick one; rename or"
-                + " remove overloads so exactly one method named '" + methodName + "' exists";
-        }
-        @Override public String lspCode() { return "graphitron.reflect.ambiguous-method"; }
     }
 }

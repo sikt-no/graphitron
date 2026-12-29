@@ -9,9 +9,16 @@
 # call. agreeing is one condition declared for the customer and the staff tables, and each field's
 # call is offered the declaration taking its own table, which it takes. parameterCount's two
 # declarations both take any table, so the field's call is offered both, takes neither, and the
-# reference draws CONDITION_OVERLOAD_SHAPE_DISAGREES.
+# reference draws CONDITION_OVERLOAD_SHAPE_DISAGREES. The near miss of the first: FilmExtensions
+# declares a public upperTitle(Film) and a private upperTitle(Field) helper beside it, and the
+# classpath reading holds public methods only, so Film.upperTitle names one method, resolves to it
+# and draws no CODE_REFERENCE_METHOD_AMBIGUOUS.
 
-type Film @table(name: "film") { filmId: ID }
+type Film @table(name: "film") {
+  filmId: ID
+  upperTitle: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions"})
+}
 
 type Customer @table(name: "customer") { customerId: Int @field(name: "customer_id") }
 
@@ -33,27 +40,41 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   CONDITION_OVERLOAD_SHAPE_DISAGREES, Query.customersByCount
   """)
 
-# What each call is offered: nothing for topRated, one declaration for each agreeing call, the
-# declaration taking the call's own table, and both parameterCount declarations, neither taking the
-# customer table by its own class.
+# What each call is offered: the public upperTitle alone for Film.upperTitle, nothing for topRated,
+# one declaration for each agreeing call, the declaration taking the call's own table, and both
+# parameterCount declarations, neither taking the customer table by its own class.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_candidate", rows: """
   coordinate,             call,                      call_kind, method_name,    method_descriptor
   Query.customersAgreeing, condition:public.customer, CONDITION, agreeing,       (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Ljava/lang/String;)Lorg/jooq/Condition;
   Query.staffAgreeing,     condition:public.staff,    CONDITION, agreeing,       (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Staff;Ljava/lang/String;)Lorg/jooq/Condition;
   Query.customersByCount,  condition:public.customer, CONDITION, parameterCount, (Lorg/jooq/Table;)Lorg/jooq/Condition;
   Query.customersByCount,  condition:public.customer, CONDITION, parameterCount, (Lorg/jooq/Table;Ljava/lang/String;)Lorg/jooq/Condition;
+  Film.upperTitle,         expression:public.film,    EXPRESSION, upperTitle,     (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Film;)Lorg/jooq/Field;
   """)
 
-# The calls made and the method each takes: the two agreeing calls, and neither topRated nor
-# customersByCount.
+# The calls made and the method each takes: upperTitle's and the two agreeing calls, and neither
+# topRated nor customersByCount.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_method", rows: """
   coordinate,              call,                      call_kind, method_name, method_descriptor
   Query.customersAgreeing, condition:public.customer, CONDITION, agreeing,    (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Ljava/lang/String;)Lorg/jooq/Condition;
   Query.staffAgreeing,     condition:public.staff,    CONDITION, agreeing,    (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Staff;Ljava/lang/String;)Lorg/jooq/Condition;
+  Film.upperTitle,         expression:public.film,    EXPRESSION, upperTitle,  (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Film;)Lorg/jooq/Field;
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call", rows: """
   coordinate,              call,                      call_kind
   Query.customersAgreeing, condition:public.customer, CONDITION
   Query.staffAgreeing,     condition:public.staff,    CONDITION
+  Film.upperTitle,         expression:public.film,    EXPRESSION
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
+  code,                            coordinate
+  CODE_REFERENCE_METHOD_AMBIGUOUS, Film.upperTitle
+  """)
+
+extend schema @expectEquals(relation: "graphitron_code_reference_resolution",
+    where: "method_name = 'upperTitle'", rows: """
+  class_name,                                                method_name
+  no.sikt.graphitron.rewrite.test.extensions.FilmExtensions, upperTitle
   """)

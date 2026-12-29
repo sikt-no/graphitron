@@ -3603,6 +3603,12 @@ type Film implements Node & Searchable @table(name: "film") @node {
         className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions",
         method: "titleByName"
     })
+    # FilmExtensions declares a private upperTitle helper beside the public one. The store reads
+    # public methods only, so the reference names one method and the field generates.
+    upperTitle:  String        @externalField(reference: {
+        className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions",
+        method: "upperTitle"
+    })
     # Durability-test fixture: a @service-backed leaf that always throws.
     # Queries that select this field force a mid-traversal field error, which the
     # SingleRecordCarrierDmlTest uses to prove the two-step DML emit's durability
