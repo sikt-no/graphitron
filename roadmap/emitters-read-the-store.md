@@ -1480,21 +1480,23 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       off a getter of a service's object keeps its filters, and refuses a condition on its path"
       does not reach it.
     * **A list a service hands over keeps the service's order, and an order declared on it is a
-      defect** `open`, the sidekick's after the four refusals. Ruled by Alf on 2026-12-29, first
-      "Alle lister må være sortert riktig.", then, narrowing it: "Avgjørelsen gjelder ikke resultat
-      fra service. Vi trenger ikke å støtte omsortering av service. Da bør vi heller gi en defect på
-      forsøk på order by eller default order. En service er selv ansvarlig for sin egen sortering."
-      `@defaultOrder` and `@orderBy` on a list read off a getter of a service's object are ignored
-      with no advisory today, the list following the getter's order (read, 2026-12-29), and since
-      `c6694b68e` the store states an ordering for such a list that the list does not follow. Done
-      when `@defaultOrder` or `@orderBy` on a list whose records a service hands over draws a defect
-      at the directive, with a fact document for each; when the store states no ordering for such a
-      list, the rows `c6694b68e` added for the nine lists of the example schema gone or shown to be
-      read by nothing; and when an execution test pins that the list answers in the service's order.
-      Which lists count as a service's (a getter on its object, the list the service itself returns,
-      a list under a table row it hands over, which is read again and can be ordered) is settled
-      with a witness for each before the rule is written. The first ruling stands for every list
-      graphitron itself reads.
+      defect** `done` (`2fe77ae1d`, breaking). Ruled by Alf on 2026-12-29, first "Alle lister må
+      være sortert riktig.", then, narrowing it: "Avgjørelsen gjelder ikke resultat fra service. Vi
+      trenger ikke å støtte omsortering av service. Da bør vi heller gi en defect på forsøk på order
+      by eller default order. En service er selv ansvarlig for sin egen sortering."
+      `ORDER_ON_SERVICE` is raised at a `@defaultOrder` or an `@orderBy` on the list a `@service`
+      returns, on a list a getter of its object hands over, and on a payload's list of the records
+      it returned or of their ids. `graphitron_occurrence_handed_order` states which lists these
+      are, and none of them states an ordering or a choice. `ORDERING_ACROSS_PARTICIPANTS` stands
+      aside for a service's list, `LIST_ORDER_UNDETERMINED` for every handed list. No example schema
+      field is hit. The order itself is pinned by execution tests for the root list, the child list,
+      the getter's list and the payload's list. The first ruling stands for every list graphitron
+      itself reads. Open, Alf's to rule: whether an order directive on a list from an
+      `@externalField`'s object is refused too, where it never works and is accepted today; and a
+      type reached both from a service and from a table row, which is refused at the field although
+      the order would hold under the row. Left standing: `ORDER_INPUT_SHAPE`, `ORDER_INPUT_LIST`,
+      `ORDER_ON_LOOKUP` and the connection refusals can be drawn beside `ORDER_ON_SERVICE` on one
+      field.
     * **No schema the store accepts stops the build with an exception** `open`, held by no session.
       Run: a sort path naming no key or table, or empty, at a root (its own node, "A sort key's path
       naming no key is a defect, not a generator bug"); a child `@routine` with an argument the
