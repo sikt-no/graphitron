@@ -1563,18 +1563,14 @@ the store is not, each emitter's query being its own.
       table only `WRITE_ID_OF_ANOTHER_TABLE`. It is judged per occurrence, so the same field under a
       `@service` keeps its own defect. An id of the written table's node with a path leading away is
       still `NODE_ID_LANDS_ON_TABLE`.
-    * **A payload `ID` with a path of its own is not the written row's id** `open`, the sidekick's
-      after "A payload id field draws one defect, not two". `type P { languageId: ID
-      @reference(path: [{key: "film_language_id_fkey"}]) }`, returned by an `UPDATE` on `film` where
-      one node (`Film`) lies over the table: `graphitron_occurrence_node_id_type` says `Film` for
-      the field, the binding is `NODE_ID`, and no defect is drawn, so the field likely answers the
-      film's id under the name `languageId`. Shown in the model on 2026-12-29, not run in generated
-      code. Cause, read: `graphitron_occurrence_node_id_type_written_table_rule.sql` does not look
-      at the field's own path. With `@nodeId` beside it the same field is
-      `HANDED_ID_OVER_PATH_UNSUPPORTED`, rightly. Done when the rule holds only for a field with no
-      path of its own, and a field with a path ending at a table with a node draws
-      `HANDED_ID_OVER_PATH_UNSUPPORTED`, until "A payload id over a foreign key is delivered"
-      delivers it.
+    * **A payload `ID` with a path of its own is not the written row's id** `done` (`94307f18a`,
+      breaking). Run in generated code before the fix: `languageIds` over `film_language_id_fkey`,
+      returned by an `UPDATE` on `film`, answered the film's node id, with no defect. An `ID` field
+      with no `@nodeId` and no `@field`, with a `@reference` of its own, now takes its node from the
+      table its path ends at: `HANDED_ID_OVER_PATH_UNSUPPORTED` with one node there, until "A
+      payload id over a foreign key is delivered" delivers it, and `NODE_ID_TARGET_UNRESOLVED` or
+      `NODE_ID_TARGET_AMBIGUOUS` with none or several. A path that ends nowhere draws only its own
+      defect, and a path inherited from an interface `NO_ROUTE_TO_TARGET`.
     * **A payload id over a foreign key is delivered** `open`. Ruled 2026-12-15 (Alf) that a
       foreign-key reference stays allowed, but no emitter delivers it: `HandedChildQuery.fields`
       takes an id only where the node lies over the handed rows' own table, so without a refusal the
