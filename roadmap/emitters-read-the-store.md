@@ -1800,8 +1800,7 @@ the store is not, each emitter's query being its own.
       `UNSCOPED`, start `KEY_TABLE`, key `film`). Whether every lifted child from a tenant's table
       to a global one does the same is not checked.
     * **A `@splitQuery` child through a tenant's table to a global one reads the tenant's database**
-      `open`, held by no session; refused meanwhile or read rightly is Alf's to rule, his ruling of
-      2026-12-29 covering payload fields alone. With `tenantColumn` `film_id`, `Film.actors: [Actor]
+      `open`, the sidekick's. Ruled by Alf on 2026-12-29, to the planner's advice to run it against a database with tenants first and then refuse it: "Jeg sa at jeg er enig med deg. Vi sjekker, og så avviser vi." So it is run first, and refused once the run shows the wrong read, until it is read rightly. With `tenantColumn` `film_id`, `Film.actors: [Actor]
       @splitQuery @reference(path: [{table: "film_actor"}, {table: "actor"}])` gets its connection
       `UNSCOPED` and its lift start `FIRST_HOP`, `film_actor`, a tenant's table, so the link table
       is read on the key without the tenant and no defect is drawn. Read from the model's facts on
