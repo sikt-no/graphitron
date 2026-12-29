@@ -1588,7 +1588,11 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       itself fetches from the database, also where it starts from the keys of one handed record, the
       union field under a record a service returned, which builds and is tested today
       (`OutcomePolymorphicChildExecutionTest`) and stays. `SERVICE_CONNECTION_UNSUPPORTED` becomes
-      `SERVICE_CONNECTION`, being a rule too and not something to come.
+      `SERVICE_CONNECTION`, being a rule too and not something to come. Shown the example, Alf named
+      the form that stays: "Dette er en lift." It is the lift `graphitron_occurrence_lift` states,
+      one per participant from the source's key (`scenarios/as-connection`,
+      `Address.occupantsConnection`), so the rule tells the two apart on a fact the store already
+      holds: a list read by a lift is graphitron's own, a list read off what was handed is not.
     * **A `@referenceFor` path under an object is followed by the store** `open`, held by the R1274 session from 2026-12-29. Found by the sidekick on 2026-12-29 under the node above and not solved there. Where
       the object a `@service` hands over holds its record in a member, the store does not follow the
       `@referenceFor` path at all (no `graphitron_join_path` rows), so a path naming a wrong key, or
