@@ -1796,6 +1796,15 @@ the store is not, each emitter's query being its own.
       `scenarios/write-payload-child-connection.graphqls` states the outcome on trunk (`languages`
       `UNSCOPED`, start `KEY_TABLE`, key `film`). Whether every lifted child from a tenant's table
       to a global one does the same is not checked.
+    * **A `@splitQuery` child through a tenant's table to a global one reads the tenant's database**
+      `open`, held by no session; refused meanwhile or read rightly is Alf's to rule, his ruling of
+      2026-12-29 covering payload fields alone. With `tenantColumn` `film_id`, `Film.actors: [Actor]
+      @splitQuery @reference(path: [{table: "film_actor"}, {table: "actor"}])` gets its connection
+      `UNSCOPED` and its lift start `FIRST_HOP`, `film_actor`, a tenant's table, so the link table
+      is read on the key without the tenant and no defect is drawn. Read from the model's facts on
+      2026-12-29, not run against such a database. Cause: the connection is decided by the target
+      table alone (`rtc.table_name IS NULL` is `UNSCOPED`). An ordinary shape, unlike the payload's,
+      so refusing it breaks more schemas.
     * **The closed UPDATE node's rulings each have a witness** `done` (`e5b6e43aa`), but for one
       test. Checked against trunk on 2026-12-28, 38 of the node's rulings stood in code, tests or
       the manual; the rest are pinned now: an `UPDATE` payload with two data fields reading the
