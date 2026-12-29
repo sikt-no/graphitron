@@ -1112,6 +1112,12 @@ consider an sql query a private thing and each emitter should have its own").
       shared `ArgumentConversion` together with the refusal of a `Map` (Alf, 2026-12-29: "skal
       avvises samtidig som støtte for records etc legges til"), is rendered by the store's page too,
       so the support does not go with the walk's emitter. The same holds for L5's root page.
+        Taken up by the R1274 session on 2026-12-29. R876 is suspended (Alf, 2026-12-29); its record
+        support for a `@condition` over an interface or union on several tables landed before that,
+        for root fields alone (`d3f0ab1269`, with `INPUT_AS_MAP` in `5e4e6a5342`): the record
+        support is the store's condition units, which the page calls per branch, so nothing is built
+        in `MultiTablePolymorphicEmitter`. A condition on a child over participants, which the walk
+        does not apply today, is rendered per branch or refused, never dropped.
     * **The inline discriminated child is the load.** `done` (2026-12-29, `bdf35e165b`): answer-neutral,
       it landed ahead of the flip under ruling (4) of 2026-12-29, the walk's fetcher having had no
       presence collapse; the `SINGLE_RECORD` exclusion skips a discriminated participant, and the
