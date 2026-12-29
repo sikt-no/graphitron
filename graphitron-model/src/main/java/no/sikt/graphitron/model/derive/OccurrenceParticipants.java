@@ -30,7 +30,7 @@ public final class OccurrenceParticipants {
         RuleText.stage(dsl, p, List.of(p.GRAPH_NAME, p.COORDINATE, p.PARTICIPANT_TYPE),
             List.of(p.GRAPH_NAME, p.COORDINATE, p.PARTICIPANT_TYPE, p.RECOGNIZED_BY, p.TABLE_SOURCE_NAME,
                 p.TABLE_SCHEMA, p.TABLE_NAME, p.BASE_SOURCE_NAME, p.BASE_SCHEMA, p.BASE_NAME,
-                p.DISCRIMINATOR_COLUMN, p.DISCRIMINATOR_VALUE),
+                p.DISCRIMINATOR_COLUMN, p.DISCRIMINATOR_VALUE, p.PARTICIPANT_RANK),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_participant_rule", graph);
         EntryDefects.derive(dsl, graph, EntryDefects.PARTICIPANTS);
     }

@@ -38,6 +38,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_key", where:
   coordinate,        read,    key_table, key_of
   Address.occupants, COLUMNS, address,   SOURCE
   """)
+# Customer and Staff sort alike on a key value they share, so Customer's rows come first: the
+# participants rank by type name.
+extend schema @expectEquals(relation: "graphitron_occurrence_participant", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        participant_type, participant_rank
+  Address.occupants, Customer,         1
+  Address.occupants, Staff,            2
+  """)
 extend schema @expectEquals(relation: "graphitron_occurrence_first_hop", where: "coordinate = 'Address.occupants'", rows: """
   coordinate,        target_type, position, hops
   Address.occupants, Customer,    0,        1

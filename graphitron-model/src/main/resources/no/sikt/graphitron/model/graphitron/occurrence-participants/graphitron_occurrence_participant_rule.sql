@@ -9,7 +9,11 @@ SELECT o.graph_name, o.coordinate, m.member_type_name AS participant_type,
        mt.table_source_name, mt.table_schema, mt.table_name,
        dc.table_source_name AS base_source_name, dc.table_schema AS base_schema, dc.table_name AS base_name,
        dc.column_name AS discriminator_column,
-       dp.discriminator_value
+       dp.discriminator_value,
+       -- Where the participant's rows come among the occurrence's others that sort alike: by type name,
+       -- compared here once by code point, so a read selects it as a number and no database's collation
+       -- decides it. The window runs over the rows the filters below leave, so the ranks run unbroken.
+       ROW_NUMBER() OVER (PARTITION BY o.graph_name, o.coordinate ORDER BY m.member_type_name) AS participant_rank
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_field_target ft

@@ -12562,6 +12562,7 @@ CREATE TABLE graphitron_occurrence_participant (
   base_name            VARCHAR,
   discriminator_column VARCHAR,
   discriminator_value  VARCHAR,
+  participant_rank     INTEGER   NOT NULL,
   on_detail_table      BOOLEAN   GENERATED ALWAYS AS (
                          base_name IS NOT NULL
                          AND (base_source_name, base_schema, base_name)
@@ -12569,6 +12570,8 @@ CREATE TABLE graphitron_occurrence_participant (
   PRIMARY KEY (graph_name, coordinate, participant_type),
   -- Two participants one value tells apart would make the value name neither.
   UNIQUE (graph_name, coordinate, discriminator_value),
+  -- Two participants at one rank would leave their rows' order to the database.
+  UNIQUE (graph_name, coordinate, participant_rank),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   FOREIGN KEY (table_source_name, table_schema, table_name)
@@ -12578,7 +12581,8 @@ CREATE TABLE graphitron_occurrence_participant (
     REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
   CHECK (recognized_by IN ('TABLE', 'DISCRIMINATOR')),
   CHECK ((recognized_by = 'DISCRIMINATOR') = (discriminator_value IS NOT NULL)),
-  CHECK ((recognized_by = 'DISCRIMINATOR') = (discriminator_column IS NOT NULL))
+  CHECK ((recognized_by = 'DISCRIMINATOR') = (discriminator_column IS NOT NULL)),
+  CHECK (participant_rank >= 1)
 );
 COMMENT ON TABLE graphitron_occurrence_participant IS 'One type an occurrence''s rows may be, and how a row is told apart as it: one row per occurrence whose target is polymorphic and per participant. For example Query.search, returning Searchable, has Film told apart by its table film and Actor by actor, and Query.content, returning Content, has FilmContent told apart by content_type holding FILM.';
 COMMENT ON COLUMN graphitron_occurrence_participant.graph_name IS 'the owning graph''s partition';
@@ -12593,6 +12597,7 @@ COMMENT ON COLUMN graphitron_occurrence_participant.base_schema IS 'on DISCRIMIN
 COMMENT ON COLUMN graphitron_occurrence_participant.base_name IS 'on DISCRIMINATOR, the name of the same';
 COMMENT ON COLUMN graphitron_occurrence_participant.discriminator_column IS 'on DISCRIMINATOR, the column @discriminate(on:) names, by its SQL name';
 COMMENT ON COLUMN graphitron_occurrence_participant.discriminator_value IS 'on DISCRIMINATOR, the value the column holds for a row of this participant, as @discriminator(value:) writes it: the database''s own spelling, an enum column''s literal';
+COMMENT ON COLUMN graphitron_occurrence_participant.participant_rank IS 'where the participant''s rows come among the occurrence''s others where everything they are ordered by is equal, from 1: the participants in the order of their type names, compared by code point when the store is written, so FilmActor.credits ranks Film 1 and Language 2 and a read selects the rank as a number, the same on every database, rather than comparing type names under a database''s collation';
 COMMENT ON COLUMN graphitron_occurrence_participant.on_detail_table IS 'true where a discriminator tells the participant apart and its own table is not the base the participants share: jti_person for Person under Subject on jti_subject; rendered from the base and the table, never written';
 -- Where a type participates, which a reader holding the type asks: whether it is a participant on the
 -- shared table of some read, without reading every participant of the graph per type.

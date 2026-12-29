@@ -1,0 +1,18 @@
+"Where a participant's rows come among the others that sort alike: by the participant's type name, compared by character code, so the rank is the same whatever collation a database compares type names under, and is not the order the union declares its members in."
+type Mid @table(name: "film") { title: String @field(name: "title") }
+type Zebra @table(name: "actor") { title: String @field(name: "first_name") }
+type apple @table(name: "customer") { title: String @field(name: "first_name") }
+union Ranked = Mid | apple | Zebra
+
+type Query {
+  ranked: [Ranked!]!
+}
+
+# Declared Mid, apple, Zebra; a collation folding case would put apple first. By character code an
+# upper-case letter comes before every lower-case one, so Zebra comes before apple.
+extend schema @expectEquals(relation: "graphitron_occurrence_participant", where: "coordinate = 'Query.ranked'", rows: """
+  coordinate,   participant_type, participant_rank
+  Query.ranked, Mid,              1
+  Query.ranked, Zebra,            2
+  Query.ranked, apple,            3
+  """)
