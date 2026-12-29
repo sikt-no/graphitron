@@ -82,7 +82,6 @@ Rulings from Alf, 2026-12-29:
 - "Tanken er at MCP-en bør ha full oversikt over vårt eksisterende skjema, og dermed bør ha veldig gode grunnlag for å kunne designe skjemaet i samme stil som det vi allerede har." Followed by "og det her Onyx og slike ting kommer inn i bildet" (ONNX, as transcribed): designing in the style of what exists is where search by meaning earns its place, if it does.
 - "Modellen vår, Grafhydron sin modell, den er på engelsk, men det er irrelevant for det innholdet i modellen som er relevant for det kontinenten populerer den med. Så skjemaet til FS er i all hovedsak på norsk. Og dermed så vil innholdet i modellen være på norsk." What a consumer fills the store with is in the consumer's language, Norwegian for FS; the store's own relation and column names being English says nothing about it.
 - "Et annet viktig poeng det er at pga. måten Grafitron fungerer, så sitter vi med en modell som er full av alt som allerede finnes av databaser, tabeller, metoder og service kode og alt. Så Grafitron sitter plutselig med all informasjonen som skal til." The store already holds what designing an API against the existing system needs; the server's work is to make it askable.
-- R876 is suspended (Alf, 2026-12-29), which leaves its node under *Prerequisites* without an owner.
 
 ## What the tree already has
 
@@ -141,7 +140,7 @@ No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal o
 
 - R1284 "Capture a set of Maven modules with the running graphitron, whatever version they configure" (Spec): the capture this server needs, stated as a tool of its own; the graphitron-developer half of this item rests on it most directly.
 - R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, refusals reach the store only through the dev loop.
-- R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (item suspended 2026-12-29, node open and without an owner): a whole-reactor store can give a graph a wrong backing depending on capture order until it lands.
+- R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a whole-reactor store can give a graph a wrong backing depending on capture order until it lands.
 - R973 "A first capture into an empty store writes no classpath facts" (Backlog): a server starting from an empty store answers short until it lands.
 - R857 "A dev round refreshes what the edit touched" (Spec): what makes recapture on need cheap across many subgraphs; framed as a dev round, the mechanism carries over.
 
