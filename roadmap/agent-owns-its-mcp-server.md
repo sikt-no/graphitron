@@ -7,7 +7,7 @@ priority: 2
 theme: tooling
 depends-on: []
 created: 2026-12-19
-last-updated: 2026-12-19
+last-updated: 2026-12-29
 ---
 
 # An agent's own MCP server holds the whole supergraph its reactor builds
@@ -16,7 +16,7 @@ last-updated: 2026-12-19
 
 A Claude Code instance asked to meet a user's requirement in a graphitron project is effective when it understands the graph it is changing: which types and fields exist, what each binds to in the database and the code, which subgraph owns what, how the subgraphs meet in their supergraph, and what graphitron will accept or refuse. That graph is the critical source of knowledge, and the fact store is its representation in a form the agent's MCP server can query and reason over. This item makes that knowledge the agent's own: the agent's MCP server holds the whole supergraph its reactor builds and answers from it, so the agent can find where a requirement lands, what it touches across subgraphs, and what a change would do, before it writes a line.
 
-Today the MCP server lives inside the `mvn graphitron:dev` JVM, which someone has to start by hand, on a port fixed at `8488` that allows one per machine, and it answers about the one module the session was started in. Peer subgraphs' facts may sit in the same store, but every read leads with the session's own graph, so an agent working on one subgraph cannot see the others.
+Today the MCP server lives inside the `mvn graphitron:dev` JVM, which someone has to start by hand, on a port fixed at `8488` that allows one per machine, and it answers about the one module the session was started in. Peer subgraphs' facts may sit in the same store, but every read leads with the session's own graph, so an agent working on one subgraph cannot see the others. The first cost is paid before any of that: very few sessions use the server at all, because it answers only while a dev server someone started is running (Alf, 2026-12-29, under *Decided*). A server the agent cannot start by itself is a server the agent does not have, whatever it could answer.
 
 When this item lands, the agent can, across every subgraph of the reactor:
 
@@ -33,7 +33,7 @@ What changes structurally to make that possible:
 - **One server, one store, the whole reactor.** The server discovers every graphitron-configured subgraph of the multi-module build it was started in and captures all of them into the one store it owns, so the agent sees every graph in the reactor as one supergraph.
 - **The store is how the server understands the project.** It runs the model capture itself, without running the generator, answers from what the store holds, and decides what needs doing (what to recapture, what to build) from it.
 - **Current when asked.** The server brings the store up to date when something it is asked depends on has changed, rather than on a watcher's schedule.
-- **The agent owns the server.** The agent's client launches it as a regular Java program over stdio; its life is the agent's session. Any number of worktrees and agents run side by side, and a crash in one takes nothing else down.
+- **The agent owns the server.** The agent's client launches it as a regular Java program over stdio, from the command the project registers, with no step a person takes first: no dev server to start, no port to free, no build to have run. Its life is the agent's session. Any number of worktrees and agents run side by side, and a crash in one takes nothing else down.
 - **Building is a developer's build.** Tools that build run Maven as a developer would, `mvnd` included.
 - **`graphitron:dev` stops hosting the MCP server.** The language server is out of scope and stays where it is.
 - **The Maven plugin is detached from the MCP server.** The server needs no part of `graphitron-maven-plugin`, and the plugin no longer depends on `graphitron-mcp` (today it does, to host the server in `DevMojo`), so the MCP module's RAG stack and its natives leave the plugin's classpath. What the two still share lives below both, in `graphitron-model`.
@@ -45,6 +45,7 @@ The same server serves the people building graphitron. Pointed at a consumer rea
 
 ### How we will know
 
+- **For adoption:** from a fresh checkout of a consumer project, with nothing running, an agent's first tool call is answered, and the time from launch to that answer is recorded. Before anything else this item is judged on whether sessions that have the server registered use it.
 - **For an agent meeting requirements:** a small set of real requirements from fs-plattform work, replayed by an agent with and without the server; success is the agent reaching a correct change with fewer tool calls and less context spent. Qualitative to begin with, recorded either way.
 - **For graphitron's developers:** a capture of the whole fs-plattform reactor with trunk completes, its cost is recorded, and the difference between its defects and refusals and what the pinned version accepts is readable from the store.
 
@@ -65,6 +66,13 @@ Rulings from Alf, 2026-12-19, which the plan must hold to:
 - "The MCP also runs the model capture etc and uses the store to understand and decide what should be done etc."
 - "The generator is not allowed to write to the store." Recorded as R1228's "The generator writes nothing to the store"; until it is done the dev loop loads the walk's refusals into the store, so a server that only captures would not see them.
 
+Rulings from Alf, 2026-12-29:
+
+- "Enn så lenge er det veldig få som faktisk bruker MCP, for den krever at dev-serveren kjører, og det funker ikke så godt." Adoption is the first problem this item solves, ahead of what the tools answer.
+- "Så med ny arkitektur for MCP så bør agenten kunne starte den selv, f.eks. ved hjelp av JBang." The agent starts the server itself; JBang remains the candidate, not yet the decision.
+- On the embedder the server carries for search by meaning: "Den er en ganske stor og tung avhengighet, og hovedspørsmålet her er hva er det som vil gi en virkelig god MCP for Graphitron?" What the server carries is weighed against what makes it good for an agent, which the open question *What search by meaning costs and buys* takes.
+- R876 is suspended (Alf, 2026-12-29), which leaves its node under *Prerequisites* without an owner.
+
 ## What the tree already has
 
 Facts the plan can lean on, not choices:
@@ -74,6 +82,7 @@ Facts the plan can lean on, not choices:
 - Workspace discovery (outermost aggregator, its modules, a sibling read from its own output) exists in `AbstractRewriteMojo`.
 - A recapture into a held store re-reads only what its stamps say changed.
 - Every MCP tool except `execute` answers from the store alone; the transport is a small part of `GraphitronMcpServer`, and the pinned MCP SDK ships a stdio transport.
+- Search by meaning is two tools, `catalog.search` and `docs.search`, over one embedder (`BgeEmbedder`, langchain4j's `bge-small-en-v15-q`, an English model bundled in its jar) and a Lucene HNSW store. On the classpath that is `onnxruntime` 88.6 MB, the model's jar 23.4 MB and `tokenizers` 17.8 MB, about 130 MB against `lucene-core`'s 4.3 MB, with native libraries loaded through JNI (sizes of the jars in a local repository, 2026-12-29). Everything else the server answers is jOOQ over the store.
 - The audit `roadmap/audits/2026-11-11-what-a-capture-costs-by-store.md` measured one graph's capture into an empty and a populated store; nothing has measured a whole multi-module consumer.
 
 ## Open questions
@@ -82,6 +91,8 @@ To be researched before the plan is written, not answered here:
 
 - **What an agent needs from the graph to meet a requirement.** Which questions an agent asks on the way from a user's requirement to a change (where it lands, which subgraph owns it, what it binds, what peers extend or reference it, what graphitron would refuse), which of them today's tools answer, and which the store holds but no tool asks. Worth grounding in real sessions rather than guessed.
 
+- **What search by meaning costs and buys.** Whether *Locate* needs an embedder at all. The exact answers (a binding, what references a coordinate, what graphitron refuses) come from the store and need none; search by meaning serves the first step alone, from a requirement in words to a coordinate. Against it: about 130 MB of download for a server an agent launches on demand, natives that Java's tightening of native access may make each consumer enable by a flag, an index built per graph at warm-up, an English model over a catalog whose comments are Norwegian (R470), and a test that fails under parallel load (R538). To be measured on the real requirements this item already asks for: how often text search over names and descriptions in Lucene, which the server keeps either way, finds what the embedder finds, and what the agent does when it does not. The candidates are to keep the embedder, to make it an optional module the registered command adds, or to drop it. Recommended, pending Alf: decide from the measurement, and until then let no part of the plan depend on the embedder being there.
+- **Launching without a person.** What the registered command is, and what it needs on the machine. With JBang: whether the server is resolved from its Maven coordinates or from a script the project commits, where the artifact comes from for a consumer behind a private repository and for one offline, what a cold launch costs (resolving, downloading and starting, against a tool call's patience) and a warm one, which Java it runs on when the project builds on another, and what the agent is told when JBang itself is not installed. The alternative that needs nothing installed beyond Maven is a command the plugin prints or writes; it is weighed against the ruling that the server is no Maven goal.
 - **Where the store lives.** In memory, on disk in a location the server owns, or something else, and what follows for start-up cost, recapture and cleanup.
 - **Reading the workspace without running Maven.** How the server gets each subgraph's configuration and compile classpath through Maven's libraries, and how that relates to how the plugin's mojos read the same configuration.
 - **What "changed" means.** How the server knows the store is out of date when asked (what it checks, what counts as moved, including new and removed files and poms), given that the agent's word alone cannot vouch for files it did not touch.
@@ -93,13 +104,14 @@ To be researched before the plan is written, not answered here:
 - **Addressing in a multi-graph store.** Whether a coordinate carries its subgraph (`sis:Type.field`), what the scope is when none is given, and how a type several subgraphs declare (an entity) answers: once, or once per subgraph. Every tool today is built around one graph name.
 - **Ranking and summarising.** What orders hits from a search across all subgraphs, and what summary leads. Today's instruction that an answer's first line summarises the whole set is a base to carry forward.
 - **Shared database catalogs.** Whether the subgraphs share one database, so `catalog.*` answers once for the supergraph; an input to what a whole-reactor capture costs. `catalog.search` builds an embedding index per graph at warm-up today, a start-up cost multiplied by the number of subgraphs.
-- **Registration.** How a consumer registers the server (a JBang command in a committed `.mcp.json`) and where it is launched (the reactor root), which the manual will need to say.
+- **Registration.** How a consumer registers the server (a JBang command in a committed `.mcp.json`) and where it is launched (the reactor root), which the manual will need to say; and how the registered command names the graphitron version, so that a project's bump of the plugin and of the server cannot drift apart unseen. *Versions* takes what follows when they differ on purpose.
 - **Teaching the agent.** The ambient instructions and the `about` prompt are written for the dev JVM; how the server teaches an agent to work a supergraph (search, then coordinate, then drill down).
 - **Peer doctrine for a server with no home graph.** R643's inherited rules (peer answers from SDL-derived families only, never graph-private families or configuration rows) were written for a session that belongs to one graph and looks at its peers. This server has no home graph and promises every subgraph's database and code bindings. Recommended, pending Alf: every graph is first-class here, and the peer set only scopes supergraph-wide questions; R643's inherited constraints would then need the same restatement.
 - **Composition.** Whether full supergraph composition errors are in scope. No composer was found in the tree; recommended, pending Alf: out of scope, graphitron does not compose.
 - **Trying an edit before writing it.** The goal says "what a change would do, before it writes a line", which implies a dry run (hand the server proposed SDL, get the capture's verdict, touch no file); writing the file and recapturing may be enough if recapture is fast. Recommended: keep open until recapture cost is known.
 - **The SQL escape hatch.** Whether R776's read-only SQL becomes the agent's fallback for questions no tool covers, here or after.
 - **Leaving `graphitron:dev`.** What `dev` keeps, and the order of the move relative to R1228's node.
+- **What lands first.** The goal holds two changes of different size: the agent starts the server itself, and the server holds the whole supergraph. Recommended, pending Alf: the first landing is the launch alone, the tools the server has today answering over stdio for the module it is started in, since that is what adoption waits on and it rests on none of the prerequisites below but R973; the supergraph follows on a server sessions already use, and the real sessions the first open question asks for come from that use.
 
 ## Related items
 
@@ -115,7 +127,7 @@ No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal o
 
 - R1284 "Capture a set of Maven modules with the running graphitron, whatever version they configure" (Spec): the capture this server needs, stated as a tool of its own; the graphitron-developer half of this item rests on it most directly.
 - R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, refusals reach the store only through the dev loop.
-- R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a whole-reactor store can give a graph a wrong backing depending on capture order until it lands.
+- R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (item suspended 2026-12-29, node open and without an owner): a whole-reactor store can give a graph a wrong backing depending on capture order until it lands.
 - R973 "A first capture into an empty store writes no classpath facts" (Backlog): a server starting from an empty store answers short until it lands.
 - R857 "A dev round refreshes what the edit touched" (Spec): what makes recapture on need cheap across many subgraphs; framed as a dev round, the mechanism carries over.
 
@@ -128,7 +140,8 @@ No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal o
 **Move with the server**
 
 - R1184 "Graphitron reads the database over a live connection" (Ready): its `DevMojo`-to-`GraphitronMcpServer` wiring of `database.definition` moves.
-- R776 (SQL against the store), R786 (`issue.report`), R470, R598 and R716 (MCP features and polish): goals unchanged; they would query a whole-supergraph store, and tests pinned in `graphitron-maven-plugin` move.
+- R470 "Multilingual embedding for catalog.search" and R538 "BgeEmbedderOnnxTest fails nondeterministically under full-reactor parallel load" (both Backlog): both dissolve if the embedder goes, and both are evidence for the open question on it.
+- R776 (SQL against the store), R786 (`issue.report`), R598 and R716 (MCP features and polish): goals unchanged; they would query a whole-supergraph store, and tests pinned in `graphitron-maven-plugin` move.
 - R684 "consumers share relations, not queries" (Ready): names `DevMojo` as the composition root; the server is a second one.
 
 **Touched only**
@@ -139,4 +152,4 @@ No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal o
 
 ## Architect consult
 
-Consulted at filing and on an earlier, more detailed draft. Points that shape the open questions: the walk-loaded `rejection_` arm (now R1228's node); a recapture baseline belongs in the store rather than in server state; a check standing in for a watcher has to say so in `Observation`'s terms; reads across subgraphs go through the per-graph guard while recapture can run; subgraph enumeration has a stated axis in `store_graph` / `store_graph_supergraph`; `javac_` keeps a writer and loses its reader when the server leaves `dev` (now retired outright). Not yet consulted on the goal as now stated.
+Consulted at filing and on an earlier, more detailed draft. Points that shape the open questions: the walk-loaded `rejection_` arm (now R1228's node); a recapture baseline belongs in the store rather than in server state; a check standing in for a watcher has to say so in `Observation`'s terms; reads across subgraphs go through the per-graph guard while recapture can run; subgraph enumeration has a stated axis in `store_graph` / `store_graph_supergraph`; `javac_` keeps a writer and loses its reader when the server leaves `dev` (now retired outright). Not yet consulted on the goal as now stated, nor on the additions of 2026-12-29 (adoption as the first measure, the embedder's cost, launching without a person, what lands first).
