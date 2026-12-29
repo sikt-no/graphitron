@@ -6881,6 +6881,83 @@ class GraphQLQueryTest {
         }
     }
 
+    // ===== the discriminated single child, filtered =====
+    //
+    // filmContentTitled and filmContentByPrefix are filmContent narrowed by an argument on the shared
+    // table's column and by an argument's @condition. The filter is folded into the load, so each film
+    // answers the one row left once its rows are filtered: two FILM rows the filter tells apart answer
+    // the one it keeps, a filter keeping none answers null, and a filter keeping both fails the field.
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void filmContentTitled_twoFilmRows_answersTheOneTheFilterKeeps() {
+        int filmId = ownFilmWithContent(List.of("FILM", "FILM"), List.of("OWN (kept)", "OWN (dropped)"));
+        var result = executeRaw("{ filmById(film_id: [\"" + filmId + "\"]) {"
+            + " filmContentTitled(title: \"OWN (kept)\") { __typename title } } }");
+        assertThat(result.getErrors()).isEmpty();
+        var films = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("filmById");
+        assertThat(films).singleElement().satisfies(film ->
+            assertThat((Map<String, Object>) film.get("filmContentTitled"))
+                .containsEntry("__typename", "FilmContent").containsEntry("title", "OWN (kept)"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void filmContentTitled_filterKeepingNoParticipantRow_answersNull() {
+        // The filter keeps the PODCAST row alone, which no participant names, and a title no row has
+        // keeps nothing: both answer null, not an error, and not the film's FILM row.
+        int filmId = ownFilmWithContent(List.of("FILM", "PODCAST"), List.of("OWN (film)", "OWN (podcast)"));
+        var result = executeRaw("{ filmById(film_id: [\"" + filmId + "\"]) {"
+            + " podcast: filmContentTitled(title: \"OWN (podcast)\") { title }"
+            + " none: filmContentTitled(title: \"OWN (absent)\") { title } } }");
+        assertThat(result.getErrors()).isEmpty();
+        var films = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("filmById");
+        assertThat(films).singleElement().satisfies(film -> {
+            assertThat(film).containsKeys("podcast", "none");
+            assertThat(film.get("podcast")).isNull();
+            assertThat(film.get("none")).isNull();
+        });
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void filmContentByPrefix_conditionNarrowsTwoFilmRowsToOne_inOneChildStatement() {
+        // The argument's @condition runs in the load: each film answers the row whose title starts with
+        // the prefix, out of one statement for both films.
+        String prefix = "OWN-" + java.util.UUID.randomUUID() + " ";
+        int one = ownFilmWithContent(List.of("FILM", "FILM"), List.of(prefix + "one", "OTHER one"));
+        int two = ownFilmWithContent(List.of("FILM", "FILM"), List.of("OTHER two", prefix + "two"));
+        no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures.resetCalls();
+        QUERY_COUNT.set(0);
+        var result = executeRaw("{ filmById(film_id: [\"" + one + "\", \"" + two + "\"]) { filmId"
+            + " filmContentByPrefix(contentPrefix: \"" + prefix + "\") { title } } }");
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(QUERY_COUNT.get()).as("the parent lookup and one child statement for both films").isEqualTo(2);
+        assertThat(no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures.calls("contentTitlePrefix"))
+            .as("the argument's condition method").isPositive();
+        var films = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("filmById");
+        assertThat(films).hasSize(2).allSatisfy(film -> {
+            String expected = prefix + (Integer.valueOf(one).equals(film.get("filmId")) ? "one" : "two");
+            assertThat((Map<String, Object>) film.get("filmContentByPrefix")).containsEntry("title", expected);
+        });
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void filmContentByPrefix_conditionKeepingTwoRows_failsTheFieldRatherThanAnsweringTheFirst() {
+        String prefix = "OWN-" + java.util.UUID.randomUUID() + " ";
+        int filmId = ownFilmWithContent(List.of("FILM", "FILM"), List.of(prefix + "first", prefix + "second"));
+        var result = executeRaw("{ filmById(film_id: [\"" + filmId + "\"]) { filmId"
+            + " filmContentByPrefix(contentPrefix: \"" + prefix + "\") { title } } }");
+        assertThat(result.getErrors()).singleElement()
+            .satisfies(error -> assertThat(error.getPath()).contains("filmContentByPrefix"));
+        var films = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("filmById");
+        assertThat(films).singleElement().satisfies(film -> {
+            assertThat(film.get("filmId")).isEqualTo(filmId);
+            assertThat(film.get("filmContentByPrefix")).isNull();
+        });
+    }
+
     // ===== the discriminated interface child, batched =====
     //
     // filmContents is the list-cardinality sibling of filmContent above, so it classifies

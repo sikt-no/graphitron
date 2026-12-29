@@ -9,7 +9,10 @@
 # child. A @pivot's row is no page the store loads, nullable or not: Film.titlesRequired is held back
 # (PIVOT), and Film.titles both PIVOT and SINGLE_RECORD. A nullable single child over participants a
 # discriminator tells apart, Film.content, is absent only where its read finds no row, in the walk as in
-# the store, so it is loaded.
+# the store, so it is loaded. Filtered, by an argument on the shared table's column
+# (Film.contentTitled) or an argument's @condition (Film.contentByPrefix), it is loaded all the same:
+# the load folds the condition method over the shared table, so the field answers the one row left once
+# its rows are filtered, null where none is left, and fails where two are.
 
 type Language @table(name: "language") { name: String }
 type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
@@ -30,6 +33,13 @@ type Film @table(name: "film") {
   titles: Texts @splitQuery
     @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
   content: Content @reference(path: [{key: "content_film_id_fkey"}])
+  contentTitled(title: String @field(name: "TITLE")): Content
+    @reference(path: [{key: "content_film_id_fkey"}])
+  contentByPrefix(
+    contentPrefix: String @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "contentTitlePrefix"}, override: true)
+  ): Content @reference(path: [{key: "content_film_id_fkey"}])
 }
 
 type Query { films: [Film!]! }
@@ -37,6 +47,8 @@ type Query { films: [Film!]! }
 extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Film.%'", rows: """
   coordinate
   Film.content
+  Film.contentByPrefix
+  Film.contentTitled
   Film.inventoryRequired
   Film.language
   Film.languageRequired
@@ -50,6 +62,14 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", ro
   Film.titles,         PIVOT
   Film.titles,         SINGLE_RECORD
   Film.titlesRequired, PIVOT
+  """)
+
+# The condition method each filtered child's load folds, over the shared table; the unfiltered
+# Film.content has none.
+extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature", where: "coordinate LIKE 'Film.content%'", rows: """
+  coordinate,           bound,          takes_context, takes_session
+  Film.contentByPrefix, public.content, FALSE,         FALSE
+  Film.contentTitled,   public.content, FALSE,         FALSE
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

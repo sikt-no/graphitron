@@ -3804,9 +3804,19 @@ type Film implements Node & Searchable @table(name: "film") @node {
         {key: "film_actor_actor_id_fkey"}
     ]) @defaultOrder(primaryKey: true)
     # stub-interface-union-fetchers.md Track A: ChildField.TableInterfaceField fixture.
-    # content.film_id FK links a Content entry back to its Film. The generator emits a
-    # per-parent fetcher that conditions on the FK and projects the discriminator column.
+    # content.film_id FK links a Content entry back to its Film. The store loads it, one statement
+    # keyed on the FK for the batch of films, projecting the discriminator column.
     filmContent: Content @reference(path: [{key: "content_film_id_fkey"}])
+    # The same single child narrowed by a filter: an argument on a column of the shared table, and
+    # an argument's @condition over it. The load folds the filter, so a film answers the one row
+    # left once its rows are filtered, null where none is left, and fails where two are.
+    filmContentTitled(title: String @field(name: "TITLE")): Content
+        @reference(path: [{key: "content_film_id_fkey"}])
+    filmContentByPrefix(
+        contentPrefix: String @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "contentTitlePrefix"}, override: true)
+    ): Content @reference(path: [{key: "content_film_id_fkey"}])
     # The batched half of the same arm: list cardinality classifies
     # ChildField.BatchedTableInterfaceField, so the discriminated re-projection runs once for the
     # whole batch of films instead of once per film. @defaultOrder makes the batch statement's

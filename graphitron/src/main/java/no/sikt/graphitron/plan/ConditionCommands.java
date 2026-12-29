@@ -90,12 +90,6 @@ public final class ConditionCommands {
         if (conditions.isEmpty()) {
             return;
         }
-        if (field instanceof ChildField.TableInterfaceField) {
-            throw new IllegalStateException(
-                "single-table interface child coordinate '" + field.qualifiedName() + "' carries "
-                + "filters, which its fetcher does not fold; the validator must reject this shape "
-                + "before production");
-        }
         for (var condition : conditions) {
             switch (condition) {
                 case OperationMember.Condition.OnReturnTable own ->

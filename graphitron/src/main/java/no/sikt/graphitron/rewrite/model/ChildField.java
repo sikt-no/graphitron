@@ -526,15 +526,16 @@ public sealed interface ChildField extends OutputField
     }
 
     /**
-     * A child field returning a single-table discriminated interface, delivered per parent row.
-     * The return type is a {@link GraphitronType.TableInterfaceType}: one shared {@code @table}
-     * with a {@code @discriminate} column routing each row to its participant. The statement is
-     * its own (the discriminated re-projection cannot fold into the parent's SELECT), but it runs
-     * once per parent row, keyed off {@code env.getSource()}.
+     * A single child field returning a single-table discriminated interface. The return type is a
+     * {@link GraphitronType.TableInterfaceType}: one shared {@code @table} with a
+     * {@code @discriminate} column routing each row to its participant. The statement is its own
+     * (the discriminated re-projection cannot fold into the parent's SELECT): the store loads it,
+     * one keyed statement for the batch of parents, folding the field's filters, and a parent
+     * whose filtered read reaches two rows fails the field rather than answering one of them.
      *
      * <p>Delivery is leaf identity, the same cardinality rule the multi-table
      * {@link InterfaceField} / {@link BatchedInterfaceField} pair follows: single cardinality
-     * fetches per parent and stays here; list cardinality batches through a DataLoader as
+     * stays here; list cardinality batches through a DataLoader as
      * {@link BatchedTableInterfaceField}. The participant precondition the polymorphic sibling
      * applies has no analogue: a discriminated interface rejects non-table implementors at the
      * parse boundary, so every participant is table-backed by construction.
@@ -560,10 +561,8 @@ public sealed interface ChildField extends OutputField
             return new DomainReturnType.Record(returnType.table());
         }
         /**
-         * The fetcher correlates the shared child table against the parent row
-         * ({@code child.<targetSide> = parentRecord.<sourceSide>}, read by base name off
-         * {@code env.getSource()}), so the demand is the single FK-derived hop's source-side
-         * columns — the same {@link On.ColumnPairs} slot the correlation emitter reads.
+         * The load lifts its key off the parent row by base name ({@code env.getSource()}), the
+         * single FK-derived hop's source-side columns, so those are the demand.
          */
         @Override public List<ColumnRef> parentRowColumns() {
             return ((On.ColumnPairs) ((JoinStep.Hop) joinPath.get(0)).on()).sourceSideColumns();

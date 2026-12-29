@@ -65,7 +65,6 @@ public class GraphitronSchemaValidator {
         requireNoRowLeafBesideErrors(schema);
         validateSessionConditionsUnderFanOut(schema, errors);
         validateTenantBindings(schema, errors);
-        validateConditionEmitImplemented(schema, errors);
         validateProjectionUnitAddresses(schema, errors);
         validateSiblingProjectionAgreement(schema, errors);
         validateLauncherMethodNames(schema, errors);
@@ -93,36 +92,6 @@ public class GraphitronSchemaValidator {
                     deferral.typeName() + "." + deferral.fieldName(),
                     Rejection.deferred(deferral.message()),
                     field == null ? SourceLocation.EMPTY : field.location()));
-            }
-        }
-    }
-
-    /**
-     * Validator mirror for the condition emit's unimplemented shapes, each a deferred rejection
-     * so an accepted classification whose emission cannot run fails the build instead of
-     * shipping wrong output (a call to a method that is never generated, or a filter the fetcher
-     * silently ignores at a live request).
-     *
-     * <ul>
-     *   <li><b>Any filter on a single-table interface child coordinate.</b>
-     *       {@code ChildField.TableInterfaceField} carries the shared filter components, but its
-     *       fetcher composes only the FK correlation and the discriminator restriction and folds
-     *       no filters at all, so an accepted filter would be silently ignored at runtime
-     *       (unfiltered rows, wrong data). Rejected, authored and generated alike, until that
-     *       fetcher folds its filter list.</li>
-     * </ul>
-     */
-    private void validateConditionEmitImplemented(GraphitronSchema schema, List<ValidationError> errors) {
-        for (var entry : schema.fields().entrySet()) {
-            var field = entry.getValue();
-            if (field instanceof no.sikt.graphitron.rewrite.model.ChildField.TableInterfaceField tif
-                    && !tif.filters().isEmpty()) {
-                emitDeferredError(field, (Rejection.Deferred) Rejection.deferred(
-                    "filters on a single-table interface child coordinate are not emitted: the "
-                    + "interface fetcher composes only the parent correlation and the discriminator "
-                    + "restriction, so the filter would be silently ignored at runtime; hoist the "
-                    + "filterable argument to a concrete coordinate, or drop it"),
-                    errors);
             }
         }
     }

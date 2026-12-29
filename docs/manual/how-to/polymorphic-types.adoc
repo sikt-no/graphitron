@@ -151,7 +151,7 @@ type Film @table(name: "film") {
 }
 ----
 
-`content.film_id` FKs back to `film.film_id`; the per-parent fetcher conditions on the FK and projects `CONTENT_TYPE` so the row mapper still routes per row.
+`content.film_id` FKs back to `film.film_id`; one statement for the whole batch of films conditions on the FK and projects `CONTENT_TYPE` so the row mapper still routes per row. A film whose read reaches two rows fails the field rather than answering one of them, and a filter on the field narrows the rows before that is decided.
 
 == Pagination across polymorphism
 
