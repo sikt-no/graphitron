@@ -1388,8 +1388,11 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
   after which the refusal of two fields differing only in the case of a first letter (`films`,
   `Films`) can loosen; and the fixed name `graphitronContext` is not covered, so a field of that
   name would draw "already defined", read and not run.
-* **A `@mutation` outside the `Mutation` root is refused** `open`, held by no session; which code it
-  draws is unruled. Run on `7c6e94a40` with `@mutation(typeName: INSERT, table: "film")`: on a
+* **A `@mutation` outside the `Mutation` root is refused** `open`, the R1274 session's beside 7k.
+  Ruled by Alf on 2026-12-29: "Hva gjelder mutation på ikke mutation root, så blir det en ny avvisning. Der
+  klarer dere å finne på noe bra." The planner's choice of code: `MUTATION_MISPLACED`, as
+  `REFERENCE_FOR_MISPLACED` names a directive where it claims nothing, drawn at the directive, with a
+  guidance page and a fact document for a `Query` root field and for a field of a `@table` type. Run on `7c6e94a40` with `@mutation(typeName: INSERT, table: "film")`: on a
   `Query` root field and on a `Film` field returning a `String` the schema builds with no defect,
   and on a `Film` field returning `Language` over a `@reference` the defects are the same with the
   directive and without it. The producer rule asks for the `Mutation` root, so elsewhere the
