@@ -35,6 +35,9 @@
 # - repointItem's shelf: tenant_id is its own KEY, KEPT, and shelf_code CLEARED.
 # The near miss reparentSceneFirmly takes a required parent, which no call can null: no row.
 #
+# Mutation.retitleFilmTwice answers a payload with two data fields of film's type: each re-reads the
+# row written by its key, as the two of an insert's payload do.
+#
 # The store states every shape and no defect.
 
 interface Node { id: ID! }
@@ -43,6 +46,7 @@ type FilmScene implements Node @table(name: "film_scene") @node(keyColumns: ["fi
   label: String
 }
 type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type FilmTwicePayload { film: Film again: Film }
 type FilmEndorsement @table(name: "film_endorsement") { note: String }
 type FilmBookmark @table(name: "film_bookmark") { note: String }
 type StorageBin @table(name: "storage_bin") { label: String }
@@ -85,6 +89,7 @@ input RepointItemInput {
   catalogue: ID! @nodeId(typeName: "Catalogue")
   shelf: ID @nodeId(typeName: "CatalogueShelf")
 }
+input FilmTitleInput { filmId: Int! @field(name: "film_id") title: String }
 input SceneDropInput {
   id: ID! @nodeId(typeName: "FilmScene")
   filmId: Int! @field(name: "film_id")
@@ -103,6 +108,7 @@ type Mutation {
   relabelBin(in: BinInput!): StorageBin @mutation(typeName: UPDATE)
   repointItem(in: RepointItemInput!): CatalogueItem @mutation(typeName: UPDATE)
   relabelBins(in: [BinInput!]!): [StorageBin!] @mutation(typeName: UPDATE)
+  retitleFilmTwice(in: FilmTitleInput!): FilmTwicePayload @mutation(typeName: UPDATE, table: "film")
   dropSceneTwice(in: SceneDropInput!): ID @mutation(typeName: DELETE, table: "film_scene", failOnMissing: true)
 }
 
@@ -118,6 +124,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_k
   Mutation.relabelBin,          UPDATE, storage_bin_pkey
   Mutation.repointItem,         UPDATE, catalogue_item_pkey
   Mutation.relabelBins,         UPDATE, storage_bin_pkey
+  Mutation.retitleFilmTwice,    UPDATE, film_pkey
   Mutation.dropSceneTwice,      DELETE, film_scene_pkey
   """)
 
@@ -161,6 +168,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_identifying_write_c
   Mutation.relabelBins,         bin_id,          UPDATE, WHERE
   Mutation.relabelBins,         code,            UPDATE, SET
   Mutation.relabelBins,         label,           UPDATE, SET
+  Mutation.retitleFilmTwice,    film_id,         UPDATE, WHERE
+  Mutation.retitleFilmTwice,    title,           UPDATE, SET
   Mutation.dropSceneTwice,      film_id,         DELETE, WHERE
   Mutation.dropSceneTwice,      scene_no,        DELETE, WHERE
   """)
@@ -205,6 +214,13 @@ extend schema @assertContains(relation: "graphitron_occurrence_identifying_write
   coordinate,              kind,   on_miss
   Mutation.reparentScene,  UPDATE, ANSWER_NULL
   Mutation.dropSceneTwice, DELETE, FAIL
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift",
+    where: "coordinate LIKE 'Mutation.retitleFilmTwice%'", rows: """
+  coordinate,                      landing_type, origin, start
+  Mutation.retitleFilmTwice.film,  Film,         SOURCE, KEY_TABLE
+  Mutation.retitleFilmTwice.again, Film,         SOURCE, KEY_TABLE
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

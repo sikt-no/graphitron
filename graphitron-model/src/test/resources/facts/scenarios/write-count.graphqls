@@ -9,7 +9,7 @@
 # one filter (dropFilmsOfOneYear).
 #
 # The count decides an update's miss: answering at most one row a miss answers null (updateFilm),
-# answering a list of the table's type leaves the miss out (updateFilms, updateKeyedFilms), and
+# answering a list of the table's type answers null in the miss's place (updateFilms, updateKeyedFilms), and
 # answering a payload fails the call counting the misses (updateFilmsPayload, updateKeyedFilmPayload).
 # A payload's re-read of the written rows holds as many rows as the write answers.
 

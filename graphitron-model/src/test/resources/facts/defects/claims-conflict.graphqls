@@ -126,6 +126,8 @@ type Query {
 }
 
 type Mutation {
+  "The id a write returns is its own claim's, so a @nodeId naming the node beside it is a second."
+  writeAndNodeId(filmId: Int! @field(name: "film_id")): ID @mutation(typeName: DELETE, table: "film") @nodeId(typeName: "Film")
   writeAndPivot: Texts @mutation(typeName: INSERT) @pivot(on: "lang_code", value: "title_txt")
   writeAndService: Film @mutation(typeName: INSERT)
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
@@ -158,6 +160,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   CLAIMS_CONFLICT,         Film.pivotSplitAndKey
   ROUTINE_LOOKUP_DEFERRED, Film.splitRoutineAndKey
   CLAIMS_CONFLICT,         Mutation.upsertAndService
+  CLAIMS_CONFLICT,         Mutation.writeAndNodeId
   CLAIMS_CONFLICT,         Mutation.writeAndPivot
   CLAIMS_CONFLICT,         Mutation.writeAndService
   ROUTINE_LOOKUP_DEFERRED, Query.routineAndKey
@@ -236,6 +239,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
   ROUTINE_LOOKUP_DEFERRED, Film.splitRoutineAndKey,     LOOKUP
   CLAIMS_CONFLICT,         Mutation.upsertAndService,   SERVICE
   CLAIMS_CONFLICT,         Mutation.upsertAndService,   UPSERT
+  CLAIMS_CONFLICT,         Mutation.writeAndNodeId,     DELETE
+  CLAIMS_CONFLICT,         Mutation.writeAndNodeId,     NODE_ID
   CLAIMS_CONFLICT,         Mutation.writeAndPivot,      INSERT
   CLAIMS_CONFLICT,         Mutation.writeAndPivot,      PIVOT
   CLAIMS_CONFLICT,         Mutation.writeAndService,    INSERT

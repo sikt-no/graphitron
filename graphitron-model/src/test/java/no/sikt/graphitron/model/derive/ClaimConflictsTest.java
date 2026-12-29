@@ -86,6 +86,7 @@ class ClaimConflictsTest {
             entry("Film.serviceAndSplitRoutine", conflict("service", "routine")),
             entry("Film.splitRoutineAndKey", deferred()),
             entry("Mutation.upsertAndService", conflict("service", "mutation")),
+            entry("Mutation.writeAndNodeId", conflict("nodeId", "mutation")),
             entry("Mutation.writeAndPivot", conflict("mutation", "pivot")),
             entry("Mutation.writeAndService", conflict("service", "mutation")),
             entry("Query.pivotAtRootAndNamed", conflict("field", "pivot")),

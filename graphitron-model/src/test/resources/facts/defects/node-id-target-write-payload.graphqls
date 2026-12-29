@@ -13,7 +13,8 @@
 # id field COLUMN_UNRESOLVED.
 #
 # The near misses draw nothing: Mutation.dropFilmPayload's and Mutation.updateFilmPayload's payload id
-# over film, which one node declares itself over.
+# over film, which one node declares itself over, and Mutation.dropCategoryNamed's and
+# Mutation.updateCategoryNamed's over category, whose payload id names the node it means.
 
 interface Node { id: ID! }
 type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
@@ -36,6 +37,7 @@ type CategoryIdPayload { id: ID }
 type FilmIdPayload { id: ID }
 type LanguageUpdatedPayload { id: ID }
 type CategoryUpdatedPayload { id: ID }
+type CategoryNamedPayload { id: ID @nodeId(typeName: "CategoryAlias") }
 
 type Mutation {
   dropLanguage(in: LanguageKeyInput!): ID @mutation(typeName: DELETE, table: "language")
@@ -47,6 +49,8 @@ type Mutation {
 
   dropFilmPayload(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
   updateFilmPayload(in: FilmUpdateInput!): FilmIdPayload @mutation(typeName: UPDATE, table: "film")
+  dropCategoryNamed(in: CategoryKeyInput!): CategoryNamedPayload @mutation(typeName: DELETE, table: "category")
+  updateCategoryNamed(in: CategoryUpdateInput!): CategoryNamedPayload @mutation(typeName: UPDATE, table: "category")
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
@@ -62,4 +66,10 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   COLUMN_UNRESOLVED,         CategoryIdPayload.id
   COLUMN_UNRESOLVED,         LanguageUpdatedPayload.id
   COLUMN_UNRESOLVED,         CategoryUpdatedPayload.id
+  """)
+
+extend schema @assertContains(relation: "graphitron_occurrence_node_id_type", rows: """
+  coordinate,                      node_type_name
+  Mutation.dropCategoryNamed.id,   CategoryAlias
+  Mutation.updateCategoryNamed.id, CategoryAlias
   """)
