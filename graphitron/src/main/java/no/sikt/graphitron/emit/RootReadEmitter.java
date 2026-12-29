@@ -8,24 +8,16 @@ import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.emit.RootQuery.Emitted;
-import no.sikt.graphitron.emit.RootQuery.FieldKey;
 import no.sikt.graphitron.emit.RootQuery.Key;
-import no.sikt.graphitron.emit.RootQuery.LookupArg;
-import no.sikt.graphitron.emit.RootQuery.NodeDecode;
 import no.sikt.graphitron.emit.RootQuery.Routine;
-import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.model.jooq.TableRef;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.render.ColumnComparison;
-import no.sikt.graphitron.render.ColumnValuesRef;
-import no.sikt.graphitron.render.NodeIdDecodeFailure;
 
-import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -66,30 +58,13 @@ public final class RootReadEmitter {
     private RootReadEmitter() {}
 
     /**
-     * The names a root read calls by: its own method, the conditions class and method its occurrence's
-     * filter is rendered as, the projection unit of the type it returns, the selection scaffold, and the
-     * connection helper a page is requested and its connection built through. Each is the name the emitter of that
-     * unit gives it.
+     * The names a root read calls by: its own method, the projection unit of the type it returns, the
+     * selection scaffold, and the connection helper a page is requested and its connection built
+     * through. Each is the name the emitter of that unit gives it; the conditions a read calls are named
+     * by {@link ConditionNames}.
      */
     public interface Names {
         String launcherMethod(String parentType, String fieldName);
-        ClassName conditionsClass(String parentType);
-        String conditionMethod(String parentType, String fieldName);
-
-        /**
-         * The method of {@link #conditionsClass} the filters of a read over participants on tables of
-         * their own are rendered as on {@code participantType}'s table.
-         */
-        String participantConditionMethod(String parentType, String fieldName, String participantType);
-
-        /**
-         * The method of {@link #conditionsClass} a faceted connection's filters are rendered as with
-         * every facet's own predicate left out, which the facets count under.
-         */
-        String facetBaseConditionMethod(String parentType, String fieldName);
-
-        /** The method of {@link #conditionsClass} one facet's own predicate is rendered as, alone. */
-        String facetConditionMethod(String parentType, String fieldName, String facet);
 
         ClassName projectionUnit(String typeName);
         ClassName selectionOccurrences();
@@ -164,11 +139,7 @@ public final class RootReadEmitter {
         if (root.routine() != null && root.routine().arguments().stream().anyMatch(RoutineArgumentQuery.Argument::nodeId)) {
             return true;
         }
-        return root.keys().stream().anyMatch(key -> switch (key) {
-            case LookupArg.NodeId ignored -> true;
-            case LookupArg.Scalar ignored -> false;
-            case LookupArg.Fields fields -> fields.fields().stream().anyMatch(field -> field instanceof FieldKey.NodeId);
-        });
+        return LookupKeyset.decodesNodeId(root.keys());
     }
 
     /**
@@ -365,15 +336,14 @@ public final class RootReadEmitter {
         var helper = names.connectionHelper();
         String table = source.terminal();
         var code = CodeBlock.builder();
-        var base = conditionsCall(page, names, names.facetBaseConditionMethod(page.parentType(), page.fieldName()), table,
-            true);
+        var base = conditionsCall(page, names, ConditionNames.facetBase(page.fieldName()), table, true);
         code.addStatement("$T facetBase = $L", CONDITION,
             restriction == null ? base : CodeBlock.of("$L.and($L)", base, restriction));
         code.addStatement("$T<$T, $T> facetConditions = new $T<>()", MAP, String.class, CONDITION,
             ClassName.get("java.util", "LinkedHashMap"));
         for (var facet : page.facets()) {
             code.addStatement("facetConditions.put($S, $L)", facet.name(), conditionsCall(page, names,
-                names.facetConditionMethod(page.parentType(), page.fieldName(), facet.name()), table, false));
+                ConditionNames.facet(page.fieldName(), facet.name()), table, false));
         }
         var spec = helper.nestedClass("FacetSpec");
         var anyField = ParameterizedTypeName.get(ClassName.get("org.jooq", "Field"), WildcardTypeName.subtypeOf(Object.class));
@@ -445,25 +415,16 @@ public final class RootReadEmitter {
      */
     static CodeBlock participantConditionCall(PageValues page, String participant, RootQuery.Signature condition,
                                               Names names, String table) {
-        return conditionsCall(page, condition, names,
-            names.participantConditionMethod(page.parentType(), page.fieldName(), participant), table, true);
+        return conditionsCall(page, condition, names, ConditionNames.participant(page.fieldName(), participant), table,
+            true);
     }
 
     private static CodeBlock conditionsCall(PageValues page, RootQuery.Signature condition, Names names, String method,
                                             String table, boolean keyed) {
-        var call = CodeBlock.builder().add("$T.$L($L, env.getArguments()", names.conditionsClass(page.parentType()),
-            method, table);
-        if (condition.takesContext()) {
-            call.add(", env");
-        }
-        if (condition.takesSession()) {
-            call.add(", dsl");
-        }
         // The batch's keys, which a read under a parent holds as rows of its parents' keys.
-        if (keyed && condition.takesKeys()) {
-            call.add(", $L", KEY_ROWS);
-        }
-        return call.add(")").build();
+        return ConditionNames.call(names.outputPackage(), page.parentType(), method, condition,
+            CodeBlock.of("env.getArguments()"), table,
+            keyed && condition.takesKeys() ? CodeBlock.of("$L", KEY_ROWS) : null);
     }
 
     /**
@@ -624,192 +585,31 @@ public final class RootReadEmitter {
     }
 
     /**
-     * One column of a lookup's key row: the column of the lookup's table it lands on, and the value
-     * read for it per key, a client's wire value coerced at that column or a position of a decoded
-     * node id's record.
-     */
-    private record KeyCell(ColumnRef column, CodeBlock value) {}
-
-    /**
-     * A lookup's keys, joined to its table as rows of a {@code VALUES} table: each key argument read
-     * once, {@code n} keys, the length of the first list argument, or one where none is a list, no keys
-     * answering the empty list or {@code null} before any row is built, since {@code VALUES} takes no
-     * empty set of rows, then per key one typed row, its index followed by its key columns, each bound
-     * at its column's own {@code DataType}, a column key's wire value read at its column as the store
-     * states its conversion. A node id is decoded once per key, a top-level one failing the field where
-     * it is absent or does not decode, one read off an input object's field leaving its columns
-     * {@code null} where it is absent and failing the field where it does not decode. The table joins
-     * the rows on every key column; a list is the keyed list, {@code n} slots placed by each row's
-     * index. The condition method already leaves the key arguments out.
+     * A lookup's keys, joined to its table as rows of a {@code VALUES} table ({@link LookupKeyset}), each
+     * key argument read off the environment, no keys answering the empty list or {@code null} before any
+     * row is built, a top-level node id failing the field where it is absent. The table joins the rows on
+     * every key column; a list is the keyed list, {@code n} slots placed by each row's index. The
+     * condition method already leaves the key arguments out.
      */
     private static Source lookupRows(Emitted root, Names names) {
         String table = localOf(root.table());
         var used = new HashSet<>(TAKEN);
         used.add(table);
         var declarations = CodeBlock.builder().add(declare(root.table(), table));
-        // Each argument read once, into a local named after it.
-        var locals = new ArrayList<String>();
-        String primary = null;
-        for (var key : root.keys()) {
-            String local = localFor(key.argument(), used);
-            locals.add(local);
-            if (key.list()) {
-                declarations.addStatement("$T<?> $L = env.getArgument($S)", LIST, local, key.argument());
-                if (primary == null) primary = local;
-            } else {
-                declarations.addStatement("$T $L = env.getArgument($S)", Object.class, local, key.argument());
-            }
-        }
-        if (primary == null) {
-            declarations.addStatement("int n = 1");
-        } else {
-            declarations.addStatement("int n = $L == null ? 0 : $L.size()", primary, primary);
-        }
+        var keyset = LookupKeyset.render(root.fieldName(), root.keys(), table,
+            (argument, list) -> CodeBlock.of("env.getArgument($S)", argument), true, used, names.outputPackage());
+        declarations.add(keyset.reads());
         if (root.list()) {
-            declarations.addStatement("if (n == 0) return $T.of()", LIST);
+            declarations.addStatement("if ($L == 0) return $T.of()", LookupKeyset.COUNT, LIST);
         } else {
-            declarations.addStatement("if (n == 0) return null");
+            declarations.addStatement("if ($L == 0) return null", LookupKeyset.COUNT);
         }
-
-        // Per key, the decodes first, then the cells they and the wire values fill. The encoder and
-        // the client error are reached only where a key decodes a node id.
-        var outputPackage = names.outputPackage();
-        var columnValues = ColumnValuesRef.of(outputPackage);
-        boolean decodes = decodesNodeId(root);
-        var encoder = decodes ? nodeIdEncoder(outputPackage) : null;
-        var clientException = decodes ? NodeIdDecodeFailure.clientException(outputPackage) : null;
-        var decoded = CodeBlock.builder();
-        var cells = new ArrayList<KeyCell>();
-        for (int a = 0; a < root.keys().size(); a++) {
-            var key = root.keys().get(a);
-            String local = locals.get(a);
-            var element = key.list() ? CodeBlock.of("$L.get(i)", local) : CodeBlock.of("$L", local);
-            switch (key) {
-                case LookupArg.Scalar scalar -> cells.add(new KeyCell(scalar.column(),
-                    atColumn(scalar.conversion(), table, scalar.column(), element, local, columnValues, used)));
-                case LookupArg.NodeId nodeId -> {
-                    String record = localFor(local + "Record", used);
-                    decoded.add(decode(nodeId.decode(), nodeId.container(), element, local + "Wire", record, true,
-                        encoder, clientException, used));
-                    var columns = nodeId.targetColumns();
-                    for (int j = 0; j < columns.size(); j++) {
-                        cells.add(new KeyCell(columns.get(j), CodeBlock.of("$L == null ? null : $L.value$L()",
-                            record, record, j + 1)));
-                    }
-                }
-                case LookupArg.Fields fields -> {
-                    for (var field : fields.fields()) {
-                        var wire = CodeBlock.of("(($T<?, ?>) $L).get($S)", MAP, element, field.field());
-                        String stem = local + Character.toUpperCase(field.field().charAt(0))
-                            + field.field().substring(1);
-                        switch (field) {
-                            case FieldKey.Column column -> cells.add(new KeyCell(column.column(),
-                                atColumn(column.conversion(), table, column.column(), wire, stem, columnValues, used)));
-                            case FieldKey.NodeId nodeId -> {
-                                String record = localFor(stem + "Record", used);
-                                decoded.add(decode(nodeId.decode(), nodeId.container(), wire, stem + "Wire", record,
-                                    false, encoder, clientException, used));
-                                for (int j = 0; j < nodeId.targetColumns().size(); j++) {
-                                    cells.add(new KeyCell(nodeId.targetColumns().get(j), CodeBlock.of(
-                                        "$L == null ? null : $L.value$L()", record, record, j + 1)));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // One key row per position, typed up to the widest typed row and a RowN past it, its decodes
-        // first, then the derived table collected from them, its index column first, each key column
-        // labelled by the SQL name of the column it lands on.
-        var input = new KeyedValues(root.fieldName() + "Input", CodeBlock.of("$L", table),
-            cells.stream().map(KeyCell::column).toList());
-        declarations.addStatement("$T<$T> keys = new $T<>(n)", LIST, input.keyRowType(), ARRAY_LIST);
-        declarations.beginControlFlow("for (int i = 0; i < n; i++)");
-        declarations.add(decoded.build());
-        declarations.addStatement("keys.add($L)", input.keyRow(cells.stream().map(KeyCell::value).toList()));
-        declarations.endControlFlow();
-        declarations.add(input.declare("input", CodeBlock.of("n"), CodeBlock.of("i"), "keys"));
-
-        var from = CodeBlock.of("$L.join(input).on($L)", table, input.on("input"));
+        declarations.add(keyset.rows());
+        var from = CodeBlock.of("$L.join($L).on($L)", table, LookupKeyset.INPUT, keyset.input().on(LookupKeyset.INPUT));
         Shape shape = root.list()
-            ? new Shape.KeyedList(CodeBlock.of("n"), KeyedValues.index("input"))
+            ? new Shape.KeyedList(CodeBlock.of("$L", LookupKeyset.COUNT), KeyedValues.index(LookupKeyset.INPUT))
             : new Shape.Stated();
         return new Source(declarations.build(), table, from, shape);
-    }
-
-    /**
-     * A client's wire value as a value of the lookup table's column it is a key of, as the store
-     * states its conversion ({@link ColumnConversion#atColumn}), an enum constant's pattern variable
-     * named after {@code stem} apart from the body's other locals.
-     */
-    private static CodeBlock atColumn(String conversion, String table, ColumnRef column, CodeBlock wire, String stem,
-                                      ClassName columnValues, Set<String> used) {
-        return ColumnConversion.atColumn(conversion, CatalogRefs.columnType(column),
-            CodeBlock.of("$L.$L", table, column.javaName()), wire, () -> localFor(stem + "Name", used), columnValues);
-    }
-
-    /**
-     * One node id decoded into {@code record}, the record of its node's key columns, by the node's
-     * decoder on the generated encoder. A {@code required} id fails the field where it is absent or
-     * does not decode; another fails it only where it is present and does not decode, its record
-     * {@code null} where it is absent.
-     *
-     * <p>An id named for an interface or union, {@code container}, is judged by its
-     * {@code memberOf<Container>} first, which fails the field for an id of no member; an id of the
-     * member on the lookup's table decodes, and another member's leaves {@code record} {@code null},
-     * keying no row, so its position answers {@code null}.
-     */
-    private static CodeBlock decode(NodeDecode decode, Optional<String> container, CodeBlock element, String wireStem,
-            String record, boolean required, ClassName encoder, ClassName clientException, Set<String> used) {
-        String wire = localFor(wireStem, used);
-        String text = localFor(wire + "String", used);
-        // The refusal declares these two off the wire local's name.
-        used.add(wire + "Text");
-        used.add(wire + "Peeked");
-        var recordType = ParameterizedTypeName.get(ClassName.get("org.jooq", "Record" + decode.keyColumns().size()),
-            decode.keyColumns().stream().map(CatalogRefs::columnType).toArray(TypeName[]::new));
-        if (container.isPresent()) {
-            var member = CodeBlock.builder()
-                .addStatement("$T $L = $L", Object.class, wire, element)
-                .addStatement("$T $L = $L instanceof $T $L && $S.equals($T.$L($L)) ? $T.$L($L) : null", recordType,
-                    record, wire, String.class, text, decode.nodeType(), encoder,
-                    NodeIdHelperNames.memberOf(container.get()), text, encoder, NodeIdHelperNames.decode(decode.nodeType()),
-                    text);
-            if (required) {
-                member.beginControlFlow("if (!($L instanceof $T))", wire, String.class)
-                    .add(NodeIdDecodeFailure.throwStatement(clientException, encoder, decode.typeId(), decode.nodeType(),
-                        wire))
-                    .endControlFlow();
-            }
-            return member.build();
-        }
-        return CodeBlock.builder()
-            .addStatement("$T $L = $L", Object.class, wire, element)
-            .addStatement("$T $L = $L instanceof $T $L ? $T.$L($L) : null", recordType, record, wire, String.class,
-                text, encoder, NodeIdHelperNames.decode(decode.nodeType()), text)
-            .beginControlFlow(required ? "if ($L == null)" : "if ($L != null && $L == null)",
-                required ? new Object[] {record} : new Object[] {wire, record})
-            .add(NodeIdDecodeFailure.throwStatement(clientException, encoder, decode.typeId(), decode.nodeType(),
-                wire))
-            .endControlFlow()
-            .build();
-    }
-
-    /**
-     * A local named after {@code name}, apart from every local the body already declares and from the
-     * language's keywords.
-     */
-    private static String localFor(String name, Set<String> used) {
-        String local = name;
-        if (!SourceVersion.isName(local) || used.contains(local)) {
-            local = name + "Argument";
-        }
-        for (int k = 2; used.contains(local); k++) {
-            local = name + "Argument" + k;
-        }
-        used.add(local);
-        return local;
     }
 
     /**
@@ -819,6 +619,6 @@ public final class RootReadEmitter {
      * them.
      */
     static CodeBlock conditionCall(PageValues page, Names names, String terminal) {
-        return conditionsCall(page, names, names.conditionMethod(page.parentType(), page.fieldName()), terminal, true);
+        return conditionsCall(page, names, ConditionNames.method(page.fieldName()), terminal, true);
     }
 }

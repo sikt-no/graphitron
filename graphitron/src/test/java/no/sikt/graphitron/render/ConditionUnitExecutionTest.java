@@ -54,12 +54,11 @@ class ConditionUnitExecutionTest {
     @BeforeAll
     static void render() throws Exception {
         var units = FACTS.read("scenarios/condition-unit-shapes",
-            graph -> ConditionUnitRenderer.render(graph.handle(), PACKAGE,
-                no.sikt.graphitron.rewrite.GraphQLRewriteGenerator.conditionAddresses(new GeneratedUnits(PACKAGE))));
+            graph -> ConditionUnitRenderer.render(graph.handle(), PACKAGE));
         var dir = Files.createTempDirectory("unitshapes");
         var files = new ArrayList<Path>();
         for (var unit : units) {
-            files.add(JavaFile.builder(unit.ref().packageName(), unit.spec()).build().writeToPath(dir));
+            files.add(JavaFile.builder(unit.name().packageName(), unit.spec()).build().writeToPath(dir));
         }
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(List.of(), PACKAGE, List.of())) {
             files.add(JavaFile.builder(PACKAGE + ".util", spec).build().writeToPath(dir));

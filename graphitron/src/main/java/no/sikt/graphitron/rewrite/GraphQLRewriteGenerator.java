@@ -712,10 +712,9 @@ public class GraphQLRewriteGenerator {
         // The conditions every WHERE consumer calls, rendered from the store at the addresses the
         // consumers call them by.
         var addresses = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        var conditionUnits = no.sikt.graphitron.render.ConditionUnitRenderer.render(store, outputPackage,
-            conditionAddresses(addresses));
+        var conditionUnits = no.sikt.graphitron.render.ConditionUnitRenderer.render(store, outputPackage);
         writeUnits("condition glue",
-            conditionUnits.stream().map(no.sikt.graphitron.render.ConditionUnitRenderer.Unit::ref).toList(),
+            conditionUnits.stream().map(unit -> addresses.conditions(unit.parentType())).toList(),
             conditionUnits.stream().map(no.sikt.graphitron.render.ConditionUnitRenderer.Unit::spec).toList(),
             emittedThisRun);
         // Every order the store states, one method each on its table's orders unit, and the carriers
@@ -1047,31 +1046,6 @@ public class GraphQLRewriteGenerator {
                 LOGGER.warn("warning: {}", w.message());
             }
         });
-    }
-
-    /** The plan's unit addresses as the conditions renderer asks for them. */
-    public static no.sikt.graphitron.render.ConditionUnitRenderer.Addresses conditionAddresses(
-            no.sikt.graphitron.plan.GeneratedUnits units) {
-        return new no.sikt.graphitron.render.ConditionUnitRenderer.Addresses() {
-            @Override public no.sikt.graphitron.command.UnitRef conditions(String parentType) {
-                return units.conditions(parentType);
-            }
-            @Override public no.sikt.graphitron.command.UnitMethodRef conditionMethod(String parentType, String fieldName) {
-                return units.conditionMethod(parentType, fieldName);
-            }
-            @Override public no.sikt.graphitron.command.UnitMethodRef participantConditionMethod(String parentType,
-                    String fieldName, String participantType) {
-                return units.participantConditionMethod(parentType, fieldName, participantType);
-            }
-            @Override public no.sikt.graphitron.command.UnitMethodRef facetBaseConditionMethod(String parentType,
-                    String fieldName) {
-                return units.facetBaseConditionMethod(parentType, fieldName);
-            }
-            @Override public no.sikt.graphitron.command.UnitMethodRef facetConditionMethod(String parentType,
-                    String fieldName, String facet) {
-                return units.facetConditionMethod(parentType, fieldName, facet);
-            }
-        };
     }
 
     /**

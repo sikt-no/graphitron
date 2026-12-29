@@ -51,8 +51,7 @@ class EmissionCensusTest {
     private static NodeIdDecodeQuery decodes;
     private static Map<BuildQuery.Root, BuildQuery.Result> builds;
     private static Map<String, ProjectionQuery.Unit> projections;
-    /** The types whose projection reads the session, and what hands each type's rows to its projection. */
-    private static java.util.Set<String> sessionTypes;
+    /** What hands each type's rows to its projection. */
     private static Map<String, List<String>> reaches;
     private static Map<String, RootQuery.Result> roots;
     private static ChildLoadQuery.Loads childLoads;
@@ -62,6 +61,8 @@ class EmissionCensusTest {
     private static DeleteQuery.Rows deletes;
     private static UpdateQuery.Rows updates;
     private static List<NodeIdEncoderQuery.Node> nodes;
+    /** The condition units the generator renders, which a child read inline filters by. */
+    private static List<no.sikt.graphitron.render.ConditionUnitRenderer.Unit> conditionUnits;
     private static List<NodeIdEncoderQuery.Container> containers;
     private static List<NodeIdEncoderQuery.ConstructedNode> constructed;
     /** The multi-tenant example's root reads, under the tenant column its build configures. */
@@ -79,7 +80,6 @@ class EmissionCensusTest {
                 decodes = NodeIdDecodeQuery.read(handle);
                 builds = BuildQuery.read(handle);
                 projections = ProjectionQuery.read(handle);
-                sessionTypes = ProjectionSessionQuery.read(handle);
                 constructs = ConstructEmission.read(handle);
                 reaches = ProjectionQuery.reaches(handle);
                 roots = RootQuery.read(handle);
@@ -89,6 +89,7 @@ class EmissionCensusTest {
                 deletes = DeleteQuery.framed(handle);
                 updates = UpdateQuery.framed(handle);
                 nodes = NodeIdEncoderQuery.read(handle);
+                conditionUnits = no.sikt.graphitron.render.ConditionUnitRenderer.render(handle, "census");
                 containers = NodeIdEncoderQuery.readContainers(handle);
                 constructed = NodeIdEncoderQuery.readConstructed(handle);
                 return null;
@@ -372,13 +373,39 @@ class EmissionCensusTest {
         for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator.generate()) {
             units.put("census.util." + spec.name(), spec);
         }
+        // A child read inline filters by its field's condition method, and decodes a node id key, as a
+        // root read does. The condition units read context arguments off the generated context, and the
+        // session's principal member off the connection owner, stood in for here.
+        var environment = ClassName.get("graphql.schema", "DataFetchingEnvironment");
         units.put("census.schema.GraphitronContext", TypeSpec.classBuilder("GraphitronContext")
             .addModifiers(Modifier.PUBLIC)
             .addMethod(com.palantir.javapoet.MethodSpec.methodBuilder("getDslContext").addModifiers(Modifier.PUBLIC)
                 .returns(org.jooq.DSLContext.class)
-                .addParameter(ClassName.get("graphql.schema", "DataFetchingEnvironment"), "env")
+                .addParameter(environment, "env")
+                .addStatement("return null").build())
+            .addMethod(com.palantir.javapoet.MethodSpec.methodBuilder("getContextArgument").addModifiers(Modifier.PUBLIC)
+                .returns(Object.class)
+                .addParameter(environment, "env")
+                .addParameter(String.class, "name")
                 .addStatement("return null").build())
             .build());
+        units.put("census.schema.OwnedConnections", TypeSpec.classBuilder("OwnedConnections")
+            .addModifiers(Modifier.PUBLIC)
+            .addMethod(com.palantir.javapoet.MethodSpec.methodBuilder(
+                    no.sikt.graphitron.command.SessionAccessors.memberMethod("principal"))
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(String.class)
+                .addParameter(org.jooq.DSLContext.class, "dsl")
+                .addParameter(String.class, "fieldCoordinate")
+                .addStatement("return fieldCoordinate").build())
+            .build());
+        for (var unit : conditionUnits) {
+            units.put(unit.name().canonicalName(), unit.spec());
+        }
+        for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(nodes, List.of(), containers, constructed, "census",
+                List.of())) {
+            units.put("census.util." + spec.name(), spec);
+        }
         EmittedCodeHarness.compileStrictly(units).close();
         java.util.Collections.sort(emitted);
         refused.values().forEach(java.util.Collections::sort);
@@ -388,7 +415,7 @@ class EmissionCensusTest {
             "ContentEntry", "ConverterCampus",
             "ConverterCampusTerm", "ConverterIdChange", "ConverterOrg", "ConverterSite", "DisplayAccount",
             "DisplayPerson", "DivergedCampusRef", "DivergedChildRef", "DivergedLabelSide", "DivergedOrgSide",
-            "DivergedRefChild", "DivergedRefOrg", "Email", "Entry", "EntryAlpha", "EntryBeta", "Event", "EventBadge", "EventNote", "EventPlain", "EventStream", "FanDetail", "FanLabelled", "FanLabelledAlpha",
+            "DivergedRefChild", "DivergedRefOrg", "Email", "Entry", "EntryAlpha", "EntryBeta", "Event", "EventBadge", "EventNote", "EventPlain", "EventStream", "FanAlpha", "FanBeta", "FanDetail", "FanItem", "FanLabelled", "FanLabelledAlpha",
             "FanLabelledBeta", "FanMark", "FanOwner", "FanTarget",
             "FilmBookmark", "FilmCategoryNode", "FilmContent", "FilmEndorsement", "FilmEndorsementNode",
             "FilmEntry",
@@ -399,31 +426,31 @@ class EmissionCensusTest {
             "PresenceDetailNode", "PresenceHost", "PresenceHostRefs", "PresenceItem", "Project",
             "ProjectEvent", "ProjectNote", "Rental", "RoleAssignment", "RoleHolder",
             "ScopeDeferredChild", "ScopeMarker", "SecureNote",
-            "SessionCustomer", "ShortContent", "ShortEntry", "SplitFilterParent", "SplitFilterTarget", "SplitKeyChild",
+            "SessionCustomer", "SessionStore", "ShortContent", "ShortEntry", "SplitFilterParent", "SplitFilterTarget", "SplitKeyChild",
             "SplitKeyParent", "SplitParent", "SplitParentTag", "SquadMember", "Staff", "StockFilm",
             "StockInventory", "StorageBin", "StoreLocation", "StoreManager", "StudyLevel", "Subject",
-            "TooWideChild", "ValidityPeriod", "XlatChild", "XlatCompChild", "XlatCompParent", "XlatParent");
+            "TooWide", "TooWideChild", "ValidityPeriod", "XlatChild", "XlatCompChild", "XlatCompParent", "XlatParent");
         // Each line goes as its fact lands; an occurrence moving between lines is a change to look at,
         // not to re-pin.
         assertThat(refused)
-            .containsEntry("INLINE_CHILD", List.of("Film.inlineBundle.languageFiltered"))
-            .containsEntry("CALLEE_NOT_EMITTED", List.of("Film.castActorsViaChain", "Film.filmDetails.language",
-                "Film.inlineBundle.language", "Film.original.language",
+            // A child read inline whose own shape renders, its keys, condition and first among it,
+            // under a unit that calls one the store refuses: Actor's, Customer's, Film's and Language's.
+            .containsEntry("CALLEE_NOT_EMITTED", List.of("Film.actors", "Film.actorsGenerated",
+                "Film.castActorsViaChain", "Film.filmDetails.actorsByLookup", "Film.filmDetails.language",
+                "Film.inlineBundle.actorsByKey", "Film.inlineBundle.actorsByKeyViaJunctionCondition",
+                "Film.inlineBundle.language", "Film.inlineBundle.languageFiltered", "Film.original.language",
                 "Film.sameRow", "Film.sameRowNested.row", "Film.spoken.language", "FilmActor.actor",
                 "FilmSameRow.film", "FilmSameRow.language", "HostLabelsWithFilms.languageFilms",
-                "Language.filmByKey", "Language.filmsInlineByOriginalLanguage",
+                "Language.filmByKey", "Language.filmsByMixedFilter", "Language.filmsInlineByOriginalLanguage",
                 "Language.filmsInlineByOriginalLanguageDesc", "PivotNestingHost.labelsWithFilms",
-                "PivotNestingHost.origin.language", "Store.customers"))
-            .containsEntry("NARROWED_LIST", List.of("Actor.filmCards", "Actor.films", "Actor.filmsNested", "Actor.recentFilms",
-                "Actor.recentFilmsInferred",
-                "FanAlpha.details", "FanAlpha.marks", "FanBeta.details", "FanBeta.marks", "FanItem.details",
-                "Film.actors", "Film.actorsGenerated", "Film.castFilms", "Film.castRecentFilms", "Film.filmDetails.actorsByLookup",
-                "Film.inlineBundle.actorsByKey", "Film.inlineBundle.actorsByKeyViaJunctionCondition",
-                "Language.filmsByMixedFilter", "SessionStore.customersOfPrincipal",
-                "Store.customersByAddressDistrict", "Store.customersByFirstName", "Store.customersByNodeId",
-                "Store.customersByOccupant", "Store.customersFirstN", "TooWide.childrenByKeyInline"))
+                "PivotNestingHost.origin.language", "Store.customers", "Store.customersByAddressDistrict",
+                "Store.customersByFirstName", "Store.customersByNodeId", "Store.customersByOccupant",
+                "Store.customersFirstN"))
+            // The child @routine lists, each stepping by a table-valued routine.
+            .containsEntry("ROUTINE_STEP", List.of("Actor.filmCards", "Actor.films", "Actor.filmsNested",
+                "Actor.recentFilms", "Actor.recentFilmsInferred", "Film.castFilms", "Film.castRecentFilms"))
             .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId"))
-            .containsOnlyKeys("INLINE_CHILD", "CALLEE_NOT_EMITTED", "NARROWED_LIST", "SCALAR_PATH");
+            .containsOnlyKeys("CALLEE_NOT_EMITTED", "ROUTINE_STEP", "SCALAR_PATH");
     }
 
     /**
@@ -470,7 +497,7 @@ class EmissionCensusTest {
     @Test
     void theCensusOfTheExampleSchemasNestingTypes() {
         var flip = ProjectionFlip.of(projections, ProjectionEmitter.emitAll(projections, "census"), roots,
-            sessionTypes, reaches, constructs, childLoads);
+            reaches, constructs, childLoads);
         assertThat(flip.nestingTypes()).as("the nesting types the store emits")
             .containsExactly("CityNames", "ConstructedLanguage", "FilmRatingStub", "LanguageStub", "NoteLanguage");
         assertThat(flip.units().keySet()).as("the units the store emits in place of the walk's")
@@ -480,21 +507,26 @@ class EmissionCensusTest {
         // Each line goes as the units reaching its types flip; a type moving between lines is a change
         // to look at, not to re-pin.
         assertThat(held)
-            // Reached by a unit the store refuses: Actor's, Customer's, FanAlpha's, FanBeta's, Film's,
-            // PivotNestingHost's and Store's.
+            // Reached by a unit the store refuses: Actor's, Customer's, Film's, PivotNestingHost's and
+            // Store's.
             .containsEntry("UNIT_NOT_EMITTED", List.of("ActorCategoryCounts", "EnumLiteralShared",
-                "EnumLiteralSharedText", "FanAlphaPlacement",
-                "FanBetaPlacement", "FilmBlurb", "FilmDetails", "FilmDetailsForMethod", "FilmInfo",
+                "EnumLiteralSharedText", "FilmBlurb", "FilmDetails", "FilmDetailsForMethod", "FilmInfo",
                 "FilmInlineBundle", "FilmOriginalLanguage", "FilmProjectedLeaves", "FilmSameRowNest",
                 "FilmSpokenLanguage", "FilmSummary", "HostLabels", "HostLabelsComputed", "HostLabelsMixed",
                 "HostOrigin", "OccupantLocation", "StockSheet", "TranslatedTexts"))
             // PresenceHost's unit is emitted, but the single children it reads inline, PresenceDetail
             // and PresenceDetailNode, nest nothing, so their units stay the walk's and it stays with them.
-            .containsEntry("UNIT_NOT_FLIPPED", List.of("PresenceDetailRefs", "PresenceHoldings",
-                "PresenceHoldingsSplit"))
+            // FanAlpha's and FanBeta's units are emitted, their first-limited lists among them, but the
+            // children they read inline, FanDetail and FanMark, nest nothing, so they stay with them.
+            .containsEntry("UNIT_NOT_FLIPPED", List.of("FanAlphaPlacement", "FanBetaPlacement",
+                "PresenceDetailRefs", "PresenceHoldings", "PresenceHoldingsSplit"))
             // Film.info.meta and Film.projected.inner.
             .containsEntry("INNER_NESTING", List.of("FilmMeta", "FilmProjectedLeavesInner"))
             .containsOnlyKeys("UNIT_NOT_EMITTED", "UNIT_NOT_FLIPPED", "INNER_NESTING");
+        assertThat(flip.hold("FanAlpha")).as("why FanAlpha's unit stays the walk's")
+            .hasValue(new ProjectionFlip.InlineChildHeld());
+        assertThat(flip.hold("FanBeta")).as("why FanBeta's unit stays the walk's")
+            .hasValue(new ProjectionFlip.InlineChildHeld());
     }
 
     /** Each nesting arm among {@code arms} and beneath them, under its mode, or NEVER where it states none. */

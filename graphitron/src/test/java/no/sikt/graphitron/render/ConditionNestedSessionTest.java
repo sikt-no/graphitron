@@ -56,12 +56,11 @@ class ConditionNestedSessionTest {
     @BeforeAll
     static void render() throws Exception {
         units = FACTS.read("scenarios/condition-nested-session",
-            graph -> ConditionUnitRenderer.render(graph.handle(), PACKAGE,
-                no.sikt.graphitron.rewrite.GraphQLRewriteGenerator.conditionAddresses(new GeneratedUnits(PACKAGE))));
+            graph -> ConditionUnitRenderer.render(graph.handle(), PACKAGE));
         var dir = Files.createTempDirectory("nestedsession");
         var files = new ArrayList<Path>();
         for (var unit : units) {
-            files.add(JavaFile.builder(unit.ref().packageName(), unit.spec()).build().writeToPath(dir));
+            files.add(JavaFile.builder(unit.name().packageName(), unit.spec()).build().writeToPath(dir));
         }
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(List.of(), PACKAGE, List.of())) {
             files.add(JavaFile.builder(PACKAGE + ".util", spec).build().writeToPath(dir));
@@ -118,7 +117,7 @@ class ConditionNestedSessionTest {
 
     @Test
     void theNestingTypesConditionsClassHasOneMethodForTheField() throws Exception {
-        assertThat(units).extracting(unit -> unit.ref().simpleName())
+        assertThat(units).extracting(unit -> unit.name().simpleName())
             .containsOnlyOnce(UNITS.conditions("CustomerShelf").simpleName());
         assertThat(methods(UNITS.conditionMethod("CustomerShelf", "customers").methodName())).hasSize(1);
     }

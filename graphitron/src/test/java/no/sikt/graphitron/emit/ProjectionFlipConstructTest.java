@@ -9,7 +9,6 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -31,10 +30,13 @@ class ProjectionFlipConstructTest {
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private record Read(Map<String, ProjectionQuery.Unit> units, Map<String, RootQuery.Result> roots,
-                        Set<String> sessionTypes, Map<String, List<String>> reaches, ConstructEmission constructs) {
-        ProjectionFlip flip(Set<String> sessionTypes) {
-            return ProjectionFlip.of(units, ProjectionEmitter.emitAll(units, "flip"), roots, sessionTypes, reaches,
-                constructs, ChildLoadQuery.Loads.none());
+                        Map<String, List<String>> reaches, ConstructEmission constructs) {
+        ProjectionFlip flip() {
+            return flip(ProjectionEmitter.emitAll(units, "flip"));
+        }
+
+        ProjectionFlip flip(Map<String, ProjectionEmitter.Result> results) {
+            return ProjectionFlip.of(units, results, roots, reaches, constructs, ChildLoadQuery.Loads.none());
         }
     }
 
@@ -43,14 +45,14 @@ class ProjectionFlipConstructTest {
     @BeforeAll
     static void read() {
         read = FACTS.read("scenarios/construct-slot", graph -> new Read(ProjectionQuery.read(graph.handle()),
-            RootQuery.read(graph.handle()), ProjectionSessionQuery.read(graph.handle()),
+            RootQuery.read(graph.handle()),
             ProjectionQuery.reaches(graph.handle()), ConstructEmission.read(graph.handle())));
     }
 
     @Test
     @DisplayName("under parents whose units flip, every construct field builds its type's record and none is refused")
     void flippedParentsBuild() {
-        var flip = read.flip(read.sessionTypes());
+        var flip = read.flip();
         assertThat(List.of("Film.originalLanguage", "Film.originalOwner", "Language.stub", "Language.owner"))
             .allSatisfy(coordinate -> assertThat(flip.builds(coordinate)).as(coordinate).isPresent());
         assertThat(flip.builds("Film.originalLanguage").orElseThrow().name()).isEqualTo("LanguageStub");
@@ -60,28 +62,32 @@ class ProjectionFlipConstructTest {
     @Test
     @DisplayName("a field that reaches no constructed type builds nothing")
     void plainFieldBuildsNothing() {
-        assertThat(read.flip(read.sessionTypes()).builds("Film.title")).isEmpty();
+        assertThat(read.flip().builds("Film.title")).isEmpty();
     }
 
     @Test
     @DisplayName("a construct under a service's object needs no unit for its parent: the flip admits it beside the row's")
     void objectParentNeedsNoUnit() {
         var object = FACTS.read("scenarios/construct-object-parent", graph -> new Read(ProjectionQuery.read(graph.handle()),
-            RootQuery.read(graph.handle()), ProjectionSessionQuery.read(graph.handle()),
+            RootQuery.read(graph.handle()),
             ProjectionQuery.reaches(graph.handle()), ConstructEmission.read(graph.handle())));
         assertThat(object.units()).doesNotContainKey("LanguageHolder");
         assertThat(object.constructs().objectConstructs()).containsKey("LanguageHolder.stub");
-        var flip = object.flip(object.sessionTypes());
+        var flip = object.flip();
         assertThat(flip.builds("Language.stub")).isPresent();
     }
 
     @Test
     @DisplayName("a construct under a held unit is a model bug: the flip throws, naming every construct it holds and why")
     void heldParentIsAModelBug() {
-        assertThatThrownBy(() -> read.flip(Set.of("Film")))
+        // Film's unit refused, as the emitter would refuse a child it cannot read inline yet.
+        var results = new java.util.LinkedHashMap<>(ProjectionEmitter.emitAll(read.units(), "flip"));
+        results.put("Film", new ProjectionEmitter.Result.NotYet(List.of(
+            new ProjectionEmitter.Refusal("Film.title", ProjectionEmitter.Reason.UNSTATED))));
+        assertThatThrownBy(() -> read.flip(results))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageStartingWith("Graphitron model bug (construct)")
-            .hasMessageContaining("Film.originalLanguage reaches LanguageStub in the unit of Film, held since its projection reads the session")
+            .hasMessageContaining("Film.originalLanguage reaches LanguageStub in the unit of Film, held since the emitter refuses Film.title (UNSTATED)")
             .hasMessageContaining("Film.originalOwner reaches OwnerStub in the unit of Film")
             .hasMessageContaining("Language.stub reaches LanguageStub in the unit of Language, held since a nesting type it nests")
             .hasMessageContaining("Language.owner reaches OwnerStub in the unit of Language");

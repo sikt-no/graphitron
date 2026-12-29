@@ -58,10 +58,12 @@ class SingleChildLookupKeyExecutionTest {
     @BeforeAll
     static void emit() throws Exception {
         record Read(Map<String, ProjectionQuery.Unit> units, List<NodeIdEncoderQuery.Node> nodes,
-                    List<NodeIdEncoderQuery.Container> containers) {}
+                    List<NodeIdEncoderQuery.Container> containers,
+                    List<no.sikt.graphitron.render.ConditionUnitRenderer.Unit> conditions) {}
         var read = FACTS.read("defects/single-child-lookup-key", graph -> new Read(
             ProjectionQuery.read(graph.handle()), NodeIdEncoderQuery.read(graph.handle()),
-            NodeIdEncoderQuery.readContainers(graph.handle())));
+            NodeIdEncoderQuery.readContainers(graph.handle()),
+            no.sikt.graphitron.render.ConditionUnitRenderer.render(graph.handle(), PACKAGE)));
         var emitted = ProjectionEmitter.emitAll(read.units(), PACKAGE);
         var compiled = new HashMap<String, TypeSpec>();
         for (var type : List.of("AddressRow", "City", "Film", "FilmActor")) {
@@ -69,6 +71,10 @@ class SingleChildLookupKeyExecutionTest {
                 throw new IllegalStateException(type + " is not emitted: " + emitted.get(type));
             }
             compiled.put(PACKAGE + ".types." + type, unit.unit());
+        }
+        // Each child's condition method, which leaves its key arguments out.
+        for (var unit : read.conditions()) {
+            compiled.put(unit.name().canonicalName(), unit.spec());
         }
         String util = PACKAGE + ".util";
         for (TypeSpec spec : SelectionOccurrencesClassGenerator.generate(PACKAGE)) {

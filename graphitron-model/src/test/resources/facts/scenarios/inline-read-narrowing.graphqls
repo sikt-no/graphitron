@@ -1,0 +1,53 @@
+# What narrows a child read inline in its parent's statement, besides keys: a list's first, which
+# limits it to as many rows as the caller asks for, the argument a PAGE binder takes; a filter
+# argument the field's condition method compares; and on a single child, an argument @condition
+# overriding the comparison it would write, which takes the argument as a parameter of its method too.
+# Each is read off the field's own arguments, at the table the read lands on. The emitter's execution
+# test runs the store's units over them.
+
+type Customer @table(name: "customer") {
+    firstName: String @field(name: "first_name")
+}
+
+type Store @table(name: "store") {
+    # At most first customers, in primary key order.
+    customersFirstN(first: Int): [Customer!]!
+        @reference(path: [{key: "customer_store_id_fkey"}]) @defaultOrder(primaryKey: true)
+    # The customers whose first name the caller gives.
+    customersNamed(firstName: String @field(name: "first_name")): [Customer!]!
+        @reference(path: [{key: "customer_store_id_fkey"}]) @defaultOrder(primaryKey: true)
+}
+
+type Language @table(name: "language") {
+    name: String
+}
+
+type Film @table(name: "film") {
+    title: String
+    # The film's language, kept only where its name starts with what the caller gives.
+    languageFiltered(name: String @field(name: "name") @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "languageNameStartsWith"}, override: true)): Language
+        @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Query {
+    stores: [Store!]!
+    films: [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_taken",
+    where: "coordinate LIKE 'Store.%' OR coordinate LIKE 'Film.%'", rows: """
+  coordinate,                        taken_by
+  Film.languageFiltered(name:),      CONDITION
+  Film.languageFiltered(name:),      PARAMETER
+  Store.customersFirstN(first:),     PAGE
+  Store.customersNamed(firstName:),  COMPARED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature",
+    where: "coordinate LIKE 'Store.%' OR coordinate LIKE 'Film.%'", rows: """
+  coordinate,            bound,           takes_context, takes_session, takes_parent_keys
+  Film.languageFiltered, public.language, FALSE,         FALSE,         FALSE
+  Store.customersNamed,  public.customer, FALSE,         FALSE,         FALSE
+  """)

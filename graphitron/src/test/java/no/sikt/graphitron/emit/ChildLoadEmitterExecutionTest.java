@@ -80,32 +80,6 @@ class ChildLoadEmitterExecutionTest {
             return fieldName;
         }
 
-
-        @Override
-        public ClassName conditionsClass(String parentType) {
-            return ClassName.get(PACKAGE, "Conditions");
-        }
-
-        @Override
-        public String conditionMethod(String parentType, String fieldName) {
-            return fieldName + "Condition";
-        }
-
-        @Override
-        public String participantConditionMethod(String parentType, String fieldName, String participantType) {
-            return fieldName + "Participant_" + participantType + "Condition";
-        }
-
-        @Override
-        public String facetBaseConditionMethod(String parentType, String fieldName) {
-            return fieldName + "FacetBaseCondition";
-        }
-
-        @Override
-        public String facetConditionMethod(String parentType, String fieldName, String facet) {
-            return fieldName + "Facet_" + facet + "Condition";
-        }
-
         @Override
         public ClassName projectionUnit(String typeName) {
             return ClassName.get(PACKAGE, typeName);
@@ -154,19 +128,20 @@ class ChildLoadEmitterExecutionTest {
         var units = new ArrayList<JavaFile>();
         units.add(JavaFile.builder(PACKAGE, host.build()).build());
         // The condition method each filtered load calls, rendered from the store as the generator does.
-        var conditions = TypeSpec.classBuilder("Conditions").addModifiers(Modifier.PUBLIC);
+        var conditions = TypeSpec.classBuilder(ConditionNames.conditionsClass(PACKAGE, "Stream"))
+            .addModifiers(Modifier.PUBLIC);
         var helperNames = new java.util.HashSet<String>();
         for (var row : read.conditions()) {
             if (!row.coordinate().startsWith("Stream.events")) {
                 continue;
             }
             var methods = new LinkedHashMap<String, ConditionQuery.Row>();
-            methods.put(NAMES.conditionMethod(row.parentType(), row.fieldName()), row);
+            methods.put(ConditionNames.method(row.fieldName()), row);
             if (row.participantType() == null && !row.facets().isEmpty()) {
                 // A faceted field's facet base and each facet's own condition, as the condition unit renders them.
-                methods.put(NAMES.facetBaseConditionMethod(row.parentType(), row.fieldName()), row.facetBase());
+                methods.put(ConditionNames.facetBase(row.fieldName()), row.facetBase());
                 for (var facet : row.facets()) {
-                    methods.put(NAMES.facetConditionMethod(row.parentType(), row.fieldName(), facet),
+                    methods.put(ConditionNames.facet(row.fieldName(), facet),
                         row.facetOwn(facet));
                 }
             }
@@ -179,7 +154,7 @@ class ChildLoadEmitterExecutionTest {
                     .forEach(conditions::addMethod);
             });
         }
-        units.add(JavaFile.builder(PACKAGE, conditions.build()).build());
+        units.add(JavaFile.builder(PACKAGE + "." + ConditionNames.PACKAGE, conditions.build()).build());
         for (var spec : no.sikt.graphitron.rewrite.generators.util.TableAliasesClassGenerator.generate(PACKAGE)) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
         }

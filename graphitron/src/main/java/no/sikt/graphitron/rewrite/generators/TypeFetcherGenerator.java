@@ -1294,32 +1294,6 @@ public class TypeFetcherGenerator {
             }
 
             @Override
-            public ClassName conditionsClass(String parentType) {
-                var unit = units.conditions(parentType);
-                return ClassName.get(unit.packageName(), unit.simpleName());
-            }
-
-            @Override
-            public String conditionMethod(String parentType, String fieldName) {
-                return units.conditionMethod(parentType, fieldName).methodName();
-            }
-
-            @Override
-            public String participantConditionMethod(String parentType, String fieldName, String participantType) {
-                return units.participantConditionMethod(parentType, fieldName, participantType).methodName();
-            }
-
-            @Override
-            public String facetBaseConditionMethod(String parentType, String fieldName) {
-                return units.facetBaseConditionMethod(parentType, fieldName).methodName();
-            }
-
-            @Override
-            public String facetConditionMethod(String parentType, String fieldName, String facet) {
-                return units.facetConditionMethod(parentType, fieldName, facet).methodName();
-            }
-
-            @Override
             public ClassName projectionUnit(String typeName) {
                 var unit = units.typeClass(typeName);
                 return ClassName.get(unit.packageName(), unit.simpleName());

@@ -128,22 +128,6 @@ class CallPolymorphicExecutionTest {
             @Override public String launcherMethod(String parentType, String fieldName) {
                 return names.launcherMethod(parentType, fieldName);
             }
-            @Override public ClassName conditionsClass(String parentType) {
-                return names.conditionsClass(parentType);
-            }
-            @Override public String conditionMethod(String parentType, String fieldName) {
-                return names.conditionMethod(parentType, fieldName);
-            }
-
-            @Override public String participantConditionMethod(String parentType, String fieldName, String participantType) {
-                return names.participantConditionMethod(parentType, fieldName, participantType);
-            }
-            @Override public String facetBaseConditionMethod(String parentType, String fieldName) {
-                return names.facetBaseConditionMethod(parentType, fieldName);
-            }
-            @Override public String facetConditionMethod(String parentType, String fieldName, String facet) {
-                return names.facetConditionMethod(parentType, fieldName, facet);
-            }
             @Override public ClassName projectionUnit(String typeName) {
                 return names.projectionUnit(typeName);
             }

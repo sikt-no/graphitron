@@ -65,7 +65,8 @@ public final class ProjectionEmitter {
          * A child read inline down a path not rendered yet: one whose path is not one chain of steps
          * from the unit's row to its type's table, each joined on its column pairs, by its condition
          * method or both, a list with an order read against a table other than the one it lands on,
-         * or a single child with a lookup key landing off the table it reaches.
+         * a list looked up by keys and limited by a page argument too, or a read whose condition
+         * method the store states at another table than the one it lands on.
          */
         INLINE_CHILD,
         /**
@@ -74,14 +75,14 @@ public final class ProjectionEmitter {
          */
         CALLEE_NOT_EMITTED,
         /**
-         * A list read inline that an argument other than its {@code @orderBy} or a
-         * {@code @condition} narrows: the multiset renders no filter yet.
+         * A field read down a path one of whose steps calls a table-valued routine, a child
+         * {@code @routine} list among them: the routine's arguments are what it is called with, which
+         * no correlated read renders yet.
          */
-        NARROWED_LIST,
+        ROUTINE_STEP,
         /**
          * A scalar whose column lies down a path that is not one subselect of steps from the unit's
-         * row, each joined on its column pairs, by its condition method or both: a step joining by a
-         * routine, or a node id down a path.
+         * row, each joined on its column pairs, by its condition method or both: a node id down a path.
          */
         SCALAR_PATH,
         /**
@@ -116,6 +117,7 @@ public final class ProjectionEmitter {
     private static final ClassName SELECTED_FIELD = ClassName.get("graphql.schema", "SelectedField");
     private static final ClassName ENV = ClassName.get("graphql.schema", "DataFetchingEnvironment");
     private static final ClassName CONDITION = ClassName.get("org.jooq", "Condition");
+    private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
     private static final ClassName LIST = ClassName.get(List.class);
     private static final ClassName MAP = ClassName.get("java.util", "Map");
     private static final ClassName SET = ClassName.get("java.util", "Set");
@@ -254,9 +256,13 @@ public final class ProjectionEmitter {
             .addParameter(groupedType(), "grouped")
             .addParameter(table, "table")
             .addParameter(ENV, "env")
-            .addParameter(CONDITION, "rowGate")
-            .addStatement("$T<$T> fields = new $T<>()", SET, fieldWildcard(), LINKED_HASH_SET)
-            .addStatement("$L(fields, grouped, table, env, $S, rowGate)", levelName(List.of()), "");
+            .addParameter(CONDITION, "rowGate");
+        if (unit.session()) {
+            project.addParameter(DSL_CONTEXT, "dsl");
+        }
+        project.addStatement("$T<$T> fields = new $T<>()", SET, fieldWildcard(), LINKED_HASH_SET)
+            .addStatement("$L(fields, grouped, table, env, $S, rowGate$L)", levelName(List.of()), "",
+                ProjectionCalls.dslTail(unit.session()));
         // Each nesting occurrence's absence, whatever the selection: the fetcher reads it off the row.
         for (var nesting : absentNestings(unit.arms())) {
             String constant = absenceConstant(nesting.chain());
@@ -281,7 +287,7 @@ public final class ProjectionEmitter {
             .endControlFlow()
             .addStatement("return new $T<>(fields)", ARRAY_LIST)
             .build());
-        levels(type, List.of(), unit.arms(), table, occurrences, unit.key(), callable, outputPackage);
+        levels(type, unit, List.of(), unit.arms(), table, occurrences, callable, outputPackage);
         return type.build();
     }
 
@@ -459,7 +465,7 @@ public final class ProjectionEmitter {
                                Map<String, ProjectionQuery.Unit> callable, Map<String, ProjectionQuery.Unit> units,
                                List<Refusal> refusals) {
         for (var arm : arms) {
-            var reason = reasonFor(arm, unit.key(), callable, units);
+            var reason = reasonFor(arm, unit, callable, units);
             if (reason != null) {
                 refusals.add(new Refusal(arm.coordinate(), reason));
             } else if (nesting(arm)) {
@@ -469,14 +475,16 @@ public final class ProjectionEmitter {
     }
 
     /** Why {@code arm} is not rendered, or null where it is. */
-    private static Reason reasonFor(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
+    private static Reason reasonFor(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit,
                                     Map<String, ProjectionQuery.Unit> callable, Map<String, ProjectionQuery.Unit> units) {
+        var unitTable = unit.key();
         if ("PRODUCER".equals(arm.side())) return handed(arm, unitTable) ? null : Reason.CHILD_PRODUCER_COLUMNS;
+        if (arm.steps().stream().anyMatch(ProjectionQuery.Step::routine)) return Reason.ROUTINE_STEP;
         if (arm.reads() == null) return Reason.UNSTATED;
         return switch (arm.reads()) {
             case "EXPRESSION" -> expression(arm, unitTable) != null ? null : Reason.UNSTATED;
             case "NESTED" -> nesting(arm) ? null
-                : arm.pivoted() ? pivotReason(arm, unitTable) : inlineReason(arm, unitTable, callable, units);
+                : arm.pivoted() ? pivotReason(arm, unitTable) : inlineReason(arm, unit, callable, units);
             case "COLUMN" -> sameRow(arm) && !projected(arm, unitTable).isEmpty() || terminal(arm, unitTable) != null
                 ? null : Reason.SCALAR_PATH;
             default -> Reason.UNSTATED;
@@ -522,8 +530,8 @@ public final class ProjectionEmitter {
 
     /**
      * A step {@link #on} renders: one joined on its column pairs, by its condition method, or on
-     * its pairs with the method filtering beside them. A step joining by neither, a routine's, is
-     * not rendered yet.
+     * its pairs with the method filtering beside them. A step calling a routine is refused before any
+     * path is judged ({@link Reason#ROUTINE_STEP}).
      */
     private static boolean renders(ProjectionQuery.Step step) {
         return !step.pairs().isEmpty() || step.method() != null;
@@ -556,13 +564,38 @@ public final class ProjectionEmitter {
      * Why a child read inline down a path is not rendered, or null where it is: its own shape first,
      * judged against its type's unit whether or not that unit is emitted, then whether the unit it
      * calls is.
+     *
+     * <p>What narrows it is read as the store states it ({@link ProjectionQuery.Narrowing}): its keys,
+     * its condition method and its page argument. An argument nothing of those takes would be dropped,
+     * and the store states none: each argument of a table-bound field is a key, an order or a page, a
+     * compared column, a {@code @condition} or a parameter of one, which the condition method reads, or
+     * stands under an overriding condition, which stands in for it; a routine's parameter is refused as
+     * {@link Reason#ROUTINE_STEP} before. So one left over is a bug in the model, as is a condition
+     * method taking a batch's parent keys, which a read inline has none of, or one reading the session
+     * in a unit the store states reads none.
      */
-    private static Reason inlineReason(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
+    private static Reason inlineReason(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit,
                                        Map<String, ProjectionQuery.Unit> callable, Map<String, ProjectionQuery.Unit> units) {
-        if (arm.listDepth() > 0 && narrowed(arm)) return Reason.NARROWED_LIST;
+        var unitTable = unit.key();
+        var narrowing = arm.narrowing();
+        if (!narrowing.uncovered().isEmpty()) {
+            throw new IllegalStateException("Graphitron model bug (projection): the store states nothing reading "
+                + String.join(", ", narrowing.uncovered()) + ", an argument of " + arm.coordinate()
+                + ", read inline in " + unit.type() + "'s unit");
+        }
         var target = units.get(arm.targetType());
         boolean shaped = arm.listDepth() > 0 ? inlineList(arm, unitTable, target) : singleChild(arm, unitTable, target);
         if (!shaped) return Reason.INLINE_CHILD;
+        var condition = condition(arm, landing(arm, unitTable));
+        if (condition != null && condition.takesKeys()) {
+            throw new IllegalStateException("Graphitron model bug (projection): the store states the condition of "
+                + arm.coordinate() + " takes its batch's parent keys, where a read inline has no batch");
+        }
+        if (condition != null && condition.takesSession() && !unit.session()) {
+            throw new IllegalStateException("Graphitron model bug (projection): the store states the condition of "
+                + arm.coordinate() + " reads the session, and states no session read of " + unit.type()
+                + "'s projection");
+        }
         return callable.containsKey(arm.targetType()) ? null : Reason.CALLEE_NOT_EMITTED;
     }
 
@@ -580,41 +613,56 @@ public final class ProjectionEmitter {
     }
 
     /**
+     * The condition method {@code arm} is filtered by at the table {@code landing} it lands on, null
+     * where it has none: one stated at another table only is a shape {@link #conditioned} refuses.
+     */
+    private static RootQuery.Signature condition(ProjectionQuery.Arm arm, ProjectionQuery.TableKey landing) {
+        return landing == null ? null : arm.narrowing().conditions().get(bound(landing));
+    }
+
+    /** {@code table} as a binding spells it, {@code schema.table}. */
+    private static String bound(ProjectionQuery.TableKey table) {
+        return table.schema() + "." + table.name();
+    }
+
+    /** Whether {@code arm}'s condition methods, if any, include one at the table {@code landing} it lands on. */
+    private static boolean conditioned(ProjectionQuery.Arm arm, ProjectionQuery.TableKey landing) {
+        return arm.narrowing().conditions().isEmpty() || condition(arm, landing) != null;
+    }
+
+    /**
      * A single object of a table-bound type read down one chain of rendered steps to the table of
-     * its type's unit {@code target}, nothing narrowing it but lookup keys its read renders.
+     * its type's unit {@code target}, its condition method, if any, at that table. Its keys land on
+     * that table, the table the occurrence binds ({@code graphitron_occurrence_lookup_key_landing}).
      */
     private static boolean singleChild(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
                                        ProjectionQuery.Unit target) {
-        var single = arm.single();
-        if (!arm.targetTable() || single.narrowed()) return false;
+        if (!arm.targetTable()) return false;
         var landing = landing(arm, unitTable);
-        return target != null && landing != null && landing.equals(target.key())
-            && single.keys().stream().allMatch(k -> switch (k) {
-                case ProjectionQuery.LookupKey.ColumnKey column -> column.column().table().equals(landing);
-                case ProjectionQuery.LookupKey.NodeIdKey nodeId ->
-                    nodeId.landings().stream().allMatch(c -> c.table().equals(landing));
-            });
-    }
-
-    /** A list read inline that an argument besides its order's or a {@code @condition} narrows. */
-    private static boolean narrowed(ProjectionQuery.Arm arm) {
-        return arm.listDepth() > 0 && arm.list() != null && arm.list().narrowed();
+        return target != null && landing != null && landing.equals(target.key()) && conditioned(arm, landing);
     }
 
     /**
      * A list of one table-bound type read inline down one chain of rendered steps to the table of
-     * its type's unit {@code target}, each of its orders read against that table, so its method takes
-     * the table the list lands on.
+     * its type's unit {@code target}, its condition method, if any, at that table: one looked up by
+     * keys, its rows placed one per key, so no order is read and no page limits it; any other read
+     * once, each of its orders read against that table, so its method takes the table the list lands on,
+     * limited by its {@code first} where it has one; a connection's paging is read by a fetcher.
      */
     private static boolean inlineList(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
                                       ProjectionQuery.Unit target) {
         var list = arm.list();
-        if (arm.listDepth() != 1 || !arm.targetTable() || list == null || list.bounds().size() != 1) {
+        boolean keyed = !arm.narrowing().keys().isEmpty();
+        if (arm.listDepth() != 1 || !arm.targetTable() || list != null && list.bounds().size() != 1
+                || list == null && !keyed || keyed && !arm.narrowing().pages().isEmpty()
+                || arm.narrowing().pages().size() > 1) {
             return false;
         }
         var landing = landing(arm, unitTable);
-        if (target == null || landing == null || !landing.equals(target.key())) return false;
-        return orders(list).stream().allMatch(order -> order.key().equals(landing));
+        if (target == null || landing == null || !landing.equals(target.key()) || !conditioned(arm, landing)) {
+            return false;
+        }
+        return keyed || orders(list).stream().allMatch(order -> order.key().equals(landing));
     }
 
     /** The orders {@code list} can be read in, its default first where it has one, then its choices. */
@@ -649,9 +697,12 @@ public final class ProjectionEmitter {
         return columns.stream().allMatch(c -> c.table().equals(unitTable)) ? columns : List.of();
     }
 
-    /** One method per nesting level, the unit's own fields first, each nesting field's beneath. */
-    private static void levels(TypeSpec.Builder type, List<String> chain, List<ProjectionQuery.Arm> arms,
-                               ClassName table, ClassName occurrences, ProjectionQuery.TableKey unitTable,
+    /**
+     * One method per nesting level, the unit's own fields first, each nesting field's beneath, each
+     * taking the statement's {@code dsl} last where the unit's projection reads the session.
+     */
+    private static void levels(TypeSpec.Builder type, ProjectionQuery.Unit unit, List<String> chain,
+                               List<ProjectionQuery.Arm> arms, ClassName table, ClassName occurrences,
                                Map<String, ProjectionQuery.Unit> callable, String outputPackage) {
         var method = MethodSpec.methodBuilder(levelName(chain))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
@@ -661,12 +712,15 @@ public final class ProjectionEmitter {
             .addParameter(ENV, "env")
             .addParameter(String.class, "rkPath")
             .addParameter(CONDITION, "rowGate");
+        if (unit.session()) {
+            method.addParameter(DSL_CONTEXT, "dsl");
+        }
         method.beginControlFlow("for ($T entry : grouped.entrySet())", entryType());
         method.addStatement("$T sf = $T.canonical(entry.getKey(), entry.getValue())", SELECTED_FIELD, occurrences);
         method.beginControlFlow("switch (sf.getName())");
         for (var arm : arms) {
             method.addCode("case $S -> ", arm.field());
-            method.addCode(armBody(arm, occurrences, unitTable, callable, outputPackage));
+            method.addCode(armBody(arm, unit, occurrences, callable, outputPackage));
         }
         method.addCode("default -> { }\n");
         method.endControlFlow();
@@ -674,7 +728,7 @@ public final class ProjectionEmitter {
         type.addMethod(method.build());
         for (var arm : arms) {
             if (nesting(arm)) {
-                levels(type, arm.chain(), arm.nested(), table, occurrences, unitTable, callable, outputPackage);
+                levels(type, unit, arm.chain(), arm.nested(), table, occurrences, callable, outputPackage);
             }
         }
     }
@@ -685,15 +739,17 @@ public final class ProjectionEmitter {
      * puts between the prefix and its own key, so every selection set nested into one row gets a
      * name space of its own; the readers compose the same name.
      */
-    private static CodeBlock armBody(ProjectionQuery.Arm arm, ClassName occurrences, ProjectionQuery.TableKey unitTable,
+    private static CodeBlock armBody(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit, ClassName occurrences,
                                      Map<String, ProjectionQuery.Unit> callable, String outputPackage) {
+        var unitTable = unit.key();
         if ("NESTED".equals(arm.reads()) && !nesting(arm)) {
             if (arm.pivoted()) return pivot(arm, occurrences, outputPackage);
-            return arm.listDepth() > 0 ? multiset(arm, occurrences, outputPackage) : singleRow(arm, occurrences, outputPackage);
+            return arm.listDepth() > 0 ? multiset(arm, unit, occurrences, callable, outputPackage)
+                : singleRow(arm, unit, occurrences, callable, outputPackage);
         }
         if (nesting(arm)) {
-            return CodeBlock.of("$L(fields, $T.mergeByResultKey(entry.getValue()), table, env, rkPath + entry.getKey() + $S, rowGate);\n",
-                levelName(arm.chain()), occurrences, PATH_DELIMITER);
+            return CodeBlock.of("$L(fields, $T.mergeByResultKey(entry.getValue()), table, env, rkPath + entry.getKey() + $S, rowGate$L);\n",
+                levelName(arm.chain()), occurrences, PATH_DELIMITER, ProjectionCalls.dslTail(unit.session()));
         }
         if (!"PRODUCER".equals(arm.side()) && "EXPRESSION".equals(arm.reads())) {
             // Named for the field's result key under its owner, so aliased selections stay apart.
@@ -741,40 +797,72 @@ public final class ProjectionEmitter {
     /**
      * A list read inline as one correlated multiset: the steps joined in order, each as {@link #on}
      * renders it, the first correlated to the unit's row, selecting the listed type's unit over the
-     * table the last step lands on, in the order the client picks or else the default, each the
-     * sort fields its order's method returns over that table, named for the field's result key under
-     * its owner. Each step's alias is one nesting level deeper than the
+     * table the last step lands on, filtered by its condition method where it has one, named for the
+     * field's result key under its owner. Each step's alias is one nesting level deeper than the
      * row's own ({@link TableAliasFragments}), so a list nested in a list of its own type never
      * shadows the row it is correlated to, however deep.
+     *
+     * <p>A list looked up by keys joins its keys' rows ({@link LookupKeyset}) and answers one slot per
+     * key in key order, {@code null} where a key matched no row, the matched rows placed by the index
+     * each carries, no keys answering an empty list. Any other is read in the order the client picks or
+     * else the default, each the sort fields its order's method returns over the table, at most as many
+     * rows as its page argument asks for where it has one.
      */
-    private static CodeBlock multiset(ProjectionQuery.Arm arm, ClassName occurrences, String outputPackage) {
+    private static CodeBlock multiset(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit, ClassName occurrences,
+                                      Map<String, ProjectionQuery.Unit> callable, String outputPackage) {
         var steps = arm.steps();
         var list = arm.list();
+        var narrowing = arm.narrowing();
         var body = CodeBlock.builder().add("{\n").indent();
-        for (int i = 0; i < steps.size(); i++) {
-            var step = steps.get(i);
-            body.addStatement("$T x$L = $T.$L.as($L)", ClassName.bestGuess(step.tableClassName()), i,
-                ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(),
-                TableAliasFragments.nested(outputPackage, "table", step.javaFieldName(), String.valueOf(i)));
-        }
+        var used = aliases(body, steps, outputPackage);
         String listed = "x" + (steps.size() - 1);
-        var dispatch = list.dispatch();
-        if (dispatch != null) {
-            if (dispatch.choice() != null) {
-                // The order is read off the field's own arguments, so every occurrence under its result
-                // key has to agree on them.
-                body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
+        var dispatch = list == null ? null : list.dispatch();
+        boolean keyed = !narrowing.keys().isEmpty();
+        if (keyed || dispatch != null && dispatch.choice() != null || !narrowing.pages().isEmpty()
+                || !narrowing.conditions().isEmpty()) {
+            // The read takes the field's own arguments, so every occurrence under its result key has to
+            // agree on them.
+            body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
+        }
+        var where = where(arm, unit, listed, outputPackage);
+        if (keyed) {
+            var keyset = keyset(arm, listed, used, outputPackage);
+            body.add(keyset.reads());
+            body.beginControlFlow("if ($L == 0)", LookupKeyset.COUNT);
+            body.addStatement("fields.add($T.multiset($T.select($L).from($L).where($T.falseCondition())).as($S + rkPath + entry.getKey()))",
+                DSL, DSL, callee(arm, occurrences, listed, callable, outputPackage), listed, DSL, aliasPrefix(arm.aliasOwner()));
+            body.nextControlFlow("else");
+            body.add(keyset.rows());
+            var select = CodeBlock.builder().add("$T.select($L).select($L).from(x0)", DSL,
+                callee(arm, occurrences, listed, callable, outputPackage), KeyedValues.index(LookupKeyset.INPUT));
+            for (int i = 1; i < steps.size(); i++) {
+                select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
             }
+            select.add(".join($L).on($L)", LookupKeyset.INPUT, keyset.input().on(LookupKeyset.INPUT));
+            select.add("$L", where);
+            body.add(positions());
+            body.addStatement("fields.add($T.multiset($L).convertFrom($L).as($S + rkPath + entry.getKey()))", DSL,
+                select.build(), POSITIONS, aliasPrefix(arm.aliasOwner()));
+            body.endControlFlow();
+            return body.unindent().add("}\n").build();
+        }
+        if (dispatch != null) {
             body.add(OrderDispatchEmitter.ordered(dispatch, listed,
                 argument -> CodeBlock.of("sf.getArguments().get($S)", argument), outputPackage));
         }
-        var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL, callee(arm, occurrences, listed, outputPackage));
+        var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL,
+            callee(arm, occurrences, listed, callable, outputPackage));
         for (int i = 1; i < steps.size(); i++) {
             select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
         }
-        select.add(".where($L)$L", on(steps.get(0), "table", "x0"), rowGate(arm));
+        select.add("$L", where);
         if (dispatch != null) {
             select.add(".orderBy($L.$L())", OrderDispatchEmitter.ORDERED, OrderedEmitter.SORT_FIELDS);
+        }
+        for (var page : narrowing.pages()) {
+            // The page argument is read off the field's own selection, absent meaning every row.
+            select.add(".limit(sf.getArguments().get($S) == null ? $T.MAX_VALUE : ($T) sf.getArguments().get($S))",
+                page, Integer.class, Integer.class, page);
         }
         body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
@@ -810,74 +898,127 @@ public final class ProjectionEmitter {
 
     /**
      * A single child read inline as the readers read one: a multiset of the listed type's unit over
-     * the table the steps land on, correlated to the unit's row and narrowed by its lookup keys, null
-     * exactly where it finds no row. Each key's value is read once off the field's arguments, an input object's field off
-     * the object it takes, absent where the object is: a column key's value read at its column as the
-     * store states its conversion, and a node id decoded through {@link NodeIdDecodeEmitter} onto the
-     * columns it lands on, an id that does not decode failing the field. A key with no value matches no
-     * row. Its keys identify a row, or its path reaches one row; a path that fans out reads two rows, so
-     * the field's reader fails where a second comes back rather than answering the first.
+     * the table the steps land on, correlated to the unit's row, filtered by its condition method where
+     * it has one and narrowed by its lookup keys where it has them ({@link LookupKeyset}), null exactly
+     * where it finds no row. Each key's value is read once off the field's arguments, an input object's
+     * field off the object it takes; a node id that does not decode fails the field, and a key with no
+     * value matches no row, as no keys do. Its keys identify a row, or its path reaches one row; a path
+     * that fans out reads two rows, so the field's reader fails where a second comes back rather than
+     * answering the first.
      */
-    private static CodeBlock singleRow(ProjectionQuery.Arm arm, ClassName occurrences, String outputPackage) {
+    private static CodeBlock singleRow(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit, ClassName occurrences,
+                                       Map<String, ProjectionQuery.Unit> callable, String outputPackage) {
         var steps = arm.steps();
-        var keys = arm.single().keys();
+        var narrowing = arm.narrowing();
         var body = CodeBlock.builder().add("{\n").indent();
+        var used = aliases(body, steps, outputPackage);
+        String listed = "x" + (steps.size() - 1);
+        boolean keyed = !narrowing.keys().isEmpty();
+        if (keyed || !narrowing.conditions().isEmpty()) {
+            // The read takes the field's own arguments, so every occurrence under its result key has to
+            // agree on them.
+            body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
+        }
+        var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL,
+            callee(arm, occurrences, listed, callable, outputPackage));
+        for (int i = 1; i < steps.size(); i++) {
+            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
+        }
+        LookupKeyset.Rendered keyset = null;
+        if (keyed) {
+            keyset = keyset(arm, listed, used, outputPackage);
+            body.add(keyset.reads());
+            select.add(".join($L).on($L)", LookupKeyset.INPUT, keyset.input().on(LookupKeyset.INPUT));
+        }
+        select.add("$L.limit(2)", where(arm, unit, listed, outputPackage));
+        var add = CodeBlock.of("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
+            aliasPrefix(arm.aliasOwner()));
+        if (keyset == null) {
+            body.addStatement("$L", add);
+        } else if (keyset.counted()) {
+            body.beginControlFlow("if ($L == 0)", LookupKeyset.COUNT);
+            body.addStatement("fields.add($T.multiset($T.select($L).from($L).where($T.falseCondition())).as($S + rkPath + entry.getKey()))",
+                DSL, DSL, callee(arm, occurrences, listed, callable, outputPackage), listed, DSL, aliasPrefix(arm.aliasOwner()));
+            body.nextControlFlow("else");
+            body.add(keyset.rows());
+            body.addStatement("$L", add);
+            body.endControlFlow();
+        } else {
+            body.add(keyset.rows());
+            body.addStatement("$L", add);
+        }
+        return body.unindent().add("}\n").build();
+    }
+
+    /**
+     * Declares one alias per step, each one nesting level deeper than the row's own, into {@code body},
+     * and answers the locals the arm's block holds by then, which a keyset's locals keep apart from.
+     */
+    private static java.util.Set<String> aliases(CodeBlock.Builder body, List<ProjectionQuery.Step> steps,
+                                                 String outputPackage) {
+        var used = new java.util.HashSet<>(java.util.Set.of("fields", "grouped", "table", "env", "rkPath", "rowGate",
+            "dsl", "entry", "sf", OrderDispatchEmitter.ORDERED, POSITIONS));
         for (int i = 0; i < steps.size(); i++) {
             var step = steps.get(i);
             body.addStatement("$T x$L = $T.$L.as($L)", ClassName.bestGuess(step.tableClassName()), i,
                 ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(),
                 TableAliasFragments.nested(outputPackage, "table", step.javaFieldName(), String.valueOf(i)));
+            used.add("x" + i);
         }
-        String listed = "x" + (steps.size() - 1);
-        if (!keys.isEmpty()) {
-            // The keys are read off the field's own arguments, so every occurrence under its result
-            // key has to agree on them.
-            body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
+        return used;
+    }
+
+    /** {@code arm}'s keys as rows keyed at the table aliased {@code listed}, read off the field's own arguments. */
+    private static LookupKeyset.Rendered keyset(ProjectionQuery.Arm arm, String listed, java.util.Set<String> used,
+                                                String outputPackage) {
+        return LookupKeyset.render(arm.field(), arm.narrowing().keys(), listed,
+            (argument, list) -> list ? CodeBlock.of("($T<?>) sf.getArguments().get($S)", LIST, argument)
+                : CodeBlock.of("sf.getArguments().get($S)", argument), false, used, outputPackage);
+    }
+
+    /**
+     * The correlated read's {@code WHERE}: the first step correlated to the unit's row, the row gate
+     * where the participant owns the name, and the condition method at the table aliased {@code listed},
+     * called with the field's own arguments ({@link ConditionNames#call}).
+     */
+    private static CodeBlock where(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit, String listed,
+                                   String outputPackage) {
+        var where = CodeBlock.builder().add(".where($L)$L", on(arm.steps().get(0), "table", "x0"), rowGate(arm));
+        var condition = condition(arm, landing(arm, unit.key()));
+        if (condition != null) {
+            where.add(".and($L)", ConditionNames.call(outputPackage, arm.declaringType(),
+                ConditionNames.method(arm.field()), condition, CodeBlock.of("sf.getArguments()"), listed, null));
         }
-        var columnValues = no.sikt.graphitron.render.ColumnValuesRef.of(outputPackage);
-        var runtime = new NodeIdDecodeEmitter.Runtime(ClassName.get(outputPackage + ".util", "NodeIdEncoder"),
-            outputPackage);
-        var matches = new ArrayList<CodeBlock>();
-        for (int k = 0; k < keys.size(); k++) {
-            var key = keys.get(k);
-            String wire = "key" + k;
-            if (key.field() == null) {
-                body.addStatement("$T $L = sf.getArguments().get($S)", Object.class, wire, key.argument());
-            } else {
-                body.addStatement("$T $L = sf.getArguments().get($S) instanceof $T<?, ?> $LIn ? $LIn.get($S) : null",
-                    Object.class, wire, key.argument(), MAP, wire, wire, key.field());
-            }
-            switch (key) {
-                case ProjectionQuery.LookupKey.ColumnKey column -> {
-                    var at = CodeBlock.of("$L.$L", listed, column.column().javaName());
-                    // The key is a client's wire value, coerced at its column behind the size bound.
-                    var value = ColumnConversion.atColumn(column.conversion(),
-                        CatalogRefs.decodeBindingType(column.bindingType()), at, CodeBlock.of("$L", wire),
-                        () -> wire + "Name", columnValues);
-                    matches.add(CodeBlock.of(".and($L.eq($T.val($L, $L)))", at, DSL, value, at));
-                }
-                case ProjectionQuery.LookupKey.NodeIdKey nodeId -> {
-                    String decoded = wire + "Decoded";
-                    body.add(NodeIdDecodeEmitter.decodeOrNull(nodeId.decode(), nodeId.container(), wire, decoded,
-                        runtime));
-                    for (int p = 0; p < nodeId.landings().size(); p++) {
-                        var at = CodeBlock.of("$L.$L", listed, nodeId.landings().get(p).javaName());
-                        matches.add(CodeBlock.of(".and($L.eq($T.val($L, $L)))", at, DSL,
-                            NodeIdDecodeEmitter.keyValue(nodeId.decode(), decoded, p), at));
-                    }
-                }
-            }
-        }
-        var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL, callee(arm, occurrences, listed, outputPackage));
-        for (int i = 1; i < steps.size(); i++) {
-            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
-        }
-        select.add(".where($L)$L", on(steps.get(0), "table", "x0"), rowGate(arm));
-        matches.forEach(select::add);
-        select.add(".limit(2)");
-        body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
-            aliasPrefix(arm.aliasOwner()));
-        return body.unindent().add("}\n").build();
+        return where.build();
+    }
+
+    /** The local a keyed list's converter is declared as. */
+    private static final String POSITIONS = "positions";
+
+    /**
+     * {@code Function<Result<Record>, List<Record>> positions}: a keyed list's matched rows placed one
+     * per key, each at the index it carries ({@link KeyedValues#INDEX}), a key no row matched leaving
+     * its slot {@code null} and a key several rows match keeping the first.
+     */
+    private static CodeBlock positions() {
+        var listOfRecord = ParameterizedTypeName.get(LIST, RECORD);
+        var resultOfRecord = ParameterizedTypeName.get(ClassName.get("org.jooq", "Result"), RECORD);
+        return CodeBlock.builder()
+            .add("$T $L = found -> {\n", ParameterizedTypeName.get(ClassName.get("java.util.function", "Function"),
+                resultOfRecord, listOfRecord), POSITIONS)
+            .indent()
+            .addStatement("$T slots = new $T<$T>($T.nCopies($L, ($T) null))", listOfRecord, ARRAY_LIST, RECORD,
+                ClassName.get("java.util", "Collections"), LookupKeyset.COUNT, RECORD)
+            .beginControlFlow("for ($T row : found)", RECORD)
+            .addStatement("int at = row.get($S, $T.class)", KeyedValues.INDEX, Integer.class)
+            .beginControlFlow("if (slots.get(at) == null)")
+            .addStatement("slots.set(at, row)")
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return slots")
+            .unindent()
+            .add("};\n")
+            .build();
     }
 
     /**
@@ -901,10 +1042,11 @@ public final class ProjectionEmitter {
      * The listed type's unit over the table the steps land on, {@code listed}, as a correlated read
      * selects it: the read's own WHERE confines its rows, so the unit is handed no gate of its own.
      */
-    private static CodeBlock callee(ProjectionQuery.Arm arm, ClassName occurrences, String listed, String outputPackage) {
+    private static CodeBlock callee(ProjectionQuery.Arm arm, ClassName occurrences, String listed,
+                                    Map<String, ProjectionQuery.Unit> callable, String outputPackage) {
         return ProjectionCalls.fromGrouped(unitClass(outputPackage, arm.targetType()),
             CodeBlock.of("$T.mergeByResultKey(entry.getValue())", occurrences), CodeBlock.of("$L", listed),
-            ProjectionCalls.NO_ROW_GATE);
+            ProjectionCalls.NO_ROW_GATE, callable.get(arm.targetType()).session());
     }
 
     /**

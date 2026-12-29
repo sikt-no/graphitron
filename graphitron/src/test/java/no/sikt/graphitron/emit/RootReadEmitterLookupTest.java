@@ -63,40 +63,6 @@ class RootReadEmitterLookupTest {
             return fieldName;
         }
 
-
-        @Override
-        public ClassName conditionsClass(String parentType) {
-            return ClassName.get(PACKAGE, "Conditions");
-        }
-
-        @Override
-        public String conditionMethod(String parentType, String fieldName) {
-            return fieldName + "Condition";
-        }
-
-        @Override
-        public String participantConditionMethod(String parentType, String fieldName, String participantType) {
-            return fieldName + "Participant_" + participantType + "Condition";
-        }
-
-
-        @Override
-
-        public String facetBaseConditionMethod(String parentType, String fieldName) {
-
-            return fieldName + "FacetBaseCondition";
-
-        }
-
-
-        @Override
-
-        public String facetConditionMethod(String parentType, String fieldName, String facet) {
-
-            return fieldName + "Facet_" + facet + "Condition";
-
-        }
-
         @Override
         public ClassName projectionUnit(String typeName) {
             return ClassName.get(PACKAGE, typeName);
@@ -140,7 +106,7 @@ class RootReadEmitterLookupTest {
         units.add(JavaFile.builder(PACKAGE, projectionStub("Customer", "Customer", "CUSTOMER_ID", "EMAIL")).build());
         units.add(JavaFile.builder(PACKAGE, projectionStub("Store", "Store", "STORE_ID")).build());
         units.add(JavaFile.builder(PACKAGE, selectionStub()).build());
-        units.add(JavaFile.builder(PACKAGE, conditionsStub()).build());
+        units.add(JavaFile.builder(PACKAGE + "." + ConditionNames.PACKAGE, conditionsStub()).build());
         units.add(JavaFile.builder(PACKAGE + ".util", encoderStub()).build());
         for (var spec : ColumnValuesClassGenerator.generate()) {
             units.add(JavaFile.builder(PACKAGE + ".util", spec).build());
@@ -197,12 +163,12 @@ class RootReadEmitterLookupTest {
      * filter, so the condition the generator renders for it is {@code noCondition()}.
      */
     private static TypeSpec conditionsStub() {
-        var type = TypeSpec.classBuilder("Conditions").addModifiers(Modifier.PUBLIC);
+        var type = TypeSpec.classBuilder(ConditionNames.conditionsClass(PACKAGE, "Query")).addModifiers(Modifier.PUBLIC);
         var args = ParameterizedTypeName.get(Map.class, String.class, Object.class);
         var tables = Map.of("filmsByKey", "Film", "filmsByLanguage", "Film", "filmByKey", "Film",
             "customersByKey", "Customer", "storesById", "Store");
         for (var field : LOOKUPS) {
-            type.addMethod(MethodSpec.methodBuilder(NAMES.conditionMethod("Query", field))
+            type.addMethod(MethodSpec.methodBuilder(ConditionNames.method(field))
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                 .returns(Condition.class)
                 .addParameter(ClassName.get("no.sikt.graphitron.rewrite.test.jooq.public_.tables", tables.get(field)),

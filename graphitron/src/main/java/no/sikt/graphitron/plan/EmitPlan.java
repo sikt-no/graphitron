@@ -271,7 +271,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         var units = no.sikt.graphitron.emit.ProjectionQuery.read(store);
         return no.sikt.graphitron.emit.ProjectionFlip.of(units,
             no.sikt.graphitron.emit.ProjectionEmitter.emitAll(units, outputPackage), rootReads,
-            no.sikt.graphitron.emit.ProjectionSessionQuery.read(store),
             no.sikt.graphitron.emit.ProjectionQuery.reaches(store),
             no.sikt.graphitron.emit.ConstructEmission.read(store), childLoads);
     }

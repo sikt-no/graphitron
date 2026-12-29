@@ -74,12 +74,22 @@ class ProjectionEmitterExecutionTest {
     private static Method projectSteppedFanAlpha;
     private static final String PIVOTED = "pivoted";
     private static EmittedCodeHarness pivotedHarness;
+    private static final String NARROWED = "narrowed";
+    private static EmittedCodeHarness narrowedHarness;
+    private static Method projectNarrowedStore;
+    private static Method projectNarrowedFilm;
+    private static final String KEYED = "keyed";
+    private static EmittedCodeHarness keyedHarness;
+    private static Method projectKeyedFilm;
+    private static final String SESSION = "session";
+    private static EmittedCodeHarness sessionHarness;
+    private static Method projectSessionRental;
 
     @BeforeAll
     static void emit() throws Exception {
-        var scenario = read("scenarios/projection-unit");
+        var scenario = read("scenarios/projection-unit", PACKAGE);
         units = scenario.units();
-        harness = compile(PACKAGE, ProjectionEmitter.emitAll(units, PACKAGE), scenario.orders(), "Film", "Category",
+        harness = compile(PACKAGE, ProjectionEmitter.emitAll(units, PACKAGE), scenario, "Film", "Category",
             "City", "AddressRow");
         project = harness.load(PACKAGE + ".types.Film").getMethod("$project", Map.class, FILM.getClass(),
             DataFetchingEnvironment.class, org.jooq.Condition.class);
@@ -91,30 +101,30 @@ class ProjectionEmitterExecutionTest {
         // A choice on an inline list and a lookup on a single child are refused until the store's
         // units replace the generated ones, so their schemas are defect documents', read and emitted
         // beside the scenario's.
-        var choosing = read("defects/inline-list-choice");
-        choosingHarness = compile(CHOOSING, ProjectionEmitter.emitAll(choosing.units(), CHOOSING), choosing.orders(),
+        var choosing = read("defects/inline-list-choice", CHOOSING);
+        choosingHarness = compile(CHOOSING, ProjectionEmitter.emitAll(choosing.units(), CHOOSING), choosing,
             "Film", "Category");
         projectChoosingCategory = choosingHarness.load(CHOOSING + ".types.Category").getMethod("$project", Map.class,
             Tables.CATEGORY.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
-        var looking = read("defects/lookup-key-refusals");
-        lookingHarness = compile(LOOKING, ProjectionEmitter.emitAll(looking.units(), LOOKING), looking.orders(),
+        var looking = read("defects/lookup-key-refusals", LOOKING);
+        lookingHarness = compile(LOOKING, ProjectionEmitter.emitAll(looking.units(), LOOKING), looking,
             "City", "AddressRow");
         projectLookingAddress = lookingHarness.load(LOOKING + ".types.AddressRow").getMethod("$project", Map.class,
             Tables.ADDRESS.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         // An @externalField handing an object rather than a scalar, in a scenario of its own.
-        var handed = read("scenarios/result-external-field");
-        handedHarness = compile(HANDED, ProjectionEmitter.emitAll(handed.units(), HANDED), handed.orders(), "Inventory");
+        var handed = read("scenarios/result-external-field", HANDED);
+        handedHarness = compile(HANDED, ProjectionEmitter.emitAll(handed.units(), HANDED), handed, "Inventory");
         projectInventory = handedHarness.load(HANDED + ".types.Inventory").getMethod("$project", Map.class,
             Tables.INVENTORY.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         // A participant of a single-table discriminated interface, whose unit takes the row gate.
-        var fans = read("scenarios/discriminated-service-lift");
-        gatedHarness = compile(GATED, ProjectionEmitter.emitAll(fans.units(), GATED), fans.orders(), "FanAlpha",
+        var fans = read("scenarios/discriminated-service-lift", GATED);
+        gatedHarness = compile(GATED, ProjectionEmitter.emitAll(fans.units(), GATED), fans, "FanAlpha",
             "FanDetail", "FanTarget");
         projectFanAlpha = gatedHarness.load(GATED + ".types.FanAlpha").getMethod("$project", Map.class,
             Tables.FAN_BASE.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         // Paths stepping by a condition method, alone, beside a key's pairs, and on a later step.
-        var stepped = read("scenarios/projection-condition-step");
-        steppedHarness = compile(STEPPED, ProjectionEmitter.emitAll(stepped.units(), STEPPED), stepped.orders(),
+        var stepped = read("scenarios/projection-condition-step", STEPPED);
+        steppedHarness = compile(STEPPED, ProjectionEmitter.emitAll(stepped.units(), STEPPED), stepped,
             "Customer", "Address", "Film", "Actor", "FanAlpha", "FanTarget");
         projectSteppedCustomer = steppedHarness.load(STEPPED + ".types.Customer").getMethod("$project", Map.class,
             Tables.CUSTOMER.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
@@ -123,17 +133,47 @@ class ProjectionEmitterExecutionTest {
         projectSteppedFanAlpha = steppedHarness.load(STEPPED + ".types.FanAlpha").getMethod("$project", Map.class,
             Tables.FAN_BASE.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         // Pivots over each kind of column a token picks by and a slot reads.
-        var pivoted = read("scenarios/pivot-read");
-        pivotedHarness = compile(PIVOTED, ProjectionEmitter.emitAll(pivoted.units(), PIVOTED), pivoted.orders(),
+        var pivoted = read("scenarios/pivot-read", PIVOTED);
+        pivotedHarness = compile(PIVOTED, ProjectionEmitter.emitAll(pivoted.units(), PIVOTED), pivoted,
             "Film", "FilmActor", "Address", "Language", "Org");
+        // Child reads narrowed by a list's first, by a filter its condition method compares, and a
+        // single child by an argument @condition.
+        var narrowed = read("scenarios/inline-read-narrowing", NARROWED);
+        narrowedHarness = compile(NARROWED, ProjectionEmitter.emitAll(narrowed.units(), NARROWED), narrowed,
+            "Store", "Customer", "Film", "Language");
+        projectNarrowedStore = narrowedHarness.load(NARROWED + ".types.Store").getMethod("$project", Map.class,
+            Tables.STORE.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        projectNarrowedFilm = narrowedHarness.load(NARROWED + ".types.Film").getMethod("$project", Map.class,
+            FILM.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        // Lists looked up by keys: a scalar, a scalar beside a filter, an input object's fields, a node id.
+        var keyed = read("scenarios/inline-list-lookup-key", KEYED);
+        keyedHarness = compile(KEYED, ProjectionEmitter.emitAll(keyed.units(), KEYED), keyed, "Film", "Actor",
+            "FilmActor");
+        projectKeyedFilm = keyedHarness.load(KEYED + ".types.Film").getMethod("$project", Map.class,
+            FILM.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        // A list under a nesting field whose condition reads the session: the unit takes the statement's dsl.
+        var session = read("scenarios/condition-nested-session", SESSION);
+        sessionHarness = compile(SESSION, ProjectionEmitter.emitAll(session.units(), SESSION), session, "Rental",
+            "Customer");
+        projectSessionRental = sessionHarness.load(SESSION + ".types.Rental").getMethod("$project", Map.class,
+            Tables.RENTAL.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class, DSLContext.class);
     }
 
-    /** A fact document's units, and the orders whose methods an inline list calls. */
-    private record Read(Map<String, ProjectionQuery.Unit> units, List<OrderMethodQuery.Order> orders) {}
+    /**
+     * A fact document's units, the orders whose methods an inline list calls, the condition units a
+     * child read inline filters by, rendered into {@code pkg}, and the nodes whose ids a lookup decodes.
+     */
+    private record Read(Map<String, ProjectionQuery.Unit> units, List<OrderMethodQuery.Order> orders,
+                        List<no.sikt.graphitron.render.ConditionUnitRenderer.Unit> conditions,
+                        List<NodeIdEncoderQuery.Node> nodes, List<NodeIdEncoderQuery.Container> containers,
+                        List<NodeIdEncoderQuery.ConstructedNode> constructed) {}
 
-    private static Read read(String document) {
+    private static Read read(String document, String pkg) {
         return FACTS.read(document, graph -> new Read(ProjectionQuery.read(graph.handle()),
-            OrderMethodQuery.read(graph.handle())));
+            OrderMethodQuery.read(graph.handle()),
+            no.sikt.graphitron.render.ConditionUnitRenderer.render(graph.handle(), pkg),
+            NodeIdEncoderQuery.read(graph.handle()), NodeIdEncoderQuery.readContainers(graph.handle()),
+            NodeIdEncoderQuery.readConstructed(graph.handle())));
     }
 
     /**
@@ -141,8 +181,16 @@ class ProjectionEmitterExecutionTest {
      * read, and the order methods an inline list orders by with the carriers they return.
      */
     private static EmittedCodeHarness compile(String pkg, Map<String, ProjectionEmitter.Result> emitted,
-                                              List<OrderMethodQuery.Order> orders, String... types) {
+                                              Read read, String... types) {
+        var orders = read.orders();
         var compiled = new HashMap<String, TypeSpec>();
+        for (var unit : read.conditions()) {
+            compiled.put(unit.name().canonicalName(), unit.spec());
+        }
+        for (var spec : no.sikt.graphitron.rewrite.generators.util.NodeIdEncoderClassGenerator.generate(read.nodes(),
+                List.of(), read.containers(), read.constructed(), pkg, List.of())) {
+            compiled.put(pkg + ".util." + spec.name(), spec);
+        }
         String util = pkg + ".util";
         for (var unit : OrderMethodEmitter.units(orders, pkg, util)) {
             compiled.put(unit.name().canonicalName(), unit.spec());
@@ -183,7 +231,26 @@ class ProjectionEmitterExecutionTest {
         for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.TableAliasesClassGenerator.generate(pkg)) {
             compiled.put(pkg + ".util." + spec.name(), spec);
         }
+        compiled.put(pkg + ".schema.OwnedConnections", ownedConnections());
         return EmittedCodeHarness.compileStrictly(compiled);
+    }
+
+    /**
+     * The connection owner's session member a condition reads, {@code principal}, answering what a test
+     * sets on its {@code principal} field, so a test states which customer the session is; with no
+     * connection handed to it, it answers none.
+     */
+    private static TypeSpec ownedConnections() {
+        return TypeSpec.classBuilder("OwnedConnections").addModifiers(Modifier.PUBLIC)
+            .addField(com.palantir.javapoet.FieldSpec.builder(String.class, "principal", Modifier.PUBLIC,
+                Modifier.STATIC).build())
+            .addMethod(MethodSpec.methodBuilder(no.sikt.graphitron.command.SessionAccessors.memberMethod("principal"))
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(String.class)
+                .addParameter(DSLContext.class, "dsl")
+                .addParameter(String.class, "fieldCoordinate")
+                .addStatement("return dsl == null ? null : principal").build())
+            .build();
     }
 
     @AfterAll
@@ -195,6 +262,9 @@ class ProjectionEmitterExecutionTest {
         if (gatedHarness != null) gatedHarness.close();
         if (steppedHarness != null) steppedHarness.close();
         if (pivotedHarness != null) pivotedHarness.close();
+        if (narrowedHarness != null) narrowedHarness.close();
+        if (keyedHarness != null) keyedHarness.close();
+        if (sessionHarness != null) sessionHarness.close();
     }
 
     @Test
@@ -466,6 +536,174 @@ class ProjectionEmitterExecutionTest {
         // reader fails rather than answering the first.
         assertThat(((ProjectionEmitter.Result.Emitted) result).unit().toString())
             .contains(".limit(2)").doesNotContain(".limit(1)");
+    }
+
+    @Test
+    @DisplayName("a list read inline with a first reads at most that many rows, in its order, and every row without one")
+    void aListsFirstLimitsIt() throws Exception {
+        var all = TestDatabase.dsl().select(Tables.CUSTOMER.FIRST_NAME).from(Tables.CUSTOMER)
+            .where(Tables.CUSTOMER.STORE_ID.eq(1)).orderBy(Tables.CUSTOMER.CUSTOMER_ID).fetch(Tables.CUSTOMER.FIRST_NAME);
+        assertThat(all).hasSizeGreaterThan(2);
+        assertThat(customerNames(storeRow(argued("customersFirstN", Map.of("first", 2), field("firstName")))
+            .get("__rk_customersFirstN"))).isEqualTo(all.subList(0, 2));
+        assertThat(customerNames(storeRow(argued("customersFirstN", Map.of(), field("firstName")))
+            .get("__rk_customersFirstN"))).isEqualTo(all);
+    }
+
+    @Test
+    @DisplayName("a list read inline keeps the rows its condition method keeps, called with the field's own arguments")
+    void aListsConditionFiltersIt() throws Exception {
+        var c = Tables.CUSTOMER;
+        var name = TestDatabase.dsl().select(c.FIRST_NAME).from(c).where(c.STORE_ID.eq(1)).orderBy(c.CUSTOMER_ID)
+            .limit(1).fetchOne(c.FIRST_NAME);
+        var named = TestDatabase.dsl().select(c.FIRST_NAME).from(c).where(c.STORE_ID.eq(1), c.FIRST_NAME.eq(name))
+            .orderBy(c.CUSTOMER_ID).fetch(c.FIRST_NAME);
+        assertThat(named).as("the filter keeps some rows, not every one").isNotEmpty()
+            .hasSizeLessThan(TestDatabase.dsl().fetchCount(c, c.STORE_ID.eq(1)));
+        assertThat(customerNames(storeRow(argued("customersNamed", Map.of("firstName", name), field("firstName")))
+            .get("__rk_customersNamed"))).isEqualTo(named);
+    }
+
+    @Test
+    @DisplayName("a single child read inline is null where its argument condition keeps no row")
+    void aSingleChildsConditionFiltersIt() throws Exception {
+        var language = TestDatabase.dsl().select(Tables.LANGUAGE.NAME).from(FILM).join(Tables.LANGUAGE)
+            .on(Tables.LANGUAGE.LANGUAGE_ID.eq(FILM.LANGUAGE_ID)).where(FILM.FILM_ID.eq(1)).fetchOne(Tables.LANGUAGE.NAME)
+            .trim();
+        assertThat(languageNames(argued("languageFiltered", Map.of("name", language.substring(0, 2)), field("name"))))
+            .containsExactly(language);
+        assertThat(languageNames(argued("languageFiltered", Map.of("name", "~"), field("name")))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a list looked up by keys answers one slot per key in key order, null where a key matched no row")
+    void aKeyedListAnswersOneSlotPerKey() throws Exception {
+        var actors = filmActors(1);
+        assertThat(keyedIds(argued("actors", Map.of("actor_id", List.of(actors.get(1), -1, actors.get(0))),
+            field("id")), "__rk_actors")).containsExactly(actors.get(1), null, actors.get(0));
+        assertThat(keyedIds(argued("actors", Map.of("actor_id", List.of()), field("id")), "__rk_actors"))
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("a list looked up by keys beside a filter keeps a key's row only where the filter keeps it")
+    void aKeyedListIsFilteredToo() throws Exception {
+        var actors = filmActors(1);
+        var a = Tables.ACTOR;
+        var name = TestDatabase.dsl().select(a.FIRST_NAME).from(a).where(a.ACTOR_ID.eq(actors.get(0))).fetchOne(a.FIRST_NAME);
+        var second = TestDatabase.dsl().select(a.FIRST_NAME).from(a).where(a.ACTOR_ID.eq(actors.get(1))).fetchOne(a.FIRST_NAME);
+        assertThat(second).isNotEqualTo(name);
+        assertThat(keyedIds(argued("actorsNamed", Map.of("actor_id", List.of(actors.get(0), actors.get(1)),
+            "first_name", name), field("id")), "__rk_actorsNamed")).containsExactly(actors.get(0), null);
+    }
+
+    @Test
+    @DisplayName("a list looked up by an input object's fields and by node ids reads the rows they key")
+    void aKeyedListByInputObjectAndNodeId() throws Exception {
+        var actors = filmActors(1);
+        @SuppressWarnings("unchecked")
+        var cast = (List<Record>) keyedFilm(argued("cast", Map.of("key", List.of(Map.of("filmId", 1, "actorId",
+            actors.get(0)), Map.of("filmId", 2, "actorId", actors.get(0)))), field("actorId"))).get("__rk_cast");
+        assertThat(cast).hasSize(2);
+        assertThat(cast.get(0).get("actor_id", Integer.class)).isEqualTo(actors.get(0));
+        assertThat(cast.get(1)).as("film 2's cast is not read under film 1").isNull();
+        var id = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(("Actor:" + actors.get(1))
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(keyedIds(argued("actorsById", Map.of("id", List.of(id)), field("id")), "__rk_actorsById"))
+            .containsExactly(actors.get(1));
+    }
+
+    @Test
+    @DisplayName("a unit whose child read's condition reads the session takes the statement's dsl and hands it on")
+    void aSessionConditionReadsTheStatementsConnection() throws Exception {
+        var c = Tables.CUSTOMER;
+        var r = Tables.RENTAL;
+        var customer = TestDatabase.dsl().select(c.CUSTOMER_ID, c.FIRST_NAME).from(c).orderBy(c.CUSTOMER_ID).limit(1)
+            .fetchOne();
+        var principal = sessionHarness.load(SESSION + ".schema.OwnedConnections").getField("principal");
+        var shelf = field("shelf", argued("customers", Map.of(), field("firstName")));
+        var read = new java.util.ArrayList<List<String>>();
+        // A rental of the customer's, rolled back with the case.
+        try {
+            TestDatabase.dsl().transaction(configuration -> {
+                var dsl = org.jooq.impl.DSL.using(configuration);
+                int rental = dsl.insertInto(r, r.RENTAL_DATE, r.INVENTORY_ID, r.CUSTOMER_ID, r.STAFF_ID)
+                    .values(java.time.LocalDateTime.now(), 1, customer.value1(), 1).returning(r.RENTAL_ID)
+                    .fetchOne(r.RENTAL_ID);
+                principal.set(null, customer.value2().toLowerCase());
+                read.add(rentalCustomers(dsl, rental, shelf));
+                principal.set(null, "~");
+                read.add(rentalCustomers(dsl, rental, shelf));
+                throw new RolledBack();
+            });
+        } catch (RolledBack expected) {
+            // The rental is gone with the transaction.
+        }
+        assertThat(read).containsExactly(List.of(customer.value2()), List.of());
+    }
+
+    /** Thrown to roll a case's transaction back once it has read what it reads. */
+    private static final class RolledBack extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    /** Store 1's row as the narrowed scenario's Store unit reads {@code child}. */
+    private static Record storeRow(SelectedField child) throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectNarrowedStore.invoke(null, grouped(child), Tables.STORE, null,
+            org.jooq.impl.DSL.noCondition());
+        return TestDatabase.dsl().select(fields).from(Tables.STORE).where(Tables.STORE.STORE_ID.eq(1)).fetchOne();
+    }
+
+    /** The first names of a multiset of customer rows, in its order. */
+    private static List<String> customerNames(Object rows) {
+        return ((org.jooq.Result<?>) rows).map(row -> row.get("first_name", String.class));
+    }
+
+    /** The language names film 1's {@code child} reads under the narrowed scenario's Film unit. */
+    private static List<String> languageNames(SelectedField child) throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectNarrowedFilm.invoke(null, grouped(child), FILM, null,
+            org.jooq.impl.DSL.noCondition());
+        var row = TestDatabase.dsl().select(fields).from(FILM).where(FILM.FILM_ID.eq(1)).fetchOne();
+        return ((org.jooq.Result<?>) row.get("__rk_" + child.getResultKey()))
+            .map(language -> language.get("name", String.class).trim());
+    }
+
+    /** The actors of {@code filmId}, by actor id. */
+    private static List<Integer> filmActors(int filmId) {
+        var fa = Tables.FILM_ACTOR;
+        var actors = TestDatabase.dsl().select(fa.ACTOR_ID).from(fa).where(fa.FILM_ID.eq(filmId)).orderBy(fa.ACTOR_ID)
+            .fetch(fa.ACTOR_ID);
+        assertThat(actors).hasSizeGreaterThan(1);
+        return actors;
+    }
+
+    /** Film 1's row as the keyed scenario's Film unit reads {@code child}. */
+    private static Record keyedFilm(SelectedField child) throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectKeyedFilm.invoke(null, grouped(child), FILM, null,
+            org.jooq.impl.DSL.noCondition());
+        return TestDatabase.dsl().select(fields).from(FILM).where(FILM.FILM_ID.eq(1)).fetchOne();
+    }
+
+    /** The actor id in each slot of the keyed list film 1's {@code child} reads under {@code alias}, null for an empty slot. */
+    private static List<Integer> keyedIds(SelectedField child, String alias) throws Exception {
+        @SuppressWarnings("unchecked")
+        var slots = (List<Record>) keyedFilm(child).get(alias);
+        return slots.stream().map(slot -> slot == null ? null : slot.get("actor_id", Integer.class)).toList();
+    }
+
+    /**
+     * The first names of the customers {@code rentalId}'s {@code shelf} reads under the session scenario's
+     * Rental unit, on {@code dsl}, which the unit hands its condition.
+     */
+    private static List<String> rentalCustomers(DSLContext dsl, int rentalId, SelectedField shelf) throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectSessionRental.invoke(null, grouped(shelf), Tables.RENTAL, null,
+            org.jooq.impl.DSL.noCondition(), dsl);
+        var row = dsl.select(fields).from(Tables.RENTAL).where(Tables.RENTAL.RENTAL_ID.eq(rentalId)).fetchOne();
+        return customerNames(row.get("__rk_shelf/customers"));
     }
 
     /** The name of the city address 1's single child selected under {@code alias} reads, or null. */

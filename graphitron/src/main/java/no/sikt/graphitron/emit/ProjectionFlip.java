@@ -19,8 +19,7 @@ import java.util.TreeMap;
  * <p>A unit flips together with the nesting types it nests, and a nesting type's fetchers read the row
  * as every unit reaching it writes it, so a type flips where it nests a nesting type and
  * <ul>
- * <li>the store emits its unit ({@link ProjectionEmitter.Result.Emitted}) and its projection reads no
- * session, so its {@code $project} takes no {@code dsl};
+ * <li>the store emits its unit ({@link ProjectionEmitter.Result.Emitted});
  * <li>no nesting field in it nests another, which the walk reads off a shared nesting type's
  * fetchers;
  * <li>every unit it reads a child inline through has flipped, since it calls that unit's
@@ -44,7 +43,7 @@ public final class ProjectionFlip {
     }
 
     /** Why the store holds a unit back, so the walk renders it. */
-    public sealed interface Hold permits NotEmitted, ReadsSession, NestsNothing, NestsInner, InlineChildHeld,
+    public sealed interface Hold permits NotEmitted, NestsNothing, NestsInner, InlineChildHeld,
             ReachedOutsideStore, NestingTypeHeld {}
 
     /** The emitter refuses the unit, for these of its occurrences. */
@@ -54,8 +53,6 @@ public final class ProjectionFlip {
         }
     }
 
-    /** The unit's projection reads the session. */
-    public record ReadsSession() implements Hold {}
 
     /** The unit nests nothing, so the walk's rendering of it is the same. */
     public record NestsNothing() implements Hold {}
@@ -77,7 +74,6 @@ public final class ProjectionFlip {
         return switch (hold) {
             case NotEmitted n -> "the emitter refuses " + String.join(", ", n.refusals().stream()
                 .map(r -> r.coordinate() + " (" + r.reason() + ")").toList());
-            case ReadsSession r -> "its projection reads the session";
             case NestsNothing n -> "it nests nothing";
             case NestsInner n -> "a nesting field of it nests another";
             case InlineChildHeld i -> "a child it reads inline is of a unit the store does not emit";
@@ -147,15 +143,14 @@ public final class ProjectionFlip {
     /**
      * The verdict over the graph's {@code units} as {@link ProjectionQuery#read} states them,
      * {@code results} what {@link ProjectionEmitter#emitAll} made of them, {@code roots} the store's
-     * root reads, {@code sessionTypes} the types whose projection reads the session
-     * ({@link ProjectionSessionQuery}), {@code reaches} what hands each type's rows to its
+     * root reads, {@code reaches} what hands each type's rows to its
      * {@code $project} ({@link ProjectionQuery#reaches}) and {@code constructs} the graph's construct
      * fields and the types they build ({@link ConstructEmission#read}), and {@code childLoads} the child
      * reads the store loads ({@link ChildLoadQuery}): such a load hands its rows to a unit as a root read
      * does.
      */
     public static ProjectionFlip of(Map<String, ProjectionQuery.Unit> units, Map<String, ProjectionEmitter.Result> results,
-                                    Map<String, RootQuery.Result> roots, Set<String> sessionTypes,
+                                    Map<String, RootQuery.Result> roots,
                                     Map<String, List<String>> reaches, ConstructEmission constructs,
                                     ChildLoadQuery.Loads childLoads) {
         var loadedBy = new java.util.HashMap<String, PageValues>();
@@ -183,8 +178,6 @@ public final class ProjectionFlip {
         for (var unit : units.values()) {
             if (results.get(unit.type()) instanceof ProjectionEmitter.Result.NotYet notYet) {
                 heldUnits.put(unit.type(), new NotEmitted(notYet.refusals()));
-            } else if (sessionTypes.contains(unit.type())) {
-                heldUnits.put(unit.type(), new ReadsSession());
             } else if (unit.arms().stream().noneMatch(ProjectionQuery.Arm::nesting)) {
                 heldUnits.put(unit.type(), new NestsNothing());
             } else if (nestsInner(unit.arms())) {

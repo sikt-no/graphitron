@@ -84,40 +84,6 @@ class RootReadEmitterRoutineTest {
                 return fieldName;
             }
 
-
-            @Override
-            public ClassName conditionsClass(String parentType) {
-                return ClassName.get(pkg, "Conditions");
-            }
-
-            @Override
-            public String conditionMethod(String parentType, String fieldName) {
-                return fieldName + "Condition";
-            }
-
-            @Override
-            public String participantConditionMethod(String parentType, String fieldName, String participantType) {
-                return fieldName + "Participant_" + participantType + "Condition";
-            }
-
-
-            @Override
-
-            public String facetBaseConditionMethod(String parentType, String fieldName) {
-
-                return fieldName + "FacetBaseCondition";
-
-            }
-
-
-            @Override
-
-            public String facetConditionMethod(String parentType, String fieldName, String facet) {
-
-                return fieldName + "Facet_" + facet + "Condition";
-
-            }
-
             @Override
             public ClassName projectionUnit(String typeName) {
                 return ClassName.get(pkg, typeName);
@@ -160,7 +126,7 @@ class RootReadEmitterRoutineTest {
         var read = FACTS.read("scenarios/argmapping-key-column", graph -> new Read(RootQuery.read(graph.handle()),
             OrderMethodQuery.read(graph.handle())));
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
-        var conditions = TypeSpec.classBuilder("Conditions").addModifiers(Modifier.PUBLIC);
+        var conditions = TypeSpec.classBuilder(ConditionNames.conditionsClass(PACKAGE, "Query")).addModifiers(Modifier.PUBLIC);
         for (var field : ROOTS) {
             var root = (RootQuery.Emitted) read.roots().get("Query." + field);
             var rendered = RootReadEmitter.render(root, NAMES, null);
@@ -173,7 +139,7 @@ class RootReadEmitterRoutineTest {
 
         var units = new ArrayList<JavaFile>();
         units.add(JavaFile.builder(PACKAGE, host.build()).build());
-        units.add(JavaFile.builder(PACKAGE, conditions.build()).build());
+        units.add(JavaFile.builder(PACKAGE + "." + ConditionNames.PACKAGE, conditions.build()).build());
         units.add(JavaFile.builder(PACKAGE, projectionStub("ActorFilm", "FilmsForActor")).build());
         units.add(JavaFile.builder(PACKAGE, projectionStub("Film", "Film")).build());
         units.add(JavaFile.builder(PACKAGE, selectionStub()).build());
@@ -303,7 +269,7 @@ class RootReadEmitterRoutineTest {
      * which the walk's tests run.
      */
     private static MethodSpec conditionStub(RootQuery.Emitted root) {
-        var method = MethodSpec.methodBuilder(NAMES.conditionMethod(root.parentType(), root.fieldName()))
+        var method = MethodSpec.methodBuilder(ConditionNames.method(root.fieldName()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(Condition.class)
             .addParameter(CatalogRefs.tableClass(root.table()), "table")

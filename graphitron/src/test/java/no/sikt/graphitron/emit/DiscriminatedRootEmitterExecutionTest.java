@@ -84,40 +84,6 @@ class DiscriminatedRootEmitterExecutionTest {
             return fieldName;
         }
 
-
-        @Override
-        public ClassName conditionsClass(String parentType) {
-            return ClassName.get(PACKAGE, "Conditions");
-        }
-
-        @Override
-        public String conditionMethod(String parentType, String fieldName) {
-            return fieldName + "Condition";
-        }
-
-        @Override
-        public String participantConditionMethod(String parentType, String fieldName, String participantType) {
-            return fieldName + "Participant_" + participantType + "Condition";
-        }
-
-
-        @Override
-
-        public String facetBaseConditionMethod(String parentType, String fieldName) {
-
-            return fieldName + "FacetBaseCondition";
-
-        }
-
-
-        @Override
-
-        public String facetConditionMethod(String parentType, String fieldName, String facet) {
-
-            return fieldName + "Facet_" + facet + "Condition";
-
-        }
-
         @Override
         public ClassName projectionUnit(String typeName) {
             return ClassName.get(PACKAGE, typeName);
@@ -152,7 +118,7 @@ class DiscriminatedRootEmitterExecutionTest {
             ConnectionsQuery.byField(graph.handle()), FacetTypesQuery.read(graph.handle())));
         rendered = new LinkedHashMap<>();
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
-        var conditions = TypeSpec.classBuilder("Conditions").addModifiers(Modifier.PUBLIC);
+        var conditions = TypeSpec.classBuilder(ConditionNames.conditionsClass(PACKAGE, "Query")).addModifiers(Modifier.PUBLIC);
         for (var field : List.of("events", "ledger", "contents", "eventsFaceted", "contentsFaceted")) {
             var root = (RootQuery.Emitted) read.roots().get("Query." + field);
             assertThat(DiscriminatedPageQuery.admits(root)).as(field).isTrue();
@@ -162,16 +128,16 @@ class DiscriminatedRootEmitterExecutionTest {
             host.addMethod(render.body());
             render.helpers().forEach(host::addMethod);
             if (root.faceted()) {
-                conditions.addMethod(conditionStub(root, NAMES.conditionMethod("Query", field)));
-                conditions.addMethod(conditionStub(root, NAMES.facetBaseConditionMethod("Query", field)));
+                conditions.addMethod(conditionStub(root, ConditionNames.method(field)));
+                conditions.addMethod(conditionStub(root, ConditionNames.facetBase(field)));
                 for (var facet : root.facets()) {
-                    conditions.addMethod(conditionStub(root, NAMES.facetConditionMethod("Query", field, facet.name())));
+                    conditions.addMethod(conditionStub(root, ConditionNames.facet(field, facet.name())));
                 }
             }
         }
         var units = new ArrayList<JavaFile>();
         units.add(JavaFile.builder(PACKAGE, host.build()).build());
-        units.add(JavaFile.builder(PACKAGE, conditions.build()).build());
+        units.add(JavaFile.builder(PACKAGE + "." + ConditionNames.PACKAGE, conditions.build()).build());
         units.add(JavaFile.builder(PACKAGE + ".schema", errorRouterStub()).build());
         var runtime = new ConnectionsEmitter.Runtime(
             ClassName.get(PACKAGE + ".util", PageInfoClassGenerator.CLASS_NAME),

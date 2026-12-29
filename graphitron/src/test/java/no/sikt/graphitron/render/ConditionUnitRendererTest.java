@@ -56,12 +56,11 @@ class ConditionUnitRendererTest {
 
     /** The document's conditions classes and the runtime they call, compiled; the query root's methods. */
     private static Map<String, Method> compile(String pkg, String document) throws Exception {
-        var units = FACTS.read(document, graph -> ConditionUnitRenderer.render(graph.handle(), pkg,
-            no.sikt.graphitron.rewrite.GraphQLRewriteGenerator.conditionAddresses(new GeneratedUnits(pkg))));
+        var units = FACTS.read(document, graph -> ConditionUnitRenderer.render(graph.handle(), pkg));
         var dir = Files.createTempDirectory("conditions");
         var files = new ArrayList<Path>();
         for (var unit : units) {
-            files.add(JavaFile.builder(unit.ref().packageName(), unit.spec()).build().writeToPath(dir));
+            files.add(JavaFile.builder(unit.name().packageName(), unit.spec()).build().writeToPath(dir));
         }
         for (TypeSpec spec : NodeIdEncoderClassGenerator.generate(List.of(), pkg, List.of())) {
             files.add(JavaFile.builder(pkg + ".util", spec).build().writeToPath(dir));

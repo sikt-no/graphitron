@@ -1193,17 +1193,18 @@ public final class RootQuery {
     }
 
     /**
-     * Each root lookup's keys, an argument at a time in declaration order: a scalar {@code @lookupKey}
-     * argument binding a column of the field's own table, an input object whose key fields each bind
-     * one or are a node id decoded to its node's key columns, or a node id decoded to its node's key
-     * columns. Each key lands where {@code graphitron_occurrence_lookup_key_landing} states it, so this
-     * read never decides whether a node id's position lands on its node's own column or on one carried
-     * back. Every key is stated whole: the store refuses a lookup with a key it cannot state, so one it
-     * states in part is a generator bug.
+     * Each lookup's keys, by its field occurrence, at a root or below one, an argument at a time in
+     * declaration order: a scalar {@code @lookupKey} argument binding a column of the table the field
+     * reads, an input object whose key fields each bind one or are a node id decoded to its node's key
+     * columns, or a node id decoded to its node's key columns. Each key lands where
+     * {@code graphitron_occurrence_lookup_key_landing} states it, so this read never decides whether a
+     * node id's position lands on its node's own column or on one carried back. Every key is stated
+     * whole: the store refuses a lookup with a key it cannot state, so one it states in part is a
+     * generator bug. The root read and a projection unit's child read both read their keys here, and
+     * render them by {@link LookupKeyset}.
      */
     static Map<String, List<LookupArg>> lookups(StoreHandle store) {
         var lk = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
-        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var ko = GRAPHITRON_OCCURRENCE.as("ko");
         var ao = GRAPHITRON_OCCURRENCE.as("ao");
         var a = GRAPHITRON_ARGUMENT;
@@ -1214,7 +1215,6 @@ public final class RootQuery {
             .select(lk.COORDINATE, lk.KEY_KIND, lk.FIELD_ORDINAL, a.ARGUMENT_NAME, a.IS_LIST, ko.NAME,
                 lk.KEY_COORDINATE, cv.CONVERSION)
             .from(lk)
-            .join(p).on(p.GRAPH_NAME.eq(lk.GRAPH_NAME), p.COORDINATE.eq(lk.COORDINATE), p.START.eq("ROOT"))
             .join(ko).on(ko.GRAPH_NAME.eq(lk.GRAPH_NAME), ko.COORDINATE.eq(lk.KEY_COORDINATE))
             .join(ao).on(ao.GRAPH_NAME.eq(ko.GRAPH_NAME), ao.COORDINATE.eq(ko.ARGUMENT_COORDINATE))
             .join(a).on(a.GRAPH_NAME.eq(ao.GRAPH_NAME), a.COORDINATE.eq(ao.ELEMENT_COORDINATE))
@@ -1276,14 +1276,14 @@ public final class RootQuery {
     }
 
     /**
-     * Where a root lookup's key lands: per key position the column of the lookup's table, and for a
+     * Where a lookup's key lands: per key position the column of the lookup's table, and for a
      * node id how it decodes, null where its node has no type id or its table no generated class, and
      * the interface or union the id is named for, if any.
      */
     private record KeyLanding(List<ColumnRef> columns, NodeDecode decode, Optional<String> container) {}
 
     /**
-     * Where each root lookup's keys land, by the lookup and the key's occurrence, as
+     * Where each lookup's keys land, by the lookup and the key's occurrence, as
      * {@code graphitron_occurrence_lookup_key_landing} states it: per position the column of the
      * lookup's table, and for a node id the node it decodes as, its type id, its table and its key
      * columns in order, each the node id's own key column at that position. An id named for an
@@ -1292,7 +1292,6 @@ public final class RootQuery {
      */
     private static Map<List<String>, KeyLanding> lookupLandings(StoreHandle store) {
         var la = GRAPHITRON_OCCURRENCE_LOOKUP_KEY_LANDING;
-        var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var ni = GRAPHITRON_OCCURRENCE_NODE_ID;
         var gn = GRAPHITRON_NODE;
         var c = SQL_COLUMN;
@@ -1308,7 +1307,6 @@ public final class RootQuery {
                 ni.NODE_TYPE_NAME, gn.TYPE_ID, ni.TABLE_SOURCE_NAME, ni.TABLE_SCHEMA, ni.TABLE_NAME, nc.COLUMN_NAME,
                 nc.JOOQ_NAME, nc.BINDING_TYPE, nc.DATABASE_TYPE, cl.NAMED)
             .from(la)
-            .join(p).on(p.GRAPH_NAME.eq(la.GRAPH_NAME), p.COORDINATE.eq(la.COORDINATE), p.START.eq("ROOT"))
             .join(c).on(c.SOURCE_NAME.eq(la.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(la.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(la.TABLE_NAME), c.COLUMN_NAME.eq(la.COLUMN_NAME))
             .leftJoin(ni).on(ni.GRAPH_NAME.eq(la.GRAPH_NAME), ni.COORDINATE.eq(la.KEY_COORDINATE),

@@ -7,7 +7,6 @@ import org.jooq.SelectField;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,7 +14,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
@@ -26,12 +24,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_COLU
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_EXPRESSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY_LANDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_CONVERSION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PROVABLE_MEMBER;
@@ -45,6 +37,11 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_OVERRIDDEN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TAKEN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READER;
@@ -57,7 +54,6 @@ import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_POSITION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_COMPONENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SLOT_FILL_COLUMN;
@@ -69,6 +65,7 @@ import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.when;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.name;
+import static org.jooq.impl.DSL.not;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.select;
@@ -119,22 +116,22 @@ public final class ProjectionQuery {
      * One step of a join path, in path order: the table it steps from, the table it reaches with
      * the constants class and field that reach it and the table class an alias of it is declared as,
      * the column pairs it joins on, none for a step
-     * joining otherwise, and the condition method that joins it or, beside its pairs, filters it,
-     * null where none is stated.
+     * joining otherwise, the condition method that joins it or, beside its pairs, filters it,
+     * null where none is stated, and whether it steps by calling a table-valued routine
+     * ({@code graphitron_join_path_step_routine}).
      */
     public record Step(int position, TableKey from, TableKey to, String constantsClassName, String javaFieldName,
-                       String tableClassName, List<Pair> pairs, StepMethod method) {
+                       String tableClassName, List<Pair> pairs, StepMethod method, boolean routine) {
         public Step {
             pairs = List.copyOf(pairs);
         }
     }
 
     /**
-     * What a list states about reading it: the tables it reads, the dispatch it picks its order by where
-     * it is read in one ({@link OrderDispatchQuery}), and whether anything else narrows it, an argument
-     * other than the one picking its order or a {@code @condition}.
+     * What a list states about reading it: the tables it reads, and the dispatch it picks its order by
+     * where it is read in one ({@link OrderDispatchQuery}).
      */
-    public record ListRead(List<String> bounds, OrderDispatchQuery.Dispatch dispatch, boolean narrowed) {
+    public record ListRead(List<String> bounds, OrderDispatchQuery.Dispatch dispatch) {
         public ListRead {
             bounds = List.copyOf(bounds);
         }
@@ -154,54 +151,21 @@ public final class ProjectionQuery {
     }
 
     /**
-     * One key a single child is looked up by, landing on its table as
-     * {@code graphitron_occurrence_lookup_key_landing} states: the argument the caller passes it in,
-     * and the field of the input object that argument takes, null where the argument is the key itself.
+     * What narrows a child read to some of the rows its path reaches, as the store states it: the keys
+     * it is looked up by, in key order, landing where {@code graphitron_occurrence_lookup_key_landing}
+     * states ({@link RootQuery#lookups}); the condition method it is filtered by at each table it
+     * binds, by the table as the binding spells it ({@code graphitron_occurrence_condition_signature});
+     * the arguments a {@code PAGE} binder takes, a list's {@code first} limiting it, a connection's
+     * several paging it; and the
+     * arguments nothing the read renders takes, which no read the store renders may leave behind.
      */
-    public sealed interface LookupKey {
-        String argument();
-
-        String field();
-
-        /**
-         * A key matching one column of the child's table: the column, its Java binding type, and how
-         * the caller's value becomes the column's, as {@code graphitron_occurrence_column_conversion}
-         * states it.
-         */
-        record ColumnKey(String argument, String field, Column column, String bindingType, String conversion)
-                implements LookupKey {
-            public ColumnKey {
-                Objects.requireNonNull(argument, "argument");
-                Objects.requireNonNull(column, "column");
-                Objects.requireNonNull(conversion, "conversion");
-            }
-        }
-
-        /**
-         * A node id key: how the id decodes into a record of its node's own table, and per key position
-         * the column of the child's table the decoded value lands on, the node's own key column or the
-         * one a foreign key carries it back to. {@code container} names the interface or union the id is
-         * named for, whose judgement says which member an id is; an id of another member keys no row.
-         */
-        record NodeIdKey(String argument, String field, NodeIdDecodeQuery.Decode decode, List<Column> landings,
-                         java.util.Optional<String> container) implements LookupKey {
-            public NodeIdKey {
-                Objects.requireNonNull(argument, "argument");
-                Objects.requireNonNull(decode, "decode");
-                landings = List.copyOf(landings);
-                Objects.requireNonNull(container, "container");
-            }
-        }
-    }
-
-    /**
-     * What a single child states about reading it: the keys it is looked up by, in key order, empty
-     * where it is none, and whether anything else narrows it, an argument that is no key or a
-     * {@code @condition}.
-     */
-    public record SingleRead(List<LookupKey> keys, boolean narrowed) {
-        public SingleRead {
+    public record Narrowing(List<RootQuery.LookupArg> keys, Map<String, RootQuery.Signature> conditions,
+                            List<String> pages, List<String> uncovered) {
+        public Narrowing {
             keys = List.copyOf(keys);
+            conditions = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(conditions));
+            pages = List.copyOf(pages);
+            uncovered = List.copyOf(uncovered);
         }
     }
 
@@ -253,7 +217,7 @@ public final class ProjectionQuery {
     }
 
     /**
-     * One occurrence of the unit: its coordinate, the field's name at each step from the unit's
+     * One occurrence of the unit: its coordinate, the type declaring its field, the field's name at each step from the unit's
      * type down to it, whether the field is non-null and how many lists wrap it, the columns it
      * binds, the key columns its node id packs in key order, the origin of each path that meets
      * one of its needs, the side its field is fetched on with the producer's kind or the reader's
@@ -264,22 +228,23 @@ public final class ProjectionQuery {
      * (an interface a discriminated participant's field is declared by, else the participant),
      * whether that owner is the participant itself, so no other participant's projection writes the
      * name and the read is the participant's alone, what
-     * it states about reading it as a list, null where it states no order, what it states about
-     * reading it as a single child, the occurrences nested beneath it in the order their fields
+     * it states about reading it as a list, null where it states no order, what narrows it as a child
+     * read, the occurrences nested beneath it in the order their fields
      * are declared, for a nesting field that can be absent, when it is, null where it never is, and
      * the expressions an {@code @externalField} is computed by, one per table its values are rows of,
      * and for a {@code @construct} occurrence the values its record holds, in the record's order,
      * empty for every other.
      */
-    public record Arm(String coordinate, List<String> chain, boolean nonNull, int listDepth,
+    public record Arm(String coordinate, String declaringType, List<String> chain, boolean nonNull, int listDepth,
                       List<Column> columns, List<Column> nodeKeys, List<String> pathOrigins, String side,
                       String producerKind, String reads, String targetType, boolean targetTable,
                       boolean pivoted, PivotQuery.Pivot pivot, boolean nesting, List<Step> steps, String aliasOwner,
                       boolean participantOwned, List<Column> liftColumns,
-                      ListRead list, SingleRead single, List<Arm> nested, Absence absence,
+                      ListRead list, Narrowing narrowing, List<Arm> nested, Absence absence,
                       List<Expression> expressions, List<Slot> slots) {
         public Arm {
             Objects.requireNonNull(coordinate, "coordinate");
+            Objects.requireNonNull(declaringType, "declaringType");
             chain = List.copyOf(chain);
             columns = List.copyOf(columns);
             nodeKeys = List.copyOf(nodeKeys);
@@ -302,8 +267,12 @@ public final class ProjectionQuery {
         }
     }
 
-    /** One table-bound type's unit: the type, the table its rows are, and its own fields' occurrences. */
-    public record Unit(String type, KeyedTables.Table table, TableKey key, List<Arm> arms) {
+    /**
+     * One table-bound type's unit: the type, the table its rows are, its own fields' occurrences, and
+     * whether its projection reads the executing connection's session ({@code graphitron_tabletype_session}),
+     * so its {@code $project} takes the statement's {@code dsl}.
+     */
+    public record Unit(String type, KeyedTables.Table table, TableKey key, List<Arm> arms, boolean session) {
         public Unit {
             Objects.requireNonNull(type, "type");
             Objects.requireNonNull(table, "table");
@@ -428,7 +397,8 @@ public final class ProjectionQuery {
                 r.value20(), r.value22())));
 
         var lists = lists(store);
-        var singles = singles(store);
+        var narrowings = narrowings(store);
+        var session = ProjectionSessionQuery.read(store);
         var absences = absences(store);
         var slots = slots(store);
         var pivots = PivotQuery.read(store);
@@ -448,7 +418,9 @@ public final class ProjectionQuery {
         for (var entry : tables.entrySet()) {
             String type = entry.getKey();
             units.put(type, new Unit(type, entry.getValue(), tableKeys.get(type),
-                arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, singles, absences, slots, pivots)));
+                arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, narrowings, absences, slots,
+                    pivots),
+                session.contains(type)));
         }
         return units;
     }
@@ -513,7 +485,7 @@ public final class ProjectionQuery {
 
     /** The arms of {@code facts}, siblings in declaration order, each with its nested arms beneath. */
     private static List<Arm> arms(List<Fact> facts, List<String> above, Map<String, List<Fact>> children,
-                                  Map<String, ListRead> lists, Map<String, SingleRead> singles,
+                                  Map<String, ListRead> lists, Map<String, Narrowing> narrowings,
                                   Map<String, Absence> absences, Map<String, List<Slot>> slots,
                                   Map<String, PivotQuery.Pivot> pivots) {
         return facts.stream()
@@ -521,13 +493,13 @@ public final class ProjectionQuery {
             .map(fact -> {
                 var chain = new ArrayList<>(above);
                 chain.add(fact.name());
-                return new Arm(fact.coordinate(), chain, fact.nonNull(), fact.listDepth(), fact.columns(),
+                return new Arm(fact.coordinate(), fact.declaringType(), chain, fact.nonNull(), fact.listDepth(), fact.columns(),
                     fact.nodeKeys(), fact.pathOrigins(), fact.side(), fact.producerKind(), fact.reads(),
                     fact.targetType(), fact.targetTable(), fact.pivoted(), pivots.get(fact.coordinate()),
                     fact.nesting(), fact.steps(), fact.aliasOwner(),
                     fact.participantOwned(), fact.liftColumns(), lists.get(fact.coordinate()),
-                    singles.getOrDefault(fact.coordinate(), NOT_NARROWED),
-                    arms(children.getOrDefault(fact.coordinate(), List.of()), chain, children, lists, singles,
+                    narrowings.getOrDefault(fact.coordinate(), NOT_NARROWED),
+                    arms(children.getOrDefault(fact.coordinate(), List.of()), chain, children, lists, narrowings,
                         absences, slots, pivots),
                     absences.get(fact.coordinate()), fact.expressions(),
                     slots.getOrDefault(fact.coordinate(), List.of()));
@@ -536,10 +508,8 @@ public final class ProjectionQuery {
     }
 
     /**
-     * Each list occurrence's read: the tables it binds, the dispatch it picks its order by
-     * ({@link OrderDispatchQuery}), and whether an argument besides the one picking it or a
-     * {@code @condition} narrows it. A list read inline takes no choice, which
-     * ORDER_CHOICE_ON_INLINE_LIST refuses.
+     * Each list occurrence's read: the tables it binds, and the dispatch it picks its order by
+     * ({@link OrderDispatchQuery}).
      */
     private static Map<String, ListRead> lists(StoreHandle store) {
         var ch = GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
@@ -556,24 +526,9 @@ public final class ProjectionQuery {
             .forEach(row -> bounds.computeIfAbsent(row.value1(), x -> new LinkedHashSet<>()).add(row.value2()));
         var dispatches = OrderDispatchQuery.read(store);
 
-        // An argument besides the one picking the order, or a @condition at the occurrence, narrows it.
-        var o = GRAPHITRON_OCCURRENCE;
-        var cond = GRAPHITRON_OCCURRENCE_CONDITION;
-        var narrowed = new HashSet<String>();
-        store.dsl()
-            .select(o.PARENT_COORDINATE)
-            .from(o)
-            .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD_ARGUMENT"))
-            .and(notExists(selectOne().from(ch).join(og).on(og.GRAPH_NAME.eq(ch.GRAPH_NAME),
-                    og.COORDINATE.eq(ch.COORDINATE))
-                .where(ch.GRAPH_NAME.eq(o.GRAPH_NAME), ch.COORDINATE.eq(o.PARENT_COORDINATE),
-                    ch.KIND.eq("ENUM_VALUE"), og.ARGUMENT_COORDINATE.eq(o.COORDINATE))))
-            .union(select(cond.COORDINATE).from(cond).where(cond.GRAPH_NAME.eq(store.graphName())))
-            .forEach(row -> narrowed.add(row.value1()));
-
         var lists = new LinkedHashMap<String, ListRead>();
         bounds.forEach((coordinate, bound) -> lists.put(coordinate,
-            new ListRead(List.copyOf(bound), dispatches.get(coordinate), narrowed.contains(coordinate))));
+            new ListRead(List.copyOf(bound), dispatches.get(coordinate))));
         return lists;
     }
 
@@ -624,128 +579,80 @@ public final class ProjectionQuery {
         return absences;
     }
 
-    /** A single child nothing looks up or narrows. */
-    private static final SingleRead NOT_NARROWED = new SingleRead(List.of(), false);
+    /** A child read nothing looks up, filters or limits. */
+    private static final Narrowing NOT_NARROWED = new Narrowing(List.of(), Map.of(), List.of(), List.of());
+
+    /** What a binder takes that a read the store renders reads: a key, an order or a page. */
+    private static final List<String> READ_TAKERS = List.of("LOOKUP_KEY", "ORDER", "PAGE");
+
+    /** What a binder takes that a condition method reads: a compared column, a @condition, a parameter of one. */
+    private static final List<String> CONDITION_TAKERS = List.of("COMPARED", "CONDITION", "PARAMETER");
 
     /**
-     * Each occurrence's lookup keys, landing where {@code graphitron_occurrence_lookup_key_landing}
-     * states, and whether an argument that is no key or a {@code @condition} narrows it. Read for every
-     * occurrence; the emitter reads it only for a single child.
+     * Each field occurrence's narrowing: its lookup keys ({@link RootQuery#lookups}), its condition
+     * methods by the table they filter, the arguments a {@code PAGE} binder takes, and its arguments
+     * nothing the read renders takes. An argument is rendered where anything at or under it is taken by
+     * a key, an order or a page, or where the occurrence has a condition method and anything at or under
+     * the argument is taken by what the method reads, or an overriding condition stands in for it.
      */
-    private static Map<String, SingleRead> singles(StoreHandle store) {
-        var lk = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
-        var la = GRAPHITRON_OCCURRENCE_LOOKUP_KEY_LANDING;
-        var ko = GRAPHITRON_OCCURRENCE.as("ko");
-        var ao = GRAPHITRON_OCCURRENCE.as("ao");
-        var a = GRAPHITRON_ARGUMENT;
-        var c = SQL_COLUMN;
-        var cv = GRAPHITRON_OCCURRENCE_COLUMN_CONVERSION;
-        var ni = GRAPHITRON_OCCURRENCE_NODE_ID;
-        var nc = SQL_COLUMN.as("nc");
-        var gn = GRAPHITRON_NODE;
-        var nt = SQL_TABLE.as("nt");
-        var ns = SQL_SCHEMA.as("ns");
-        var kc = GRAPHITRON_BINDING_CLAIM_CONTAINER;
-        var cl = GRAPHITRON_BINDING_CLAIM;
-        // One row per key position, in key order: the landing column, and for a node id the key column
-        // it decodes from on its node's own table.
-        record Position(String coordinate, String keyCoordinate, String kind, String argument, String field,
-                        Column landing, String bindingType, String conversion, String nodeType, String typeId,
-                        String tablesClass, String tableField, String recordClass, String keyJavaName,
-                        String container) {}
-        var positions = new ArrayList<Position>();
+    private static Map<String, Narrowing> narrowings(StoreHandle store) {
+        var keys = RootQuery.lookups(store);
+        var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
+        var conditions = new LinkedHashMap<String, Map<String, RootQuery.Signature>>();
         store.dsl()
-            .select(la.COORDINATE, la.KEY_COORDINATE, la.KEY_KIND, a.ARGUMENT_NAME,
-                when(lk.FIELD_ORDINAL.ge(0), ko.NAME), la.TABLE_SOURCE_NAME, la.TABLE_SCHEMA, la.TABLE_NAME,
-                c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, cv.CONVERSION, la.NODE_TYPE_NAME,
-                coalesce(gn.TYPE_ID, la.NODE_TYPE_NAME), ns.TABLES_CLASS_FQN, nt.JOOQ_NAME, nt.RECORD_CLASS_FQN,
-                nc.JOOQ_NAME, cl.NAMED)
-            .from(la)
-            .join(lk).on(lk.GRAPH_NAME.eq(la.GRAPH_NAME), lk.COORDINATE.eq(la.COORDINATE), lk.BOUND.eq(la.BOUND),
-                lk.KEY_COORDINATE.eq(la.KEY_COORDINATE))
-            .join(ko).on(ko.GRAPH_NAME.eq(la.GRAPH_NAME), ko.COORDINATE.eq(la.KEY_COORDINATE))
-            .join(ao).on(ao.GRAPH_NAME.eq(ko.GRAPH_NAME), ao.COORDINATE.eq(ko.ARGUMENT_COORDINATE))
-            .join(a).on(a.GRAPH_NAME.eq(ao.GRAPH_NAME), a.COORDINATE.eq(ao.ELEMENT_COORDINATE))
-            .join(c).on(c.SOURCE_NAME.eq(la.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(la.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(la.TABLE_NAME), c.COLUMN_NAME.eq(la.COLUMN_NAME))
-            .leftJoin(cv).on(cv.GRAPH_NAME.eq(la.GRAPH_NAME), cv.COORDINATE.eq(la.KEY_COORDINATE),
-                cv.BOUND.eq(la.KEY_BOUND), la.KEY_KIND.eq("COLUMN"))
-            .leftJoin(ni).on(ni.GRAPH_NAME.eq(la.GRAPH_NAME), ni.COORDINATE.eq(la.KEY_COORDINATE),
-                ni.NODE_TYPE_NAME.eq(la.NODE_TYPE_NAME), ni.BOUND.eq(la.KEY_BOUND), ni.POSITION.eq(la.POSITION))
-            .leftJoin(nc).on(nc.SOURCE_NAME.eq(ni.TABLE_SOURCE_NAME), nc.TABLE_SCHEMA.eq(ni.TABLE_SCHEMA),
-                nc.TABLE_NAME.eq(ni.TABLE_NAME), nc.COLUMN_NAME.eq(ni.COLUMN_NAME))
-            .leftJoin(nt).on(nt.SOURCE_NAME.eq(ni.TABLE_SOURCE_NAME), nt.TABLE_SCHEMA.eq(ni.TABLE_SCHEMA),
-                nt.TABLE_NAME.eq(ni.TABLE_NAME))
-            .leftJoin(ns).on(ns.SOURCE_NAME.eq(nt.SOURCE_NAME), ns.TABLE_SCHEMA.eq(nt.TABLE_SCHEMA))
-            .leftJoin(gn).on(gn.GRAPH_NAME.eq(la.GRAPH_NAME), gn.TYPE_NAME.eq(la.NODE_TYPE_NAME))
-            .leftJoin(kc).on(kc.GRAPH_NAME.eq(ko.GRAPH_NAME), kc.COORDINATE.eq(ko.ELEMENT_COORDINATE))
-            .leftJoin(cl).on(cl.GRAPH_NAME.eq(kc.GRAPH_NAME), cl.COORDINATE.eq(kc.COORDINATE), cl.KIND.eq(kc.KIND),
-                cl.CLAIMER.eq(kc.CLAIMER))
-            .where(la.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(la.COORDINATE, lk.ARGUMENT_ORDINAL, lk.FIELD_ORDINAL, la.POSITION)
-            .forEach(r -> positions.add(new Position(r.value1(), r.value2(), r.value3(), r.value4(), r.value5(),
-                column(r.value6(), r.value7(), r.value8(), r.value9(), r.value10()), r.value11(), r.value12(),
-                r.value13(), r.value14(), r.value15(), r.value16(), r.value17(), r.value18(), r.value19())));
-        var keys = new LinkedHashMap<String, List<LookupKey>>();
-        for (int i = 0; i < positions.size(); ) {
-            var first = positions.get(i);
-            int j = i;
-            while (j < positions.size() && positions.get(j).coordinate().equals(first.coordinate())
-                    && positions.get(j).keyCoordinate().equals(first.keyCoordinate())) {
-                j++;
-            }
-            var key = positions.subList(i, j);
-            LookupKey read;
-            if ("COLUMN".equals(first.kind())) {
-                if (first.conversion() == null) {
-                    throw new IllegalStateException("Graphitron generator bug (lookup key): the store states "
-                        + first.keyCoordinate() + " a column key of " + first.coordinate() + " and no conversion of"
-                        + " its value onto the column");
-                }
-                read = new LookupKey.ColumnKey(first.argument(), first.field(), first.landing(), first.bindingType(),
-                    first.conversion());
-            } else {
-                if (first.recordClass() == null || key.stream().anyMatch(p -> p.keyJavaName() == null)) {
-                    throw new IllegalStateException("Graphitron generator bug (lookup key): the store states "
-                        + first.keyCoordinate() + " a node id key of " + first.coordinate() + " on a node whose"
-                        + " table has no generated record or key column");
-                }
-                read = new LookupKey.NodeIdKey(first.argument(), first.field(),
-                    new NodeIdDecodeQuery.Decode(first.nodeType(), first.typeId(), first.tablesClass(),
-                        first.tableField(), first.recordClass(), key.stream().map(Position::keyJavaName).toList()),
-                    key.stream().map(Position::landing).toList(), java.util.Optional.ofNullable(first.container()));
-            }
-            keys.computeIfAbsent(first.coordinate(), x -> new ArrayList<>()).add(read);
-            i = j;
-        }
-
-        // An argument that is no key's, itself or by a field of the input object it takes, or a
-        // @condition at the occurrence, narrows it.
+            .select(cs.COORDINATE, cs.BOUND, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS)
+            .from(cs)
+            .where(cs.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(cs.COORDINATE, cs.BOUND)
+            .forEach(r -> conditions.computeIfAbsent(r.value1(), k -> new LinkedHashMap<>())
+                .put(r.value2(), new RootQuery.Signature(r.value3(), r.value4(), r.value5())));
         var o = GRAPHITRON_OCCURRENCE;
-        var cond = GRAPHITRON_OCCURRENCE_CONDITION;
-        var l = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
-        var lo = GRAPHITRON_OCCURRENCE.as("lo");
-        var narrowed = new HashSet<String>();
+        var t = GRAPHITRON_OCCURRENCE_TAKEN;
+        var pages = new LinkedHashMap<String, List<String>>();
         store.dsl()
-            .select(o.PARENT_COORDINATE)
+            .select(o.PARENT_COORDINATE, o.NAME)
+            .from(o)
+            .join(t).on(t.GRAPH_NAME.eq(o.GRAPH_NAME), t.COORDINATE.eq(o.COORDINATE), t.TAKEN_BY.eq("PAGE"))
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD_ARGUMENT"))
+            .orderBy(o.PARENT_COORDINATE, o.NAME)
+            .forEach(r -> pages.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(r.value2()));
+        var s = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
+        var ov = GRAPHITRON_OCCURRENCE_OVERRIDDEN;
+        var uncovered = new LinkedHashMap<String, List<String>>();
+        store.dsl()
+            .select(o.PARENT_COORDINATE, o.COORDINATE)
             .from(o)
             .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD_ARGUMENT"))
-            .and(notExists(selectOne().from(l)
-                .join(lo).on(lo.GRAPH_NAME.eq(l.GRAPH_NAME), lo.COORDINATE.eq(l.KEY_COORDINATE))
-                .where(l.GRAPH_NAME.eq(o.GRAPH_NAME), l.COORDINATE.eq(o.PARENT_COORDINATE),
-                    lo.ARGUMENT_COORDINATE.eq(o.COORDINATE))))
-            .union(select(cond.COORDINATE).from(cond).where(cond.GRAPH_NAME.eq(store.graphName())))
-            .forEach(row -> narrowed.add(row.value1()));
-
-        var singles = new LinkedHashMap<String, SingleRead>();
+            .and(notExists(takenAtOrUnder(o, READ_TAKERS)))
+            .and(not(exists(selectOne().from(cs).where(cs.GRAPH_NAME.eq(o.GRAPH_NAME),
+                    cs.COORDINATE.eq(o.PARENT_COORDINATE)))
+                .and(exists(takenAtOrUnder(o, CONDITION_TAKERS))
+                    .or(exists(selectOne().from(ov).where(ov.GRAPH_NAME.eq(o.GRAPH_NAME),
+                        ov.COORDINATE.eq(o.COORDINATE)))))))
+            .orderBy(o.PARENT_COORDINATE, o.COORDINATE)
+            .forEach(r -> uncovered.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(r.value2()));
+        var narrowings = new LinkedHashMap<String, Narrowing>();
         var coordinates = new LinkedHashSet<String>();
         coordinates.addAll(keys.keySet());
-        coordinates.addAll(narrowed);
+        coordinates.addAll(conditions.keySet());
+        coordinates.addAll(pages.keySet());
+        coordinates.addAll(uncovered.keySet());
         for (var coordinate : coordinates) {
-            singles.put(coordinate, new SingleRead(keys.getOrDefault(coordinate, List.of()),
-                narrowed.contains(coordinate)));
+            narrowings.put(coordinate, new Narrowing(keys.getOrDefault(coordinate, List.of()),
+                conditions.getOrDefault(coordinate, Map.of()), pages.getOrDefault(coordinate, List.of()),
+                uncovered.getOrDefault(coordinate, List.of())));
         }
-        return singles;
+        return narrowings;
+    }
+
+    /** Anything at or under the argument occurrence {@code o} taken by one of {@code takers}. */
+    private static org.jooq.Select<?> takenAtOrUnder(no.sikt.graphitron.model.tables.GraphitronOccurrence o,
+                                                     List<String> takers) {
+        var s = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
+        var t = GRAPHITRON_OCCURRENCE_TAKEN;
+        return selectOne().from(s)
+            .join(t).on(t.GRAPH_NAME.eq(s.GRAPH_NAME), t.COORDINATE.eq(s.COORDINATE), t.TAKEN_BY.in(takers))
+            .where(s.GRAPH_NAME.eq(o.GRAPH_NAME), s.STEP_COORDINATE.eq(o.COORDINATE));
     }
 
     /**
@@ -760,6 +667,7 @@ public final class ProjectionQuery {
         var fc = SQL_COLUMN.as("fc");
         var tc = SQL_COLUMN.as("tc");
         var sm = GRAPHITRON_JOIN_PATH_STEP_METHOD;
+        var sr = GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
         return multiset(
             select(js.POSITION, js.FROM_SOURCE_NAME, js.FROM_SCHEMA, js.FROM_TABLE, js.TO_SOURCE_NAME, js.TO_SCHEMA,
                     js.TO_TABLE, ss.TABLES_CLASS_FQN, st.JOOQ_NAME, st.CLASS_FQN,
@@ -776,7 +684,9 @@ public final class ProjectionQuery {
                     multiset(select(sm.METHOD_CLASS_NAME, sm.METHOD_NAME).from(sm)
                         .where(sm.GRAPH_NAME.eq(js.GRAPH_NAME), sm.COORDINATE.eq(js.COORDINATE),
                             sm.TARGET_TYPE.eq(js.TARGET_TYPE), sm.POSITION.eq(js.POSITION)))
-                        .convertFrom(rs -> rs.map(Records.mapping(StepMethod::new))))
+                        .convertFrom(rs -> rs.map(Records.mapping(StepMethod::new))),
+                    exists(selectOne().from(sr).where(sr.GRAPH_NAME.eq(js.GRAPH_NAME), sr.COORDINATE.eq(js.COORDINATE),
+                        sr.TARGET_TYPE.eq(js.TARGET_TYPE), sr.POSITION.eq(js.POSITION))))
                 .from(js)
                 .join(st).on(st.SOURCE_NAME.eq(js.TO_SOURCE_NAME), st.TABLE_SCHEMA.eq(js.TO_SCHEMA),
                     st.TABLE_NAME.eq(js.TO_TABLE))
@@ -785,7 +695,7 @@ public final class ProjectionQuery {
                 .orderBy(js.POSITION))
             .convertFrom(rs -> rs.map(r -> new Step(r.value1(),
                 new TableKey(r.value2(), r.value3(), r.value4()), new TableKey(r.value5(), r.value6(), r.value7()),
-                r.value8(), r.value9(), r.value10(), r.value11(), method(r.value12()))));
+                r.value8(), r.value9(), r.value10(), r.value11(), method(r.value12()), Boolean.TRUE.equals(r.value13()))));
     }
 
     /**

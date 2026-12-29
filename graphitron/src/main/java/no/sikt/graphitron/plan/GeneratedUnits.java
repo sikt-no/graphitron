@@ -28,13 +28,11 @@ public final class GeneratedUnits {
     public static final String SUB_UTIL = "util";
     public static final String SUB_SCHEMA = "schema";
     public static final String SUB_TYPES = no.sikt.graphitron.emit.ProjectionEmitter.PACKAGE;
-    public static final String SUB_CONDITIONS = "conditions";
     public static final String SUB_FETCHERS = "fetchers";
     public static final String SUB_INPUTS = "inputs";
     public static final String SUB_ORDERS = no.sikt.graphitron.emit.OrderMethodEmitter.PACKAGE;
 
     public static final String FETCHERS_SUFFIX = "Fetchers";
-    public static final String CONDITIONS_SUFFIX = "Conditions";
     public static final String SCHEMA_SHAPE_SUFFIX = "Type";
 
     private final String outputPackage;
@@ -81,38 +79,35 @@ public final class GeneratedUnits {
         return Character.toUpperCase(fieldName.charAt(0)) + fieldName.substring(1);
     }
 
-    /** {@code <pkg>.conditions.<Type>Conditions} — the per-parent generated-condition class. */
+    /**
+     * {@code <pkg>.conditions.<Type>Conditions}: the per-parent generated-condition class, at the name
+     * {@link no.sikt.graphitron.emit.ConditionNames#conditionsClass} gives it.
+     */
     public UnitRef conditions(String parentTypeName) {
-        return unit(SUB_CONDITIONS, parentTypeName + CONDITIONS_SUFFIX);
+        var name = no.sikt.graphitron.emit.ConditionNames.conditionsClass(outputPackage, parentTypeName);
+        return new UnitRef(name.packageName(), name.simpleName());
     }
 
-    /**
-     * {@code <Parent>Conditions#<field>Condition}: a coordinate's glue method, the fold every
-     * WHERE consumer calls. One formula for both ends: the producer mints the ref onto the
-     * condition row, and the not-yet-migrated call sites derive the same ref here instead of
-     * recomputing the class or method name locally.
-     */
+    /** A coordinate's condition method, as {@link no.sikt.graphitron.emit.ConditionNames#method} names it. */
     public UnitMethodRef conditionMethod(String parentTypeName, String fieldName) {
-        return new UnitMethodRef(conditions(parentTypeName), fieldName + "Condition");
+        return new UnitMethodRef(conditions(parentTypeName), no.sikt.graphitron.emit.ConditionNames.method(fieldName));
     }
 
-    /** {@code <field>FacetBaseCondition}: the faceted carrier's filter-minus-every-facet fragment. */
+    /** A faceted field's base condition, as {@link no.sikt.graphitron.emit.ConditionNames#facetBase} names it. */
     public UnitMethodRef facetBaseConditionMethod(String parentTypeName, String fieldName) {
-        return new UnitMethodRef(conditions(parentTypeName), fieldName + "FacetBaseCondition");
+        return new UnitMethodRef(conditions(parentTypeName), no.sikt.graphitron.emit.ConditionNames.facetBase(fieldName));
     }
 
-    /** {@code <field>Facet_<inputField>Condition}: one facet's own predicate alone. */
+    /** One facet's own predicate, as {@link no.sikt.graphitron.emit.ConditionNames#facet} names it. */
     public UnitMethodRef facetConditionMethod(String parentTypeName, String fieldName, String facetInputFieldName) {
-        return new UnitMethodRef(conditions(parentTypeName), fieldName + "Facet_" + facetInputFieldName + "Condition");
+        return new UnitMethodRef(conditions(parentTypeName),
+            no.sikt.graphitron.emit.ConditionNames.facet(fieldName, facetInputFieldName));
     }
 
-    /**
-     * {@code <field>Participant_<Type>Condition}: a polymorphic root coordinate's per-participant
-     * glue method; participant rows on one coordinate disambiguate by minted name, mirroring the
-     * facet-fragment scheme.
-     */
+    /** One participant's condition, as {@link no.sikt.graphitron.emit.ConditionNames#participant} names it. */
     public UnitMethodRef participantConditionMethod(String parentTypeName, String fieldName, String participantTypeName) {
-        return new UnitMethodRef(conditions(parentTypeName), fieldName + "Participant_" + participantTypeName + "Condition");
+        return new UnitMethodRef(conditions(parentTypeName),
+            no.sikt.graphitron.emit.ConditionNames.participant(fieldName, participantTypeName));
     }
 
     /**

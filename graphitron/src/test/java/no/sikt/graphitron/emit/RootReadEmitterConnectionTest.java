@@ -64,40 +64,6 @@ class RootReadEmitterConnectionTest {
             return fieldName;
         }
 
-
-        @Override
-        public ClassName conditionsClass(String parentType) {
-            return ClassName.get(PACKAGE, "Conditions");
-        }
-
-        @Override
-        public String conditionMethod(String parentType, String fieldName) {
-            return fieldName + "Condition";
-        }
-
-        @Override
-        public String participantConditionMethod(String parentType, String fieldName, String participantType) {
-            return fieldName + "Participant_" + participantType + "Condition";
-        }
-
-
-        @Override
-
-        public String facetBaseConditionMethod(String parentType, String fieldName) {
-
-            return fieldName + "FacetBaseCondition";
-
-        }
-
-
-        @Override
-
-        public String facetConditionMethod(String parentType, String fieldName, String facet) {
-
-            return fieldName + "Facet_" + facet + "Condition";
-
-        }
-
         @Override
         public ClassName projectionUnit(String typeName) {
             return ClassName.get(PACKAGE, typeName);
