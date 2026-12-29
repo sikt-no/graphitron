@@ -62,7 +62,26 @@ relation, no arm in a commands class, no query on the store from there; what a s
 it asks for in its own query class, and it is called from where generated units are written. A
 landing that must touch `plan` to flip leaves it smaller, and says in its commit what stayed and
 why. The wiring already there is debt this item pays before it is done, each session reporting its
-own.
+own. How it is paid (R1228 session, 2026-12-29): generated units are written by
+`GraphQLRewriteGenerator`, and `FixedRuntimeEmitter`, `ConditionUnitRenderer` and
+`OrderMethodEmitter` already run there with no plan, each reading its own query class, rendering and
+writing its units, and stating to `FetcherOwnership` which coordinates it covers, so the walk is
+told only to skip a field. That is the pattern for every store emitter. The cut is in two places,
+where `capturedFrom` reads `ChildLoadQuery` into `EmitPlan.produce` and where
+`TypeFetcherGenerator.generate` takes `plan.launchers()`. What stays in `plan` until the walk is
+gone is the command relations for coordinates the walk owns, `TypeUnitRelation` and
+`GeneratedUnits`, none of which needs a type of `emit`. In order, lightest first, the R1228 session
+holding (a) to (c) after the narrowed inline list: (a) the reads `EmitPlan` passes on untouched
+(routine writes, error channels and mappings, outboxes, session identity) move to where they are
+used, and `servesNodes` and `entityTypes` to the emitters of the global units; (b)
+`framedRoutineWrites` moves whole into the emitter of routine writes; (c)
+`LauncherRelation.withChildLoads` and `childLoadsFor` go, `ChildLoadQuery.Loads` handed straight to
+the child load's emitter; (d), open and hardest, `rootReads` and `projectionFlip` shrink to a set of
+covered coordinates the walk subtracts, and the arms of `ProjectionCommands` and `LauncherCommands`
+that exist only for coordinates the store owns are deleted without being moved. Reported as their
+own: `611a85c3f`, `fd9d8dff6`, `efa14cbac` and `5b375cf30` (R1228 session), and
+`ProjectionCommands.mintSplitPivots` in the sidekick's unlanded P3, taken out before it lands in
+favour of an emitter writing the pivot units.
 
 **Where it stands (2026-12-29).** Emitted from the store: root reads over one table, discriminated
 and faceted roots, Query-root routine reads, the node fetcher, the order methods and their dispatch,
