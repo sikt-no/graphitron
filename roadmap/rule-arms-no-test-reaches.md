@@ -1,7 +1,7 @@
 ---
 id: R1307
 title: "Every arm of a rule file yields a row under test, and a gate holds it"
-status: Ready
+status: In Progress
 bucket: dx
 priority: 5
 theme: testing
