@@ -1681,7 +1681,7 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       (SB:1381, 1384, a federation directive without `@link`), which needs a home when the walk
       goes. Follow-on lines of another refusal only: FB:1241, 2630, 3685, 6590, 6591;
       BuildContext:3239; InputFieldResolver:115; TB:1070, 1658.
-    * **The walk's dead refusals are deleted** `open`, held by R876 C (Alf, 2026-12-29: "C kan ta de
+    * **The walk's dead refusals are deleted** `done`, held by R876 C (Alf, 2026-12-29: "C kan ta de
       døde avvisningene"), which deleted 37 of the walk's 44 duplicated refusals in `e9178027ec` and
       `91ebcbcb46` and keeps seven with grounds. Weakest grounds first:
       V:1080 (rests on a code comment), 1115, 683, 1321, 417, 1049, 1233, 1291; SB:977; TB:1712;
@@ -1689,6 +1689,13 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       DependencyVersionWarnings:78, a pom advisory rather than a schema's. `ServiceCatalog:185` is
       covered by `CODE_REFERENCE_METHOD_AMBIGUOUS` but stricter than it, refusing also where the
       other overload is private.
+      Done (refactor(R876): the walk's dead refusals are gone, df03e94657), R876 C: the other sites
+      are deleted or invariant throws. Left: V:1080, reached on accepted graphs (one nesting type's
+      `@nodeId(typeName:)` read off its own key under one parent and through a join under another)
+      and co-refused there by the walk's NodeIdEncodeKeys deferral, so it goes when that deferral is
+      stored; BuildContext:1480, reached by a catalog whose schema has no Keys class, which the store
+      records and does not refuse; DependencyVersionWarnings:78, reachable and the only warning of
+      the lag; `ServiceCatalog:185`, left as found.
     * **Five of R876's duplicated refusals stay in the walk, each for a stated reason** `open`, held
       by R876 C. Of the 44 sites R876 counted, 37 were deleted at `91ebcbcb46` and six of the seven
       kept then have since landed as stored defects (`de160acd52`, `8d44d6ffc2`, `058d53f439`,
