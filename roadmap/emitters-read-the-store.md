@@ -1444,15 +1444,19 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       `FieldBuilder:4824`; and `@lookupKey` on its argument, `LOOKUP_KEY_UNDER_OBJECT`, the key
       having been ignored before. Left standing, unruled: a path with no condition under such an
       object is ignored, a wrong key included.
-    * **Four refusals ruled on 2026-12-29 are stored defects** `open`, the sidekick's, ahead of the
-      sort path. Alf, to four questions each put with refusing as A: "A på alle." A lifted child
-      that starts at a tenant's table and ends at a global one is refused until it is read rightly
-      (the node of that name). A `@pivot` under a row inside an object a service returns is refused,
-      narrowly, on the pivot rule alone; the wide source claim for a member a record fills
-      (`d98427b07`) does not land, its five findings standing for a node of its own if it is taken
-      up. A slot of a `@pivot` carrying a directive of its own is refused. An `ID` field with
-      `@field(name:)` in a payload is refused with a message saying so; it builds today and likely
-      answers null (read), and the manual's sentence that it reads the column goes.
+    * **Four refusals ruled on 2026-12-29 are stored defects** `done` (`d0e067e10`, breaking), each
+      ruled by Alf to a question put with refusing as A: "A på alle."
+      `TENANT_ROW_TO_GLOBAL_UNSUPPORTED` refuses a payload field over a global table reached from a
+      tenant's record a write or a `@service` handed over; a record an `@externalField` hands over
+      has the same start and is not judged, unruled. `PIVOT_SLOT_DIRECTIVE` refuses every graphitron
+      directive on a slot but `@field`. `PIVOT_OFF_HANDED_ROW_UNSUPPORTED` covers a table's record a
+      member of a service's object holds, and a plain object nested one level in it; deeper nesting
+      is still refused by the walk alone, so `PivotError.RecordBackedParent` cannot go yet, and the
+      wide source claim (`d98427b07`) did not land. `WRITE_RESULT_HOLDS_ONLY_KEYS` covers an `ID`
+      field with `@field` in a write's payload, beside `@nodeId` and in a payload a `@service`
+      returns too; a member that is no `ID`, of a payload a class also backs, is still let through,
+      as before. `scenarios/write-payload-child-connection` no longer holds `languages`, whose facts
+      are in `defects/tenant-row-to-global`.
     * **A union or interface read off a getter keeps its filters** `open`, held by no session.
       `OccupantsBatchPayload.occupants(name: String @field(name: "first_name"))` builds and the
       generated code never names the argument (run through the generator on 2026-12-29, not against
@@ -1793,8 +1797,7 @@ the store is not, each emitter's query being its own.
       special case of one fact, a type bound to no table holding the records a producer handed over;
       this node charts what reads the special case before anything is removed.
     * **A lifted child that starts at a tenant's table and ends at a global one reads the tenant's
-      database** `open`, held by no session; refused meanwhile or read in two steps is Alf's to
-      rule. In a build with a database per tenant, a payload field over a global table is read
+      database** `done` as a refusal (`d0e067e10`, `TENANT_ROW_TO_GLOBAL_UNSUPPORTED`; Alf, 2026-12-29: \"A på alle.\"), `open` for the right read, held by no session. In a build with a database per tenant, a payload field over a global table is read
       through the table that was written, keyed without the tenant: `FilmsRetitledPayload.languages`
       (`@reference` over `film_language_id_fkey`) runs `film join language ... where film_id =
       any(keys)` on `ConnectionKey.defaultSource()`, while the `UPDATE` wrote the film at the
