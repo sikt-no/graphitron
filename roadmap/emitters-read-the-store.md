@@ -464,6 +464,15 @@ consider an sql query a private thing and each emitter should have its own").
     and may refuse what the store load folds; an execution test decides between deleting it and a
     stored defect, its leftovers going either way; `splitQuery.adoc` states that a single child
     reaching two rows is an error, never the first row; the redundant-split lint names the single case.
+    Landed 2026-12-29: the store's load folds the filter, so the classified refusal is deleted, pinned by
+    `GraphQLQueryTest`'s filtered `filmContent` fields and `single-child-read-admission`; the prose and
+    the lint are aligned. The flip's nesting, read with (1) and (3): the walk's nesting probe for a single
+    reference member asks whether the target row exists, so a walk-rendered nesting and the child it
+    nests answer one rule, "finds no row", stated once on the page; `presenceOf` and
+    `Presence.targetColumnLeaves` go, while `PresenceProbes`, `presenceCheck` and the splice's probe stay
+    for the walk's other nesting until the census empties (not with this commit, as AJ's list had it).
+    `PresenceHost`'s nesting types are expected to flip by themselves once its single-child readers are
+    the store's, `ProjectionFlip` taught nothing; if they do not, that is a finding.
   * **A projection's SQL names read like the schema** `blocked`, on "The projection units are rendered
     from the store", with whose readers' flip it lands; off the critical path. The generated
     SQL is to be easy to read; a hashed name is hostile to that (Alf, 2026-11-13). Today an aliased
