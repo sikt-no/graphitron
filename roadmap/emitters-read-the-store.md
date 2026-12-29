@@ -1504,7 +1504,22 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       returns too; a member that is no `ID`, of a payload a class also backs, is still let through,
       as before. `scenarios/write-payload-child-connection` no longer holds `languages`, whose facts
       are in `defects/tenant-row-to-global`.
-    * **A union or interface read off a getter keeps its filters** `open`, held by no session.
+    * **A child over participants keeps its filters, wherever its parent's keys come from** `open`,
+      held by the R1274 session and folded into the 7k node "A child over participants on tables of
+      their own is one narrow `UNION ALL` page per parent" on 2026-12-29, the getter being one case
+      of a hole that page closes. Found by the R1274 session, read off a scratch fact document and
+      the walk's code: the walk lowers filters per participant on root fields alone
+      (`FieldBuilder.lowerParticipantFilters`), so a child such as `Address.occupantsNamed(name:
+      String @field(name: "first_name")): [AddressOccupant!]!` under a `@table` parent drops its
+      argument silently, and no stored defect refuses it; no example schema has such a field. For
+      that child the store has everything, a binding, filter terms and a lift per participant, and
+      `TABLE_PARTICIPANTS` holds it back. For the getter, `Query.occupantsBatch.occupants(name:)`,
+      the participants and the argument's need per participant are there, and the field's own need,
+      first hop and binding are not: the same missing path need as "A `@referenceFor` path under an
+      object is followed by the store", which the R1274 session takes with it. Model preparation
+      first, without `ChildLoad*`; the page then renders the filters per branch for both. No refusal
+      in between (planner, 2026-12-29: work that is deleted again). Was:
+      **A union or interface read off a getter keeps its filters**, held by no session.
       `OccupantsBatchPayload.occupants(name: String @field(name: "first_name"))` builds and the
       generated code never names the argument (run through the generator on 2026-12-29, not against
       a database). The candidate has `key_of` `SOURCE`, so the field gets no binding; "A field read
@@ -1544,8 +1559,7 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       (`CONNECTION_UNDER_HANDED_RESULT`, the sidekick's name for it), not a form that is unsupported
       for now. Not yet confirmed by Alf: whether it takes the unions and interfaces under a handed
       record that build today, which the ruling's words cover and which would break them.
-    * **A `@referenceFor` path under an object is followed by the store** `open`, held by no
-      session. Found by the sidekick on 2026-12-29 under the node above and not solved there. Where
+    * **A `@referenceFor` path under an object is followed by the store** `open`, held by the R1274 session from 2026-12-29. Found by the sidekick on 2026-12-29 under the node above and not solved there. Where
       the object a `@service` hands over holds its record in a member, the store does not follow the
       `@referenceFor` path at all (no `graphitron_join_path` rows), so a path naming a wrong key, or
       a condition typed for another table, throws in `FieldBuilder.classifyParticipantRoute`. It
