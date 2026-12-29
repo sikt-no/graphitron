@@ -48,13 +48,14 @@ emitters, and `CommandSeamRatchetTest` counts the generator entry points that ta
 model and the sites that dispatch on its leaves; the first holds nothing back and the second counts
 none before the walk is deleted.
 
-**Where it stands (2026-12-28).** Emitted from the store: root reads over one table, discriminated
+**Where it stands (2026-12-29).** Emitted from the store: root reads over one table, discriminated
 and faceted roots, Query-root routine reads, the node fetcher, the order methods and their dispatch,
 `INSERT`, `DELETE` and `UPDATE`, `@service` fields at the root and under an object, root routine
 writes, the re-read after each of them as a child load, the fields of an object a producer hands
-its records to, most batched child lists and pages, and the schema-shape classes. Still the walk's:
-the projection units and the child reads inline, single children, children over participants on
-tables of their own, narrowed lists, pivots, a root over several tables, what "Routine writes read
+its records to, most batched child lists and pages, the child reads inline and single children (`5b375cf304`,
+`SINGLE_RECORD` deleted), and the schema-shape classes. Still the walk's: the projection unit a
+presence host calls inline, which goes with nesting, children over participants on tables of their
+own, narrowed lists, pivots, a root over several tables, what "Routine writes read
 only the store" and "A `Mutation` root's `@routine` is store-owned" still wait on, the fixed
 runtime's planning, and the schema the generator builds for itself.
 
@@ -1070,8 +1071,9 @@ consider an sql query a private thing and each emitter should have its own").
       derived table with its own index label; `ReservedAliases.IDX` is `KeyedValues.INDEX`, and every
       reader takes the index by that label. The rows carry no unchecked cast; the key restriction's
       per-column arrays still do. Pinned where it runs, by the existing execution tests of each shape.
-  * **L3. A batched list or single child is loaded from the store** `blocked`, on "A child read
-    inline is emitted from the store", for the single child alone (Alf, 2026-12-17: the store takes
+  * **L3. A batched list or single child is loaded from the store** `open`, its blocker lifted on
+    2026-12-29 when "A child read inline is emitted from the store" landed its single children
+    (`5b375cf304`); it waited on that for the single child alone (Alf, 2026-12-17: the store takes
     every child shape, plain `@table` children included, the discriminated load being the plain load
     with its participants' restriction, selection and lookups). The list is on trunk (R1274's
     landing 7i): one statement for the batch, `KeyedValues` joined to the rows its key reaches, ordered
