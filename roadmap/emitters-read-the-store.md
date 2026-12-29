@@ -1116,6 +1116,21 @@ consider an sql query a private thing and each emitter should have its own").
       field returning a joined-table interface it belongs to is admitted by the store's page read;
       `DiscriminatedPageQuery.pageOnlyParticipants`, `DiscriminatedPageQuery.joinedRoutes` and the
       page-only filter in `GraphQLRewriteGenerator.capturedFrom` go with the route.
+        Inherited from R1274 on 2026-12-29 (Alf: "Leave it for R1228. Tell R1228."): ruling M's
+        interim filter stays until this deletion, with a fault its Done review's round 5 found, not
+        blocking. `GraphQLRewriteGenerator` drops every walk error whose coordinate is a page-only
+        participant's type name, not only the join refusal ruling M names, and
+        `DiscriminatedPageQuery.pageOnlyParticipants` counts only fields returning the participant's
+        joined-table interface, never one returning the participant directly, a union holding it, or
+        `Node`, so a real type error at such a participant can be hidden. Counting every occurrence
+        instead makes the walk's refusal "has no base-resident field carrying @reference to name the
+        base->detail join" (`TypeBuilder.resolveJoinedTableParticipant`) fire on
+        `scenarios/discriminated-root-order`'s `toldSubjects`, a union root over `Person` and
+        `AppAccount` the walk renders today, which is why it was left. The deletion takes the
+        refusal and the filter (`pageOnlyParticipants`, `joinedRoutes`, the page-only filter in
+        `capturedFrom`) together; to check then: that a union root or a direct root over a
+        joined-table participant, as `toldSubjects`, is read rightly by whichever emitter renders
+        it.
   * **L5. A multi-table page is a narrow `UNION ALL`, then its participants' lookups** `blocked`, on
     "A root over several tables is rendered from its own query" and the participant decision in "The
     projection units are rendered from the store". An interface or union whose members live on tables of
