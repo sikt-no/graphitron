@@ -1,0 +1,31 @@
+# A type two readings claim: the edge or the page info of a connection, which graphitron builds from a
+# page, and a type bound to a table, which a field outside the connection reads rows of. Query.edge and
+# Address.edge read the edge, Query.page the page info.
+
+type Address @table(name: "address") { district: String edge: [AddressesEdge!] @reference(path: [{key: "customer_address_id_fkey"}]) }
+type AddressesEdge @table(name: "customer") { cursor: String! @field(name: "email") node: Address }
+type PageInfo @table(name: "store") {
+  hasNextPage: Boolean! @field(name: "store_id")
+  hasPreviousPage: Boolean! @field(name: "store_id")
+  startCursor: String @field(name: "store_id")
+  endCursor: String @field(name: "store_id")
+}
+# The near miss: an edge bound to a table that no other field reads, and one named like an edge of
+# no connection.
+type SitesEdge @table(name: "staff") { cursor: String! @field(name: "email") node: Address }
+type StaffEdge @table(name: "staff") { cursor: String @field(name: "email") }
+
+type Query {
+  addresses: [Address!]! @asConnection(connectionName: "Addresses")
+  sites: [Address!]! @asConnection(connectionName: "Sites")
+  edge: AddressesEdge
+  page: PageInfo
+  staff: StaffEdge
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                        coordinate
+  CONNECTION_PART_READ_AS_ROW, Address.edge
+  CONNECTION_PART_READ_AS_ROW, Query.edge
+  CONNECTION_PART_READ_AS_ROW, Query.page
+  """)

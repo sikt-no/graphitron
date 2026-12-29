@@ -1,0 +1,19 @@
+# A directive saying what a scalar is, on a scalar GraphQL itself defines: a class bound to Int and to
+# an extension of Float, and a kind given String. Near misses: Money, a scalar of the schema's own, and
+# Boolean declared with nothing bound.
+
+scalar Int @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
+extend scalar Float @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
+scalar String @generatedScalar(kind: SCHEMA_PATH)
+scalar Money @scalarType(scalar: "graphql.scalars.ExtendedScalars.GraphQLBigDecimal")
+scalar Boolean
+
+type Film @table(name: "film") { title: String }
+type Query { film: Film }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                      coordinate
+  SCALAR_BUILT_IN_REDEFINED, Float
+  SCALAR_BUILT_IN_REDEFINED, Int
+  SCALAR_BUILT_IN_REDEFINED, String
+  """)

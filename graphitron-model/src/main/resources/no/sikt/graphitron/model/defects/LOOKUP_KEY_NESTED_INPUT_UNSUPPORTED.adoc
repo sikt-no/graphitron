@@ -1,0 +1,5 @@
+Reported at the input field holding the input object, the detail naming the `@lookupKey` argument.
+
+A lookup answers one position per key it is given, and reads each key off the fields of the argument's own input object. Fields one level further down are not read as keys yet, and skipping them would look up by fewer keys than were written.
+
+*Instead.* Move the nested fields up into the argument's input object, or take them in an argument without `@lookupKey`, which filters the rows instead. See xref:directives/lookupKey.adoc[`@lookupKey`].

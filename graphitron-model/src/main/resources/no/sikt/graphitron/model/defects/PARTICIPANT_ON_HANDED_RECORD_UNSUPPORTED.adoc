@@ -1,0 +1,5 @@
+Reported at the field, the detail naming the member. The schema is valid: the record handed over is itself one of the types the field may answer with.
+
+Under a record a `@service` or a write returned, or one a member of the returned object holds, graphitron reads each member of a union or interface by the foreign key between the record's table and the member's. No key is inferred from the record's table to itself, and answering with the record itself is not generated yet.
+
+*Instead.* Leave the member out of the union or interface, and return the record's own type in a field beside it. See xref:directives/service.adoc[`@service`].

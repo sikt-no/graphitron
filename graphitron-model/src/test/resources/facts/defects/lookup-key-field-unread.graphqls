@@ -1,0 +1,47 @@
+# A field of the input object a @lookupKey argument takes that the lookup reads no key from. FilmKey
+# holds an input object of its own beside a key, and is taken at the root, by a list and by one film,
+# and below it. OverriddenKey's own @condition stands in for its column, and ConditionOnlyKey's sits on a field naming no column.
+
+type Film @table(name: "film") { title: String }
+type Actor @table(name: "actor") {
+  films(keys: [FilmKey!]! @lookupKey): [Film]
+    @splitQuery @reference(path: [{table: "film_actor"}, {table: "film"}])
+}
+
+input FilmKey { filmId: Int! @field(name: "film_id") named: Named }
+input Named { title: String! }
+input OverriddenKey {
+  filmId: Int! @field(name: "film_id")
+  languageId: Int @field(name: "language_id")
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures", method: "stockByDecodedLanguageKey"}, override: true)
+}
+input ConditionOnlyKey {
+  filmId: Int! @field(name: "film_id")
+  titlePrefix: String
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "filmTitlePrefixCondition"})
+}
+# The near misses: a @condition beside the key, and an overriding one on the argument, which leaves
+# the keys as they are.
+input ConditionedKey {
+  filmId: Int! @field(name: "film_id")
+  languageId: Int @field(name: "language_id")
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures", method: "stockByDecodedLanguageKey"})
+}
+
+type Query {
+  actors: [Actor!]!
+  films(keys: [FilmKey!]! @lookupKey): [Film]
+  film(key: FilmKey! @lookupKey): Film
+  overridden(key: OverriddenKey! @lookupKey): Film
+  conditionOnly(key: ConditionOnlyKey! @lookupKey): Film
+  conditioned(key: ConditionedKey! @lookupKey): Film
+  argumentOverridden(film_id: Int! @lookupKey
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures", method: "stockByDecodedLanguageKey", argMapping: "languageId: film_id"}, override: true)): Film
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                                    coordinate
+  LOOKUP_KEY_NESTED_INPUT_UNSUPPORTED,     FilmKey.named
+  LOOKUP_KEY_FIELD_CONDITION_UNSUPPORTED, OverriddenKey.languageId
+  LOOKUP_KEY_FIELD_CONDITION_UNSUPPORTED, ConditionOnlyKey.titlePrefix
+  """)

@@ -1,0 +1,5 @@
+Reported at the field, the detail naming the type.
+
+The type is a connection's edge or `PageInfo`, and it also carries `@table`. Graphitron builds these types itself from the page it has read: the cursor, the node and the page's bounds are not columns of a row. A field returning the type outside the connection asks for a row of the table instead, and one type cannot be both.
+
+*Instead.* Give the field a type of its own with the `@table`, and leave the connection's types without one. Where the name was taken by accident, `connectionName` on xref:directives/asConnection.adoc[`@asConnection`] picks another for the connection and its edge.

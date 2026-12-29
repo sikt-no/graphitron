@@ -1,0 +1,45 @@
+# A union off one record a @service handed a type with no @table, with a member on that record's own
+# table: a film's record answering as Film. No key is inferred from the table to itself, and reading the
+# record as the member is not generated yet, whether the field answers one or a list. Shelf.film is the
+# same off a record a member of the @service's object holds.
+
+type Film @table(name: "film") { title: String }
+type Inventory @table(name: "inventory") { storeId: Int @field(name: "store_id") }
+union Related = Film | Inventory
+# The near miss: a union every member of which a key reaches.
+union Held = Inventory
+
+# A path an interface's field writes is not followed on the type implementing it.
+interface HasRelated { inherited: Related @referenceFor(type: "Film", path: [{key: "film_pkey"}]) }
+
+type FilmResult implements HasRelated {
+  inherited: Related
+  related: Related
+  allRelated: [Related!]
+  held: [Held!]
+  # The record's own type beside it, which is what the message asks for.
+  film: Film
+}
+
+type Shelf { film: Related }
+
+type Query {
+  shelves(ids: [Int!]!): [Shelf!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.EnumLiteralService", method: "shelves"})
+  result: FilmResult
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                                     coordinate
+  PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED, FilmResult.allRelated
+  PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED, FilmResult.inherited
+  PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED, FilmResult.related
+  PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED, Shelf.film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code = 'PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED'", rows: """
+  code,                                     detail
+  PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED, Film
+  """)

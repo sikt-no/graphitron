@@ -1,0 +1,5 @@
+Reported at the argument or input field, or at the field for a `@condition` written on the field itself. The schema is valid: a routine's rows can be filtered like a table's.
+
+A field below the root that is neither `@splitQuery` nor a connection is read inside its parent's query, where graphitron joins the routine's result to the parent's row. That read does not apply a filter yet: neither an argument no parameter takes, which compares a column of the rows, nor a `@condition`, nor a list's `first`.
+
+*Instead.* Read the field in a query of its own with xref:directives/splitQuery.adoc[`@splitQuery`], where the filter is applied. If the argument was meant for the routine, bind it to a parameter in `argMapping`, and otherwise drop it. See xref:directives/routine.adoc[`@routine`].

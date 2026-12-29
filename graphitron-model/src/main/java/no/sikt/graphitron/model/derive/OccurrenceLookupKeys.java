@@ -107,7 +107,8 @@ public final class OccurrenceLookupKeys {
         RuleText.stage(dsl, nc, List.of(nc.GRAPH_NAME, nc.COORDINATE, nc.INPUT_COORDINATE, nc.COLUMN_NAME),
             List.of(nc.GRAPH_NAME, nc.COORDINATE, nc.INPUT_COORDINATE, nc.COLUMN_NAME, nc.KIND, nc.CLEARS),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_identifying_write_null_clear_rule", graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.LOOKUP_KEYS, EntryDefects.IDENTIFYING_WRITES,
+        EntryDefects.derive(dsl, graph, EntryDefects.LOOKUP_KEYS, EntryDefects.LOOKUP_KEY_FIELDS,
+            EntryDefects.IDENTIFYING_WRITES,
             EntryDefects.IDENTIFYING_WRITE_SETS);
     }
 }

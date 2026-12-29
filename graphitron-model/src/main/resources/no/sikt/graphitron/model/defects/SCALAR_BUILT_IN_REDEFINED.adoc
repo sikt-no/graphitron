@@ -1,0 +1,5 @@
+Reported at the directive, the detail naming the scalar.
+
+`Int`, `Float`, `String`, `Boolean` and `ID` are defined by GraphQL itself, and every client relies on what they mean. Graphitron uses the runtime's own definition of them, so a class or a kind bound to one would be read by nothing.
+
+*Instead.* Declare a scalar with a name of its own, bind that, and use it where the other form is wanted. See xref:directives/scalarType.adoc[`@scalarType`].

@@ -1,0 +1,87 @@
+# A field below the root calling a @routine inside its parent's query, and what that call does not
+# take. Each of the first six compares, limits or conditions the routine's rows beside the parameters its
+# argMapping takes: an argument no parameter takes, with and without a @reference to a table
+# after the routine, a member of an input object another member of which is taken, a @condition on an
+# argument and one on the field, and a list's first.
+#
+# The last three fill a parameter through a list: one value from a list and from a list's member, and
+# an array from a list's member, where the call copies only the list a path ends on. The query the
+# field is read in changes nothing for them.
+
+type FilmRow { title: String }
+type Film @table(name: "film") { title: String }
+input Shortest { minutes: Int! title: String }
+input Item { n: Int! }
+
+type Actor @table(name: "actor") {
+  byTitle(minLength: Int!, title: String): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  filmsByTitle(minLength: Int!, title: String): [Film!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  byMember(shortest: Shortest!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: shortest.minutes")
+    @defaultOrder(fields: [{name: "film_id"}])
+  byCondition(
+    minLength: Int!
+    titlePrefix: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "filmTitlePrefixCondition"}, override: true)
+  ): [Film!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  conditioned(minLength: Int!): [Film!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.nameless.NamelessConditions", method: "any"})
+
+  limited(minLength: Int!, first: Int): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+
+  oneFromList(lengths: [Int!]!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: lengths")
+    @defaultOrder(fields: [{name: "film_id"}])
+  oneFromMembers(items: [Item!]!): [FilmRow!] @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: items.n")
+    @defaultOrder(fields: [{name: "film_id"}])
+  arrayFromMembers(items: [Item!]!): [FilmRow!]
+    @routine(name: "films_by_ids", argMapping: "pFilmIds: items.n")
+    @defaultOrder(fields: [{name: "film_id"}])
+
+  # The near misses: every argument taken, an array from a list, and the filters above on a field read
+  # in a query of its own, with @splitQuery and as a connection, which applies them.
+  taken(minLength: Int!): [FilmRow!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  byIds(ids: [Int!]!): [FilmRow!]
+    @routine(name: "films_by_ids", argMapping: "pFilmIds: ids")
+    @defaultOrder(fields: [{name: "film_id"}])
+  split(minLength: Int!, title: String): [Film!] @splitQuery
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+  paged(minLength: Int!, title: String): [Film!] @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+}
+
+type Query { actors: [Actor!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                              coordinate
+  ROUTINE_INLINE_FILTER_UNSUPPORTED, Actor.byTitle(title:)
+  ROUTINE_INLINE_FILTER_UNSUPPORTED, Actor.filmsByTitle(title:)
+  ROUTINE_INLINE_FILTER_UNSUPPORTED, Shortest.title
+  ROUTINE_INLINE_FILTER_UNSUPPORTED, Actor.byCondition(titlePrefix:)
+  ROUTINE_INLINE_FILTER_UNSUPPORTED, Actor.conditioned
+  ROUTINE_INLINE_FILTER_UNSUPPORTED, Actor.limited(first:)
+  PARAMETER_MISMATCH,                Actor.oneFromList
+  PARAMETER_MISMATCH,                Actor.oneFromMembers
+  ROUTINE_ARGUMENT_PATH_UNSUPPORTED, Actor.arrayFromMembers
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('PARAMETER_MISMATCH', 'ROUTINE_ARGUMENT_PATH_UNSUPPORTED')", rows: """
+  code,                              detail
+  PARAMETER_MISMATCH,                pMinLength
+  ROUTINE_ARGUMENT_PATH_UNSUPPORTED, pFilmIds
+  """)

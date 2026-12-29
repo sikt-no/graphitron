@@ -148,6 +148,7 @@ column, each input field writing the column it binds on that table:
   it. A grouping not sent, or sent as `null`, leaves every column under it untouched and decodes
   nothing, so a `@nodeId` field declared `ID!` inside it is only required when the grouping is sent.
   A list of input objects cannot group.
+* A union or interface under a record the service hands back, or one its object holds, has no member on that record's own table: answering with the record itself is not generated yet (`PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED`). Return the record's type in a field beside it.
 * In a list of input objects, built into records or classes, a `null` element is refused: the
   method is handed the objects, not gaps.
 

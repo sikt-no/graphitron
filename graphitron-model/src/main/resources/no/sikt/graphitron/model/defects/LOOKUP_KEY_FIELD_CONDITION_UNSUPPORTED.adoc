@@ -1,0 +1,5 @@
+Reported at the input field carrying the `@condition`, the detail naming the `@lookupKey` argument.
+
+A lookup joins the keys to the table by the columns the input's fields name, so every field must be a key. This one is read by its own condition alone: `override: true` puts the condition in the column's place, or the field names no column of the table. Graphitron does not generate a lookup with such a field yet.
+
+*Instead.* Take the value in an argument of its own, outside the `@lookupKey` input, and put the condition there. Where the field does name a column, dropping `override: true` also works: the field stays a key and the condition applies beside it. See xref:directives/condition.adoc[`@condition`] and xref:directives/lookupKey.adoc[`@lookupKey`].

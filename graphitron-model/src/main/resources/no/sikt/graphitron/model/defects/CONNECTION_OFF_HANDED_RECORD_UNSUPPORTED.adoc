@@ -1,0 +1,5 @@
+Reported at the field. The schema is valid: one record was handed over, and the rows a path reaches from it can be paged.
+
+A type with no `@table` is filled by the record a `@service` or a write returned, and a connection on it would page a path from that record. Graphitron does not generate that query yet, except where the connection's rows are a union's or an interface's whose members are on tables of their own.
+
+*Instead.* Return a list. Or give the type a field returning the record's `@table` type, and put the connection there: graphitron reads the record's row and pages from it. See xref:directives/asConnection.adoc[`@asConnection`].

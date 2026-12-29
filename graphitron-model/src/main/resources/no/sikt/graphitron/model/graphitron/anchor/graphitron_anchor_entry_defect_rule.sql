@@ -117,3 +117,13 @@ SELECT DISTINCT r.graph_name, r.source_name, r.source_line, r.source_column,
  WHERE r.graph_name = ?1 AND (r2.participant_type_ref = r.participant_type_ref
    AND (e2.source_line < e.source_line
         OR (e2.source_line = e.source_line AND e2.source_column < e.source_column)))
+UNION ALL
+-- A @scalarType or @generatedScalar on one of the specification's own five scalars, at the
+-- application: GraphQL says what each of them is, and graphql-java registers its own, so a class or a
+-- kind bound to one would be read by nothing. The detail is the scalar.
+SELECT a.graph_name, a.source_name, a.source_line, a.source_column,
+       'SCALAR_BUILT_IN_REDEFINED' AS code, a.coordinate AS detail, 'anchor' AS stage
+  FROM graphql_directive_application a
+ WHERE a.graph_name = ?1 AND (a.directive_name IN ('scalarType', 'generatedScalar') AND a.ordinal = 0
+   AND a.source_name IS NOT NULL
+   AND a.coordinate IN ('Int', 'Float', 'String', 'Boolean', 'ID'))

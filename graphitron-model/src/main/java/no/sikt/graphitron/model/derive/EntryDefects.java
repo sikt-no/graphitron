@@ -266,6 +266,10 @@ public final class EntryDefects {
     public static final Rule LOOKUP_KEYS =
         Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_lookup_key_entry_defect_rule");
 
+    /** A field of a {@code @lookupKey} argument's input object the lookup reads no key from. */
+    public static final Rule LOOKUP_KEY_FIELDS =
+        Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_lookup_key_field_entry_defect_rule");
+
     /**
      * The identifying write defects' rule, {@link OccurrenceLookupKeys}: a delete or an update whose input
      * covers no key, a delete whose key matching no row has no reading, and what its input or the ids it
@@ -396,7 +400,7 @@ public final class EntryDefects {
     /**
      * The keys and lift defects' rule, {@link OccurrenceDepthDefects}. The stage raises its other
      * families from rules of their own beside it, {@link #RESULT_SHAPES}, {@link #ROUTINE_RETURNS}, {@link #COLUMNS},
-     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #PIVOT_PARENTS}, {@link #MEMBER_PATHS}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
+     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #PIVOT_PARENTS}, {@link #MEMBER_PATHS}, {@link #CHILD_ROUTINES}, {@link #CONNECTIONS}, {@link #HANDED_PARTICIPANTS}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
      * at every level of its nesting, so no rule nests one deeper than seven.
      */
     public static final Rule DEPTHS = Rule.file("graphitron", "occurrence-depth-defects",
@@ -452,6 +456,21 @@ public final class EntryDefects {
     public static final Rule MEMBER_PATHS =
         Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_member_path_entry_defect_rule");
+
+    /** A child field's {@code @routine} filtered inside its parent's query, or filled along a path no call reads. */
+    public static final Rule CHILD_ROUTINES =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_child_routine_entry_defect_rule");
+
+    /** A connection off a handed record, and a connection's own types read as rows. */
+    public static final Rule CONNECTIONS =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_connection_entry_defect_rule");
+
+    /** A union or interface off a handed record with a member on the record's own table. */
+    public static final Rule HANDED_PARTICIPANTS =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_handed_participant_entry_defect_rule");
 
     /** A {@code @splitQuery} that changes nothing, the field's rows being fetched on their own anyway. */
     public static final Rule SPLIT_QUERIES =

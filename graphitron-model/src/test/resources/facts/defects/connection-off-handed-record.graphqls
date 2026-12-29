@@ -1,0 +1,31 @@
+# A connection reached by a path off one record a @service handed a type with no @table: the payload's
+# own field, and one of an object nested in it. The query is graphitron's to write, one page for the
+# one record, and is not generated yet.
+
+type Film @table(name: "film") { title: String inventories: [Inventory!] @asConnection }
+type Inventory @table(name: "inventory") { storeId: Int @field(name: "store_id") }
+
+type FilmResult {
+  title: String
+  paged: [Inventory!] @asConnection
+  nested: Nested
+  # The near misses: a list off the same record, and a union's connection, paged over its members.
+  holdings: [Holding!] @asConnection
+  listed: [Inventory!] @defaultOrder(primaryKey: true)
+}
+union Holding = Inventory
+type Nested { inventories: [Inventory!] @asConnection }
+
+type Query {
+  result: FilmResult
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+  # And the connection on the record's own @table type, whose row graphitron reads.
+  film: Film
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                                     coordinate
+  CONNECTION_OFF_HANDED_RECORD_UNSUPPORTED, FilmResult.paged
+  CONNECTION_OFF_HANDED_RECORD_UNSUPPORTED, Nested.inventories
+  """)
