@@ -346,8 +346,11 @@ class CommandSeamRatchetTest {
      *
      * <p>Lowered 93 to 89 when the walk's DML path was deleted: the launcher's DML reentry
      * dispatch and the fetcher edge producer's DML arms went with the leaves.
+     *
+     * <p>Lowered 89 to 88 when a filter on the single child under a discriminated interface came to
+     * be folded by its load: the condition producer's refusal of that leaf went.
      */
-    private static final int PLAN_LEAF_REFERENCES = 89;
+    private static final int PLAN_LEAF_REFERENCES = 88;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide
