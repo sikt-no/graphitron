@@ -1,0 +1,21 @@
+# lookup-key-refusals' node id of another table's node, written in an input object's field: City lies
+# two foreign keys from customer, so no one key carries its columns back and the lookup has no key.
+
+interface Node { id: ID! }
+type City implements Node @table(name: "city") @node(typeId: "City", keyColumns: ["city_id"]) { id: ID! }
+type Customer @table(name: "customer") { email: String }
+
+input CustomerKey {
+  customerId: Int @field(name: "customer_id")
+  city: ID @nodeId(typeName: "City") @reference(path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}])
+}
+
+type Query {
+  customers(keys: [CustomerKey!]! @lookupKey): [Customer]!
+  cities: [City!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'LOOKUP%'", rows: """
+  code,                 coordinate
+  LOOKUP_KEY_OFF_TABLE, Query.customers(keys:)
+  """)

@@ -1,0 +1,21 @@
+# write-id-of-another-table with the id on the write's own field rather than in a payload:
+# Mutation.dropFilmBin answers an id of StorageBin, whose key the deleted film rows do not carry. Near
+# miss Mutation.dropFilm, the written table's own node.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId }
+type StorageBin implements Node @table(name: "storage_bin") @node { id: ID! @nodeId }
+
+type Query { films: [Film!]! }
+
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+
+type Mutation {
+  dropFilmBin(in: FilmKeyInput!): ID @nodeId(typeName: "StorageBin") @mutation(typeName: DELETE, table: "film")
+  dropFilm(in: FilmKeyInput!): ID @nodeId(typeName: "Film") @mutation(typeName: DELETE, table: "film")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'WRITE_ID_OF_ANOTHER_TABLE'", rows: """
+  code,                      coordinate
+  WRITE_ID_OF_ANOTHER_TABLE, Mutation.dropFilmBin
+  """)
