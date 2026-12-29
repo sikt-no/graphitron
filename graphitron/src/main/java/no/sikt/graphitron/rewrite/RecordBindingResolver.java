@@ -883,7 +883,9 @@ final class RecordBindingResolver {
                 found = m;
             }
             return found;
-        } catch (ClassNotFoundException e) {
+        } catch (ClassNotFoundException | LinkageError e) {
+            // A class naming one off the classpath cannot list its methods; the gate that loads it
+            // for the call reports it by name.
             return null;
         }
     }

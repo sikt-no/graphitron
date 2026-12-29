@@ -1,8 +1,10 @@
 package no.sikt.graphitron.rewrite;
 
+import no.sikt.graphitron.common.configuration.TestConfiguration;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.diagnostics.ReflectionError;
 import no.sikt.graphitron.model.diagnostics.ReflectionError.ClassUnlinkable.Cause;
+import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -122,15 +124,35 @@ class ConsumerClassLinkageTest {
         assertThat(result.rejection()).isInstanceOf(ReflectionError.ClassNotLoaded.class);
     }
 
+    @Test
+    void anExternalFieldOnSuchAClassIsRejectedOnTheField() {
+        var schema = TestSchemaHelper.walkBundle("""
+            type Film @table(name: "film") {
+              title: String
+              shown: String @externalField(reference: {
+                className: "com.example.staged.MissingTypeConditions", method: "byTable"})
+            }
+            type Query { films: [Film!]! }
+            """, context(TestConfiguration.DEFAULT_JOOQ_PACKAGE)).model();
+
+        assertThat(schema.field("Film", "shown"))
+            .isInstanceOfSatisfying(GraphitronField.UnclassifiedField.class,
+                field -> assertThat(field.rejection().message())
+                    .contains("could not be linked").contains("com.example.staged.Absent"));
+    }
+
     private static ServiceCatalog.ServiceReflectionResult reflect(String className) {
         return newCatalog().reflectTableMethod(className, "byTable",
             new ArgBindingMap(new LinkedHashMap<>(), Set.of()), Set.of());
     }
 
     private static ServiceCatalog newCatalog() {
-        var ctx = new RunContext(List.of(), RunContext.DEFAULT_SCHEMA_FILE_EXTENSIONS, Path.of("."),
-            "ConsumerClassLinkageTest", Path.of("."), Path.of("."), "unused", "unused", List.of(), loader);
-        return new ServiceCatalog(new BuildContext(null, null, ctx));
+        return new ServiceCatalog(new BuildContext(null, null, context("unused")));
+    }
+
+    private static RunContext context(String jooqPackage) {
+        return new RunContext(List.of(), RunContext.DEFAULT_SCHEMA_FILE_EXTENSIONS, Path.of("."),
+            "ConsumerClassLinkageTest", Path.of("."), Path.of("."), "unused", jooqPackage, List.of(), loader);
     }
 
     private static void byTable(ClassBuilder cb) {
