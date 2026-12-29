@@ -723,32 +723,44 @@ consider an sql query a private thing and each emitter should have its own").
       unit and calls it.
     * **P4. A pivot's author errors are stored defects** `open`. The walk's pivot refusals still
       stop the build; each becomes a defect a stage writes, so the store's verdict alone accepts or
-      refuses a pivot. It lands in two slices. The first needs nothing of P2: the refusals about
-      the vocabulary, the projection type, the slots' types and nullability and the path. The
-      second waits on P2, which looks up the very columns and tokens it judges: the `on:` and
-      `value:` columns, the value's type against the slots', a slot outside the vocabulary and a
-      token repeated. The walk's refusals stay until both have landed and go together.
-      First slice landed (`119043c0e`): eight stored defects for what a `@pivot`'s field, projection
-      type and path say that no pivot can be. `PIVOT_PROJECTION_NOT_OBJECT`, `PIVOT_WITHOUT_PATH`
-      and `PIVOT_VOCABULARY_NOT_ENUM` at macro-expansion; `PIVOT_PROJECTION_BOUND`,
-      `PIVOT_SLOT_NON_NULL`, `PIVOT_SLOT_NOT_SCALAR` and `PIVOT_SLOT_TYPES_DIFFER` at table-types;
-      the deferral `PIVOT_PATH_UNSUPPORTED` at path-claims. They hold on an interface's field too,
-      as ruled below. Left of the first slice, in `occurrence-depth-defects`: a list return, and
-      `PIVOT_AT_ROOT` on a parent with no row.
-      Ruled (Alf, 2026-12-28, answering eight numbered questions; his words in quotes): an argument
-      on a `@pivot` field is refused ("Avvis"), as `ARGUMENT_UNBOUND`, landed (`7c6e94a40`) for an interface's field too and not for a field a `@service` or a `@routine` answers, whose arguments are the call's, where neither the walk nor
-      the store refused it and the client's value was dropped silently; `@service` and `@pivot` on
-      one field is an error of its own ("Egen feil, disse to direktivene kan ikke kombineres"),
-      raised as `CLAIMS_CONFLICT` naming both directives rather than a code of its own (Alf, 2026-12-28: "A"), which needs `PIVOT` to be a claim kind in `graphitron_claim_inclusion`'s family; a
-      `@pivot` on an interface's field is checked ("Kontroller"); a projection type a `@routine`
-      also returns is allowed ("Ok"), so the walk's refusal of it becomes no defect. A non-text
-      `on:` column and a `Boolean` `value:` are handled rather than refused where jOOQ makes it
-      simple ("Dette bør være trivielt å håndtere vha jOOQ sin val(verdi, DataType)? Ellers
-      defer."), and both are P3's: `DSL.val(token, column.getDataType())` renders the comparison
-      rightly, a token that does not convert to the column's type needing a defect at build since it
-      would otherwise compare to `null` silently; a `Boolean` value renders `bool_or` under the
-      filter, `max` over a boolean being the fault. An enum value column is valid for `String` and `ID` (a database enum's class
-      pairs with both in `graphitron_scalar_enum_literal`); the stored rule must keep admitting it.
+      refuses a pivot, and the walk's refusals stay until all of it has landed and go together.
+      Landed (`119043c0e`, `7c6e94a40`, `e9175eabf`): what a `@pivot`'s field, projection type and
+      path say that no pivot can be, in `graphitron_pivot_entry_defect_rule.sql` at path-claims
+      (`PIVOT_PROJECTION_NOT_OBJECT`, `PIVOT_WITHOUT_PATH`, `PIVOT_VOCABULARY_NOT_ENUM`, and the
+      deferral `PIVOT_PATH_UNSUPPORTED`) and at table-types (`PIVOT_PROJECTION_BOUND`,
+      `PIVOT_SLOT_NON_NULL`, `PIVOT_SLOT_NOT_SCALAR`, `PIVOT_SLOT_TYPES_DIFFER`), on an interface's
+      field too (Alf, 2026-12-28: "Kontroller"); an argument on a `@pivot` field is
+      `ARGUMENT_UNBOUND` ("Avvis"), where the client's value was dropped silently, a field a
+      `@service` or a `@routine` answers excepted, its arguments being the call's; and `PIVOT` is a
+      claim of the `BINDING` family with no row in `graphitron_claim_inclusion`, so beside
+      `@service`, `@field`, `@externalField`, `@nodeId`, `@construct`, `@mutation` on the `Mutation`
+      root and `@routine` at the root or below it the field is `CLAIMS_CONFLICT`, a pivot in
+      conflict drawing the conflict alone, and beside `@lookupKey` it is `CLAIMS_CONFLICT` where the
+      key is a claim (the `Query` root, a split field) and `ARGUMENT_UNBOUND` at the argument
+      elsewhere. The MCP schema tool lists a `PIVOT` claim on every pivot field. Alf's words on the
+      claims, 2026-12-28: `@service` beside `@pivot` is "Egen feil, disse to direktivene kan ikke
+      kombineres", raised as the shared conflict ("A"); "1. Ja @pivot kan ikke kombineres med @field
+      2. Ja 3. Ja", the second being that a `@condition` on a pivot field is an error, the third
+      that `@externalField`, `@nodeId` and `@construct` are conflicts too; and "Jeg mener @pivot
+      ikke skal kunne kombineres med hverken routine eller lookupkey." A projection type a
+      `@routine` also returns is allowed ("Ok"), so the walk's refusal of it becomes no defect. Left
+      of the first slice, in `occurrence-depth-defects`: a list return, and `PIVOT_AT_ROOT` on a
+      parent with no row. The second slice waits on P2, which looks up the very columns and tokens
+      it judges: the `on:` and `value:` columns, the value's type against the slots', a slot outside
+      the vocabulary and a token repeated. An enum value column is valid for `String` and `ID` (a
+      database enum's class pairs with both in `graphitron_scalar_enum_literal`); the stored rule
+      must keep admitting it. For P3: a non-text `on:` column and a `Boolean` `value:` are handled
+      rather than refused where jOOQ makes it simple ("Dette bør være trivielt å håndtere vha jOOQ
+      sin val(verdi, DataType)? Ellers defer."): `DSL.val(token, column.getDataType())` renders the
+      comparison rightly, a token that does not convert to the column's type needing a defect at
+      build since it would otherwise compare to `null` silently; a `Boolean` value renders `bool_or`
+      under the filter, `max` over a boolean being the fault.
+    * **A `@condition` on a `@pivot` field is rendered** `open`, held by no session. Deferred as
+      `PIVOT_CONDITION_UNSUPPORTED` at the `@condition` (`e9175eabf`; Alf, 2026-12-28: an error for
+      now, a change of its own). Before it, a `@pivot` field over one foreign key with a
+      `@condition` drew no defect, the pivot was the same with the condition and without it, and its
+      method was called by nothing, where the same condition on a plain list field was rendered. A
+      pivot can take a predicate; this node renders it and deletes the deferral.
   * **An input object is read once, by a reader of its own** `open`. One generated typed record per
     input type, built from the argument map with its node ids decoded, enums converted and lists
     walked, so a condition, a lookup's rows and a service's fills read `filter.range().fra()` rather
