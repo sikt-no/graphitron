@@ -1,13 +1,13 @@
 ---
 id: R1274
 title: "A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 1
 theme: classification-model
 depends-on: []
 created: 2026-12-16
-last-updated: 2026-12-28
+last-updated: 2026-12-29
 ---
 
 # A joined-table discriminated interface is read from the store: correct, accepted as consumers declare it, and fast at a hundred and fifty participants
