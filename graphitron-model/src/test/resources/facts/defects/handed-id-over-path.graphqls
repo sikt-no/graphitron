@@ -4,8 +4,8 @@
 # between the tables and viaPath over the @reference it writes, under an insert, an update and a delete.
 # CategoryPayload.parentId reaches category from category, over the key the table holds to itself: read as
 # the written row's own id it would answer the wrong category. StrayPayload.filmId writes a path ending
-# on store, so no path reaches film whatever foreign key joins it: the id is WRITE_ID_OF_ANOTHER_TABLE
-# and the path NODE_ID_LANDS_ON_TABLE. An id a level further down is not judged here: the object holding it,
+# on store, so no path reaches film whatever foreign key joins it: the id is WRITE_ID_OF_ANOTHER_TABLE,
+# and that alone. An id a level further down is not judged here: the object holding it,
 # NestedPayload.refs, is refused itself.
 #
 # The near misses draw nothing: RefersPayload.id is the written row's own id;
@@ -60,7 +60,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   HANDED_ID_OVER_PATH_UNSUPPORTED, RefersPayload.viaPath
   HANDED_ID_OVER_PATH_UNSUPPORTED, CategoryPayload.parentId
   WRITE_ID_OF_ANOTHER_TABLE,       StrayPayload.filmId
-  NODE_ID_LANDS_ON_TABLE,          StrayPayload.filmId
   WRITE_RESULT_HOLDS_ONLY_KEYS,    NestedPayload.refs
   """)
 

@@ -1,8 +1,11 @@
 # An ID a write hands is encoded off the rows it wrote. Mutation.dropFilm's payload names StorageBin on
 # its id, a node of storage_bin, whose key the deleted film rows do not carry: WRITE_ID_OF_ANOTHER_TABLE
-# at the id field, the detail the table the node lies on. The id field reads the film records the delete
-# hands as a field under any handed records does, and that reading refuses a node id whose node lies
-# on another table with no path to it: NODE_ID_LANDS_ON_TABLE at the same field.
+# at the id field, the detail the table the node lies on, and no
+# NODE_ID_LANDS_ON_TABLE beside it, which the same id draws under rows no write hands. An id of the
+# written table's own node with a path written away from it, PathedIdPayload.id, is that defect's:
+# the node is the right one and the path is not. An argument of a write hands nothing back, so
+# Mutation.dropFilmByBin(bin:), the id of a node film no key joins to, draws it too, beside the write's
+# own refusals of an input that is not one object and covers no key.
 #
 # The near misses draw nothing: Mutation.dropFilmNamed's payload names Film, the written table's node;
 # and Mutation.addInventory returns Inventory, whose film field is the id of the film the new row
@@ -24,11 +27,14 @@ input InventoryInput { filmId: Int! @field(name: "film_id") storeId: Int! @field
 
 type BinIdPayload { id: ID @nodeId(typeName: "StorageBin") }
 type BinIdUpdatedPayload { id: ID @nodeId(typeName: "StorageBin") }
+type PathedIdPayload { id: ID @nodeId(typeName: "Film") @reference(path: [{key: "film_language_id_fkey"}]) }
 type FilmIdPayload { id: ID @nodeId(typeName: "Film") }
 
 type Mutation {
   dropFilm(in: FilmKeyInput!): BinIdPayload @mutation(typeName: DELETE, table: "film")
   updateFilm(in: FilmUpdateInput!): BinIdUpdatedPayload @mutation(typeName: UPDATE, table: "film")
+  updateFilmPathed(in: FilmUpdateInput!): PathedIdPayload @mutation(typeName: UPDATE, table: "film")
+  dropFilmByBin(bin: ID! @nodeId(typeName: "StorageBin")): ID @mutation(typeName: DELETE, table: "film")
   dropFilmNamed(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
   addInventory(in: InventoryInput!): Inventory @mutation(typeName: INSERT)
 }
@@ -42,7 +48,9 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code =
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,                      coordinate
   WRITE_ID_OF_ANOTHER_TABLE, BinIdPayload.id
-  NODE_ID_LANDS_ON_TABLE,    BinIdPayload.id
   WRITE_ID_OF_ANOTHER_TABLE, BinIdUpdatedPayload.id
-  NODE_ID_LANDS_ON_TABLE,    BinIdUpdatedPayload.id
+  NODE_ID_LANDS_ON_TABLE,    PathedIdPayload.id
+  NODE_ID_LANDS_ON_TABLE,    Mutation.dropFilmByBin(bin:)
+  WRITE_INPUT_NOT_ONE_OBJECT, Mutation.dropFilmByBin(bin:)
+  WRITE_INPUT_COVERS_NO_KEY, Mutation.dropFilmByBin
   """)

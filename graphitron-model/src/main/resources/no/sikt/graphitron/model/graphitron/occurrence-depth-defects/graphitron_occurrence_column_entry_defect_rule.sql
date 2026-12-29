@@ -50,6 +50,13 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
                       AND d.directive_name IN ('service', 'routine'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id ni
                     WHERE ni.graph_name = o.graph_name AND ni.coordinate = o.coordinate)
+   -- An ID with neither @nodeId nor @field in the object a write returns is the written row's node id, no column:
+   -- with no one node over the table it is NODE_ID_TARGET_UNRESOLVED or NODE_ID_TARGET_AMBIGUOUS.
+   AND NOT (f.named_type = 'ID' AND cl.graph_name IS NULL
+            AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write w
+                         WHERE w.graph_name = o.graph_name AND w.coordinate = o.parent_coordinate)
+            AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ts
+                             WHERE ts.graph_name = f.graph_name AND ts.type_name = f.type_name))
    -- Under a @construct its mapping fills the slot, never a parent column of the slot's spelling.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
                      JOIN graphql_directive_application d
@@ -180,6 +187,13 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
                       AND d.directive_name IN ('service', 'routine'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id ni
                     WHERE ni.graph_name = o.graph_name AND ni.coordinate = o.coordinate)
+   -- An ID with neither @nodeId nor @field in the object a write returns is the written row's node id, no column:
+   -- with no one node over the table it is NODE_ID_TARGET_UNRESOLVED or NODE_ID_TARGET_AMBIGUOUS.
+   AND NOT (f.named_type = 'ID' AND cl.graph_name IS NULL
+            AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write w
+                         WHERE w.graph_name = o.graph_name AND w.coordinate = o.parent_coordinate)
+            AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ts
+                             WHERE ts.graph_name = f.graph_name AND ts.type_name = f.type_name))
    -- Under a @construct its mapping fills the slot, never a parent column of the slot's spelling.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
                      JOIN graphql_directive_application d

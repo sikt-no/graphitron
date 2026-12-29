@@ -120,6 +120,13 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND EXISTS (SELECT 1 FROM graphitron_node n WHERE n.graph_name = cl.graph_name AND n.type_name = cl.named)
    AND NOT (jp.target_source_name = nt.table_source_name AND jp.target_schema = nt.table_schema
             AND jp.target_table = nt.table_name)
+   -- An id a write hands of a node on another table is WRITE_ID_OF_ANOTHER_TABLE, which says more.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write w
+                     JOIN graphitron_occurrence_node_id_type_over_table t
+                       ON t.graph_name = w.graph_name AND t.coordinate = o.coordinate
+                    WHERE o.kind = 'FIELD' AND w.graph_name = o.graph_name AND w.coordinate = o.parent_coordinate
+                      AND NOT (t.table_source_name = w.table_source_name AND t.table_schema = w.table_schema
+                               AND t.table_name = w.table_name))
  GROUP BY da.graph_name, da.source_name, da.source_line, da.source_column
 UNION ALL
 -- A named node id with no route written, at a slot on a table other than the node's, where no one
@@ -149,6 +156,13 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND EXISTS (SELECT 1 FROM graphitron_node n WHERE n.graph_name = cl.graph_name AND n.type_name = cl.named)
    AND NOT (jp.target_source_name = nt.table_source_name AND jp.target_schema = nt.table_schema
             AND jp.target_table = nt.table_name)
+   -- An id a write hands of a node on another table is WRITE_ID_OF_ANOTHER_TABLE, which says more.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write w
+                     JOIN graphitron_occurrence_node_id_type_over_table t
+                       ON t.graph_name = w.graph_name AND t.coordinate = o.coordinate
+                    WHERE o.kind = 'FIELD' AND w.graph_name = o.graph_name AND w.coordinate = o.parent_coordinate
+                      AND NOT (t.table_source_name = w.table_source_name AND t.table_schema = w.table_schema
+                               AND t.table_name = w.table_name))
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored dc
                      JOIN graphitron_ast_condition_entry ce
                        ON ce.graph_name = dc.graph_name AND ce.source_name = dc.source_name

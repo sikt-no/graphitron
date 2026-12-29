@@ -3,14 +3,13 @@
 # ID it returns bare. language has no node: Mutation.dropLanguage's ID and the id field of
 # Mutation.dropLanguagePayload's and Mutation.addLanguagePayload's payloads draw
 # NODE_ID_TARGET_UNRESOLVED at their @mutation, the detail the occurrence. category has two:
-# Mutation.dropCategoryPayload's id draws NODE_ID_TARGET_AMBIGUOUS. A payload's id field reads the
-# records the write hands as a field under any handed records does, and with no one node over the
-# table that reading takes it for a column named id, which neither table has: each of the three
-# payload id fields draws COLUMN_UNRESOLVED at itself too, as it would under a service handing the
-# table's records. The bare ID of Mutation.dropLanguage is the write's own and reads no column.
+# Mutation.dropCategoryPayload's id draws NODE_ID_TARGET_AMBIGUOUS. Each is
+# one defect: the id reads no column, so none draws COLUMN_UNRESOLVED beside it. Under a @service
+# handing the table's records an id with nothing written does read a column, so SharedIdPayload.id,
+# returned by Mutation.dropLanguageShared and by Query.languagesHanded, draws both, one for each.
+# LanguageColumnPayload.code writes @field(name:), so it names a column, and one language lacks.
 # An update's payload id is read the same way: Mutation.updateLanguagePayload draws
-# NODE_ID_TARGET_UNRESOLVED and Mutation.updateCategoryPayload NODE_ID_TARGET_AMBIGUOUS, each payload
-# id field COLUMN_UNRESOLVED.
+# NODE_ID_TARGET_UNRESOLVED and Mutation.updateCategoryPayload NODE_ID_TARGET_AMBIGUOUS.
 #
 # The near misses draw nothing: Mutation.dropFilmPayload's and Mutation.updateFilmPayload's payload id
 # over film, which one node declares itself over, and Mutation.dropCategoryNamed's and
@@ -21,7 +20,11 @@ type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: St
 type Category implements Node @table(name: "category") @node { id: ID! @nodeId }
 type CategoryAlias implements Node @table(name: "category") @node { id: ID! @nodeId }
 
-type Query { films: [Film!]! }
+type Query {
+  films: [Film!]!
+  languagesHanded: [SharedIdPayload] @service(service: {
+    className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "languagesOnConnection"})
+}
 
 input FilmKeyInput { filmId: Int! @field(name: "film_id") }
 input CategoryKeyInput { categoryId: Int! @field(name: "category_id") }
@@ -37,6 +40,8 @@ type CategoryIdPayload { id: ID }
 type FilmIdPayload { id: ID }
 type LanguageUpdatedPayload { id: ID }
 type CategoryUpdatedPayload { id: ID }
+type SharedIdPayload { id: ID }
+type LanguageColumnPayload { code: ID @field(name: "no_such") }
 type CategoryNamedPayload { id: ID @nodeId(typeName: "CategoryAlias") }
 
 type Mutation {
@@ -46,6 +51,8 @@ type Mutation {
   dropCategoryPayload(in: CategoryKeyInput!): CategoryIdPayload @mutation(typeName: DELETE, table: "category")
   updateLanguagePayload(in: LanguageUpdateInput!): LanguageUpdatedPayload @mutation(typeName: UPDATE, table: "language")
   updateCategoryPayload(in: CategoryUpdateInput!): CategoryUpdatedPayload @mutation(typeName: UPDATE, table: "category")
+  dropLanguageShared(in: LanguageKeyInput!): SharedIdPayload @mutation(typeName: DELETE, table: "language")
+  addLanguageColumn(in: LanguageInput!): LanguageColumnPayload @mutation(typeName: INSERT, table: "language")
 
   dropFilmPayload(in: FilmKeyInput!): FilmIdPayload @mutation(typeName: DELETE, table: "film")
   updateFilmPayload(in: FilmUpdateInput!): FilmIdPayload @mutation(typeName: UPDATE, table: "film")
@@ -61,11 +68,9 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   NODE_ID_TARGET_AMBIGUOUS,  Mutation.dropCategoryPayload
   NODE_ID_TARGET_UNRESOLVED, Mutation.updateLanguagePayload
   NODE_ID_TARGET_AMBIGUOUS,  Mutation.updateCategoryPayload
-  COLUMN_UNRESOLVED,         LanguageIdPayload.id
-  COLUMN_UNRESOLVED,         LanguageAddedPayload.id
-  COLUMN_UNRESOLVED,         CategoryIdPayload.id
-  COLUMN_UNRESOLVED,         LanguageUpdatedPayload.id
-  COLUMN_UNRESOLVED,         CategoryUpdatedPayload.id
+  NODE_ID_TARGET_UNRESOLVED, Mutation.dropLanguageShared
+  COLUMN_UNRESOLVED,         SharedIdPayload.id
+  COLUMN_UNRESOLVED,         LanguageColumnPayload.code
   """)
 
 extend schema @assertContains(relation: "graphitron_occurrence_node_id_type", rows: """

@@ -79,14 +79,14 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_over_t
   """)
 
 # The interface's id has nothing to encode from, so it is refused at its @nodeId; an id of another
-# node than the records' is refused there too, and under a write as an id of another table.
+# node than the records' is refused there too, under a write as an id of another table and under a @service as one landing off
+# its node's table, one defect each.
 # An id with a path to its node's table is valid and not generated yet.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "coordinate LIKE '%Payload.%'", rows: """
   coordinate,                        code
   ContentPayload.contentId,          NODE_ID_CONTAINER_NOT_AT_A_SLOT
   FilmPayload.languageId,            HANDED_ID_OVER_PATH_UNSUPPORTED
-  FilmPayload.languageNamed,         NODE_ID_LANDS_ON_TABLE
   FilmPayload.languageNamed,         WRITE_ID_OF_ANOTHER_TABLE
   CarriedFilmPayload.languageNamed,  NODE_ID_LANDS_ON_TABLE
   """)
