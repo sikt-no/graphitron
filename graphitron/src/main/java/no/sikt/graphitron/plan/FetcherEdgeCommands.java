@@ -37,11 +37,6 @@ import java.util.List;
  *       classes. Where the store states the root over several tables, both come off its
  *       {@link no.sikt.graphitron.emit.RootQuery.MultiTable}; otherwise off the classified
  *       participants and the condition relation's rows for the coordinate.</li>
- *   <li><b>Discriminated children</b>
- *       ({@link ChildField.TableInterfaceField}): their re-projections
- *       reference each table-bound participant's projection class. Joined-table participants
- *       contribute detail columns, not a projection call, so only the
- *       {@link ParticipantRef.TableBound} arm mints a target.</li>
  *   <li><b>Node lookups</b> ({@link QueryField.QueryNodeField},
  *       {@link QueryField.QueryNodesField}): the thin entry delegates to the node dispatch
  *       unit, so the one target is the {@code QueryNodeFetcher} global, whether the store states
@@ -184,9 +179,10 @@ public final class FetcherEdgeCommands {
 
     /**
      * The child family's membership-and-production switch, total with no default: the
-     * polymorphic and discriminated deliveries mint their participant-projection rows;
+     * polymorphic deliveries mint their participant-projection rows;
      * everything else is outside by the fact (launcher rows for the batched and pivot
-     * deliveries; the projection relation for the inline SQL children; parent-row or routed
+     * deliveries; the child load for the single discriminated child; the projection relation
+     * for the inline SQL children; parent-row or routed
      * reads for the rest).
      */
     private static FetcherEdgeCommand childRowOf(ChildField field, GeneratedUnits units) {
@@ -199,13 +195,14 @@ public final class FetcherEdgeCommands {
                 targets -> addParticipantTypeClasses(targets, f.participants(), units));
             case ChildField.BatchedUnionField f -> row(f.parentTypeName(), f.name(), units,
                 targets -> addParticipantTypeClasses(targets, f.participants(), units));
-            case ChildField.TableInterfaceField f -> row(f.parentTypeName(), f.name(), units,
-                targets -> addParticipantTypeClasses(targets, f.participants(), units));
             // Launcher rows carry these coordinates' references (source projection, WHERE glue,
             // connection runtime refs). The discriminated child's batched twin joins them: its
             // assembly moved onto the launcher seam, so its participant projections are edges of
             // the row's discriminated source arm, minted at the same owner class.
             case ChildField.BatchedTableInterfaceField ignored -> null;
+            // The single discriminated child is the store's load, whose projections are edges of
+            // the child load the compile graph reads, minted at the same owner class.
+            case ChildField.TableInterfaceField ignored -> null;
             case ChildField.BatchedTableField ignored -> null;
             case ChildField.BatchedPivotField ignored -> null;
             // Inline SQL children compose inside their hosting projection unit; the projection

@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * The discriminated-interface re-projection assembly: the shared body of every query over a
- * single-table discriminated interface (the root launcher, the child twin, the service
+ * single-table discriminated interface (the root launcher, the service
  * single-table-interface fetcher, the two DML discriminated follow-ups), total over the
  * {@link LaunchSource.DiscriminatedTable} arm's data. It splits on the fact boundary:
  * {@link #projection} emits what the query selects (the discriminator {@code IN} restriction

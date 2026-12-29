@@ -78,7 +78,6 @@ class FetcherEdgeRelationTest {
             case ChildField.UnionField ignored -> true;
             case ChildField.BatchedInterfaceField ignored -> true;
             case ChildField.BatchedUnionField ignored -> true;
-            case ChildField.TableInterfaceField ignored -> true;
             case MutationField.MutationRoutineWriteField ignored -> true;
             // Condition-derived families: a member exactly when the coordinate has a condition
             // row (see the producer's javadoc; empty today).

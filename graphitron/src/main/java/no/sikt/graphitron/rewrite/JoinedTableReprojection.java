@@ -23,7 +23,7 @@ import java.util.Map;
  * fold (the participants' {@link ChildField} variants must exist, so no walk-time site can
  * compute it) with one formula and five consumers: the launcher producer copies it onto the
  * {@link no.sikt.graphitron.command.LaunchSource.DiscriminatedTable} arm, and the legacy
- * interface-reprojection call sites (the child twin, the service single-table-interface fetcher,
+ * interface-reprojection call sites (the service single-table-interface fetcher,
  * the two DML discriminated follow-ups) read it through
  * {@link GraphitronSchema#joinedTableReprojectionOf}.
  *

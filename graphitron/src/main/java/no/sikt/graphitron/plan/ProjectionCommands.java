@@ -397,9 +397,9 @@ public final class ProjectionCommands {
             return correlationKeyArm(ttf, keyed.sourceKey() == null
                 ? List.of() : keyed.sourceKey().columns());
         }
-        // The single-table interface child twin: inline delivery, but the discriminated
-        // fetcher reads its correlation off the parent row, and the demand capability is the
-        // fact (within the table-target seal, exactly the twin declares one).
+        // The single-table interface child twin: its own statement, which the store loads keyed
+        // by the columns it lifts off the parent row, and the demand capability is the fact
+        // (within the table-target seal, exactly the twin declares one).
         if (ttf instanceof ParentRowDemand demand) {
             return correlationKeyArm(ttf, demand.parentRowColumns());
         }
