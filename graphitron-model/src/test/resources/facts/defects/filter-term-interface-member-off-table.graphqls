@@ -1,0 +1,41 @@
+# A filter term compares a column on the table its field's rows are on. Titled binds film, and its
+# member Credited is an interface bound to actor, which PARTICIPANT_OFF_THE_INTERFACE_TABLE does not
+# judge, being a refusal of object members. An argument of a root field returning Titled lands on each
+# member's table from film, so firstName binds actor.first_name, and nothing says how to reach actor
+# from film: NO_ROUTE_TO_TARGET at the argument, the detail naming the two tables.
+#
+# This is what the store does and not a ruling that it should: only Credited being stated as a
+# participant, though no row is ever an interface, makes the refusal reachable. Should participants
+# become object members alone, the refusal's arm has no row left and goes, this document with it.
+#
+# The near miss draws nothing: length binds film.length, on the table the filter compares on, and
+# actor has no column of that name to land on.
+
+interface Titled @table(name: "film") {
+  lastUpdate: String @field(name: "last_update")
+}
+
+interface Credited implements Titled @table(name: "actor") {
+  lastUpdate: String @field(name: "last_update")
+}
+
+type Film implements Titled @table(name: "film") {
+  lastUpdate: String @field(name: "last_update")
+}
+
+type Query {
+  titledByName(firstName: String @field(name: "first_name")): [Titled!]!
+  titledByLength(length: Int): [Titled!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'NO_ROUTE_TO_TARGET'", rows: """
+  coordinate,                     code
+  Query.titledByName(firstName:), NO_ROUTE_TO_TARGET
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'NO_ROUTE_TO_TARGET'",
+    rows: """
+  code,               detail
+  NO_ROUTE_TO_TARGET, public.film to public.actor
+  """)

@@ -1,0 +1,26 @@
+# A run that configures a session and names no handle class gives $session nothing to read: an entry
+# binding the handle whole or by member is SESSION_HANDLE_UNNAMED, the detail the right side as
+# written. The session itself is configured, so neither is SESSION_BINDING_WITHOUT_IDENTITY.
+
+extend schema @withConfiguration(sessionState: true)
+
+type Query {
+  whole: Int @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SessionMemberService",
+      method: "brukerOfObject", argMapping: "brukerId: $session"})
+  member: Int @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SessionMemberService",
+      method: "brukerOf", argMapping: "brukerId: $session.brukerId"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                   coordinate
+  SESSION_HANDLE_UNNAMED, Query.member
+  SESSION_HANDLE_UNNAMED, Query.whole
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'SESSION_HANDLE_UNNAMED'", rows: """
+  code,                   detail
+  SESSION_HANDLE_UNNAMED, $session
+  SESSION_HANDLE_UNNAMED, $session.brukerId
+  """)

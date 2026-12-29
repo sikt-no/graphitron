@@ -1,0 +1,27 @@
+# A session handle that is no record may offer one name twice, a getActive beside an isActive.
+# $session.active then has no single thing to read: SESSION_MEMBER_AMBIGUOUS at the entry, the detail
+# the member. The handle's label, offered once, is read.
+
+extend schema @withConfiguration(
+  sessionState: true,
+  sessionHandle: "no.sikt.graphitron.rewrite.test.services.SessionMemberTwiceHandle"
+)
+
+type Query {
+  active: Int @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SessionMemberService",
+      method: "brukerOfObject", argMapping: "brukerId: $session.active"})
+  label: Int @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.SessionMemberService",
+      method: "brukerOfObject", argMapping: "brukerId: $session.label"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                     coordinate
+  SESSION_MEMBER_AMBIGUOUS, Query.active
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'SESSION_MEMBER_AMBIGUOUS'", rows: """
+  code,                     detail
+  SESSION_MEMBER_AMBIGUOUS, active
+  """)

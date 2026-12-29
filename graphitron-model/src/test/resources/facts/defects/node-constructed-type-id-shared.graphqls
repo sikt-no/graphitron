@@ -1,0 +1,23 @@
+# node-type-id over nodes a @construct builds, which carry no @table: each is refused at its @node.
+# Near miss Own, a type id of its own.
+
+interface Node { id: ID! }
+
+type Film @table(name: "film") {
+  title: String
+  one: One @construct(argMapping: "language_id: language_id")
+  two: Two @construct(argMapping: "language_id: language_id")
+  own: Own @construct(argMapping: "language_id: language_id")
+}
+
+type One implements Node @node(typeId: "Shared", keyColumns: ["language_id"]) { id: ID! @nodeId }
+type Two implements Node @node(typeId: "Shared", keyColumns: ["language_id"]) { id: ID! @nodeId }
+type Own implements Node @node(typeId: "Own", keyColumns: ["language_id"]) { id: ID! @nodeId }
+
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                type_name
+  NODE_TYPE_ID_SHARED, One
+  NODE_TYPE_ID_SHARED, Two
+  """)

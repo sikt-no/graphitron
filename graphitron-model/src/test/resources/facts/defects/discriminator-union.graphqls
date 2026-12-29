@@ -1,0 +1,26 @@
+# Two members of one discriminated union writing one value, which leaves a row of the shared table
+# naming either: a defect at each application, the detail the union. Near miss Other, a value its own.
+
+union Kinds @discriminate(on: "CONTENT_TYPE") = DupA | DupB | Other
+
+type DupA @table(name: "content") @discriminator(value: "FILM") {
+    contentId: Int! @field(name: "CONTENT_ID")
+}
+
+type DupB @table(name: "content") @discriminator(value: "FILM") {
+    contentId: Int! @field(name: "CONTENT_ID")
+}
+
+type Other @table(name: "content") @discriminator(value: "SHORT") {
+    contentId: Int! @field(name: "CONTENT_ID")
+}
+
+type Query {
+    kinds: [Kinds!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'DISCRIMINATOR_DUPLICATE'", rows: """
+  coordinate
+  DupA
+  DupB
+  """)

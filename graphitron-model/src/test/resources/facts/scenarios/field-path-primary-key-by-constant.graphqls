@@ -1,0 +1,31 @@
+# A primary key is written by its SQL name or by its generated Keys constant, and the two differ in
+# more than case where the name is no Java identifier: key_spelling's key is key-spelling-pkey in the
+# database and KEY_SPELLING_PKEY in the generated Keys. Each spelling reaches the one key, the SQL name
+# answering first.
+
+type SpellingSelf @table(name: "key_spelling") {
+  label: String
+}
+
+type Spelling @table(name: "key_spelling") {
+  bySqlName: SpellingSelf @reference(path: [{key: "key-spelling-pkey"}])
+  byConstant: SpellingSelf @reference(path: [{key: "KEY_SPELLING_PKEY"}])
+}
+
+type Query {
+  spellings: [Spelling]
+}
+
+extend schema @expectEquals(relation: "graphitron_path_element_written_primary_key", rows: """
+  source_line, constraint_table, constraint_name,   matched_by
+  11,          key_spelling,     key-spelling-pkey, SQL_NAME
+  12,          key_spelling,     key-spelling-pkey, JOOQ_NAME
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_primary_key", rows: """
+  coordinate,          position, table_name
+  Spelling.byConstant, 0,        key_spelling
+  Spelling.bySqlName,  0,        key_spelling
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")

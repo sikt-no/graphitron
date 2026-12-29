@@ -1,0 +1,15 @@
+# A support type of the directive vocabulary publishes where a published type names it, and an argument
+# names one as a field does: SortDirection publishes by Query.greeting's argument alone. ReferenceElement,
+# which nothing published names, is withheld.
+
+type Query {
+  greeting(direction: SortDirection): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.UserGreetingService", method: "greet",
+      argMapping: "userId: direction"})
+}
+
+extend schema @expectEquals(relation: "graphitron_type_published",
+    where: "type_name IN ('SortDirection', 'ReferenceElement')", rows: """
+  type_name,     depth
+  SortDirection, 1
+  """)

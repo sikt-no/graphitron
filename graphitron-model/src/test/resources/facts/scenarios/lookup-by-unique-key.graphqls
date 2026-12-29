@@ -1,0 +1,21 @@
+# A looked-up read's table is identified by its primary key and by each unique key no column of which
+# admits null: storage_bin by bin_id and by code, so either argument names one row.
+
+type StorageBin @table(name: "storage_bin") {
+  label: String
+}
+
+type Query {
+  binByCode(code: String! @lookupKey): StorageBin
+  binById(bin_id: Int! @lookupKey): StorageBin
+}
+
+extend schema @assertContains(relation: "graphitron_occurrence_identifying_key_column", rows: """
+  coordinate,      position, key_kind,    key_name,             column_name
+  Query.binByCode, 0,        PRIMARY_KEY, storage_bin_pkey,     bin_id
+  Query.binByCode, 0,        UNIQUE_KEY,  storage_bin_code_key, code
+  Query.binById,   0,        PRIMARY_KEY, storage_bin_pkey,     bin_id
+  Query.binById,   0,        UNIQUE_KEY,  storage_bin_code_key, code
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")

@@ -1098,6 +1098,14 @@ CREATE TABLE redundant_unique_key (
 
 ALTER TABLE redundant_unique_key ADD CONSTRAINT redundant_unique_key_entry_id_uk UNIQUE (entry_id);
 
+-- A primary key whose name is no Java identifier, so its generated Keys constant is not the name in
+-- upper case, as every other primary key's here is: KEY_SPELLING_PKEY answers to the constant alone.
+CREATE TABLE key_spelling (
+    spelling_id  serial      NOT NULL,
+    label        varchar(64) NOT NULL,
+    CONSTRAINT "key-spelling-pkey" PRIMARY KEY (spelling_id)
+);
+
 -- Catalog-discovery fixture: one table where every list a table description carries is non-empty at
 -- once. A description is projected as one query whose child lists are nested subqueries correlated to
 -- the table row, and the failure mode of that shape is a child list landing on the wrong parent or
