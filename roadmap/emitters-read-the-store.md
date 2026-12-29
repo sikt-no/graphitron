@@ -452,6 +452,18 @@ consider an sql query a private thing and each emitter should have its own").
     byggetidspunkt men feil på kjøretidspunkt er bedre enn feil svar": a single child whose read reaches
     more than one row is a run-time error, inline and batched alike, never the first row, and a build-time
     refusal of a single child down a path neither to-one nor narrowed by identifying keys is the goal.
+    Landed 2026-12-29, answer-neutral, per (4): the `SINGLE_RECORD` exclusion holds back only a nullable
+    field (`graphitron_field.non_null`) and skips a discriminated participant, a new `PIVOT` exclusion
+    keeps the pivot splits with the walk, so non-null `@splitQuery` singles and the inline single child
+    under a discriminated `@table` interface load from the store, `buildTableInterfaceFieldFetcher` and
+    its two helpers deleted (`scenarios/single-child-read-admission`, `SingleChildLoadExecutionTest`).
+    `Film.soleInventory` in the sakila example is a to-many single pinning the run-time error; it moves
+    to a `defects/` pair when the build-time refusal lands. Owed before the flip, from the handover
+    read: the classified refusal of a filter on the discriminated single child
+    (`validateConditionEmitImplemented`, `ConditionCommands`) explains itself by the deleted fetcher
+    and may refuse what the store load folds; an execution test decides between deleting it and a
+    stored defect, its leftovers going either way; `splitQuery.adoc` states that a single child
+    reaching two rows is an error, never the first row; the redundant-split lint names the single case.
   * **A projection's SQL names read like the schema** `blocked`, on "The projection units are rendered
     from the store", with whose readers' flip it lands; off the critical path. The generated
     SQL is to be easy to read; a hashed name is hostile to that (Alf, 2026-11-13). Today an aliased
