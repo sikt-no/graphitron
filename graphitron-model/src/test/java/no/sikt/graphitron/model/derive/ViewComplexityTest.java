@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.test.FactStores;
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
@@ -35,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * How hard every view in the fact schema and every stage's rule file is for H2 to plan, measured
  * from their text alone and written to {@code target/view-complexity/} on every build:
  * {@code views.tsv}, one row per view or rule file, a file named by its gatherer, stage and rule,
- * and {@code arms.tsv}, one row per top-level {@code UNION} arm of each.
+ * and {@code arms.tsv}, one row per arm of each as {@link RuleText#arms} splits them, from 0.
  *
  * <p>The measures follow what H2's planner does with a statement. It plans each query block, the
  * top-level select of an arm and every subquery inside it, on its own. Within a block it searches
@@ -55,7 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * such, having no plan to weigh. Every other arm must parse, since an arm the parser refuses has no
  * measures and would pass both ceilings unweighed; the build fails naming it and the parser's reason.
  * The open-source jOOQ query model does not expose a select's later {@code UNION} arms, so a view's
- * text is split at its top-level {@code UNION}s, a leading {@code WITH} carried onto every arm, and
+ * text is split into its arms, a leading {@code WITH} carried onto every arm, and
  * each arm parsed alone; if that split ever mis-reads a view, the arms it produces fail to parse and
  * are named here.
  *
@@ -116,7 +117,7 @@ class ViewComplexityTest {
         var names = Set.copyOf(views);
         arms = new ArrayList<>();
         bodies.forEach((view, body) -> {
-            var parts = topLevelArms(body);
+            var parts = RuleText.arms(body);
             var with = withPrefix(parts.getFirst());
             for (int index = 0; index < parts.size(); index++) {
                 var arm = measure(view, index, index == 0 ? parts.get(index) : with + parts.get(index), names);
@@ -450,45 +451,6 @@ class ViewComplexityTest {
             }
         }
         return statements;
-    }
-
-    /** A view body's arms at its top-level {@code UNION} and {@code UNION ALL}. */
-    static List<String> topLevelArms(String body) {
-        var arms = new ArrayList<String>();
-        var upper = body.toUpperCase(Locale.ROOT);
-        int depth = 0;
-        int start = 0;
-        boolean quoted = false;
-        for (int i = 0; i < body.length(); i++) {
-            char c = body.charAt(i);
-            if (c == '\'') {
-                quoted = !quoted;
-            }
-            if (quoted) {
-                continue;
-            }
-            if (c == '(') {
-                depth++;
-            } else if (c == ')') {
-                depth--;
-            } else if (depth == 0 && upper.startsWith("UNION", i) && boundary(body, i - 1)
-                && boundary(body, i + 5)) {
-                arms.add(body.substring(start, i));
-                int next = i + 5;
-                while (next < body.length() && Character.isWhitespace(body.charAt(next))) {
-                    next++;
-                }
-                if (upper.startsWith("ALL", next) && boundary(body, next + 3)) {
-                    next += 3;
-                } else if (upper.startsWith("DISTINCT", next) && boundary(body, next + 8)) {
-                    next += 8;
-                }
-                start = next;
-                i = next - 1;
-            }
-        }
-        arms.add(body.substring(start));
-        return arms;
     }
 
     /** The leading {@code WITH ...} of a first arm, up to its top-level {@code SELECT}; empty if none. */

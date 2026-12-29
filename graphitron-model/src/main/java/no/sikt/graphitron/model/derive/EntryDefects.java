@@ -678,7 +678,7 @@ public final class EntryDefects {
     public static void derive(DSLContext dsl, String graphName, Parts parts, Rule... rules) {
         String stage = parts.stage();
         fill(dsl, graphName, stage, parts.gatherer(), rules);
-        var p = RuleText.table(parts.gatherer(), stage, parts.rule(), graphName).as("p");
+        var p = RuleText.table(dsl, parts.gatherer(), stage, parts.rule(), graphName).as("p");
         var staged = RuleText.staged(GRAPHITRON_ENTRY_DEFECT);
         var e = staged.as("e");
         var key = List.of("GRAPH_NAME", "SOURCE_NAME", "SOURCE_LINE", "SOURCE_COLUMN", "CODE", "STAGE");

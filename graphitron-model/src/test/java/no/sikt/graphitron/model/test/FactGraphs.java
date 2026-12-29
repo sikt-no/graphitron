@@ -14,6 +14,7 @@ import no.sikt.graphitron.model.run.GraphitronStore;
 import no.sikt.graphitron.model.run.SubjectConfig;
 import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
+import no.sikt.graphitron.model.rules.RuleArms;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.extension.AfterAllCallback;
@@ -717,7 +718,7 @@ public final class FactGraphs implements AutoCloseable {
                 var keyedClasspath = FactDocuments.classpathFixture(document);
                 var verification = new Verification(path);
                 var built = new CapturedSchema[1];
-                var dsl = store.dsl();
+                var dsl = RuleArms.observed(store.dsl());
                 scenario.run(directory.resolve(path), (folder, at, first, stated) -> {
                         var texts = stated.isEmpty() ? List.<String>of() : List.of(stated);
                         var catalog = FactDocuments.StatedConfiguration.catalog(texts, fixture);

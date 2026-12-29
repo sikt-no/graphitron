@@ -352,6 +352,10 @@
                         <graphitron.test.bootBudget>300</graphitron.test.bootBudget>
                         <!-- The store count, set with the heap in the properties above. -->
                         <graphitron.populationShards>${graphitron.populationShards}</graphitron.populationShards>
+                        <!-- Has the fact documents' captures ask each arm of each rule for a row, which
+                             FactExpectationTest holds. Set here alone: another module's tests capture
+                             the documents too and hold no such gate. -->
+                        <graphitron.ruleArms>true</graphitron.ruleArms>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

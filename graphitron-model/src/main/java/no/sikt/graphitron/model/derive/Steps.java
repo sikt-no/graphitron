@@ -356,7 +356,7 @@ public final class Steps {
      */
     private static Map<NeedKey, Walk> claimed(DSLContext dsl, String graph, int depth) {
         var out = new LinkedHashMap<NeedKey, Walk>();
-        dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_claimed_rule", graph, depth))
+        dsl.selectFrom(RuleText.table(dsl, "graphitron", STAGE, "graphitron_join_path_claimed_rule", graph, depth))
             .fetch()
             .forEach(r -> {
                 var key = new NeedKey(r.get("COORDINATE", String.class), r.get("TARGET_TYPE", String.class));
@@ -377,7 +377,7 @@ public final class Steps {
      * after that.
      */
     private static Result<Record> position(DSLContext dsl, String graph, int depth, int position) {
-        return dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_step_rule", graph, depth,
+        return dsl.selectFrom(RuleText.table(dsl, "graphitron", STAGE, "graphitron_join_path_step_rule", graph, depth,
             position)).fetch();
     }
 
@@ -1244,7 +1244,7 @@ public final class Steps {
         if (positions.isEmpty()) {
             return out;
         }
-        dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_element_spelling_rule", graph))
+        dsl.selectFrom(RuleText.table(dsl, "graphitron", STAGE, "graphitron_join_path_element_spelling_rule", graph))
             .forEach(r -> {
                 var pos = new Pos(r.get("SOURCE_NAME", String.class), r.get("ELEMENT_LINE", Integer.class),
                     r.get("ELEMENT_COLUMN", Integer.class));

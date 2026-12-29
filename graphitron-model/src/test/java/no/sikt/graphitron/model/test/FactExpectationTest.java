@@ -1,9 +1,11 @@
 package no.sikt.graphitron.model.test;
 
+import no.sikt.graphitron.model.rules.RuleArms;
 import no.sikt.graphitron.model.test.CorpusExpectations.Block;
 import org.assertj.core.api.SoftAssertions;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
@@ -77,6 +80,31 @@ class FactExpectationTest {
                     .addAll(file.blocks());
             }
         }
+    }
+
+    /**
+     * The rules whose arms no document can make yield. A module compiled before its sources changed,
+     * or not at all, is a fact of a reactor's files and their ages, which no document states;
+     * {@code StaleModuleTest} pins both of the rule's codes.
+     */
+    private static final Set<String> EXEMPT_RULES = Set.of(
+        "classpath-source/stale-modules/graphitron_module_defect_rule");
+
+    /**
+     * Every arm of every rule has yielded a row in some document's capture, so no refusal and no
+     * derived row is stated that nothing has been seen to draw. Its subject is the rules and not a
+     * document, so it is held once every document is captured, by whichever class asked for each, and
+     * not in a run that captured only some of them.
+     */
+    @AfterAll
+    static void everyArmOfEveryRuleHasYielded() {
+        if (!RuleArms.observing() || claims().keySet().stream().anyMatch(path -> FACTS.captures(path) == 0)) {
+            return;
+        }
+        assertThat(RuleArms.POPULATION.findings(StageRuleFiles.all(), EXEMPT_RULES))
+            .as("arms of rules, counted from 0, no fact document makes yield: write the document that"
+                + " does, claiming the row, or delete the arm and say what excludes its rows")
+            .isEmpty();
     }
 
     /** Every document this run reads, by path, narrowed as {@link FactDocuments#paths} says. */

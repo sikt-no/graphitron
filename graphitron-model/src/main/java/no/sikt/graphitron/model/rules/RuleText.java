@@ -11,6 +11,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -56,6 +57,12 @@ public final class RuleText {
      * test comparing the two ways sets on one of its stores.
      */
     public static final String ALWAYS_STAGE = "graphitron.alwaysStage";
+
+    /**
+     * The configuration key naming the {@link RuleObserver} told of every rule as it runs. Absent in
+     * production; the test harness sets it on the captures whose rules it asks about.
+     */
+    public static final String OBSERVER = "graphitron.ruleObserver";
 
     /** The configuration key {@link #firstReading} sets, to the reading's {@link FirstReading}. */
     private static final String FIRST_READING = "graphitron.firstReading";
@@ -135,6 +142,21 @@ public final class RuleText {
         return reading != null && reading.inserting().contains(relation(target));
     }
 
+    /** What {@link #OBSERVER} names on {@code dsl}, or null where it names nothing. */
+    private static RuleObserver observer(DSLContext dsl) {
+        return dsl.configuration().data(OBSERVER) instanceof RuleObserver observer ? observer : null;
+    }
+
+    /** Whether {@code text} names {@code target}, so a write of it may change what the text yields. */
+    private static boolean names(String text, org.jooq.Table<?> target) {
+        return text.toUpperCase(Locale.ROOT).contains(relation(target));
+    }
+
+    /** {@code parameters} as a list, a null among them kept. */
+    private static List<Object> bound(Object[] parameters) {
+        return Collections.unmodifiableList(Arrays.asList(parameters));
+    }
+
     private static String relation(org.jooq.Table<?> target) {
         return target.getName().toUpperCase(Locale.ROOT);
     }
@@ -176,24 +198,39 @@ public final class RuleText {
         if (dsl.configuration().data(FIRST_READING) instanceof FirstReading reading) {
             reading.wrote(relation(target));
         }
+        var observer = observer(dsl);
+        boolean afterwards = observer != null && !names(of(gatherer, stage, rule), target);
+        if (observer != null && !afterwards) {
+            observer.running(dsl, path, of(gatherer, stage, rule), bound(parameters));
+        }
         String head = head(new Shape(Rendering.of(dsl), "write", target, names(key, false), List.of(),
                 names(columns, false), null),
             () -> (key.isEmpty() ? "insert into " : "merge into ") + dsl.render(target)
                 + " (" + quoted(dsl, columns) + ")"
                 + (key.isEmpty() ? "" : " key (" + quoted(dsl, key) + ")") + "\n");
-        return dsl.query(text.template(), text.parts(head, "", values)).execute();
+        int rows = dsl.query(text.template(), text.parts(head, "", values)).execute();
+        if (afterwards) {
+            observer.ran(dsl, path, of(gatherer, stage, rule), bound(parameters), rows);
+        }
+        return rows;
     }
 
     /**
      * The rule's rows as a derived table, for a stage that does more with them than one write: merges
      * a round at a time to a fixpoint, or writes one rule into several relations. {@code parameters}
      * bind {@code ?1} and on as {@link #write} binds them; the text is checked the same way, every arm
-     * naming {@code ?1}. Its columns are read by name, in upper case as H2 folds them.
+     * naming {@code ?1}. Its columns are read by name, in upper case as H2 folds them. {@code dsl} is what
+     * the statement reading the table runs on, with nothing written in between.
      *
      * @throws IllegalStateException where an arm of the rule names no {@code ?1}
      */
-    public static org.jooq.Table<org.jooq.Record> table(String gatherer, String stage, String rule,
-                                                        Object... parameters) {
+    public static org.jooq.Table<org.jooq.Record> table(DSLContext dsl, String gatherer, String stage,
+                                                        String rule, Object... parameters) {
+        var observer = observer(dsl);
+        if (observer != null) {
+            observer.running(dsl, gatherer + "/" + stage + "/" + rule, of(gatherer, stage, rule),
+                bound(parameters));
+        }
         var text = prepared(gatherer, stage, rule);
         QueryPart[] values = new QueryPart[parameters.length];
         for (int i = 0; i < parameters.length; i++) {
@@ -204,8 +241,8 @@ public final class RuleText {
 
     /**
      * {@code row}'s {@code columns} equal to the rule row's of the same names under {@code alias}, a
-     * nullable column compared as not distinct: the match a stage sweeping its rows against
-     * {@link #table} and inserting the rule's missing ones reads, where no upsert key fits.
+     * nullable column compared as not distinct: the match a stage comparing its rows with
+     * {@link #table}'s or a staged reading's reads, where no upsert key fits.
      */
     public static org.jooq.Condition sameRow(List<? extends Field<?>> columns, org.jooq.Table<?> row,
                                              String alias) {
@@ -214,68 +251,6 @@ public final class RuleText {
             same = same.and(matching(row.field(column), DSL.field(DSL.name(alias, column.getName()))));
         }
         return same;
-    }
-
-    /**
-     * The rule rows {@link #table} yields under {@code alias} for {@code columns}, by name, in the
-     * order given: the select a stage inserts from where it writes only the rows not yet there.
-     */
-    public static List<Field<?>> columns(List<? extends Field<?>> columns, String alias) {
-        var named = new ArrayList<Field<?>>();
-        for (Field<?> column : columns) {
-            named.add(DSL.field(DSL.name(alias, column.getName()), column.getDataType()));
-        }
-        return named;
-    }
-
-    /**
-     * Inserts the rows {@code rule} yields whose {@code key} {@code target} does not hold yet, the rule
-     * read as {@link #table} reads it and matched by {@link #sameRow}; a row already there is left as it
-     * is, its mark with it. With {@link #sweep} before it, the write where no upsert should touch a row
-     * the reading states again.
-     *
-     * @return the rows inserted
-     */
-    public static int add(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
-                          List<? extends Field<?>> columns, String gatherer, String stage, String rule,
-                          Object... parameters) {
-        if (dsl.configuration().data(FIRST_READING) instanceof FirstReading reading) {
-            reading.wrote(relation(target));
-        }
-        var present = target.as("present");
-        return dsl.insertInto(target).columns(columns)
-            .select(DSL.select(columns(columns, "r")).from(table(gatherer, stage, rule, parameters).as("r"))
-                .whereNotExists(DSL.selectOne().from(present).where(sameRow(key, present, "r"))))
-            .execute();
-    }
-
-    /**
-     * Deletes the rows of {@code target} in the graph {@code parameters} binds first, among those
-     * {@code only} admits, whose {@code key} none of {@code rule}'s rows state, the rule read as
-     * {@link #table} reads it and matched by {@link #sameRow}: what a reading no longer finds, so a row
-     * the reading states again is left as it is rather than deleted and written anew.
-     *
-     * @return the rows deleted
-     */
-    public static int sweep(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
-                            org.jooq.Condition only, String gatherer, String stage, String rule,
-                            Object... parameters) {
-        return sweep(dsl, target, only, sameRow(key, target, "r"), gatherer, stage, rule, parameters);
-    }
-
-    /**
-     * {@link #sweep(DSLContext, org.jooq.Table, List, org.jooq.Condition, String, String, String, Object...)}
-     * where {@code stated}, over {@code target} and the rule's rows under the alias {@code r}, says which
-     * rule row states a target row: for a rule naming the key otherwise, or one whose rows must still
-     * state a row before a row it hangs on is rewritten, as a parameter binding its fill.
-     */
-    public static int sweep(DSLContext dsl, org.jooq.Table<?> target, org.jooq.Condition only,
-                            org.jooq.Condition stated, String gatherer, String stage, String rule,
-                            Object... parameters) {
-        return dsl.deleteFrom(target)
-            .where(target.field("GRAPH_NAME", String.class).eq((String) parameters[0]), only)
-            .andNotExists(DSL.selectOne().from(table(gatherer, stage, rule, parameters).as("r")).where(stated))
-            .execute();
     }
 
     /**
@@ -425,7 +400,12 @@ public final class RuleText {
                 && VERIFIED.add(path + " " + names(columns))) {
             verify(dsl, path, text.templated(), columns, values);
         }
-        return dsl.query(text.template(), text.parts(head, "", values)).execute();
+        var observer = observer(dsl);
+        int rows = dsl.query(text.template(), text.parts(head, "", values)).execute();
+        if (observer != null) {
+            observer.ran(dsl, path, of(gatherer, stage, rule), bound(parameters), rows);
+        }
+        return rows;
     }
 
     /**
@@ -1133,38 +1113,109 @@ public final class RuleText {
         return out.toString();
     }
 
-    /** The text's top-level arms, split at each {@code UNION} outside brackets, strings and comments. */
-    static List<String> arms(String text) {
-        var arms = new ArrayList<String>();
+    /**
+     * What an arm of a rule is: each operand of the statement's own {@code UNION}, in the order
+     * written, the {@code ALL} or {@code DISTINCT} before it left out. An operand that is itself a
+     * union in brackets, as a long rule is written to keep it shallow, is its operands; a union in a
+     * derived table or a subquery feeds the arm it sits in and is no arm. A statement without a union
+     * is one arm.
+     */
+    public static List<String> arms(String text) {
+        var operands = operands(text);
+        if (operands.size() == 1) {
+            String inside = bracketed(text);
+            var within = inside == null ? List.<String>of() : arms(inside);
+            return within.size() > 1 ? within : List.of(text);
+        }
+        return operands.stream().flatMap(operand -> arms(operand).stream()).toList();
+    }
+
+    /** The text cut at each {@code UNION} outside brackets, strings and comments. */
+    private static List<String> operands(String text) {
+        var operands = new ArrayList<String>();
         var upper = text.toUpperCase(Locale.ROOT);
         int depth = 0;
         int start = 0;
         int i = 0;
         while (i < text.length()) {
+            int past = past(text, i);
+            if (past > i) {
+                i = past;
+                continue;
+            }
             char c = text.charAt(i);
-            if (c == '\'') {
-                i = text.indexOf('\'', i + 1);
-                i = i < 0 ? text.length() : i + 1;
-                continue;
-            }
-            if (c == '-' && text.startsWith("--", i)) {
-                int end = text.indexOf('\n', i);
-                i = end < 0 ? text.length() : end;
-                continue;
-            }
             if (c == '(') {
                 depth++;
             } else if (c == ')') {
                 depth--;
-            } else if (depth == 0 && upper.startsWith("UNION", i) && boundary(text, i - 1)
-                && boundary(text, i + 5)) {
-                arms.add(text.substring(start, i));
+            } else if (depth == 0 && word(upper, "UNION", i)) {
+                operands.add(text.substring(start, i));
                 start = i + 5;
+                int next = start;
+                while (next < text.length() && Character.isWhitespace(text.charAt(next))) {
+                    next++;
+                }
+                if (word(upper, "ALL", next)) {
+                    start = next + 3;
+                } else if (word(upper, "DISTINCT", next)) {
+                    start = next + 8;
+                }
+                i = start;
+                continue;
             }
             i++;
         }
-        arms.add(text.substring(start));
-        return arms;
+        operands.add(text.substring(start));
+        return operands;
+    }
+
+    /** What stands inside the one pair of brackets that is the whole of {@code text}, or null. */
+    private static String bracketed(String text) {
+        int open = solid(text, 0);
+        if (open == text.length() || text.charAt(open) != '(') {
+            return null;
+        }
+        int depth = 0;
+        int i = open;
+        while (i < text.length()) {
+            int past = past(text, i);
+            if (past > i) {
+                i = past;
+                continue;
+            }
+            char c = text.charAt(i);
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            i++;
+            if (depth == 0) {
+                return solid(text, i) == text.length() ? text.substring(open + 1, i - 1) : null;
+            }
+        }
+        return null;
+    }
+
+    /** The first place from {@code i} on that is neither whitespace nor a comment. */
+    private static int solid(String text, int i) {
+        while (i < text.length() && (Character.isWhitespace(text.charAt(i)) || text.startsWith("--", i))) {
+            i = Character.isWhitespace(text.charAt(i)) ? i + 1 : past(text, i);
+        }
+        return i;
+    }
+
+    /** Past the string literal or comment that starts at {@code i}, or {@code i} where none does. */
+    private static int past(String text, int i) {
+        if (text.charAt(i) == '\'') {
+            int end = text.indexOf('\'', i + 1);
+            return end < 0 ? text.length() : end + 1;
+        }
+        if (text.startsWith("--", i)) {
+            int end = text.indexOf('\n', i);
+            return end < 0 ? text.length() : end;
+        }
+        return i;
+    }
+
+    private static boolean word(String upper, String word, int at) {
+        return upper.startsWith(word, at) && boundary(upper, at - 1) && boundary(upper, at + word.length());
     }
 
     private static boolean boundary(String text, int at) {

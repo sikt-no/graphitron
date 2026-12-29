@@ -81,7 +81,7 @@ public final class ConfigurationDefects {
      */
     public static void write(DSLContext dsl, String graph, String stage, String rule) {
         var c = GRAPHITRON_CONFIGURATION_DEFECT;
-        var r = RuleText.table(GATHERER, stage, rule, graph).as("r");
+        var r = RuleText.table(dsl, GATHERER, stage, rule, graph).as("r");
         RuleText.fill(dsl, c, STAGE_KEY, COLUMNS, List.of());
         dsl.insertInto(RuleText.staged(c))
             .columns(COLUMNS.stream().map(column -> DSL.field(DSL.name(column.getName()))).toList())
