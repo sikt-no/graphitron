@@ -351,6 +351,13 @@ public final class EntryDefects {
     public static final Rule ROUTES =
         Rule.file("graphitron", "occurrence-routes", "graphitron_occurrence_route_entry_defect_rule");
 
+    /**
+     * A child read in a query of its own over a global table by way of a tenant's rows, which its
+     * connection, keyed without a tenant, does not reach.
+     */
+    public static final Rule CHILD_SCOPES =
+        Rule.file("graphitron", "occurrence-routes", "graphitron_occurrence_child_scope_entry_defect_rule");
+
     /** The refusal of a voucher-guarded connection the store does not load, {@link OccurrenceReadAdmissions}. */
     public static final Rule READ_ADMISSIONS =
         Rule.file("graphitron", "occurrence-read-admissions", "graphitron_occurrence_read_admission_entry_defect_rule");

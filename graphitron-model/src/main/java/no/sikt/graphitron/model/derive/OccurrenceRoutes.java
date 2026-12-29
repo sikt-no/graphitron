@@ -49,6 +49,6 @@ public final class OccurrenceRoutes {
             "graphitron", STAGE, "graphitron_occurrence_connection_part_rule", graph);
         RuleText.prune(dsl, p, partIdentity, noCondition(), graph);
         RuleText.merge(dsl, p, partKey, partIdentity, partColumns, graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.ROUTES);
+        EntryDefects.derive(dsl, graph, EntryDefects.ROUTES, EntryDefects.CHILD_SCOPES);
     }
 }
