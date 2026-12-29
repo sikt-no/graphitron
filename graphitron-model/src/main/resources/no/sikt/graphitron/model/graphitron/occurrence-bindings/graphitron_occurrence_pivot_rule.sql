@@ -3,8 +3,8 @@
 -- reaching no column or several gives no row. For example Film.titleTexts with on: "LANG_CODE" reads
 -- lang_code at public.film_translation.
 --
--- Only a field returning one plain object has slots to fill: a list, a scalar, a polymorphic type and
--- a table-bound type are each a defect of their own.
+-- Only a field returning one plain object has slots to fill: a list, a scalar, a polymorphic type, a
+-- table-bound type and an @error type are each a defect of their own.
 SELECT o.graph_name, o.coordinate, jp.target_type,
        jp.target_source_name AS table_source_name, jp.target_schema AS table_schema, jp.target_table AS table_name,
        oc.column_name AS on_column_name, vc.column_name AS value_column_name
@@ -27,3 +27,6 @@ SELECT o.graph_name, o.coordinate, jp.target_type,
  WHERE p.graph_name = ?1 AND f.is_list = FALSE
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type tt
                     WHERE tt.graph_name = f.graph_name AND tt.type_name = f.named_type)
+   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application er
+                    WHERE er.graph_name = f.graph_name AND er.coordinate = f.named_type
+                      AND er.directive_name = 'error')

@@ -12,7 +12,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_TABLE;
  * The tables a defect names, written under it in {@code graphitron_entry_defect_table} from the rule
  * beside the stage raising it: an ambiguous {@code @table}'s candidates, its defect a row of
  * {@link EntryDefects#SPELLED_TABLES}, and the table a filter's name was looked for in, its
- * {@code COLUMN_UNRESOLVED} a row of {@link EntryDefects#FILTER_COLUMNS}, each from a rule file of
+ * {@code COLUMN_UNRESOLVED} a row of {@link EntryDefects#FILTER_COLUMNS}, and the one a
+ * {@code @pivot}'s column was, a row of {@link EntryDefects#PIVOT_COLUMNS}, each from a rule file of
  * that stage. {@link EntryDefects} stages the defects just before this runs in their stage; this reads
  * them whole and stages its own rows the same way, the stage being the slice it prunes.
  */
@@ -46,5 +47,15 @@ public final class EntryDefectTables {
         var t = GRAPHITRON_ENTRY_DEFECT_TABLE;
         RuleText.stage(dsl, t, KEY, KEY, t.STAGE.eq(stage), "graphitron", stage,
             "graphitron_occurrence_tenant_entry_defect_table_rule", graph, stage);
+    }
+
+    /**
+     * Stages the table each of the graph's {@code COLUMN_UNRESOLVED} pivot defects {@code stage} raised
+     * was looked for in, the stage that runs this.
+     */
+    public static void derivePivotColumns(DSLContext dsl, String graph, String stage) {
+        var t = GRAPHITRON_ENTRY_DEFECT_TABLE;
+        RuleText.stage(dsl, t, KEY, KEY, t.STAGE.eq(stage), "graphitron", stage,
+            "graphitron_occurrence_pivot_column_entry_defect_table_rule", graph, stage);
     }
 }

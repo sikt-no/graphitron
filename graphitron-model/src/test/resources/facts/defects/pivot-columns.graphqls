@@ -1,0 +1,157 @@
+# What a @pivot's arguments have to agree with: the table its path reaches and the type it returns.
+#
+# Each wrong column is told at the argument naming it, so Film.neither draws one COLUMN_UNRESOLVED at on:
+# and one at value:, with the columns of film_translation nearest the spelling suggested. Film.twins
+# reaches case_twins, two of whose columns are spelled code, which on: names: COLUMN_AMBIGUOUS. Film.astray,
+# whose path reaches nothing, draws its path's defect alone.
+#
+# A number is no String and no Boolean, text and a database enum no Int, a boolean no String: PIVOT_VALUE_TYPE_MISMATCH at
+# value:, the detail the column and its class. Nested.flagTexts is reached
+# under Query.shops and under Address.shops, and is told once.
+#
+# Lang has no value se and none fi, and gives nb and bokmaal one token. Film.missing is told of the two slots
+# with no value, one declared in an extension, and Film.repeated of both slots with the token, each at the @pivot. The types are no mistake:
+# Film.byName reads both with no vocabulary.
+#
+# One mistake is told once. A slot that is a list or an enum is PIVOT_SLOT_NOT_SCALAR's, and only its
+# String sibling makes Film.siblings a mismatch. Film.asError returns an @error type, Film.asRow a
+# table's, and Film.claimed takes @field beside the @pivot: each is told that alone, whatever else its
+# @pivot names wrongly.
+#
+# The near misses draw nothing: a number under Int, Float and ID, a database enum under String and ID, a
+# boolean under Boolean, text under ID, a number under a scalar of the consumer's own, and a slot whose
+# value of the vocabulary has a token of its own.
+
+enum Lang { nn @field(name: "nno") nb @field(name: "nob") bokmaal @field(name: "nob") }
+scalar Money
+type Texts { nob: String nno: String }
+type Whole { nob: Int }
+type Decimal { NOK: Float }
+type Amounts { NOK: Money }
+type AmountIds { NOK: ID }
+type AmountTexts { NOK: String }
+type AmountFlags { NOK: Boolean }
+type Ids { nob: ID }
+type Flags { Mike: Boolean }
+type FlagTexts { Mike: String }
+type WithSe { nn: String se: String }
+extend type WithSe { fi: String }
+type Listed { NOK: [String] }
+type Siblings { NOK: String status: Lang }
+type Oops @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+}
+type RatingInts { Alien: Int }
+type Twice { nn: String nb: String bokmaal: String }
+type RatingIds { Alien: ID }
+type Titled { Alien: String }
+
+type Film @table(name: "film") {
+  neither: Texts @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_cod", value: "titel_txt")
+  twins: Texts
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures", method: "filmToCaseTwins"}}])
+    @pivot(on: "code", value: "id")
+  astray: Texts @reference(path: [{table: "no_such_table"}]) @pivot(on: "lang_cod", value: "titel_txt")
+
+  textAsInt: Whole @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  numberAsText: AmountTexts @reference(path: [{table: "film_price"}]) @pivot(on: "currency_code", value: "amount")
+  numberAsFlag: AmountFlags @reference(path: [{table: "film_price"}]) @pivot(on: "currency_code", value: "amount")
+
+  missing: WithSe
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "lang_code", value: "title_txt", vocabulary: "Lang")
+  repeated: Twice
+    @reference(path: [{table: "film_translation"}])
+    @pivot(on: "lang_code", value: "title_txt", vocabulary: "Lang")
+
+  listed: Listed @reference(path: [{table: "film_price"}]) @pivot(on: "currency_code", value: "amount")
+  siblings: Siblings @reference(path: [{table: "film_price"}]) @pivot(on: "currency_code", value: "amount")
+  asError: Oops
+    @reference(path: [{table: "film_price"}])
+    @pivot(on: "currency", value: "amount", vocabulary: "Lang")
+  asRow: Language
+    @reference(path: [{key: "film_language_id_fkey"}])
+    @pivot(on: "lang_cod", value: "titel_txt")
+  claimed: Texts @field(name: "title")
+    @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_cod", value: "titel_txt")
+
+  byName: Twice @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  seByName: WithSe @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  decimal: Decimal @reference(path: [{table: "film_price"}]) @pivot(on: "currency_code", value: "amount")
+  amounts: Amounts @reference(path: [{table: "film_price"}]) @pivot(on: "currency_code", value: "amount")
+  amountIds: AmountIds @reference(path: [{table: "film_price"}]) @pivot(on: "currency_code", value: "amount")
+  ids: Ids @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+}
+
+type Language @table(name: "language") {
+  ratings: RatingIds @reference(path: [{key: "film_language_id_fkey"}]) @pivot(on: "title", value: "rating")
+  ratingInts: RatingInts @reference(path: [{key: "film_language_id_fkey"}]) @pivot(on: "title", value: "rating")
+  ratingTexts: Titled @reference(path: [{key: "film_language_id_fkey"}]) @pivot(on: "title", value: "rating")
+}
+
+type Shop @table(name: "store") {
+  staff: [Staff!]! @reference(path: [{key: "staff_store_id_fkey"}])
+  flags: Flags @reference(path: [{key: "staff_store_id_fkey"}]) @pivot(on: "first_name", value: "active")
+  nested: Nested
+}
+type Address @table(name: "address") { shops: [Shop!]! @reference(path: [{key: "store_address_id_fkey"}]) }
+type Staff @table(name: "staff") { id: Int @field(name: "staff_id") }
+type Nested {
+  flagTexts: FlagTexts @reference(path: [{key: "staff_store_id_fkey"}]) @pivot(on: "first_name", value: "active")
+}
+
+type Query { films: [Film!]! languages: [Language!]! shops: [Shop!]! addresses: [Address!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  COLUMN_UNRESOLVED,            Film.neither
+  COLUMN_UNRESOLVED,            Film.neither
+  COLUMN_AMBIGUOUS,             Film.twins
+  PIVOT_PATH_UNSUPPORTED,       Film.twins
+  ELEMENT_UNRESOLVED,           Film.astray
+  PIVOT_VALUE_TYPE_MISMATCH,    Film.textAsInt
+  PIVOT_VALUE_TYPE_MISMATCH,    Film.numberAsText
+  PIVOT_VALUE_TYPE_MISMATCH,    Film.numberAsFlag
+  PIVOT_VALUE_TYPE_MISMATCH,    Nested.flagTexts
+  PIVOT_VALUE_TYPE_MISMATCH,    Film.siblings
+  PIVOT_VALUE_TYPE_MISMATCH,    Language.ratingInts
+  PIVOT_SLOT_NOT_SCALAR,        Listed.NOK
+  PIVOT_SLOT_NOT_SCALAR,        Siblings.status
+  PIVOT_PROJECTION_BOUND,       Film.asError
+  ERRORS_FIELD_NOT_A_LIST,      Film.asError
+  ERRORS_IN_A_ROW,              Film.asError
+  PIVOT_PROJECTION_BOUND,       Film.asRow
+  CLAIMS_CONFLICT,              Film.claimed
+  PIVOT_SLOT_NOT_IN_VOCABULARY, Film.missing
+  PIVOT_SLOT_TOKEN_REPEATED,    Film.repeated
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code LIKE 'PIVOT_VALUE%' OR code LIKE 'PIVOT_SLOT%' AND code <> 'PIVOT_SLOT_NOT_SCALAR' OR code LIKE 'COLUMN%'", rows: """
+  code,                         part, detail
+  COLUMN_UNRESOLVED,            0,    lang_cod
+  COLUMN_UNRESOLVED,            0,    titel_txt
+  COLUMN_AMBIGUOUS,             0,    code
+  PIVOT_VALUE_TYPE_MISMATCH,    0,    title_txt: java.lang.String
+  PIVOT_VALUE_TYPE_MISMATCH,    0,    amount: java.math.BigDecimal
+  PIVOT_VALUE_TYPE_MISMATCH,    0,    amount: java.math.BigDecimal
+  PIVOT_VALUE_TYPE_MISMATCH,    0,    amount: java.math.BigDecimal
+  PIVOT_VALUE_TYPE_MISMATCH,    0,    active: java.lang.Boolean
+  PIVOT_VALUE_TYPE_MISMATCH,    0,    rating: no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating
+  PIVOT_SLOT_NOT_IN_VOCABULARY, 1,    se
+  PIVOT_SLOT_NOT_IN_VOCABULARY, 2,    fi
+  PIVOT_SLOT_TOKEN_REPEATED,    1,    nb: nob
+  PIVOT_SLOT_TOKEN_REPEATED,    2,    bokmaal: nob
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_table", rows: """
+  code,              table_name
+  COLUMN_UNRESOLVED, film_translation
+  COLUMN_UNRESOLVED, film_translation
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_hint", where: "code = 'COLUMN_UNRESOLVED'", rows: """
+  hint
+  "; did you mean: lang_code, film_id, tagline_txt, title_txt"
+  "; did you mean: title_txt, tagline_txt, film_id, lang_code"
+  """)

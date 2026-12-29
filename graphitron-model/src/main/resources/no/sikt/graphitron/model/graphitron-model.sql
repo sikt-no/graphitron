@@ -4880,6 +4880,16 @@ COMMENT ON COLUMN sql_enum_binding.class_fqn IS 'the fully qualified name of the
 COMMENT ON COLUMN sql_enum_binding.table_schema IS 'the SQL schema declaring the database enum type this class was generated for; NULL where the class names no catalog type, which is the converter-bound Java enum the table comment describes, and NULL again where it names one that is not schema-scoped. Not a foreign key into sql_schema for the first reason: that half is not a schema the walk failed to resolve, it is a row for which no schema is the right answer';
 COMMENT ON COLUMN sql_enum_binding.type_name IS 'the database enum type''s own name, as the generated class reports it; NULL where the class names no catalog type, which is the wider of the two silences beside it. Carried so a reader can name the type an author would see in their database rather than only the class jOOQ generated from it';
 
+CREATE TABLE sql_number_binding (
+  source_name VARCHAR NOT NULL,
+  class_fqn   VARCHAR NOT NULL,
+  PRIMARY KEY (source_name, class_fqn),
+  FOREIGN KEY (source_name) REFERENCES store_source (source_name)
+);
+COMMENT ON TABLE sql_number_binding IS 'One Java class some column of one catalog source binds to that is a number. For example java.lang.Integer, which film.film_id binds to, and equally a class of the consumer''s own that a configured converter binds a column to, where it extends Number.';
+COMMENT ON COLUMN sql_number_binding.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
+COMMENT ON COLUMN sql_number_binding.class_fqn IS 'the fully qualified name of the class, as Field.getType() reports it and sql_column.binding_type holds it';
+
 CREATE TABLE sql_enum_binding_literal (
   source_name   VARCHAR NOT NULL,
   class_fqn     VARCHAR NOT NULL,
@@ -8421,7 +8431,7 @@ COMMENT ON COLUMN graphitron_defect_detail.graph_name IS 'the owning graph''s pa
 COMMENT ON COLUMN graphitron_defect_detail.place IS 'the defect''s place, as its subtype renders it';
 COMMENT ON COLUMN graphitron_defect_detail.code IS 'the defect''s code';
 COMMENT ON COLUMN graphitron_defect_detail.stage IS 'the stage that raised the defect, which writes this row in the same staged merge; with the three columns before it, the defect''s key. The details are pruned within the stage and the kind of the defect they hang under';
-COMMENT ON COLUMN graphitron_defect_detail.part IS 'which part of what the defect names this is, its order: 0 where the defect names one thing, the refused entry''s 0-based position within its mapping string where an argMapping string''s defect names each entry it refuses, and how many of its kind sort before it where a configuration defect names several ids, columns or types';
+COMMENT ON COLUMN graphitron_defect_detail.part IS 'which part of what the defect names this is, its order: 0 where the defect names one thing, the refused entry''s 0-based position within its mapping string where an argMapping string''s defect names each entry it refuses, the slot''s 0-based position in its type where a @pivot''s defect names slots, and how many of its kind sort before it where a configuration defect names several ids, columns or types';
 COMMENT ON COLUMN graphitron_defect_detail.detail IS 'the specific itself: the name a written directive got wrong, why one entry of a mapping string is refused, the module read stale with its times, the configuration''s pattern or ids';
 
 CREATE TABLE graphitron_entry_defect (
@@ -16387,6 +16397,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-orderings', 'graphitron_occurrence_ordering_completion'),
   ('occurrence-orderings', 'graphitron_occurrence_input_order_key'),
   ('occurrence-bindings', 'graphitron_entry_defect'),
+  ('occurrence-bindings', 'graphitron_entry_defect_table'),
   ('occurrence-bindings', 'graphitron_condition_parent_keys_fill'),
   ('occurrence-bindings', 'graphitron_defect'),
   ('occurrence-bindings', 'graphitron_defect_detail'),
@@ -16756,6 +16767,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-bindings', 'occurrence-participants'),
   ('occurrence-bindings', 'occurrence-producers'),
   ('occurrence-bindings', 'occurrences'),
+  ('occurrence-bindings', 'path-claims'),
   ('occurrence-bindings', 'path-elements'),
   ('occurrence-bindings', 'routine-results'),
   ('occurrence-bindings', 'table-types'),
@@ -18119,6 +18131,9 @@ INSERT INTO meta_grain VALUES
   ('bound-enum-class',
    'one Java enum class some column of one catalog source binds to',
    'source_name, class_fqn', 'catalog'),
+  ('bound-number-class',
+   'one Java number class some column of one catalog source binds to',
+   'source_name, class_fqn', 'catalog'),
   ('bound-enum-literal',
    'one constant of one bound enum class, with the value the database stores for it',
    'source_name, class_fqn, constant_name', 'catalog'),
@@ -18872,13 +18887,13 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('KEY_FIELD_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_FIELD_NOT_A_COLUMN',
    'A resolvable federation @key selects a field that is not a column of the entity''s own table, a nested selection or a field read some other way, and an entity is resolved by matching its resolvable key''s values against that table''s columns: key on fields that read the table''s columns, or on the node''s own id alone, or mark the key resolvable: false when another subgraph resolves the entity by it.'),
   ('COLUMN_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_COLUMN_UNRESOLVED',
-   'A field reads a column the table it reads from does not have, its parent''s or the one its @reference path arrives at, or an input field writes one the table whose jOOQ record its input object is built into does not have, or a filter''s argument or input field compares one the table it filters does not have, under its own name or the one @field(name:) gives it, or an ordering''s fields element names one, or a keyColumns element of @nodeId(typeId:) names one, so there is nothing to select, write, compare or sort by: the name is misspelt, or the column lives on another table.'),
+   'A field reads a column the table it reads from does not have, its parent''s or the one its @reference path arrives at, or an input field writes one the table whose jOOQ record its input object is built into does not have, or a filter''s argument or input field compares one the table it filters does not have, under its own name or the one @field(name:) gives it, or an ordering''s fields element names one, or a keyColumns element of @nodeId(typeId:) names one, or a @pivot''s on: or value: names one the table its path reaches does not have, so there is nothing to select, write, compare or sort by: the name is misspelt, or the column lives on another table.'),
   ('FIELD_NAME_SIGIL_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_FIELD_NAME_SIGIL_UNKNOWN',
    'An output field''s @field(name:) starts with $ and is no sigil graphitron knows, so it names no column or member and never can. $errors is the one sigil left; $source is retired: drop it, the payload''s data field binds the producer''s value without it.'),
   ('MEMBER_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_MEMBER_UNRESOLVED',
    'A field read off an object names a member its class does not offer, under its own name or the one @field(name:) gives it: a record offers its components and any other class its get and is getters, so a bare accessor or a public field is no member, and there is nothing to read. Name a member the class offers, or give the class one.'),
   ('COLUMN_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_COLUMN_AMBIGUOUS',
-   'A field reads a column, an input field writes one of the jOOQ record its input object is built into, or a @discriminate(on:) names the column its interface''s rows are told apart by, by a name that several columns of its table fold onto, by SQL name or generated name regardless of case, so there is no one column to select, write or compare.'),
+   'A field reads a column, an input field writes one of the jOOQ record its input object is built into, or a @discriminate(on:) names the column its interface''s rows are told apart by, or a @pivot''s on: or value: names one of the table its path reaches, by a name that several columns of its table fold onto, by SQL name or generated name regardless of case, so there is no one column to select, write or compare.'),
   ('ORDERING_ACROSS_PARTICIPANTS', 'error', 'UNSUPPORTED', 'GRAPHITRON_ORDERING_ACROSS_PARTICIPANTS',
    'A field returning a union or an interface with no table of its own is read as one statement per participant, combined on their primary keys, so an ordering declared on it is not applied and rows arrive in participant primary-key order: remove the declaration, or return a single @table type.'),
   ('CONNECTION_FACETS_FIELD_DECLARED', 'error', 'GRAPHITRON', 'GRAPHITRON_CONNECTION_FACETS_FIELD_DECLARED',
@@ -18943,6 +18958,12 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @pivot field''s path is more than one step or joins by a condition, and graphitron generates a pivot only over the rows one foreign key reaches: reach the table with one step along a foreign key.'),
   ('PIVOT_CONDITION_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_PIVOT_CONDITION_UNSUPPORTED',
    'A @pivot field carries @condition, and graphitron generates a pivot over every row its path reaches, adding no predicate to it: move the condition into a view and reach the view by a foreign key, or drop it.'),
+  ('PIVOT_VALUE_TYPE_MISMATCH', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_VALUE_TYPE_MISMATCH',
+   'A @pivot(value:) names a column whose Java type the slots'' scalar cannot be answered from: give the slots the scalar the column maps to, or name another column.'),
+  ('PIVOT_SLOT_NOT_IN_VOCABULARY', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_SLOT_NOT_IN_VOCABULARY',
+   'A slot of the type a @pivot field returns is named as no value of the enum vocabulary: names, so nothing says which rows it picks: add a value of the slot''s name to the enum, or rename the slot.'),
+  ('PIVOT_SLOT_TOKEN_REPEATED', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_SLOT_TOKEN_REPEATED',
+   'Several slots of one @pivot pick their rows by the same token, so they would answer the same value: give each slot a token of its own, or remove the slot too many.'),
   ('PIVOT_VOCABULARY_NOT_ENUM', 'error', 'GRAPHITRON', 'GRAPHITRON_PIVOT_VOCABULARY_NOT_ENUM',
    'A @pivot(vocabulary:) names no enum of the schema, so no slot''s token can be read from it: name an enum with a value per slot, or drop vocabulary: where the slots'' names are the tokens.'),
   ('SUBSCRIPTION_FIELD', 'error', 'UNSUPPORTED', 'GRAPHITRON_SUBSCRIPTION_FIELD',
@@ -20905,6 +20926,10 @@ INSERT INTO meta_relation VALUES
    'One Java enum class some column of one catalog source binds to.',
    'For example the class generated for the mpaa_rating database type, which film.rating binds to, and equally a hand-written enum a configured converter binds a column to.',
    'The one relation that can answer whether a class is an enum for the generated jOOQ classes, which the classpath census reads only as headers, without their members, a generated enum living in exactly that package. The population follows the question the generator actually asks, Class.isEnum() and nothing else, so it is every enum a column binds to rather than every database enum type: a converter-bound Java enum names no catalog type and would otherwise answer no, in the direction that changes emitted code. Reached through the column walk, so an enum no column binds to is absent rather than denied.'),
+  ('sql_number_binding', 'bound-number-class', 'jooq',
+   'One Java class some column of one catalog source binds to that is a number.',
+   'For example java.lang.Integer, which film.film_id binds to, and equally a class of the consumer''s own that a configured converter binds a column to, where it extends Number.',
+   'Int, Float and ID are answered from any java.lang.Number, and a class''s name does not say whether it is one: the classpath census reads no JDK class, and a converter may bind a column to a number class nobody could list. The catalog walk holds the class, so it is asked there once. Reached through the column walk, so a number class no column binds to is absent rather than denied.'),
   ('sql_enum_binding_literal', 'bound-enum-literal', 'jooq',
    'One constant of one bound enum class, with the value the database stores for it.',
    'For example the constant PG_13 of the class generated for mpaa_rating, whose literal is PG-13.',

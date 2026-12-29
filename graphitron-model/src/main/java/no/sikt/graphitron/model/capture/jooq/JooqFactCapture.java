@@ -41,6 +41,7 @@ import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_ENUM_BINDING;
 import static no.sikt.graphitron.model.Tables.SQL_ENUM_BINDING_LITERAL;
+import static no.sikt.graphitron.model.Tables.SQL_NUMBER_BINDING;
 import static no.sikt.graphitron.model.Tables.SQL_INDEX;
 import static no.sikt.graphitron.model.Tables.SQL_INDEX_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_EMBEDDABLE_COLUMN;
@@ -277,6 +278,7 @@ public final class JooqFactCapture {
         tableFields(dsl, jooq, tables);
         recordAccessors(dsl, jooq, tables);
         enumBindings(dsl, tables);
+        numberBindings(dsl, tables);
         List<ConstraintAt> constraints = constraintsOf(jooq, tables);
         constraints(dsl, constraints);
         constraintColumns(dsl, constraints);
@@ -940,6 +942,19 @@ public final class JooqFactCapture {
             .toList());
     }
 
+    /** The number classes the columns bind to, which only the loaded class can say. */
+    private static void numberBindings(DSLContext dsl, List<TableAt> tables) {
+        var rows = new ArrayList<Object[]>();
+        for (TableAt at : tables) {
+            for (Field<?> field : at.table().fields()) {
+                if (Number.class.isAssignableFrom(field.getType())) {
+                    rows.add(new Object[] {at.source(), field.getType().getName()});
+                }
+            }
+        }
+        stage(dsl, NUMBER_BINDING, rows);
+    }
+
     /** A bound enum class and the source it was reached through. */
     private record EnumAt(String source, Class<?> enumClass) {}
 
@@ -1017,6 +1032,9 @@ public final class JooqFactCapture {
 
     private static final Level ENUM_BINDING = level(SQL_ENUM_BINDING, List.of(SQL_ENUM_BINDING.SOURCE_NAME,
         SQL_ENUM_BINDING.CLASS_FQN, SQL_ENUM_BINDING.TABLE_SCHEMA, SQL_ENUM_BINDING.TYPE_NAME));
+
+    private static final Level NUMBER_BINDING = level(SQL_NUMBER_BINDING, List.of(
+        SQL_NUMBER_BINDING.SOURCE_NAME, SQL_NUMBER_BINDING.CLASS_FQN));
 
     private static final Level ENUM_BINDING_LITERAL = level(SQL_ENUM_BINDING_LITERAL, List.of(
         SQL_ENUM_BINDING_LITERAL.SOURCE_NAME, SQL_ENUM_BINDING_LITERAL.CLASS_FQN,
@@ -1109,7 +1127,8 @@ public final class JooqFactCapture {
      * would never reach the store.
      */
     private static final List<Level> LEVELS = List.of(SCHEMA, TABLE, RECORD_SUPERTYPE, TABLE_FIELD, COLUMN,
-        COLUMN_RECORD_ACCESSOR, ENUM_BINDING, ENUM_BINDING_LITERAL, CONSTRAINT, CONSTRAINT_COLUMN, PRIMARY_KEY,
+        COLUMN_RECORD_ACCESSOR, ENUM_BINDING, NUMBER_BINDING, ENUM_BINDING_LITERAL, CONSTRAINT,
+        CONSTRAINT_COLUMN, PRIMARY_KEY,
         REFERENTIAL_CONSTRAINT, REFERENTIAL_CONSTRAINT_COLUMN, TABLE_REFERENCE, INDEX, INDEX_COLUMN,
         EMBEDDABLE_COLUMN, NODE_METADATA, NODE_KEY_COLUMN, NODE_LEGACY_KEY_COLUMN, NODE_METADATA_UNREADABLE,
         NODE_LEGACY_KEY_UNREADABLE, ROUTINE, ROUTINE_PARAMETER);

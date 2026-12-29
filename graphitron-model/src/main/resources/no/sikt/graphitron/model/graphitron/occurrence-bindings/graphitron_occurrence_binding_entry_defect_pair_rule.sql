@@ -2,7 +2,8 @@
 -- stage raises the string's defect once per code from these rows, each row's detail a part of that
 -- defect's, at the entry's position. The $parentKeys entries first; where the fill rule wrote a
 -- SOURCE fill, the pair is judged off graphitron_condition_parent_keys_fill, which the stage stores
--- first. Last a @construct's entries that land nowhere, off the landings the stage stores first.
+-- first. Then a @construct's entries that land nowhere, off the landings the stage stores first, and last,
+-- of no argMapping, the slots a @pivot has no token for or gives one token twice, a part per slot.
 -- One row per entry and code, the detail the least of the code's at the entry.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, d.code,
        'occurrence-bindings' AS stage, MIN(d.detail) AS detail
@@ -146,6 +147,62 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
                         AND l.directive_name = c.directive_name AND l.ordinal = c.ordinal
                         AND l.owner = c.owner AND l.target_kind = c.target_kind
                         AND l.target_name = c.target_name AND l.call_coordinate = c.call_coordinate)
+  )
+  UNION ALL
+  (
+  -- Not an argMapping entry: a slot under a stored pivot that no value of its vocabulary is named as,
+  -- so nothing says which rows it picks. At the @pivot, the type being reusable under a pivot whose
+  -- vocabulary names it. A part per such slot, in the order the type declares them, the detail the
+  -- slot. A slot claiming a value of its own reads that and picks no rows.
+  SELECT p.graph_name, d.source_name, d.source_line, d.source_column, s.ordinal,
+         'PIVOT_SLOT_NOT_IN_VOCABULARY', s.field_name
+    FROM graphitron_occurrence_pivot p
+    JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
+    JOIN graphql_directive_application d
+      ON d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate AND d.directive_name = 'pivot'
+     AND d.ordinal = 0
+    JOIN graphitron_ast_pivot_entry a
+      ON a.graph_name = d.graph_name AND a.source_name = d.source_name
+     AND a.source_line = d.source_line AND a.source_column = d.source_column
+    JOIN graphitron_type v
+      ON v.graph_name = a.graph_name AND v.type_name = a.vocabulary_ref AND v.kind = 'ENUM'
+    JOIN graphitron_field s
+      ON s.graph_name = p.graph_name AND s.type_name = p.target_type AND s.is_list = FALSE
+   WHERE p.graph_name = ?1
+     AND EXISTS (SELECT 1 FROM graphitron_type st
+                  WHERE st.graph_name = s.graph_name AND st.type_name = s.named_type AND st.kind = 'SCALAR')
+     AND NOT EXISTS (SELECT 1 FROM graphitron_enum_value ev
+                      WHERE ev.graph_name = v.graph_name AND ev.type_name = v.type_name
+                        AND ev.value_name = s.field_name)
+     AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
+                      WHERE x.graph_name = s.graph_name AND x.coordinate = s.coordinate AND x.kind <> 'COLUMN')
+     AND NOT EXISTS (SELECT 1 FROM graphql_directive_application y
+                      WHERE y.graph_name = s.graph_name AND y.coordinate = s.coordinate
+                        AND y.directive_name IN ('service', 'routine'))
+     AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender c
+                      WHERE c.graph_name = d.graph_name AND c.coordinate = d.coordinate AND c.kind <> 'PIVOT')
+  UNION ALL
+  -- Slots of one pivot picking their rows by one token, so they would answer the same value: a part per
+  -- slot, the detail the slot and the token.
+  SELECT p.graph_name, d.source_name, d.source_line, d.source_column, s.ordinal,
+         'PIVOT_SLOT_TOKEN_REPEATED', s.field_name || ': ' || sl.token
+    FROM graphitron_occurrence_pivot p
+    JOIN graphitron_occurrence po ON po.graph_name = p.graph_name AND po.coordinate = p.coordinate
+    JOIN graphql_directive_application d
+      ON d.graph_name = po.graph_name AND d.coordinate = po.element_coordinate AND d.directive_name = 'pivot'
+     AND d.ordinal = 0
+    JOIN graphitron_occurrence o
+      ON o.graph_name = p.graph_name AND o.parent_coordinate = p.coordinate AND o.kind = 'FIELD'
+    JOIN graphitron_occurrence_pivot_slot sl ON sl.graph_name = o.graph_name AND sl.coordinate = o.coordinate
+    JOIN graphitron_field s ON s.graph_name = o.graph_name AND s.coordinate = o.element_coordinate
+   WHERE p.graph_name = ?1
+     AND EXISTS (SELECT 1 FROM graphitron_occurrence o2
+                   JOIN graphitron_occurrence_pivot_slot s2
+                     ON s2.graph_name = o2.graph_name AND s2.coordinate = o2.coordinate
+                  WHERE o2.graph_name = o.graph_name AND o2.parent_coordinate = o.parent_coordinate
+                    AND o2.coordinate <> o.coordinate AND s2.token = sl.token)
+     AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender c
+                      WHERE c.graph_name = d.graph_name AND c.coordinate = d.coordinate AND c.kind <> 'PIVOT')
   )
   ) d
  WHERE d.graph_name = ?1

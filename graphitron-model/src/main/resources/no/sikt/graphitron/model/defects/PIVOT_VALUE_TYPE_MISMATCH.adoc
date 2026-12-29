@@ -1,0 +1,5 @@
+Reported at `value:`, the detail giving the column and its Java type.
+
+Every slot answers the `value:` column's own type. A text column maps to `String` and `ID`, a boolean one to `Boolean`, a number to `Int`, `Float` and `ID`, and a database enum to `String` and `ID`. A scalar of your own is not checked, since its own coercing decides what it takes, and neither is `ID` over a class a converter of yours binds the column to, since `ID` answers the text it gives.
+
+*Next step.* Give the slots a scalar the column maps to, or name another column. See xref:directives/pivot.adoc[`@pivot`].

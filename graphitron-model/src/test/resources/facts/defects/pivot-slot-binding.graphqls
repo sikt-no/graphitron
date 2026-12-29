@@ -44,3 +44,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_pivot", where: "coo
 
 extend schema @assertEmpty(relation: "graphitron_occurrence_pivot_slot", where: "coordinate LIKE 'Translated.%'")
 extend schema @assertEmpty(relation: "graphitron_occurrence_binding", where: "coordinate LIKE 'Translated.%.title_txt'")
+
+# Each is told why, the slot with no token at the @pivot and the column at on:.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "coordinate LIKE 'Translated.%'", rows: """
+  code,                         coordinate
+  PIVOT_SLOT_NOT_IN_VOCABULARY, Translated.wordless
+  COLUMN_UNRESOLVED,            Translated.unknownOn
+  """)

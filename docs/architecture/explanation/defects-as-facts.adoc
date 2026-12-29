@@ -224,7 +224,8 @@ names, and they are facts of their own: rows of `graphitron_defect_detail` at th
 part, the part being that order. A defect naming one thing has one detail at part 0. An `argMapping`
 string's defect names each entry it refuses, one detail per entry at the entry's position, saying
 why that entry is refused, so the refused entries need no relation of their own and the string's
-defect stays the one finding for the mistake. A configuration defect about several ids or columns
+defect stays the one finding for the mistake. A `@pivot`'s defect about its slots has a detail per
+slot, at the slot's position in its type. A configuration defect about several ids or columns
 has a detail per id or column, in name order. A stage writes a defect's details in the same staged
 pass as the defect, after the `graphitron_defect` row they reference.
 

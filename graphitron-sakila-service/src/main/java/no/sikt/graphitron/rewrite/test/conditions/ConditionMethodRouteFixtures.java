@@ -184,4 +184,10 @@ public final class ConditionMethodRouteFixtures {
     public Condition staticBesideInstance(Staff staff, Address address) {
         return DSL.noCondition();
     }
+
+    /** Films with the rows of a table two of whose columns are spelled alike but for case. */
+    public static Condition filmToCaseTwins(no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film film,
+                                            no.sikt.graphitron.rewrite.test.jooq.nodeidfixture.tables.CaseTwins twins) {
+        return twins.ID.eq(film.TITLE);
+    }
 }

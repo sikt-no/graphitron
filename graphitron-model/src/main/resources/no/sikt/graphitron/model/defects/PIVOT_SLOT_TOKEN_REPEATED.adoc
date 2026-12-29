@@ -1,0 +1,5 @@
+Reported at the `@pivot`, the detail giving each slot and its token.
+
+Each slot picks the rows whose `on:` column holds its token. Slots with one token pick the same rows and answer the same value, which is most often a `@field(name:)` copied from one enum value to the next.
+
+*Next step.* Correct the enum values' `@field(name:)` so each slot has a token of its own, or remove the slot too many. See xref:directives/pivot.adoc[`@pivot`].

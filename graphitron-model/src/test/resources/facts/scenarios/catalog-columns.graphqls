@@ -144,3 +144,18 @@ extend schema @assertContains(relation: "sql_referential_constraint", rows: """
   table_schema, table_name,        constraint_name,            referenced_schema, referenced_table, referenced_constraint_name
   public,       describe_hub_leaf, describe_hub_leaf_hub_fkey, public,            describe_hub,     describe_hub_pkey
   """)
+
+# The number classes a column binds to, each once. Text and an enum are none.
+extend schema @assertContains(relation: "sql_number_binding", rows: """
+  class_fqn
+  java.lang.Integer
+  java.lang.Long
+  java.lang.Short
+  java.math.BigDecimal
+  """)
+extend schema @assertAbsent(relation: "sql_number_binding", rows: """
+  class_fqn
+  java.lang.String
+  java.lang.Boolean
+  no.sikt.graphitron.rewrite.test.jooq.public_.enums.MpaaRating
+  """)

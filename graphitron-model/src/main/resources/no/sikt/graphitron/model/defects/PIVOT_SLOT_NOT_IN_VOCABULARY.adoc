@@ -1,0 +1,5 @@
+Reported at the `@pivot`, the detail naming each slot.
+
+With `vocabulary:` a slot takes the enum value of its own name, and that value says which token the slot's rows carry. A slot with no such value has no token.
+
+*Next step.* Add a value of the slot's name to the enum, with `@field(name:)` giving the token where it differs, or rename the slot. Leave `vocabulary:` out where the slots' names are the tokens. See xref:directives/pivot.adoc[`@pivot`].
