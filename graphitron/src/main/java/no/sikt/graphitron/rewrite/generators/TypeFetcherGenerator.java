@@ -28,8 +28,6 @@ import no.sikt.graphitron.rewrite.model.ErrorArmAnswer;
 import no.sikt.graphitron.rewrite.model.ErrorChannel;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
-import no.sikt.graphitron.rewrite.model.JoinStep;
-import no.sikt.graphitron.rewrite.model.On;
 import no.sikt.graphitron.rewrite.model.InputField;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.MutationField;
@@ -904,7 +902,13 @@ public class TypeFetcherGenerator {
                 // the type's $project unit; the alias-pickup read is reified by
                 // FetcherEmitter.bind and collected below.
                 case ChildField.TableField ignored              -> { }
-                case ChildField.TableInterfaceField f           -> builder.addMethod(buildTableInterfaceFieldFetcher(ctx, f, outputPackage));
+                // The single child under a discriminated @table interface is the store's load, taken
+                // above: no read exclusion holds back a single-hop child over participants a
+                // discriminator tells apart, and a filter on one is refused at the coordinate.
+                case ChildField.TableInterfaceField f -> throw new IllegalStateException(
+                    "Graphitron generator bug (discriminated interface child): " + f.qualifiedName()
+                    + " is neither loaded by the store nor refused; the read admission and this"
+                    + " dispatch have drifted");
                 case ChildField.BatchedTableInterfaceField f -> {
                     // The batched twin: the plain batched child's entry point verbatim (the
                     // source shape is Table, so the key lift is the wrap-driven column
@@ -924,7 +928,7 @@ public class TypeFetcherGenerator {
                         ctx.argPathHelpers()));
                 }
                 // ParticipantColumnReferenceField: the value is materialised in the parent record by
-                // the enclosing TableInterfaceField fetcher's discriminator-gated correlated
+                // the enclosing discriminated interface read's discriminator-gated correlated
                 // subselect; the read of it back is reified by FetcherEmitter.bind into a named
                 // source-only method (wrapped in LightFetcher), collected below. No-op arm here.
                 case ChildField.ParticipantColumnReferenceField ignored -> { }
@@ -1871,146 +1875,6 @@ public class TypeFetcherGenerator {
         return builder.build();
     }
 
-
-    /**
-     * Generates the fetcher for a {@link ChildField.TableInterfaceField}.
-     *
-     * <p>Executes a per-parent SQL query: conditions on the single-hop FK join path extracted
-     * from {@code env.getSource()}, then projects all columns via {@code table.asterisk()} plus
-     * the discriminator column so the {@code TypeResolver} can route the result to the correct
-     * concrete type. The classifier guarantees a single-hop FK-derived {@link JoinStep.Hop};
-     * multi-hop and condition-join paths are rejected at classification time.
-     *
-     * <p>Generated code (single-value variant, one-hop FK where child holds the FK):
-     * <pre>{@code
-     * public static Record filmContent(DataFetchingEnvironment env) {
-     *     Record parentRecord = (Record) env.getSource();
-     *     ContentTable table = Tables.CONTENT;
-     *     DSLContext dsl = graphitronContext(env).getDslContext(env);
-     *     Condition condition = DSL.field(DSL.name("FILM_ID")).eq(parentRecord.get(DSL.name("FILM_ID")));
-     *     return dsl
-     *         .select(table.asterisk(), DSL.field(table.getQualifiedName().append(DSL.name("CONTENT_TYPE")), Object.class))
-     *         .from(table)
-     *         .where(condition)
-     *         .fetchOne();
-     * }
-     * }</pre>
-     */
-    private static MethodSpec buildTableInterfaceFieldFetcher(
-            TypeFetcherEmissionContext ctx, ChildField.TableInterfaceField tif, String outputPackage) {
-        var tableRef = tif.returnType().table();
-        var names = GeneratorUtils.ResolvedTableNames.of(tableRef, tif.returnType().returnTypeName(), outputPackage);
-        boolean isList = tif.returnType().wrapper().isList();
-        var valueType = isList ? (TypeName) ParameterizedTypeName.get(RESULT, RECORD) : RECORD;
-
-        var builder = MethodSpec.methodBuilder(tif.name())
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(syncResultType(valueType))
-            .addParameter(ENV, "env");
-
-        builder.beginControlFlow("try");
-        builder.addStatement("$T parentRecord = ($T) env.getSource()", RECORD, RECORD);
-        builder.addCode(GeneratorUtils.declareTableLocal(names, tableRef));
-        String tableLocal = names.tableLocalName();
-
-        builder.addCode(TenantDslEmitter.resolve(ctx, tif, outputPackage).declaration());
-
-        // Build join-path condition. Only the single-hop FK-derived shape is supported;
-        // multi-hop and condition-join paths are caught at classification time.
-        builder.addCode(buildJoinPathCondition(tif.joinPath(), tableRef.tableName()));
-        // Shared discriminator-filter + projection + join assembly (see the launcher's
-        // discriminated arm).
-        builder.addCode(buildTableInterfaceReprojection(ctx, tif.returnType().returnTypeName(), tableRef,
-            tif.participants(), tif.discriminatorColumn(),
-            tif.knownDiscriminatorValues(), List.of(), tableLocal, outputPackage));
-
-        if (isList) {
-            var sortKeys = sortKeyNames(tif.parentTypeName(), tif.name(), outputPackage);
-            builder.addCode(buildOrderByCode(tif.orderBy(), tif.name(), tableLocal, sortKeys));
-            // This fetcher renders its own fixed order, so the methods its path: keys call are
-            // its companions on the same class.
-            var sortKeyMethods = new java.util.LinkedHashMap<String, OrderBySpec.SortKey.Path>();
-            collectSortKeyMethods(sortKeyMethods, List.of(tif.orderBy()), sortKeys);
-            sortKeyMethods.forEach((name, path) ->
-                ctx.addCompanionMethod(no.sikt.graphitron.render.SortKeyFragments.method(name, path, outputPackage)));
-            builder.addStatement("$T payload = step.where(condition).orderBy(orderBy).fetch()", valueType);
-        } else {
-            builder.addStatement("$T payload = step.where(condition).fetchOne()", valueType);
-        }
-        builder.addCode(returnSyncSuccess(valueType, "payload"));
-        builder.nextControlFlow("catch ($T e)", Exception.class);
-        builder.addCode(noChannelCatchArm(outputPackage));
-        builder.endControlFlow();
-
-        return builder.build();
-    }
-
-    /**
-     * Builds the {@code Condition} declaration from a single-hop FK-derived {@link JoinStep.Hop} path
-     * for a {@link ChildField.TableInterfaceField} fetcher.
-     *
-     * <p>The hop's source side is the parent table, target side the child table — by synthesis-time
-     * orientation. The FK-direction question (which end of the catalog FK lives on which side)
-     * was answered once in {@code BuildContext.synthesizeFkJoin} and baked into the slot pair, so
-     * the emitter reads {@code child.<targetSide> = parentRecord.<sourceSide>} uniformly without
-     * re-deriving direction.
-     *
-     * <p>Precondition: the classifier guarantees exactly one FK-derived {@link JoinStep.Hop}
-     * (multi-hop and condition-join paths are rejected at classification time).
-     */
-    private static CodeBlock buildJoinPathCondition(List<JoinStep> joinPath, String childTableName) {
-        var fkJoin = (On.ColumnPairs) ((JoinStep.Hop) joinPath.get(0)).on();
-        var slot = fkJoin.slots().get(0);
-        String childCol        = slot.targetSide().sqlName();
-        String parentRecordCol = slot.sourceSide().sqlName();
-
-        return CodeBlock.builder()
-            .addStatement("$T condition = $T.field($T.name($S)).eq(parentRecord.get($T.name($S)))",
-                CONDITION, DSL, DSL, childCol, DSL, parentRecordCol)
-            .build();
-    }
-
-    /**
-     * The shared read/projection body of the two discriminated-interface consumers that have not
-     * migrated onto the launcher seam ({@link #buildTableInterfaceFieldFetcher} and the service
-     * single-table-interface fetcher in {@link MultiTablePolymorphicEmitter}): a
-     * thin delegate that derives the
-     * {@link no.sikt.graphitron.command.LaunchSource.DiscriminatedTable} arm's data (the
-     * residence split off the schema's joined-table reprojection fold, the branches through the
-     * launcher producer's one assembly) and renders it through the relocated fragment
-     * ({@link no.sikt.graphitron.render.DiscriminatedTableFragments}), so the launcher and the
-     * legacy call sites cannot drift on the assembly.
-     *
-     * <p>Precondition: the caller has declared {@code condition} ({@code Condition}) and
-     * {@code dsl} ({@code DSLContext}) locals and a {@code tableLocal} holding the shared
-     * {@code @table}'s jOOQ instance; the caller finishes the chain
-     * ({@code step.where(condition)…fetch()}).
-     */
-    static CodeBlock buildTableInterfaceReprojection(
-            TypeFetcherEmissionContext ctx, String interfaceTypeName, TableRef tableRef,
-            List<ParticipantRef> participants, ColumnRef discriminatorColumn,
-            List<String> knownDiscriminatorValues, List<ColumnRef> alwaysProject,
-            String tableLocal, String outputPackage) {
-        var schema = ctx.graphitronSchema();
-        var reprojection = schema == null
-            ? no.sikt.graphitron.rewrite.JoinedTableReprojection.EMPTY
-            : schema.joinedTableReprojectionOf(interfaceTypeName);
-        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        var source = new no.sikt.graphitron.command.LaunchSource.DiscriminatedTable(
-            tableRef, discriminatorColumn, knownDiscriminatorValues, reprojection.baseSlice(),
-            no.sikt.graphitron.plan.LauncherCommands.discriminatedBranches(
-                participants, discriminatorColumn, reprojection, units),
-            no.sikt.graphitron.plan.LauncherCommands.selectionRestriction(
-                participants,
-                schema == null ? typeName -> java.util.List.of() : schema::fieldsOf,
-                units));
-        // Neither caller paginates: the child fetcher and the service fetcher return a list or a
-        // single record, so the participants' fields are the fetched field's own.
-        return no.sikt.graphitron.render.DiscriminatedTableFragments.assembly(
-            source, alwaysProject, tableLocal,
-            no.sikt.graphitron.emit.ProjectionCalls.SelectionScope.OWN_FIELDS,
-            no.sikt.graphitron.render.TableAliasFragments.tableAliasesClass(outputPackage));
-    }
 
     /**
      * Projects a multi-table polymorphic field's per-participant filter carriers into the

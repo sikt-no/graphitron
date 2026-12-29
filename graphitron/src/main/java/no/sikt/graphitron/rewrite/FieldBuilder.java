@@ -1491,7 +1491,7 @@ class FieldBuilder {
             // Delivery is leaf identity, the multi-table sibling's rule: list and connection
             // cardinality batch through a DataLoader (isList() answers true for both wrappers,
             // so the fork below needs no Connection disjunct; the launcher's result shape forks
-            // on the wrapper downstream), single cardinality fetches per parent. The sibling's
+            // on the wrapper downstream), and the single child the store loads in one batch too. The sibling's
             // table-bound-participant precondition has no analogue — a discriminated interface
             // rejects non-table implementors at the parse boundary — so cardinality is the whole
             // fork. The batch key is the single FK hop's source side (what the unbatched twin

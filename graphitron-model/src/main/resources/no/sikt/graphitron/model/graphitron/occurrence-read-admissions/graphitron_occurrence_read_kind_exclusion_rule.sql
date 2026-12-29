@@ -31,11 +31,13 @@ SELECT r.graph_name, r.coordinate, 'TABLE_PARTICIPANTS'
                     WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
                       AND x.recognized_by = 'DISCRIMINATOR')
 UNION ALL
--- SINGLE_RECORD: a nullable child producing one record off a row graphitron selected, which the store loads
--- with the inline single child rather than ahead of it, since the store answers a single child absent
--- exactly when its read finds no row and the walk also for a reached row holding nothing, and a split
--- field answers as its inline form. A non-null field is never answered absent, so the two rules answer
--- it alike and the store loads it. Off records handed over, or an object, there is no inline read to join.
+-- SINGLE_RECORD: a nullable child producing one record off a row graphitron selected, other than a row of
+-- participants a discriminator tells apart, which the store loads with the inline single child rather
+-- than ahead of it, since the store answers a single child absent exactly when its read finds no row and
+-- the walk also for a reached row holding nothing, and a split field answers as its inline form. A
+-- non-null field is never answered absent, and a row of participants a discriminator tells apart is absent
+-- only where its read finds none, so the two rules answer both alike and the store loads them. Off records
+-- handed over, or an object, there is no inline read to join.
 SELECT r.graph_name, r.coordinate, 'SINGLE_RECORD'
   FROM graphitron_occurrence_read r
   JOIN graphitron_occurrence_producer p
@@ -48,6 +50,9 @@ SELECT r.graph_name, r.coordinate, 'SINGLE_RECORD'
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND NOT f.non_null
  WHERE r.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
+                    WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
+                      AND x.recognized_by = 'DISCRIMINATOR')
 UNION ALL
 -- PIVOT: a @pivot's row, one record per parent aggregated over the rows its path reaches, which no page
 -- the store loads reads; the walk's batched pivot reads it.

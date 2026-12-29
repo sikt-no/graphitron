@@ -6841,6 +6841,46 @@ class GraphQLQueryTest {
         assertThat(content).isNull();
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void filmContent_twoFilmRows_failsTheFieldRatherThanAnsweringTheFirst() {
+        // Two FILM rows on one film leave filmContent no one row to answer, so the field fails at
+        // run time and neither title reaches the answer; the film itself still answers.
+        int filmId = ownFilmWithContent(List.of("FILM", "FILM"), List.of("OWN (first)", "OWN (second)"));
+        var result = executeRaw(
+            "{ filmById(film_id: [\"" + filmId + "\"]) { filmId filmContent { __typename title } } }");
+        assertThat(result.getErrors()).singleElement()
+            .satisfies(error -> assertThat(error.getPath()).contains("filmContent"));
+        var films = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("filmById");
+        assertThat(films).singleElement().satisfies(film -> {
+            assertThat(film.get("filmId")).isEqualTo(filmId);
+            assertThat(film.get("filmContent")).isNull();
+        });
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void filmContent_acrossSeveralFilms_runsOneChildStatement() {
+        // Each film answers its own FILM row, or null where it has none, out of one statement for the
+        // whole batch rather than one per film.
+        int withContent = ownFilmWithContent(List.of("FILM", "PODCAST"), List.of("OWN (batched)", "OWN (podcast)"));
+        int without = ownFilmWithContent(List.of(), List.of());
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("{ filmById(film_id: [\"" + withContent + "\", \"" + without + "\"]) {"
+            + " filmId filmContent { __typename title } } }");
+        assertThat(QUERY_COUNT.get()).as("the parent lookup and one child statement for both films").isEqualTo(2);
+        var films = (List<Map<String, Object>>) data.get("filmById");
+        assertThat(films).hasSize(2);
+        for (var film : films) {
+            if (Integer.valueOf(withContent).equals(film.get("filmId"))) {
+                assertThat((Map<String, Object>) film.get("filmContent"))
+                    .containsEntry("__typename", "FilmContent").containsEntry("title", "OWN (batched)");
+            } else {
+                assertThat(film.get("filmContent")).isNull();
+            }
+        }
+    }
+
     // ===== the discriminated interface child, batched =====
     //
     // filmContents is the list-cardinality sibling of filmContent above, so it classifies

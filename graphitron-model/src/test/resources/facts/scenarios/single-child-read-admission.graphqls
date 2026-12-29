@@ -1,4 +1,4 @@
-# Which split single children off a selected row the store loads and which it holds back, each field
+# Which single children read off a selected row the store loads and which it holds back, each field
 # paired with the near miss beside it.
 #
 # A non-null single child is never answered absent, so the store's rule and the walk's answer it alike
@@ -7,11 +7,19 @@
 # than answering the first. Film.language, the same hop nullable, is held back (SINGLE_RECORD): the walk
 # answers it absent also where the row it reaches holds nothing, and it is loaded with the inline single
 # child. A @pivot's row is no page the store loads, nullable or not: Film.titlesRequired is held back
-# (PIVOT), and Film.titles both PIVOT and SINGLE_RECORD.
+# (PIVOT), and Film.titles both PIVOT and SINGLE_RECORD. A nullable single child over participants a
+# discriminator tells apart, Film.content, is absent only where its read finds no row, in the walk as in
+# the store, so it is loaded.
 
 type Language @table(name: "language") { name: String }
 type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
 type Texts { nno: String nob: String }
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  title: String @field(name: "TITLE")
+}
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  title: String @field(name: "TITLE")
+}
 
 type Film @table(name: "film") {
   languageRequired: Language! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
@@ -21,12 +29,14 @@ type Film @table(name: "film") {
     @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
   titles: Texts @splitQuery
     @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  content: Content @reference(path: [{key: "content_film_id_fkey"}])
 }
 
 type Query { films: [Film!]! }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coordinate LIKE 'Film.%'", rows: """
   coordinate
+  Film.content
   Film.inventoryRequired
   Film.language
   Film.languageRequired

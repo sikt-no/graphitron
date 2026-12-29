@@ -508,7 +508,7 @@ class EmissionCensusTest {
                 "EventStream.eventsTitled", "FanOwner.fanItemsConnection", "Film.actorsByCondition",
                 "Film.actorsConnection", "Film.actorsExceptEdFaceted", "Film.actorsFaceted",
                 "Film.actorsOrderedBySplit", "Film.actorsOrderedConnection", "Film.actorsViaJunctionCondition",
-                "Film.castCategoryFilmCounts", "Film.filmContents", "Film.filmContentsByFilmTitle",
+                "Film.castCategoryFilmCounts", "Film.filmContent", "Film.filmContents", "Film.filmContentsByFilmTitle",
                 "Film.filmContentsConnection", "Film.filmContentsFaceted", "Film.info.cast",
                 "Film.info.castFaceted", "Film.soleInventory", "Film.stock.items", "FilmActor.categoryFilmCounts", "FilmInventory.films",
                 "Inventory.filmCardData.film", "Inventory.filmCardDataMaybeMissing.film", "Language.films",
@@ -570,12 +570,13 @@ class EmissionCensusTest {
             // Each read counts under every exclusion that holds for it, the store stating them all.
             // One record of a nullable field off a parent the store selected, which it loads with the
             // inline single child rather than ahead of it; a non-null one, Customer.addressSplitRequired
-            // and Film.soleInventory, is loaded. One under records a producer handed is the KEY and
+            // and Film.soleInventory, is loaded, and so is one over participants a discriminator tells
+            // apart, Film.filmContent. One under records a producer handed is the KEY and
             // TABLE_PARTICIPANTS exclusions' below.
             .containsEntry("SINGLE_RECORD", List.of(
                 "Category.parentRef", "ConverterCampus.organisation", "Customer.addressSplit",
                 "Customer.storeAddressSplit", "DivergedRefChild.polyOrg", "DivergedRefChild.splitOrganisation",
-                "FanAlpha.targetLoaded", "FanBeta.targetLoaded", "Film.filmContent", "Film.firstByCondition",
+                "FanAlpha.targetLoaded", "FanBeta.targetLoaded", "Film.firstByCondition",
                 "Film.firstMemberViaJunction", "Film.pricesSplit", "Film.sameRowSplit", "Film.titleTranslationsSplit",
                 "PivotNestingHost.languageNamesSplit", "PresenceHost.detailSplit",
                 "SplitFilterParent.targetSplit", "Store.contact", "Store.manager"))
