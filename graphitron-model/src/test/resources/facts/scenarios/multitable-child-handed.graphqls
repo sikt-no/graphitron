@@ -1,0 +1,43 @@
+"A field read off an object a service returns, over a union whose members sit on tables of their own: the member the field names hands over address records, and each occupant is reached from them by a path of its own, as under a table-bound address. Each member is needed from the address table, bound, filtered and lifted on its own table."
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
+union AddressOccupant = Customer | Staff
+
+# A plain class whose addresses() returns AddressRecords, the table the union's members hang off.
+type OccupantsBatchPayload {
+  occupants(name: String @field(name: "first_name")): [AddressOccupant!]! @field(name: "addresses")
+}
+
+type Query {
+  occupantsBatch: [OccupantsBatchPayload!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.OccupantsBatchPayloadService", method: "occupantsBatch"})
+}
+
+# Each member is needed from the records' table, the object being no table's row, and lands on its own.
+extend schema @expectEquals(relation: "graphitron_path_need_table", where: "coordinate = 'Query.occupantsBatch.occupants'", rows: """
+  coordinate,                     target_type, rule,              start_table, landing_table
+  Query.occupantsBatch.occupants, Customer,    fieldMemberHanded, address,     customer
+  Query.occupantsBatch.occupants, Staff,       fieldMemberHanded, address,     staff
+  """)
+# No need on the union itself starts on the object besides.
+extend schema @assertEmpty(relation: "graphitron_path_need_object", where: "coordinate = 'Query.occupantsBatch.occupants'")
+
+# A lift per member from the one source key, starting at the address table: the handed records are
+# found by their key first, so an address whose row is gone reaches no occupant.
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "coordinate = 'Query.occupantsBatch.occupants'", rows: """
+  coordinate,                     landing_type, origin, walks_path, start
+  Query.occupantsBatch.occupants, Customer,     SOURCE, TRUE,       KEY_TABLE
+  Query.occupantsBatch.occupants, Staff,        SOURCE, TRUE,       KEY_TABLE
+  """)
+
+# Bound on each member's table, where the argument filters.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_table", where: "coordinate = 'Query.occupantsBatch.occupants'", rows: """
+  coordinate,                     bound
+  Query.occupantsBatch.occupants, public.customer
+  Query.occupantsBatch.occupants, public.staff
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_filter_term", where: "coordinate = 'Query.occupantsBatch.occupants(name:)'", rows: """
+  coordinate,                           table_name
+  Query.occupantsBatch.occupants(name:), customer
+  Query.occupantsBatch.occupants(name:), staff
+  """)

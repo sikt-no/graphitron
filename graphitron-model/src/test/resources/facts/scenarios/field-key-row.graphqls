@@ -293,9 +293,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lift", where: "orig
   Query.recentlyCreatedFilmsBatched.films,  Film,             KEY_TABLE
   Query.nestedRecentlyCreatedFilms.films,   Film,             KEY_TABLE
   Query.serviceFilmById.film,               Film,             KEY_TABLE
-  Query.occupantsBatch.occupants,           AddressOccupant,  KEY_TABLE
+  Query.occupantsBatch.occupants,           Customer,         KEY_TABLE
+  Query.occupantsBatch.occupants,           Staff,            KEY_TABLE
   Query.schemaAEvents.events,               Event,            KEY_TABLE
-  Query.handedReferredFilm.film,            FilmReferrer,     KEY_TABLE
+  Query.handedReferredFilm.film,            Content,          KEY_TABLE
+  Query.handedReferredFilm.film,            Inventory,        KEY_TABLE
   Query.referredFilm.referrer,              Content,          KEY_TABLE
   Query.referredFilm.referrer,              Inventory,        KEY_TABLE
   Query.referredFilm.referrers,             Content,          KEY_TABLE
@@ -407,7 +409,9 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_reach",
 
 # The first hop of each need of an occurrence, where it joins on columns with no condition, and how
 # many steps its path takes. Film.conditionedActors' first hop carries a condition, so it has no row;
-# Query.referredFilm.referrer has a need per member, each opening on a hop from film, so a row each.
+# Query.referredFilm.referrer has a need per member, each opening on a hop from film, so a row each;
+# so do Query.handedReferredFilm.film and Query.occupantsBatch.occupants, from the film and address
+# records a member of the object hands over.
 extend schema @expectEquals(relation: "graphitron_occurrence_first_hop", rows: """
   coordinate,                       target_type, position, hops
   Category.children,                Category,    0,        1
@@ -423,6 +427,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_first_hop", rows: "
   Query.filmBox.details.language,   Language,    0,        1
   Query.filmDetailsBatch.inventories, Inventory, 0,        1
   Query.filmDetailsBatch.language,  Language,    0,        1
+  Query.handedReferredFilm.film,    Content,     0,        1
+  Query.handedReferredFilm.film,    Inventory,   0,        1
+  Query.occupantsBatch.occupants,   Customer,    0,        1
+  Query.occupantsBatch.occupants,   Staff,       0,        1
   Query.referredFilm.referrer,      Content,     0,        1
   Query.referredFilm.referrer,      Inventory,   0,        1
   Query.referredFilm.referrers,     Content,     0,        1

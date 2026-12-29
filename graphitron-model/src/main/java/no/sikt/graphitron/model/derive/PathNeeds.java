@@ -35,7 +35,8 @@ import static org.jooq.impl.DSL.name;
  * takes overriding every other rule on its occurrence. A field reaches its target where the target has a table of its own
  * and is no interface, or is an interface carrying {@code @discriminate}, whose page is read off its
  * own table whether its participants share it or sit on tables of their own; each member with a table
- * of a multi-table interface or a union; and otherwise its target type itself, landing on its start, or on no table
+ * of a multi-table interface or a union, starting on the table of the records a member of an object
+ * hands over where the field is read off an object and so has no source table; and otherwise its target type itself, landing on its start, or on no table
  * where its declaration writes a path, a reader asking the join path where such a field lands. An
  * argument copies its field's needs, starting where the field lands for each type, where its join
  * path reaches for a field that writes a path; under a field with no needs, a root field with no
@@ -163,7 +164,9 @@ public final class PathNeeds {
 
     /**
      * Stages one depth's needs that start on an object: a field read off an object source needs its
-     * target type, starting on the class the source names.
+     * target type, starting on the class the source names. Not where the field needs each participant
+     * from the records a member of the object hands over, the {@code fieldMemberHanded} claims staged
+     * on the table side: those needs are its own, and one on its target besides would lift it again.
      */
     private static void fillObject(DSLContext dsl, String graph, int depth) {
         var o = GRAPHITRON_OCCURRENCE.as("o");
@@ -178,7 +181,10 @@ public final class PathNeeds {
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
                 ft.FIELD_NAME.eq(f.FIELD_NAME))
-            .where(o.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth), o.KIND.eq("FIELD")));
+            .where(o.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth), o.KIND.eq("FIELD"))
+            .andNotExists(dsl.selectOne().from(RuleText.staged(GRAPHITRON_PATH_NEED_TABLE).as("h"))
+                .where(at("h", GRAPHITRON_PATH_NEED_TABLE.COORDINATE).eq(o.COORDINATE),
+                    at("h", GRAPHITRON_PATH_NEED_TABLE.RULE).eq(inline("fieldMemberHanded")))));
     }
 
     /**

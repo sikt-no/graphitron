@@ -500,7 +500,7 @@ participants a discriminator tells apart on the table they share, as that interf
 one lift per participant table, landing as the participant the table tells apart. A child over
 participants on tables of their own, a union or an interface whose members each have a need of their
 own, starts one lift per need from its one source key, landing as that need's participant, so
-`Address.occupants` over `Customer | Staff` lands as `Customer` and as `Staff`. The lifts of one
+`Address.occupants` over `Customer | Staff` lands as `Customer` and as `Staff`. The same child read off an object, through the one member of its class that hands over address records, needs each member from those records' table, the object being no table's row, and lifts the same way, its path and any `@referenceFor` followed from there. The lifts of one
 coordinate over several tables are one page, which a reader renders as one statement; until one
 does, the read over the participants stays the walk's.
 

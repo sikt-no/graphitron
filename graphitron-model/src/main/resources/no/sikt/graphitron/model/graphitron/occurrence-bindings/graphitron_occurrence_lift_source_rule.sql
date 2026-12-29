@@ -13,7 +13,7 @@
 -- so a hop from a table to itself is read the right way round. Off records handed over, a key of the
 -- source read off their columns starts at its own table whatever the hop: the handed rows are found
 -- by their key first, so a handed key whose row is gone misses as a row the path reaches nothing from
--- does.
+-- does. So does a key of the source a member of an object hands over, its records handed too.
 SELECT k.graph_name,
        k.coordinate,
        COALESCE(n.target_type, ft.target_type_name) AS landing_type,
@@ -28,6 +28,7 @@ SELECT k.graph_name,
                             AND ck.side = CASE WHEN k.key_of = 'TARGET' THEN 'TO' ELSE 'FROM' END
                             AND ck.key_source_name = k.key_source_name AND ck.key_schema = k.key_schema
                             AND ck.key_table = k.key_table AND ck.key_constraint = k.key_constraint)
+                 AND NOT (k.read = 'ACCESSOR' AND k.key_of = 'SOURCE')
                  AND NOT (k.read = 'COLUMNS' AND k.key_of = 'SOURCE'
                           AND (EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
                                         WHERE st.graph_name = k.graph_name AND st.coordinate = k.coordinate

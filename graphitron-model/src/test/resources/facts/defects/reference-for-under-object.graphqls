@@ -1,0 +1,39 @@
+# A @referenceFor on a field read off an object a service returns is followed from the records the
+# member the field names hands over, here film's, as it is under a table-bound parent. A condition
+# typed for tables the path does not depart from draws NO_ROUTE_FROM_DEPARTURE, and a key that does
+# not reach its member NO_ROUTE_TO_TARGET, at the field. The same union over a route that holds, a
+# key from film to language and inventory's own foreign key to film, draws neither.
+
+type Language @table(name: "language") { name: String }
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }
+union Broken = Language | Actor
+union Routed = Language | Inventory
+
+type HandedBroken {
+  film: Broken
+    @referenceFor(type: "Language", path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "customerToAddress"}}])
+    @referenceFor(type: "Actor", path: [{key: "film_language_id_fkey"}])
+}
+
+type HandedRouted {
+  film: Routed @referenceFor(type: "Language", path: [{key: "film_language_id_fkey"}])
+}
+
+type Query {
+  broken: HandedBroken @service(service: {className: "no.sikt.graphitron.rewrite.test.services.HandedFilmService", method: "make"})
+  routed: HandedRouted @service(service: {className: "no.sikt.graphitron.rewrite.test.services.HandedFilmService", method: "make"})
+}
+
+# Each member is needed from film, the records' table, so its path is followed and judged.
+extend schema @expectEquals(relation: "graphitron_path_need_table", where: "coordinate = 'Query.broken.film'", rows: """
+  coordinate,        target_type, rule,              start_table, landing_table
+  Query.broken.film, Actor,       fieldMemberHanded, film,        actor
+  Query.broken.film, Language,    fieldMemberHanded, film,        language
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "coordinate LIKE 'Handed%'", rows: """
+  code,                    coordinate
+  NO_ROUTE_FROM_DEPARTURE, HandedBroken.film
+  NO_ROUTE_TO_TARGET,      HandedBroken.film
+  """)

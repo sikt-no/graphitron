@@ -15221,6 +15221,7 @@ INSERT INTO graphitron_path_need_precedence VALUES
   ('recordParameter', 'occurrence-depths', 10, FALSE),
   ('fieldTableBound', 'occurrence-depths', 20, FALSE),
   ('fieldMember', 'occurrence-depths', 30, FALSE),
+  ('fieldMemberHanded', 'occurrence-depths', 35, FALSE),
   ('fieldUnbound', 'occurrence-depths', 40, FALSE),
   ('argumentCopy', 'occurrence-depths', 50, FALSE),
   ('argumentTableBound', 'occurrence-depths', 60, FALSE),
