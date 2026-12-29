@@ -10,6 +10,9 @@
 # LanguageColumnPayload.code writes @field(name:), so it names a column, and one language lacks.
 # An update's payload id is read the same way: Mutation.updateLanguagePayload draws
 # NODE_ID_TARGET_UNRESOLVED and Mutation.updateCategoryPayload NODE_ID_TARGET_AMBIGUOUS.
+# With a @reference the id is that of the row its path reaches, so the path's table is the one judged:
+# Mutation.updateFilmLanguage's is language, UNRESOLVED, and Mutation.updateFilmCategory's category,
+# AMBIGUOUS, though film, written, has its one node. A path that ends nowhere is ELEMENT_UNRESOLVED alone.
 #
 # The near misses draw nothing: Mutation.dropFilmPayload's and Mutation.updateFilmPayload's payload id
 # over film, which one node declares itself over, and Mutation.dropCategoryNamed's and
@@ -41,6 +44,9 @@ type FilmIdPayload { id: ID }
 type LanguageUpdatedPayload { id: ID }
 type CategoryUpdatedPayload { id: ID }
 type SharedIdPayload { id: ID }
+type FilmLanguagePayload { languageId: ID @reference(path: [{key: "film_language_id_fkey"}]) }
+type FilmCategoryPayload { categoryId: ID @reference(path: [{table: "film_category"}, {table: "category"}]) }
+type FilmNowherePayload { languageId: ID @reference(path: [{key: "no_such_key"}]) }
 type LanguageColumnPayload { code: ID @field(name: "no_such") }
 type CategoryNamedPayload { id: ID @nodeId(typeName: "CategoryAlias") }
 
@@ -51,6 +57,9 @@ type Mutation {
   dropCategoryPayload(in: CategoryKeyInput!): CategoryIdPayload @mutation(typeName: DELETE, table: "category")
   updateLanguagePayload(in: LanguageUpdateInput!): LanguageUpdatedPayload @mutation(typeName: UPDATE, table: "language")
   updateCategoryPayload(in: CategoryUpdateInput!): CategoryUpdatedPayload @mutation(typeName: UPDATE, table: "category")
+  updateFilmLanguage(in: FilmUpdateInput!): FilmLanguagePayload @mutation(typeName: UPDATE, table: "film")
+  updateFilmCategory(in: FilmUpdateInput!): FilmCategoryPayload @mutation(typeName: UPDATE, table: "film")
+  updateFilmNowhere(in: FilmUpdateInput!): FilmNowherePayload @mutation(typeName: UPDATE, table: "film")
   dropLanguageShared(in: LanguageKeyInput!): SharedIdPayload @mutation(typeName: DELETE, table: "language")
   addLanguageColumn(in: LanguageInput!): LanguageColumnPayload @mutation(typeName: INSERT, table: "language")
 
@@ -68,6 +77,9 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   NODE_ID_TARGET_AMBIGUOUS,  Mutation.dropCategoryPayload
   NODE_ID_TARGET_UNRESOLVED, Mutation.updateLanguagePayload
   NODE_ID_TARGET_AMBIGUOUS,  Mutation.updateCategoryPayload
+  NODE_ID_TARGET_UNRESOLVED, Mutation.updateFilmLanguage
+  NODE_ID_TARGET_AMBIGUOUS,  Mutation.updateFilmCategory
+  ELEMENT_UNRESOLVED,        FilmNowherePayload.languageId
   NODE_ID_TARGET_UNRESOLVED, Mutation.dropLanguageShared
   COLUMN_UNRESOLVED,         SharedIdPayload.id
   COLUMN_UNRESOLVED,         LanguageColumnPayload.code

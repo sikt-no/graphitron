@@ -154,7 +154,9 @@ SELECT e.graph_name,
 UNION ALL
 -- A write's ID return with neither @nodeId nor @field, or such an ID field of the payload it returns (a
 -- type bound to no table), names no node its id is: UNRESOLVED over a table no node declares itself
--- over, AMBIGUOUS over one several nodes do. Reported at the @mutation, the occurrence in the detail.
+-- over, AMBIGUOUS over one several nodes do. The table is the one written, or the one a @reference on
+-- the field ends on; a path ending nowhere has its own defect. Reported at the @mutation, the
+-- occurrence in the detail.
 -- The two sites are one derived source so the rule's union stays shallow.
 SELECT s.graph_name,
        s.source_name,
@@ -186,10 +188,16 @@ SELECT s.graph_name,
          WHERE pw.graph_name = ?1 AND o.kind = 'FIELD'
            AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                             WHERE b.graph_name = f.graph_name AND b.type_name = f.type_name)) s
+  LEFT JOIN graphitron_join_path jp
+    ON jp.graph_name = s.graph_name AND jp.coordinate = s.coordinate AND jp.target_type = 'ID'
   LEFT JOIN graphitron_node_table nt
-    ON nt.graph_name = s.graph_name AND nt.table_source_name = s.table_source_name
-   AND nt.table_schema = s.table_schema AND nt.table_name = s.table_name
+    ON nt.graph_name = s.graph_name AND nt.table_source_name = COALESCE(jp.target_source_name, s.table_source_name)
+   AND nt.table_schema = COALESCE(jp.target_schema, s.table_schema)
+   AND nt.table_name = COALESCE(jp.target_table, s.table_name)
  WHERE (nt.table_name IS NULL OR nt.node_count > 1)
+   AND (jp.target_table IS NOT NULL
+        OR NOT EXISTS (SELECT 1 FROM graphitron_join_path_claim pc
+                        WHERE pc.graph_name = s.graph_name AND pc.element_coordinate = s.element_coordinate))
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = s.graph_name AND x.coordinate = s.element_coordinate)
 UNION ALL

@@ -3,12 +3,16 @@
 # id answers null. RefersPayload's fields reach film from inventory, filmId over the one foreign key
 # between the tables and viaPath over the @reference it writes, under an insert, an update and a delete.
 # CategoryPayload.parentId reaches category from category, over the key the table holds to itself: read as
-# the written row's own id it would answer the wrong category. StrayPayload.filmId writes a path ending
+# the written row's own id it would answer the wrong category. PathOnlyPayload.filmId writes the
+# path and no @nodeId, and is the id of the node the path ends on all the same, never the written row's.
+# InheritsPayload.filmId declares no path of its own, its interface's field writing one, and is
+# refused at that path, NO_ROUTE_TO_TARGET.
+# StrayPayload.filmId writes a path ending
 # on store, so no path reaches film whatever foreign key joins it: the id is WRITE_ID_OF_ANOTHER_TABLE,
 # and that alone. An id a level further down is not judged here: the object holding it,
 # NestedPayload.refs, is refused itself.
 #
-# The near misses draw nothing: RefersPayload.id is the written row's own id;
+# The near misses draw nothing: RefersPayload.id and PathOnlyPayload.id are the written row's own id;
 # WholePayload.film returns the node itself, whose id is read with it; and Mutation.addInventoryRow
 # returns the written row, whose film field is an id read off that row's table.
 
@@ -35,6 +39,9 @@ type CategoryPayload {
   id: ID @nodeId(typeName: "Category")
   parentId: ID @nodeId(typeName: "Category") @reference(path: [{key: "category_parent_category_id_fkey"}])
 }
+type PathOnlyPayload { filmId: ID @reference(path: [{key: "inventory_film_id_fkey"}]) id: ID }
+interface RefersToFilm { filmId: ID @reference(path: [{key: "inventory_film_id_fkey"}]) }
+type InheritsPayload implements RefersToFilm { filmId: ID }
 type StrayPayload { filmId: ID @nodeId(typeName: "Film") @reference(path: [{key: "inventory_store_id_fkey"}]) }
 type NestedPayload { refs: Refs }
 type Refs { filmId: ID @nodeId(typeName: "Film") }
@@ -49,6 +56,9 @@ type Mutation {
   dropInventory(in: InventoryKeyInput!): RefersPayload @mutation(typeName: DELETE, table: "inventory")
   addInventoryWhole(in: InventoryInput!): WholePayload @mutation(typeName: INSERT, table: "inventory")
   addCategory(in: CategoryInput!): CategoryPayload @mutation(typeName: INSERT, table: "category")
+  addInventoryPathOnly(in: InventoryInput!): PathOnlyPayload @mutation(typeName: INSERT, table: "inventory")
+  moveInventoryPathOnly(in: InventoryMoveInput!): PathOnlyPayload @mutation(typeName: UPDATE, table: "inventory")
+  addInventoryInherits(in: InventoryInput!): InheritsPayload @mutation(typeName: INSERT, table: "inventory")
   addInventoryStray(in: InventoryInput!): StrayPayload @mutation(typeName: INSERT, table: "inventory")
   addInventoryNested(in: InventoryInput!): NestedPayload @mutation(typeName: INSERT, table: "inventory")
   addInventoryRow(in: InventoryInput!): Inventory @mutation(typeName: INSERT)
@@ -59,6 +69,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   HANDED_ID_OVER_PATH_UNSUPPORTED, RefersPayload.filmId
   HANDED_ID_OVER_PATH_UNSUPPORTED, RefersPayload.viaPath
   HANDED_ID_OVER_PATH_UNSUPPORTED, CategoryPayload.parentId
+  HANDED_ID_OVER_PATH_UNSUPPORTED, PathOnlyPayload.filmId
+  NO_ROUTE_TO_TARGET,              RefersToFilm.filmId
   WRITE_ID_OF_ANOTHER_TABLE,       StrayPayload.filmId
   WRITE_RESULT_HOLDS_ONLY_KEYS,    NestedPayload.refs
   """)
@@ -70,4 +82,13 @@ extend schema @expectEquals(relation: "graphitron_defect_detail",
   HANDED_ID_OVER_PATH_UNSUPPORTED, Film
   HANDED_ID_OVER_PATH_UNSUPPORTED, Category
   WRITE_ID_OF_ANOTHER_TABLE,       film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type_over_table",
+    where: "coordinate LIKE 'Mutation.%PathOnly.%'", rows: """
+  coordinate,                            node_type_name, basis
+  Mutation.addInventoryPathOnly.filmId,  Film,           TARGET_TABLE_NODE_TYPE
+  Mutation.addInventoryPathOnly.id,      Inventory,      WRITTEN_TABLE_NODE_TYPE
+  Mutation.moveInventoryPathOnly.filmId, Film,           TARGET_TABLE_NODE_TYPE
+  Mutation.moveInventoryPathOnly.id,     Inventory,      WRITTEN_TABLE_NODE_TYPE
   """)
