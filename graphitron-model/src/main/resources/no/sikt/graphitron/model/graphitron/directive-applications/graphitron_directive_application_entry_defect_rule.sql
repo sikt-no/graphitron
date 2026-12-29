@@ -10,6 +10,24 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                     WHERE m.graph_name = da.graph_name AND m.source_name = da.source_name
                       AND m.source_line = da.source_line AND m.source_column = da.source_column))
 UNION ALL
+-- A @mutation on a field of any type but the one the schema binds as its mutation root, at the
+-- @mutation as written: a write runs as a top-level mutation field, so anywhere else the directive
+-- names a write nothing would run, and reading it as no claim would ignore what the author wrote.
+SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
+       'MUTATION_MISPLACED' AS code, da.coordinate AS detail, 'directive-applications' AS stage
+  FROM graphitron_directive_application_authored da
+  -- The application's parent entry is the field definition it was written on.
+  JOIN graphql_ast_entry e
+    ON e.graph_name = da.graph_name AND e.source_name = da.source_name
+   AND e.source_line = da.source_line AND e.source_column = da.source_column
+  JOIN graphql_ast_field_definition_entry d
+    ON d.graph_name = e.graph_name AND d.source_name = e.source_name
+   AND d.source_line = e.parent_line AND d.source_column = e.parent_column
+ WHERE da.graph_name = ?1 AND (da.directive_name = 'mutation'
+   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
+                    WHERE ro.graph_name = d.graph_name AND ro.operation = 'MUTATION'
+                      AND ro.type_name = d.type_name))
+UNION ALL
 -- A @condition with no method to call, at the @condition as written: no condition: argument, or one
 -- naming no className or no method. The predicate is the method's, and @condition defaults neither
 -- name, so there is none. Read off the references code-references wrote, which hold a row only where a

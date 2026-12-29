@@ -19022,6 +19022,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    '@routine with @lookupKey on one field, at the root or as a step of a split child''s path, classifies but graphitron does not generate it yet.'),
   ('MUTATION_WITHOUT_VERB', 'error', 'GRAPHITRON', 'GRAPHITRON_MUTATION_WITHOUT_VERB',
    '@mutation names the write graphitron generates by its typeName, and without one there is no write to generate.'),
+  ('MUTATION_MISPLACED', 'error', 'GRAPHITRON', 'GRAPHITRON_MUTATION_MISPLACED',
+   '@mutation names a write graphitron runs as a field of the mutation root, so on a field of any other type there is no write it would run.'),
   ('CONDITION_WITHOUT_METHOD', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_WITHOUT_METHOD',
    'A condition adds the predicate of the method it names by className and method, on a @condition or on a path element, and neither name has a default, so without both there is no predicate to add.'),
   ('NODE_ID_TABLE_WITHOUT_RECORD', 'error', 'UNSUPPORTED', 'GRAPHITRON_NODE_ID_TABLE_WITHOUT_RECORD',

@@ -1,0 +1,40 @@
+# A write runs as a field of the mutation root, so a @mutation anywhere else names a write nothing
+# would run: on a Query field, and on a field of a table-bound type whatever it returns, a scalar or
+# a type over a @reference, it draws MUTATION_MISPLACED at the @mutation, and so on a type nothing
+# in the schema reaches, the misplacement being the declaration's whoever reads it. The same
+# @mutation on a field of Mutation, written there or in an extension of it, draws nothing.
+
+type Language @table(name: "language") { name: String }
+
+type Film @table(name: "film") {
+  title: String
+  retitle: String @mutation(typeName: INSERT, table: "film")
+  language: Language @reference(path: [{key: "film_language_id_fkey"}]) @mutation(typeName: INSERT, table: "film")
+}
+
+input FilmInput @table(name: "film") { title: String }
+
+type Unreached {
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+}
+
+type Query {
+  films: [Film!]!
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+}
+
+type Mutation {
+  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+}
+
+extend type Mutation {
+  createAnotherFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'MUTATION_MISPLACED'", rows: """
+  coordinate
+  Film.retitle
+  Film.language
+  Query.addFilm
+  Unreached.addFilm
+  """)

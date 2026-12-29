@@ -1,0 +1,5 @@
+Reported at the `@mutation`.
+
+A `@mutation` generates a write, and a write runs as a field of the mutation root, the type the schema binds as `mutation`. On a field of any other type, a `Query` field or a field of a type a query or a mutation returns, there is no write it would run.
+
+*Next step.* Move the field to the mutation root, `type Mutation` or `extend type Mutation`, or the type named by `schema { mutation: ... }`. To read data on the other type, remove the `@mutation`. xref:directives/mutation.adoc[`@mutation`] describes the writes.
