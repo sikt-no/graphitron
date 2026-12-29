@@ -1,8 +1,9 @@
 # A payload field over a global table, read from a tenant's film a write handed back, would find that
 # film's row on the key with no tenant: TENANT_ROW_TO_GLOBAL_UNSUPPORTED at the field, once though two
 # writes return the payload, and so under the film record a @service hands a type without @table (its call
-# is unrouted, naming no tenant). The near misses
-# draw nothing: films, the tenant's own rows, read at the tenant; ids, which reads no table; the
+# is unrouted, naming no tenant), and under the one an @externalField of a tenant's inventory does. The near
+# misses draw nothing: films, the tenant's own rows, read at the tenant, as the actors and the films below
+# what an @externalField hands over are; ids, which reads no table; the
 # language reached through the film's own type, which carries the film's language_id to the global table;
 # and addLanguage's payload, whose written table is global.
 
@@ -25,10 +26,24 @@ type FilmsPayload {
   ids: [ID!]! @nodeId(typeName: "Film")
 }
 type FilmCard { language: Language @reference(path: [{key: "film_language_id_fkey"}]) }
+type FilmLift {
+  filmId: Int @field(name: "film_id")
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  actors: [FilmActor!]! @reference(path: [{key: "film_actor_film_id_fkey"}])
+}
+type FilmBundle { films: [Film!]! }
+type FilmActor @table(name: "film_actor") { actorId: Int @field(name: "actor_id") }
+type Inventory @table(name: "inventory") {
+  filmRef: FilmLift
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+  filmBundle: FilmBundle
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+}
 type LanguagePayload { language: Language }
 
 type Query {
   languages: [Language!]!
+  inventories(filmId: Int! @field(name: "film_id")): [Inventory!]!
   card: FilmCard
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
 }
@@ -43,6 +58,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,                             coordinate
   TENANT_ROW_TO_GLOBAL_UNSUPPORTED, FilmsPayload.languages
   TENANT_ROW_TO_GLOBAL_UNSUPPORTED, FilmCard.language
+  TENANT_ROW_TO_GLOBAL_UNSUPPORTED, FilmLift.language
   UNROUTED_SERVICE_CALL,            Query.card
   """)
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'TENANT_ROW_TO_GLOBAL_UNSUPPORTED'", rows: """
@@ -58,6 +74,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_connection",
   Mutation.renameFilms,                ROUTED
   Mutation.renameFilms.films,          INHERIT
   Mutation.renameFilms.languages,      UNSCOPED
+  """)
+extend schema @expectEquals(relation: "graphitron_occurrence_connection",
+    where: "coordinate LIKE 'Inventory.%'", rows: """
+  coordinate,                  outcome
+  Inventory.filmRef.language,  UNSCOPED
+  Inventory.filmRef.actors,    INHERIT
+  Inventory.filmBundle.films,  INHERIT
   """)
 extend schema @assertContains(relation: "graphitron_occurrence_lift", rows: """
   coordinate,                          path_target_type, start

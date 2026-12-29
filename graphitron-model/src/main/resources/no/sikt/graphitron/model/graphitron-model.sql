@@ -18589,7 +18589,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('TENANT_FAN_OUT_NESTED_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_NESTED_UNSUPPORTED',
    'A field of a type nested under a global table reaches a tenant''s rows by a key landing on the tenant column, which is not routed by the parent row''s tenant yet: declare the field on a type with its own @table, or read the rows through an argument naming the tenant.'),
   ('TENANT_ROW_TO_GLOBAL_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_ROW_TO_GLOBAL_UNSUPPORTED',
-   'A field reads a global table from a tenant''s records a write or a @service handed it, and would look those records up without the tenant, in the wrong database: read it through a field returning the records'' own @table type instead.'),
+   'A field reads a global table from a tenant''s records a write, a @service or an @externalField handed it, and would look those records up without the tenant, in the wrong database: read it through a field returning the records'' own @table type instead.'),
   ('TENANT_FAN_OUT_INLINE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_INLINE_UNSUPPORTED',
    'A field whose foreign key reaches a tenant''s rows from a global table is routed by its parent row''s tenant, and needs @splitQuery until its producer is emitted from the store: write @splitQuery on the field.'),
   ('BUILD_NODE_ID_LIST_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_BUILD_NODE_ID_LIST_UNSUPPORTED',

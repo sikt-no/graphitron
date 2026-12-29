@@ -2,11 +2,11 @@
 -- for a child read in a query of its own over a global table that needs a tenant's rows to find it. A
 -- child over a global table runs on the key with an empty tenant part, where those rows are not.
 -- A field over a global table read from a tenant's records handed to it, a write's payload field or one
--- under a record a @service handed back, whose query starts at the records' own table, at the
--- field: a global table's rows are read on the key with an empty tenant part, where the tenant's records
--- are not. Reading the record's row at its tenant first and the global table after is not generated
--- yet. A query starting at the path's first hop is not judged here, nor is one from a
--- record an @externalField hands over. Once per field, the detail the least of the records' tables.
+-- under a record a @service or an @externalField handed over, whose query starts at the records' own
+-- table, at the field: a global table's rows are read on the key with an empty tenant part, where the
+-- tenant's records are not. Reading the record's row at its tenant first and the global table after is
+-- not generated yet. A query starting at the path's first hop is not judged here. Once per field, the
+-- detail the least of the records' tables.
 SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
        'TENANT_ROW_TO_GLOBAL_UNSUPPORTED' AS code, MIN(k.key_table) AS detail, 'occurrence-routes' AS stage
   FROM graphitron_occurrence_connection c
@@ -23,11 +23,6 @@ SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
                   AND tc.table_schema = k.key_schema AND tc.table_name = k.key_table)
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
                 WHERE st.graph_name = k.graph_name AND st.coordinate = k.coordinate AND st.basis = 'HANDED')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
-                     JOIN graphql_directive_application xf
-                       ON xf.graph_name = po.graph_name AND xf.coordinate = po.element_coordinate
-                      AND xf.directive_name = 'externalField'
-                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)
  GROUP BY c.graph_name, d.source_name, d.source_line, d.source_column
 UNION ALL
 -- A child read of its own over a global table whose path goes through a tenant's table, or whose query
