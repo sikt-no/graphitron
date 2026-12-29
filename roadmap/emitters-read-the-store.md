@@ -1219,9 +1219,22 @@ consider an sql query a private thing and each emitter should have its own").
         root's, writes and reads a cursor carrying the type name, and orders its participants as
         9.4.4's order on the type name does. The rank orders the branches only where it is shown
         to give that same order, the collation 9.4.4's SQL ordered under against the rank's
-        character codes; otherwise the type name orders as before. The second landing's first
-        step is R1279's baseline test for this shape, the cursor 9.4.4 cuts held against the
-        store's.
+        character codes; otherwise the type name orders as before.
+        Bounded by Alf the same day: "Det viktige med markører er at vi støtter gamle. Vi er fri
+        til å utstede nye. Her er det naturlig å tenke en form for versjonering eller lignende.
+        Dette mener jeg forøvrig er out of scope for arbeidet vi gjør nå. Videre mener jeg at
+        walken trolig gjør markører feil." So reading old cursors, by a version or the like, is
+        R1279's and not this node's, and the baseline test is not the second landing's first step.
+        This node does not make that work larger: the root's cursor and order are not touched
+        here, and wait for L5 and R1279. A child's connection over participants is new in the
+        store and free to cut its cursor; it takes the shape the root has today, the type name
+        and the key's fields, ordered on the type name in SQL, so R1279 has one shape to version
+        and not two (planner's choice, not Alf's). Parity with the walk is no goal for cursors;
+        what the walk's multi-table cursor does wrong is reported to R1279 and not corrected
+        here. The first landing was corrected on the same ruling before it landed (R1274 session):
+        a child list over participants orders on the key and then `__typename`, the database's
+        comparison of the text as the walk did, and the rank orders the branches inside
+        `ChildLoadQuery` alone, where nothing sees it.
     * **The inline discriminated child is the load.** `done` (2026-12-29, `bdf35e165b`): answer-neutral,
       it landed ahead of the flip under ruling (4) of 2026-12-29, the walk's fetcher having had no
       presence collapse; the `SINGLE_RECORD` exclusion skips a discriminated participant, and the
