@@ -854,12 +854,29 @@ consider an sql query a private thing and each emitter should have its own").
       P4's second slice. With it, `Paths` deletes and re-inserts a join path that lands on a new
       table, also where its origin changes between written and derived, which the foreign key
       needed.
-    * **P3. A pivot is rendered from the store** `blocked`, on P2. `ProjectionQuery` reads the pivot
-      and its slots instead of `graphitron_result_pivot`, and the unit renders the SelectField, a
-      slot's alias being the name the slot's reader reads, `PIVOT` leaves the census, and
-      `ProjectionFlip` no longer counts the pivot's type as a callee. A pivot occurrence with no
-      pivot row on a graph the store accepts is an invariant failure. A test compiles the emitted
-      unit and calls it.
+    * **P3. A pivot is rendered from the store** `done` (`c6fb5a156`, the sidekick's). An inline
+      `@pivot` is rendered by `ProjectionEmitter` as one correlated multiset of its slots'
+      aggregates, off `PivotQuery` (`graphitron_occurrence_pivot`, its slots and `sql_column`), so
+      `PIVOT` leaves the projection census and a pivot's type is no callee in `ProjectionFlip`. A
+      pivot occurrence with no pivot row on an accepted graph is an invariant failure. Every pivot
+      field's own unit, which a split pivot's batched read and a walk-rendered projection call, is
+      written by `PivotUnitEmitter` straight from `GraphQLRewriteGenerator`; `mintPivotUnit`,
+      `ProjectionCommand.PivotUnit` and `SelectTerm.Aggregate` are gone. A slot's token is compared
+      as the column's type (Alf: "Dette bør være trivielt å håndtere vha jOOQ sin val(verdi,
+      DataType)? Ellers defer."): text, numbers, booleans and database enums; a token the column
+      cannot hold is `PIVOT_SLOT_TOKEN_UNREADABLE`, judged by the type jOOQ exchanges with the
+      database, and any other `on:` type is the deferral `PIVOT_ON_TYPE_UNSUPPORTED`. A boolean
+      value is folded by `bool_or`. A selection of no slot answers one row, where it answered one
+      per matching row. Left in `plan`, each only naming the unit's address: the call from a
+      projection the walk renders, waiting on the last table type's unit to flip;
+      `LauncherCommands.batchedPivotRow`, waiting on the split pivot's batched read coming from the
+      store (`ReadAdmission`'s and the child-load census's `PIVOT`); and
+      `ProjectionCommands.walkAddresses`, waiting on the address collision check being a stored
+      defect. Not done or not tested: a `@pivot` under a nested type, the node above; a Boolean
+      column a converter binds to String still gives `max` over a boolean as `value:` and fails in
+      PostgreSQL, as before; a Boolean behind a converter is tested on the generated code alone, the
+      test database having no such column; and two tokens unlike as text and alike as numbers, "1"
+      and "01", draw no `PIVOT_SLOT_TOKEN_REPEATED`.
     * **A `@pivot` under a nested type is deferred or supported by the store** `open`, held by no
       session. Found by the sidekick writing P3 on 2026-12-29: only the walk refuses it
       (`GraphitronSchemaValidator`, "not yet supported under NestingField") and the store says
