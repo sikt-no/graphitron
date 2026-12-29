@@ -55,11 +55,11 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1217` | An argMapping binds a node id as sent with encoded(...) | Ready | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-22 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
-| `R1307` | Every arm of a rule file yields a row under test, and a gate holds it | In Progress | 2026-12-29 <sub>created 2026-12-28</sub> | [plan](rule-arms-no-test-reaches.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
+| `R1307` | Every arm of a rule file yields a row under test, and a gate holds it | In Review | 2026-12-29 <sub>created 2026-12-28</sub> | [plan](rule-arms-no-test-reaches.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
 | `R427` | Type-ahead search backed by native database indexes | Ready | 2026-08-06 <sub>created 2026-07-02</sub> | [plan](relevance-ranked-search.md) |
@@ -844,7 +844,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R135` [**Multi-hop @nodeId pipeline test for FK-target/NodeType-keyColumns permutation**](multi-hop-nodeid-fk-permutation-test.md) — Backlog, validation
 - `R170` [**Sakila execute-tier fixture for the Jakarta ValidationHandler channel (R98-blocked)**](validator-integration-execute-coverage.md) — Backlog, testing, blocked by [multi-source-input-validation](multi-source-input-validation.md)
 - `R737` [**roadmap-tool stands a fact store up outside the harness, in a module the guard does not walk**](roadmap-tool-store-site-and-guard-scope.md) — Backlog, cleanup
-- `R1307` [**Every arm of a rule file yields a row under test, and a gate holds it**](rule-arms-no-test-reaches.md) — In Progress, dx
+- `R1307` [**Every arm of a rule file yields a row under test, and a gate holds it**](rule-arms-no-test-reaches.md) — In Review, dx
 - `R1160` [**Every schema a test captures is a fact document, and the test strategy is rebuilt on them**](tests-read-shared-fact-stores.md) — In Progress, dx
 - `R1304` [**Store tests assert what the store does, not how H2 words it**](store-tests-assert-behaviour-not-engine-wording.md) — Backlog, testing
 - `R1149` [**Tests that set the JVM default time zone race the test classes running beside them**](test-default-time-zone-mutation-races-parallel-classes.md) — Backlog, tech-debt
