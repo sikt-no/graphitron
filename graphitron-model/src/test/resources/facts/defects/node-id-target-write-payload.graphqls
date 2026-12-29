@@ -7,7 +7,8 @@
 # one defect: the id reads no column, so none draws COLUMN_UNRESOLVED beside it. Under a @service
 # handing the table's records an id with nothing written does read a column, so SharedIdPayload.id,
 # returned by Mutation.dropLanguageShared and by Query.languagesHanded, draws both, one for each.
-# LanguageColumnPayload.code writes @field(name:), so it names a column, and one language lacks.
+# LanguageColumnPayload.code writes @field(name:), so it names a column, which a write
+# hands back in no case: WRITE_RESULT_HOLDS_ONLY_KEYS alone, though language lacks it too.
 # An update's payload id is read the same way: Mutation.updateLanguagePayload draws
 # NODE_ID_TARGET_UNRESOLVED and Mutation.updateCategoryPayload NODE_ID_TARGET_AMBIGUOUS.
 # With a @reference the id is that of the row its path reaches, so the path's table is the one judged:
@@ -82,7 +83,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   ELEMENT_UNRESOLVED,        FilmNowherePayload.languageId
   NODE_ID_TARGET_UNRESOLVED, Mutation.dropLanguageShared
   COLUMN_UNRESOLVED,         SharedIdPayload.id
-  COLUMN_UNRESOLVED,         LanguageColumnPayload.code
+  WRITE_RESULT_HOLDS_ONLY_KEYS, LanguageColumnPayload.code
   """)
 
 extend schema @assertContains(relation: "graphitron_occurrence_node_id_type", rows: """

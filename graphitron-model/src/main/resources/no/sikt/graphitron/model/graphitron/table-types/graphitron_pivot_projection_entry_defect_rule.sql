@@ -105,3 +105,32 @@ SELECT s.graph_name, el.source_name, el.source_line, el.source_column,
                     WHERE sv.graph_name = d.graph_name AND sv.coordinate = d.coordinate
                       AND sv.directive_name = 'service')
  GROUP BY s.graph_name, el.source_name, el.source_line, el.source_column
+UNION ALL
+-- A slot carrying a graphitron directive that says what it reads, how it is fetched or what guards it,
+-- at the directive: a slot reads the pivot's aggregate, so nothing would act on it. @field is none of these,
+-- naming only the name the slot is read by. Each application once, however many pivots return the
+-- type; the detail is the least of their fields.
+SELECT s.graph_name, sd.source_name, sd.source_line, sd.source_column,
+       'PIVOT_SLOT_DIRECTIVE', MIN(d.coordinate), 'table-types'
+  FROM graphitron_ast_pivot_entry p
+  JOIN graphql_directive_application d
+    ON d.graph_name = p.graph_name AND d.source_name = p.source_name
+   AND d.source_line = p.source_line AND d.source_column = p.source_column
+  JOIN graphitron_field f ON f.graph_name = d.graph_name AND f.coordinate = d.coordinate
+  JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type AND t.kind = 'OBJECT'
+  JOIN graphitron_field s ON s.graph_name = t.graph_name AND s.type_name = t.type_name
+  JOIN graphql_directive_application sd
+    ON sd.graph_name = s.graph_name AND sd.coordinate = s.coordinate
+   AND sd.directive_name IN ('asConnection', 'condition', 'construct', 'defaultOrder', 'externalField',
+                             'mutation', 'nodeId', 'outbox', 'pivot', 'reference', 'referenceFor',
+                             'requiresVoucher', 'routine', 'service', 'splitQuery', 'tenantFanOut')
+ WHERE p.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type ts
+                    WHERE ts.graph_name = t.graph_name AND ts.type_name = t.type_name)
+   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application de
+                    WHERE de.graph_name = t.graph_name AND de.coordinate = t.type_name
+                      AND de.directive_name = 'error')
+   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application sv
+                    WHERE sv.graph_name = d.graph_name AND sv.coordinate = d.coordinate
+                      AND sv.directive_name = 'service')
+ GROUP BY s.graph_name, sd.source_name, sd.source_line, sd.source_column

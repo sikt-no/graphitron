@@ -1,0 +1,66 @@
+# A payload field over a global table, read from a tenant's film a write handed back, would find that
+# film's row on the key with no tenant: TENANT_ROW_TO_GLOBAL_UNSUPPORTED at the field, once though two
+# writes return the payload, and so under the film record a @service hands a type without @table (its call
+# is unrouted, naming no tenant). The near misses
+# draw nothing: films, the tenant's own rows, read at the tenant; ids, which reads no table; the
+# language reached through the film's own type, which carries the film's language_id to the global table;
+# and addLanguage's payload, whose written table is global.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+  language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+}
+type Language @table(name: "language") { name: String }
+
+input FilmRetitle { id: ID! @nodeId(typeName: "Film") title: String }
+input LanguageInput { name: String! }
+
+type FilmsPayload {
+  films: [Film]
+  languages: [Language] @reference(path: [{key: "film_language_id_fkey"}])
+  ids: [ID!]! @nodeId(typeName: "Film")
+}
+type FilmCard { language: Language @reference(path: [{key: "film_language_id_fkey"}]) }
+type LanguagePayload { language: Language }
+
+type Query {
+  languages: [Language!]!
+  card: FilmCard
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+}
+
+type Mutation {
+  retitleFilms(in: [FilmRetitle!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
+  renameFilms(in: [FilmRetitle!]!): FilmsPayload @mutation(typeName: UPDATE, table: "film")
+  addLanguage(in: LanguageInput!): LanguagePayload @mutation(typeName: INSERT, table: "language")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                             coordinate
+  TENANT_ROW_TO_GLOBAL_UNSUPPORTED, FilmsPayload.languages
+  TENANT_ROW_TO_GLOBAL_UNSUPPORTED, FilmCard.language
+  UNROUTED_SERVICE_CALL,            Query.card
+  """)
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'TENANT_ROW_TO_GLOBAL_UNSUPPORTED'", rows: """
+  code,                             detail
+  TENANT_ROW_TO_GLOBAL_UNSUPPORTED, film
+  """)
+
+# What the refusal is read off: the write is routed and its languages are not, though their query starts
+# at the film written. The film's own language starts at language, on the key its row holds.
+extend schema @expectEquals(relation: "graphitron_occurrence_connection",
+    where: "coordinate LIKE 'Mutation.renameFilms%'", rows: """
+  coordinate,                          outcome
+  Mutation.renameFilms,                ROUTED
+  Mutation.renameFilms.films,          INHERIT
+  Mutation.renameFilms.languages,      UNSCOPED
+  """)
+extend schema @assertContains(relation: "graphitron_occurrence_lift", rows: """
+  coordinate,                          path_target_type, start
+  Mutation.renameFilms.languages,      Language,         KEY_TABLE
+  Film.language,                       Language,         FIRST_HOP
+  """)

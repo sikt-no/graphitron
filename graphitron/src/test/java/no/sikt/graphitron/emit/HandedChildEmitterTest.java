@@ -182,7 +182,7 @@ class HandedChildEmitterTest {
 
     @Test
     void theStoreHandsTheIdsAndNoDataFieldToTheEmitter() {
-        // The payload's films and languages are child loads; only the ids read off the records handed.
+        // The payload's films are a child load; only the ids read off the records handed.
         assertThat(handed.byType().get("FilmsPayload")).containsOnlyKeys("ids");
         assertThat(handed.at("FilmsPayload", "ids")).extracting(HandedChildQuery.Occurrence::coordinate)
             .containsExactlyInAnyOrder("Mutation.renameFilms.ids", "Mutation.retitleFilms.ids");

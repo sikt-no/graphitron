@@ -1,0 +1,30 @@
+# A slot of a @pivot's projection type reads the pivot's aggregate, so a directive of its own saying what
+# it reads is acted on by nothing: PIVOT_SLOT_DIRECTIVE at the directive, once for each, though two
+# pivots return the type, the detail the first of them. The near misses draw nothing: @field and
+# @deprecated on a slot, and the same directives on Plain, which no pivot returns.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+  taglines: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "tagline_txt")
+  plain: Plain
+}
+type Titles {
+  nob: ID @nodeId(typeName: "Film")
+  nno: ID @nodeId(typeName: "Film") @splitQuery
+  eng: ID @field(name: "english") @deprecated(reason: "read nob")
+}
+type Plain { id: ID @nodeId(typeName: "Film") }
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                 coordinate
+  PIVOT_SLOT_DIRECTIVE, Titles.nob
+  PIVOT_SLOT_DIRECTIVE, Titles.nno
+  PIVOT_SLOT_DIRECTIVE, Titles.nno
+  """)
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'PIVOT_SLOT_DIRECTIVE'", rows: """
+  code,                 detail
+  PIVOT_SLOT_DIRECTIVE, Film.taglines
+  """)

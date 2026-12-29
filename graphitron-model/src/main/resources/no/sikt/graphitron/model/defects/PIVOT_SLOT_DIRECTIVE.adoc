@@ -1,0 +1,5 @@
+Reported at the directive on the slot, the detail naming a `@pivot` field that returns its type.
+
+A slot reads one aggregate of the pivot's value column, the rows carrying its token. A Graphitron directive saying what a field reads, how it is fetched or what guards it, such as xref:directives/nodeId.adoc[`@nodeId`], xref:directives/externalField.adoc[`@externalField`] or xref:directives/service.adoc[`@service`], has nothing to act on there, and the slot would answer the aggregate as though it were not written. xref:directives/field.adoc[`@field`] is allowed: it names only the name the slot is read by.
+
+*Next step.* Remove the directive. Where another field returning the same type needs it, give the `@pivot` field a type of its own. See xref:directives/pivot.adoc[`@pivot`].

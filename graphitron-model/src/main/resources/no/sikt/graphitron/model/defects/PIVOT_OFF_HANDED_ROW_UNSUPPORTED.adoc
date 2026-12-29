@@ -1,5 +1,5 @@
 Reported at the `@pivot`, the detail naming the field. Valid: the record holds its row's key, which a pivot could be read by.
 
-Graphitron generates a pivot as part of the statement that reads its parent's row. A field of a type without `@table`, filled by a table record a xref:directives/service.adoc[`@service`] or an xref:directives/externalField.adoc[`@externalField`] returns, has a parent row that no statement of Graphitron's reads.
+Graphitron generates a pivot as part of the statement that reads its parent's row. A field of a type without `@table`, filled by a table record a xref:directives/service.adoc[`@service`] or an xref:directives/externalField.adoc[`@externalField`] returns, or one a member of an object they return holds, has a parent row that no statement of Graphitron's reads.
 
 *Instead.* Move the field onto the record's `@table` type, and return that type or a field of it: Graphitron re-reads its rows by their keys, and the pivot with them. See the xref:directives/pivot.adoc[`@pivot` constraints].

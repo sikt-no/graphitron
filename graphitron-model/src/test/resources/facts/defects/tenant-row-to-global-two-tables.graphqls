@@ -1,0 +1,33 @@
+# One payload two writes return, over customers and over staff, both a tenant's: the field reading a
+# global table from either is TENANT_ROW_TO_GLOBAL_UNSUPPORTED once, the detail the first table by name.
+
+extend schema @withConfiguration(tenantColumn: "store_id")
+
+type Address @table(name: "address") { district: String }
+type AddressPayload { address: Address @reference(path: [{table: "address"}]) }
+
+input CustomerEdit {
+  customerId: Int! @field(name: "customer_id")
+  storeId: Int! @field(name: "store_id")
+  firstName: String @field(name: "first_name")
+}
+input StaffEdit {
+  staffId: Int! @field(name: "staff_id")
+  storeId: Int! @field(name: "store_id")
+  firstName: String @field(name: "first_name")
+}
+
+type Query { addresses: [Address!]! }
+type Mutation {
+  editCustomer(in: CustomerEdit!): AddressPayload @mutation(typeName: UPDATE, table: "customer")
+  editStaff(in: StaffEdit!): AddressPayload @mutation(typeName: UPDATE, table: "staff")
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                             coordinate
+  TENANT_ROW_TO_GLOBAL_UNSUPPORTED, AddressPayload.address
+  """)
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'TENANT_ROW_TO_GLOBAL_UNSUPPORTED'", rows: """
+  code,                             detail
+  TENANT_ROW_TO_GLOBAL_UNSUPPORTED, customer
+  """)

@@ -225,3 +225,32 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                       AND d.graph_name = ?1 AND d.stage IN ('path-claims', 'occurrence-tenants')
                       AND d.code IN ('ARGUMENT_UNBOUND', 'COLUMN_UNRESOLVED', 'MEMBER_UNKNOWN')
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)
+UNION ALL
+-- A field over a global table read from a tenant's records handed to it, a write's payload field or one
+-- under a record a @service handed back, whose query starts at the records' own table, at the
+-- field: a global table's rows are read on the key with an empty tenant part, where the tenant's records
+-- are not. Reading the record's row at its tenant first and the global table after is not generated
+-- yet. A query starting at the path's first hop is not judged here, nor is one from a
+-- record an @externalField hands over. Once per field, the detail the least of the records' tables.
+SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
+       'TENANT_ROW_TO_GLOBAL_UNSUPPORTED', MIN(k.key_table), 'occurrence-routes'
+  FROM graphitron_occurrence_connection c
+  JOIN graphitron_occurrence_lift l
+    ON l.graph_name = c.graph_name AND l.source_key_coordinate = c.coordinate AND l.start = 'KEY_TABLE'
+  JOIN graphitron_occurrence_source_key k ON k.graph_name = l.graph_name AND k.coordinate = l.coordinate
+  JOIN graphitron_occurrence o ON o.graph_name = c.graph_name AND o.coordinate = c.coordinate
+  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+  JOIN graphql_ast_field_definition_entry d
+    ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
+ WHERE c.graph_name = ?1 AND c.outcome = 'UNSCOPED'
+   AND EXISTS (SELECT 1 FROM graphitron_tenant_column tc
+                WHERE tc.graph_name = k.graph_name AND tc.source_name = k.key_source_name
+                  AND tc.table_schema = k.key_schema AND tc.table_name = k.key_table)
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
+                WHERE st.graph_name = k.graph_name AND st.coordinate = k.coordinate AND st.basis = 'HANDED')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence po
+                     JOIN graphql_directive_application xf
+                       ON xf.graph_name = po.graph_name AND xf.coordinate = po.element_coordinate
+                      AND xf.directive_name = 'externalField'
+                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)
+ GROUP BY c.graph_name, d.source_name, d.source_line, d.source_column

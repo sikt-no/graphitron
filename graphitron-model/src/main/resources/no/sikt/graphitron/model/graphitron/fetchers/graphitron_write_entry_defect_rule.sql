@@ -19,8 +19,9 @@ UNION ALL
 -- A field reading a member off what a write hands back, at the field: an insert, update, delete or
 -- @routine write hands back its keys and not an object of a class, so a field under the object type
 -- it returns reads nothing there. A field re-reading the written rows by those keys, an id encoded
--- from them and the errors field are what such a type holds. Once per field, however many writes
--- return its type.
+-- from them and the errors field are what such a type holds. An ID field encodes the row's node id
+-- unless it writes @field, which names a member or a column the write does not hand back, whatever
+-- else is written beside it or returns the type. Once per field, however many writes return its type.
 SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
        'WRITE_RESULT_HOLDS_ONLY_KEYS' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_producer p
@@ -35,11 +36,15 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphql_ast_element_entry el
     ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.graph_name = ?1 AND (p.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE')
-   AND f.named_type <> 'ID'
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type b
                     WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
-                    WHERE rc.graph_name = ft.graph_name AND rc.type_name = ft.target_type_name)
+   AND (f.named_type <> 'ID'
+        AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
+                         WHERE rc.graph_name = ft.graph_name AND rc.type_name = ft.target_type_name)
+        OR f.named_type = 'ID'
+           AND EXISTS (SELECT 1 FROM graphql_directive_application fd
+                        WHERE fd.graph_name = f.graph_name AND fd.coordinate = f.coordinate
+                          AND fd.directive_name = 'field'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_errors_field e
                     WHERE e.graph_name = f.graph_name AND e.type_name = f.type_name
                       AND e.field_name = f.field_name))

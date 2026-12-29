@@ -1,0 +1,54 @@
+# An ID field of a write's payload encodes the written row's node id, so one with @field(name:), naming
+# a column the write does not hand back, is WRITE_RESULT_HOLDS_ONLY_KEYS at the field: under an insert,
+# an update, a delete and a @routine write alike, beside @nodeId too, and in a payload a @service also
+# returns. The near misses draw nothing: the ID with no
+# directive, the one with @nodeId, and an ID with @field on the row's @table type.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  language: ID @field(name: "language_id")
+}
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+
+type FilmPayload {
+  film: Film
+  id: ID
+  named: ID @nodeId(typeName: "Film")
+  languageId: ID @field(name: "language_id")
+  both: ID @nodeId(typeName: "Film") @field(name: "film_id")
+}
+type SharedPayload { languageId: ID @field(name: "language_id") }
+type DeletedPayload {
+  id: ID
+  filmId: ID @field(name: "film_id")
+}
+type RentalPayload { rentalId: ID @field(name: "rental_id") }
+
+input FilmInput { title: String! languageId: Int! @field(name: "language_id") }
+input FilmKey { id: ID! @nodeId(typeName: "Film") title: String }
+input FilmGone { id: ID! @nodeId(typeName: "Film") }
+
+type Query {
+  films: [Film!]!
+  rentals: [Rental!]!
+  shared: SharedPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+}
+type Mutation {
+  create(in: FilmInput!): FilmPayload @mutation(typeName: INSERT, table: "film")
+  update(in: FilmKey!): FilmPayload @mutation(typeName: UPDATE, table: "film")
+  delete(in: FilmGone!): DeletedPayload @mutation(typeName: DELETE, table: "film")
+  updateShared(in: FilmKey!): SharedPayload @mutation(typeName: UPDATE, table: "film")
+  rent(inventoryId: Int!, customerId: Int!): RentalPayload
+    @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                         coordinate
+  WRITE_RESULT_HOLDS_ONLY_KEYS, FilmPayload.languageId
+  WRITE_RESULT_HOLDS_ONLY_KEYS, FilmPayload.both
+  WRITE_RESULT_HOLDS_ONLY_KEYS, SharedPayload.languageId
+  WRITE_RESULT_HOLDS_ONLY_KEYS, DeletedPayload.filmId
+  WRITE_RESULT_HOLDS_ONLY_KEYS, RentalPayload.rentalId
+  """)

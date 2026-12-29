@@ -33,3 +33,52 @@ SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column,
                     WHERE w.graph_name = el.graph_name AND w.source_name = el.source_name
                       AND w.source_line = el.source_line AND w.source_column = el.source_column
                       AND w.stage = 'fetchers' AND w.code = 'WRITE_RESULT_HOLDS_ONLY_KEYS')
+UNION
+-- A pivot under a member of a service's object that holds a table's record, at the @pivot: the record
+-- is a row handed over, as above, though the occurrence states no source for it. A member declared
+-- org.jooq.Record names no table, so there is no key to read a pivot by: PIVOT_AT_ROOT.
+SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column,
+       CASE WHEN pa.target_class_name = 'org.jooq.Record' THEN 'PIVOT_AT_ROOT'
+            ELSE 'PIVOT_OFF_HANDED_ROW_UNSUPPORTED' END,
+       d.coordinate, 'occurrence-depth-defects'
+  FROM graphitron_ast_pivot_entry p
+  JOIN graphql_directive_application d
+    ON d.graph_name = p.graph_name AND d.source_name = p.source_name
+   AND d.source_line = p.source_line AND d.source_column = p.source_column
+  JOIN graphitron_occurrence o
+    ON o.graph_name = d.graph_name AND o.element_coordinate = d.coordinate AND o.kind = 'FIELD'
+  JOIN graphitron_accessor_path pa
+    ON pa.graph_name = o.graph_name AND pa.coordinate = o.parent_coordinate
+ WHERE p.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source s
+                    WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)
+   AND EXISTS (SELECT 1 FROM store_graph_source gs
+                 JOIN sql_table st ON st.source_name = gs.source_name
+                WHERE gs.graph_name = o.graph_name AND st.record_class_fqn = pa.target_class_name)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender c
+                    WHERE c.graph_name = d.graph_name AND c.coordinate = d.coordinate AND c.kind <> 'PIVOT')
+UNION
+-- The same in a plain object nested in that record, which reads its fields off it.
+SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column,
+       CASE WHEN pa.target_class_name = 'org.jooq.Record' THEN 'PIVOT_AT_ROOT'
+            ELSE 'PIVOT_OFF_HANDED_ROW_UNSUPPORTED' END,
+       d.coordinate, 'occurrence-depth-defects'
+  FROM graphitron_ast_pivot_entry p
+  JOIN graphql_directive_application d
+    ON d.graph_name = p.graph_name AND d.source_name = p.source_name
+   AND d.source_line = p.source_line AND d.source_column = p.source_column
+  JOIN graphitron_occurrence o
+    ON o.graph_name = d.graph_name AND o.element_coordinate = d.coordinate AND o.kind = 'FIELD'
+  JOIN graphitron_occurrence n ON n.graph_name = o.graph_name AND n.coordinate = o.parent_coordinate
+  JOIN graphitron_accessor_path pa
+    ON pa.graph_name = n.graph_name AND pa.coordinate = n.parent_coordinate
+ WHERE p.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source s
+                    WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_accessor_path na
+                    WHERE na.graph_name = n.graph_name AND na.coordinate = n.coordinate)
+   AND EXISTS (SELECT 1 FROM store_graph_source gs
+                 JOIN sql_table st ON st.source_name = gs.source_name
+                WHERE gs.graph_name = o.graph_name AND st.record_class_fqn = pa.target_class_name)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_claim_contender c
+                    WHERE c.graph_name = d.graph_name AND c.coordinate = d.coordinate AND c.kind <> 'PIVOT')
