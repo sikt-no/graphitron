@@ -1815,20 +1815,17 @@ the store is not, each emitter's query being its own.
       `scenarios/write-payload-child-connection.graphqls` states the outcome on trunk (`languages`
       `UNSCOPED`, start `KEY_TABLE`, key `film`). Whether every lifted child from a tenant's table
       to a global one does the same is not checked.
-    * **A `@splitQuery` child through a tenant's table to a global one reads the tenant's database**
-      `open`, the sidekick's. Ruled by Alf on 2026-12-29, to the planner's advice to run it against a database with tenants first and then refuse it: "Jeg sa at jeg er enig med deg. Vi sjekker, og så avviser vi." So it is run first, and refused once the run shows the wrong read, until it is read rightly. With `tenantColumn` `film_id`, `Film.actors: [Actor]
-      @splitQuery @reference(path: [{table: "film_actor"}, {table: "actor"}])` gets its connection
-      `UNSCOPED` and its lift start `FIRST_HOP`, `film_actor`, a tenant's table, so the link table
-      is read on the key without the tenant and no defect is drawn. Read from the model's facts on
-      2026-12-29, not run against such a database. Cause: the connection is decided by the target
-      table alone (`rtc.table_name IS NULL` is `UNSCOPED`). An ordinary shape, unlike the payload's,
-      so refusing it breaks more schemas.
-      Run against two tenant databases on 2026-12-29, and it reads wrongly: `films(filmId: 1) {
-      actors { actorId } people { actorId } }` answered `actors` [10], the tenant's, and `people`
-      [1, 2], the links of the default database, with no error. So it is refused, in a breaking
-      commit of its own, under `TENANT_READ_ACROSS_SCOPES`, which held for root fields alone, and
-      which also covers a path of a condition alone starting at the tenant's own row; no field of
-      the example schemas has the shape.
+    * **A `@splitQuery` child through a tenant's table to a global one is refused** `done`
+      (`83e37beae`, breaking). Ruled by Alf on 2026-12-29, to the planner's advice to run it against
+      a database with tenants first and then refuse it: "Jeg sa at jeg er enig med deg. Vi sjekker,
+      og så avviser vi." Run against two tenant databases, `Film.people` over `film_actor` to
+      `actor` answered [1, 2], the default database's links, where the tenant's film has [10], the
+      connection being decided by the target table alone. `TENANT_READ_ACROSS_SCOPES` is raised at
+      the field, and so where the path is one condition. No example schema field is hit. The rule
+      stands with `TENANT_ROW_TO_GLOBAL_UNSUPPORTED` in
+      `graphitron_occurrence_child_scope_entry_defect_rule.sql`, split from the route defects' rule,
+      which had grown past the union depth ceiling. The right read is "A read across a tenant's
+      tables and global ones is decided in the store".
     * **An `@asConnection` list under a tenant's row over a global table runs on the key with no
       tenant** `open`, held by no session; Alf's to rule, with a record an `@externalField` hands
       over, which starts as the refused payload fields do and is not judged. Such a list gets its
