@@ -523,6 +523,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_column_conversion", Arm.DERIVED);
         registrations.put("graphitron_occurrence_binding_extraction", Arm.DERIVED);
         registrations.put("graphitron_occurrence_identifying_key_column", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_handed_order", Arm.DERIVED);
         registrations.put("graphitron_occurrence_ordering_choice", Arm.DERIVED);
         registrations.put("graphitron_occurrence_ordering_choice_value", Arm.DERIVED);
         registrations.put("graphitron_occurrence_ordering", Arm.DERIVED);

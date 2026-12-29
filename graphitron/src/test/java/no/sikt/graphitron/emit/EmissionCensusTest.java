@@ -913,7 +913,7 @@ class EmissionCensusTest {
                 "public_.PresenceDetailOrders#tableKey", "public_.PresenceHostOrders#tableKey",
                 "public_.PresenceItemOrders#tableKey", "public_.ProjectEventOrders#tableKey",
                 "public_.ProjectNoteOrders#tableKey", "public_.ProjectOrders#tableKey",
-                "public_.RecordlessNoteOrders#tableKey", "public_.RentalOrders#tableKey",
+                "public_.RentalOrders#tableKey",
                 "public_.RoleAssignmentOrders#roleAssignment$peers", "public_.RoleAssignmentOrders#roleHolder$roles",
                 "public_.RoleAssignmentOrders#tableKey", "public_.RoleHolderOrders#query$roleHolders",
                 "public_.SecureNoteOrders#query$secureNotes",

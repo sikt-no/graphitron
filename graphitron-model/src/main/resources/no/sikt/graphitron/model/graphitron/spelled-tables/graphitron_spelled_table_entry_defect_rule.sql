@@ -76,7 +76,8 @@ UNION ALL
 -- by transcribing the classifier's precedence: a field on the query root, list-shaped (a list, or
 -- a connection, authored or @asConnection-built), that reaches the multitable read rather than an
 -- earlier route (@service, a Node named type, @routine). A new route ahead of that read owes a
--- clause here. A lookup declares no ordering at all, ORDER_ON_LOOKUP's, so it owes none.
+-- clause here. A lookup declares no ordering at all, ORDER_ON_LOOKUP's, so it owes none, and a
+-- @service sorts its own list, ORDER_ON_SERVICE's, though a single value of one is judged here.
 SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
        'ORDERING_ACROSS_PARTICIPANTS' AS code, o.detail, 'spelled-tables' AS stage
   FROM (SELECT d.graph_name, fe.type_name, fe.field_name,
@@ -105,6 +106,12 @@ SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
                   AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type cb
                                    WHERE cb.graph_name = ft.graph_name
                                      AND cb.type_name = ft.target_type_name))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored sv
+                    WHERE sv.graph_name = o.graph_name AND sv.coordinate = o.type_name || '.' || o.field_name
+                      AND sv.directive_name = 'service'
+                      AND EXISTS (SELECT 1 FROM graphitron_field_many m
+                                   WHERE m.graph_name = o.graph_name AND m.type_name = o.type_name
+                                     AND m.field_name = o.field_name))
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_authored mu
                      JOIN graphitron_ast_mutation_entry me
                        ON me.graph_name = mu.graph_name AND me.source_name = mu.source_name

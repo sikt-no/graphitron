@@ -7,7 +7,8 @@
 -- spelled by the value's coordinate; only the field's first @orderBy argument offers choices, a second
 -- being refused. A written order is a choice where the decode read exactly one surface; an application
 -- writing none or several states no order. A field of the mutation type offers none: the order model
--- covers reads. A list binding several tables offers one set, each choice resolved against each table
+-- covers reads. A list whose rows come in the order a @service handed them back offers none either,
+-- graphitron_occurrence_handed_order: nothing sorts it. A list binding several tables offers one set, each choice resolved against each table
 -- under it.
 SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
   FROM (
@@ -120,3 +121,5 @@ SELECT DISTINCT c.graph_name, c.coordinate, c.choice, c.kind
                         WHERE d.graph_name = ev.graph_name AND d.coordinate = ev.coordinate
                           AND d.directive_name = 'order')
   ) c (graph_name, coordinate, choice, kind)
+ WHERE NOT EXISTS (SELECT 1 FROM graphitron_occurrence_handed_order h
+                    WHERE h.graph_name = c.graph_name AND h.coordinate = c.coordinate)

@@ -11367,6 +11367,14 @@ class GraphQLQueryTest {
     }
 
     @Test
+    void aListAServiceReturns_keepsTheServicesOrder() {
+        // The service hands the films back in the order of the ids it is given, not their key's.
+        assertThat(execute("{ filmsByIdsAsIterable(ids: [3, 1, 2]) { filmId } }"))
+            .containsEntry("filmsByIdsAsIterable",
+                List.of(Map.of("filmId", 3), Map.of("filmId", 1), Map.of("filmId", 2)));
+    }
+
+    @Test
     void recentlyCreatedFilmsOutOfKeyOrder_aFilteredListLeavesOutTheExcludedFilm_andKeepsTheAccessorsOrder() {
         // The accessor hands films [2, 3, 1]; film 3, ADAPTATION HOLES, is the one the prefix excludes.
         Map<String, Object> data = execute("""

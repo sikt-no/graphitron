@@ -1,0 +1,5 @@
+Reported at the `@defaultOrder` or the `@orderBy`.
+
+A list a xref:directives/service.adoc[`@service`] returns answers in the order the service gave it, and so does a list handed over by the object the service returns, or a payload's list of the records it returned. graphitron keeps that order and never sorts such a list, so an ordering written on it would be accepted and change nothing.
+
+*Next step.* Remove the `@defaultOrder` or the `@orderBy` argument, and sort in the service. For an order the client picks, take the choice as an ordinary argument the service is handed. A list below a row the service returned, such as a film's actors, is read by graphitron and takes both directives.

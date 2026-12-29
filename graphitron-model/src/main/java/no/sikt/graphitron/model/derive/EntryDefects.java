@@ -297,6 +297,10 @@ public final class EntryDefects {
     public static final Rule ORDER_DEFAULTS =
         Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_order_default_entry_defect_rule");
 
+    /** An order written on a list whose rows come in the order a {@code @service} handed them back. */
+    public static final Rule HANDED_ORDERS =
+        Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_handed_order_entry_defect_rule");
+
     /** Which rows a read hands back, and in what order, where nothing written decides it. */
     public static final Rule READ_ORDERS =
         Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_read_order_entry_defect_rule");

@@ -14501,6 +14501,17 @@ COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.table_schema IS '
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.table_name IS 'the table';
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.column_name IS 'the column, as the catalog spells it';
 
+CREATE TABLE graphitron_occurrence_handed_order (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_handed_order IS 'A list whose rows come in the order code handed them back, a @service''s own: one row per such field occurrence. For example Query.recentFilms, a list a @service returns, and CreateFilmsPayload.films, a list a getter on the object it returns hands over; Film.actors under a film it returns has no row, graphitron reading that list itself.';
+COMMENT ON COLUMN graphitron_occurrence_handed_order.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_handed_order.coordinate IS 'the list''s field occurrence; with the graph the key, one row per list whose order is the service''s';
+
 CREATE TABLE graphitron_occurrence_ordering_choice (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -16388,6 +16399,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-orderings', 'graphitron_sort_enum'),
   ('occurrence-orderings', 'graphitron_order_input'),
   ('occurrence-orderings', 'graphitron_occurrence_identifying_key_column'),
+  ('occurrence-orderings', 'graphitron_occurrence_handed_order'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_choice'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_choice_value'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering'),
@@ -16862,6 +16874,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-orderings', 'macro-expansion'),
   ('occurrence-orderings', 'node-key-columns'),
   ('occurrence-orderings', 'occurrence-bindings'),
+  ('occurrence-orderings', 'occurrence-depths'),
   ('occurrence-orderings', 'occurrence-lookup-keys'),
   ('occurrence-orderings', 'occurrence-participants'),
   ('occurrence-orderings', 'occurrence-producers'),
@@ -18347,6 +18360,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A mutation field carrying @routine writes, and neither write shape has a filter or an ordering to resolve a @condition or an @orderBy against, so the generator emits nothing for one written here; a mutation field carrying @mutation writes too, answering in the order its statement hands its rows back in, so an @orderBy on it is refused as well, as is a @condition on the field itself, whose statement is the write, on its argument, which holds the rows it writes or the keys it matches them by, and on any input field of an input object a write takes, whether or not a read takes it too, its fields being the values written and the keys matched, never a filter.'),
   ('DEFAULT_ORDER_ON_MUTATION', 'error', 'GRAPHITRON', 'GRAPHITRON_DEFAULT_ORDER_ON_MUTATION',
    'A mutation answers in the order of its input or in the order its write hands its rows back, so @defaultOrder states no order on one; the one exception is a plural write behind a @routine returning a table, whose @defaultOrder names the routine''s result columns that keep the input''s order: remove the @defaultOrder.'),
+  ('ORDER_ON_SERVICE', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_ON_SERVICE',
+   'A list a @service returns, or a list the object it returns hands over, answers in the order the service gave it, which graphitron never sorts, so an @orderBy or a @defaultOrder on it states an order that is never applied: remove the ordering directive, and sort in the service.'),
   ('ORDER_ON_LOOKUP', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_ON_LOOKUP',
    'A field with a @lookupKey argument answers one position per key, in the order the keys are given, so an @orderBy or a @defaultOrder on it states an order the lookup never applies: remove the ordering directive.'),
   ('MULTIPLE_ROUTINE_NODES', 'error', 'GRAPHITRON', 'GRAPHITRON_MULTIPLE_ROUTINE_NODES',
@@ -20162,6 +20177,10 @@ INSERT INTO meta_relation VALUES
    'One column of one key identifying a row of the one table a looked-up single child reads: one row per occurrence, table, key and position in the key.',
    'For example Film.language looked up by its keys reads public.language, identified by language_pkey''s language_id.',
    'The keys a single child''s lookup keys must cover one of, decided at the occurrence: the primary key, the node key of the type the child returns, and each unique key whose columns refuse NULL. An ordering''s completion is decided per choice and bound table instead, in graphitron_occurrence_ordering_completion, where the node key completes nothing; a unique key''s columns refusing NULL is a join over the captured catalog, stated here rather than anchored.'),
+  ('graphitron_occurrence_handed_order', 'occurrence-ordering', 'graphitron',
+   'A list whose rows come in the order code handed them back, a @service''s own: one row per such field occurrence.',
+   'For example Query.recentFilms, a list a @service returns, and CreateFilmsPayload.films, a list a getter on the object it returns hands over; Film.actors under a film it returns has no row, graphitron reading that list itself.',
+   'A service sorts what it returns, so the list offers no choice of order and has no default, and a @defaultOrder or an @orderBy on it is refused (ORDER_ON_SERVICE). Stated once per occurrence, since a type reached both from a service''s object and from a table''s row has a list of the first kind in one place only. Written by the occurrence-orderings stage before the choices, which leave these lists out.'),
   ('graphitron_occurrence_ordering_choice', 'occurrence-ordering-choice', 'graphitron',
    'One order a table-bound list or connection a query reads offers: one row per field occurrence and member of its choice set, the table''s key, a @defaultOrder written on the field, and each value of the sort enum its first @orderBy argument takes.',
    'For example Query.films with an @orderBy over FilmSort offers #tableKey, FilmSort.TITLE and FilmSort.LENGTH.',

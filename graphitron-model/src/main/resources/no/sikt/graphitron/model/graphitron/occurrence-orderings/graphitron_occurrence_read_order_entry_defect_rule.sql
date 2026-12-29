@@ -29,6 +29,9 @@ SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 
                     WHERE dd.graph_name = t.graph_name AND dd.coordinate = t.coordinate AND dd.bound = t.bound)
    AND EXISTS (SELECT 1 FROM graphitron_field_many m
                 WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
+   -- Not a list a service handed over, which answers in the order it was handed.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_handed_order ho
+                    WHERE ho.graph_name = o.graph_name AND ho.coordinate = o.coordinate)
    AND (p.kind IS NULL OR p.kind = 'SELECT'
         OR p.kind = 'ROUTINE'
            AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro

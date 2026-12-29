@@ -1,0 +1,108 @@
+# A service sorts what it returns and graphitron keeps its order, so an order written on such a list
+# is refused at the directive: the list the service returns, the list a getter on its object hands
+# over, and a payload's list of the records it returned or of their ids, each with a @defaultOrder and with an
+# @orderBy, over one table or over an interface's several. The store states each as handed in order, and no choice of order for it. The near misses
+# draw nothing: Film.actors, below a film the service returned, which graphitron reads itself; the
+# same lists with no order written; a list off the object an @externalField hands over, whose order is
+# no service's (its class holds one film, which LIST_OVER_ONE_VALUE says on its own); and Query.films, a plain read.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  title: String
+  actors(order: ActorOrderBy @orderBy): [Actor!]! @splitQuery @defaultOrder(primaryKey: true)
+    @reference(path: [{table: "film_actor"}, {table: "actor"}])
+}
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+
+type CreateFilmsPayload {
+  films: [Film!]!
+  filmsDefault: [Film!]! @field(name: "films") @defaultOrder(primaryKey: true)
+  filmsPicked(order: FilmOrderBy @orderBy): [Film!]! @field(name: "films")
+  rated: [Rated!]! @field(name: "films") @defaultOrder(primaryKey: true)
+}
+type FilmsByIds { films: [Film!]! @defaultOrder(primaryKey: true) }
+type FilmsPicked { films(order: FilmOrderBy @orderBy): [Film!]! }
+type FilmIds { ids: [ID!]! @nodeId(typeName: "Film") @defaultOrder(primaryKey: true) }
+type FilmsKept { films: [Film!]! }
+
+type Inventory @table(name: "inventory") {
+  filmCardData: FilmCardWrapper
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+}
+type FilmCardWrapper { films: [Film!]! @field(name: "film") @defaultOrder(primaryKey: true) }
+
+enum FilmSort { TITLE @order(fields: [{name: "title"}]) }
+input FilmOrderBy { field: FilmSort!  direction: SortDirection }
+enum ActorSort { FIRST_NAME @order(fields: [{name: "first_name"}]) }
+input ActorOrderBy { field: ActorSort!  direction: SortDirection }
+
+interface Rated @table(name: "film") @discriminate(on: "RATING") { title: String }
+type FamilyFilm implements Rated @table(name: "film") @discriminator(value: "G") { title: String }
+interface Searchable { name: String }
+type Titled implements Searchable @table(name: "film") { name: String @field(name: "title") }
+type Named implements Searchable @table(name: "actor") { name: String @field(name: "first_name") }
+
+type Query {
+  inventories: [Inventory!]!
+  search(ids: [Int!]!): [Searchable!]! @defaultOrder(primaryKey: true)
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  films(order: FilmOrderBy @orderBy): [Film!]! @defaultOrder(primaryKey: true)
+  byIds(ids: [Int!]!): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  byIdsDefault(ids: [Int!]!): [Film!]! @defaultOrder(primaryKey: true)
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  byIdsPicked(ids: [Int!]!, order: FilmOrderBy @orderBy): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  created: [CreateFilmsPayload!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService", method: "recentlyCreatedFilmsBatched"})
+}
+type Mutation {
+  byIds(ids: [Int!]!): FilmsByIds
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  byIdsPicked(ids: [Int!]!): FilmsPicked
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  idsOf(ids: [Int!]!): FilmIds
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+  byIdsKept(ids: [Int!]!): FilmsKept
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,             coordinate
+  ORDER_ON_SERVICE, Query.search
+  ORDER_ON_SERVICE, Query.byIdsDefault
+  ORDER_ON_SERVICE, Query.byIdsPicked(order:)
+  ORDER_ON_SERVICE, CreateFilmsPayload.filmsDefault
+  ORDER_ON_SERVICE, CreateFilmsPayload.filmsPicked(order:)
+  ORDER_ON_SERVICE, CreateFilmsPayload.rated
+  ORDER_ON_SERVICE, FilmsByIds.films
+  ORDER_ON_SERVICE, FilmIds.ids
+  LIST_OVER_ONE_VALUE, FilmCardWrapper.films
+  ORDER_ON_SERVICE, FilmsPicked.films(order:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_handed_order", rows: """
+  coordinate
+  Query.search
+  Query.byIds
+  Query.byIdsDefault
+  Query.byIdsPicked
+  Query.created
+  Query.created.films
+  Query.created.filmsDefault
+  Query.created.filmsPicked
+  Query.created.rated
+  Mutation.byIds.films
+  Mutation.byIdsPicked.films
+  Mutation.byIdsKept.films
+  Mutation.idsOf.ids
+  Inventory.filmCardData.films
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering", rows: """
+  coordinate
+  Query.inventories
+  Query.films
+  Film.actors
+  """)
