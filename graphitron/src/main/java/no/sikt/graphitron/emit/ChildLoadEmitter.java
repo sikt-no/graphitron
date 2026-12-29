@@ -1,5 +1,6 @@
 package no.sikt.graphitron.emit;
 
+import com.palantir.javapoet.ArrayTypeName;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
@@ -146,7 +147,7 @@ public final class ChildLoadEmitter {
         var root = load.page();
         // A list or a single record: rows handed back per key, never paged.
         boolean list = load.shape() != ChildLoadQuery.Shape.CONNECTION;
-        if (load.correlation().isEmpty() || list != (connection == null)) {
+        if (load.key().isEmpty() || list != (connection == null)) {
             throw new IllegalStateException("Graphitron generator bug (child load): " + load.coordinate()
                 + " is neither a connection with a connection class nor records without one, with a key correlating"
                 + " it, which the store admits alone");
@@ -184,6 +185,9 @@ public final class ChildLoadEmitter {
         }
         method.addStatement("for ($T k : parents) $L.add($L)", keyType, RootReadEmitter.KEY_ROWS, values.keyRow(cells));
         method.addCode(values.declare(INPUT, CodeBlock.of("parents.size()"), CodeBlock.of("i"), RootReadEmitter.KEY_ROWS));
+        if (root.selection() instanceof PageValues.OnTables onTables) {
+            return onTables(method, load, onTables, names, bodyName, keyType, valueType);
+        }
 
         // The table the key binds, then the hops on from it to the shared table, whose rows the page reads.
         var start = RootReadEmitter.table(load.anchor());
@@ -198,6 +202,7 @@ public final class ChildLoadEmitter {
             case PageValues.Projected projected -> projected(root, projected, names, table, scope);
             case PageValues.Participants(var told) -> participants(root, told, participantsName, names, table, scope);
             case PageValues.Typed typed -> typed(root, typed, names, table, scope);
+            case PageValues.OnTables ignored -> throw new IllegalStateException("unreachable: rendered above");
         };
         method.addCode(slot.condition());
         var on = new ArrayList<CodeBlock>();
@@ -457,10 +462,182 @@ public final class ChildLoadEmitter {
             .addStatement("$T<$T> idx = $T.field($T.name($S), $T.class)", FIELD, Integer.class, DSL, DSL,
                 KeyedValues.INDEX, Integer.class)
             .addStatement("for ($T r : rows) byParent.get(r.get(idx)).add(r)", RECORD);
-        if (load.answersRowPerKey()) {
-            // Each key's one row, or null where it reaches none, its record's row gone or hidden. A key
-            // reaching several has no one row to answer, so jOOQ's TooManyRowsException refuses it, as a
-            // root's single read refuses a second row rather than picking one.
+        // Each key's one row, or null where it reaches none, its record's row gone or hidden.
+        answer(method, load, false);
+        return new RootReadEmitter.Rendered(method.build(), slot.helpers());
+    }
+
+    /** The first statement's rows, of a read over participants on tables of their own. */
+    private static final TypeName STAGE = ParameterizedTypeName.get(RESULT, WildcardTypeName.subtypeOf(RECORD));
+
+    /** The label of a participant key's column at {@code position} in that statement. */
+    private static String keyLabel(int position) {
+        return "__pk" + position + "__";
+    }
+
+    /**
+     * A read over participants on tables of their own ({@link PageValues.OnTables}): a list, or one
+     * record per key, never paged. One statement reads, for every parent of the batch, each row its key
+     * reaches on every participant's table: a {@code UNION ALL} of one narrow branch per participant,
+     * each starting at the table its lift binds, correlated with the batch's keys there, joined on to its
+     * participant's table and filtered by that table's condition method, and selecting the parent's
+     * position, the participant's name and its row's key, ordered by position, key and the participant's
+     * name compared as the database compares text; the stored rank compares names by character code,
+     * which is not shown to give the same order.
+     * Each participant's rows are then looked up on its table by their keys, every parent's at once, and
+     * selected as {@link PageValues.Typed} selects them, so each row carries its type's name; a row gone
+     * between the two statements answers nothing. Each parent's rows come back in that order: its list,
+     * or, where it answers a row per key, the first of them or null.
+     *
+     * <pre>{@code
+     * Customer customerTable = Tables.CUSTOMER;
+     * Condition customerCondition = AddressConditions.occupantsParticipant_CustomerCondition(customerTable, env.getArguments());
+     * Condition customerCorrelation = customerTable.ADDRESS_ID.eq(input.field("address_id", customerTable.ADDRESS_ID.getDataType()));
+     * ... staff likewise ...
+     * Result<Record> stage = dsl.select(<input.__idx__>, DSL.inline("Customer").as("__typename"),
+     *         customerTable.CUSTOMER_ID.as("__pk0__")).from(customerTable).join(input).on(customerCorrelation).where(customerCondition)
+     *     .unionAll(<staff's branch>)
+     *     .orderBy(DSL.field(DSL.name("__idx__")), DSL.field(DSL.name("__pk0__")), DSL.field(DSL.name("__typename")))
+     *     .fetch();
+     * Record[] looked = new Record[stage.size()];
+     * occupantsLoad$Customer(stage, env, dsl, looked);
+     * occupantsLoad$Staff(stage, env, dsl, looked);
+     * ... each parent's rows, in stage order ...
+     * }</pre>
+     */
+    private static RootReadEmitter.Rendered onTables(MethodSpec.Builder method, ChildLoadQuery.Load load,
+                                                     PageValues.OnTables onTables, RootReadEmitter.Names names,
+                                                     String bodyName, TypeName keyType, TypeName valueType) {
+        var root = load.page();
+        if (load.shape() == ChildLoadQuery.Shape.CONNECTION) {
+            throw new IllegalStateException("Graphitron generator bug (child load): the store loads "
+                + load.coordinate() + ", a connection over participants on tables of their own, which the"
+                + " admission holds back as TABLE_PARTICIPANTS");
+        }
+        int arity = load.branches().getFirst().table().primaryKeyColumns().size();
+        var locals = new HashSet<String>(Set.of(INPUT));
+        var declarations = CodeBlock.builder();
+        var selects = new ArrayList<CodeBlock>();
+        var helpers = new ArrayList<MethodSpec>();
+        for (int i = 0; i < load.branches().size(); i++) {
+            var branch = load.branches().get(i);
+            var typed = branch.participant();
+            var keyColumns = branch.table().primaryKeyColumns();
+            if (keyColumns.size() != arity || arity == 0) {
+                throw new IllegalStateException("Graphitron generator bug (child load): the participants of "
+                    + load.coordinate() + " have keys of different arity, or none, which the store refuses as"
+                    + " PARTICIPANT_KEYS_DIFFER_IN_ARITY");
+            }
+            // The table the participant's lift binds, then the hops on to the participant's own table.
+            var start = RootReadEmitter.table(branch.anchor(), locals, String.valueOf(i));
+            declarations.add(start.declarations());
+            String anchor = start.terminal();
+            var joined = RootReadEmitter.join(declarations, locals, anchor, branch.hops(), load.coordinate());
+            String table = joined.terminal();
+            String prefix = Character.toLowerCase(typed.typeName().charAt(0)) + typed.typeName().substring(1);
+            declarations.addStatement("$T $LCondition = $L", CONDITION, prefix, branch.condition() == null
+                ? CodeBlock.of("$T.noCondition()", DSL)
+                : RootReadEmitter.participantConditionCall(root, typed.typeName(), branch.condition(), names, table));
+            var on = new ArrayList<CodeBlock>();
+            for (var pair : branch.correlation()) {
+                on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", anchor, pair.base().javaName(), INPUT,
+                    pair.key().sqlName(), anchor, pair.base().javaName()));
+            }
+            declarations.addStatement("$T $LCorrelation = $L", CONDITION, prefix, chain(on));
+            var fields = new ArrayList<CodeBlock>();
+            fields.add(CodeBlock.of("$L.as($S)", KeyedValues.index(INPUT), KeyedValues.INDEX));
+            fields.add(CodeBlock.of("$T.inline($S).as($S)", DSL, typed.typeName(), QueryNodeEmitter.TYPENAME_COLUMN));
+            for (int k = 0; k < arity; k++) {
+                fields.add(CodeBlock.of("$L.$L.as($S)", table, keyColumns.get(k).javaName(), keyLabel(k)));
+            }
+            selects.add(CodeBlock.of("dsl.select($L)\n.from($L)\n.join($L).on($LCorrelation)\n.where($LCondition)",
+                CodeBlock.join(fields, ", "), joined.from(), INPUT, prefix, prefix));
+            helpers.add(lookup(load, branch, names, bodyName + "$" + typed.typeName()));
+        }
+        method.addCode(declarations.build());
+        var statement = CodeBlock.builder().add("$L", selects.getFirst()).indent();
+        for (var select : selects.subList(1, selects.size())) {
+            statement.add("\n.unionAll($L)", select);
+        }
+        var order = new ArrayList<CodeBlock>();
+        order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, KeyedValues.INDEX));
+        for (int k = 0; k < arity; k++) {
+            order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, keyLabel(k)));
+        }
+        order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, QueryNodeEmitter.TYPENAME_COLUMN));
+        statement.add("\n.orderBy($L)\n.fetch()", CodeBlock.join(order, ", ")).unindent();
+        method.addStatement("$T stage = $L", STAGE, statement.build());
+        method.addStatement("$T[] looked = new $T[stage.size()]", RECORD, RECORD);
+        for (var helper : helpers) {
+            method.addStatement("$N(stage, env, dsl, looked)", helper);
+        }
+        method.addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, valueType, HASH_MAP)
+            .addStatement("$T<$T> byParent = new $T<>(parents.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
+            .addStatement("for (int i = 0; i < parents.size(); i++) byParent.add(new $T<>())", ARRAY_LIST)
+            .addComment("A row gone between the two statements answers nothing.")
+            .addStatement("for (int s = 0; s < looked.length; s++) if (looked[s] != null) byParent.get(stage.get(s).get($S,"
+                + " $T.class)).add(looked[s])", KeyedValues.INDEX, Integer.class);
+        answer(method, load, true);
+        return new RootReadEmitter.Rendered(method.build(), helpers);
+    }
+
+    /**
+     * One participant's lookup, of a read over participants on tables of their own: the rows of the
+     * first statement that are {@code branch}'s participant's, looked up on its table by their keys in
+     * one statement and selected as {@link PageValues.Typed} selects them, each written into
+     * {@code looked} at its position in the first statement; no statement where there are none.
+     */
+    private static MethodSpec lookup(ChildLoadQuery.Load load, ChildLoadQuery.Branch branch, RootReadEmitter.Names names,
+                                     String name) {
+        var typed = branch.participant();
+        var start = RootReadEmitter.table(branch.table());
+        String table = start.terminal();
+        var keyColumns = branch.table().primaryKeyColumns();
+        var keyed = new KeyedValues(name.replace("$", "") + "Keys", CodeBlock.of("$L", table), keyColumns);
+        var cells = new ArrayList<CodeBlock>();
+        for (int k = 0; k < keyColumns.size(); k++) {
+            cells.add(CodeBlock.of("stage.get(s).get($S)", keyLabel(k)));
+        }
+        var scope = ProjectionCalls.SelectionScope.of(false);
+        var own = CodeBlock.of("$T.restrictTo($L, $S)", names.selectionOccurrences(),
+            ProjectionCalls.envSelection(names.selectionOccurrences(), scope), typed.typeName());
+        return MethodSpec.methodBuilder(name)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .addParameter(STAGE, "stage")
+            .addParameter(ENV, "env")
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addParameter(ArrayTypeName.of(RECORD), "looked")
+            .addStatement("$T<$T> at = new $T<>()", LIST, Integer.class, ARRAY_LIST)
+            .addStatement("for (int s = 0; s < stage.size(); s++) if ($S.equals(stage.get(s).get($S, $T.class))) at.add(s)",
+                typed.typeName(), QueryNodeEmitter.TYPENAME_COLUMN, String.class)
+            .addStatement("if (at.isEmpty()) return")
+            .addCode(start.declarations())
+            .addStatement("$T<$T> keys = new $T<>(at.size())", LIST, keyed.keyRowType(), ARRAY_LIST)
+            .addStatement("for (int s : at) keys.add($L)", keyed.keyRow(cells))
+            .addCode(keyed.declare("keyed", CodeBlock.of("at.size()"), CodeBlock.of("at.get(i)"), "keys"))
+            .addStatement("$T<$T> fields = new $T<>($L)", LINKED_HASH_SET, ANY_FIELD, LINKED_HASH_SET,
+                ProjectionCalls.fromGrouped(names.projectionUnit(typed.typeName()), own, CodeBlock.of("$L", table),
+                    ProjectionCalls.NO_ROW_GATE, typed.takesSession()))
+            .addStatement("fields.add($T.inline($S).as($S))", DSL, typed.typeName(), QueryNodeEmitter.TYPENAME_COLUMN)
+            .addStatement("$T<$T> position = $L", FIELD, Integer.class, KeyedValues.index("keyed"))
+            .addStatement("fields.add(position)")
+            .addStatement("for ($T r : dsl.select(fields).from($L).join(keyed).on($L).fetch()) looked[r.get(position)] = r",
+                RECORD, table, keyed.on("keyed"))
+            .build();
+    }
+
+    /**
+     * Each parent's answer out of its rows, {@code byParent} by position, into {@code out}: its one row
+     * or null where the load answers a row per key, a key reaching several refused by jOOQ's
+     * {@code TooManyRowsException}, as a root's single read refuses a second row rather than picking
+     * one; its rows otherwise. Over participants on tables of their own ({@code first}) a key reaching
+     * several answers the first of them in the read's order, as such a record has always been answered.
+     */
+    private static void answer(MethodSpec.Builder method, ChildLoadQuery.Load load, boolean first) {
+        if (load.answersRowPerKey() && first) {
+            method.addStatement(
+                "for (int i = 0; i < parents.size(); i++) out.put(parents.get(i), byParent.get(i).isEmpty() ? null : byParent.get(i).get(0))");
+        } else if (load.answersRowPerKey()) {
             method.beginControlFlow("for (int i = 0; i < parents.size(); i++)")
                 .beginControlFlow("if (byParent.get(i).size() > 1)")
                 .addStatement("throw new $T($S + parents.get(i) + $S)", TOO_MANY_ROWS,
@@ -472,7 +649,6 @@ public final class ChildLoadEmitter {
             method.addStatement("for (int i = 0; i < parents.size(); i++) out.put(parents.get(i), byParent.get(i))");
         }
         method.addStatement("return out");
-        return new RootReadEmitter.Rendered(method.build(), slot.helpers());
     }
 
     /**

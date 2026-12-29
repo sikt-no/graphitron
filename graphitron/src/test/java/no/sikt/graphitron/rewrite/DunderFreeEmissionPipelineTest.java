@@ -78,19 +78,6 @@ class DunderFreeEmissionPipelineTest {
         }
         """;
 
-    /** Polymorphic interface group: drives MultiTablePolymorphicEmitter's stage-1 projection. */
-    private static final String POLYMORPHIC_SDL = """
-        interface FilmReferrer { rowId: Int }
-        type Inventory implements FilmReferrer @table(name: "inventory") {
-          rowId: Int @field(name: "inventory_id")
-        }
-        type Content implements FilmReferrer @table(name: "content") {
-          rowId: Int @field(name: "content_id")
-        }
-        type Film @table(name: "film") { referrers: [FilmReferrer!]! }
-        type Query { film: Film }
-        """;
-
     private static final Pattern DUNDER_IDENTIFIER = Pattern.compile("(?<![\\w$])__\\w+");
     private static final List<String> EXTERNAL_TOKEN_PREFIXES = List.of("__NODE_");
 
@@ -110,9 +97,6 @@ class DunderFreeEmissionPipelineTest {
         emitted.addAll(TestSchemaHelper.storeBackedFetchers(tmp, VALIDATOR_INPUT_SDL));
         emitted.addAll(InputRecordRenderTestSupport.renderInputRecords(
             VALIDATOR_INPUT_SDL, validatorBundle.model(), DEFAULT_OUTPUT_PACKAGE));
-
-        GraphitronSchema polymorphicSchema = TestSchemaHelper.buildSchema(POLYMORPHIC_SDL);
-        emitted.addAll(TypeFetcherRenderTestSupport.generate(polymorphicSchema, DEFAULT_OUTPUT_PACKAGE));
 
         assertThat(emitted)
             .as("In-process generation produced no TypeSpecs — the scan would pass vacuously.")

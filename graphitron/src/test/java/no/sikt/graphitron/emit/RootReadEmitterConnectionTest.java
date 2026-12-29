@@ -75,6 +75,11 @@ class RootReadEmitterConnectionTest {
             return fieldName + "Condition";
         }
 
+        @Override
+        public String participantConditionMethod(String parentType, String fieldName, String participantType) {
+            return fieldName + "Participant_" + participantType + "Condition";
+        }
+
 
         @Override
 

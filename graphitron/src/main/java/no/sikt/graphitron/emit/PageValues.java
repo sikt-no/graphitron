@@ -8,7 +8,7 @@ import java.util.Objects;
 /**
  * What a read of one table's rows in order needs stated, at a root ({@link RootQuery.Emitted}) or
  * under a parent ({@link ChildLoadQuery.Load}): its occurrence and field, the type it returns, the
- * table its rows are read off, the dispatch it picks its order by ({@link OrderDispatchQuery}), the
+ * table its rows are read off, {@code null} where they are participants' each on a table of its own ({@link OnTables}), the dispatch it picks its order by ({@link OrderDispatchQuery}), the
  * page it serves where the client asks for none ({@code null} for a list or a record), what it selects
  * off its rows ({@link Selection}), the connection it runs on where the store states one, and the
  * condition method its table has, {@code null} where it has none, which the read calls on that table
@@ -25,8 +25,12 @@ public record PageValues(String coordinate, String parentType, String fieldName,
         Objects.requireNonNull(parentType, "parentType");
         Objects.requireNonNull(fieldName, "fieldName");
         Objects.requireNonNull(returnType, "returnType");
-        Objects.requireNonNull(table, "table");
         Objects.requireNonNull(selection, "selection");
+        if (table == null != selection instanceof OnTables || selection instanceof OnTables && condition != null) {
+            throw new IllegalArgumentException(coordinate + ": a read over participants on tables of their own"
+                + " has no one table or condition of its own, its queries each their participant's, and every"
+                + " other read has its table");
+        }
         facets = List.copyOf(facets);
     }
 
@@ -42,7 +46,7 @@ public record PageValues(String coordinate, String parentType, String fieldName,
      * recognised by a discriminator, and whether the read lands as its field's type or as one of those
      * participants.
      */
-    public sealed interface Selection permits Projected, Participants, Typed {
+    public sealed interface Selection permits Projected, Participants, Typed, OnTables {
         /** The types whose {@code $project} this read hands its rows to, where the store emits that projection. */
         List<String> projectedTypes();
     }
@@ -83,6 +87,22 @@ public record PageValues(String coordinate, String parentType, String fieldName,
         @Override
         public List<String> projectedTypes() {
             return takesSession ? List.of() : List.of(typeName);
+        }
+    }
+
+    /**
+     * The rows are participants', each on a table of its own and read by a query of its own
+     * ({@link ChildLoadQuery.Branch}), each selected as {@link Typed} states it; the participants in
+     * rank order, the order a key reaching rows of several tables answers them in.
+     */
+    public record OnTables(List<Typed> participants) implements Selection {
+        public OnTables {
+            participants = List.copyOf(participants);
+        }
+
+        @Override
+        public List<String> projectedTypes() {
+            return participants.stream().flatMap(p -> p.projectedTypes().stream()).toList();
         }
     }
 

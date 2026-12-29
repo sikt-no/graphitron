@@ -215,104 +215,6 @@ public final class MultiTablePolymorphicEmitter {
     }
 
     /**
-     * Inline child-fetcher entry point ({@link ChildField.InterfaceField} /
-     * {@link ChildField.UnionField}): the per-parent inline delivery, with structural ranking by
-     * {@code parentRecord.<parent_pk>}-correlated WHERE on each branch. No DataLoader at this
-     * leaf; the batched delivery is its own leaf pair and enters through
-     * {@link #emitBatchedListMethods} / {@link #emitBatchedConnectionMethods}. {@code isList}
-     * covers the degenerate all-unbound participant set, which stays on the inline leaf at any
-     * cardinality (the fetcher hands back the empty payload).
-     *
-     * @param participantJoinPaths typename-keyed {@link ParticipantCorrelation} from the parent
-     *                              table to each {@link ParticipantRef.TableBound} participant. The
-     *                              classifier admits a single-hop FK ({@link ParticipantCorrelation.KeyTupleWhere})
-     *                              or a multi-hop / condition-join chain
-     *                              ({@link ParticipantCorrelation.JoinedCorrelation}).
-     * @param parentKeyLift         parent-object source-side key lift, projected from the field's
-     *                              parent classification. The classifier produces a catalog-FK
-     *                              {@link KeyLift.FkColumns} key for a table-backed parent and an
-     *                              accessor-derived {@link KeyLift.Accessor} key for a class-backed
-     *                              / record parent; a source=target produced-record parent carries
-     *                              {@link KeyLift.ProducedRecords}.
-     * @param parentKeyOwnerTable   the parent/hub table owning {@code sourceKey.columns()},
-     *                              threaded from the field's classification site so the batched
-     *                              rows method's VALUES cells and JOIN lookups can bind through
-     *                              the key columns' registered Converter DataTypes.
-     * @param parentResultType      the parent's classified {@link GraphitronType.ResultType};
-     *                              threaded into {@link GeneratorUtils#buildRecordParentKeyExtraction}
-     *                              so {@code env.getSource()} is cast and read against the right
-     *                              Java type.
-     */
-    public static List<MethodSpec> emitInlineMethods(
-            TypeFetcherEmissionContext ctx,
-            String fieldName,
-            List<ParticipantRef> participants,
-            Map<String, ParticipantCorrelation> participantJoinPaths,
-            SourceKey sourceKey,
-            KeyLift parentKeyLift,
-            TableRef parentKeyOwnerTable,
-            GraphitronType.ResultType parentResultType,
-            boolean isList,
-            ErrorArmAnswer answer,
-            ParentSourceBinding parentSource,
-            String outputPackage) {
-        var tableBoundParticipants = participants.stream()
-            .filter(p -> p instanceof ParticipantRef.TableBound)
-            .map(p -> (ParticipantRef.TableBound) p)
-            .toList();
-        var methods = new ArrayList<MethodSpec>();
-        methods.add(buildScalarPerParentFetcher(ctx, fieldName, tableBoundParticipants,
-            participantJoinPaths, parentKeyLift, sourceKey, parentKeyOwnerTable, isList,
-            answer, parentSource, outputPackage));
-        for (var participant : tableBoundParticipants) {
-            methods.add(buildPerTypenameSelect(fieldName, participant, false, List.of(),
-                outputPackage));
-        }
-        return methods;
-    }
-
-    /**
-     * Batched child-list entry point ({@link ChildField.BatchedInterfaceField} /
-     * {@link ChildField.BatchedUnionField}): registers a {@link org.dataloader.DataLoader} keyed
-     * on the leaf's {@link BatchKeyField#sourceKey()} and emits a paired
-     * {@code rows<Field>(List<K>, env)} batch loader that runs ONE polymorphic UNION ALL with
-     * {@code JOIN parentInput} per branch, scattering typed Records into per-parent
-     * {@code List<Record>} buckets. Same SQL shape as the connection arm minus the windowed-CTE
-     * pagination; stage 1 is ordered on the key slots then {@code __typename}, the order the scatter
-     * carries into each bucket. The rows-method name is the caller's read of a
-     * {@code GeneratedUnits} ref, never recomputed here; the loader dispatch is the
-     * leaf's {@link BatchKeyField#loaderRegistration()} read as data.
-     */
-    public static List<MethodSpec> emitBatchedListMethods(
-            TypeFetcherEmissionContext ctx,
-            BatchKeyField batchKey,
-            String rowsMethodName,
-            List<ParticipantRef> participants,
-            Map<String, ParticipantCorrelation> participantJoinPaths,
-            KeyLift parentKeyLift,
-            TableRef parentKeyOwnerTable,
-            GraphitronType.ResultType parentResultType,
-            ErrorArmAnswer answer,
-            ParentSourceBinding parentSource,
-            String outputPackage) {
-        var tableBoundParticipants = participants.stream()
-            .filter(p -> p instanceof ParticipantRef.TableBound)
-            .map(p -> (ParticipantRef.TableBound) p)
-            .toList();
-        var methods = new ArrayList<MethodSpec>();
-        methods.add(buildBatchedListFetcher(ctx, batchKey, rowsMethodName,
-            parentKeyLift, parentKeyOwnerTable, parentResultType, answer, parentSource, outputPackage));
-        methods.add(buildBatchedListRowsMethod(ctx, batchKey.name(), rowsMethodName,
-            tableBoundParticipants, participantJoinPaths, batchKey.sourceKey(),
-            parentKeyOwnerTable, outputPackage));
-        for (var participant : tableBoundParticipants) {
-            methods.add(buildPerTypenameSelect(batchKey.name(), participant, false, List.of(),
-                outputPackage));
-        }
-        return methods;
-    }
-
-    /**
      * Root connection-fetcher entry point. Emits the public main fetcher plus one private
      * {@code select<Participant>For<Field>} helper per table-bound participant. The main
      * fetcher returns a {@code DataFetcherResult} of the field's connection class; stage 1 wraps the
@@ -568,8 +470,7 @@ public final class MultiTablePolymorphicEmitter {
         } else {
             outerOrder = keyOrderReferences(pkArity, true);
         }
-        builder.addCode(buildStage1Block(participants, Map.of(), branchWhere,
-            parentTypeName, fieldName, outputPackage, null, null,
+        builder.addCode(buildStage1Block(participants, branchWhere,
             ordering.map(PolymorphicOrdering::slots).orElse(List.of()), outerOrder));
 
         builder.addStatement("Object[] result = new Object[stage1.size()]");
@@ -591,121 +492,10 @@ public final class MultiTablePolymorphicEmitter {
     }
 
     /**
-     * Child non-list per-parent fetcher. Single-cardinality multi-table polymorphic child fields
-     * have nothing to batch (one record per parent invocation; nothing to dedup), so this stays
-     * inline per parent, runs stage 1 with per-branch parent-FK {@code WHERE}, dispatches per
-     * typename, and returns the single typed Record. List-cardinality children use the
-     * DataLoader-batched {@link #buildBatchedListFetcher} / {@link #buildBatchedListRowsMethod}
-     * path instead.
-     *
-     * <p>The per-branch {@code WHERE} (see {@link #singleBranchCorrelationWhere}) reads the hub-side FK
-     * value off a {@code parentRecord} local whose binding depends on the parent's classification:
-     *
-     * <ul>
-     *   <li><b>Table-backed parent</b> ({@link GraphitronType.JooqTableRecordType};
-     *       {@link KeyLift.FkColumns}): {@code Record parentRecord = (Record) env.getSource()}.
-     *       The parent record is the hub itself; its FK columns are read by name.</li>
-     *   <li><b>Record-backed parent</b> ({@link GraphitronType.PojoResultType} / {@link
-     *       GraphitronType.JavaRecordType}; {@link KeyLift.Accessor} at {@link
-     *       Arity#ONE}): {@code Record parentRecord = ((Backing) env.getSource())
-     *       .<accessor>()}, where {@code Backing} and the accessor name come straight off the
-     *       {@link no.sikt.graphitron.rewrite.model.AccessorRef}. The single-cardinality typed
-     *       accessor returns the hub {@code TableRecord} directly; its FK columns are read by name
-     *       exactly as the table-backed arm does. A null accessor return yields a null payload
-     *       (no hub, no polymorphic child).</li>
-     * </ul>
-     *
-     * <p>Mirrors the list arm's {@link GeneratorUtils#buildRecordParentKeyExtraction} accessor
-     * handling, but inline: single cardinality reads the hub record's FK columns directly rather
-     * than projecting a batch key and joining a {@code VALUES} table, so it needs only
-     * {@code parentKeyLift} (the {@code AccessorRef}), not the parent {@code ResultType} the
-     * batched key extraction threads through.
-     */
-    private static MethodSpec buildScalarPerParentFetcher(
-            TypeFetcherEmissionContext ctx,
-            String fieldName, List<ParticipantRef.TableBound> participants,
-            Map<String, ParticipantCorrelation> participantJoinPaths,
-            KeyLift parentKeyLift,
-            SourceKey parentSourceKey, TableRef parentKeyOwnerTable,
-            boolean isList, ErrorArmAnswer answer, ParentSourceBinding parentSource, String outputPackage) {
-
-        var listOfRecord = ParameterizedTypeName.get(LIST, RECORD);
-        TypeName valueType = isList ? listOfRecord : RECORD;
-
-        var builder = MethodSpec.methodBuilder(fieldName)
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(syncResultType(valueType))
-            .addParameter(ENV, "env");
-
-        // The binding's prelude runs first (outside the try: its escape is deliberate control
-        // flow, not a failure path), narrowing Outcome.Success or short-circuiting a null
-        // source; the sync escape is a DataFetcherResult carrying the field's error-arm answer,
-        // the shape the sibling errors field renders beside on the error arm.
-        builder.addCode(parentSource.prelude(ENV_SOURCE, ctx.parentTypeName() + "." + fieldName,
-            answer, new ParentSourceBinding.EscapeForm.Sync(valueType)));
-
-        builder.beginControlFlow("try");
-        builder.addStatement("$T dsl = $L", DSL_CONTEXT, TenantDslEmitter.dslExpression(ctx, fieldName, outputPackage));
-
-        if (participants.isEmpty()) {
-            // The store refuses a field over a union or interface with no table-bound participant
-            // (FIELD_WITHOUT_FETCHER), an interface's own @table not counting, so the generator
-            // never reaches one.
-            throw new IllegalStateException("Graphitron generator bug: '" + fieldName + "' is fetched per"
-                + " table-bound participant but has none; FIELD_WITHOUT_FETCHER refuses it before generation");
-        }
-
-        if (parentKeyLift instanceof KeyLift.Accessor ac) {
-            // Reaching here implies arity ONE: emitMethods routes list-cardinality Accessor
-            // parents to buildBatchedListFetcher, so the accessor return is a single TableRecord
-            // (not a List), assignable to Record.
-            var accessor = ac.accessor();
-            builder.addStatement("$T parentRecord = (($T) $L).$L()",
-                RECORD, accessor.parentBackingClass(), parentSource.sourceExpr(ENV_SOURCE),
-                accessor.methodName());
-            builder.beginControlFlow("if (parentRecord == null)");
-            builder.addStatement("$T payload = ($T) null", RECORD, RECORD);
-            builder.addCode(returnSyncSuccess(valueType, "payload"));
-            builder.endControlFlow();
-        } else {
-            // FkColumns lift: the binding's source expression is the hub jOOQ Record itself —
-            // the type's own projected row on the TableRow arm, the producer-handed typed
-            // record (possibly unwrapped from Outcome.Success) on the record arms.
-            builder.addStatement("$T parentRecord = ($T) $L", RECORD, RECORD,
-                parentSource.sourceExpr(ENV_SOURCE));
-        }
-
-        // Child polymorphic fields carry no field-level filter surface (filters are root-only),
-        // so the parent/field names feed no glue derivation on this path.
-        // No slots and a key-only order: this child coordinate lowers no ordering.
-        int pkArity = participants.get(0).table().primaryKeyColumns().size();
-        builder.addCode(buildStage1Block(participants, participantJoinPaths, BranchWhere.NONE,
-            null, fieldName, outputPackage, parentSourceKey, parentKeyOwnerTable,
-            List.of(), keyOrderReferences(pkArity, false)));
-
-        builder.addStatement("Object[] result = new Object[stage1.size()]");
-        builder.addCode(buildPerTypenameDispatcher(participants, fieldName, pkArity));
-
-        if (isList) {
-            builder.addStatement("$T payload = new $T<>(stage1.size())", listOfRecord, ARRAY_LIST);
-            builder.beginControlFlow("for (Object o : result)");
-            builder.addStatement("if (o instanceof $T r) payload.add(r)", RECORD);
-            builder.endControlFlow();
-        } else {
-            builder.addStatement("$T payload = result.length == 0 ? null : ($T) result[0]", RECORD, RECORD);
-        }
-        builder.addCode(returnSyncSuccess(valueType, "payload"));
-        builder.nextControlFlow("catch ($T e)", Exception.class);
-        builder.addCode(noChannelCatchArm(outputPackage));
-        builder.endControlFlow();
-        return builder.build();
-    }
-
-    /**
      * Shared per-typename dispatch helper. Groups stage-1 rows by {@code __typename} into
      * {@code (idx, pks)} bindings, then dispatches per typename to the stage-2 helper that
      * scatters typed Records back into {@code result[idx]}. Used by {@link #buildMainFetcher}
-     * (root) and {@link #buildScalarPerParentFetcher} (child non-list); the windowed-CTE
+     * (root); the windowed-CTE
      * connection-rows arm has a structurally different stage-2 over the ranked CTE and stays
      * inline.
      */
@@ -984,18 +774,9 @@ public final class MultiTablePolymorphicEmitter {
      * Emits the stage-1 SELECT chain: one branch per participant, glued by {@code .unionAll(...)}.
      * Each branch projects {@code DSL.inline("<TypeName>").as("__typename")} plus the participant's
      * PK columns aliased to {@code __pk0__..__pkN__}, plus any order slots; {@code outerOrder}
-     * orders the union by those aliases.
-     *
-     * <p>For the child-fetcher form, each branch additionally carries a
-     * {@code .where(<parent-FK predicate>)} restricting that participant to rows whose FK
-     * matches the carrier {@code parentRecord}'s PK. The predicate is derived from the
-     * {@link ParticipantCorrelation} each participant carries: a
-     * {@link ParticipantCorrelation.KeyTupleWhere} (single-hop FK, value-bound against the carrier
-     * PK) or a {@link ParticipantCorrelation.JoinedCorrelation} (a multi-hop FK chain and/or a
-     * condition/predicate hop), the latter emitted through {@link #branchBridgingJoins} and
-     * {@code singleBranchCorrelationWhere}. The carrier makes an unsupported shape unrepresentable
-     * here; a field-level {@code @reference} and zero/multi-FK auto-discovery failures still reject
-     * at build time.
+     * orders the union by those aliases. This is the root form: a branch is filtered by the
+     * field's own filters only, a child over participants on tables of their own being the store's
+     * load.
      *
      * <p>The result is declared as {@code Result<? extends Record>} so jOOQ's typed
      * {@code Result<RecordN<...>>} inference (one type-arg per projected column) widens to a
@@ -1003,19 +784,13 @@ public final class MultiTablePolymorphicEmitter {
      */
     private static CodeBlock buildStage1Block(
             List<ParticipantRef.TableBound> participants,
-            Map<String, ParticipantCorrelation> participantJoinPaths,
             BranchWhere filterWhere,
-            String parentTypeName,
-            String fieldName,
-            String outputPackage,
-            SourceKey parentSourceKey,
-            TableRef parentKeyOwnerTable,
             List<PolymorphicOrdering.Slot> slots,
             CodeBlock outerOrder) {
         var b = CodeBlock.builder();
 
         for (var participant : participants) {
-            declareBranchAliases(b, participant, participantJoinPaths.get(participant.typeName()), parentKeyOwnerTable);
+            declareBranchAliases(b, participant, null, null);
         }
 
         var resultBound = ParameterizedTypeName.get(RESULT,
@@ -1024,13 +799,8 @@ public final class MultiTablePolymorphicEmitter {
         for (int p = 0; p < participants.size(); p++) {
             var participant = participants.get(p);
             String alias = "stage1_" + participant.typeName();
-            CodeBlock bridging = branchBridgingJoins(participant, participantJoinPaths.get(participant.typeName()));
-            // Combine the parent correlation predicate (child fetchers) with the @field filter
-            // predicate (root fields); either may be null, in which case the other stands alone.
-            CodeBlock branchWhere = andWhere(
-                singleBranchCorrelationWhere(participant, participantJoinPaths, parentSourceKey,
-                    parentKeyOwnerTable),
-                filterWhere.on(participant, alias));
+            CodeBlock bridging = CodeBlock.of("");
+            CodeBlock branchWhere = filterWhere.on(participant, alias);
             if (p == 0) {
                 b.add("dsl.select($L)\n", branchProjection(participant, alias, slots));
                 b.add("    .from($L)\n", alias);
@@ -1060,10 +830,9 @@ public final class MultiTablePolymorphicEmitter {
     //   - KeyTupleWhere: the branch joins nothing; the parent side is bound values (single-hop FK).
     //   - JoinedCorrelation: the branch joins real tables from the participant back toward the
     //     parent: a multi-hop FK chain, and/or a condition (predicate) hop.
-    // The three cardinality forms share the alias plan (branchHopAliases / branchParentAlias), the
+    // The batched connection form reads the alias plan (branchHopAliases / branchParentAlias), the
     // alias declarations (declareBranchAliases), and the bridging-join chain (branchBridgingJoins);
-    // they diverge only in how hop-0's parent correlation binds (a value-bound WHERE against
-    // parentRecord for the single form, a JOIN parentInput for the batched forms).
+    // hop-0's parent correlation binds by a JOIN parentInput.
 
     /**
      * Per-hop target-table aliases for one branch. A {@link ParticipantCorrelation.KeyTupleWhere}
@@ -1160,107 +929,9 @@ public final class MultiTablePolymorphicEmitter {
     }
 
     /**
-     * The parent-correlation WHERE for one single-form branch, value-bound against
-     * {@code parentRecord}, or {@code null} for the root-fetcher form (participant absent from the
-     * map). A {@link ParticipantCorrelation.KeyTupleWhere} and a {@link ParticipantCorrelation.JoinedCorrelation}
-     * FK hop-0 compare the first hop's target columns to the parent's bound key values; a
-     * {@link ParticipantCorrelation.JoinedCorrelation} condition hop-0 pins the joined parent alias
-     * to the parent's bound key values (the condition itself is in the JOIN ON — see
-     * {@link #branchBridgingJoins}). Per-hop {@code filter()}s on intermediate hops are ANDed on.
-     */
-    private static CodeBlock singleBranchCorrelationWhere(ParticipantRef.TableBound participant,
-            Map<String, ParticipantCorrelation> participantJoinPaths, SourceKey parentSourceKey,
-            TableRef parentKeyOwnerTable) {
-        var correlation = participantJoinPaths.get(participant.typeName());
-        if (correlation == null) return null;
-        String firstAlias = branchHopAliases(participant, correlation).get(0);
-        CodeBlock base = switch (correlation) {
-            case ParticipantCorrelation.KeyTupleWhere k -> valueBoundParentWhere(firstAlias, k.slots(), parentKeyOwnerTable);
-            case ParticipantCorrelation.JoinedCorrelation jc -> switch (((JoinStep.Hop) jc.hops().get(0)).on()) {
-                case On.ColumnPairs cp -> valueBoundParentWhere(firstAlias, cp.slots(), parentKeyOwnerTable);
-                case On.Predicate ignored -> parentKeyBoundWhere(branchParentAlias(participant, correlation), parentSourceKey);
-                case On.Lateral ignored -> throw new IllegalStateException(
-                    "a lateral hop cannot head a @referenceFor path");
-            };
-        };
-        return appendHopFilters(base, participant, correlation);
-    }
-
-    /**
-     * Per-slot AND-chain {@code <firstAlias>.<slot.targetSide()>.eq(parentRecord.get(DSL.name(
-     * "<slot.sourceSide().sqlName()>"), <Type>.class))}. Synthesis-time slot orientation means the
-     * parent side is always {@code slot.sourceSide()} and the child side {@code slot.targetSide()},
-     * so iteration is direction-blind. The two-arg {@code parentRecord.get(Name, Class)} form
-     * returns the typed value so {@code Field<T>.eq(T)} selects without an unchecked cast.
-     *
-     * <p>The right operand is a bare value rather than a {@code Field}, which is why the equality is
-     * minted by {@link ColumnComparison#equalityAgainstValue}: a converter-diverged key needs the
-     * value bound at its source column's {@code DataType} before anything can be coerced onto the
-     * receiver. {@code parentKeyOwnerTable} is what spells that {@code DataType}.
-     */
-    private static CodeBlock valueBoundParentWhere(String firstAlias, List<JoinSlot.FkSlot> slots,
-            TableRef parentKeyOwnerTable) {
-        var b = CodeBlock.builder();
-        int i = 0;
-        for (var slot : slots) {
-            ColumnRef parentSide = slot.sourceSide();
-            ColumnRef childSide = slot.targetSide();
-            CodeBlock value = CodeBlock.of("parentRecord.get($T.name($S), $T.class)",
-                DSL, parentSide.sqlName(), CatalogRefs.columnType(parentSide));
-            CodeBlock eq = ColumnComparison.equalityAgainstValue(
-                firstAlias, childSide, parentSide, parentKeyOwnerTable, value);
-            if (i == 0) {
-                b.add("$L", eq);
-            } else {
-                b.add(".and($L)", eq);
-            }
-            i++;
-        }
-        return b.build();
-    }
-
-    /**
-     * Per-column AND-chain pinning the joined parent alias to the current parent's bound key values:
-     * {@code <parentAlias>.<key>.eq(parentRecord.get(DSL.name("<key.sqlName()>"), <Type>.class))}.
-     * Used by a condition hop-0 branch (single form), whose authored predicate correlates the parent
-     * to the child but does not by itself restrict which parent row.
-     */
-    private static CodeBlock parentKeyBoundWhere(String parentAlias, SourceKey parentSourceKey) {
-        var b = CodeBlock.builder();
-        int i = 0;
-        for (var col : parentSourceKey.columns()) {
-            if (i == 0) {
-                b.add("$L.$L.eq(parentRecord.get($T.name($S), $T.class))",
-                    parentAlias, col.javaName(), DSL, col.sqlName(), CatalogRefs.columnType(col));
-            } else {
-                b.add(".and($L.$L.eq(parentRecord.get($T.name($S), $T.class)))",
-                    parentAlias, col.javaName(), DSL, col.sqlName(), CatalogRefs.columnType(col));
-            }
-            i++;
-        }
-        return b.build();
-    }
-
-    /**
-     * ANDs each intermediate hop's {@code filter()} (a {@code {key:, condition:}} element's
-     * accompanying predicate) onto {@code base}, as {@code filter(<originAlias>, <targetAlias>)}.
-     * Only hops {@code i>=1} are considered: a hop-0 filter has no parent alias to bind its first
-     * argument on an FK-correlated route, so {@code FieldBuilder.classifyParticipantRoute} rejects a
-     * hop-0 {@code filter()} on an explicit {@code @referenceFor} route structurally (a value-bound
-     * parent side has no alias for the filter's source parameter). Returns {@code base} unchanged for
-     * a {@link ParticipantCorrelation.KeyTupleWhere} or a filterless chain.
-     */
-    private static CodeBlock appendHopFilters(CodeBlock base, ParticipantRef.TableBound participant,
-            ParticipantCorrelation correlation) {
-        CodeBlock filters = hopFilterTerms(participant, correlation);
-        if (filters == null) return base;
-        return CodeBlock.builder().add("$L", base).add(".and($L)", filters).build();
-    }
-
-    /**
-     * The AND-chain of intermediate hops' {@code filter()} terms, or {@code null} when none. Shared
-     * by the single form ({@link #appendHopFilters}) and the batched forms (which add a
-     * {@code .where(...)} only when this is non-null, since a batched branch has no WHERE otherwise).
+     * The AND-chain of intermediate hops' {@code filter()} terms, or {@code null} when none. The
+     * batched connection form adds a {@code .where(...)} only when this is non-null, since a
+     * batched branch has no WHERE otherwise.
      */
     private static CodeBlock hopFilterTerms(ParticipantRef.TableBound participant,
             ParticipantCorrelation correlation) {
@@ -1321,13 +992,6 @@ public final class MultiTablePolymorphicEmitter {
                 return call.add(")").build();
             };
         }
-    }
-
-    /** ANDs two nullable branch WHERE predicates; returns whichever is non-null, or null if both are. */
-    private static CodeBlock andWhere(CodeBlock first, CodeBlock second) {
-        if (first == null) return second;
-        if (second == null) return first;
-        return CodeBlock.of("$L.and($L)", first, second);
     }
 
     /**
@@ -1438,91 +1102,6 @@ public final class MultiTablePolymorphicEmitter {
             .add("return loader.load(key, env)\n")
             .add("    ").add(asyncWrapTail(valueType, outputPackage)).add(";\n")
             .build());
-
-        return builder.build();
-    }
-
-    /**
-     * Batched child-list main fetcher: registers a {@link org.dataloader.DataLoader} keyed on the
-     * parent's {@link no.sikt.graphitron.rewrite.model.SourceKey} and delegates to a
-     * {@code rows<Field>(List<RowN<…>>, env)} batch loader returning {@code List<List<Record>>}
-     * (one bucket per parent in the batch). Same async-tail shape as the connection arm; only the
-     * value type differs ({@code List<Record>} per parent vs. the connection class).
-     *
-     * <p>The load site reads the leaf's {@link BatchKeyField#loaderRegistration()} dispatch,
-     * the classify-time decision {@link GeneratorUtils#buildRecordParentKeyExtraction}'s
-     * declared key shape agrees with by construction (both derive from the lift's
-     * {@link no.sikt.graphitron.model.diagnostics.Arity} at the same classifier site):
-     * {@code LOAD_ONE} (catalog-FK {@code FkColumns} on a {@code @table} parent,
-     * accessor-single on a record parent) declares a single {@code key} and dispatches
-     * {@code loader.load(key, env)}; {@code LOAD_MANY} (accessor-many on a Pojo /
-     * {@code @record} carrier) declares a {@code List<key> keys} and dispatches
-     * {@code loader.loadMany(keys, …)}, then concats the one-bucket-per-element
-     * {@code List<List<Record>>} into the field's single flat {@code List<Record>}. The load
-     * site must match the declared key shape or the emitted code fails javac.
-     */
-    private static MethodSpec buildBatchedListFetcher(
-            TypeFetcherEmissionContext ctx,
-            BatchKeyField batchKey,
-            String rowsMethodName,
-            KeyLift parentKeyLift,
-            TableRef parentKeyOwnerTable,
-            GraphitronType.ResultType parentResultType,
-            ErrorArmAnswer answer,
-            ParentSourceBinding parentSource,
-            String outputPackage) {
-
-        String fieldName = batchKey.name();
-        TypeName listOfRecord = ParameterizedTypeName.get(LIST, RECORD);
-        TypeName valueType = listOfRecord;
-
-        TypeName keyType = batchKey.sourceKey().keyElementType();
-        TypeName loaderType = ParameterizedTypeName.get(DATA_LOADER, keyType, valueType);
-        TypeName lambdaKeysType = ParameterizedTypeName.get(LIST, keyType);
-
-        var lambdaBlock = CodeBlock.builder()
-            .add("($T keys, $T batchEnv) -> {\n", lambdaKeysType, BATCH_LOADER_ENV)
-            .indent()
-            .addStatement("$T dfe = ($T) batchEnv.getKeyContextsList().get(0)", ENV, ENV)
-            .addStatement("return $T.completedFuture($L(keys, dfe))", COMPLETABLE_FUTURE, rowsMethodName)
-            .unindent()
-            .add("}")
-            .build();
-
-        var builder = MethodSpec.methodBuilder(fieldName)
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(asyncResultType(valueType))
-            .addParameter(ENV, "env");
-
-        // Same prelude placement as the connection twin: ahead of the loader registration.
-        builder.addCode(parentSource.prelude(ENV_SOURCE, ctx.parentTypeName() + "." + fieldName,
-            answer, new ParentSourceBinding.EscapeForm.Async(valueType)));
-        builder.addCode(TenantDslEmitter.loaderNameDeclaration(ctx, fieldName, "name", outputPackage));
-        builder.addCode(
-            "$T loader = env.getDataLoaderRegistry()\n"
-            + "    .computeIfAbsent(name, k -> $L);\n",
-            loaderType, LoaderConstruction.positional(lambdaBlock, "env",
-                ErrorRouterClassGenerator.routerClass(outputPackage)));
-
-        builder.addCode(GeneratorUtils.buildRecordParentKeyExtraction(batchKey.sourceKey(),
-            parentKeyLift, parentKeyOwnerTable, parentResultType,
-            parentSource.sourceExpr(ENV_SOURCE)));
-
-        // The load site must match the key shape buildRecordParentKeyExtraction declared
-        // (single key for LOAD_ONE, List of keys for LOAD_MANY); the dispatch is the
-        // classifier's minted registration read as data.
-        if (batchKey.loaderRegistration().dispatch() == LoaderRegistration.Dispatch.LOAD_MANY) {
-            builder.addCode(CodeBlock.builder()
-                .add("return loader.loadMany(keys, $T.nCopies(keys.size(), env))\n", COLLECTIONS)
-                .add("    .thenApply(buckets -> buckets.stream().flatMap($T::stream).toList())\n", LIST)
-                .add("    ").add(asyncWrapTail(valueType, outputPackage)).add(";\n")
-                .build());
-        } else {
-            builder.addCode(CodeBlock.builder()
-                .add("return loader.load(key, env)\n")
-                .add("    ").add(asyncWrapTail(valueType, outputPackage)).add(";\n")
-                .build());
-        }
 
         return builder.build();
     }
@@ -2022,130 +1601,6 @@ public final class MultiTablePolymorphicEmitter {
         b.addStatement("for ($T k : keys) parentKeys.add($L)", keyType, input.keyRow(values));
         b.add(input.declare(PARENT_INPUT, CodeBlock.of("keys.size()"), CodeBlock.of("i"), "parentKeys"));
         return b.build();
-    }
-
-    /**
-     * Batched child-list rows method: issues ONE SQL statement covering every parent in the
-     * DataLoader batch and returns {@code List<List<Record>>} indexed 1:1 with the keys list.
-     * Same SQL shape as {@link #buildBatchedConnectionRowsMethod} minus the windowed CTE: stage
-     * 1 unions per-participant {@code SELECT ... JOIN parentInput} branches projecting
-     * {@code (typename, pk0..pkN, __idx__)}, ordered on {@code __pk0__ .. __pkN__} then
-     * {@code __typename}; stage 2 dispatches per typename and scatters typed Records into
-     * per-parent buckets via {@code __idx__}, keeping that order within each bucket.
-     */
-    private static MethodSpec buildBatchedListRowsMethod(
-            TypeFetcherEmissionContext ctx,
-            String fieldName, String rowsMethodName,
-            List<ParticipantRef.TableBound> participants,
-            Map<String, ParticipantCorrelation> participantJoinPaths,
-            SourceKey parentSourceKey, TableRef parentKeyOwnerTable,
-            String outputPackage) {
-
-        var integerClass = ClassName.get(Integer.class);
-        var stringClass = ClassName.get(String.class);
-
-        var parentPkCols = parentSourceKey.columns();
-        TypeName keyType = parentSourceKey.keyElementType();
-        TypeName keysListType = ParameterizedTypeName.get(LIST, keyType);
-        TypeName listOfRecord = ParameterizedTypeName.get(LIST, RECORD);
-        TypeName listOfListOfRecord = ParameterizedTypeName.get(LIST, listOfRecord);
-
-        // Participant PK arity (uniform across participants: the store refuses keys that differ).
-        int participantPkArity = participants.get(0).table().primaryKeyColumns().size();
-
-        var b = CodeBlock.builder();
-
-        b.beginControlFlow("if (keys.isEmpty())");
-        b.addStatement("return $T.of()", LIST);
-        b.endControlFlow();
-
-        b.addStatement("$T dsl = $L", DSL_CONTEXT, TenantDslEmitter.dslExpression(ctx, fieldName, outputPackage));
-
-        for (var participant : participants) {
-            declareBranchAliases(b, participant, participantJoinPaths.get(participant.typeName()), parentKeyOwnerTable);
-        }
-
-        b.add(buildParentInputValuesEmitter(parentSourceKey, parentKeyOwnerTable));
-
-        // Stage 1: per-branch UNION ALL projecting (typename, pk0..pkN, __idx__) plus
-        // JOIN parentInput, ordered on the key slots then __typename (the root list's fallback).
-        // No windowed CTE: the list arm has no per-parent pagination, and the scatter below
-        // separates parents, so batch position is no part of the order.
-        TypeName resultBound = ParameterizedTypeName.get(RESULT, WildcardTypeName.subtypeOf(RECORD));
-        b.add("$T stage1 = ", resultBound);
-        for (int p = 0; p < participants.size(); p++) {
-            var participant = participants.get(p);
-            String alias = "stage1_" + participant.typeName();
-            CodeBlock projection = batchedBranchProjection(participant, alias);
-            CodeBlock correlationChain = batchedBranchCorrelationChain(participant, participantJoinPaths, parentSourceKey, parentKeyOwnerTable);
-            if (p == 0) {
-                b.add("dsl.select($L)\n", projection);
-                b.add("    .from($L)\n", alias);
-                b.add("$L", correlationChain);
-            } else {
-                b.add("    .unionAll(dsl.select($L)\n", projection);
-                b.add("        .from($L)\n", alias);
-                b.add("$L", correlationChain);
-                b.add("    )\n");
-            }
-        }
-        b.add("    .orderBy($L)\n", keyOrderReferences(participantPkArity, true));
-        b.add("    .fetch();\n");
-
-        // idx slot — used both for bucketing and per-typename dispatch carrying.
-        TypeName idxFieldType = ParameterizedTypeName.get(FIELD, integerClass);
-        b.addStatement("$T idxField = $T.field($T.name($S), $T.class)",
-            idxFieldType, DSL, DSL, IDX_COLUMN, integerClass);
-
-        // Bucketize: byType + parentIdxByOuter parallel array (mirrors connection-rows scatter).
-        b.addStatement("Object[] result = new Object[stage1.size()]");
-        TypeName listOfObjArray = ParameterizedTypeName.get(LIST, ArrayTypeName.of(ClassName.get(Object.class)));
-        TypeName byTypeMap = ParameterizedTypeName.get(MAP, stringClass, listOfObjArray);
-        b.addStatement("$T byType = new $T<>()", byTypeMap, LINKED_HASH_MAP);
-        b.addStatement("int[] parentIdxByOuter = new int[stage1.size()]");
-        b.beginControlFlow("for (int outerIdx = 0; outerIdx < stage1.size(); outerIdx++)");
-        b.addStatement("$T r = stage1.get(outerIdx)", RECORD);
-        b.addStatement("parentIdxByOuter[outerIdx] = r.get(idxField)");
-        b.addStatement("String tn = r.get($S, String.class)", TYPENAME_COLUMN);
-        var pksBuilder = CodeBlock.builder().add("new Object[]{");
-        for (int s = 0; s < participantPkArity; s++) {
-            if (s > 0) pksBuilder.add(", ");
-            pksBuilder.add("r.get($S)", keyAlias(s));
-        }
-        pksBuilder.add("}");
-        b.addStatement("Object[] pks = $L", pksBuilder.build());
-        b.addStatement("byType.computeIfAbsent(tn, k -> new $T<>()).add(new Object[]{outerIdx, pks})", ARRAY_LIST);
-        b.endControlFlow();
-
-        // Stage 2: per-typename dispatch — writes typed Records to result[outerIdx].
-        for (var participant : participants) {
-            String typeName = participant.typeName();
-            b.beginControlFlow("if (byType.containsKey($S))", typeName);
-            b.addStatement("$L(byType.get($S), env, dsl, result)",
-                perTypenameMethodName(fieldName, typeName), typeName);
-            b.endControlFlow();
-        }
-
-        // Scatter into per-parent buckets.
-        b.addStatement("$T buckets = new $T<>(keys.size())", listOfListOfRecord, ARRAY_LIST);
-        b.beginControlFlow("for (int i = 0; i < keys.size(); i++)");
-        b.addStatement("buckets.add(new $T<>())", ARRAY_LIST);
-        b.endControlFlow();
-        // Walking outerIdx ascending keeps stage 1's order within each bucket: that is the order.
-        b.beginControlFlow("for (int outerIdx = 0; outerIdx < result.length; outerIdx++)");
-        b.beginControlFlow("if (result[outerIdx] instanceof $T r)", RECORD);
-        b.addStatement("buckets.get(parentIdxByOuter[outerIdx]).add(r)");
-        b.endControlFlow();
-        b.endControlFlow();
-        b.addStatement("return buckets");
-
-        return MethodSpec.methodBuilder(rowsMethodName)
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(listOfListOfRecord)
-            .addParameter(keysListType, "keys")
-            .addParameter(ENV, "env")
-            .addCode(b.build())
-            .build();
     }
 
     /**

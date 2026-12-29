@@ -2068,6 +2068,9 @@ type CreateFilmsPayload {
 # of this type's generated fetcher is the R366 assertion.
 type OccupantsBatchPayload {
     occupants: [AddressOccupant!]! @field(name: "addresses")
+    # The same occupants, filtered on each participant's own table: a filter on a child over
+    # participants on tables of their own is applied per participant, wherever the parent's keys come from.
+    occupantsNamed(firstName: [String!] @field(name: "first_name")): [AddressOccupant!]! @field(name: "addresses")
 }
 
 # R873 fixture: the error type for the polymorphic-child-under-Outcome payloads below. GENERIC
@@ -2750,6 +2753,8 @@ type Address implements Node @table(name: "address") @node {
     # in a derived table so .seek/.limit + cursor pagination apply across the union, and
     # totalCount counts only this parent's occupants.
     occupantsConnection: [AddressOccupant!]! @asConnection(defaultFirstValue: 5)
+    # The occupants filtered on each participant's own table, both carrying first_name.
+    occupantsNamed(firstName: [String!] @field(name: "first_name")): [AddressOccupant!]!
 }
 
 # Track B3 union fixture: heterogeneous-table polymorphic child field. Each member's table

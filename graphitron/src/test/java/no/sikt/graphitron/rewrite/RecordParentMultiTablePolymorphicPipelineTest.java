@@ -103,65 +103,6 @@ class RecordParentMultiTablePolymorphicPipelineTest {
     }
 
     @Test
-    void childInterfaceField_recordParent_rowKeyed_typeSpecEqualsTableBacked() {
-        // Two SDLs differing only in how Film acquires its film backing: an @externalField
-        // producer handing a FilmRecord (JooqTableRecordType) vs. @table(name: "film"). Both classify to
-        // the same permit on the same hub, so the emitted FilmFetchers methods for the polymorphic
-        // child field must be identical up to the parent-source binding: the record parent is
-        // producer-handed, so its fetcher additionally carries the DirectRecord null-source guard;
-        // the table
-        // parent's own projected row is never null mid-query, so its prelude is empty. Everything
-        // else must match; drift in either producer fails this comparison.
-        var recordParentSchema = TestSchemaHelper.buildSchema(INTERFACE_PARTICIPANTS + """
-            type Film {
-              referrers: [FilmReferrer!]!
-            }
-            type InventoryHost @table(name: "inventory") {
-              filmRef: Film @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
-            }
-            type Query { host: InventoryHost }
-            """);
-        var tableParentSchema = TestSchemaHelper.buildSchema(INTERFACE_PARTICIPANTS + """
-            type Film @table(name: "film") {
-              referrers: [FilmReferrer!]!
-            }
-            type Query { film: Film }
-            """);
-        var recordSpec = TypeFetcherRenderTestSupport.generate(recordParentSchema, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> t.name().equals("FilmFetchers"))
-            .findFirst().orElseThrow();
-        var tableSpec = TypeFetcherRenderTestSupport.generate(tableParentSchema, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> t.name().equals("FilmFetchers"))
-            .findFirst().orElseThrow();
-        var recordReferrers = recordSpec.methodSpecs().stream()
-            .filter(m -> m.name().equals("referrers")).findFirst().orElseThrow();
-        var tableReferrers = tableSpec.methodSpecs().stream()
-            .filter(m -> m.name().equals("referrers")).findFirst().orElseThrow();
-        // Derived from the production producer rather than transcribed: the batched list fetcher
-        // asks the same DirectRecord arm for a prelude over the same subject and escape form, so this
-        // compares two generated artifacts. A source literal here would instead pin javapoet's
-        // rendering choices (indent width, qualified-vs-imported type name, statement form), none
-        // of which is what this test claims.
-        String nullSourceGuard = asRenderedMethodBody(new ParentSourceBinding.DirectRecord()
-            .prelude(CodeBlock.of("env.getSource()"), "Film.referrers", ErrorArmAnswer.NULL,
-                     new ParentSourceBinding.EscapeForm.Async(ClassName.get(Object.class))));
-        assertThat(nullSourceGuard)
-            .as("the DirectRecord arm mints a guard, so the containment below is not vacuous")
-            .isNotBlank();
-        assertThat(recordReferrers.toString())
-            .as("the record parent's fetcher carries the DirectRecord null-source guard")
-            .contains(nullSourceGuard);
-        assertThat(recordReferrers.toString().replace(nullSourceGuard, ""))
-            .as("modulo the parent-source binding's guard, the two producers must emit the same fetcher")
-            .isEqualTo(tableReferrers.toString());
-        var recordRows = recordSpec.methodSpecs().stream()
-            .filter(m -> m.name().equals("rowsReferrers")).findFirst().orElseThrow();
-        var tableRows = tableSpec.methodSpecs().stream()
-            .filter(m -> m.name().equals("rowsReferrers")).findFirst().orElseThrow();
-        assertThat(recordRows.toString()).isEqualTo(tableRows.toString());
-    }
-
-    @Test
     void childInterfaceField_recordParent_accessorKeyedSingle() {
         // Java record parent (FilmCardData) exposes `FilmRecord film()`. The
         // single-cardinality polymorphic child named `film` resolves to KeyLift.Accessor
@@ -260,12 +201,10 @@ class RecordParentMultiTablePolymorphicPipelineTest {
     // ===== Asymmetric-fragment fixture =====
 
     @Test
-    void unionParticipants_sharedFieldNameBackedByDifferentColumns_classifiesAndGeneratesStage2Helpers() {
+    void unionParticipants_sharedFieldNameBackedByDifferentColumns_classifiesWithAPathPerParticipant() {
         // Asymmetric-fragment fixture: union participants Inventory and Content both expose a
-        // `filmId` field, backed by `film_id` columns on different tables. The generator emits
-        // Stage-2 per-typename helpers (selectInventoryForReferrers, selectContentForReferrers)
-        // that each restrict the fetched field's own fields through SelectionOccurrences.restrictTo
-        // with their own typename.
+        // `filmId` field, backed by `film_id` columns on different tables; each is reached by a
+        // path of its own.
         String asymmetricParticipants = """
             type Inventory @table(name: "inventory") {
               inventoryId: Int! @field(name: "inventory_id")
@@ -290,17 +229,5 @@ class RecordParentMultiTablePolymorphicPipelineTest {
         var field = (ChildField.BatchedUnionField) schema.field("Film", "referrers");
         assertThat(field.participantJoinPaths().keySet())
             .containsExactlyInAnyOrder("Inventory", "Content");
-
-        // The SelectionOccurrences.restrictTo wrap itself is asserted at the source-emitter level by
-        // PolymorphicProjectionFilterPinTest; here we pin that the full classify → generate
-        // pipeline yields both helpers so the wrap reaches both branches.
-        var filmFetchers = TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> t.name().equals("FilmFetchers"))
-            .findFirst().orElseThrow();
-        var helperNames = filmFetchers.methodSpecs().stream()
-            .map(com.palantir.javapoet.MethodSpec::name)
-            .toList();
-        assertThat(helperNames)
-            .contains("selectInventoryForReferrers", "selectContentForReferrers");
     }
 }

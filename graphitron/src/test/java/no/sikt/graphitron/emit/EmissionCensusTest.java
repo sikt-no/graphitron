@@ -181,6 +181,7 @@ class EmissionCensusTest {
             "Actor.categoryFilmCounts actor_category_film_count",
             "Actor.categoryFilmCountsConnection actor_category_film_count",
             "Actor.filmsConnection films_for_actor", "Actor.filmsConnectionSplit films_for_actor",
+            "Address.occupantsNamed customer", "Address.occupantsNamed staff",
             "EventStream.eventsTitled jti_event",
             "Film.actorsBySplitLookupGenerated actor", "Film.actorsExceptEdFaceted actor",
             "Film.actorsFaceted actor", "Film.actorsGenerated actor",
@@ -257,6 +258,7 @@ class EmissionCensusTest {
             "Query.languagesByKeyGenerated language", "Query.levelIntervals level_interval", "Query.namedCitiesByCountryName city",
             "Query.occupantById customer", "Query.occupantById staff",
             "Query.occupantByOptionalId customer", "Query.occupantByOptionalId staff",
+            "Query.occupantsBatch.occupantsNamed customer", "Query.occupantsBatch.occupantsNamed staff",
             "Query.occupantsByAddress customer", "Query.occupantsByAddress staff",
             "Query.occupantsByFilter customer", "Query.occupantsByFilter staff",
             "Query.occupantsByIds customer", "Query.occupantsByIds staff",
@@ -605,7 +607,14 @@ class EmissionCensusTest {
                 "Query.sharedFilmsPayloads.films", "RoleAssignment.peers", "RoleHolder.roles", "SplitParent.tags",
                 "Store.customersByAddressDistrictSplit", "Store.customersByFirstNameSplit",
                 "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.manager", "Store.stock.items",
-                "SplitFilterParent.targetSplit");
+                "SplitFilterParent.targetSplit",
+                // A list or record over participants each on a table of its own: one query per participant.
+                "Address.occupants", "Address.occupantsNamed", "Query.occupantsBatch.occupantsNamed", "Category.childRefs", "Category.parentRef", "DivergedRefChild.polyOrg",
+                "DivergedRefOrg.polyChildren", "Film.castByCondition", "Film.firstByCondition",
+                "Film.firstMemberViaJunction", "Film.membersViaJunction", "Query.addressOccupantCarrier.firstOccupant",
+                "Query.nestedOccupantCarrier.firstOccupant", "Query.occupantsBatch.occupants",
+                "Query.occupantsNonNullWithErrors.occupants", "Query.occupantsRecordWithErrors.occupant",
+                "Query.occupantsWithErrors.firstOccupant", "Query.occupantsWithErrors.occupants", "Store.contact");
         var excluded = new TreeMap<String, List<String>>();
         childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
             excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate)));
@@ -620,18 +629,11 @@ class EmissionCensusTest {
             // on to a table, Actor.recentFilmsConnection and Actor.recentFilmsSplit, is loaded.
             .containsEntry("ROUTINE_STEP", List.of(
                 "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit"))
-            // Participants each on a table of their own, which no page reads off one table; the read over
-            // several tables takes them, not the keyed page.
+            // A connection over participants each on a table of its own, whose page across their tables is
+            // not loaded yet.
             .containsEntry("TABLE_PARTICIPANTS", List.of(
-                "Address.occupants", "Address.occupantsConnection", "Category.childRefs", "Category.parentRef",
-                "DivergedRefChild.polyOrg", "DivergedRefOrg.polyChildren", "Film.castByCondition",
-                "Film.firstByCondition", "Film.firstMemberViaJunction", "Film.membersViaJunction",
-                "Film.membersViaJunctionConnection", "PagedGroup.items", "Project.items",
-                "Query.addressOccupantCarrier.firstOccupant",
-                "Query.nestedOccupantCarrier.firstOccupant", "Query.occupantsBatch.occupants",
-                "Query.occupantsNonNullWithErrors.occupants", "Query.occupantsRecordWithErrors.occupant",
-                "Query.occupantsRecordWithErrors.occupantsConnection", "Query.occupantsWithErrors.firstOccupant",
-                "Query.occupantsWithErrors.occupants", "Store.contact"))
+                "Address.occupantsConnection", "Film.membersViaJunctionConnection", "PagedGroup.items",
+                "Project.items", "Query.occupantsRecordWithErrors.occupantsConnection"))
             // A lookup keyed by its argument, whose rows the keyed load does not narrow to the lookup's.
             .containsEntry("LOOKUP", List.of(
                 "Film.actorsBySplitLookup", "Film.actorsBySplitLookupGenerated", "Film.info.castByKey",

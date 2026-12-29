@@ -66,9 +66,9 @@ class MultiTablePolymorphicParentHoldsFkPipelineTest {
         var storeSlots = ((ParticipantCorrelation.KeyTupleWhere) store).slots();
         assertThat(storeSlots.get(0).sourceSide().sqlName()).isEqualTo("store_id");
 
-        // The capability surfaces the off-key parent-side columns onto the parent projection (gap A).
+        // The parent projects its source key, which the load over the participants binds its key from.
         assertThat(field.parentRowColumns().stream().map(c -> c.sqlName()).toList())
-            .containsExactlyInAnyOrder("address_id", "store_id");
+            .containsExactly("customer_id");
     }
 
     // ===== List cardinality: parent-holds-FK rejects DEFERRED (gap C) =====

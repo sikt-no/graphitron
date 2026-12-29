@@ -120,7 +120,7 @@ class UnifiedEmissionPinsTest {
             .containsExactly(
                 java.util.Map.entry("DataLoaderFetcherEmitter.java", 2L),
                 java.util.Map.entry("EntityFetcherDispatchClassGenerator.java", 1L),
-                java.util.Map.entry("MultiTablePolymorphicEmitter.java", 2L));
+                java.util.Map.entry("MultiTablePolymorphicEmitter.java", 1L));
     }
 
     @Test

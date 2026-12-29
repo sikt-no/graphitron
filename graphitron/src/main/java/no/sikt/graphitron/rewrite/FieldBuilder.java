@@ -5677,10 +5677,8 @@ class FieldBuilder {
             case GraphitronType.PojoResultType _, GraphitronType.JavaRecordType _ ->
                 // Both cardinalities route through the hub-deriving accessor classifier. The
                 // single-cardinality typed accessor returns the hub TableRecord directly;
-                // MultiTablePolymorphicEmitter.buildScalarPerParentFetcher binds parentRecord to
-                // that accessor return (mirroring the list arm's parentKey extraction) and reads
-                // the hub FK columns off it inline. The list cardinality routes through the
-                // DataLoader-batched buildBatchedListFetcher.
+                // a load over the participants reads the hub's key off that accessor return. Either
+                // cardinality is the store's load.
                 derivePolymorphicHubSource(fieldName, accessorBaseName, fieldIsList,
                     parentResultType.fqClassName());
             case GraphitronType.JooqRecordType jrt ->

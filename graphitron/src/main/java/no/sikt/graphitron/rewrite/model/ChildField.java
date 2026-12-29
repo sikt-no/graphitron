@@ -725,8 +725,7 @@ public sealed interface ChildField extends OutputField
             return new DomainReturnType.NoClaim();
         }
         @Override public List<ColumnRef> parentRowColumns() {
-            return ParentRowDemand.polymorphicParentRowColumns(
-                returnType.wrapper().isList(), participantJoinPaths, sourceKey);
+            return ParentRowDemand.polymorphicParentRowColumns(sourceKey);
         }
     }
 
@@ -764,8 +763,7 @@ public sealed interface ChildField extends OutputField
             return new DomainReturnType.NoClaim();
         }
         @Override public List<ColumnRef> parentRowColumns() {
-            return ParentRowDemand.polymorphicParentRowColumns(
-                returnType.wrapper().isList(), participantJoinPaths, sourceKey);
+            return ParentRowDemand.polymorphicParentRowColumns(sourceKey);
         }
     }
 
@@ -821,8 +819,7 @@ public sealed interface ChildField extends OutputField
             return new DomainReturnType.NoClaim();
         }
         @Override public List<ColumnRef> parentRowColumns() {
-            return ParentRowDemand.polymorphicParentRowColumns(
-                returnType.wrapper().isList(), participantJoinPaths, sourceKey);
+            return ParentRowDemand.polymorphicParentRowColumns(sourceKey);
         }
         /**
          * {@code false} unconditionally, stated rather than inherited: the polymorphic family
@@ -881,8 +878,7 @@ public sealed interface ChildField extends OutputField
             return new DomainReturnType.NoClaim();
         }
         @Override public List<ColumnRef> parentRowColumns() {
-            return ParentRowDemand.polymorphicParentRowColumns(
-                returnType.wrapper().isList(), participantJoinPaths, sourceKey);
+            return ParentRowDemand.polymorphicParentRowColumns(sourceKey);
         }
         /** See {@link BatchedInterfaceField#emitsSingleRecordPerKey()}: same fact, same reasons. */
         @Override public boolean emitsSingleRecordPerKey() {

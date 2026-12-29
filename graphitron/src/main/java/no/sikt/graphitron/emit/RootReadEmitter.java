@@ -77,6 +77,12 @@ public final class RootReadEmitter {
         String conditionMethod(String parentType, String fieldName);
 
         /**
+         * The method of {@link #conditionsClass} the filters of a read over participants on tables of
+         * their own are rendered as on {@code participantType}'s table.
+         */
+        String participantConditionMethod(String parentType, String fieldName, String participantType);
+
+        /**
          * The method of {@link #conditionsClass} a faceted connection's filters are rendered as with
          * every facet's own predicate left out, which the facets count under.
          */
@@ -430,16 +436,31 @@ public final class RootReadEmitter {
      * predicate is its value's filter alone and takes none ({@link ConditionQuery.Row#facetOwn}).
      */
     private static CodeBlock conditionsCall(PageValues page, Names names, String method, String table, boolean keyed) {
+        return conditionsCall(page, page.condition(), names, method, table, keyed);
+    }
+
+    /**
+     * The condition method {@code participant}'s table has, of a read over participants on tables of
+     * their own, called on {@code table} as {@link #conditionCall} calls a read's own.
+     */
+    static CodeBlock participantConditionCall(PageValues page, String participant, RootQuery.Signature condition,
+                                              Names names, String table) {
+        return conditionsCall(page, condition, names,
+            names.participantConditionMethod(page.parentType(), page.fieldName(), participant), table, true);
+    }
+
+    private static CodeBlock conditionsCall(PageValues page, RootQuery.Signature condition, Names names, String method,
+                                            String table, boolean keyed) {
         var call = CodeBlock.builder().add("$T.$L($L, env.getArguments()", names.conditionsClass(page.parentType()),
             method, table);
-        if (page.condition().takesContext()) {
+        if (condition.takesContext()) {
             call.add(", env");
         }
-        if (page.condition().takesSession()) {
+        if (condition.takesSession()) {
             call.add(", dsl");
         }
         // The batch's keys, which a read under a parent holds as rows of its parents' keys.
-        if (keyed && page.condition().takesKeys()) {
+        if (keyed && condition.takesKeys()) {
             call.add(", $L", KEY_ROWS);
         }
         return call.add(")").build();
@@ -482,6 +503,22 @@ public final class RootReadEmitter {
     static Source table(TableRef table) {
         String local = localOf(table);
         return new Source(declare(table, local), local, CodeBlock.of("$L", local));
+    }
+
+    /**
+     * {@link #table(TableRef)}, its local added to {@code locals}, and aliased apart where a table
+     * already among them took it, suffixed by {@code suffix}.
+     */
+    static Source table(TableRef table, Set<String> locals, String suffix) {
+        String local = localOf(table);
+        if (locals.add(local)) {
+            return new Source(declare(table, local), local, CodeBlock.of("$L", local));
+        }
+        String aliased = local + suffix;
+        locals.add(aliased);
+        return new Source(CodeBlock.builder().addStatement("$T $L = $T.$L.as($S)", CatalogRefs.tableClass(table), aliased,
+            CatalogRefs.constantsClass(table), table.javaFieldName(), aliased).build(), aliased,
+            CodeBlock.of("$L", aliased));
     }
 
     /** The table's local, its class's simple name lower-camelled: {@code Film} to {@code filmTable}. */

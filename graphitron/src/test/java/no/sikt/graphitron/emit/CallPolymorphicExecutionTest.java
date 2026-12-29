@@ -134,6 +134,10 @@ class CallPolymorphicExecutionTest {
             @Override public String conditionMethod(String parentType, String fieldName) {
                 return names.conditionMethod(parentType, fieldName);
             }
+
+            @Override public String participantConditionMethod(String parentType, String fieldName, String participantType) {
+                return names.participantConditionMethod(parentType, fieldName, participantType);
+            }
             @Override public String facetBaseConditionMethod(String parentType, String fieldName) {
                 return names.facetBaseConditionMethod(parentType, fieldName);
             }

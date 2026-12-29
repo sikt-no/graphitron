@@ -937,9 +937,9 @@ public class TypeFetcherGenerator {
                 // read + NodeId encode is likewise reified by FetcherEmitter.bind into a named env
                 // method, collected below. No-op arm here.
                 case ChildField.SingleRecordIdField ignored -> { }
-                // Inline polymorphic children: single cardinality, plus the degenerate
-                // all-unbound set at any cardinality (its connection form emits the root
-                // fetcher shape with no filters, exactly as before the delivery split).
+                // Inline polymorphic children: a list or record over participants on tables of
+                // their own is the store's load; the connection form emits the root fetcher
+                // shape with no filters.
                 case ChildField.InterfaceField f -> {
                     if (f.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection conn) {
                         MultiTablePolymorphicEmitter
@@ -948,12 +948,9 @@ public class TypeFetcherGenerator {
                                 ctx.connectionAt(f.parentTypeName(), f.name()))
                             .forEach(builder::addMethod);
                     } else {
-                        MultiTablePolymorphicEmitter
-                            .emitInlineMethods(ctx, f.name(), f.participants(), f.participantJoinPaths(),
-                                f.sourceKey(), f.parentKeyLift(), f.parentKeyOwnerTable(), f.parentResultType(),
-                                f.returnType().wrapper().isList(), ErrorArmAnswer.of(f.returnType().wrapper()),
-                                parentSource, outputPackage)
-                            .forEach(builder::addMethod);
+                        throw new IllegalStateException("Graphitron generator bug: the store loads every list or single"
+                            + " record over participants on tables of their own, " + f.parentTypeName() + "." + f.name()
+                            + " among them, so no inline read of the walk's reaches it");
                     }
                 }
                 case ChildField.UnionField f -> {
@@ -964,12 +961,9 @@ public class TypeFetcherGenerator {
                                 ctx.connectionAt(f.parentTypeName(), f.name()))
                             .forEach(builder::addMethod);
                     } else {
-                        MultiTablePolymorphicEmitter
-                            .emitInlineMethods(ctx, f.name(), f.participants(), f.participantJoinPaths(),
-                                f.sourceKey(), f.parentKeyLift(), f.parentKeyOwnerTable(), f.parentResultType(),
-                                f.returnType().wrapper().isList(), ErrorArmAnswer.of(f.returnType().wrapper()),
-                                parentSource, outputPackage)
-                            .forEach(builder::addMethod);
+                        throw new IllegalStateException("Graphitron generator bug: the store loads every list or single"
+                            + " record over participants on tables of their own, " + f.parentTypeName() + "." + f.name()
+                            + " among them, so no inline read of the walk's reaches it");
                     }
                 }
                 // Batched polymorphic children: the DataLoader delivery. The rows-method name
@@ -987,11 +981,9 @@ public class TypeFetcherGenerator {
                                 outputPackage, ctx.connectionAt(f.parentTypeName(), f.name()))
                             .forEach(builder::addMethod);
                     } else {
-                        MultiTablePolymorphicEmitter
-                            .emitBatchedListMethods(ctx, f, rowsName, f.participants(), f.participantJoinPaths(),
-                                f.parentKeyLift(), f.parentKeyOwnerTable(), f.parentResultType(),
-                                ErrorArmAnswer.of(f.returnType().wrapper()), parentSource, outputPackage)
-                            .forEach(builder::addMethod);
+                        throw new IllegalStateException("Graphitron generator bug: the store loads every list or"
+                            + " single record over participants on tables of their own, " + f.parentTypeName() + "."
+                            + f.name() + " among them, so no batched read of the walk's reaches it");
                     }
                 }
                 case ChildField.BatchedUnionField f -> {
@@ -1005,11 +997,9 @@ public class TypeFetcherGenerator {
                                 outputPackage, ctx.connectionAt(f.parentTypeName(), f.name()))
                             .forEach(builder::addMethod);
                     } else {
-                        MultiTablePolymorphicEmitter
-                            .emitBatchedListMethods(ctx, f, rowsName, f.participants(), f.participantJoinPaths(),
-                                f.parentKeyLift(), f.parentKeyOwnerTable(), f.parentResultType(),
-                                ErrorArmAnswer.of(f.returnType().wrapper()), parentSource, outputPackage)
-                            .forEach(builder::addMethod);
+                        throw new IllegalStateException("Graphitron generator bug: the store loads every list or"
+                            + " single record over participants on tables of their own, " + f.parentTypeName() + "."
+                            + f.name() + " among them, so no batched read of the walk's reaches it");
                     }
                 }
                 case ChildField.NestingField ignored            -> { /* source passthrough reified by FetcherEmitter.bind, collected below */ }
@@ -1312,6 +1302,11 @@ public class TypeFetcherGenerator {
             @Override
             public String conditionMethod(String parentType, String fieldName) {
                 return units.conditionMethod(parentType, fieldName).methodName();
+            }
+
+            @Override
+            public String participantConditionMethod(String parentType, String fieldName, String participantType) {
+                return units.participantConditionMethod(parentType, fieldName, participantType).methodName();
             }
 
             @Override

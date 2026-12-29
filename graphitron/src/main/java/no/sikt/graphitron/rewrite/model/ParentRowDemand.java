@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite.model;
 
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import no.sikt.graphitron.model.jooq.ColumnRef;
@@ -59,39 +58,11 @@ public interface ParentRowDemand {
 
     /**
      * The parent-row column demand for a multi-table polymorphic child field, shared by
-     * {@link ChildField.InterfaceField} and {@link ChildField.UnionField} (identical shape).
-     *
-     * <p>Forked on cardinality. A list/connection field's batched form extracts the DataLoader
-     * key by reading {@code parentSourceKey.columns()} off the parent row regardless of the
-     * per-participant correlation shape, so the demand is exactly those columns. A
-     * single-cardinality field's single-fetch form correlates each branch against
-     * {@code parentRecord}, so the demand is the union, across {@code participantJoinPaths}
-     * values, of what {@code MultiTablePolymorphicEmitter.singleBranchCorrelationWhere} reads.
-     * A condition-headed hop demands the parent's bound key because the emitter pins the joined
-     * parent alias to it; an {@link On.Lateral} hop-0 throws, mirroring the emitter's own
-     * unreachable-arm guard.
+     * {@link ChildField.InterfaceField} and {@link ChildField.UnionField} (identical shape): the
+     * parent's source key, which is what a load over the participants binds its key from, whatever
+     * each participant's correlation is.
      */
-    static List<ColumnRef> polymorphicParentRowColumns(
-            boolean isList,
-            Map<String, ParticipantCorrelation> participantJoinPaths,
-            SourceKey parentSourceKey) {
-        if (isList) {
-            return List.copyOf(parentSourceKey.columns());
-        }
-        var columns = new LinkedHashSet<ColumnRef>();
-        for (var correlation : participantJoinPaths.values()) {
-            switch (correlation) {
-                case ParticipantCorrelation.KeyTupleWhere k -> columns.addAll(k.on().sourceSideColumns());
-                case ParticipantCorrelation.JoinedCorrelation jc -> {
-                    switch (((JoinStep.Hop) jc.hops().get(0)).on()) {
-                        case On.ColumnPairs cp -> columns.addAll(cp.sourceSideColumns());
-                        case On.Predicate ignored -> columns.addAll(parentSourceKey.columns());
-                        case On.Lateral ignored -> throw new IllegalStateException(
-                            "a lateral hop cannot head a @referenceFor path");
-                    }
-                }
-            }
-        }
-        return List.copyOf(columns);
+    static List<ColumnRef> polymorphicParentRowColumns(SourceKey parentSourceKey) {
+        return List.copyOf(parentSourceKey.columns());
     }
 }

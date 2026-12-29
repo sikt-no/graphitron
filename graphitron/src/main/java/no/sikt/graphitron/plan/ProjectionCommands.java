@@ -613,8 +613,8 @@ public final class ProjectionCommands {
             String typeName, Contribution contribution) {
         return childLoads.loadFor(typeName, contribution.field())
             .<Contribution>map(load -> new Contribution.Project(contribution.field(),
-                load.correlation().stream()
-                    .map(c -> (SelectTerm) new SelectTerm.Column(c.key(), TermAlias.BY_COLUMN_IDENTITY))
+                load.key().stream()
+                    .map(c -> (SelectTerm) new SelectTerm.Column(c, TermAlias.BY_COLUMN_IDENTITY))
                     .toList(),
                 AliasOwner.shared(), AliasScope.rowOwner()))
             .orElse(contribution);

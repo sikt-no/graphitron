@@ -97,7 +97,7 @@ class CorrelationKeyArmPipelineTest {
     }
 
     @Test
-    void interfaceField_armProjectsEveryBranchCorrelationColumn() {
+    void interfaceField_armProjectsTheSourceKey() {
         var customer = findType("Customer", """
             interface CustRef { rowId: Int }
             type AddressP implements CustRef @table(name: "address") { rowId: Int @field(name: "address_id") }
@@ -105,11 +105,8 @@ class CorrelationKeyArmPipelineTest {
             type Customer @table(name: "customer") { ref: CustRef }
             type Query { customer: Customer }
             """);
-        assertThat(TypeSpecAssertions.armProjectsColumn(customer, "ref", "ADDRESS_ID"))
-            .as("the multi-table interface child's arm projects each branch's parent-side column")
-            .isTrue();
-        assertThat(TypeSpecAssertions.armProjectsColumn(customer, "ref", "STORE_ID"))
-            .as("the multi-table interface child's arm projects each branch's parent-side column")
+        assertThat(TypeSpecAssertions.armProjectsColumn(customer, "ref", "CUSTOMER_ID"))
+            .as("the multi-table interface child's arm projects the source key the load binds its key from")
             .isTrue();
     }
 

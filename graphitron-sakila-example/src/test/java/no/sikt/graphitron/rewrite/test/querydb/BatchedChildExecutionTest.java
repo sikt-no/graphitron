@@ -128,8 +128,36 @@ class BatchedChildExecutionTest {
             .containsExactlyInAnyOrder("Customer:3", "Staff:1");
     }
 
+    @Test
+    void polymorphicListChild_filtersEachParticipantOnItsOwnTable_inKeyThenTypeNameOrder() {
+        // Address 2 holds customers 2 (Patricia) and 5 (Elizabeth) and staff 2 (Jon). The filter keeps
+        // Elizabeth on customer and Jon on staff; staff 2 comes before customer 5 on the key.
+        STATEMENT_COUNT.set(0);
+        var data = execute("{ customerByPk(customerId: 2) { addressSplit { occupantsNamed(firstName: [\"Elizabeth\", \"Jon\"]) { "
+            + "__typename ... on Customer { customerId } ... on Staff { staffId } } } } }");
+        assertThat(STATEMENT_COUNT.get())
+            .as("customer, addressSplit batch, the union of both participants, a lookup per participant")
+            .isEqualTo(5);
+        assertThat(occupantKeys((List<Map<String, Object>>) addressSplit(data).get("occupantsNamed")))
+            .containsExactly("Staff:2", "Customer:5");
+    }
+
+    @Test
+    void polymorphicLoadManyChild_filtersEachParticipantOnItsOwnTable() {
+        // The payloads hold addresses [1, 2] and [3]; only Mary (customer 1) and Mike (staff 1) are kept.
+        var payloads = list(execute("{ occupantsBatch { occupantsNamed(firstName: [\"Mary\", \"Mike\"]) { "
+            + "__typename ... on Customer { customerId } ... on Staff { staffId } } } }"), "occupantsBatch");
+        assertThat(payloads).hasSize(2);
+        assertThat(occupantKeys((List<Map<String, Object>>) payloads.get(0).get("occupantsNamed"))).containsExactly("Customer:1");
+        assertThat(occupantKeys((List<Map<String, Object>>) payloads.get(1).get("occupantsNamed"))).containsExactly("Staff:1");
+    }
+
     private static List<String> occupantKeys(Map<String, Object> payload) {
-        return ((List<Map<String, Object>>) payload.get("occupants")).stream()
+        return occupantKeys((List<Map<String, Object>>) payload.get("occupants"));
+    }
+
+    private static List<String> occupantKeys(List<Map<String, Object>> occupants) {
+        return occupants.stream()
             .map(o -> o.get("__typename") + ":"
                 + ("Customer".equals(o.get("__typename")) ? o.get("customerId") : o.get("staffId")))
             .toList();

@@ -78,41 +78,91 @@ public final class ChildLoadQuery {
     }
 
     /**
+     * One query of a load, as one lift states it: the table the page starts at, which the keys bind, the
+     * key's columns in key order, the hops on from that table to the one whose rows it reads, none where
+     * the page starts at it, and that table. A load over participants on tables of their own has one
+     * per participant ({@link PageValues.OnTables}), each also naming its participant, that participant's
+     * rank among the occurrence's ({@code graphitron_occurrence_participant.participant_rank}), and the
+     * condition method its table has, {@code null} where it has none; any other load has one, whose
+     * participant is {@code null}, its condition the page's.
+     */
+    public record Branch(TableRef anchor, List<Correlation> correlation, List<RootQuery.JoinHop> hops, TableRef table,
+                         PageValues.Typed participant, int rank, RootQuery.Signature condition) {
+        public Branch {
+            Objects.requireNonNull(anchor, "anchor");
+            correlation = List.copyOf(correlation);
+            hops = List.copyOf(hops);
+            Objects.requireNonNull(table, "table");
+        }
+    }
+
+    /**
      * One child the store loads: what it produces, the page each parent reads, the table the parent's
-     * keys are read off, the table the page starts at, which the keys bind, the key's columns in key
-     * order, the hops on from that table to the shared one, none where the page starts at it, its frame
-     * and connection, whether its parent hands it several keys ({@code manyKeys}: a list of records, or a
-     * member handing one) rather than one, and whether each key reaches at most one row
+     * keys are read off, its queries ({@link Branch}), one per participant over participants on tables of their own and one otherwise,
+     * its frame and connection, whether its parent hands it several keys ({@code manyKeys}: a list of
+     * records, or a member handing one) rather than one, and whether each key reaches at most one row
      * ({@code slotted}, as {@code graphitron_occurrence_lift_slot} states it), so that a list over several
      * keys answers one slot per key, null where a key reaches no row or a record was null, and otherwise
      * every row the keys reach in their order. A list's page has no page size and surfaces no facets:
-     * each parent reads every row its keys reach.
+     * each parent reads every row its keys reach. Every query of a load reads its keys off the same
+     * columns, the one source key every lift of an occurrence binds.
      */
-    public record Load(Shape shape, PageValues page, TableRef parentTable, TableRef anchor,
-                       List<Correlation> correlation, List<RootQuery.JoinHop> hops, Optional<FrameQuery.Row> frame,
-                       Optional<ConnectionQuery.Row> connection, boolean manyKeys, boolean slotted) {
+    public record Load(Shape shape, PageValues page, TableRef parentTable, List<Branch> branches,
+                       Optional<FrameQuery.Row> frame, Optional<ConnectionQuery.Row> connection, boolean manyKeys,
+                       boolean slotted) {
         public Load {
             Objects.requireNonNull(shape, "shape");
             Objects.requireNonNull(page, "page");
             Objects.requireNonNull(parentTable, "parentTable");
-            Objects.requireNonNull(anchor, "anchor");
-            correlation = List.copyOf(correlation);
-            hops = List.copyOf(hops);
+            branches = List.copyOf(branches);
             Objects.requireNonNull(frame, "frame");
             Objects.requireNonNull(connection, "connection");
+            if (branches.isEmpty() || branches.size() > 1 && !(page.selection() instanceof PageValues.OnTables)) {
+                throw new IllegalArgumentException("A load over participants on tables of their own has a query per"
+                    + " participant, and any other load one: " + page.coordinate());
+            }
+            var key = branches.getFirst().correlation().stream().map(Correlation::key).toList();
+            if (branches.stream().anyMatch(b -> !b.correlation().stream().map(Correlation::key).toList().equals(key))) {
+                throw new IllegalArgumentException("The queries of " + page.coordinate() + " read their keys off"
+                    + " different columns, where every lift of an occurrence binds its one source key");
+            }
         }
 
         public String coordinate() {
             return page.coordinate();
         }
 
+        /** The one query of a load over one table. */
+        private Branch sole() {
+            if (branches.size() != 1) {
+                throw new IllegalStateException(coordinate() + " reads participants on tables of their own,"
+                    + " one query each, and has no one table it starts at");
+            }
+            return branches.getFirst();
+        }
+
+        /** The table a load over one table starts at, which its keys bind. */
+        public TableRef anchor() {
+            return sole().anchor();
+        }
+
+        /** A load over one table's key columns as its lift binds them, in key order. */
+        public List<Correlation> correlation() {
+            return sole().correlation();
+        }
+
+        /** The hops on from where a load over one table starts to the table it reads. */
+        public List<RootQuery.JoinHop> hops() {
+            return sole().hops();
+        }
+
         /**
          * The columns each key is read off, in key order: the correlation's, which are the source key's
          * where the parent hands the key and the written or returned rows' where the occurrence re-reads
-         * what it wrote or was handed.
+         * what it wrote or was handed; one for every query of the load.
          */
         public List<ColumnRef> key() {
-            return correlation.stream().map(Correlation::key).toList();
+            return branches.getFirst().correlation().stream().map(Correlation::key).toList();
         }
 
         /** Whether each parent reads a list of every row its key reaches rather than a connection's page. */
@@ -234,13 +284,10 @@ public final class ChildLoadQuery {
             .forEach(row -> frames.put(row.coordinate(), row));
         var out = new LinkedHashMap<String, Load>();
         for (var load : query(store, admitted, false, true, frames, overParticipants, discriminated)) {
-            // One load per admitted read: an occurrence lifting a query per participant table is
-            // TABLE_PARTICIPANTS, never admitted, so a second lift of origin SOURCE at an admitted
-            // coordinate is a drift a later load would silently replace.
+            // One load per admitted read, its lifts from the source key gathered into its queries.
             if (out.put(load.coordinate(), load) != null) {
-                throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
-                    + load.coordinate() + " and states it more than one lift from its source key; only a read"
-                    + " over participants on tables of their own lifts several, and the admission holds those back");
+                throw new IllegalStateException("Graphitron generator bug (child load): the store states "
+                    + load.coordinate() + " two loads; a read's lifts from its source key are one load");
             }
         }
         if (!out.keySet().equals(admitted)) {
@@ -319,6 +366,11 @@ public final class ChildLoadQuery {
         return out;
     }
 
+    /** One participant's lift of a read over participants on tables of their own, before its load is gathered. */
+    private record Part(Shape shape, String parentType, String fieldName, String returnType,
+                        OrderDispatchQuery.Dispatch order, TableRef parent, Branch branch, Optional<FrameQuery.Row> frame,
+                        Optional<ConnectionQuery.Row> connection, boolean manyKeys, boolean slotted) {}
+
     /**
      * The loads of {@code coordinates}, the lifts of origin {@code TARGET} where {@code target}, those
      * landing as their field's type where {@code asField} and the others otherwise, and of origin
@@ -383,8 +435,12 @@ public final class ChildLoadQuery {
                 r.value6())));
         // The type each row is read as: the field's target, unwrapped from a connection where it returns one.
         var item = target ? kr.LANDING_TYPE : ft.TARGET_TYPE_NAME;
+        // Whether the type the lift's rows land as, whose projection selects them, reads the session.
         var session = field(exists(selectOne().from(ts)
-            .where(ts.GRAPH_NAME.eq(o.GRAPH_NAME), ts.TYPE_NAME.eq(item))));
+            .where(ts.GRAPH_NAME.eq(o.GRAPH_NAME), ts.TYPE_NAME.eq(kr.LANDING_TYPE))));
+        // The participant a lift from the source key lands as, where the occurrence's participants are
+        // told apart by their tables: each lift is then one query of the load, its participant's.
+        var pt = GRAPHITRON_OCCURRENCE_PARTICIPANT;
         // The condition method the shared table has, where the field filters it: the one table the
         // admission lets a loaded child's condition be stated on.
         var bt = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
@@ -393,11 +449,13 @@ public final class ChildLoadQuery {
         var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
         var soleMembers = target && asField ? soleMembers(store, coordinates) : Map.<String, PageValues.Typed>of();
         var out = new ArrayList<Load>();
+        var overTables = new LinkedHashMap<String, List<Part>>();
         store.dsl()
             .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
                 te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lb0.READ_SOURCE_NAME, lb0.READ_SCHEMA, lb0.READ_TABLE, correlation,
                 m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
-                org.jooq.impl.DSL.row(lb0.BOUND_SOURCE_NAME, lb0.BOUND_SCHEMA, lb0.BOUND_TABLE), steps, res.SHAPE,
+                org.jooq.impl.DSL.row(lb0.BOUND_SOURCE_NAME, lb0.BOUND_SCHEMA, lb0.BOUND_TABLE, pt.PARTICIPANT_TYPE,
+                    pt.PARTICIPANT_RANK), steps, res.SHAPE,
                 sk.ARITY, field(exists(selectOne().from(slot)
                     .where(slot.GRAPH_NAME.eq(kr.GRAPH_NAME), slot.COORDINATE.eq(kr.COORDINATE),
                         slot.LANDING_TYPE.eq(kr.LANDING_TYPE)))))
@@ -405,9 +463,13 @@ public final class ChildLoadQuery {
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(res).on(res.GRAPH_NAME.eq(o.GRAPH_NAME), res.COORDINATE.eq(o.COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
-            .join(te).on(te.GRAPH_NAME.eq(o.GRAPH_NAME), te.TYPE_NAME.eq(item))
             .join(kr).on(kr.GRAPH_NAME.eq(o.GRAPH_NAME), kr.COORDINATE.eq(o.COORDINATE),
                 kr.ORIGIN.eq(target ? "TARGET" : "SOURCE"))
+            // The table the lift's rows are read off: its landing type's.
+            .join(te).on(te.GRAPH_NAME.eq(o.GRAPH_NAME), te.TYPE_NAME.eq(kr.LANDING_TYPE))
+            .leftJoin(pt).on(pt.GRAPH_NAME.eq(kr.GRAPH_NAME), pt.COORDINATE.eq(kr.COORDINATE),
+                pt.PARTICIPANT_TYPE.eq(kr.LANDING_TYPE), pt.RECOGNIZED_BY.eq("TABLE"),
+                org.jooq.impl.DSL.inline(target).isFalse())
             // The source key a lift of origin SOURCE starts from.
             .leftJoin(sk).on(sk.GRAPH_NAME.eq(kr.GRAPH_NAME), sk.COORDINATE.eq(kr.SOURCE_KEY_COORDINATE))
             .leftJoin(lb0).on(lb0.GRAPH_NAME.eq(kr.GRAPH_NAME), lb0.COORDINATE.eq(kr.COORDINATE),
@@ -421,12 +483,13 @@ public final class ChildLoadQuery {
             .where(o.GRAPH_NAME.eq(store.graphName()), o.COORDINATE.in(coordinates),
                 !target ? org.jooq.impl.DSL.noCondition() : asField ? kr.LANDING_TYPE.eq(ft.TARGET_TYPE_NAME)
                     : kr.LANDING_TYPE.ne(ft.TARGET_TYPE_NAME))
-            .orderBy(o.COORDINATE, kr.LANDING_TYPE)
+            .orderBy(o.COORDINATE, pt.PARTICIPANT_RANK, kr.LANDING_TYPE)
             .forEach(row -> {
                 String coordinate = row.value1();
                 var table = RootQuery.tableRef(store, row.value5(), row.value6(), row.value7());
                 var parent = row.value9() == null ? null : RootQuery.tableRef(store, row.value9(), row.value10(), row.value11());
                 var bound = row.value18();
+                String participant = bound.value4();
                 var anchor = bound.value3() == null ? null : RootQuery.tableRef(store, bound.value1(), bound.value2(), bound.value3());
                 // A re-read keeps the order of the records it is handed, the rows one record reaches in its
                 // table's key order; a field's own order is for the rows it reads.
@@ -458,6 +521,24 @@ public final class ChildLoadQuery {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
                         + coordinate + " and states no path from the table its key binds to the table it reads");
                 }
+                boolean takesSession = Boolean.TRUE.equals(row.value14());
+                var condition = row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
+                    row.value17());
+                var frame = Optional.ofNullable(frames.get(coordinate));
+                if (!target && frame.isEmpty()) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                        + coordinate + " and states no frame for it; the queries have drifted");
+                }
+                var connection = Optional.ofNullable(connections.get(coordinate));
+                if (participant != null) {
+                    // One participant's query of a load over participants on tables of their own,
+                    // gathered with the others by coordinate below.
+                    var typed = new PageValues.Typed(participant, takesSession);
+                    var branch = new Branch(anchor, row.value12(), hops, table, typed, bound.value5(), condition);
+                    overTables.computeIfAbsent(coordinate, k -> new ArrayList<>()).add(new Part(shape, row.value2(),
+                        row.value3(), row.value4(), order, parent, branch, frame, connection, manyKeys, slotted));
+                    return;
+                }
                 // Participants where the admission reads the occurrence's as told apart by a discriminator.
                 var told = discriminated.get(coordinate);
                 if (!target && overParticipants.contains(coordinate) != (told != null)) {
@@ -466,32 +547,42 @@ public final class ChildLoadQuery {
                 }
                 // A re-read landing as a participant rather than its field's type is that participant's,
                 // its rows carrying their type's name.
-                boolean takesSession = Boolean.TRUE.equals(row.value14());
                 // A re-read landing as an interface bound to its table with no discriminator selects its
                 // rows as the one participant the table holds, the only member such an interface has.
                 PageValues.Selection selection = target && !asField ? new PageValues.Typed(row.value4(), takesSession)
                     : told != null ? new PageValues.Participants(told)
                     : soleMembers.containsKey(coordinate) ? soleMembers.get(coordinate)
                     : new PageValues.Projected(row.value4(), takesSession);
-                var frame = Optional.ofNullable(frames.get(coordinate));
-                if (!target && frame.isEmpty()) {
-                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
-                        + coordinate + " and states no frame for it; the queries have drifted");
-                }
                 // A list has no page: each parent reads every row its key reaches.
                 Integer pageSize = shape != Shape.CONNECTION ? null : row.value8() != null ? row.value8()
                     : ConnectionDefaults.defaultPageSize(row.value13() == null ? OptionalInt.empty()
                         : OptionalInt.of(row.value13()));
-                var connection = Optional.ofNullable(connections.get(coordinate));
                 var page = new PageValues(coordinate, row.value2(), row.value3(), row.value4(), table,
                     order, pageSize, selection,
-                    connection.map(ConnectionQuery.Row::outcome).orElse(null),
-                    row.value15() == null ? null : new RootQuery.Signature(row.value15(), row.value16(),
-                        row.value17()),
+                    connection.map(ConnectionQuery.Row::outcome).orElse(null), condition,
                     facets.getOrDefault(coordinate, List.of()));
-                out.add(new Load(shape, page, parent, anchor, row.value12(), hops, frame, connection,
-                    manyKeys, slotted));
+                out.add(new Load(shape, page, parent, List.of(new Branch(anchor, row.value12(), hops, table, null, 0,
+                    condition)), frame, connection, manyKeys, slotted));
             });
+        // Each read over participants on tables of their own as one load, a query per participant in
+        // rank order.
+        overTables.forEach((coordinate, parts) -> {
+            var first = parts.getFirst();
+            if (parts.stream().anyMatch(p -> p.shape() != first.shape() || p.manyKeys() != first.manyKeys())) {
+                throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                    + coordinate + " over participants on tables of their own and states it lifts disagreeing"
+                    + " on its shape or keys");
+            }
+            // A key answers one slot only where every participant's lift reaches at most one row by it.
+            boolean slotted = parts.stream().allMatch(Part::slotted);
+            var branches = parts.stream().map(Part::branch).toList();
+            out.add(new Load(first.shape(), new PageValues(coordinate, first.parentType(), first.fieldName(),
+                    first.returnType(), null, first.order(), null,
+                    new PageValues.OnTables(branches.stream().map(Branch::participant).toList()),
+                    first.connection().map(ConnectionQuery.Row::outcome).orElse(null), null,
+                    facets.getOrDefault(coordinate, List.of())),
+                first.parent(), branches, first.frame(), first.connection(), first.manyKeys(), slotted));
+        });
         return List.copyOf(out);
     }
 }

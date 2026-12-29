@@ -226,6 +226,11 @@ final class HandedLoadHarness implements AutoCloseable {
             }
 
             @Override
+            public String participantConditionMethod(String parentType, String fieldName, String participantType) {
+                return fieldName + "Participant_" + participantType + "Condition";
+            }
+
+            @Override
             public String facetBaseConditionMethod(String parentType, String fieldName) {
                 return fieldName + "FacetBaseCondition";
             }
