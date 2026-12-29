@@ -1679,6 +1679,26 @@ type Query {
         className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
         method: "occupantMixedNamePrefix"}, override: true)): [AddressOccupant!]!
 
+    # A field-level @condition on the union taking its input object as a record, built per branch
+    # from the argument: each participant's branch calls the same method against its own table.
+    occupantsByNameRecord(filter: OccupantNames): [AddressOccupant!]!
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+            method: "occupantsNamedIn"}, override: true)
+
+    # The list form: a list of input objects taken as a list of records, each element's firstName
+    # an enum value reaching its record as the database string its @field(name:) maps it to.
+    occupantsByNameRecords(names: [OccupantName!]): [AddressOccupant!]!
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+            method: "occupantsNamedAny"}, override: true)
+
+    # The same list taken as a set of records: a name sent twice is one element.
+    occupantsByNameRecordSet(names: [OccupantName!]): [AddressOccupant!]!
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.MultiTableConditionFixtures",
+            method: "occupantsNamedInSet"}, override: true)
+
     # Per-participant @nodeId decode routes. Each participant of LanguageStock states its own path
     # from its own table to the language the id decodes to (see LanguageStockFilter), so one filter
     # leaf narrows both branches even though the two routes share no hop. An id encoded for another
@@ -8507,6 +8527,19 @@ input FilmRecordFilter {
 }
 
 input TextRatingChoiceInput { rating: TextRating }
+
+# The inputs Query.occupantsByNameRecord, occupantsByNameRecords and occupantsByNameRecordSet take as records on the
+# AddressOccupant union. OccupantFirstName's values map to the first names Customer and Staff share
+# a column for.
+input OccupantNames { firstNames: [String!] }
+
+input OccupantName { firstName: OccupantFirstName! }
+
+enum OccupantFirstName {
+    MARY @field(name: "Mary")
+    MIKE @field(name: "Mike")
+    LINDA @field(name: "Linda")
+}
 
 extend type Query {
     filmsByRecordFilter(filter: FilmRecordFilter): [Film!]! @defaultOrder(primaryKey: true)

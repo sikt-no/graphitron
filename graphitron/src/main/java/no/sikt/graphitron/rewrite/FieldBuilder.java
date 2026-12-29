@@ -917,8 +917,9 @@ class FieldBuilder {
                     "filter argument '" + unsupported + "' on a multitable interface/union is not "
                     + "supported: the polymorphic branch emitter handles plain scalar, enum, "
                     + "jOOQ-converted (e.g. ID-typed), and @nodeId-decoded column filters plus "
-                    + "developer @condition filters (top-level or nested-input), but this argument's "
-                    + "extraction is a record/bean-decode shape the branch path does not carry")));
+                    + "developer @condition filters (top-level or nested-input) and input objects "
+                    + "built as records or beans, but this argument's extraction is a session read or "
+                    + "a node id decoded into a record, which the branch path does not carry")));
                 continue;
             }
             result.add(new ParticipantFilters(tb, tfc.filters()));
@@ -1275,12 +1276,12 @@ class FieldBuilder {
      * filter is branch-safe. The branch path reuses the single-table condition-term emission with
      * the enclosing fetcher class's {@code CompositeDecodeHelperRegistry} and the pre-declared lift
      * locals threaded through it, and supports {@code Direct}, {@code EnumValueOf},
-     * {@code ContextArg}, {@code JooqConvert}, {@code NodeIdDecodeKeys},
-     * a {@code NestedInputField} whose leaf is itself one of those, and developer
+     * {@code ContextArg}, {@code JooqConvert}, {@code NodeIdDecodeKeys}, {@code ElementRows},
+     * {@code InputBean}, a {@code NestedInputField} whose leaf is itself one of those, and developer
      * {@code @condition} filters ({@code ConditionFilter} /
      * {@code FkTargetConditionFilter} gate on their per-param extractions like every other filter;
-     * the FK-target alias pass and the registry supply their plumbing). {@code InputBean} and the
-     * record-decode shapes stay rejected. Rejecting at classify time keeps the failure a clean
+     * the FK-target alias pass and the registry supply their plumbing). The session reads and the
+     * node id record decodes stay rejected. Rejecting at classify time keeps the failure a clean
      * build error rather than an emitter {@code IllegalStateException} or uncompilable output
      * ("classifier guarantees shape emitter assumptions").
      */
@@ -1350,10 +1351,11 @@ class FieldBuilder {
             // than silently rejecting.
             case CallSiteExtraction.NodeIdDecodeRecord ignored -> false;
             case CallSiteExtraction.NodeIdDecodePolymorphicRecord ignored -> false;
-            case CallSiteExtraction.InputBean ignored -> false;
-            // Branch-safe: the row read is built by a helper the participant's own conditions
-            // class hosts, and the call site passes only the args map, as for any other glue.
+            // Branch-safe: the row read, or the input object's record or bean, is built by a helper
+            // the participant's own conditions class hosts, and the call site passes only the args
+            // map, as for any other glue.
             case CallSiteExtraction.ElementRows ignored -> true;
+            case CallSiteExtraction.InputBean ignored -> true;
         };
     }
 

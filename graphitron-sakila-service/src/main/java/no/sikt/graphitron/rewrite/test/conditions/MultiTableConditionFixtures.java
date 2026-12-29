@@ -125,4 +125,37 @@ public final class MultiTableConditionFixtures {
         }
         return table.field(DSL.name("first_name"), String.class).like(firstName + "%");
     }
+
+    /**
+     * Field-level {@code @condition} on the {@code AddressOccupant} union taking its input object as a
+     * record: every branch whose {@code first_name} is one of the names. An absent filter or list is
+     * unconstrained.
+     */
+    public static Condition occupantsNamedIn(Table<?> table, OccupantNames filter) {
+        if (filter == null || filter.firstNames() == null) {
+            return DSL.noCondition();
+        }
+        return table.field(DSL.name("first_name"), String.class).in(filter.firstNames());
+    }
+
+    /**
+     * The list form of {@link #occupantsNamedIn}: a list of input objects taken as a list of
+     * records, each {@code firstName} the database string its enum value maps to.
+     */
+    public static Condition occupantsNamedAny(Table<?> table, java.util.List<OccupantName> names) {
+        if (names == null) {
+            return DSL.noCondition();
+        }
+        return table.field(DSL.name("first_name"), String.class)
+            .in(names.stream().map(OccupantName::firstName).toList());
+    }
+
+    /** {@link #occupantsNamedAny} with the list taken as a set of records. */
+    public static Condition occupantsNamedInSet(Table<?> table, java.util.Set<OccupantName> names) {
+        if (names == null) {
+            return DSL.noCondition();
+        }
+        return table.field(DSL.name("first_name"), String.class)
+            .in(names.stream().map(OccupantName::firstName).toList());
+    }
 }

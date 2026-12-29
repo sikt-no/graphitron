@@ -577,6 +577,59 @@ class MultiTableFilterExecutionTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void recordCondition_buildsTheInputObjectPerBranch() {
+        // A field-level @condition taking its input object as a record: each branch builds
+        // OccupantNames from the argument and filters its own first_name, so customer Mary and
+        // staff Mike come back, one from each participant.
+        Map<String, Object> data = execute("""
+            { occupantsByNameRecord(filter: { firstNames: ["Mary", "Mike"] }) {
+                __typename
+                ... on Customer { firstName }
+                ... on Staff { firstName }
+            } }
+            """);
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("occupantsByNameRecord");
+        assertThat(rows).extracting(r -> r.get("__typename") + ":" + r.get("firstName"))
+            .containsExactlyInAnyOrder("Customer:Mary", "Staff:Mike");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void recordListCondition_mapsEachEnumMemberPerBranch() {
+        // A list of input objects taken as a list of records, each element's enum firstName reaching
+        // its record as the database string its @field(name:) maps it to: MIKE narrows the staff
+        // branch, LINDA the customer branch.
+        Map<String, Object> data = execute("""
+            { occupantsByNameRecords(names: [{ firstName: MIKE }, { firstName: LINDA }]) {
+                __typename
+                ... on Customer { firstName }
+                ... on Staff { firstName }
+            } }
+            """);
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("occupantsByNameRecords");
+        assertThat(rows).extracting(r -> r.get("__typename") + ":" + r.get("firstName"))
+            .containsExactlyInAnyOrder("Staff:Mike", "Customer:Linda");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void recordSetCondition_filtersEachBranch() {
+        // The same list taken as a set of records: MARY sent twice is one element, and each branch
+        // keeps only its own name.
+        Map<String, Object> data = execute("""
+            { occupantsByNameRecordSet(names: [{ firstName: MARY }, { firstName: MARY }, { firstName: MIKE }]) {
+                __typename
+                ... on Customer { firstName }
+                ... on Staff { firstName }
+            } }
+            """);
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) data.get("occupantsByNameRecordSet");
+        assertThat(rows).extracting(r -> r.get("__typename") + ":" + r.get("firstName"))
+            .containsExactlyInAnyOrder("Customer:Mary", "Staff:Mike");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void connectionForm_filterApplied_returnsOnlyMatchingNodes() {
         Map<String, Object> data = execute("""
             { occupantsByNameConnection(firstName: ["Mike"]) {
