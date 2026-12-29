@@ -756,6 +756,28 @@ consider an sql query a private thing and each emitter should have its own").
     (Alf, 2026-12-27): it reads the same facts, `graphitron_occurrence_condition` and
     `graphitron_occurrence_filter_term`, and is the one `INLINE_CHILD` refusal no other node covered,
     `Film.inlineBundle.languageFiltered`, whose argument condition makes the single child narrowed.
+    Taken up 2026-12-29. The store states every member already: the condition signature for a filter or
+    `@condition`, the lookup key landing, the `PAGE` row of `graphitron_occurrence_taken` for `first`,
+    and the session table type; what is missing is that the multiset reads them as positive facts in
+    place of `ProjectionQuery`'s two "any other argument" queries, and calls the condition method and the
+    keyset the root and the child load already call rather than a third rendering. Steps, each green
+    and answer-preserving: the positive read, the condition call (closing the narrowed single child),
+    the session, the lookup keyset shared with the root, and `first` read from its `PAGE` row. The walk's
+    narrowed arms in `ProjectionUnitRenderer` (the inline `glueExpression` filter,
+    `limitByFirstArgument`, `lookupMultisetArmBody` and `lookupInnerSelect`, `CallWrap.LookupMultiset`)
+    go with "The walk's read path is gone". Ruled (Alf, 2026-12-29): (1) "enig": the child `@routine`
+    lists are not narrowed, a routine argument being a call parameter; they move to a `ROUTINE_STEP`
+    census line and a node of their own; (2) "ok": `LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED` goes here, a
+    child list rendering a node id in an input object from the landing the single child reads; (3)
+    "enig. Plan-laget skal dissolves! Det er viktig! Emitters eier sine egne queries. Simplicity rules.":
+    the condition method's name is minted emit-side, as `FieldHelperNames` mints the helpers, and
+    `ConditionEmitter` and every caller read it there, not through `GeneratedUnits`.
+  * **An inline child whose path steps by a routine is emitted from the store** `open` (filed on Alf's
+    ruling, 2026-12-29). A child `@routine` list or a scalar down a path stepping by a routine
+    (`graphitron_join_path_step_routine`) is refused by `ProjectionEmitter.renders(step)`, which renders
+    only column pairs and condition methods; the census counts it on `ROUTINE_STEP`. The multiset calls
+    the routine with its arguments as call parameters (`taken_by = 'PARAMETER'`), as the root's routine
+    read does.
   * **A node id down a path is projected from the store** `open` (filed on Alf's ruling, 2026-12-27).
     A scalar `@nodeId` read down a join path, the census's `SCALAR_PATH` member `Customer.addressNodeId`,
     is the "node id down a path" the projection unit node leaves: the store emitter renders a column
