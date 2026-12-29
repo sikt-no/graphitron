@@ -1,10 +1,15 @@
 package no.sikt.graphitron.rewrite.test.extensions;
 
+import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Inventory;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord;
 import no.sikt.graphitron.rewrite.test.services.FilmCardData;
+import no.sikt.graphitron.rewrite.test.services.FilmRecordBundle;
 import org.jooq.Converter;
 import org.jooq.Field;
+import org.jooq.impl.DSL;
+
+import java.util.List;
 
 /**
  * Execution-tier fixtures: {@code @externalField} methods returning
@@ -68,5 +73,19 @@ public final class InventoryExtensions {
             f.setFilmId(filmId);
             return new FilmCardData(f);
         }));
+    }
+
+    /** The inventory's films by title, held by a plain record: a list the expression sorts itself. */
+    public static Field<FilmRecordBundle> filmBundle(Inventory table) {
+        var film = Tables.FILM.as("bundled");
+        return DSL.multiset(DSL.selectFrom(film).where(film.FILM_ID.eq(table.FILM_ID)).orderBy(film.TITLE))
+            .convertFrom(films -> new FilmRecordBundle("bundle", films.into(FilmRecord.class)));
+    }
+
+    /** The titles of the inventory's films, longest first: a list of plain values the expression sorts itself. */
+    public static Field<List<String>> filmTitles(Inventory table) {
+        var film = Tables.FILM.as("titled");
+        return DSL.multiset(DSL.select(film.TITLE).from(film).where(film.FILM_ID.eq(table.FILM_ID))
+            .orderBy(DSL.length(film.TITLE).desc())).convertFrom(titles -> titles.getValues(film.TITLE));
     }
 }

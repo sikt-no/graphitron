@@ -1,8 +1,8 @@
 -- Handed order rule: the rows the occurrence-orderings stage writes into
--- graphitron_occurrence_handed_order. A list whose rows come in the order a @service handed them back,
--- which graphitron keeps and never sorts: the list the service returns, the list a member of an object
--- it returns hands over, its records re-read or its values as they are, and a payload's list of the
--- records the service returned. A list below a row the service returned, reached by a path, is
+-- graphitron_occurrence_handed_order. A list whose rows come in the order code handed them over,
+-- which graphitron keeps and never sorts: the list a @service or an @externalField returns, the list a
+-- member of an object either returns hands over, its records re-read or its values as they are, and a payload's list of the
+-- records the service returned. A list below a row either returned, reached by a path, is
 -- graphitron's own read and has no row.
 SELECT o.graph_name, o.coordinate
   FROM graphitron_occurrence o
@@ -12,6 +12,9 @@ SELECT o.graph_name, o.coordinate
    AND EXISTS (SELECT 1 FROM graphitron_field_many m
                 WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
    AND (p.kind = 'SERVICE'
+        -- The list an @externalField's expression answers.
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_reader x
+                    WHERE x.graph_name = o.graph_name AND x.coordinate = o.coordinate AND x.reads = 'EXPRESSION')
         -- The list's own records, handed over and each re-read by its primary key: by a member of the
         -- object, or, where the parent is the service's own field, held by its payload.
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_source_key k

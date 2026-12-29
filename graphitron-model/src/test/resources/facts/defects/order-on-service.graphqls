@@ -1,10 +1,11 @@
-# A service sorts what it returns and graphitron keeps its order, so an order written on such a list
-# is refused at the directive: the list the service returns, the list a getter on its object hands
-# over, and a payload's list of the records it returned or of their ids, each with a @defaultOrder and with an
-# @orderBy, over one table or over an interface's several. The store states each as handed in order, and no choice of order for it. The near misses
-# draw nothing: Film.actors, below a film the service returned, which graphitron reads itself; the
-# same lists with no order written; a list off the object an @externalField hands over, whose order is
-# no service's (its class holds one film, which LIST_OVER_ONE_VALUE says on its own); and Query.films, a plain read.
+# Code sorts what it hands over and graphitron keeps its order, so an order written on such a list is
+# refused at the directive: the list a @service or an @externalField returns, the list a getter on
+# the object of either hands over, and a payload's list of the records a service returned or of their ids,
+# each with a @defaultOrder and with an @orderBy, over one table or over an interface's several. The store
+# states each as handed in order, and no choice of order for it. FilmCardWrapper's class holds one film,
+# so its list is LIST_OVER_ONE_VALUE as well. The near misses draw nothing: Film.actors, below a film the
+# service or the expression handed over, which graphitron reads itself; the same lists with no order
+# written; and Query.films, a plain read.
 
 interface Node { id: ID! }
 type Film implements Node @table(name: "film") @node {
@@ -27,8 +28,20 @@ type FilmIds { ids: [ID!]! @nodeId(typeName: "Film") @defaultOrder(primaryKey: t
 type FilmsKept { films: [Film!]! }
 
 type Inventory @table(name: "inventory") {
+  filmBundle: FilmBundle
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+  filmTitles: [String!] @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+  titlesDefault: [String!] @defaultOrder(primaryKey: true)
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmTitles"})
+  titlesPicked(order: FilmOrderBy @orderBy): [String!]
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmTitles"})
   filmCardData: FilmCardWrapper
     @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+}
+type FilmBundle {
+  films: [Film!]!
+  filmsDefault: [Film!]! @field(name: "films") @defaultOrder(primaryKey: true)
+  filmsPicked(order: FilmOrderBy @orderBy): [Film!]! @field(name: "films")
 }
 type FilmCardWrapper { films: [Film!]! @field(name: "film") @defaultOrder(primaryKey: true) }
 
@@ -79,6 +92,11 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   ORDER_ON_SERVICE, FilmsByIds.films
   ORDER_ON_SERVICE, FilmIds.ids
   LIST_OVER_ONE_VALUE, FilmCardWrapper.films
+  ORDER_ON_SERVICE, FilmCardWrapper.films
+  ORDER_ON_SERVICE, Inventory.titlesDefault
+  ORDER_ON_SERVICE, Inventory.titlesPicked(order:)
+  ORDER_ON_SERVICE, FilmBundle.filmsDefault
+  ORDER_ON_SERVICE, FilmBundle.filmsPicked(order:)
   ORDER_ON_SERVICE, FilmsPicked.films(order:)
   """)
 
@@ -98,6 +116,12 @@ extend schema @expectEquals(relation: "graphitron_occurrence_handed_order", rows
   Mutation.byIdsKept.films
   Mutation.idsOf.ids
   Inventory.filmCardData.films
+  Inventory.filmTitles
+  Inventory.titlesDefault
+  Inventory.titlesPicked
+  Inventory.filmBundle.films
+  Inventory.filmBundle.filmsDefault
+  Inventory.filmBundle.filmsPicked
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_ordering", rows: """

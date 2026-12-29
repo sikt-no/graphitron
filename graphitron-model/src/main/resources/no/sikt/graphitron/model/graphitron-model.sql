@@ -14504,7 +14504,7 @@ CREATE TABLE graphitron_occurrence_handed_order (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_occurrence_handed_order IS 'A list whose rows come in the order code handed them back, a @service''s own: one row per such field occurrence. For example Query.recentFilms, a list a @service returns, and CreateFilmsPayload.films, a list a getter on the object it returns hands over; Film.actors under a film it returns has no row, graphitron reading that list itself.';
+COMMENT ON TABLE graphitron_occurrence_handed_order IS 'A list whose rows come in the order code handed them over, a @service''s or an @externalField''s: one row per such field occurrence. For example Query.recentFilms, a list a @service returns, and CreateFilmsPayload.films, a list a getter on the object it returns hands over; Film.actors under a film it returns has no row, graphitron reading that list itself.';
 COMMENT ON COLUMN graphitron_occurrence_handed_order.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_handed_order.coordinate IS 'the list''s field occurrence; with the graph the key, one row per list whose order is the service''s';
 
@@ -18359,7 +18359,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('DEFAULT_ORDER_ON_MUTATION', 'error', 'GRAPHITRON', 'GRAPHITRON_DEFAULT_ORDER_ON_MUTATION',
    'A mutation answers in the order of its input or in the order its write hands its rows back, so @defaultOrder states no order on one; the one exception is a plural write behind a @routine returning a table, whose @defaultOrder names the routine''s result columns that keep the input''s order: remove the @defaultOrder.'),
   ('ORDER_ON_SERVICE', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_ON_SERVICE',
-   'A list a @service returns, or a list the object it returns hands over, answers in the order the service gave it, which graphitron never sorts, so an @orderBy or a @defaultOrder on it states an order that is never applied: remove the ordering directive, and sort in the service.'),
+   'A list a @service or an @externalField returns, or a list an object either returns hands over, answers in the order that code gave it, which graphitron never sorts, so an @orderBy or a @defaultOrder on it states an order that is never applied: remove the ordering directive, and sort in the code.'),
   ('ORDER_ON_LOOKUP', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_ON_LOOKUP',
    'A field with a @lookupKey argument answers one position per key, in the order the keys are given, so an @orderBy or a @defaultOrder on it states an order the lookup never applies: remove the ordering directive.'),
   ('MULTIPLE_ROUTINE_NODES', 'error', 'GRAPHITRON', 'GRAPHITRON_MULTIPLE_ROUTINE_NODES',
@@ -20196,7 +20196,7 @@ INSERT INTO meta_relation VALUES
    'For example Film.language looked up by its keys reads public.language, identified by language_pkey''s language_id.',
    'The keys a single child''s lookup keys must cover one of, decided at the occurrence: the primary key, the node key of the type the child returns, and each unique key whose columns refuse NULL. An ordering''s completion is decided per choice and bound table instead, in graphitron_occurrence_ordering_completion, where the node key completes nothing; a unique key''s columns refusing NULL is a join over the captured catalog, stated here rather than anchored.'),
   ('graphitron_occurrence_handed_order', 'occurrence-ordering', 'graphitron',
-   'A list whose rows come in the order code handed them back, a @service''s own: one row per such field occurrence.',
+   'A list whose rows come in the order code handed them over, a @service''s or an @externalField''s: one row per such field occurrence.',
    'For example Query.recentFilms, a list a @service returns, and CreateFilmsPayload.films, a list a getter on the object it returns hands over; Film.actors under a film it returns has no row, graphitron reading that list itself.',
    'A service sorts what it returns, so the list offers no choice of order and has no default, and a @defaultOrder or an @orderBy on it is refused (ORDER_ON_SERVICE). Stated once per occurrence, since a type reached both from a service''s object and from a table''s row has a list of the first kind in one place only. Written by the occurrence-orderings stage before the choices, which leave these lists out.'),
   ('graphitron_occurrence_ordering_choice', 'occurrence-ordering-choice', 'graphitron',
