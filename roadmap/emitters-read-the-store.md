@@ -1604,15 +1604,26 @@ the store is not, each emitter's query being its own.
       `graphitron_payload_type` and the `OBJECT` override for a write handing records over are a
       special case of one fact, a type bound to no table holding the records a producer handed over;
       this node charts what reads the special case before anything is removed.
+    * **A lifted child that starts at a tenant's table and ends at a global one reads the tenant's
+      database** `open`, held by no session; refused meanwhile or read in two steps is Alf's to
+      rule. In a build with a database per tenant, a payload field over a global table is read
+      through the table that was written, keyed without the tenant: `FilmsRetitledPayload.languages`
+      (`@reference` over `film_language_id_fkey`) runs `film join language ... where film_id =
+      any(keys)` on `ConnectionKey.defaultSource()`, while the `UPDATE` wrote the film at the
+      tenant. Where the default database has no `film` table the statement fails, where the row is
+      missing the answer is null, and where another film has that id the language is wrong, against
+      `tenant-scoping.adoc`: "never a silent read of the wrong database". Read from generated code
+      on 2026-12-29, not run against such a database; the field was in an unlanded test, but
+      `scenarios/write-payload-child-connection.graphqls` states the outcome on trunk (`languages`
+      `UNSCOPED`, start `KEY_TABLE`, key `film`). Whether every lifted child from a tenant's table
+      to a global one does the same is not checked.
     * **The closed UPDATE node's rulings each have a witness** `open`, held by no session; checked
       against trunk on 2026-12-28, 38 of its rulings standing in code, tests or the manual. Owed: a
       near miss in `update-write.graphqls` for an `UPDATE` payload with two data fields re-reading
       the written table, valid as the `INSERT` twin pinned in `insert-write.graphqls` is;
       `mutation.adoc`, which tells an author to "return the node type you mean" where the ruling of
       2026-12-17 resolves a payload id ambiguous between nodes by `@nodeId(typeName:)`, corrected,
-      with a near miss; a sentence in `code-generation-triggers.adoc` that the read rule does not
-      decide lifted children, the lift row being their verdict (2026-12-24), which only code states;
-      a test for each lifted child running on its own occurrence's stated connection, which
+      with a near miss; a test for each lifted child running on its own occurrence's stated connection, which
       `mutation.adoc` says and nothing pins; and the comment in `facts/scenarios/write-count.graphqls`
       saying "leaves the miss out" where the claim below it is `ANSWER_NULL`.
       One loader per occurrence batching across a list of payloads (2026-12-25) is pinned: `ListCarrierServiceProducerExecutionTest`
@@ -1620,6 +1631,9 @@ the store is not, each emitter's query being its own.
       named by the response path without its list indices. Only a `@service` answers a list of
       payloads; a write or a routine doing so is refused (`LIST_OVER_ONE_VALUE`, `MANY_KEYS_INTO_ONE`,
       `ROUTINE_READ_PAYLOAD_IN_A_LIST`), so R1300 had no shape left and was discarded on 2026-12-28 (Alf), `defects/list-over-one-value` pinning a write that declares a list of payloads as refused.
+      The ruling of 2026-12-24 that the read rule does not decide lifted children no longer holds and owes
+      nothing: `efa14cbac` (2026-12-27) gave `graphitron_occurrence_read` rows for payload fields, as
+      `write-payload-lift.graphqls` shows.
     * **A DML write's transaction body is emitted from the store** `done`. `OwnedTransactionBody`
       renders the `OwnedScope.transactionResult` body of every DML write and of a graphitron-owned
       service write, the walk handing in its statement through `renderTransactionalKeyFetch` and
