@@ -434,6 +434,24 @@ consider an sql query a private thing and each emitter should have its own").
     fields whose answer changes: its view emits a `FOER` row of nulls for an event with no
     before-values, so FS emits that row only when it has values before taking the flip, and the
     flip's release note names the change. R1274's last landing waits on it.
+    Taken up 2026-12-29. Both halves are already the store's: `ProjectionEmitter.singleRow` renders the
+    inline single child, null exactly where its read finds no row, and `ChildLoadQuery`'s `Shape.SINGLE`
+    loads a handed single; what holds the batched single off a selected row back is the `SINGLE_RECORD`
+    arm of the read-kind exclusion, and what answers differently is the walk's presence collapse on its
+    single-child readers. The flip deletes those; no new relation is owed. Ruled (Alf, 2026-12-29, on five
+    forks): (1) "Bestemmelsen fra 12.12 om at nesting endres med egen flip er ikke viktig. Det viktige er
+    at vi får flippet på en god og forsvarlig måte. Dersom det er lettere å ta nesting i samme flip så bør
+    vi gjøre det." `PresenceProbes` and `presenceCheck` serve the walk's nesting splice too, whose probe
+    reads a reference member as a row holding nothing, so they stay only if the nesting answers stay
+    consistent without them; (2) "ok": `scatterSingleByIdx` stays for the batched pivot, the three pivot
+    splits taking an exclusion of their own until a store pivot load; (3) "ok": `PresenceHost` flips with
+    the nesting types, not by teaching `ProjectionFlip`, read with (1); (4) "ja": what changes no answer
+    lands first, the non-null `@splitQuery` single children loaded from the store (the `SINGLE_RECORD`
+    arm narrowed to nullable fields) and the single child under a `@table` interface moved to the load,
+    so the flip commit switches and deletes; (5) "walken er feil, vi ønsker ideelt sett en feil på
+    byggetidspunkt men feil på kjøretidspunkt er bedre enn feil svar": a single child whose read reaches
+    more than one row is a run-time error, inline and batched alike, never the first row, and a build-time
+    refusal of a single child down a path neither to-one nor narrowed by identifying keys is the goal.
   * **A projection's SQL names read like the schema** `blocked`, on "The projection units are rendered
     from the store", with whose readers' flip it lands; off the critical path. The generated
     SQL is to be easy to read; a hashed name is hostile to that (Alf, 2026-11-13). Today an aliased
@@ -1597,11 +1615,12 @@ the store is not, each emitter's query being its own.
       selecting rows as that member; generated output otherwise byte-identical. `root-read-refusals` and
       `faceted-connection-unsupported` are rebuilt; `filter-term-no-route` is folded into the defect
       document, its refusal having no valid shape left. Still open here:
-      * **A lookup on a sole-member `@table` interface is not refused** `open`. `LOOKUP_KEY_ON_UNBOUND_TYPE`
+      * **A lookup on a sole-member `@table` interface is not refused** `blocked`, on the root's lookups
+        leaving the walk's classification. `LOOKUP_KEY_ON_UNBOUND_TYPE`
         keeps its clause on an interface naming a table of its own: lifted, the walk refuses instead
-        (`LookupKeyDirectiveResolver.resolveAtRoot` reads the interface as polymorphic). Whether it waits
-        for the root's lookups to leave the walk's classification or the walk learns the shape is put to
-        Alf.
+        (`LookupKeyDirectiveResolver.resolveAtRoot` reads the interface as polymorphic). Ruled (Alf,
+        2026-12-29: "Ja, vi avviser i stedet for å endre walken."): the refusal stands until the root's
+        lookups leave the walk's classification; the walk takes no fix.
       * **The filter term's start off the landing table is gone** `open`. Its `NO_ROUTE_TO_TARGET` arm in
         `graphitron_occurrence_need_entry_defect_rule.sql` and the `COALESCE(it.…)` start in
         `argumentMember` look unreachable now that only the refused layout produced the shape; confirmed
