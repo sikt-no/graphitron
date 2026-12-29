@@ -1416,7 +1416,11 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
   Ruled by Alf on 2026-12-29: "Hva gjelder mutation på ikke mutation root, så blir det en ny avvisning. Der
   klarer dere å finne på noe bra." The planner's choice of code: `MUTATION_MISPLACED`, as
   `REFERENCE_FOR_MISPLACED` names a directive where it claims nothing, drawn at the directive, with a
-  guidance page and a fact document for a `Query` root field and for a field of a `@table` type. Run on `7c6e94a40` with `@mutation(typeName: INSERT, table: "film")`: on a
+  guidance page and a fact document for a `Query` root field and for a field of a `@table` type.
+  Ruled further (Alf, 2026-12-29: "Ja, mutation skal kun fungere på mutation-roten, og den er en
+  rotnode."): it is refused everywhere but the mutation root, also on a type nothing reaches, so
+  `Query.addFilm` leaves `scenarios/producer-root-by-binding` and is the defect document's third case.
+  It stands in `directive-applications` beside `MUTATION_WITHOUT_VERB`. Run on `7c6e94a40` with `@mutation(typeName: INSERT, table: "film")`: on a
   `Query` root field and on a `Film` field returning a `String` the schema builds with no defect,
   and on a `Film` field returning `Language` over a `@reference` the defects are the same with the
   directive and without it. The producer rule asks for the `Mutation` root, so elsewhere the
