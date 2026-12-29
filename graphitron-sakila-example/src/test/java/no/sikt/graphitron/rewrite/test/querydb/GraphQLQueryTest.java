@@ -13149,6 +13149,27 @@ class GraphQLQueryTest {
         assertNoteFields(byId);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventStreams_aJoinedTableChildConnectionReadsInItsDefaultOrder() {
+        // Planning's events by title descending, against their key's order: Retro (plain), Launch (a
+        // badge), Kickoff (a note), each answering its own participant's fields after the page.
+        Map<String, Object> data = execute("""
+            { eventStreams { streamName eventsByTitle { nodes {
+                __typename
+                title
+                ... on EventNote { note }
+                ... on EventBadge { badge }
+            } } } }
+            """);
+        var planning = ((List<Map<String, Object>>) data.get("eventStreams")).stream()
+            .filter(s -> "Planning".equals(s.get("streamName"))).findFirst().orElseThrow();
+        var nodes = (List<Map<String, Object>>) ((Map<String, Object>) planning.get("eventsByTitle")).get("nodes");
+        assertThat(nodes).extracting(n -> n.get("title")).containsExactly("Retro", "Launch", "Kickoff");
+        assertThat(nodes.get(1)).containsEntry("badge", "gold");
+        assertThat(nodes.get(2)).containsEntry("note", "Agenda first");
+    }
+
     private static void assertNoteFields(Map<Integer, Map<String, Object>> byId) {
         assertThat(byId.get(1))
             .containsEntry("language", Map.of("languageId", 2))

@@ -150,18 +150,9 @@ public final class ProjectionFlip {
      * root reads, {@code sessionTypes} the types whose projection reads the session
      * ({@link ProjectionSessionQuery}), {@code reaches} what hands each type's rows to its
      * {@code $project} ({@link ProjectionQuery#reaches}) and {@code constructs} the graph's construct
-     * fields and the types they build ({@link ConstructEmission#read}).
-     */
-    public static ProjectionFlip of(Map<String, ProjectionQuery.Unit> units, Map<String, ProjectionEmitter.Result> results,
-                                    Map<String, RootQuery.Result> roots, Set<String> sessionTypes,
-                                    Map<String, List<String>> reaches, ConstructEmission constructs) {
-        return of(units, results, roots, sessionTypes, reaches, constructs, ChildLoadQuery.Loads.none());
-    }
-
-    /**
-     * {@link #of(Map, Map, Map, Set, Map, ConstructEmission)}, where {@code childLoads} are the child
-     * connections the store loads ({@link ChildLoadQuery}): such a connection's keyed page reads its
-     * participants' rows as a discriminated root's page does.
+     * fields and the types they build ({@link ConstructEmission#read}), and {@code childLoads} the child
+     * reads the store loads ({@link ChildLoadQuery}): such a load hands its rows to a unit as a root read
+     * does.
      */
     public static ProjectionFlip of(Map<String, ProjectionQuery.Unit> units, Map<String, ProjectionEmitter.Result> results,
                                     Map<String, RootQuery.Result> roots, Set<String> sessionTypes,
@@ -401,15 +392,12 @@ public final class ProjectionFlip {
     /**
      * Every occurrence handing {@code type}'s rows to its {@code $project} is the store's: a root read it
      * renders or a child connection it loads whose selection projects {@code type}
-     * ({@link PageValues.Selection#projectedTypes}), or a child a flipped unit reads inline. A
-     * connection's node level ({@code edges.node}, {@code nodes}) is handed its rows by the read of the
-     * connection itself, so it is the store's where that read is.
+     * ({@link PageValues.Selection#projectedTypes}), or a child a flipped unit reads inline.
      */
     private static boolean reachedByStore(String type, List<String> reaching, Map<String, RootQuery.Result> roots,
                                           Map<String, PageValues> loadedBy, Map<String, String> inlineReader,
                                           Set<String> flipped) {
-        for (String reached : reaching) {
-            String coordinate = connectionOf(reached);
+        for (String coordinate : reaching) {
             boolean storeLoad = loadedBy.get(coordinate) instanceof PageValues page
                 && page.selection().projectedTypes().contains(type);
             boolean storeRoot = roots.get(coordinate) instanceof RootQuery.Emitted root
@@ -418,14 +406,6 @@ public final class ProjectionFlip {
             if (!storeRoot && !storeLoad && !flippedReader) return false;
         }
         return true;
-    }
-
-    /** The connection {@code coordinate} is a node level of, or {@code coordinate} where it is none. */
-    private static String connectionOf(String coordinate) {
-        for (String level : List.of(".edges.node", ".nodes")) {
-            if (coordinate.endsWith(level)) return coordinate.substring(0, coordinate.length() - level.length());
-        }
-        return coordinate;
     }
 
     /** Every unit reaching each nesting type {@code unit} nests has flipped, and none reaches it nested. */

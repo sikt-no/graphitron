@@ -56,6 +56,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_POSITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_COMPONENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_SLOT;
@@ -67,6 +68,7 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.when;
 import static org.jooq.impl.DSL.multiset;
+import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.select;
@@ -455,7 +457,8 @@ public final class ProjectionQuery {
     /**
      * What hands each table-bound type's rows to its {@code $project}, by the type: every occurrence
      * of a field returning the type, itself or as a member of a union or interface the field returns,
-     * by its coordinate, and, for a type federation resolves by a key, {@link #ENTITY_DISPATCH}. A type
+     * by its coordinate, a connection's node level by the connection's, whose read hands it its rows
+     * ({@code graphitron_field_position}), and, for a type federation resolves by a key, {@link #ENTITY_DISPATCH}. A type
      * nothing reaches has no entry.
      */
     public static Map<String, List<String>> reaches(StoreHandle store) {
@@ -481,12 +484,22 @@ public final class ProjectionQuery {
         var f = GRAPHITRON_FIELD;
         var ft = GRAPHITRON_FIELD_TARGET;
         var reaches = new java.util.TreeMap<String, List<String>>();
-        store.dsl().select(o.COORDINATE, ft.TARGET_TYPE_NAME)
+        // A connection's node level is handed its rows by the read of the connection: a nodes field
+        // hangs under the connection, an edge's node under the edges field under it.
+        var fp = GRAPHITRON_FIELD_POSITION;
+        var edges = GRAPHITRON_OCCURRENCE.as("edges");
+        var reader = when(fp.POSITION.eq("NODES"), o.PARENT_COORDINATE)
+            .when(fp.POSITION.eq("NODE"), edges.PARENT_COORDINATE)
+            .otherwise(o.COORDINATE).as("reader");
+        store.dsl().selectDistinct(reader, ft.TARGET_TYPE_NAME)
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
+            .leftJoin(fp).on(fp.GRAPH_NAME.eq(f.GRAPH_NAME), fp.TYPE_NAME.eq(f.TYPE_NAME), fp.FIELD_NAME.eq(f.FIELD_NAME),
+                fp.POSITION.in("NODE", "NODES"))
+            .leftJoin(edges).on(edges.GRAPH_NAME.eq(o.GRAPH_NAME), edges.COORDINATE.eq(o.PARENT_COORDINATE))
             .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD"))
-            .orderBy(o.COORDINATE)
+            .orderBy(field(name("reader")))
             .forEach(r -> reachedAs.getOrDefault(r.value2(), Set.of())
                 .forEach(type -> reaches.computeIfAbsent(type, k -> new ArrayList<>()).add(r.value1())));
         var ek = GRAPHITRON_ENTITY_KEY;

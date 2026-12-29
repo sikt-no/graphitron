@@ -290,7 +290,9 @@ public final class ProjectionEmitter {
     /**
      * The fetcher of a nesting field whose unit the store emits, {@code public static Object
      * <field>(Object source)}: the row it is projected on, or null where its unit projects its
-     * absence and the row states it absent. One the store states no absence for is never absent.
+     * absence and the row does not state it present. One the store states no absence for is never
+     * absent. A row the unit read states its absence true or false, so one with none stated is a row
+     * the unit read nothing for, such as a joined-table participant's where the page row has none.
      */
     public static MethodSpec nestingFetcher(String outputPackage, ProjectionFlip.Nesting nesting) {
         var method = MethodSpec.methodBuilder(nesting.field())
@@ -300,15 +302,15 @@ public final class ProjectionEmitter {
         if (!nesting.absent()) {
             return method.addStatement("return source").build();
         }
-        return method.addStatement("return $T.TRUE.equals((($T) source).get($T.$L, $T.class)) ? null : source",
+        return method.addStatement("return $T.FALSE.equals((($T) source).get($T.$L, $T.class)) ? source : null",
             Boolean.class, RECORD, unitClass(outputPackage, nesting.unitType()), absenceConstant(nesting.chain()),
             Boolean.class).build();
     }
 
     /**
      * The fetcher of a {@code @construct} field whose unit the store emits, {@code public static Object
-     * <field>(Object source)}: null where its unit projects its absence and the row states it absent,
-     * else the record of {@code type}, its components read off the row under their slot aliases, in the
+     * <field>(Object source)}: null where its unit projects its absence and the row does not state it
+     * present ({@link #nestingFetcher}), else the record of {@code type}, its components read off the row under their slot aliases, in the
      * record's order.
      */
     public static MethodSpec constructFetcher(String outputPackage, ProjectionFlip.Nesting nesting,
@@ -320,7 +322,7 @@ public final class ProjectionEmitter {
             .addParameter(Object.class, "source")
             .addStatement("$T row = ($T) source", RECORD, RECORD);
         if (nesting.absent()) {
-            method.beginControlFlow("if ($T.TRUE.equals(row.get($T.$L, $T.class)))", Boolean.class, unit,
+            method.beginControlFlow("if (!$T.FALSE.equals(row.get($T.$L, $T.class)))", Boolean.class, unit,
                     absenceConstant(nesting.chain()), Boolean.class)
                 .addStatement("return null")
                 .endControlFlow();

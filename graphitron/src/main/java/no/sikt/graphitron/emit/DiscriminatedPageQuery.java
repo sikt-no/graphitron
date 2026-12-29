@@ -197,7 +197,7 @@ public final class DiscriminatedPageQuery {
                     }
                     participants.add(new RootQuery.Participant(s.type(), s.value(), crosses));
                 } else {
-                    var join = joins.get().get(s.type() + "@" + s.base());
+                    var join = joins.get().get(joinKey(s.type(), s.baseSource(), s.baseSchema(), s.base()));
                     if (join == null || join.lookup().key().isEmpty()) {
                         throw bug(coordinate, s.type() + " on a table of its own with no join to " + s.base()
                             + " keyed by a key its foreign key covers, which PARTICIPANT_JOIN_UNRESOLVED refuses");
@@ -235,7 +235,7 @@ public final class DiscriminatedPageQuery {
             .select(j.PARTICIPANT_TYPE, j.CONSTRAINT_NAME,
                 bt.TABLE_NAME, bt.CLASS_FQN, bs.TABLES_CLASS_FQN, bt.JOOQ_NAME, bt.RECORD_CLASS_FQN,
                 dt.TABLE_NAME, dt.CLASS_FQN, ds.TABLES_CLASS_FQN, dt.JOOQ_NAME, dt.RECORD_CLASS_FQN,
-                ParticipantLookupQuery.key(j), pageReads(j))
+                ParticipantLookupQuery.key(j), pageReads(j), j.BASE_SOURCE_NAME, j.BASE_SCHEMA)
             .from(j)
             .join(bt).on(bt.SOURCE_NAME.eq(j.BASE_SOURCE_NAME), bt.TABLE_SCHEMA.eq(j.BASE_SCHEMA),
                 bt.TABLE_NAME.eq(j.BASE_TABLE))
@@ -251,9 +251,14 @@ public final class DiscriminatedPageQuery {
                     new KeyedTables.Table(r.value3(), r.value4(), r.value5(), r.value6(), r.value7()),
                     new KeyedTables.Table(r.value8(), r.value9(), r.value10(), r.value11(), r.value12()),
                     r.value2(), r.value13(), answered);
-                out.put(r.value1() + "@" + r.value3(), new Detail.Join(lookup, r.value14()));
+                out.put(joinKey(r.value1(), r.value15(), r.value16(), r.value3()), new Detail.Join(lookup, r.value14()));
             });
         return out;
+    }
+
+    /** A participant's join to one base, by the base's source, schema and name, as two bases may share a name. */
+    private static String joinKey(String participant, String baseSource, String baseSchema, String baseTable) {
+        return participant + "@" + baseSource + "/" + baseSchema + "/" + baseTable;
     }
 
     /**

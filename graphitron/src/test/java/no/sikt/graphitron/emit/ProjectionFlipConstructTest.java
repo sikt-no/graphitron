@@ -34,7 +34,7 @@ class ProjectionFlipConstructTest {
                         Set<String> sessionTypes, Map<String, List<String>> reaches, ConstructEmission constructs) {
         ProjectionFlip flip(Set<String> sessionTypes) {
             return ProjectionFlip.of(units, ProjectionEmitter.emitAll(units, "flip"), roots, sessionTypes, reaches,
-                constructs);
+                constructs, ChildLoadQuery.Loads.none());
         }
     }
 

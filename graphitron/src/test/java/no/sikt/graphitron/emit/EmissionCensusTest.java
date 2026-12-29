@@ -56,6 +56,7 @@ class EmissionCensusTest {
     private static Map<String, List<String>> reaches;
     private static Map<String, RootQuery.Result> roots;
     private static ChildLoadQuery.Loads childLoads;
+    private static ConstructEmission constructs;
     private static List<OrderMethodQuery.Order> orders;
     private static List<InsertQuery.Row> inserts;
     private static DeleteQuery.Rows deletes;
@@ -79,6 +80,7 @@ class EmissionCensusTest {
                 builds = BuildQuery.read(handle);
                 projections = ProjectionQuery.read(handle);
                 sessionTypes = ProjectionSessionQuery.read(handle);
+                constructs = ConstructEmission.read(handle);
                 reaches = ProjectionQuery.reaches(handle);
                 roots = RootQuery.read(handle);
                 childLoads = ChildLoadQuery.read(handle);
@@ -446,7 +448,7 @@ class EmissionCensusTest {
     @Test
     void theCensusOfTheExampleSchemasNestingTypes() {
         var flip = ProjectionFlip.of(projections, ProjectionEmitter.emitAll(projections, "census"), roots,
-            sessionTypes, reaches, ConstructEmission.none(), childLoads);
+            sessionTypes, reaches, constructs, childLoads);
         assertThat(flip.nestingTypes()).as("the nesting types the store emits")
             .containsExactly("CityNames", "ConstructedLanguage", "FilmRatingStub", "LanguageStub", "NoteLanguage");
         assertThat(flip.units().keySet()).as("the units the store emits in place of the walk's")
@@ -497,7 +499,7 @@ class EmissionCensusTest {
             .containsExactlyInAnyOrder(
                 "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.categoryFilmCountsConnection",
                 "Actor.filmCountsByCategory", "Actor.recentFilmsConnection", "Actor.recentFilmsSplit",
-                "ActorMember.films", "ConverterOrg.campuses", "DivergedRefOrg.splitChildren", "EventStream.events",
+                "ActorMember.films", "ConverterOrg.campuses", "DivergedRefOrg.splitChildren", "EventStream.events", "EventStream.eventsByTitle",
                 "TooWide.children",
                 "EventStream.eventsTitled", "FanOwner.fanItemsConnection", "Film.actorsByCondition",
                 "Film.actorsConnection", "Film.actorsExceptEdFaceted", "Film.actorsFaceted",
@@ -842,7 +844,7 @@ class EmissionCensusTest {
                 "public_.FilmsForActorOrders#query$filmsForActorByRentalRate", "public_.InventoryOrders#film$Length",
                 "public_.InventoryOrders#filmDetailsCarrier$inventories", "public_.InventoryOrders#stockSheet$items",
                 "public_.InventoryOrders#tableKey",
-                "public_.JtiEntryOrders#tableKey", "public_.JtiEventOrders#tableKey",
+                "public_.JtiEntryOrders#tableKey", "public_.JtiEventOrders#eventStream$eventsByTitle", "public_.JtiEventOrders#tableKey",
                 "public_.JtiEventStreamOrders#tableKey",
                 "public_.JtiSubjectOrders#tableKey",
                 "public_.KeyedNodeOrders#tableKey", "public_.LanguageOrders#tableKey",
