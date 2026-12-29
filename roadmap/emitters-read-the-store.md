@@ -1112,8 +1112,11 @@ consider an sql query a private thing and each emitter should have its own").
       shared `ArgumentConversion` together with the refusal of a `Map` (Alf, 2026-12-29: "skal
       avvises samtidig som støtte for records etc legges til"), is rendered by the store's page too,
       so the support does not go with the walk's emitter. The same holds for L5's root page.
-    * **The inline discriminated child is the load.** `blocked`, on "A child read inline is emitted
-      from the store" for the single child. R1274's landing 7j: the inline discriminated child steps
+    * **The inline discriminated child is the load.** `done` (2026-12-29, `bdf35e165b`): answer-neutral,
+      it landed ahead of the flip under ruling (4) of 2026-12-29, the walk's fetcher having had no
+      presence collapse; the `SINGLE_RECORD` exclusion skips a discriminated participant, and the
+      three walk helpers are deleted. The filter refusal it leaves is owed under "A child read inline
+      is emitted from the store". Its plan: R1274's landing 7j: the inline discriminated child steps
       aside: the store already states it as a child producer, so it is the load of 7i, and
       `buildTableInterfaceFieldFetcher` with `buildJoinPathCondition` goes once its last reader has;
       a single inline discriminated child flips with every single child in one commit (AJ). A
