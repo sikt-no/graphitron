@@ -540,6 +540,16 @@ consider an sql query a private thing and each emitter should have its own").
     `LiftQuery`, `ProjectionQuery`) assumes or guards it on its own, `ProjectionQuery` by throwing a model
     bug. The relation keys at the step's grain, (`graph_name`, `coordinate`, `target_type`, `position`),
     the writer raises `CONDITION_OVERLOAD_TIE` for equal-rank candidates too, and the readers' guards go.
+  * **A sort key's path naming no key is a defect, not a generator bug** `open`, the sidekick's
+    after "The walk's refusals and advisories with no stored defect are listed". `films: [Film!]!
+    @defaultOrder(fields: [{name: "name", path: [{key: "no_such_fkey"}]}])` draws no stored defect,
+    and the build stops with "Graphitron generator bug (root order): ... a sort key down a path
+    landing on no column" from `RootQuery.read`, so an author gets a generator exception for a
+    misspelling. Run through the whole generator on `73883ede5` (2026-12-29); `{table: "no_such"}`
+    not run. Cause, read: `graphitron_occurrence_sort_key_path_entry_defect_rule.sql` takes only
+    elements naming a key or table that exists, its comment saying the rest "is refused where it is
+    resolved", which does not happen for a sort path. Done when a sort path element naming no key,
+    or no table, draws a defect at the directive, with a fact document for each.
   * **An order is one emitted method, called by the root's helper and by a child's query** `open`.
     It lands ahead of the root emitters' own queries, which call it. Each `@order` and
     `@defaultOrder` the store states becomes one generated `public static` method over its target table,
