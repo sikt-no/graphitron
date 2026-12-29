@@ -81,6 +81,29 @@ type Inventory @table(name: "inventory") @key(fields: "inventoryId filmId") @key
     # Global-read batched child of a tenant-scoped parent: store is global, so its batch runs on
     # the key whose tenant part is empty, whatever tenant the inventory came from.
     store: Store @splitQuery @reference(path: [{key: "inventory_store_id_fkey"}])
+    # A page of a global table below a tenant's row is read on the key with no tenant, as store is.
+    storesConnection(first: Int, after: String): [Store!]! @asConnection
+        @reference(path: [{key: "inventory_store_id_fkey"}]) @defaultOrder(primaryKey: true)
+    # Records an expression on the tenant's row hands over are re-read on the tenant's key.
+    filmCardData: InventoryFilmCard @externalField(reference: {
+        className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+    filmRef: InventoryFilmRef @externalField(reference: {
+        className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+    filmBundle: InventoryFilmBundle @externalField(reference: {
+        className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+}
+
+type InventoryFilmCard {
+    film: Film
+}
+
+type InventoryFilmRef {
+    filmId: Int @field(name: "film_id")
+    actors: [FilmActor!]! @reference(path: [{key: "film_actor_film_id_fkey"}])
+}
+
+type InventoryFilmBundle {
+    films: [Film!]!
 }
 
 # Global reference data reached from below a tenant-bound root. Its endorsements path is a

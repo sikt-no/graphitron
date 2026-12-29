@@ -1,0 +1,26 @@
+# A page of a global table's rows below a tenant's row is read on the key with an empty tenant part, as a
+# single one is: the store of an inventory, and an inventory page below a film is read on the film's tenant.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Film @table(name: "film") {
+  title: String
+  inventories: [Inventory!]! @asConnection @reference(path: [{key: "inventory_film_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+}
+type Inventory @table(name: "inventory") {
+  store: Store @splitQuery @reference(path: [{key: "inventory_store_id_fkey"}])
+  stores: [Store!]! @asConnection @reference(path: [{key: "inventory_store_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+}
+type Store @table(name: "store") { storeId: Int @field(name: "store_id") }
+
+type Query { films(filmId: Int! @field(name: "film_id")): [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection", rows: """
+  coordinate,       outcome
+  Query.films,      ROUTED
+  Film.inventories, INHERIT
+  Inventory.store,  UNSCOPED
+  Inventory.stores, UNSCOPED
+  """)

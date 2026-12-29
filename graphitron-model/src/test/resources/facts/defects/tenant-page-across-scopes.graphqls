@@ -1,0 +1,20 @@
+# A page of a tenant's rows below a global row no key routes is UNROUTED_CHILD, as the list read whole is:
+# nothing on a language says which tenant's films to page.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Film @table(name: "film") { title: String }
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+  filmsPaged: [Film!]! @asConnection @reference(path: [{key: "film_language_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+}
+
+type Query { languages: [Language!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,           coordinate
+  UNROUTED_CHILD, Language.films
+  UNROUTED_CHILD, Language.filmsPaged
+  """)

@@ -1,6 +1,7 @@
 # A child read in a query of its own over actor, a global table, through film_actor, a tenant's, needs
 # both databases in one statement: TENANT_READ_ACROSS_SCOPES at the field, and so where the path is
-# one condition, whose query starts at the film itself. The near misses draw nothing: the same path inline, in the tenant's own statement; Film.links, the tenant's rows, and
+# one condition, whose query starts at the film itself, and where it is read a page at a time. The near
+# misses draw nothing: the same path inline, in the tenant's own statement; Film.links, the tenant's rows, and
 # Link.actor from them, on the key the link row holds; and Film.language, straight to a global table.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
@@ -8,6 +9,8 @@ extend schema @withConfiguration(tenantColumn: "film_id")
 type Film @table(name: "film") {
   title: String
   actors: [Actor!]! @splitQuery @reference(path: [{table: "film_actor"}, {table: "actor"}])
+  actorsPaged: [Actor!]! @asConnection @reference(path: [{table: "film_actor"}, {table: "actor"}])
+    @defaultOrder(primaryKey: true)
   languageByCondition: [Language!]! @splitQuery @reference(path: [{condition: {
     className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures", method: "languageOtherThanItalian"}}])
 
@@ -26,5 +29,6 @@ type Query { film(filmId: Int! @field(name: "film_id")): Film }
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,                      coordinate
   TENANT_READ_ACROSS_SCOPES, Film.actors
+  TENANT_READ_ACROSS_SCOPES, Film.actorsPaged
   TENANT_READ_ACROSS_SCOPES, Film.languageByCondition
   """)

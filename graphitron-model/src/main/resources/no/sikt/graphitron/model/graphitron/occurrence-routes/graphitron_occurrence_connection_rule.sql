@@ -117,7 +117,8 @@ SELECT x.graph_name, x.coordinate, x.outcome
                                   WHERE fo.graph_name = p.graph_name AND fo.coordinate = p.coordinate)
                       THEN 'SCATTER'
                     WHEN tf.parent_column IS NOT NULL THEN 'ROUTED'
-                    WHEN pr.table_name IS NOT NULL AND rtc.table_name IS NULL THEN 'UNSCOPED'
+                    WHEN pr.table_name IS NOT NULL AND rtc.table_name IS NULL
+                      OR nt.table_name IS NOT NULL AND ntc.table_name IS NULL THEN 'UNSCOPED'
                     WHEN dt.type_name IS NULL
                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table pst
                                           WHERE pst.graph_name = o.graph_name
@@ -132,7 +133,7 @@ SELECT x.graph_name, x.coordinate, x.outcome
                                     AND ptc.table_schema = pst.table_schema AND ptc.table_name = pst.table_name
                                   WHERE dt.type_name IS NULL AND pst.graph_name = o.graph_name
                                     AND pst.coordinate = o.parent_coordinate) THEN 'INHERIT'
-                    WHEN pr.table_name IS NULL THEN 'UNSCOPED' END AS outcome,
+                    WHEN pr.table_name IS NULL AND nt.table_name IS NULL THEN 'UNSCOPED' END AS outcome,
                COALESCE(pc.nullable, FALSE) AS parent_nullable
           FROM graphitron_occurrence_producer p
           JOIN store_graph_tenant_column t ON t.graph_name = p.graph_name
@@ -147,6 +148,13 @@ SELECT x.graph_name, x.coordinate, x.outcome
           LEFT JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
           LEFT JOIN graphitron_field_target ft
             ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
+          -- A connection's result names no table, its rows being its nodes: the table their type is bound to.
+          LEFT JOIN graphitron_tabletype nt
+            ON nt.graph_name = ft.graph_name AND nt.type_name = ft.target_type_name
+           AND ft.wrapper_type_name IS NOT NULL
+          LEFT JOIN graphitron_tenant_column ntc
+            ON ntc.graph_name = nt.graph_name AND ntc.source_name = nt.table_source_name
+           AND ntc.table_schema = nt.table_schema AND ntc.table_name = nt.table_name
           LEFT JOIN graphitron_field_tenant_fan_out tf
             ON tf.graph_name = f.graph_name AND tf.element_coordinate = f.coordinate
            AND tf.target_type = ft.target_type_name
