@@ -1226,12 +1226,20 @@ consider an sql query a private thing and each emitter should have its own").
         walken trolig gjør markører feil." So reading old cursors, by a version or the like, is
         R1279's and not this node's, and the baseline test is not the second landing's first step.
         This node does not make that work larger: the root's cursor and order are not touched
-        here, and wait for L5 and R1279. A child's connection over participants is new in the
-        store and free to cut its cursor; it takes the shape the root has today, the type name
-        and the key's fields, ordered on the type name in SQL, so R1279 has one shape to version
-        and not two (planner's choice, not Alf's). Parity with the walk is no goal for cursors;
-        what the walk's multi-table cursor does wrong is reported to R1279 and not corrected
-        here. The first landing was corrected on the same ruling before it landed (R1274 session):
+        here, and wait for L5 and R1279. Tightened by Alf, the planner having read the first
+        statement as leaving a child's connection free to cut a cursor of its own: "Jeg mener vi
+        ikke bør endre utseende uten å innføre versjonering og at vi derfor bør søke bakverk
+        ikke gjøre en brytende endring på nåværende tidspunkt." ("søke bakverk" as transcribed,
+        read as backward compatibility.) No cursor changes its appearance in this item: a
+        connection over participants, a child's as the root's, cuts the cursor and the order it
+        cuts today and reads the same, character for character, so the move to the store is not
+        seen by a client holding one, and the second landing is not breaking for cursors. A
+        parity test holds it there: the walk's cursors and page order, before its branch is
+        deleted, against the store's, for a first page, a page after a cursor inside one type
+        and one at the edge between two. The parity is against a breaking change and not
+        because the walk is right; what its cursor does wrong is reported to R1279 and
+        corrected there, under a version. A form the store cannot page with an identical cursor
+        does not land. The first landing was corrected on the same ruling before it landed (R1274 session):
         a child list over participants orders on the key and then `__typename`, the database's
         comparison of the text as the walk did, and the rank orders the branches inside
         `ChildLoadQuery` alone, where nothing sees it.
