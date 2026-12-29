@@ -697,24 +697,21 @@ consider an sql query a private thing and each emitter should have its own").
       row per application, written by `GraphitronFieldEntries` and pinned by
       `scenarios/pivot-application`; whether the columns exist is the resolution's question, and
       its reader is P2.
-    * **P2. A pivot and its slots are stated at the occurrence** `open`. One row per pivot
-      occurrence states its discriminator and value columns, resolved by an equijoin onto
-      `sql_column_spelling`, on the table its one hop reaches, held so that the table cannot
-      disagree with the occurrence's join path. Each slot is a binding of its own kind, `PIVOT_SLOT`,
-      carrying the token its aggregate filters on, the vocabulary's runtime value or else the slot's
-      name, written by a stage that runs before the column stage; the column rule then excludes a
-      slot on that binding, as it excludes a node id, and its `'pivot'` arm, which matches nothing,
-      goes, as do the absence rule's reads of `graphitron_result_pivot`. A fact document claims each
-      new relation. `graphitron_result_pivot` stays for the result-reach rules; L12's mark names the
-      new relation as its replacement for emitter readers only. A slot leads to its value column's
-      Java class too: a `String` or `ID` slot over a database enum column answers the value the
-      database stores, through `ColumnValues.literal`, which the walk decides today by asking only
-      whether the scalar has any row in `graphitron_scalar_enum_literal`, since a pivot's type can be
-      shared with a nested use and the slot does not carry the class. Once the slot states its class,
-      the fetcher takes the helper when any use of the field reads a class with a row for its scalar,
-      and the rule that asks only about the scalar goes, taking with it the walk's
-      `EnumLiterals.pivotResultTypes`, `EnumLiterals.readsAny` and the `enumLiterals.reads` call in
-      `FieldBuilder.valueColumnMapsToScalar`.
+    * **P2. A pivot and its slots are stated at the occurrence** `done` (`e64fca842`).
+      `graphitron_occurrence_pivot` states a pivot occurrence's `on:` and `value:` columns, resolved
+      through `sql_column_spelling` on the table its path reaches and held to
+      `graphitron_join_path`'s own copy of that table, and `graphitron_occurrence_pivot_slot`, the
+      `PIVOT_SLOT` binding, the token each slot picks its rows by. Written by `OccurrencePivots`,
+      before the node ids and the columns. The column rule excludes every field under a field
+      claiming `PIVOT`, on the claim and not on the slot's binding, so a slot with no token, or
+      under a pivot whose column is unknown, binds no like-named column either. The absence rule
+      reads the `PIVOT` claim instead of `graphitron_result_pivot`. A fetcher answers a database
+      enum by its literal when any use of its field reads such a class, or one the store states no
+      binding for: `EnumLiterals.literalFields` replaces `pivotResultTypes`. `readsAny` stays for a
+      read by name, whose class nothing states, and `reads` in `valueColumnMapsToScalar` goes with
+      P4's second slice. With it, `Paths` deletes and re-inserts a join path that lands on a new
+      table, also where its origin changes between written and derived, which the foreign key
+      needed.
     * **P3. A pivot is rendered from the store** `blocked`, on P2. `ProjectionQuery` reads the pivot
       and its slots instead of `graphitron_result_pivot`, and the unit renders the SelectField, a
       slot's alias being the name the slot's reader reads, `PIVOT` leaves the census, and
