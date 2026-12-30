@@ -3,17 +3,11 @@ package no.sikt.graphitron.plan;
 import no.sikt.graphitron.command.GlobalCommand;
 import no.sikt.graphitron.command.GlobalUnitKind;
 import no.sikt.graphitron.command.UnitRef;
-import no.sikt.graphitron.emit.ConnectionQuery;
-import no.sikt.graphitron.emit.ErrorChannelRelation;
 import no.sikt.graphitron.emit.FrameQuery;
-import no.sikt.graphitron.emit.OutboxQuery;
-import no.sikt.graphitron.emit.ChildLoadQuery;
 import no.sikt.graphitron.emit.RootQuery;
-import no.sikt.graphitron.emit.RoutineWriteQuery;
 import no.sikt.graphitron.model.read.StoreHandle;
 
 import no.sikt.graphitron.rewrite.GraphitronSchema;
-import no.sikt.graphitron.emit.SessionIdentityRows;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,24 +30,15 @@ import java.util.Map;
  * coordinate whose emitted fetcher methods reference other generated units, produced after
  * conditions because a polymorphic root's glue targets are derived from the condition rows),
  * the type-keyed command relation ({@link TypeUnitRelation}: one row per per-type unit, the
- * generator families' membership loops replaced kind by kind), the routine-write rows
- * ({@link RoutineWriteQuery}: the routine-write emitter's own query, read once per run with each
- * write's frame and connection beside it and carried here so the reachability check below and the
- * emission read one answer), and the store's verdict on each root
+ * generator families' membership loops replaced kind by kind), and the store's verdict on each root
  * read ({@link RootQuery}), read once and handed to the launchers and to the frame reader.
  * The shell folds over the rows and renders; membership decisions that used to sit in the shell
- * (the federation {@code @oneOf} gate) or inside a generator's early return (entity dispatch on a
- * schema without entities, the dev executor on a federated schema) are all made here. The schema-level inputs arrive as facts landed once by the
+ * (the federation {@code @oneOf} gate) are made here. The schema-level inputs arrive as facts landed once by the
  * builder ({@code Bundle.federationLink()}, {@code Bundle.usesOneOf()}), not re-derived.
  */
 public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions,
                        ProjectionRelation projections, LauncherRelation launchers,
                        FetcherEdgeRelation fetcherEdges, TypeUnitRelation typeUnits,
-                       RoutineWriteQuery.Rows routineWrites,
-                       ErrorChannelRelation errorChannels,
-                       no.sikt.graphitron.emit.ErrorMappingsQuery.Rows errorMappings,
-                       OutboxQuery.Rows outboxes,
-                       SessionIdentityRows sessionIdentity,
                        Map<String, RootQuery.Result> rootReads) {
 
     public EmitPlan {
@@ -77,26 +62,12 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         if (typeUnits == null) {
             throw new IllegalArgumentException("the plan carries the type-unit relation; an empty relation is a value, not null");
         }
-        if (routineWrites == null) {
-            throw new IllegalArgumentException("the plan carries the routine-write rows; no rows is a value, not null");
-        }
-        if (errorChannels == null) {
-            throw new IllegalArgumentException("the plan carries the error-channel relation; an empty relation is a value, not null");
-        }
-        if (errorMappings == null) {
-            throw new IllegalArgumentException("the plan carries the error mappings rows; no rows is a value, not null");
-        }
-        if (outboxes == null) {
-            throw new IllegalArgumentException("the plan carries the outbox rows; no rows is a value, not null");
-        }
         rootReads = Map.copyOf(rootReads);
     }
 
     /**
      * Produces the plan for one run. {@code federationLink} and {@code usesOneOf} are the
-     * bundle's schema-level facts; the graph's session identity, read from the store
-     * ({@link SessionIdentityRows}), decides the connection runtime's hook unit;
-     * {@code outputPackage} anchors every unit name. {@code store} is the open handle each planner
+     * bundle's schema-level facts; {@code outputPackage} anchors every unit name. {@code store} is the open handle each planner
      * reads its own facts through, which arrive from the fact store rather than from the walk, and
      * {@link #produceWithoutStore} is the arm for a caller that has none.
      *
@@ -153,30 +124,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                                    StoreHandle store,
                                    no.sikt.graphitron.rewrite.FetcherOwnership ownership,
                                    no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
-        return produce(schema, federationLink, usesOneOf, outputPackage, store,
-            store == null ? SessionIdentityRows.empty() : SessionIdentityRows.read(store), ownership, childLoads);
-    }
-
-    /**
-     * The graph's routine writes, each with its frame, connection and re-read beside it, and the decodes
-     * and session-reading projections they resolve against.
-     */
-    private static RoutineWriteQuery.Rows framedRoutineWrites(StoreHandle store, List<FrameQuery.Row> frames) {
-        var read = RoutineWriteQuery.read(store);
-        return read.framed(frames, ConnectionQuery.read(store),
-            ChildLoadQuery.lifts(store, read.rows().stream().map(r -> r.typeName() + "." + r.fieldName()).toList()),
-            no.sikt.graphitron.emit.NodeIdDecodeQuery.read(store),
-            no.sikt.graphitron.emit.ProjectionSessionQuery.read(store));
-    }
-
-    private static EmitPlan produce(GraphitronSchema schema,
-                                    boolean federationLink,
-                                    boolean usesOneOf,
-                                    String outputPackage,
-                                    StoreHandle store,
-                                    SessionIdentityRows sessionIdentity,
-                                    no.sikt.graphitron.rewrite.FetcherOwnership ownership,
-                                    no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
         var units = new GeneratedUnits(outputPackage);
         var globals = new ArrayList<GlobalCommand>();
 
@@ -184,15 +131,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         globals.add(one(GlobalUnitKind.LIGHT_FETCHER, units.singleton(GeneratedUnits.SUB_UTIL, "LightFetcher")));
         globals.add(one(GlobalUnitKind.NODE_ID_ENCODER, units.singleton(GeneratedUnits.SUB_UTIL, "NodeIdEncoder")));
         globals.add(one(GlobalUnitKind.COLUMN_VALUES, units.columnValues()));
-        // The entity dispatch exists exactly where an entity key states an entity, and its row carries
-        // the per-type projection classes the dispatch references, read off the store's entity keys:
-        // what is an entity is the entity side's alone, never the nodes Query.node serves.
-        var entities = store == null ? List.<String>of() : entityTypes(store);
-        if (!entities.isEmpty()) {
-            globals.add(new GlobalCommand.EntityDispatch(
-                units.singleton(GeneratedUnits.SUB_UTIL, "EntityFetcherDispatch"),
-                entities.stream().map(units::typeClass).toList()));
-        }
         globals.add(one(GlobalUnitKind.CONNECTION_HELPER, units.connectionHelper()));
         globals.add(one(GlobalUnitKind.PAGE_INFO, units.pageInfo()));
         // The runtime _Service.sdl helper serves only the federation build arm (the wrapped
@@ -208,7 +146,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         globals.add(one(GlobalUnitKind.TABLE_ALIASES, units.tableAliases()));
         globals.add(one(GlobalUnitKind.NESTING_COORDINATES, units.nestingCoordinates()));
         globals.add(one(GlobalUnitKind.ORDER_BY_RESULT, units.orderByResult()));
-        globals.add(connectionRuntime(units, sessionIdentity));
+        globals.add(connectionRuntime(units));
         globals.add(one(GlobalUnitKind.CONNECTION_INSTRUMENTATION,
             units.singleton(GeneratedUnits.SUB_SCHEMA, "GraphitronConnectionInstrumentation")));
         globals.add(one(GlobalUnitKind.ERROR_MAPPINGS, units.errorMappings()));
@@ -216,18 +154,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         globals.add(one(GlobalUnitKind.FACADE, units.rootUnit("Graphitron")));
         globals.add(one(GlobalUnitKind.DEV_EXECUTOR, units.rootUnit("GraphitronDevExecutor")));
         var conditions = ConditionCommands.produce(schema, outputPackage);
-        // Each routine write's frame, connection and lift are read beside its rows, so its fetcher is
-        // the frame around its body, and a records result's body hands its keys to its lift; the
-        // graph's node id decodes too, which a node id argument's decode is resolved against, and the
-        // types whose projection reads the session, which a lift onto one hands the connection.
         var frames = store == null ? List.<FrameQuery.Row>of() : FrameQuery.read(store);
-        var routineWrites = store == null ? RoutineWriteQuery.Rows.empty() : framedRoutineWrites(store, frames);
-        var errorChannels = store == null ? ErrorChannelRelation.empty() : ErrorChannelRelation.read(store);
-        // The dispatch tables and the containers whose type choice the schema class wires, read once
-        // for both units so the two cannot disagree on which containers have one.
-        var errorMappings = store == null ? no.sikt.graphitron.emit.ErrorMappingsQuery.Rows.empty()
-            : no.sikt.graphitron.emit.ErrorMappingsQuery.read(store);
-        var outboxes = store == null ? OutboxQuery.Rows.empty() : OutboxQuery.read(store);
         // The store's verdict on each root read, read once and handed to the projection flip and the
         // launchers here and to the frame reader after the plan: a verdict that goes with the walk's root
         // arm, so it is shared as one read rather than stored.
@@ -245,11 +172,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             launchers,
             FetcherEdgeCommands.produce(schema, conditions, outputPackage, launchers),
             typeUnits(store, schema, outputPackage, ownership),
-            routineWrites,
-            errorChannels,
-            errorMappings,
-            outboxes,
-            sessionIdentity,
             rootReads);
     }
 
@@ -335,10 +257,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
      * The plan of a caller with no fact store to read: every relation the walk still produces, and
      * empty rows for those read from the store. Named for what it lacks rather than defaulted into
      * {@link #produce}, because the absence is not benign.
-     *
-     * <p>Holding no routine-write rows is the sharpest: they are read from the store, so a
-     * graph whose mutations do write through {@code @routine} has no row for them here and their
-     * emission fails by name. This arm is for callers that emit no mutation fetchers at all.
      */
     public static EmitPlan produceWithoutStore(GraphitronSchema schema,
                                                boolean federationLink,
@@ -347,33 +265,9 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         return produce(schema, federationLink, usesOneOf, outputPackage, null);
     }
 
-    /**
-     * {@link #produceWithoutStore(GraphitronSchema, boolean, boolean, String)} for a caller that
-     * states the graph's session identity itself, the way a driver without a store states the
-     * rest: the connection runtime plans the session units exactly when {@code sessionIdentity}
-     * says the graph supplies identity.
-     */
-    public static EmitPlan produceWithoutStore(GraphitronSchema schema,
-                                               boolean federationLink,
-                                               boolean usesOneOf,
-                                               String outputPackage,
-                                               SessionIdentityRows sessionIdentity) {
-        return produce(schema, federationLink, usesOneOf, outputPackage, null, sessionIdentity,
-            no.sikt.graphitron.rewrite.FetcherOwnership.NONE, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
-    }
-
-    /** The types an entity key states, in name order: whether the dispatch exists, and the classes it names. */
-    private static List<String> entityTypes(no.sikt.graphitron.model.read.StoreHandle store) {
-        var ek = no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
-        return store.dsl().selectDistinct(ek.TYPE_NAME).from(ek)
-            .where(ek.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(ek.TYPE_NAME)
-            .fetch(ek.TYPE_NAME);
-    }
-
-    /** A fixed-substrate global command committing exactly one unit. */
+    /** A global command committing exactly one unit. */
     private static GlobalCommand one(GlobalUnitKind kind, UnitRef unit) {
-        return new GlobalCommand.Fixed(kind, List.of(unit));
+        return new GlobalCommand(kind, List.of(unit));
     }
 
     /**
@@ -387,7 +281,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
      * The set is the same in every build; the {@code VouchedValueLimit} hook of a graph that accepts
      * vouchers is the fixed runtime's ({@link no.sikt.graphitron.command.GlobalUnitKind#VOUCHED_VALUE_LIMIT}).
      */
-    private static GlobalCommand connectionRuntime(GeneratedUnits units, SessionIdentityRows sessionHooks) {
+    private static GlobalCommand connectionRuntime(GeneratedUnits units) {
         var refs = new ArrayList<UnitRef>();
         refs.add(units.singleton(GeneratedUnits.SUB_SCHEMA, "PinnedConnection"));
         refs.add(units.singleton(GeneratedUnits.SUB_SCHEMA, "GraphitronRuntime"));
@@ -403,6 +297,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         refs.add(units.singleton(GeneratedUnits.SUB_SCHEMA, "AcquisitionFailedException"));
         refs.add(units.singleton(GeneratedUnits.SUB_SCHEMA, no.sikt.graphitron.emit.VoucherRuntime.REQUEST_REJECTED));
         refs.add(units.singleton(GeneratedUnits.SUB_SCHEMA, "ConnectionSources"));
-        return new GlobalCommand.Fixed(GlobalUnitKind.CONNECTION_RUNTIME, refs);
+        return new GlobalCommand(GlobalUnitKind.CONNECTION_RUNTIME, refs);
     }
 }

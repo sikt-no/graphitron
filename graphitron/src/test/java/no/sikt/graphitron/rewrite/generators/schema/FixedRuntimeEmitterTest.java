@@ -56,7 +56,8 @@ class FixedRuntimeEmitterTest {
     @Test
     void aBuildWithEntitiesAndNoNodeTypeHasTheRepresentationLimitAlone() {
         assertThat(keyLimitKinds("scenarios/federation-key-field-set"))
-            .containsExactly(GlobalUnitKind.REPRESENTATION_LIMIT, GlobalUnitKind.KEY_LIMITS);
+            .containsExactly(GlobalUnitKind.REPRESENTATION_LIMIT, GlobalUnitKind.KEY_LIMITS,
+                GlobalUnitKind.ENTITY_FETCHER_DISPATCH);
     }
 
     @Test

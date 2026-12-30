@@ -1,7 +1,6 @@
 package no.sikt.graphitron.command;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * One row of the global command relation: emit the units of one global family. The row names
@@ -9,83 +8,31 @@ import java.util.Objects;
  * {@link UnitRef}, so a renderer emitting an undeclared unit, or dropping a declared one, is a
  * pipeline failure rather than silent drift.
  *
- * <p>Sealed by edge character, not by kind. The fixed substrate ({@link Fixed}) commits units
- * whose outbound references are entailed by the {@link GlobalUnitKind} alone: which generated
- * units the facade, the schema class or the connection runtime reference is a property of the
- * family, the same for every schema, so the recompile-graph projection derives those edges from
- * the arm and the rows carry only the committed refs. The one family whose outbound references
- * depend on the classified schema's population carries them as data
- * ({@link EntityDispatch#dispatchTargets()}), mandatory and non-empty, because no arm-entailed
- * rule can name which per-type projection classes the emitted dispatch will reference. The node
- * lookup's are read off the store by the compile graph, the row carrying none.
+ * <p>The committed unit set is decided per run (some kinds are gated), but the emitted units'
+ * outbound references are entailed by the {@link GlobalUnitKind} alone: which generated units the
+ * facade, the schema class or the connection runtime reference is a property of the family, the same
+ * for every schema, so the recompile-graph projection derives those edges from the kind and the row
+ * carries nothing beyond the refs. A family whose references depend on the schema, the entity dispatch
+ * and the node lookup, is written from the store and never planned.
+ *
+ * @param kind  the relation's key: which global family this row is, each at most once per plan
+ * @param units every unit this row commits; the write step addresses the rendered specs by these refs
  */
-public sealed interface GlobalCommand {
+public record GlobalCommand(GlobalUnitKind kind, List<UnitRef> units) {
 
-    /** The relation's key: which global family this row is. Each kind appears at most once per plan. */
-    GlobalUnitKind kind();
-
-    /** Every unit this row commits; the write step addresses the rendered specs by these refs. */
-    List<UnitRef> units();
-
-    /**
-     * A fixed-substrate family: the committed unit set is decided per run (some kinds are gated,
-     * {@code CONNECTION_RUNTIME}'s set grows a configured hook implementation), but the emitted
-     * units' outbound references are the same for every schema, so the edge view entails them
-     * from the kind and this row carries nothing beyond the refs.
-     */
-    record Fixed(GlobalUnitKind kind, List<UnitRef> units) implements GlobalCommand {
-
-        public Fixed {
-            if (kind == null) {
-                throw new IllegalArgumentException("a global command requires a unit kind");
-            }
-            if (kind == GlobalUnitKind.ENTITY_FETCHER_DISPATCH) {
-                throw new IllegalArgumentException(
-                    "the entity dispatch family's outbound references are schema-dependent;"
-                        + " produce an EntityDispatch row, never a fixed one");
-            }
-            if (units == null || units.isEmpty()) {
-                throw new IllegalArgumentException(
-                    "a global command commits at least one unit; a family that emits nothing has no row");
-            }
-            units = List.copyOf(units);
-            long distinctNames = units.stream().map(UnitRef::simpleName).distinct().count();
-            if (distinctNames != units.size()) {
-                throw new IllegalArgumentException(
-                    "a global command's units carry distinct simple names; the write step addresses them by name");
-            }
+    public GlobalCommand {
+        if (kind == null) {
+            throw new IllegalArgumentException("a global command requires a unit kind");
         }
-    }
-
-    /**
-     * The entity dispatch family ({@code EntityFetcherDispatch}): present exactly when an entity key
-     * states an entity, read off the store, and the emitted class's per-type handle/select methods
-     * reference one per-type projection class per entity. A node is an entity only by a key, the one
-     * minted for it in a federation-linked graph among them; {@code Query.node} resolves nodes apart.
-     * Those references are the one global edge population no arm can entail, so the row carries them:
-     * {@code dispatchTargets} is mandatory and non-empty (the row's own membership gate
-     * guarantees at least one entity exists).
-     */
-    record EntityDispatch(UnitRef unit, List<UnitRef> dispatchTargets) implements GlobalCommand {
-
-        public EntityDispatch {
-            Objects.requireNonNull(unit, "unit");
-            if (dispatchTargets == null || dispatchTargets.isEmpty()) {
-                throw new IllegalArgumentException(
-                    "the dispatch row exists exactly when resolvable entities exist, so its"
-                        + " target set is never empty; an empty set is a producer bug");
-            }
-            dispatchTargets = List.copyOf(dispatchTargets);
+        if (units == null || units.isEmpty()) {
+            throw new IllegalArgumentException(
+                "a global command commits at least one unit; a family that emits nothing has no row");
         }
-
-        @Override
-        public GlobalUnitKind kind() {
-            return GlobalUnitKind.ENTITY_FETCHER_DISPATCH;
-        }
-
-        @Override
-        public List<UnitRef> units() {
-            return List.of(unit);
+        units = List.copyOf(units);
+        long distinctNames = units.stream().map(UnitRef::simpleName).distinct().count();
+        if (distinctNames != units.size()) {
+            throw new IllegalArgumentException(
+                "a global command's units carry distinct simple names; the write step addresses them by name");
         }
     }
 }

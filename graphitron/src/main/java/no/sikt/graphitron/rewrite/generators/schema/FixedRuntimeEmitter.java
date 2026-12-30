@@ -118,15 +118,14 @@ public final class FixedRuntimeEmitter {
     }
 
     /**
-     * Which of the two lookups that take a list of keys a run of {@code plan} has: {@code _entities}
-     * where the plan carries the entity dispatch, {@code nodes} where
+     * Which of the two lookups that take a list of keys a run over {@code store} has: {@code _entities}
+     * where {@link no.sikt.graphitron.emit.EntityKeyQuery} has an entity to dispatch, {@code nodes} where
      * {@link no.sikt.graphitron.emit.NodeFetcherQuery} says the store serves nodes. Read once per run;
      * the limits, the node fetcher and the connection runtime are written for this one answer.
      */
-    public static no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups(
-            no.sikt.graphitron.plan.EmitPlan plan, StoreHandle store) {
+    public static no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups(StoreHandle store) {
         return new no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups(
-            plan.globals().stream().anyMatch(no.sikt.graphitron.command.GlobalCommand.EntityDispatch.class::isInstance),
+            !no.sikt.graphitron.emit.EntityKeyQuery.read(store).isEmpty(),
             no.sikt.graphitron.emit.NodeFetcherQuery.serves(store));
     }
 

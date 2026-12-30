@@ -4,18 +4,18 @@ package no.sikt.graphitron.command;
  * The key of the global command relation: one constant per global emit family, meaning a family
  * that commits a fixed-name unit set per run (the {@code GeneratedUnits} {@code singleton} /
  * {@code rootUnit} naming schemes) rather than one unit per schema type. Each kind appears at
- * most once in a produced plan; most appear exactly once, and the gated kinds
- * ({@link #ONE_OF_DIRECTIVE_SDL}, {@link #ENTITY_FETCHER_DISPATCH})
- * are absent when their producer-side membership predicate excludes them.
+ * most once in a produced plan; most appear exactly once, and the gated kind
+ * {@link #ONE_OF_DIRECTIVE_SDL} is absent when its producer-side membership predicate excludes it.
  *
- * <p>Nineteen kinds never appear in a plan: {@link #GRAPHITRON_CONTEXT}, {@link #TRANSACTION_PROVIDER},
+ * <p>Twenty kinds never appear in a plan: {@link #GRAPHITRON_CONTEXT}, {@link #TRANSACTION_PROVIDER},
  * {@link #CONSTRAINT_VIOLATIONS}, {@link #CLIENT_EXCEPTION}, {@link #ZERO_ROWS_MATCHED_EXCEPTION},
  * {@link #ERROR_ROUTER}, {@link #OUTCOME}, {@link #CONNECTIONS}, {@link #FACETS} and the voucher runtime's {@link #VOUCHER_CODEC},
  * {@link #VOUCHER_KEYS}, {@link #VOUCHER_REJECTED_EXCEPTION},
  * {@link #VOUCHER_FETCHERS} and {@link #VOUCHED_VALUE_LIMIT}, the key limits {@link #REPRESENTATION_LIMIT},
  * {@link #NODE_ID_LIMIT} and {@link #KEY_LIMITS}, {@link #GENERATED_SCALARS} and the node lookup's
- * {@link #QUERY_NODE_FETCHER}, are written by {@link no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter}, which keys
- * what it wrote by these constants so the compile graph's wiring for them stays one switch.
+ * {@link #QUERY_NODE_FETCHER}, are written by {@link no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter}, and
+ * {@link #ENTITY_FETCHER_DISPATCH} beside them, keying
+ * what was written by these constants so the compile graph's wiring for them stays one switch.
  *
  * <p>A pure key: where a unit of the kind lands is carried by the command's {@link UnitRef}s,
  * not here. The per-type-emitting families (types, conditions, fetchers, inputs, per-type schema

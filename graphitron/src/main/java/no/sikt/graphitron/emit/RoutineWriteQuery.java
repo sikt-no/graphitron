@@ -397,6 +397,18 @@ public final class RoutineWriteQuery {
     }
 
     /**
+     * The graph's routine writes as their fetchers are rendered: each with its frame, connection and lift
+     * beside it, so its fetcher is the frame around its body and a records result's body hands its keys to
+     * its lift, and the graph's node id decodes and session-reading projections they resolve against.
+     */
+    public static Rows framed(StoreHandle store) {
+        var read = read(store);
+        return read.framed(FrameQuery.read(store), ConnectionQuery.read(store),
+            ChildLoadQuery.lifts(store, read.rows().stream().map(Rows::coordinate).toList()),
+            NodeIdDecodeQuery.read(store), ProjectionSessionQuery.read(store));
+    }
+
+    /**
      * Reads every routine-write coordinate whose re-read the store states. A coordinate whose
      * re-read it does not state has no row, and that is the whole of membership.
      */

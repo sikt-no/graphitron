@@ -635,12 +635,17 @@ public class GraphQLRewriteGenerator {
         var rootFrames = no.sikt.graphitron.emit.RootFrame.Rows.framed(plan.rootReads(),
             no.sikt.graphitron.emit.FrameQuery.read(store), no.sikt.graphitron.emit.ConnectionQuery.read(store),
             no.sikt.graphitron.emit.ConnectionQuery.tenantType(store));
+        // The dispatch tables and the containers whose type choice the schema class wires, read once
+        // for both units so the two cannot disagree on which containers have one.
+        var errorMappings = no.sikt.graphitron.emit.ErrorMappingsQuery.read(store);
+        var outboxes = no.sikt.graphitron.emit.OutboxQuery.read(store);
+        var sessionIdentity = no.sikt.graphitron.emit.SessionIdentityRows.read(store);
         var fetcherClasses = TypeFetcherGenerator.generate(schema, assembled, outputPackage,
             plan.launchers(), plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(),
-            plan.routineWrites(),
+            no.sikt.graphitron.emit.RoutineWriteQuery.framed(store),
             rootFrames,
-            plan.errorChannels(),
-            plan.outboxes(),
+            no.sikt.graphitron.emit.ErrorChannelRelation.read(store),
+            outboxes,
             recordAccessors,
             services,
             connectionKeyShape,
@@ -673,12 +678,22 @@ public class GraphQLRewriteGenerator {
         // stays deliberately shell-side: per-family argument assembly (including tenantKeyType,
         // a javapoet TypeName the plan must not hold), and the generators' own model reads. The
         // per-type-emitting families below fold over the type-unit relation's rows the same way.
-        // Which of the two key-list lookups the build has, read once: the entity dispatch off the plan,
-        // the nodes off the store. The node fetcher, the limits on their keys and the class asking them
+        // Which of the two key-list lookups the build has, read once. The entity dispatch, the node fetcher, the limits on their keys and the class asking them
         // are written exactly where the lookups are, and the runtime and its instrumentation carry the
         // limits for the same answer.
-        var keyLookups = FixedRuntimeEmitter.keyLookups(plan, store);
-        var fixedRuntime = FixedRuntimeEmitter.render(store, voucherRoles, keyLookups);
+        var keyLookups = FixedRuntimeEmitter.keyLookups(store);
+        var fixedRuntime = new ArrayList<>(FixedRuntimeEmitter.render(store, voucherRoles, keyLookups));
+        // The entity dispatch is written among them but rendered here, its tenant routing still the walk's.
+        if (keyLookups.entities()) {
+            var entities = no.sikt.graphitron.emit.EntityKeyQuery.read(store);
+            var dispatch = EntityFetcherDispatchClassGenerator.generate(entities,
+                entityTenantRouting(schema, tenantKeyType, entities), connectionKeyShape, outputPackage);
+            fixedRuntime.add(new FixedRuntimeEmitter.Unit(
+                no.sikt.graphitron.command.GlobalUnitKind.ENTITY_FETCHER_DISPATCH,
+                new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).singleton(
+                    no.sikt.graphitron.plan.GeneratedUnits.SUB_UTIL, EntityFetcherDispatchClassGenerator.CLASS_NAME),
+                dispatch.getFirst()));
+        }
         // The schema class calls the registration of each store-rendered class that registers its own
         // fields: the connections and their facets, and the voucher fields where the graph issues.
         var registrars = java.util.stream.Stream.of(no.sikt.graphitron.command.GlobalUnitKind.CONNECTIONS,
@@ -694,15 +709,15 @@ public class GraphQLRewriteGenerator {
             .map(unit -> com.palantir.javapoet.ClassName.get(unit.ref().packageName(), unit.ref().simpleName()))
             .findFirst().orElse(null);
         var generatedScalarNames = no.sikt.graphitron.emit.GeneratedScalarQuery.read(store).names();
-        // The schema class wires the entity dispatch exactly where the plan committed its unit.
+        // The schema class wires the entity dispatch exactly where its unit is written.
         boolean entityDispatch = keyLookups.entities();
         for (GlobalCommand command : plan.globals()) {
             writeCommand(command,
                 renderGlobal(command, outputPackage, schema, assembled, publishedTypes, fetcherBodies.keySet(), tenantKeyType, tenantColumn,
-                    connectionKeyShape, federationLink, plan.errorMappings(), storeFacts.legacyKeyShapes(),
-                    plan.sessionIdentity(), registrars, generatedScalars, generatedScalarNames,
+                    connectionKeyShape, federationLink, errorMappings, storeFacts.legacyKeyShapes(),
+                    sessionIdentity, registrars, generatedScalars, generatedScalarNames,
                     voucherRoles,
-                    plan.outboxes().rows().stream().anyMatch(row -> !row.failureMessages().isEmpty()),
+                    outboxes.rows().stream().anyMatch(row -> !row.failureMessages().isEmpty()),
                     keyLookups, plan.projections().flip().constructs()),
                 emittedThisRun);
         }
@@ -834,11 +849,6 @@ public class GraphQLRewriteGenerator {
                 no.sikt.graphitron.emit.NodeIdEncoderQuery.readContainers(store),
                 no.sikt.graphitron.emit.NodeIdEncoderQuery.readConstructed(store), outputPackage, legacyKeyShapes.shapes());
             case COLUMN_VALUES -> ColumnValuesClassGenerator.generate();
-            case ENTITY_FETCHER_DISPATCH -> {
-                var entities = no.sikt.graphitron.emit.EntityKeyQuery.read(store);
-                yield EntityFetcherDispatchClassGenerator.generate(entities,
-                    entityTenantRouting(schema, tenantKeyType, entities), connectionKeyShape, outputPackage);
-            }
             case CONNECTION_HELPER -> ConnectionHelperClassGenerator.generate(outputPackage, tenantKeyType != null,
                 GraphConfiguration.maxPageSize(store));
             case PAGE_INFO -> no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator.generate();
@@ -856,8 +866,9 @@ public class GraphQLRewriteGenerator {
             case GRAPHITRON_CONTEXT, TRANSACTION_PROVIDER, CONSTRAINT_VIOLATIONS, CLIENT_EXCEPTION,
                  ZERO_ROWS_MATCHED_EXCEPTION, ERROR_ROUTER, OUTCOME, VOUCHER_CODEC, VOUCHER_KEYS,
                  VOUCHER_REJECTED_EXCEPTION, VOUCHER_FETCHERS, VOUCHED_VALUE_LIMIT, GENERATED_SCALARS,
-                 CONNECTIONS, FACETS, REPRESENTATION_LIMIT, NODE_ID_LIMIT, KEY_LIMITS, QUERY_NODE_FETCHER -> throw new IllegalStateException(command.kind()
-                + " is written by FixedRuntimeEmitter and never planned");
+                 CONNECTIONS, FACETS, REPRESENTATION_LIMIT, NODE_ID_LIMIT, KEY_LIMITS, QUERY_NODE_FETCHER,
+                 ENTITY_FETCHER_DISPATCH -> throw new IllegalStateException(command.kind()
+                + " is written with the fixed runtime and never planned");
             case ERROR_MAPPINGS -> ErrorMappingsEmitter.generate(errorMappings,
                 ErrorRouterClassGenerator.mappingsNames(outputPackage));
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, publishedTypes, typesWithFetchers, outputPackage,

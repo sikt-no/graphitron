@@ -46,11 +46,13 @@ class RoutineWriteQueryTest {
 
     private static GraphitronSchema model;
     private static EmitPlan plan;
+    private static RoutineWriteQuery.Rows routineWrites;
 
     @BeforeAll
     static void readRows() {
         model = TestSchemaHelper.walkBundle(SDL).model();
         plan = TestSchemaHelper.documentPlan(FACTS, "scenarios/routine-write");
+        routineWrites = FACTS.read("scenarios/routine-write", graph -> RoutineWriteQuery.framed(graph.handle()));
     }
 
     @Test
@@ -65,14 +67,14 @@ class RoutineWriteQueryTest {
             .as("the fixture declares both routine-write shapes; a membership test against an"
                 + " empty derived set would pass vacuously")
             .isNotEmpty();
-        assertThat(plan.routineWrites().rows().stream().map(r -> r.typeName() + "." + r.fieldName()))
+        assertThat(routineWrites.rows().stream().map(r -> r.typeName() + "." + r.fieldName()))
             .as("the store admits exactly the classifier's routine-write leaves")
             .containsExactlyInAnyOrderElementsOf(declared);
     }
 
     @Test
     void aDmlMutationHasNoRow() {
-        assertThat(plan.routineWrites().rowFor("Mutation", "createFilm"))
+        assertThat(routineWrites.rowFor("Mutation", "createFilm"))
             .as("a DML write emits no routine call")
             .isEmpty();
     }
@@ -82,7 +84,7 @@ class RoutineWriteQueryTest {
         var launcherKeys = plan.launchers().rows().stream()
             .map(no.sikt.graphitron.command.LauncherCommand::coordinate)
             .collect(Collectors.toSet());
-        assertThat(plan.routineWrites().rows().stream()
+        assertThat(routineWrites.rows().stream()
                 .map(r -> FieldCoordinates.coordinates(r.typeName(), r.fieldName())))
             .as("one coordinate, one owning emitter: a routine write's entry point is never also a"
                 + " launcher's")
@@ -162,7 +164,7 @@ class RoutineWriteQueryTest {
 
     @Test
     void theCarrierRowCarriesWhatItsCaptureNeeds() {
-        var row = (RoutineWriteQuery.ObjectResult) plan.routineWrites()
+        var row = (RoutineWriteQuery.ObjectResult) routineWrites
             .rowFor("Mutation", "rentFilmPayload").orElseThrow();
 
         assertThat(row.call().methodName()).isEqualTo("rentFilm");
@@ -208,13 +210,13 @@ class RoutineWriteQueryTest {
     }
 
     private static RoutineWriteQuery.RecordsResult chainRow(String fieldName) {
-        return (RoutineWriteQuery.RecordsResult) plan.routineWrites().rowFor("Mutation", fieldName)
+        return (RoutineWriteQuery.RecordsResult) routineWrites.rowFor("Mutation", fieldName)
             .orElseThrow();
     }
 
     /** The lift read beside a records result's row. */
     private static ChildLoadQuery.Load liftOf(String fieldName) {
-        return plan.routineWrites().liftFor(chainRow(fieldName)).orElseThrow();
+        return routineWrites.liftFor(chainRow(fieldName)).orElseThrow();
     }
 
     /** The leaf's own classified chain, which every chain check above joins back to. */

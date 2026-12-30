@@ -317,37 +317,7 @@ public final class PlanCompileGraph {
 
         private void addGlobalEdges() {
             for (GlobalCommand command : plan.globals()) {
-                switch (command) {
-                    case GlobalCommand.EntityDispatch dispatch -> {
-                        for (UnitRef target : dispatch.dispatchTargets()) {
-                            precise(dispatch.unit(), target);
-                        }
-                        precise(dispatch.unit(), require(GlobalUnitKind.NODE_ID_ENCODER));
-                        // Every build acquires through the carrier. A build without a tenant column
-                        // keys its entity loaders by the connection key; a multi-tenant build's
-                        // grouping reaches the context helper instead, so each is the other's
-                        // over-approximation.
-                        runtimeUnit("OwnedConnections").ifPresent(t -> precise(dispatch.unit(), t));
-                        runtimeUnit(no.sikt.graphitron.emit.ConnectionKeyShape.CLASS_NAME)
-                            .ifPresent(ck -> declared(dispatch.unit(), ck));
-                        declared(dispatch.unit(), require(GlobalUnitKind.GRAPHITRON_CONTEXT));
-                        // Only a federation @key alternative coerces through the column trip
-                        // directly; a node-id-only dispatch reaches it through the encoder.
-                        declared(dispatch.unit(), require(GlobalUnitKind.COLUMN_VALUES));
-                        precise(dispatch.unit(), require(GlobalUnitKind.SELECTION_OCCURRENCES));
-                        // fetchEntities answers an unresolvable representation with a client
-                        // error at its slot, built by the router.
-                        precise(dispatch.unit(), require(GlobalUnitKind.ERROR_ROUTER));
-                        precise(dispatch.unit(), require(GlobalUnitKind.CLIENT_EXCEPTION));
-                        // An accepting build's dispatch decodes vouchers through the codec and rejects a
-                        // failed check through the carrier.
-                        refOf(GlobalUnitKind.VOUCHER_CODEC).ifPresent(c -> declared(dispatch.unit(), c));
-                        refOf(GlobalUnitKind.VOUCHER_REJECTED_EXCEPTION).ifPresent(c -> declared(dispatch.unit(), c));
-                        // fetchEntities admits its representations through the key limits first.
-                        precise(dispatch.unit(), require(GlobalUnitKind.KEY_LIMITS));
-                    }
-                    case GlobalCommand.Fixed fixed -> addFixedKindEdges(fixed.kind(), fixed.units());
-                }
+                addFixedKindEdges(command.kind(), command.units());
             }
             for (var unit : fixedRuntime) {
                 addFixedKindEdges(unit.kind(), List.of(unit.ref()));
@@ -426,9 +396,6 @@ public final class PlanCompileGraph {
                     precise(units.get(0), require(GlobalUnitKind.COLUMN_VALUES));
                     refOf(GlobalUnitKind.CLIENT_EXCEPTION).ifPresent(ce -> declared(units.get(0), ce));
                 }
-                case ENTITY_FETCHER_DISPATCH -> throw new IllegalStateException(
-                    "the entity dispatch family is the sealed relation's data-carrying arm;"
-                        + " a fixed row of this kind is unconstructible");
                 case CONNECTION_RUNTIME -> {
                     var pinned = runtimeUnit("PinnedConnection");
                     var runtime = runtimeUnit("GraphitronRuntime");
@@ -558,10 +525,42 @@ public final class PlanCompileGraph {
                     // The generated scalars register through their store-rendered unit.
                     refOf(GlobalUnitKind.GENERATED_SCALARS).ifPresent(g -> precise(schemaClass, g));
                 }
+                case ENTITY_FETCHER_DISPATCH -> {
+                    var dispatch = units.get(0);
+                    // Each entity's select projects through its own type's unit, the entities read off the
+                    // store as the emitter reads them.
+                    var generated = units();
+                    for (var entity : no.sikt.graphitron.emit.EntityKeyQuery.read(store)) {
+                        precise(dispatch, generated.typeClass(entity.typeName()));
+                    }
+                    precise(dispatch, require(GlobalUnitKind.NODE_ID_ENCODER));
+                    // Every build acquires through the carrier. A build without a tenant column
+                    // keys its entity loaders by the connection key; a multi-tenant build's
+                    // grouping reaches the context helper instead, so each is the other's
+                    // over-approximation.
+                    runtimeUnit("OwnedConnections").ifPresent(t -> precise(dispatch, t));
+                    runtimeUnit(no.sikt.graphitron.emit.ConnectionKeyShape.CLASS_NAME)
+                        .ifPresent(ck -> declared(dispatch, ck));
+                    declared(dispatch, require(GlobalUnitKind.GRAPHITRON_CONTEXT));
+                    // Only a federation @key alternative coerces through the column trip
+                    // directly; a node-id-only dispatch reaches it through the encoder.
+                    declared(dispatch, require(GlobalUnitKind.COLUMN_VALUES));
+                    precise(dispatch, require(GlobalUnitKind.SELECTION_OCCURRENCES));
+                    // fetchEntities answers an unresolvable representation with a client
+                    // error at its slot, built by the router.
+                    precise(dispatch, require(GlobalUnitKind.ERROR_ROUTER));
+                    precise(dispatch, require(GlobalUnitKind.CLIENT_EXCEPTION));
+                    // An accepting build's dispatch decodes vouchers through the codec and rejects a
+                    // failed check through the carrier.
+                    refOf(GlobalUnitKind.VOUCHER_CODEC).ifPresent(c -> declared(dispatch, c));
+                    refOf(GlobalUnitKind.VOUCHER_REJECTED_EXCEPTION).ifPresent(c -> declared(dispatch, c));
+                    // fetchEntities admits its representations through the key limits first.
+                    precise(dispatch, require(GlobalUnitKind.KEY_LIMITS));
+                }
                 case QUERY_NODE_FETCHER -> {
                     var nodeFetcher = units.get(0);
                     // Each served node's select projects through its own type's unit, the nodes read off
-                    // the store as the emitter reads them, never off the entity dispatch's targets.
+                    // the store as the emitter reads them.
                     var generated = new GeneratedUnits(nodeFetcher.packageName().substring(0,
                         nodeFetcher.packageName().lastIndexOf('.')));
                     for (var node : no.sikt.graphitron.emit.NodeQuery.read(store)) {

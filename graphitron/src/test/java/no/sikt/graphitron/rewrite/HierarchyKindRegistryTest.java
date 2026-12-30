@@ -224,7 +224,6 @@ class HierarchyKindRegistryTest {
         Map.entry(no.sikt.graphitron.command.Invocation.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.LaunchSource.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.TypeUnitCommand.class, HierarchyKind.COMMAND),
-        Map.entry(no.sikt.graphitron.command.GlobalCommand.class, HierarchyKind.COMMAND),
         Map.entry(BodyParam.class, HierarchyKind.COMMAND),
         Map.entry(CallSiteExtraction.class, HierarchyKind.COMMAND),
         Map.entry(CallSiteCompaction.class, HierarchyKind.COMMAND),

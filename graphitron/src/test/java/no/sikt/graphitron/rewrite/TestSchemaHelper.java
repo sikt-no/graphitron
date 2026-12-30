@@ -299,34 +299,42 @@ public final class TestSchemaHelper {
             var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
                 bundle.usesOneOf(), ctx.outputPackage(), graph.handle());
             return no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(plan,
-                fixedRuntime(ctx.outputPackage(), plan, graph.handle()),
+                fixedRuntime(ctx.outputPackage(), graph.handle()),
                 schemaShapes(bundle.model(), graph, ctx.outputPackage()), bundle.model(), graph.handle());
         });
     }
 
     /**
-     * The fixed runtime classes a run of {@code plan} over {@code store} writes whatever its vouchers:
+     * The fixed runtime classes a run over {@code store} writes whatever its vouchers:
      * the package's, and those of its lookups.
      */
     private static java.util.ArrayList<no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit> fixedRuntime(
-            String outputPackage, no.sikt.graphitron.plan.EmitPlan plan, no.sikt.graphitron.model.read.StoreHandle store) {
+            String outputPackage, no.sikt.graphitron.model.read.StoreHandle store) {
         var fixed = new java.util.ArrayList<>(
             no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(outputPackage));
-        fixed.addAll(lookupUnits(outputPackage, plan, store));
+        fixed.addAll(lookupUnits(outputPackage, store));
         return fixed;
     }
 
     /**
-     * The key limits and the node fetcher a run of {@code plan} over {@code store} writes for its lookups.
-     * A fact document's store holds no output coordinates, which the node fetcher's members are read
-     * against, so the fetcher stands here as its address over an empty class: what the compile graph and
-     * these tests read of it is where it lands and whether it is written.
+     * The key limits, the entity dispatch and the node fetcher a run over {@code store} writes for its
+     * lookups. A fact document's store holds no output coordinates, which the node fetcher's members are
+     * read against, so the two lookups stand here as their addresses over empty classes: what the compile graph and
+     * these tests read of them is where they land and whether they are written.
      */
     private static java.util.List<no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit> lookupUnits(
-            String outputPackage, no.sikt.graphitron.plan.EmitPlan plan, no.sikt.graphitron.model.read.StoreHandle store) {
-        var lookups = no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.keyLookups(plan, store);
+            String outputPackage, no.sikt.graphitron.model.read.StoreHandle store) {
+        var lookups = no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.keyLookups(store);
         var units = new java.util.ArrayList<>(no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter
             .renderKeyLimits(outputPackage, lookups));
+        if (lookups.entities()) {
+            var generator = no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator.CLASS_NAME;
+            units.add(new no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit(
+                no.sikt.graphitron.command.GlobalUnitKind.ENTITY_FETCHER_DISPATCH,
+                new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).singleton(
+                    no.sikt.graphitron.plan.GeneratedUnits.SUB_UTIL, generator),
+                com.palantir.javapoet.TypeSpec.classBuilder(generator).build()));
+        }
         if (lookups.nodes()) {
             var ref = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).queryNodeFetcher();
             units.add(new no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit(
@@ -343,11 +351,7 @@ public final class TestSchemaHelper {
     public static java.util.List<no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit> documentLookupUnits(
             FactGraphs.Reader facts, String path) {
         var ctx = TestConfiguration.testContext();
-        var bundle = walkBundle(no.sikt.graphitron.model.test.Scenario.load(path).composed(), ctx);
-        return facts.read(path, graph -> lookupUnits(ctx.outputPackage(),
-            no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(), bundle.usesOneOf(),
-                ctx.outputPackage(), graph.handle()),
-            graph.handle()));
+        return facts.read(path, graph -> lookupUnits(ctx.outputPackage(), graph.handle()));
     }
 
     /**
@@ -361,7 +365,7 @@ public final class TestSchemaHelper {
         return facts.read(path, graph -> {
             var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
                 bundle.usesOneOf(), ctx.outputPackage(), graph.handle());
-            var fixed = fixedRuntime(ctx.outputPackage(), plan, graph.handle());
+            var fixed = fixedRuntime(ctx.outputPackage(), graph.handle());
             fixed.addAll(no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter
                 .renderVoucherRuntime(ctx.outputPackage()));
             fixed.add(new no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit(
@@ -386,8 +390,11 @@ public final class TestSchemaHelper {
             outputPackage);
     }
 
-    /** A store-backed plan and the store's record accessors, read in the one capture window. */
+    /** A store-backed plan and the rows a run reads beside it for its fetchers, read in the one capture window. */
     private record StoreBacked(no.sikt.graphitron.plan.EmitPlan plan,
+                               no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
+                               no.sikt.graphitron.emit.ErrorChannelRelation errorChannels,
+                               no.sikt.graphitron.emit.OutboxQuery.Rows outboxes,
                                no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
                                no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
                                no.sikt.graphitron.emit.ServiceEmission services) {}
@@ -411,7 +418,10 @@ public final class TestSchemaHelper {
                 var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(),
                     bundle.federationLink(), bundle.usesOneOf(), ctx.outputPackage(),
                     graph.handle(), no.sikt.graphitron.rewrite.FetcherOwnership.of(services));
-                return new StoreBacked(plan, no.sikt.graphitron.emit.RecordAccessorQuery.read(graph.handle()),
+                return new StoreBacked(plan, no.sikt.graphitron.emit.RoutineWriteQuery.framed(graph.handle()),
+                    no.sikt.graphitron.emit.ErrorChannelRelation.read(graph.handle()),
+                    no.sikt.graphitron.emit.OutboxQuery.read(graph.handle()),
+                    no.sikt.graphitron.emit.RecordAccessorQuery.read(graph.handle()),
                     no.sikt.graphitron.emit.RootFrame.Rows.framed(plan.rootReads(),
                         no.sikt.graphitron.emit.FrameQuery.read(graph.handle()),
                         no.sikt.graphitron.emit.ConnectionQuery.read(graph.handle()),
@@ -443,9 +453,9 @@ public final class TestSchemaHelper {
         var plan = backed.plan();
         return no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator.generate(
             bundle.model(), bundle.assembled(), ctx.outputPackage(), plan.launchers(),
-            plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(), plan.routineWrites(),
+            plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(), backed.routineWrites(),
             backed.rootFrames(),
-            plan.errorChannels(), plan.outboxes(), backed.recordAccessors(), backed.services(),
+            backed.errorChannels(), backed.outboxes(), backed.recordAccessors(), backed.services(),
             no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip());
     }
 

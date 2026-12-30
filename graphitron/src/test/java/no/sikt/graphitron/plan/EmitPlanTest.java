@@ -6,7 +6,6 @@ import no.sikt.graphitron.command.UnitRef;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.GraphitronSchemaBuilder;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
-import no.sikt.graphitron.rewrite.session.SessionIdentityFixtures;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -92,19 +91,6 @@ class EmitPlanTest {
     }
 
     @Test
-    void connectionRuntime_commitsTheSameUnitsWhenIdentityIsSupplied_andNoSessionUnit() {
-        // Session identity is the request's connection source's to set: a graph supplying it plans
-        // the same contract units, and no session state, hook or mount rejection of its own.
-        GraphitronSchemaBuilder.Bundle bundle = TestSchemaHelper.walkBundle(PLAIN_SDL);
-        var plan = EmitPlan.produceWithoutStore(bundle.model(), bundle.federationLink(), bundle.usesOneOf(),
-            DEFAULT_OUTPUT_PACKAGE, SessionIdentityFixtures.handleLess());
-        assertThat(unitNames(plan, GlobalUnitKind.CONNECTION_RUNTIME))
-            .containsExactly("PinnedConnection", "GraphitronRuntime", "OwnedConnections", "ConnectionKey",
-                "FetcherErrorLog", "FetcherErrorResponse", "BatchSizeLimit", "ConnectionSource", "Lease",
-                "KeyNotPermitted", "AcquisitionFailedException", "RequestRejectedException", "ConnectionSources");
-    }
-
-    @Test
     void oneOfRow_requiresBothFederationAndOneOfUse() {
         var model = TestSchemaHelper.walkBundle(PLAIN_SDL).model();
 
@@ -125,43 +111,6 @@ class EmitPlanTest {
         var model = TestSchemaHelper.walkBundle(PLAIN_SDL).model();
         var federated = EmitPlan.produceWithoutStore(model, true, false, DEFAULT_OUTPUT_PACKAGE);
         assertThat(kinds(federated)).contains(GlobalUnitKind.DEV_EXECUTOR);
-    }
-
-    /**
-     * The dispatch row is the sealed relation's one data-carrying arm: it exists exactly where an entity
-     * key states an entity, read off the store, and its outbound refs are those types' projection
-     * classes. A node of a federation-linked graph is an entity by the key minted for it; a node of a
-     * graph with no federation link is no entity, {@code Query.node} resolving it apart, so the plan
-     * commits no dispatch.
-     */
-    @Test
-    void entityDispatchRow_carriesItsDispatchTargets(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
-        var plan = TestSchemaHelper.storeBackedPlan(directory, """
-            extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID!
-            }
-            type Query { film: Film }
-            """);
-
-        var dispatch = plan.globals().stream()
-            .filter(command -> command.kind() == GlobalUnitKind.ENTITY_FETCHER_DISPATCH)
-            .findFirst().orElseThrow();
-        assertThat(dispatch).isInstanceOf(GlobalCommand.EntityDispatch.class);
-        assertThat(((GlobalCommand.EntityDispatch) dispatch).dispatchTargets())
-            .extracting(UnitRef::fqcn)
-            .containsExactly(DEFAULT_OUTPUT_PACKAGE + ".types.Film");
-    }
-
-    @Test
-    void anUnfederatedNodeCommitsNoEntityDispatch(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
-        var plan = TestSchemaHelper.storeBackedPlan(directory, """
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID!
-            }
-            type Query { film: Film node(id: ID!): Node }
-            """);
-        assertThat(kinds(plan)).doesNotContain(GlobalUnitKind.ENTITY_FETCHER_DISPATCH);
     }
 
     @Test
