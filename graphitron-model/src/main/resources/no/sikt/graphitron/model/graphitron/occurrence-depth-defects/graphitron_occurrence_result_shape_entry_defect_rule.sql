@@ -94,11 +94,13 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN code_method m
     ON m.source_name = cm.method_source_name AND m.class_name = cm.method_class_name
    AND m.method_name = cm.method_name AND m.descriptor = cm.method_descriptor
+  JOIN graphitron_occurrence_producer_cardinality pc
+    ON pc.graph_name = p.graph_name AND pc.coordinate = p.coordinate
   JOIN graphitron_payload_data_field d
     ON d.graph_name = f.graph_name AND d.type_name = f.named_type AND d.kind = 'OBJECT'
   JOIN graphitron_field df
     ON df.graph_name = d.graph_name AND df.type_name = d.type_name AND df.field_name = d.field_name
- WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND f.is_list AND df.is_list AND m.result_delivery = 'MANY'
+ WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND f.is_list AND df.is_list AND pc.cardinality = 'MANY'
    AND EXISTS (SELECT 1 FROM graphitron_type_backing b
                 WHERE b.graph_name = df.graph_name AND b.type_name = df.named_type
                   AND b.class_name = m.result_element_class)

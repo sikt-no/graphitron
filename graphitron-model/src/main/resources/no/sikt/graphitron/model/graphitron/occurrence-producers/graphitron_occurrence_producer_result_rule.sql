@@ -26,7 +26,7 @@ SELECT r.graph_name,
                       WHEN kind = 'SERVICE' THEN
                         CASE WHEN element_table IS NULL
                                   OR NOT (bound_table IS NOT NULL OR polymorphic OR payload) THEN 'OBJECT'
-                             WHEN delivery = 'MANY' THEN 'RECORD_LIST' ELSE 'SINGLE_RECORD' END
+                             WHEN cardinality = 'MANY' THEN 'RECORD_LIST' ELSE 'SINGLE_RECORD' END
                       -- A select, a lookup and a routine produce rows, as a write does onto a table-bound
                       -- type; a routine's payload is an object.
                       WHEN kind IN ('SELECT', 'LOOKUP') OR bound_table IS NOT NULL OR polymorphic
@@ -35,7 +35,7 @@ SELECT r.graph_name,
                       -- A write under any other type hands the records of the table it writes, as a service
                       -- handing records does, as many as it answers.
                       WHEN kind IN ('INSERT', 'UPDATE', 'DELETE') AND write_table IS NOT NULL
-                        THEN CASE WHEN write_cardinality = 'MANY' THEN 'RECORD_LIST' ELSE 'SINGLE_RECORD' END
+                        THEN CASE WHEN cardinality = 'MANY' THEN 'RECORD_LIST' ELSE 'SINGLE_RECORD' END
                       ELSE 'OBJECT' END,
                  element_class,
                  -- A service's table is its type's where one is bound, the records' own under a payload or
@@ -65,7 +65,7 @@ SELECT r.graph_name,
                                    ON mb.graph_name = pm.graph_name AND mb.type_name = pm.member_type_name
                                 WHERE pm.graph_name = ft.graph_name AND pm.container_name = ft.target_type_name),
                        rr.table_source_name, rr.table_schema, rr.table_name,
-                       m.result_delivery, m.result_element_class, et.source_name, et.table_schema, et.table_name,
+                       m.result_element_class, et.source_name, et.table_schema, et.table_name,
                        pw.table_source_name, pw.table_schema, pw.table_name, pc.cardinality
                   FROM graphitron_occurrence_producer p
                   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -86,7 +86,7 @@ SELECT r.graph_name,
                   LEFT JOIN (SELECT gs.graph_name, st.source_name, st.table_schema, st.table_name, st.record_class_fqn
                                FROM store_graph_source gs JOIN sql_table st ON st.source_name = gs.source_name) et
                     ON et.graph_name = p.graph_name AND et.record_class_fqn = m.result_element_class
-                  -- The table a write writes and how many of its rows it answers.
+                  -- The table a write writes, and how many a write or a service answers.
                   LEFT JOIN graphitron_occurrence_producer_write pw
                     ON pw.graph_name = p.graph_name AND pw.coordinate = p.coordinate
                   LEFT JOIN graphitron_occurrence_producer_cardinality pc
@@ -95,8 +95,8 @@ SELECT r.graph_name,
                  ) produced (graph_name, coordinate, kind, is_list, connection, target_kind, payload,
                              bound_source_name, bound_schema, bound_table, polymorphic,
                              routine_source_name, routine_schema, routine_table,
-                             delivery, element_class, element_source_name, element_schema, element_table,
-                             write_source_name, write_schema, write_table, write_cardinality)
+                             element_class, element_source_name, element_schema, element_table,
+                             write_source_name, write_schema, write_table, cardinality)
            WHERE graph_name = ?1)
                s (graph_name, coordinate, kind, shape, element_class, table_source_name, table_schema,
                   table_name)

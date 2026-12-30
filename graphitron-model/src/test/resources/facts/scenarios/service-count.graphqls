@@ -1,0 +1,56 @@
+# How many a service answers its field, graphitron_occurrence_producer_cardinality: at a root what its
+# method hands back, MANY for a list (films, filmsPayload) and ONE for one record (film), whatever the
+# field returns. Under an object it is counted per parent: a Map answers each key its value, so MANY
+# where the value is a list (languages, filmsViaService) and ONE where it is not (length), and a list
+# in the keys' order hands each parent one element of it, so ONE where the element is a record
+# (languageInOrder) and MANY only where the element is itself a list (languagesInOrder).
+#
+# The count decides how the producer's records are lifted: languageInOrder's one record each is
+# SINGLE_RECORD, though its method declares a list. ServiceInOrderExecutionTest runs both in-order fields.
+
+type Query {
+  storedFilms: [Film!]!
+  films: [Film!]! @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "films"})
+  film: Film @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+  filmsPayload: FilmsPayload @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "films"})
+}
+
+type FilmsPayload { films: [Film!] }
+
+type Film @table(name: "film") {
+  filmId: Int @field(name: "film_id")
+  title: String
+  length: Int @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "lengthByFilm"})
+  languages: [Language!]! @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "languagesByFilm"})
+  languagesInOrder: [Language!]! @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguagesInOrderService", method: "all"})
+  languageInOrder: Language @service(service: {className: "no.sikt.graphitron.rewrite.test.services.LanguagesInOrderService", method: "original"})
+}
+
+type Language @table(name: "language") {
+  languageId: Int @field(name: "language_id")
+  name: String
+  filmsViaService: [Film!]! @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmsByLanguageRow"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_cardinality", rows: """
+  coordinate,               kind,    cardinality
+  Query.films,              SERVICE, MANY
+  Query.film,               SERVICE, ONE
+  Query.filmsPayload,       SERVICE, MANY
+  Film.length,              SERVICE, ONE
+  Film.languages,           SERVICE, MANY
+  Film.languagesInOrder,    SERVICE, MANY
+  Film.languageInOrder,     SERVICE, ONE
+  Language.filmsViaService, SERVICE, MANY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_result",
+    where: "coordinate LIKE 'Film.%'", rows: """
+  coordinate,            shape,         table_name
+  Film.length,           SCALAR,
+  Film.languages,        RECORD_LIST,   language
+  Film.languagesInOrder, RECORD_LIST,   language
+  Film.languageInOrder,  SINGLE_RECORD, language
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

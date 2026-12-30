@@ -38,6 +38,7 @@ SELECT p.graph_name,
    AND k.table_name = st.table_name AND k.constraint_type = 'PRIMARY KEY'
   LEFT JOIN graphitron_occurrence_producer_cardinality pc
     ON pc.graph_name = o.graph_name AND pc.coordinate = o.parent_coordinate
+   AND pc.kind IN ('INSERT', 'UPDATE', 'DELETE')
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
    AND NOT EXISTS (SELECT 1 FROM graphitron_table_shaped_type dt
                     WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name)
@@ -86,6 +87,7 @@ SELECT p.graph_name,
    AND k.table_name = st.table_name AND k.constraint_type = 'PRIMARY KEY'
   LEFT JOIN graphitron_occurrence_producer_cardinality pc
     ON pc.graph_name = o.graph_name AND pc.coordinate = o.parent_coordinate
+   AND pc.kind IN ('INSERT', 'UPDATE', 'DELETE')
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
    -- The field is declared on a type bound to no table.
    AND EXISTS (SELECT 1 FROM graphitron_field f

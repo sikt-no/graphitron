@@ -35,7 +35,10 @@ SELECT DISTINCT p.graph_name,
    AND st.table_name = nt.table_name
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND m.result_element_class IS NOT NULL
    AND (m.result_element_class <> st.record_class_fqn
-        OR p.start = 'ROOT' AND df.is_list <> (m.result_delivery = 'MANY'))
+        OR p.start = 'ROOT'
+           AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_cardinality pc
+                        WHERE pc.graph_name = p.graph_name AND pc.coordinate = p.coordinate
+                          AND df.is_list <> (pc.cardinality = 'MANY')))
    AND NOT EXISTS (SELECT 1 FROM graphitron_producer_outcome po
                     WHERE po.graph_name = f.graph_name AND po.type_name = f.type_name
                       AND po.field_name = f.field_name)
@@ -115,6 +118,8 @@ SELECT DISTINCT p.graph_name,
   JOIN code_method m
     ON m.source_name = cm.method_source_name AND m.class_name = cm.method_class_name
    AND m.method_name = cm.method_name AND m.descriptor = cm.method_descriptor
+  JOIN graphitron_occurrence_producer_cardinality pc
+    ON pc.graph_name = p.graph_name AND pc.coordinate = p.coordinate
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND r.shape <> 'CONNECTION' AND m.result_element_class IS NOT NULL
    AND (p.start = 'ROOT' OR m.result_erased_class IN ('java.util.Map', 'java.util.List', 'org.jooq.Result'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_producer_outcome po
@@ -130,10 +135,7 @@ SELECT DISTINCT p.graph_name,
                     WHERE sc.graph_name = f.graph_name AND sc.type_name = f.named_type
                       AND sc.java_class <> m.result_element_class)
         OR NOT f.is_list
-           AND CASE WHEN p.start = 'CHILD' AND m.result_erased_class IN ('java.util.List', 'org.jooq.Result')
-                    THEN EXISTS (SELECT 1 FROM code_delivery_container c
-                                  WHERE c.container_class = m.result_first_argument_class AND c.multiplies)
-                    ELSE m.result_delivery = 'MANY' END
+           AND pc.cardinality = 'MANY'
            AND (EXISTS (SELECT 1 FROM graphitron_type t
                          WHERE t.graph_name = f.graph_name AND t.type_name = f.named_type
                            AND t.kind IN ('SCALAR', 'ENUM'))
@@ -141,8 +143,7 @@ SELECT DISTINCT p.graph_name,
                             WHERE b.graph_name = f.graph_name AND b.type_name = f.named_type
                               AND b.declared_via = 'BOUND_TABLE'))
         OR f.is_list AND p.start = 'CHILD' AND m.result_erased_class IN ('java.util.List', 'org.jooq.Result')
-           AND NOT EXISTS (SELECT 1 FROM code_delivery_container c
-                            WHERE c.container_class = m.result_first_argument_class AND c.multiplies))
+           AND pc.cardinality = 'ONE')
 UNION ALL
 -- A @service under an object answering a Map keyed by another class than the records or rows its
 -- source parameter collects, at the field: the batch looks each parent's answer up by the key it
@@ -195,16 +196,15 @@ SELECT DISTINCT p.graph_name,
   JOIN code_method m
     ON m.source_name = cm.method_source_name AND m.class_name = cm.method_class_name
    AND m.method_name = cm.method_name AND m.descriptor = cm.method_descriptor
+  JOIN graphitron_occurrence_producer_cardinality pc
+    ON pc.graph_name = p.graph_name AND pc.coordinate = p.coordinate
   JOIN graphitron_payload_data_field d
     ON d.graph_name = f.graph_name AND d.type_name = f.named_type AND d.kind = 'OBJECT'
   JOIN graphitron_field df
     ON df.graph_name = d.graph_name AND df.type_name = d.type_name AND df.field_name = d.field_name
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND NOT f.is_list AND NOT df.is_list AND m.result_element_class IS NOT NULL
    AND (p.start = 'ROOT' OR m.result_erased_class IN ('java.util.Map', 'java.util.List', 'org.jooq.Result'))
-   AND CASE WHEN p.start = 'CHILD' AND m.result_erased_class IN ('java.util.List', 'org.jooq.Result')
-            THEN EXISTS (SELECT 1 FROM code_delivery_container c
-                          WHERE c.container_class = m.result_first_argument_class AND c.multiplies)
-            ELSE m.result_delivery = 'MANY' END
+   AND pc.cardinality = 'MANY'
    AND EXISTS (SELECT 1 FROM graphitron_type_backing b
                 WHERE b.graph_name = df.graph_name AND b.type_name = df.named_type
                   AND b.class_name = m.result_element_class)

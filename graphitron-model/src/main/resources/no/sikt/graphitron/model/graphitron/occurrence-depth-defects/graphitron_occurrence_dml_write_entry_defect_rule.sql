@@ -13,7 +13,7 @@ SELECT DISTINCT c.graph_name, el.source_name, el.source_line, el.source_column,
           FROM graphitron_occurrence_producer_cardinality w
           JOIN graphitron_occurrence wo ON wo.graph_name = w.graph_name AND wo.coordinate = w.coordinate
           JOIN graphitron_field wf ON wf.graph_name = wo.graph_name AND wf.coordinate = wo.element_coordinate
-         WHERE w.graph_name = ?1) c
+         WHERE w.graph_name = ?1 AND w.kind IN ('INSERT', 'UPDATE', 'DELETE')) c
   JOIN graphql_ast_element_entry el ON el.graph_name = c.graph_name AND el.coordinate = c.field_coordinate
   LEFT JOIN graphitron_field_target ft
     ON ft.graph_name = c.graph_name AND ft.type_name = c.type_name AND ft.field_name = c.field_name
@@ -30,7 +30,7 @@ SELECT DISTINCT c.graph_name, el.source_name, el.source_line, el.source_column,
        CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
   FROM (SELECT w.graph_name, w.coordinate, w.cardinality = 'MANY' AS many
           FROM graphitron_occurrence_producer_cardinality w
-         WHERE w.graph_name = ?1
+         WHERE w.graph_name = ?1 AND w.kind IN ('INSERT', 'UPDATE', 'DELETE')
            AND EXISTS (SELECT 1 FROM graphitron_occurrence po
                      JOIN graphitron_field pf ON pf.graph_name = po.graph_name AND pf.coordinate = po.element_coordinate
                      JOIN graphitron_payload_type pp ON pp.graph_name = pf.graph_name AND pp.type_name = pf.named_type
@@ -57,7 +57,7 @@ SELECT DISTINCT w.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
   LEFT JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
- WHERE w.graph_name = ?1 AND w.cardinality = 'ONE' AND f.is_list AND ft.wrapper_type_name IS NULL
+ WHERE w.graph_name = ?1 AND w.kind IN ('INSERT', 'UPDATE', 'DELETE') AND w.cardinality = 'ONE' AND f.is_list AND ft.wrapper_type_name IS NULL
 UNION ALL
 -- A @condition on an input field of an input object a write takes, at any depth under its argument, at
 -- the @condition: the input holds the values an insert or an update writes and the keys an update or a
