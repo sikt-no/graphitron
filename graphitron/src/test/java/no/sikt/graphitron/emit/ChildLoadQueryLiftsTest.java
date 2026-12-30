@@ -32,7 +32,7 @@ class ChildLoadQueryLiftsTest {
             graph -> ChildLoadQuery.lifts(graph.handle(), List.of("Mutation.addFilm", "Mutation.addFilms")));
         assertThat(lifts)
             .extracting(ChildLoadQuery.Load::coordinate, l -> l.page().returnType(), ChildLoadQuery.Load::shape,
-                l -> l.parentTable().tableName(), l -> l.anchor().tableName(), l -> l.hops().size(),
+                l -> l.parentTable().tableName(), l -> pathOf(l).anchor().tableName(), l -> pathOf(l).hops().size(),
                 l -> l.frame().isPresent(), ChildLoadQuery.Load::manyKeys, ChildLoadQuery.Load::answersRowPerKey)
             .containsExactly(
                 tuple("Mutation.addFilm", "Film", ChildLoadQuery.Shape.SINGLE, "film", "film", 0, false, false, true),
@@ -60,5 +60,10 @@ class ChildLoadQueryLiftsTest {
         assertThat(lifts.get("Query.filmsByIds").key()).extracting(ColumnRef::sqlName).containsExactly("film_id");
         assertThat(lifts.get("Query.filmActorsByIds").key()).as("a composite key, in key order")
             .extracting(ColumnRef::sqlName).containsExactly("actor_id", "film_id");
+    }
+
+    /** The path a load over one table reaches its rows along. */
+    private static ChildLoadQuery.Path pathOf(ChildLoadQuery.Load load) {
+        return ((ChildLoadQuery.OneTable) load.reads()).path();
     }
 }

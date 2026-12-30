@@ -90,17 +90,17 @@ class ReadAdmissionTest {
             "EventRow.sameStream", "EventRow.stream", "EventRow.streams", "Stream.rowsList", "Stream.eventsList");
         // A path opening on a condition starts at the key's own table and joins on by the condition.
         var sameStream = loads.loadFor("EventRow", "sameStream").orElseThrow();
-        assertThat(sameStream.anchor().tableName()).isEqualTo("jti_event");
-        assertThat(sameStream.hops()).singleElement().satisfies(hop -> {
+        assertThat(pathOf(sameStream).anchor().tableName()).isEqualTo("jti_event");
+        assertThat(pathOf(sameStream).hops()).singleElement().satisfies(hop -> {
             assertThat(hop.pairs()).isEmpty();
             assertThat(hop.methods()).extracting(RootQuery.JoinMethod::methodName).containsExactly("sameStream");
         });
         // A key the parent holds the foreign key of binds at the target's own column, with no hop after it.
         var streams = loads.loadFor("EventRow", "streams").orElseThrow();
         assertThat(streams.parentTable().tableName()).isEqualTo("jti_event");
-        assertThat(streams.anchor().tableName()).isEqualTo("jti_event_stream");
-        assertThat(streams.hops()).isEmpty();
-        assertThat(streams.correlation()).extracting(c -> c.key().sqlName(), c -> c.base().sqlName())
+        assertThat(pathOf(streams).anchor().tableName()).isEqualTo("jti_event_stream");
+        assertThat(pathOf(streams).hops()).isEmpty();
+        assertThat(pathOf(streams).correlation()).extracting(c -> c.key().sqlName(), c -> c.base().sqlName())
             .containsExactly(tuple("stream_id", "stream_id"));
         assertThat(loads.loadFor("Stream", "rows").orElseThrow().page().selection())
             .as("a plain child selects its one type's projection").isEqualTo(new PageValues.Projected("EventRow", false));
@@ -112,13 +112,13 @@ class ReadAdmissionTest {
         assertThat(events.page().dispatch().defaultOrder().table().tableName())
             .as("read in the field's default order, on the table the participants share").isEqualTo("jti_event");
         assertThat(events.parentTable().tableName()).isEqualTo("jti_event_stream");
-        assertThat(events.correlation())
+        assertThat(pathOf(events).correlation())
             .extracting(c -> c.key().sqlName(), c -> c.base().sqlName())
             .containsExactly(tuple("stream_id", "stream_id"));
         var contents = loads.loadFor("Film", "contents").orElseThrow();
         assertThat(contents.frame().orElseThrow().parent().orElseThrow().key()).extracting(FrameQuery.KeyColumn::sqlName)
             .containsExactly("film_id");
-        assertThat(contents.correlation())
+        assertThat(pathOf(contents).correlation())
             .extracting(c -> c.key().sqlName(), c -> c.base().sqlName())
             .containsExactly(tuple("film_id", "film_id"));
     }
@@ -189,5 +189,10 @@ class ReadAdmissionTest {
                 .toList();
         });
         assertThat(disagreements).isEmpty();
+    }
+
+    /** The path a load over one table reaches its rows along. */
+    private static ChildLoadQuery.Path pathOf(ChildLoadQuery.Load load) {
+        return ((ChildLoadQuery.OneTable) load.reads()).path();
     }
 }

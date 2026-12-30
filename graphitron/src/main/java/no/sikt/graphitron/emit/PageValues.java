@@ -92,7 +92,7 @@ public record PageValues(String coordinate, String parentType, String fieldName,
 
     /**
      * The rows are participants', each on a table of its own and read by a query of its own
-     * ({@link ChildLoadQuery.Branch}), each selected as {@link Typed} states it; the participants in
+     * ({@link ChildLoadQuery.OnTables}), each selected as {@link Typed} states it; the participants in
      * rank order, the order a key reaching rows of several tables answers them in.
      */
     public record OnTables(List<Typed> participants) implements Selection {

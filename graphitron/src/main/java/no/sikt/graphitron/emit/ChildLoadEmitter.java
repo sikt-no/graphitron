@@ -185,15 +185,17 @@ public final class ChildLoadEmitter {
         }
         method.addStatement("for ($T k : parents) $L.add($L)", keyType, RootReadEmitter.KEY_ROWS, values.keyRow(cells));
         method.addCode(values.declare(INPUT, CodeBlock.of("parents.size()"), CodeBlock.of("i"), RootReadEmitter.KEY_ROWS));
-        if (root.selection() instanceof PageValues.OnTables onTables) {
-            return onTables(method, load, onTables, names, bodyName, keyType, valueType);
+        if (load.reads() instanceof ChildLoadQuery.OnTables over) {
+            return onTables(method, load, over, (PageValues.OnTables) root.selection(), names, bodyName, keyType,
+                valueType);
         }
+        var path = ((ChildLoadQuery.OneTable) load.reads()).path();
 
         // The table the key binds, then the hops on from it to the shared table, whose rows the page reads.
-        var start = RootReadEmitter.table(load.anchor());
+        var start = RootReadEmitter.table(path.anchor());
         String anchor = start.terminal();
         var declarations = CodeBlock.builder().add(start.declarations());
-        var joined = RootReadEmitter.join(declarations, new HashSet<>(Set.of(anchor)), anchor, load.hops(),
+        var joined = RootReadEmitter.join(declarations, new HashSet<>(Set.of(anchor)), anchor, path.hops(),
             load.coordinate());
         String table = joined.terminal();
         method.addCode(declarations.build());
@@ -202,11 +204,12 @@ public final class ChildLoadEmitter {
             case PageValues.Projected projected -> projected(root, projected, names, table, scope);
             case PageValues.Participants(var told) -> participants(root, told, participantsName, names, table, scope);
             case PageValues.Typed typed -> typed(root, typed, names, table, scope);
-            case PageValues.OnTables ignored -> throw new IllegalStateException("unreachable: rendered above");
+            case PageValues.OnTables ignored -> throw new IllegalStateException("Graphitron generator bug (child load): "
+                + load.coordinate() + " reads one table and selects participants on tables of their own");
         };
         method.addCode(slot.condition());
         var on = new ArrayList<CodeBlock>();
-        for (var pair : load.correlation()) {
+        for (var pair : path.correlation()) {
             on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", anchor, pair.base().javaName(), INPUT,
                 pair.key().sqlName(), anchor, pair.base().javaName()));
         }
@@ -214,7 +217,7 @@ public final class ChildLoadEmitter {
 
         method.addCode(slot.selection());
         if (list) {
-            return listBody(method, load, names, table, anchor, joined.from(), slot, keyType, valueType);
+            return listBody(method, load, path, names, table, anchor, joined.from(), slot, keyType, valueType);
         }
         method.addCode(RootReadEmitter.order(root, names, table, true));
         method.addStatement("Integer first = env.getArgument($S)", "first");
@@ -422,7 +425,7 @@ public final class ChildLoadEmitter {
      * column into a {@code GROUP BY} view where it cannot push the join's condition.
      */
     private static RootReadEmitter.Rendered listBody(MethodSpec.Builder method, ChildLoadQuery.Load load,
-                                                     RootReadEmitter.Names names, String table, String anchor,
+                                                     ChildLoadQuery.Path path, RootReadEmitter.Names names, String table, String anchor,
                                                      CodeBlock from, Slot slot, TypeName keyType, TypeName valueType) {
         var root = load.page();
         var index = KeyedValues.index(INPUT);
@@ -430,8 +433,8 @@ public final class ChildLoadEmitter {
         // The key is the correlation's columns read off the parent, so each correlated column's values
         // are the key's cell at its own position.
         var key = load.key();
-        for (int i = 0; i < load.correlation().size(); i++) {
-            var pair = load.correlation().get(i);
+        for (int i = 0; i < path.correlation().size(); i++) {
+            var pair = path.correlation().get(i);
             var element = ClassName.bestGuess(key.get(i).columnClass());
             method.addStatement("$T[] batchValues$L = parents.stream().map(k -> $L).toArray($T[]::new)",
                 element, i, keyCell(load, "k", i), element);
@@ -507,7 +510,8 @@ public final class ChildLoadEmitter {
      * }</pre>
      */
     private static RootReadEmitter.Rendered onTables(MethodSpec.Builder method, ChildLoadQuery.Load load,
-                                                     PageValues.OnTables onTables, RootReadEmitter.Names names,
+                                                     ChildLoadQuery.OnTables over, PageValues.OnTables onTables,
+                                                     RootReadEmitter.Names names,
                                                      String bodyName, TypeName keyType, TypeName valueType) {
         var root = load.page();
         if (load.shape() == ChildLoadQuery.Shape.CONNECTION) {
@@ -515,14 +519,16 @@ public final class ChildLoadEmitter {
                 + load.coordinate() + ", a connection over participants on tables of their own, which the"
                 + " admission holds back as TABLE_PARTICIPANTS");
         }
-        int arity = load.branches().getFirst().table().primaryKeyColumns().size();
+        int arity = over.participants().getFirst().branch().table().primaryKeyColumns().size();
         var locals = new HashSet<String>(Set.of(INPUT));
         var declarations = CodeBlock.builder();
         var selects = new ArrayList<CodeBlock>();
         var helpers = new ArrayList<MethodSpec>();
-        for (int i = 0; i < load.branches().size(); i++) {
-            var branch = load.branches().get(i);
-            var typed = branch.participant();
+        for (int i = 0; i < over.participants().size(); i++) {
+            var participant = over.participants().get(i);
+            var branch = participant.branch();
+            var path = participant.path();
+            var typed = onTables.participants().get(i);
             var keyColumns = branch.table().primaryKeyColumns();
             if (keyColumns.size() != arity || arity == 0) {
                 throw new IllegalStateException("Graphitron generator bug (child load): the participants of "
@@ -530,17 +536,17 @@ public final class ChildLoadEmitter {
                     + " PARTICIPANT_KEYS_DIFFER_IN_ARITY");
             }
             // The table the participant's lift binds, then the hops on to the participant's own table.
-            var start = RootReadEmitter.table(branch.anchor(), locals, String.valueOf(i));
+            var start = RootReadEmitter.table(path.anchor(), locals, String.valueOf(i));
             declarations.add(start.declarations());
             String anchor = start.terminal();
-            var joined = RootReadEmitter.join(declarations, locals, anchor, branch.hops(), load.coordinate());
+            var joined = RootReadEmitter.join(declarations, locals, anchor, path.hops(), load.coordinate());
             String table = joined.terminal();
             String prefix = Character.toLowerCase(typed.typeName().charAt(0)) + typed.typeName().substring(1);
             declarations.addStatement("$T $LCondition = $L", CONDITION, prefix, branch.condition() == null
                 ? CodeBlock.of("$T.noCondition()", DSL)
                 : RootReadEmitter.participantConditionCall(root, typed.typeName(), branch.condition(), names, table));
             var on = new ArrayList<CodeBlock>();
-            for (var pair : branch.correlation()) {
+            for (var pair : path.correlation()) {
                 on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", anchor, pair.base().javaName(), INPUT,
                     pair.key().sqlName(), anchor, pair.base().javaName()));
             }
@@ -553,7 +559,7 @@ public final class ChildLoadEmitter {
             }
             selects.add(CodeBlock.of("dsl.select($L)\n.from($L)\n.join($L).on($LCorrelation)\n.where($LCondition)",
                 CodeBlock.join(fields, ", "), joined.from(), INPUT, prefix, prefix));
-            helpers.add(lookup(load, branch, names, bodyName + "$" + typed.typeName()));
+            helpers.add(lookup(branch, typed, names, bodyName + "$" + typed.typeName()));
         }
         method.addCode(declarations.build());
         var statement = CodeBlock.builder().add("$L", selects.getFirst()).indent();
@@ -588,9 +594,8 @@ public final class ChildLoadEmitter {
      * one statement and selected as {@link PageValues.Typed} selects them, each written into
      * {@code looked} at its position in the first statement; no statement where there are none.
      */
-    private static MethodSpec lookup(ChildLoadQuery.Load load, ChildLoadQuery.Branch branch, RootReadEmitter.Names names,
+    private static MethodSpec lookup(RootQuery.Branch branch, PageValues.Typed typed, RootReadEmitter.Names names,
                                      String name) {
-        var typed = branch.participant();
         var start = RootReadEmitter.table(branch.table());
         String table = start.terminal();
         var keyColumns = branch.table().primaryKeyColumns();

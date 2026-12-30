@@ -130,14 +130,14 @@ class RoutineWriteQueryTest {
     void aTwoHopChainLiftsAlongTheHopAfterItsAnchor() {
         assertMatchesItsClassifiedChain("rentFilmCustomer");
         var hop1 = (JoinStep.Hop) hopsOf("rentFilmCustomer").get(1);
-        assertThat(liftOf("rentFilmCustomer").hops())
+        assertThat(pathOf(liftOf("rentFilmCustomer")).hops())
             .extracting(h -> h.target().tableClassName())
             .as("one hop after the anchor, to the classified second hop's table")
             .containsExactly(CatalogRefs.tableClass(hop1.targetTable()).canonicalName());
         assertThat(liftOf("rentFilmCustomer").page().table().tableName())
             .as("the lift reads its target off the last hop's table")
             .isEqualTo("customer");
-        assertThat(liftOf("rentFilm").hops())
+        assertThat(pathOf(liftOf("rentFilm")).hops())
             .as("a one-hop chain lifts off its anchor itself")
             .isEmpty();
     }
@@ -149,7 +149,7 @@ class RoutineWriteQueryTest {
     @Test
     void aHopAfterTheAnchorPairsTheForeignKeyItCrosses() {
         var lift = liftOf("rentFilmCustomer");
-        var hop = lift.hops().getFirst();
+        var hop = pathOf(lift).hops().getFirst();
 
         assertThat(hop.pairs())
             .extracting(p -> p.from().javaName(), p -> p.to().javaName())
@@ -186,10 +186,10 @@ class RoutineWriteQueryTest {
         assertThat(row.anchor().tableClassName())
             .as("the write captures the key of hop 0's table, carried as its captured class name")
             .isEqualTo(CatalogRefs.tableClass(hop0.targetTable()).canonicalName());
-        assertThat(liftOf(fieldName).anchor().tableClassName())
+        assertThat(pathOf(liftOf(fieldName)).anchor().tableClassName())
             .as("and the lift departs from that table")
             .isEqualTo(row.anchor().tableClassName());
-        assertThat(liftOf(fieldName).hops())
+        assertThat(pathOf(liftOf(fieldName)).hops())
             .as("one lift hop per classified hop after the anchor")
             .hasSize(hops.size() - 1);
         var hop0Slots = ((On.ColumnPairs) hop0.on()).slots();
@@ -221,5 +221,10 @@ class RoutineWriteQueryTest {
     private static List<JoinStep> hopsOf(String fieldName) {
         return ((MutationField.MutationRoutineWriteField) model.fields()
             .get(FieldCoordinates.coordinates("Mutation", fieldName))).chain().hops();
+    }
+
+    /** The path a load over one table reaches its rows along. */
+    private static ChildLoadQuery.Path pathOf(ChildLoadQuery.Load load) {
+        return ((ChildLoadQuery.OneTable) load.reads()).path();
     }
 }

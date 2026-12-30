@@ -78,82 +78,113 @@ public final class ChildLoadQuery {
     }
 
     /**
-     * One query of a load, as one lift states it: the table the page starts at, which the keys bind, the
-     * key's columns in key order, the hops on from that table to the one whose rows it reads, none where
-     * the page starts at it, and that table. A load over participants on tables of their own has one
-     * per participant ({@link PageValues.OnTables}), each also naming its participant, that participant's
-     * rank among the occurrence's ({@code graphitron_occurrence_participant.participant_rank}), and the
-     * condition method its table has, {@code null} where it has none; any other load has one, whose
-     * participant is {@code null}, its condition the page's.
+     * How a query of a load reaches the rows it reads, as one lift states it: the table it starts at,
+     * which the keys bind, the key's columns in key order, and the hops on from that table to the one
+     * whose rows it reads, none where it starts at it.
      */
-    public record Branch(TableRef anchor, List<Correlation> correlation, List<RootQuery.JoinHop> hops, TableRef table,
-                         PageValues.Typed participant, int rank, RootQuery.Signature condition) {
-        public Branch {
+    public record Path(TableRef anchor, List<Correlation> correlation, List<RootQuery.JoinHop> hops) {
+        public Path {
             Objects.requireNonNull(anchor, "anchor");
             correlation = List.copyOf(correlation);
             hops = List.copyOf(hops);
-            Objects.requireNonNull(table, "table");
+        }
+
+        /** The columns each key is read off, in key order. */
+        public List<ColumnRef> key() {
+            return correlation.stream().map(Correlation::key).toList();
+        }
+    }
+
+    /**
+     * What a load reads: one table's rows, the page's ({@link OneTable}), or participants' each on a
+     * table of its own, a query each ({@link OnTables}).
+     */
+    public sealed interface Reads permits OneTable, OnTables {
+        /** The columns each key is read off, in key order, one for every query of the load. */
+        List<ColumnRef> key();
+    }
+
+    /** One table's rows, the page's table, reached along {@code path}. */
+    public record OneTable(Path path) implements Reads {
+        public OneTable {
+            Objects.requireNonNull(path, "path");
+        }
+
+        @Override
+        public List<ColumnRef> key() {
+            return path.key();
+        }
+    }
+
+    /**
+     * Participants' rows, each on a table of its own, read by a query of its own in the participants'
+     * rank order ({@code graphitron_occurrence_participant.participant_rank}): each a participant as a
+     * root over several tables states it, with its table and that table's condition method, and the path
+     * its lift reaches that table along. Every lift of an occurrence binds its one source key, so every
+     * query reads its keys off the same columns.
+     */
+    public record OnTables(List<Participant> participants) implements Reads {
+        public OnTables {
+            participants = List.copyOf(participants);
+            if (participants.isEmpty()) {
+                throw new IllegalArgumentException("A read over participants on tables of their own has a participant");
+            }
+            var key = participants.getFirst().path().key();
+            if (participants.stream().anyMatch(p -> !p.path().key().equals(key))) {
+                throw new IllegalArgumentException("The queries over participants on tables of their own read their"
+                    + " keys off different columns, where every lift of an occurrence binds its one source key");
+            }
+        }
+
+        @Override
+        public List<ColumnRef> key() {
+            return participants.getFirst().path().key();
+        }
+    }
+
+    /** One participant of a read over tables of their own: its type, table and condition, and its path there. */
+    public record Participant(RootQuery.Branch branch, Path path) {
+        public Participant {
+            Objects.requireNonNull(branch, "branch");
+            Objects.requireNonNull(path, "path");
         }
     }
 
     /**
      * One child the store loads: what it produces, the page each parent reads, the table the parent's
-     * keys are read off, its queries ({@link Branch}), one per participant over participants on tables of their own and one otherwise,
-     * its frame and connection, whether its parent hands it several keys ({@code manyKeys}: a list of
-     * records, or a member handing one) rather than one, and whether each key reaches at most one row
-     * ({@code slotted}, as {@code graphitron_occurrence_lift_slot} states it), so that a list over several
-     * keys answers one slot per key, null where a key reaches no row or a record was null, and otherwise
-     * every row the keys reach in their order. A list's page has no page size and surfaces no facets:
-     * each parent reads every row its keys reach. Every query of a load reads its keys off the same
-     * columns, the one source key every lift of an occurrence binds.
+     * keys are read off, what it reads ({@link Reads}), its frame and connection, whether its parent
+     * hands it several keys ({@code manyKeys}: a list of records, or a member handing one) rather than
+     * one, and whether each key reaches at most one row ({@code slotted}, as
+     * {@code graphitron_occurrence_lift_slot} states it), so that a list over several keys answers one
+     * slot per key, null where a key reaches no row or a record was null, and otherwise every row the
+     * keys reach in their order. A list's page has no page size and surfaces no facets: each parent
+     * reads every row its keys reach. A load over participants on tables of their own selects them as
+     * {@link PageValues.OnTables} does, the same participants in the same order.
      */
-    public record Load(Shape shape, PageValues page, TableRef parentTable, List<Branch> branches,
+    public record Load(Shape shape, PageValues page, TableRef parentTable, Reads reads,
                        Optional<FrameQuery.Row> frame, Optional<ConnectionQuery.Row> connection, boolean manyKeys,
                        boolean slotted) {
         public Load {
             Objects.requireNonNull(shape, "shape");
             Objects.requireNonNull(page, "page");
             Objects.requireNonNull(parentTable, "parentTable");
-            branches = List.copyOf(branches);
+            Objects.requireNonNull(reads, "reads");
             Objects.requireNonNull(frame, "frame");
             Objects.requireNonNull(connection, "connection");
-            if (branches.isEmpty() || branches.size() > 1 && !(page.selection() instanceof PageValues.OnTables)) {
-                throw new IllegalArgumentException("A load over participants on tables of their own has a query per"
-                    + " participant, and any other load one: " + page.coordinate());
-            }
-            var key = branches.getFirst().correlation().stream().map(Correlation::key).toList();
-            if (branches.stream().anyMatch(b -> !b.correlation().stream().map(Correlation::key).toList().equals(key))) {
-                throw new IllegalArgumentException("The queries of " + page.coordinate() + " read their keys off"
-                    + " different columns, where every lift of an occurrence binds its one source key");
+            boolean agree = switch (reads) {
+                case OneTable ignored -> !(page.selection() instanceof PageValues.OnTables);
+                case OnTables over -> page.selection() instanceof PageValues.OnTables selected
+                    && selected.participants().stream().map(PageValues.Typed::typeName).toList()
+                        .equals(over.participants().stream().map(p -> p.branch().typeName()).toList());
+            };
+            if (!agree) {
+                throw new IllegalArgumentException(page.coordinate() + ": a load reads participants on tables of"
+                    + " their own exactly where its page selects them, the same participants in the same order");
             }
         }
 
         public String coordinate() {
             return page.coordinate();
-        }
-
-        /** The one query of a load over one table. */
-        private Branch sole() {
-            if (branches.size() != 1) {
-                throw new IllegalStateException(coordinate() + " reads participants on tables of their own,"
-                    + " one query each, and has no one table it starts at");
-            }
-            return branches.getFirst();
-        }
-
-        /** The table a load over one table starts at, which its keys bind. */
-        public TableRef anchor() {
-            return sole().anchor();
-        }
-
-        /** A load over one table's key columns as its lift binds them, in key order. */
-        public List<Correlation> correlation() {
-            return sole().correlation();
-        }
-
-        /** The hops on from where a load over one table starts to the table it reads. */
-        public List<RootQuery.JoinHop> hops() {
-            return sole().hops();
         }
 
         /**
@@ -162,7 +193,7 @@ public final class ChildLoadQuery {
          * what it wrote or was handed; one for every query of the load.
          */
         public List<ColumnRef> key() {
-            return branches.getFirst().correlation().stream().map(Correlation::key).toList();
+            return reads.key();
         }
 
         /** Whether each parent reads a list of every row its key reaches rather than a connection's page. */
@@ -368,7 +399,8 @@ public final class ChildLoadQuery {
 
     /** One participant's lift of a read over participants on tables of their own, before its load is gathered. */
     private record Part(Shape shape, String parentType, String fieldName, String returnType,
-                        OrderDispatchQuery.Dispatch order, TableRef parent, Branch branch, Optional<FrameQuery.Row> frame,
+                        OrderDispatchQuery.Dispatch order, TableRef parent, Participant participant, PageValues.Typed typed,
+                        Optional<FrameQuery.Row> frame,
                         Optional<ConnectionQuery.Row> connection, boolean manyKeys, boolean slotted) {}
 
     /**
@@ -454,8 +486,8 @@ public final class ChildLoadQuery {
             .select(o.COORDINATE, f.TYPE_NAME, f.FIELD_NAME, item, te.TABLE_SOURCE_NAME, te.TABLE_SCHEMA,
                 te.TABLE_NAME, cc.DEFAULT_FIRST_VALUE, lb0.READ_SOURCE_NAME, lb0.READ_SCHEMA, lb0.READ_TABLE, correlation,
                 m.MAX_PAGE_SIZE, session, cs.TAKES_CONTEXT, cs.TAKES_SESSION, cs.TAKES_PARENT_KEYS,
-                org.jooq.impl.DSL.row(lb0.BOUND_SOURCE_NAME, lb0.BOUND_SCHEMA, lb0.BOUND_TABLE, pt.PARTICIPANT_TYPE,
-                    pt.PARTICIPANT_RANK), steps, res.SHAPE,
+                org.jooq.impl.DSL.row(lb0.BOUND_SOURCE_NAME, lb0.BOUND_SCHEMA, lb0.BOUND_TABLE, pt.PARTICIPANT_TYPE),
+                    steps, res.SHAPE,
                 sk.ARITY, field(exists(selectOne().from(slot)
                     .where(slot.GRAPH_NAME.eq(kr.GRAPH_NAME), slot.COORDINATE.eq(kr.COORDINATE),
                         slot.LANDING_TYPE.eq(kr.LANDING_TYPE)))))
@@ -534,9 +566,10 @@ public final class ChildLoadQuery {
                     // One participant's query of a load over participants on tables of their own,
                     // gathered with the others by coordinate below.
                     var typed = new PageValues.Typed(participant, takesSession);
-                    var branch = new Branch(anchor, row.value12(), hops, table, typed, bound.value5(), condition);
+                    var over = new Participant(new RootQuery.Branch(participant, table, condition),
+                        new Path(anchor, row.value12(), hops));
                     overTables.computeIfAbsent(coordinate, k -> new ArrayList<>()).add(new Part(shape, row.value2(),
-                        row.value3(), row.value4(), order, parent, branch, frame, connection, manyKeys, slotted));
+                        row.value3(), row.value4(), order, parent, over, typed, frame, connection, manyKeys, slotted));
                     return;
                 }
                 // Participants where the admission reads the occurrence's as told apart by a discriminator.
@@ -561,8 +594,8 @@ public final class ChildLoadQuery {
                     order, pageSize, selection,
                     connection.map(ConnectionQuery.Row::outcome).orElse(null), condition,
                     facets.getOrDefault(coordinate, List.of()));
-                out.add(new Load(shape, page, parent, List.of(new Branch(anchor, row.value12(), hops, table, null, 0,
-                    condition)), frame, connection, manyKeys, slotted));
+                out.add(new Load(shape, page, parent, new OneTable(new Path(anchor, row.value12(), hops)), frame,
+                    connection, manyKeys, slotted));
             });
         // Each read over participants on tables of their own as one load, a query per participant in
         // rank order.
@@ -575,13 +608,13 @@ public final class ChildLoadQuery {
             }
             // A key answers one slot only where every participant's lift reaches at most one row by it.
             boolean slotted = parts.stream().allMatch(Part::slotted);
-            var branches = parts.stream().map(Part::branch).toList();
             out.add(new Load(first.shape(), new PageValues(coordinate, first.parentType(), first.fieldName(),
                     first.returnType(), null, first.order(), null,
-                    new PageValues.OnTables(branches.stream().map(Branch::participant).toList()),
+                    new PageValues.OnTables(parts.stream().map(Part::typed).toList()),
                     first.connection().map(ConnectionQuery.Row::outcome).orElse(null), null,
                     facets.getOrDefault(coordinate, List.of())),
-                first.parent(), branches, first.frame(), first.connection(), first.manyKeys(), slotted));
+                first.parent(), new OnTables(parts.stream().map(Part::participant).toList()), first.frame(),
+                first.connection(), first.manyKeys(), slotted));
         });
         return List.copyOf(out);
     }
