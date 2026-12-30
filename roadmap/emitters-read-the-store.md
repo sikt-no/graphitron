@@ -2481,13 +2481,14 @@ the store is not, each emitter's query being its own.
       path from a tenant's record an `@externalField` hands over is
       `TENANT_ROW_TO_GLOBAL_UNSUPPORTED`: run against recorded pools, it looked the record up on the
       key with no tenant. The tenant's own rows below such a record, or below the object holding it,
-      were read at the tenant, correctly. `plan` was not touched. Waiting on Alf: an `@asConnection`
-      from a tenant's row to a global table read the global table in the tenant's database,
-      `graphitron_occurrence_connection_rule` not knowing a paged list's table; the same field
-      unpaged is read right, so the sidekick proposes correcting the rule over refusing, the
-      correction on a local branch and not landed without his word. The rule does the same for a
-      field to a union or an interface over global tables (seen in the store, not run), asked with
-      it.
+      were read at the tenant, correctly. `plan` was not touched. Ruled by Alf on 2026-12-30: "Rett
+      regelen for @asConnection". An `@asConnection` from a tenant's row to a global table read the
+      global table in the tenant's database, `graphitron_occurrence_connection_rule` not knowing a
+      paged list's table, where the same field unpaged is read right; the rule is corrected and not
+      a refusal, the correction on the sidekick's local branch and landing next, run against a
+      database per tenant. The rule does the same for a field to a union or an interface over
+      global tables (seen in the store, not run); the ruling names `@asConnection` only, and
+      whether the correction covers those is asked of the sidekick.
     * **A `@splitQuery` child through a tenant's table to a global one is refused** `done`
       (`83e37beae`, breaking). Ruled by Alf on 2026-12-29, to the planner's advice to run it against
       a database with tenants first and then refuse it: "Jeg sa at jeg er enig med deg. Vi sjekker,
