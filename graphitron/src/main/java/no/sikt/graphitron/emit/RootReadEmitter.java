@@ -419,6 +419,16 @@ public final class RootReadEmitter {
             true);
     }
 
+    /**
+     * The call to a root's condition method on one participant's table, of a root over participants on
+     * tables of their own, which has no parent's keys to hand it.
+     */
+    static CodeBlock participantConditionCall(String parentType, String fieldName, String participant,
+                                              RootQuery.Signature condition, Names names, String table) {
+        return ConditionNames.call(names.outputPackage(), parentType, ConditionNames.participant(fieldName, participant),
+            condition, CodeBlock.of("env.getArguments()"), table, null);
+    }
+
     private static CodeBlock conditionsCall(PageValues page, RootQuery.Signature condition, Names names, String method,
                                             String table, boolean keyed) {
         // The batch's keys, which a read under a parent holds as rows of its parents' keys.

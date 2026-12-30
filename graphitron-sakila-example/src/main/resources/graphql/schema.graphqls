@@ -1542,6 +1542,10 @@ type Query {
     # compile is the pin that the arm stays off the deprecated-for-removal DataType.convert(Object).
     occupantsByStoreId(storeId: [ID!] @field(name: "store_id")): [AddressOccupant!]!
 
+    # One occupant by store, Graphitron 9.4's single over participants on tables of their own: at
+    # most two rows read, a second refused rather than one of them picked.
+    occupantByStoreId(storeId: ID! @field(name: "store_id")): AddressOccupant
+
     # R384 phase b fixture: an FK-target @nodeId filter on a multitable union. Both participant
     # tables FK to address (a @node type), so each decoded Address key filters a branch by its own
     # lifted address_id column; the decode chain lifts a per-class helper through the QueryFetchers

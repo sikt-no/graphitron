@@ -363,6 +363,23 @@ public class ConnectionHelperClassGenerator {
                 + "json.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))", BASE64)
             .build();
 
+        // --- withoutGenerator(DataType<T>) → DataType<T> ---
+        // A column's type for a field naming a derived table's column: its converter and binding
+        // kept, a client-side generator dropped, which jOOQ would otherwise run with no owning table.
+        var generatorFree = com.palantir.javapoet.TypeVariableName.get("T");
+        var generatorFreeType = ParameterizedTypeName.get(ClassName.get("org.jooq", "DataType"), generatorFree);
+        var withoutGenerator = MethodSpec.methodBuilder("withoutGenerator")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addTypeVariable(generatorFree)
+            .returns(generatorFreeType)
+            .addParameter(generatorFreeType, "type")
+            .addJavadoc("The column's type without a client-side generator, for a field naming a derived table's\n"
+                + "column, which has no owning table for jOOQ to run the generator against.\n")
+            .addStatement("return type.generatedAlwaysAs(($T) null)", ParameterizedTypeName.get(
+                ClassName.get("org.jooq", "Generator"), WildcardTypeName.subtypeOf(Object.class),
+                WildcardTypeName.subtypeOf(Object.class), generatorFree))
+            .build();
+
         // --- cursorTexts(List<Field<?>>, List<Field<?>>) → List<Field<?>> ---
         // The projections a page selects for its cursor: the database's text of each order column
         // the database writes, under the position's alias. Public for the emitter whose rows are
@@ -1036,6 +1053,7 @@ public class ConnectionHelperClassGenerator {
             .addMethod(appendJsonArray)
             .addMethod(encodeCursor)
             .addMethod(encodeTypedCursor)
+            .addMethod(withoutGenerator)
             .addMethod(cursorTexts)
             .addMethod(cursorText)
             .addMethod(cursorAlias)
@@ -1182,8 +1200,7 @@ public class ConnectionHelperClassGenerator {
      * batch may resolve on different threads under an executor strategy.
      *
      * <p>Producers: the batched connection rows method {@link no.sikt.graphitron.render.BatchedRowsFragments} renders
-     * and the batched connection rows method of
-     * {@link no.sikt.graphitron.rewrite.generators.MultiTablePolymorphicEmitter}.
+     * and the keyed page {@link no.sikt.graphitron.emit.ChildLoadEmitter} renders.
      */
     private static TypeSpec batchCountsClass(String outputPackage, ClassName totalCountRef, TypeName tableWildcard) {
         var batchCountsRef = ClassName.get(outputPackage + ".util", CLASS_NAME, BATCH_COUNTS_CLASS_NAME);

@@ -259,6 +259,7 @@ class EmissionCensusTest {
             "Query.languagesByKeyGenerated language", "Query.levelIntervals level_interval", "Query.namedCitiesByCountryName city",
             "Query.occupantById customer", "Query.occupantById staff",
             "Query.occupantByOptionalId customer", "Query.occupantByOptionalId staff",
+            "Query.occupantByStoreId customer", "Query.occupantByStoreId staff",
             "Query.occupantsBatch.occupantsNamed customer", "Query.occupantsBatch.occupantsNamed staff",
             "Query.occupantsByAddress customer", "Query.occupantsByAddress staff",
             "Query.occupantsByFilter customer", "Query.occupantsByFilter staff",
@@ -686,7 +687,7 @@ class EmissionCensusTest {
                 .containsExactly("Query.internalNode", "Query.node", "Query.nodes");
             soft.assertThat(multiTables).as("the roots over several tables the store emits").containsExactly(
                 "Query.converterPlacesConnection", "Query.displayNamedConnection", "Query.documents",
-                "Query.documentsConnection", "Query.occupantById", "Query.occupantByOptionalId",
+                "Query.documentsConnection", "Query.occupantById", "Query.occupantByOptionalId", "Query.occupantByStoreId",
                 "Query.occupantsByAddress", "Query.occupantsByFilter", "Query.occupantsByIds",
                 "Query.occupantsByIdsConnection", "Query.occupantsByLastName", "Query.occupantsByMixedNamePrefix",
                 "Query.occupantsByName", "Query.occupantsByNameConnection", "Query.occupantsByNamePrefix",
@@ -1103,7 +1104,7 @@ class EmissionCensusTest {
             soft.assertThat(census.nodes()).as("the node fetchers the store emits")
                 .containsExactly("Query.node", "Query.nodes");
             soft.assertThat(census.multiTables()).as("the roots over several tables the store emits")
-                .containsExactly("Query.globalThings");
+                .containsExactly("Query.filmHoldings", "Query.globalThings");
             soft.assertThat(routed).as("the roots the store emits and routes by their tenant")
                 .containsExactly("Query.filmActorsByNodeId", "Query.filmActorsWhere", "Query.films",
                     "Query.filmsByKey", "Query.filmsByWireId", "Query.filmsConnectionScoped",
@@ -1118,8 +1119,7 @@ class EmissionCensusTest {
                 "Query.filmsNarrowableByIds", "Query.filmsNarrowableByWireId",
                 "Query.filmsOfTenant", "Query.filmsUnderOverride", "Query.languages", "Query.languagesConnection",
                 "Query.shelves");
-            soft.assertThat(census.held()).as("the roots the walk keeps").containsExactly(
-                Map.entry("TENANTED", List.of("Query.filmHoldings")));
+            soft.assertThat(census.held()).as("the roots the walk keeps").isEmpty();
             // The shelves' items page, routed by each shelf's tenant, read at the second column of the
             // shelf's key, the stored PARENT_ROW slot's position.
             var items = tenantConnections.get("Shelf.items");

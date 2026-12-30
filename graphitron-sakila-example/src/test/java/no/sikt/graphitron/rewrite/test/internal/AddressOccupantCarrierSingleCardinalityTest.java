@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code address_id} matches the hub.
  *
  * <p>This exercises the record-backed-parent arm of
- * {@code MultiTablePolymorphicEmitter.buildScalarPerParentFetcher}: the fetcher binds
+ * {@code ChildLoadEmitter}: the fetcher binds
  * {@code parentRecord} to the carrier's {@code address()} accessor return (the hub
  * {@code AddressRecord}) rather than casting {@code env.getSource()} to a jOOQ {@code Record} (which
  * would {@code ClassCastException} on the Pojo carrier), then reads {@code address_id} off it to

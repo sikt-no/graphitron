@@ -85,11 +85,11 @@ class CursorDatabaseTextExecutionTest {
             select row_id from (
                 select blob_key, 'CursorBlobA' as typename, row_id from cursor_blob_a
                 union all select blob_key, 'CursorBlobB', row_id from cursor_blob_b) u
-            order by blob_key, typename"""));
+            order by typename, blob_key"""));
     }
 
-    // A child's page over participants each on a table of its own is in Graphitron 9.4's order, by the
-    // participant's name and then its key; the root's keeps its key-first order.
+    // A page over participants each on a table of its own, a root's and a child's alike, is in
+    // Graphitron 9.4's order, by the participant's name and then its key.
     @Test
     void aUnionOfByteaKeyedTablesPagesUnderEachParent_inTheBatch() {
         for (int subject : List.of(1, 2)) {

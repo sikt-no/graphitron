@@ -22,11 +22,6 @@ final class TypeFetcherEmissionContext {
     enum HelperKind {
         /** {@code private static GraphitronContext graphitronContext(DataFetchingEnvironment env)}. */
         GRAPHITRON_CONTEXT,
-        /**
-         * {@code private static <T> DataType<T> withoutGenerator(DataType<T> type)}, see
-         * {@link MultiTablePolymorphicEmitter#buildWithoutGeneratorHelper()}.
-         */
-        WITHOUT_GENERATOR,
         /** {@code static Field<?> outboxJsonValue(Object value)}, see {@code OutboxEmitter.jsonValueHelper()}. */
         OUTBOX_JSON_VALUE,
         /**
@@ -103,16 +98,6 @@ final class TypeFetcherEmissionContext {
     CodeBlock graphitronContextCall() {
         requested.add(HelperKind.GRAPHITRON_CONTEXT);
         return CodeBlock.of("graphitronContext(env)");
-    }
-
-    /**
-     * Returns the {@code withoutGenerator(<dataType>)} call expression and records that the class
-     * needs the {@code withoutGenerator} helper, the way {@link #graphitronContextCall()} records
-     * its own.
-     */
-    CodeBlock withoutGeneratorCall(CodeBlock dataType) {
-        requested.add(HelperKind.WITHOUT_GENERATOR);
-        return CodeBlock.of("$L($L)", MultiTablePolymorphicEmitter.WITHOUT_GENERATOR, dataType);
     }
 
     boolean isRequested(HelperKind kind) {

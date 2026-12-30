@@ -12,7 +12,7 @@ import java.util.List;
  * {@code addresses()} accessor and produces a {@code KeyLift.Accessor} lift with
  * {@code Arity.MANY}.
  *
- * <p>That MANY-arity lift is the path the fix targets: {@code MultiTablePolymorphicEmitter}'s
+ * <p>That MANY-arity lift is the path the fix targets: {@code ChildLoadEmitter}'s
  * {@code buildBatchedListFetcher} used to emit {@code loader.load(key, env)} against the
  * out-of-scope loop-local {@code key} the MANY key-extraction declares (it declares a
  * {@code List<RecordN<…>> keys}), so the generated fetcher failed javac with

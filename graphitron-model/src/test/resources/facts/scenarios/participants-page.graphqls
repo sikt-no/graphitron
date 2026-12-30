@@ -1,0 +1,34 @@
+# Query roots over a union whose participants each sit on a table of their own, read by the page a
+# child's is. Customer sits on customer and Staff on staff, each keyed by an integer primary key.
+#
+# Query.occupants reads them as a list and Query.occupantsPage as a connection, both in Graphitron
+# 9.4's order: by the participant's type name, then its key. Query.occupant reads one record, which
+# reads at most two rows and refuses a second. Query.occupantsByStore is a connection under a stated
+# order, store_id, which both tables carry: the order's column first, then the type name and the key.
+# None of them is filtered, so no participant has a condition method. Nothing here is refused.
+
+union Occupant = Customer | Staff
+
+type Customer @table(name: "customer") {
+  customerId: Int! @field(name: "customer_id")
+  firstName: String @field(name: "first_name")
+}
+
+type Staff @table(name: "staff") {
+  staffId: Int! @field(name: "staff_id")
+  firstName: String @field(name: "first_name")
+}
+
+type Query {
+  occupants: [Occupant!]!
+  occupantsPage(first: Int, last: Int, after: String, before: String): [Occupant!]! @asConnection
+  occupant: Occupant
+  occupantsByStore(first: Int, last: Int, after: String, before: String): [Occupant!]!
+    @asConnection @defaultOrder(fields: [{name: "store_id"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_participant", where: "coordinate = 'Query.occupants'", rows: """
+  coordinate,      participant_type, participant_rank
+  Query.occupants, Customer,         1
+  Query.occupants, Staff,            2
+  """)

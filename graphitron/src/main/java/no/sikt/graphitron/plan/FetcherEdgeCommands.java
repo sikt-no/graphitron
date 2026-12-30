@@ -34,9 +34,8 @@ import java.util.List;
  *   <li><b>Polymorphic roots</b> ({@link QueryField.QueryInterfaceField},
  *       {@link QueryField.QueryUnionField}): the same participant type classes (the stage-2
  *       selects live on the root's fetchers class too), plus the participant-filter glue
- *       classes. Where the store states the root over several tables, both come off its
- *       {@link no.sikt.graphitron.emit.RootQuery.MultiTable}; otherwise off the classified
- *       participants and the condition relation's rows for the coordinate.</li>
+ *       classes, off the classified participants and the condition relation's rows for the
+ *       coordinate.</li>
  *   <li><b>Node lookups</b> ({@link QueryField.QueryNodeField},
  *       {@link QueryField.QueryNodesField}): the thin entry delegates to the node dispatch
  *       unit, so the one target is the {@code QueryNodeFetcher} global, whether the store states
@@ -82,10 +81,6 @@ public final class FetcherEdgeCommands {
         var row = switch (field) {
             case QueryField qf -> {
                 var coordinate = FieldCoordinates.coordinates(qf.parentTypeName(), qf.name());
-                var multiTable = launchers.multiTables().get(coordinate);
-                if (multiTable != null) {
-                    yield storeRowOf(multiTable, units);
-                }
                 if (launchers.nodeFetchers().containsKey(coordinate)) {
                     yield row(qf.parentTypeName(), qf.name(), units, targets -> targets.add(units.queryNodeFetcher()));
                 }
@@ -109,26 +104,6 @@ public final class FetcherEdgeCommands {
         if (row != null) {
             rows.add(row);
         }
-    }
-
-    /**
-     * A root over several tables as the store states it: each participant's projection class, in the
-     * store's branch order, and the condition class each branch's condition method is rendered on,
-     * for the branches that have one.
-     */
-    private static FetcherEdgeCommand storeRowOf(no.sikt.graphitron.emit.RootQuery.MultiTable root,
-            GeneratedUnits units) {
-        return row(root.parentType(), root.fieldName(), units, targets -> {
-            for (var branch : root.branches()) {
-                targets.add(units.typeClass(branch.typeName()));
-            }
-            for (var branch : root.branches()) {
-                if (branch.condition() != null) {
-                    targets.add(units.participantConditionMethod(root.parentType(), root.fieldName(),
-                        branch.typeName()).owner());
-                }
-            }
-        });
     }
 
     /**

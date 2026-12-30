@@ -608,7 +608,7 @@ class FieldBuilder {
      *
      * <p>Ranges over the table-bound participants only, which is the same set
      * {@link #lowerParticipantFilters} lowers and the same set
-     * {@code MultiTablePolymorphicEmitter} narrows to before building stage 1. A
+     * {@code ParticipantsPage} and {@code ChildLoadEmitter} narrow to before building stage 1. A
      * {@link ParticipantRef.Unbound} participant (an {@code @error} or nesting member of a
      * directiveless interface / union) has no table, no node type, and no branch, so it is absent
      * from the candidate list by construction rather than by omission; demanding that every
@@ -1272,7 +1272,7 @@ class FieldBuilder {
 
     /**
      * Returns the name of the first filter argument whose extraction the multitable branch emitter
-     * ({@code MultiTablePolymorphicEmitter.branchFilterWhere}) cannot emit, or {@code null} if every
+     * ({@code ParticipantsPage} and {@code ChildLoadEmitter}) cannot emit, or {@code null} if every
      * filter is branch-safe. The branch path reuses the single-table condition-term emission with
      * the enclosing fetcher class's {@code CompositeDecodeHelperRegistry} and the pre-declared lift
      * locals threaded through it, and supports {@code Direct}, {@code EnumValueOf},
@@ -1304,7 +1304,7 @@ class FieldBuilder {
     }
 
     /**
-     * The polymorphic branch emitter ({@code MultiTablePolymorphicEmitter.branchFilterWhere}) emits
+     * The polymorphic branch emitters ({@code ParticipantsPage} and {@code ChildLoadEmitter}) emit
      * a filter term with the plumbing threaded through it (the enclosing fetcher
      * class's {@code CompositeDecodeHelperRegistry}, pre-declared {@code <name>Keys} /
      * lifted-outer locals, and FK-target aliases); each arm below states whether the corresponding
@@ -1336,11 +1336,11 @@ class FieldBuilder {
             // Branch-safe: the shared arm emits the DSL.val(raw, col.getDataType()).getValue()
             // coercion, and the branch path pre-declares the shared <name>Keys local (deduped
             // across participants) ahead of the stage-1 union
-            // (MultiTablePolymorphicEmitter.declareFilterPlumbing); the nested-leaf form is a
+            // (the participant condition method); the nested-leaf form is a
             // self-contained traversal-plus-coercion expression needing no local at all.
             case CallSiteExtraction.JooqConvert ignored -> true;
             // Branch-safe: the enclosing <Type>Fetchers class's CompositeDecodeHelperRegistry is
-            // threaded through branchFilterWhere, so a NodeId-decoded filter arg lifts its decode
+            // threaded through the participant condition call, so a NodeId-decoded filter arg lifts its decode
             // helper onto the class hosting the branch call site, both top-level and as a
             // NestedInputField leaf via the recursion above.
             case CallSiteExtraction.NodeIdDecodeKeys ignored -> true;
@@ -6294,7 +6294,7 @@ class FieldBuilder {
      *       disambiguation and same-table self-FK). A multi-hop FK chain, or a route carrying a
      *       condition (predicate) hop, lowers to
      *       {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation}; both
-     *       arms are emittable by {@code MultiTablePolymorphicEmitter} in all three cardinality
+     *       arms are emittable by {@code ParticipantsPage} and {@code ChildLoadEmitter} in all three cardinality
      *       forms.</li>
      *   <li><b>Rule 1b</b>: a same-table participant with no {@code @referenceFor} rides its
      *       table's one self-referencing key by cardinality; with none the auto-path is empty, a
@@ -6409,7 +6409,7 @@ class FieldBuilder {
      * {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation} (the branch
      * joins real tables): a multi-hop FK chain through intermediate join tables and any
      * route carrying a condition ({@link On.Predicate}) hop. Both arms are emittable
-     * by {@code MultiTablePolymorphicEmitter} in all three cardinality forms.
+     * by {@code ParticipantsPage} and {@code ChildLoadEmitter} in all three cardinality forms.
      *
      * <p>A list over a participant reached by a key the parent holds, and a condition beside a first
      * hop's key, are refused by the store before the walk reads the field; see

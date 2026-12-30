@@ -11,7 +11,6 @@ import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.ScalarTypeResolver;
 import no.sikt.graphitron.model.schema.OneOfDirectiveSdl;
 import no.sikt.graphitron.emit.ErrorMappingsEmitter;
-import no.sikt.graphitron.rewrite.generators.MultiTablePolymorphicEmitter;
 import no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
@@ -82,8 +81,9 @@ public final class GraphitronSchemaClassGenerator {
 
     /**
      * Synthetic result-set column carrying the participant typename, read off the jOOQ
-     * {@code Record} inside the emitted polymorphic {@code typeResolver}. The writer is
-     * {@link MultiTablePolymorphicEmitter}; the literal's one home is
+     * {@code Record} inside the emitted polymorphic {@code typeResolver}. The writers are
+     * {@link no.sikt.graphitron.emit.ParticipantsPage} and {@link no.sikt.graphitron.emit.ChildLoadEmitter};
+     * the literal's one home is
      * {@link no.sikt.graphitron.command.ReservedAliases#TYPENAME} and this constant is this
      * generator's read of it. Distinct from the federation {@code _entities} resolver below,
      * which reads the GraphQL introspection {@code __typename} straight off the gateway's
@@ -204,7 +204,7 @@ public final class GraphitronSchemaClassGenerator {
                 // also projected by the participant $project, and a bare read of the column name matches
                 // both ambiguously. The alias is distinct from any real column, so the read is unambiguous.
                 cb.addStatement("String discriminatorValue = record.get($T.field($T.name($S)), String.class)",
-                    JOOQ_DSL, JOOQ_DSL, MultiTablePolymorphicEmitter.DISCRIMINATOR_COLUMN);
+                    JOOQ_DSL, JOOQ_DSL, no.sikt.graphitron.command.ReservedAliases.DISCRIMINATOR);
                 cb.add("return switch (discriminatorValue) {\n").indent();
                 routes.forEach((value, type) ->
                     cb.add("case $S -> env.getSchema().getObjectType($S);\n", value, type));

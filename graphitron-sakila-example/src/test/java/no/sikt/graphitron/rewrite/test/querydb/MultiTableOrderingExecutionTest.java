@@ -34,7 +34,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * staff member, or that stayed in primary-key order, fails. It ties across participants on
  * {@code store_id} (store 1 holds customers 1, 2, 4 and staff 1; store 2 holds customers 3, 5 and
  * staff 2), and customer 1 and staff 1 share the key value 1 besides, which is what the appended
- * key-column / {@code __typename} tiebreakers are for.
+ * {@code __typename} / key-column tiebreakers are for: Graphitron 9.4's order, by the type's name and
+ * then the key, follows every stated order.
  *
  * <p>{@code PagedItem = PagedA | PagedB} carries a two-column key {@code (k1, k2)}. The union
  * orders and seeks on the key columns themselves, so {@code (1, 10)} sorts after {@code (1, 3)}:
@@ -76,11 +77,11 @@ class MultiTableOrderingExecutionTest {
     /** The seed in {@code last_name} order. */
     private static final List<String> BY_LAST_NAME = List.of("C5", "S1", "C2", "C4", "C1", "S2", "C3");
 
-    /** The seed in {@code store_id} order, ties broken by the key and then the typename. */
-    private static final List<String> BY_STORE = List.of("C1", "S1", "C2", "C4", "S2", "C3", "C5");
+    /** The seed in {@code store_id} order, ties broken by the typename and then the key. */
+    private static final List<String> BY_STORE = List.of("C1", "C2", "C4", "S1", "C3", "C5", "S2");
 
-    /** The primary-key order, the typename breaking the {@code 1 = 1} tie. */
-    private static final List<String> BY_KEY = List.of("C1", "S1", "C2", "S2", "C3", "C4", "C5");
+    /** The primary-key order, Graphitron 9.4's: by typename, then by key. */
+    private static final List<String> BY_KEY = List.of("C1", "C2", "C3", "C4", "C5", "S1", "S2");
 
     /** The display-name seed in {@code display_name} order: Aas, Berg, Dahl, Lie, Vik. */
     private static final List<String> BY_DISPLAY_NAME = List.of("A2", "P2", "A1", "P3", "P1");
@@ -223,8 +224,9 @@ class MultiTableOrderingExecutionTest {
             ... on ConverterCampus { campusId }
             ... on ConverterSite { siteId }
             """;
+        // Campus 2 and 3 and site 2 tie on 1120: by the type's name, then the key.
         var expected = List.of("ConverterCampus1", "ConverterSite1", "ConverterCampus2",
-            "ConverterSite2", "ConverterCampus3");
+            "ConverterCampus3", "ConverterSite2");
         assertThat(pageForward("converterPlacesConnection", "", 2, place)).containsExactlyElementsOf(expected);
         assertThat(pageBackward("converterPlacesConnection", "", 2, place)).containsExactlyElementsOf(expected);
     }
@@ -239,14 +241,14 @@ class MultiTableOrderingExecutionTest {
 
     /**
      * The implicit primary-key order over composite keys: paging forward and backward visits every
-     * row exactly once in {@code (k1, k2, __typename)} order, and the forward walk ends on a page
+     * row exactly once in Graphitron 9.4's {@code (__typename, k1, k2)} order, and the forward walk ends on a page
      * reporting {@code hasNextPage: false}. PostgreSQL would order a JSON rendering of the key the
      * same way, so this covers the plain-column shape rather than reproducing the dialect defect;
      * {@code B-1-10} after {@code B-1-3} is the row a text comparison would misplace.
      */
     @Test
     void connection_overCompositeKeys_pagesInKeyOrder_forwardAndBackward() {
-        var expected = List.of("A-1-1", "B-1-1", "A-1-2", "B-1-3", "B-1-10", "A-2-1", "B-3-1");
+        var expected = List.of("A-1-1", "A-1-2", "A-2-1", "B-1-1", "B-1-3", "B-1-10", "B-3-1");
         assertThat(pageForward("pagedItems", "", 2, PAGED_ITEM)).containsExactlyElementsOf(expected);
         assertThat(pageBackward("pagedItems", "", 2, PAGED_ITEM)).containsExactlyElementsOf(expected);
     }

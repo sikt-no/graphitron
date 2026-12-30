@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Execution-tier coverage for self-referencing foreign-key orientation on a
  * <em>multi-table</em> polymorphic child field (the {@code @referenceFor} path through
- * {@code MultiTablePolymorphicEmitter}). This case must be pinned by an execution test:
+ * {@code ChildLoadEmitter}). This case must be pinned by an execution test:
  * both columns live on the same table and a flipped orientation is silently wrong data.
  * It is the regression guard for a review finding where
  * {@code FieldBuilder.resolveChildPolymorphicJoinPaths} used to resolve every {@code @referenceFor}

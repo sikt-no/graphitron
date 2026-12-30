@@ -198,131 +198,6 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * A root over several tables as the store states it: its participants and their tables, each
-     * branch filtered by its table's condition method as its stored signature calls it, each node-id
-     * argument its participants decode as different node types guarded before the branches read, and its rows in the order the store states, else in key order, then by type: a list or
-     * a record, or a connection paging by the store's page size.
-     */
-    private static List<MethodSpec> storeMultiTableMethods(TypeFetcherEmissionContext ctx,
-            no.sikt.graphitron.emit.RootQuery.MultiTable multiTable, CompositeDecodeHelperRegistry registry,
-            String outputPackage) {
-        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
-        var participants = new ArrayList<no.sikt.graphitron.rewrite.model.ParticipantRef>();
-        var byType = new LinkedHashMap<String, no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound>();
-        var glue = new LinkedHashMap<String, no.sikt.graphitron.command.GlueCall>();
-        for (var branch : multiTable.branches()) {
-            var participant = new no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound(branch.typeName(),
-                branch.table(), null, List.of());
-            participants.add(participant);
-            byType.put(branch.typeName(), participant);
-            if (branch.condition() != null) {
-                glue.put(branch.typeName(), new no.sikt.graphitron.command.GlueCall(
-                    units.participantConditionMethod(multiTable.parentType(), multiTable.fieldName(), branch.typeName()),
-                    branch.condition().takesContext(), branch.condition().takesSession()));
-            }
-        }
-        var ordering = Optional.ofNullable(multiTable.ordered()).map(ordered -> orderingOf(ordered, byType));
-        var branchWhere = MultiTablePolymorphicEmitter.BranchWhere.ofGlue(glue);
-        // Each node-id argument the participants decode as different node types, by the decode helper
-        // each one's node type mints beside the encoder, as the node types' own decodes are named.
-        var encoder = ClassName.get(outputPackage + ".util",
-            no.sikt.graphitron.rewrite.generators.util.NodeIdEncoderClassGenerator.CLASS_NAME);
-        var dispatches = multiTable.dispatches().stream().map(dispatch -> {
-            var decodes = new LinkedHashMap<String, no.sikt.graphitron.rewrite.model.HelperRef.Decode>();
-            dispatch.byParticipant().forEach((participant, decode) -> decodes.put(participant,
-                new no.sikt.graphitron.rewrite.model.HelperRef.Decode(encoder,
-                    no.sikt.graphitron.emit.NodeIdHelperNames.decode(decode.nodeType()), decode.keyColumns(),
-                    decode.typeId(), decode.table())));
-            return new no.sikt.graphitron.rewrite.model.NodeIdArgDispatch(dispatch.argument(), dispatch.list(), decodes);
-        }).toList();
-        if (multiTable.pageSize() != null) {
-            return MultiTablePolymorphicEmitter.emitRootConnectionMethods(ctx, multiTable.parentType(),
-                multiTable.fieldName(), participants, branchWhere, dispatches, registry, multiTable.pageSize(), ordering,
-                outputPackage, ctx.connectionAt(multiTable.parentType(), multiTable.fieldName()));
-        }
-        return MultiTablePolymorphicEmitter.emitMethods(ctx, multiTable.parentType(), multiTable.fieldName(),
-            participants, branchWhere, dispatches, registry, multiTable.list(), ordering, outputPackage);
-    }
-
-    /**
-     * The store's order of a root over several tables as the emitter takes it: one slot per primary-key
-     * position, one per distinct set of the participants' columns its orders sort by, and each order on
-     * the slots, or on the keys where it reads every table's own key.
-     */
-    static no.sikt.graphitron.rewrite.model.PolymorphicOrdering orderingOf(
-            no.sikt.graphitron.emit.RootQuery.Ordered ordered,
-            Map<String, no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound> byType) {
-        var participants = List.copyOf(byType.values());
-        var key = new ArrayList<no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Slot>();
-        int arity = participants.getFirst().table().primaryKeyColumns().size();
-        for (int i = 0; i < arity; i++) {
-            var columns = new LinkedHashMap<no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound,
-                no.sikt.graphitron.model.jooq.ColumnRef>();
-            for (var participant : participants) {
-                columns.put(participant, participant.table().primaryKeyColumns().get(i));
-            }
-            key.add(new no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Slot(i,
-                participants.getFirst().table().primaryKeyColumns().get(i).columnClass(), columns, false));
-        }
-        var slots = new ArrayList<no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Slot>();
-        var named = new ArrayList<no.sikt.graphitron.rewrite.model.PolymorphicOrdering.SlotOrder>();
-        for (var order : ordered.named()) {
-            named.add(slotOrderOf(order, byType, slots));
-        }
-        var base = slotOrderOf(ordered.base(), byType, slots);
-        var argument = ordered.argument();
-        var surface = argument == null
-            ? (no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Surface)
-                new no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Surface.Fixed()
-            : new no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Surface.Argument(argument.name(),
-                argument.inputType(), argument.nonNull(), argument.sortField(),
-                argument.directionField());
-        return new no.sikt.graphitron.rewrite.model.PolymorphicOrdering(participants, surface, key, slots, named,
-            base);
-    }
-
-    /** One stored order on the slots, adding a slot for each set of the participants' columns not seen yet. */
-    private static no.sikt.graphitron.rewrite.model.PolymorphicOrdering.SlotOrder slotOrderOf(
-            no.sikt.graphitron.emit.RootQuery.Order order,
-            Map<String, no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound> byType,
-            List<no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Slot> slots) {
-        if (order.keyDirection() != null) {
-            var direction = no.sikt.graphitron.rewrite.model.OrderBySpec.SortDirection.valueOf(order.keyDirection());
-            return new no.sikt.graphitron.rewrite.model.PolymorphicOrdering.SlotOrder.OnPrimaryKey(order.name(),
-                direction, direction == no.sikt.graphitron.rewrite.model.OrderBySpec.SortDirection.ASC);
-        }
-        var entries = new ArrayList<no.sikt.graphitron.rewrite.model.PolymorphicOrdering.SlotEntry>();
-        boolean uniformAsc = true;
-        for (var position : order.positions()) {
-            var columns = new LinkedHashMap<no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound,
-                no.sikt.graphitron.model.jooq.ColumnRef>();
-            boolean nullable = false;
-            for (var entry : position.keyByType().entrySet()) {
-                columns.put(byType.get(entry.getKey()), entry.getValue().column());
-                nullable |= entry.getValue().nullable();
-            }
-            int ordinal = -1;
-            for (var slot : slots) {
-                if (slot.columnByParticipant().equals(columns)) {
-                    ordinal = slot.ordinal();
-                    break;
-                }
-            }
-            if (ordinal < 0) {
-                ordinal = slots.size();
-                slots.add(new no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Slot(ordinal,
-                    columns.firstEntry().getValue().columnClass(), columns, nullable));
-            }
-            var direction = no.sikt.graphitron.rewrite.model.OrderBySpec.SortDirection.valueOf(position.direction());
-            uniformAsc &= direction == no.sikt.graphitron.rewrite.model.OrderBySpec.SortDirection.ASC;
-            entries.add(new no.sikt.graphitron.rewrite.model.PolymorphicOrdering.SlotEntry(ordinal, direction,
-                position.collation()));
-        }
-        return new no.sikt.graphitron.rewrite.model.PolymorphicOrdering.SlotOrder.OnSlots(order.name(), entries,
-            uniformAsc);
-    }
-
-    /**
      * The launcher relation a nesting-reached type's class renders from. The run's relation
      * leaves the type's fields out (its schema walk visits flat coordinates only), so the rows
      * are minted from the fields themselves, while the carrier-routing fact is the run's own: the
@@ -738,6 +613,11 @@ public class TypeFetcherGenerator {
             if (emitRootRead(ctx, builder, launchers, rootFrames, field, outputPackage)) {
                 continue;
             }
+            // A root over participants on tables of their own the store states whole, rendered as a
+            // child's read over them is.
+            if (emitMultiTableRoot(ctx, builder, rootFrames, field, outputPackage)) {
+                continue;
+            }
             // A child connection the store loads, its keyed page rendered off the store's values,
             // launched through no row, whatever leaf the walk gave its field.
             if (emitChildLoad(ctx, builder, launchers, rootFrames.tenantType(), field.parentTypeName(), field.name(),
@@ -847,44 +727,14 @@ public class TypeFetcherGenerator {
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
                         .render(interfaceRow, launchers.carrierDsl(), ctx.connections(), ctx.argPathHelpers()));
                 }
-                case QueryField.QueryInterfaceField f -> {
-                    var participantFilters = participantFiltersByTypename(f.participantFilters());
-                    var multiTable = launchers.multiTableFor(f.parentTypeName(), f.name());
-                    if (multiTable.isPresent()) {
-                        storeMultiTableMethods(ctx, multiTable.get(), registry, outputPackage).forEach(builder::addMethod);
-                    } else if (f.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection conn) {
-                        MultiTablePolymorphicEmitter
-                            .emitRootConnectionMethods(ctx, f.parentTypeName(), f.name(), f.participants(), participantFilters,
-                                f.nodeIdArgDispatches(), registry, conn.defaultPageSize(), f.ordering(), outputPackage,
-                                ctx.connectionAt(f.parentTypeName(), f.name()))
-                            .forEach(builder::addMethod);
-                    } else {
-                        MultiTablePolymorphicEmitter
-                            .emitMethods(ctx, f.parentTypeName(), f.name(), f.participants(), participantFilters,
-                                f.nodeIdArgDispatches(), registry, f.returnType().wrapper().isList(), f.ordering(),
-                                outputPackage)
-                            .forEach(builder::addMethod);
-                    }
-                }
-                case QueryField.QueryUnionField f -> {
-                    var participantFilters = participantFiltersByTypename(f.participantFilters());
-                    var multiTable = launchers.multiTableFor(f.parentTypeName(), f.name());
-                    if (multiTable.isPresent()) {
-                        storeMultiTableMethods(ctx, multiTable.get(), registry, outputPackage).forEach(builder::addMethod);
-                    } else if (f.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection conn) {
-                        MultiTablePolymorphicEmitter
-                            .emitRootConnectionMethods(ctx, f.parentTypeName(), f.name(), f.participants(), participantFilters,
-                                f.nodeIdArgDispatches(), registry, conn.defaultPageSize(), f.ordering(), outputPackage,
-                                ctx.connectionAt(f.parentTypeName(), f.name()))
-                            .forEach(builder::addMethod);
-                    } else {
-                        MultiTablePolymorphicEmitter
-                            .emitMethods(ctx, f.parentTypeName(), f.name(), f.participants(), participantFilters,
-                                f.nodeIdArgDispatches(), registry, f.returnType().wrapper().isList(), f.ordering(),
-                                outputPackage)
-                            .forEach(builder::addMethod);
-                    }
-                }
+                // A root over participants on tables of their own renders from the store, which
+                // states every one whole or refuses it, so one reaching here is a generator bug.
+                case QueryField.QueryInterfaceField f -> throw new IllegalStateException(
+                    "Graphitron generator bug (root over participants): the store states " + f.parentTypeName() + "."
+                    + f.name() + " no root over participants on tables of their own, where it states every one whole");
+                case QueryField.QueryUnionField f -> throw new IllegalStateException(
+                    "Graphitron generator bug (root over participants): the store states " + f.parentTypeName() + "."
+                    + f.name() + " no root over participants on tables of their own, where it states every one whole");
                 // Both @routine-writing shapes render from their store rows, a frame around a body.
                 // What rides beside them are per-class collectors (the arg-path helpers, the
                 // request-context seam), drains rather than decisions: an
@@ -937,35 +787,14 @@ public class TypeFetcherGenerator {
                 // read + NodeId encode is likewise reified by FetcherEmitter.bind into a named env
                 // method, collected below. No-op arm here.
                 case ChildField.SingleRecordIdField ignored -> { }
-                // Inline polymorphic children: a list or record over participants on tables of
-                // their own is the store's load; the connection form emits the root fetcher
-                // shape with no filters.
-                case ChildField.InterfaceField f -> {
-                    if (f.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection conn) {
-                        MultiTablePolymorphicEmitter
-                            .emitRootConnectionMethods(ctx, f.parentTypeName(), f.name(), f.participants(), Map.of(),
-                                List.of(), registry, conn.defaultPageSize(), java.util.Optional.empty(), outputPackage,
-                                ctx.connectionAt(f.parentTypeName(), f.name()))
-                            .forEach(builder::addMethod);
-                    } else {
-                        throw new IllegalStateException("Graphitron generator bug: the store loads every list or single"
-                            + " record over participants on tables of their own, " + f.parentTypeName() + "." + f.name()
-                            + " among them, so no inline read of the walk's reaches it");
-                    }
-                }
-                case ChildField.UnionField f -> {
-                    if (f.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection conn) {
-                        MultiTablePolymorphicEmitter
-                            .emitRootConnectionMethods(ctx, f.parentTypeName(), f.name(), f.participants(), Map.of(),
-                                List.of(), registry, conn.defaultPageSize(), java.util.Optional.empty(), outputPackage,
-                                ctx.connectionAt(f.parentTypeName(), f.name()))
-                            .forEach(builder::addMethod);
-                    } else {
-                        throw new IllegalStateException("Graphitron generator bug: the store loads every list or single"
-                            + " record over participants on tables of their own, " + f.parentTypeName() + "." + f.name()
-                            + " among them, so no inline read of the walk's reaches it");
-                    }
-                }
+                // Inline polymorphic children: every read over participants on tables of their own
+                // is the store's.
+                case ChildField.InterfaceField f -> throw new IllegalStateException("Graphitron generator bug: the store"
+                    + " reads every connection, list or single record over participants on tables of their own, "
+                    + f.parentTypeName() + "." + f.name() + " among them, so no inline read of the walk's reaches it");
+                case ChildField.UnionField f -> throw new IllegalStateException("Graphitron generator bug: the store"
+                    + " reads every connection, list or single record over participants on tables of their own, "
+                    + f.parentTypeName() + "." + f.name() + " among them, so no inline read of the walk's reaches it");
                 case ChildField.BatchedInterfaceField f -> throw new IllegalStateException("Graphitron generator bug: the store"
                     + " loads every connection, list or single record over participants on tables of their own, "
                     + f.parentTypeName() + "." + f.name() + " among them, so no batched read of the walk's reaches it");
@@ -1048,9 +877,6 @@ public class TypeFetcherGenerator {
 
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.GRAPHITRON_CONTEXT)) {
             builder.addMethod(buildGraphitronContextHelper(outputPackage));
-        }
-        if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.WITHOUT_GENERATOR)) {
-            builder.addMethod(MultiTablePolymorphicEmitter.buildWithoutGeneratorHelper());
         }
         if (ctx.isRequested(TypeFetcherEmissionContext.HelperKind.OUTBOX_JSON_VALUE)) {
             builder.addMethod(no.sikt.graphitron.emit.OutboxEmitter.jsonValueHelper());
@@ -1300,6 +1126,46 @@ public class TypeFetcherGenerator {
             connection, rootFrames.frameFor(field.parentTypeName(), field.name()), rootFrames.tenantType(),
             outputPackage));
         var rendered = no.sikt.graphitron.emit.RootReadEmitter.render(root, names, connection);
+        builder.addMethod(rendered.body());
+        rendered.helpers().forEach(builder::addMethod);
+        return true;
+    }
+
+    /**
+     * Renders the root over participants on tables of their own at {@code field}'s coordinate where the
+     * store states it whole: the frame around a call to the body {@link no.sikt.graphitron.emit.ParticipantsPage}
+     * renders, and the body's lookups. Whether it does is the store's answer, so no leaf the walk gave
+     * the field is consulted.
+     */
+    private static boolean emitMultiTableRoot(TypeFetcherEmissionContext ctx, TypeSpec.Builder builder,
+            no.sikt.graphitron.emit.RootFrame.Rows rootFrames, GraphitronField field, String outputPackage) {
+        var found = rootFrames.participantsAt(field.parentTypeName(), field.name());
+        if (found.isEmpty()) {
+            return false;
+        }
+        var root = found.get();
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var names = rootReadNames(units, outputPackage);
+        var connection = root.pageSize() == null ? null
+            : ctx.connections().at(field.parentTypeName(), field.name());
+        var framed = rootFrames.frameFor(field.parentTypeName(), field.name()).orElseThrow(() -> new IllegalStateException(
+            "Graphitron generator bug (root over participants): the store reads " + root.coordinate()
+            + " whole and states no frame for it; the queries have drifted"));
+        var fetchers = units.fetchers(root.parentType());
+        var frameConnection = no.sikt.graphitron.emit.FrameConnections.of(framed.frame(), framed.connection(), false,
+            rootFrames.tenantType(), routing(outputPackage), field.parentTypeName() + "." + field.name());
+        // A scattered root answers every tenant's rows, each stamped with its tenant, and a marker for
+        // each tenant that failed.
+        TypeName valueType = frameConnection instanceof no.sikt.graphitron.emit.FrameEmitter.Connection.Scattered
+            ? ParameterizedTypeName.get(ClassName.get(List.class), ClassName.get(Object.class))
+            : no.sikt.graphitron.emit.ParticipantsPage.valueTypeOf(root, names, connection);
+        builder.addMethod(no.sikt.graphitron.emit.FrameEmitter.render(framed.frame(), field.name(), valueType,
+            new no.sikt.graphitron.emit.FrameEmitter.Body.LauncherCall(
+                ClassName.get(fetchers.packageName(), fetchers.simpleName()),
+                names.launcherMethod(root.parentType(), root.fieldName())),
+            frameRuntime(ctx, units), true, false, frameConnection));
+        var rendered = no.sikt.graphitron.emit.ParticipantsPage.root(root, names, connection,
+            framed.connection().isPresent());
         builder.addMethod(rendered.body());
         rendered.helpers().forEach(builder::addMethod);
         return true;
@@ -1811,19 +1677,6 @@ public class TypeFetcherGenerator {
     }
 
 
-    /**
-     * Projects a multi-table polymorphic field's per-participant filter carriers into the
-     * typename-keyed map the {@link MultiTablePolymorphicEmitter} branch loops consume, mirroring the
- * typename-keyed {@code participantJoinPaths} the same loops already take.
-     */
-    private static Map<String, List<WhereFilter>> participantFiltersByTypename(
-            List<ParticipantFilters> participantFilters) {
-        var byTypename = new LinkedHashMap<String, List<WhereFilter>>();
-        for (var pf : participantFilters) {
-            byTypename.put(pf.participant().typeName(), pf.filters());
-        }
-        return byTypename;
-    }
 
     private static CodeBlock buildConditionCall(QueryField.QueryTableField qtf, String srcAlias, String outputPackage) {
         return buildConditionCall(qtf.parentTypeName(), qtf.name(), qtf.filters(), srcAlias, outputPackage);

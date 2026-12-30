@@ -272,18 +272,16 @@ class ConnectionProducersExecutionTest {
         return DSL.using(SQLDialect.POSTGRES).newRecord(DSL.field(DSL.name("film_id"), Integer.class)).values(id);
     }
 
-    /** The key and type an occupant's cursor decodes back to, as {@code Customer 2}. */
-    private static String occupantOf(String cursor) {
-        Field<?>[] seek = ConnectionHelper.decodeCursor(cursor, List.of(
-            DSL.field(DSL.name("__pk0__"), Integer.class), DSL.field(DSL.name("__typename"), String.class)));
-        return ((Param<?>) seek[1]).getValue() + " " + ((Param<?>) seek[0]).getValue();
-    }
-
     /** The occupant a node is, read off the type and key the producer selected it by. */
     private static String occupantOf(Record node) {
         return node.get("__typename", String.class) + " " + node.get("__pk0__", Integer.class);
     }
 
+    /**
+     * The store's root over participants each on a table of its own pages in Graphitron 9.4's order,
+     * as a child's batched load does: by the participant's name, then its row's key, its cursor 9.4's.
+     * Addresses 2 and 3 hold customers 2, 3 and 5 and staff 1 and 2.
+     */
     @Test
     void thePolymorphicRootProducerBuildsItsConnection_andCountsOnlyWhenRead() {
         var statements = new AtomicInteger();
@@ -296,14 +294,15 @@ class ConnectionProducersExecutionTest {
         var result = QueryFetchers.occupants(env);
         assertThat(result.getErrors()).isEmpty();
         Connections.QueryOccupantsConnection page = result.getData();
-        assertThat(statements).as("the keys are one statement and each participant type's rows one more")
+        // The page reads one row past its size, staff 1, which tells it a next page exists.
+        assertThat(statements).as("the page is one statement and each participant its rows reach one more")
             .hasValue(3);
 
         var edges = page.edges();
-        assertThat(edges.stream().map(e -> occupantOf(e.cursor())).toList())
-            .containsExactly("Staff 1", "Customer 2", "Staff 2");
+        assertThat(edges.stream().map(e -> typedOccupantOf(e.cursor())).toList())
+            .containsExactly("Customer 2", "Customer 3", "Customer 5");
         assertThat(edges.stream().map(e -> occupantOf(e.node())).toList())
-            .containsExactly("Staff 1", "Customer 2", "Staff 2");
+            .containsExactly("Customer 2", "Customer 3", "Customer 5");
         var info = page.pageInfo();
         assertThat(info.hasNextPage()).isTrue();
         assertThat(info.hasPreviousPage()).isFalse();
@@ -314,11 +313,11 @@ class ConnectionProducersExecutionTest {
         assertThat(page.totalCount(env)).isEqualTo(5);
         assertThat(statements).as("reading the count runs it once").hasValue(4);
 
-        // The next page, after the last cursor: the two customers left, with a page behind them.
+        // The next page, after the last cursor: the two staff members left, with a page behind them.
         arguments.put("after", info.endCursor());
         Connections.QueryOccupantsConnection next = QueryFetchers.occupants(env(dsl, arguments)).getData();
         assertThat(next.edges().stream().map(e -> occupantOf(e.node())).toList())
-            .containsExactly("Customer 3", "Customer 5");
+            .containsExactly("Staff 1", "Staff 2");
         assertThat(next.pageInfo().hasNextPage()).isFalse();
         assertThat(next.pageInfo().hasPreviousPage()).isTrue();
     }

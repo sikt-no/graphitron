@@ -11,7 +11,7 @@ import org.jooq.DSLContext;
  *
  * <p>Structurally identical to {@link AddressOccupantCarrierService} except the carrier is nested,
  * so its binary name carries a {@code $}. This is the only compiling witness for
- * {@code FieldBuilder.derivePolymorphicHubSource} → {@code MultiTablePolymorphicEmitter
+ * {@code FieldBuilder.derivePolymorphicHubSource} → {@code ChildLoadEmitter
  * .buildScalarPerParentFetcher} on a nested carrier: the emitted cast to the parent backing class
  * must spell {@code Outer.Nested}, not {@code Outer$Nested}, or {@code mvn install -Plocal-db} fails
  * at the {@code graphitron-sakila-example} compile gate.

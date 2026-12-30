@@ -262,19 +262,14 @@ public final class LauncherCommands {
         var emittedRoots = new java.util.LinkedHashMap<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted>();
         // And each node fetcher the store states, whose root method is rendered from it.
         var nodeFetchers = new java.util.LinkedHashMap<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.NodeFetcher>();
-        // And each root over several tables the store states, whose participants are read from it.
-        var multiTables = new java.util.LinkedHashMap<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.MultiTable>();
         for (var root : roots.values()) {
             if (root instanceof no.sikt.graphitron.emit.RootQuery.Emitted emitted) {
                 emittedRoots.put(FieldCoordinates.coordinates(emitted.parentType(), emitted.fieldName()), emitted);
             } else if (root instanceof no.sikt.graphitron.emit.RootQuery.NodeFetcher node) {
                 nodeFetchers.put(FieldCoordinates.coordinates(node.parentType(), node.fieldName()), node);
-            } else if (root instanceof no.sikt.graphitron.emit.RootQuery.MultiTable multiTable) {
-                multiTables.put(FieldCoordinates.coordinates(multiTable.parentType(), multiTable.fieldName()),
-                    multiTable);
             }
         }
-        return new LauncherRelation(rows, carrierDsl, connections, emittedRoots, nodeFetchers, multiTables,
+        return new LauncherRelation(rows, carrierDsl, connections, emittedRoots, nodeFetchers,
             batchedGlue, facets, childLoads);
     }
 
@@ -519,7 +514,7 @@ public final class LauncherCommands {
             }
         }
         return new LauncherRelation(rows, carrierDsl, connections, java.util.Map.of(), java.util.Map.of(),
-            java.util.Map.of(), batchedGlue, facets, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
+            batchedGlue, facets, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
     }
 
     /**

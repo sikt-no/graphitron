@@ -63,8 +63,8 @@ public sealed interface ReturnTypeRef
     /**
      * Multi-table polymorphic return: a GraphQL interface or union whose member types are each
      * backed by separate tables, or a Relay/Federation built-in field ({@code node},
-     * {@code _entities}). Interface and union fetchers are emitted by
-     * {@link no.sikt.graphitron.rewrite.generators.MultiTablePolymorphicEmitter}.
+     * {@code _entities}). A read over participants on tables of their own is emitted by
+     * {@link no.sikt.graphitron.emit.ParticipantsPage} and {@link no.sikt.graphitron.emit.ChildLoadEmitter}.
      */
     record PolymorphicReturnType(String returnTypeName, FieldWrapper wrapper) implements ReturnTypeRef {}
 }

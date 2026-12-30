@@ -7902,7 +7902,7 @@ class GraphQLQueryTest {
     @SuppressWarnings("unchecked")
     void documents_unionVariant_returnsSameShape() {
         // Document = Film | Actor exercises the union variant's wiring (QueryUnionField).
-        // MultiTablePolymorphicEmitter produces the same two-stage shape for both
+        // ChildLoadEmitter produces the same two-stage shape for both
         // QueryInterfaceField and QueryUnionField; this asserts the union form returns the
         // same row count and __typename routing as the interface form.
         Map<String, Object> data = execute("""
@@ -8155,21 +8155,21 @@ class GraphQLQueryTest {
     // ===== Composite-PK participants in connection mode =====
     //
     // pagedItems wraps `interface PagedItem` (PagedA + PagedB, both composite (Integer, Integer)
-    // PK) in @asConnection. Stage 1 orders and seeks the union on the key columns (k1, k2) then
-    // __typename, and the cursor carries one value per key column.
+    // PK) in @asConnection. Stage 1 orders and seeks the union in Graphitron 9.4's order, by
+    // __typename and then the key columns (k1, k2), and the cursor is 9.4's: the type's name and
+    // one value per key column.
     //
     // Seed (init.sql):
     //   paged_a (k1, k2, name): (1,1,'A-1-1'), (1,2,'A-1-2'), (2,1,'A-2-1')
     //   paged_b (k1, k2, name): (1,1,'B-1-1'), (1,3,'B-1-3'), (1,10,'B-1-10'), (3,1,'B-3-1')
     // Key order compares column by column, numerically: (1,1) < (1,2) < (1,3) < (1,10) < (2,1)
-    // < (3,1). With the typename tiebreaker, the global order is:
-    //   PagedA[1,1], PagedB[1,1], PagedA[1,2], PagedB[1,3], PagedB[1,10], PagedA[2,1], PagedB[3,1].
+    // < (3,1). After the type's name, the global order is:
+    //   PagedA[1,1], PagedA[1,2], PagedA[2,1], PagedB[1,1], PagedB[1,3], PagedB[1,10], PagedB[3,1].
 
     @Test
     @SuppressWarnings("unchecked")
     void pagedItemsConnection_firstPage_returnsFirstThreeAcrossCompositePkParticipants() {
-        // first: 3 returns the 3 lowest sort keys: PagedA[1,1], PagedB[1,1] (typename tiebreaker
-        // resolves the [1,1] tie alphabetically: 'PagedA' < 'PagedB'), PagedA[1,2].
+        // first: 3 returns every PagedA row, PagedA sorting before PagedB.
         Map<String, Object> data = execute("""
             { pagedItems(first: 3) {
                 nodes {
@@ -8184,7 +8184,7 @@ class GraphQLQueryTest {
         List<Map<String, Object>> nodes = (List<Map<String, Object>>) conn.get("nodes");
         assertThat(nodes).hasSize(3);
         assertThat(nodes).extracting(i -> i.get("__typename") + ":" + i.get("k1") + "," + i.get("k2"))
-            .containsExactly("PagedA:1,1", "PagedB:1,1", "PagedA:1,2");
+            .containsExactly("PagedA:1,1", "PagedA:1,2", "PagedA:2,1");
         var pageInfo = (Map<String, Object>) conn.get("pageInfo");
         assertThat(pageInfo.get("hasNextPage")).isEqualTo(true);
         assertThat(pageInfo.get("hasPreviousPage")).isEqualTo(false);
@@ -8193,9 +8193,9 @@ class GraphQLQueryTest {
     @Test
     @SuppressWarnings("unchecked")
     void pagedItemsConnection_afterCursor_returnsNextPage() {
-        // Page 1 (first: 3) + after endCursor → page 2 (first: 3) returns the next 3 by key.
-        // The cursor encodes the last row's key columns and type name, base64-wrapped via
-        // ConnectionHelper.encodeCursor; decodeCursor parses them back for the seek.
+        // Page 1 (first: 3) + after endCursor → page 2 (first: 3) returns the next 3.
+        // The cursor encodes the last row's type name and key columns, base64-wrapped via
+        // ConnectionHelper.encodeTypedCursor; decodeTypedCursor parses them back for the seek.
         Map<String, Object> page1Data = execute("""
             { pagedItems(first: 3) { pageInfo { endCursor } } }
             """);
@@ -8211,7 +8211,7 @@ class GraphQLQueryTest {
         assertThat(nodes2).hasSize(3);
         assertThat(nodes2).extracting(i -> i.get("__typename") + ":" + i.get("k1") + "," + i.get("k2"))
             .as("(1,10) sorts after (1,3), by key rather than by the text of the key")
-            .containsExactly("PagedB:1,3", "PagedB:1,10", "PagedA:2,1");
+            .containsExactly("PagedB:1,1", "PagedB:1,3", "PagedB:1,10");
         var pageInfo2 = (Map<String, Object>) conn2.get("pageInfo");
         // 7 total - 3 (page1) - 3 (page2) = 1 remaining → hasNextPage true.
         assertThat(pageInfo2.get("hasNextPage")).isEqualTo(true);
@@ -8508,6 +8508,75 @@ class GraphQLQueryTest {
         // The object as a database renders it, spaced, reads the same.
         assertThat(names(occupantsPage("first: 5, after: \"" + cursor94("{\"typeName\" : \"Customer\", \"fields\" : [5]}") + "\"")))
             .containsExactly("Jon");
+    }
+
+    /**
+     * A root over participants each on a table of its own pages as a child's does, its expectations
+     * read off v9.4.4's FetchMultiTableDBMethodGenerator and QueryHelper, which generate a root's
+     * page and a child's alike: ordered by the participant's name, then its row's key, column by
+     * column; the cursor 9.4's object. PagedA holds (1,1), (1,2), (2,1); PagedB (1,1), (1,3), (1,10),
+     * (3,1).
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void pagedItemsConnection_pagesAsGraphitron94() {
+        var first = pagedItemsPage("first: 2");
+        assertThat((List<Map<String, Object>>) first.get("edges"))
+            .extracting(e -> ((Map<String, Object>) e.get("node")).get("name"), e -> e.get("cursor"))
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple("A-1-1", cursor94("{\"typeName\":\"PagedA\",\"fields\":[1,1]}")),
+                org.assertj.core.groups.Tuple.tuple("A-1-2", cursor94("{\"typeName\":\"PagedA\",\"fields\":[1,2]}")));
+        // A cursor at a participant's last row, the next page starting on the next participant's,
+        // and one in the middle of its rows, (1,10) after (1,3).
+        assertThat(itemNames(pagedItemsPage("first: 2, after: \""
+                + cursor94("{\"typeName\":\"PagedA\",\"fields\":[2,1]}") + "\"")))
+            .containsExactly("B-1-1", "B-1-3");
+        assertThat(itemNames(pagedItemsPage("first: 5, after: \""
+                + cursor94("{\"typeName\" : \"PagedB\", \"fields\" : [1, 3]}") + "\"")))
+            .containsExactly("B-1-10", "B-3-1");
+        assertThat(itemNames(pagedItemsPage("last: 2, before: \""
+                + cursor94("{\"typeName\":\"PagedB\",\"fields\":[1,1]}") + "\"")))
+            .containsExactly("A-1-2", "A-2-1");
+    }
+
+    /**
+     * A root list over participants each on a table of its own, in Graphitron 9.4's order, by the
+     * participant's name and then the key: store 1 holds customers 1, 2 and 4 and staff 1, so the
+     * customers come first though staff 1 shares customer 1's key value.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void occupantsByStoreId_listsAsGraphitron94() {
+        var rows = (List<Map<String, Object>>) execute("{ occupantsByStoreId(storeId: [\"1\"]) { __typename"
+            + " ... on Customer { customerId } ... on Staff { staffId } } }").get("occupantsByStoreId");
+        assertThat(rows).extracting(r -> r.get("__typename") + ":" + (r.containsKey("customerId")
+                ? r.get("customerId") : r.get("staffId")))
+            .containsExactly("Customer:1", "Customer:2", "Customer:4", "Staff:1");
+    }
+
+    /**
+     * A root answering one participant's row, as Graphitron 9.4 read it: a store reaching several
+     * rows is refused rather than answered with one of them.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void occupantByStoreId_refusesASecondRow() {
+        var result = graphql.execute(Graphitron.newExecutionInput(dsl, "{}", "test-user")
+            .query("{ occupantByStoreId(storeId: \"1\") { __typename } }").build());
+        assertThat(result.getErrors()).as("a second row is refused").isNotEmpty();
+        assertThat(((Map<String, Object>) result.getData()).get("occupantByStoreId")).isNull();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> pagedItemsPage(String arguments) {
+        return (Map<String, Object>) execute("{ pagedItems(" + arguments + ") { edges { cursor node {"
+            + " ... on PagedA { name } ... on PagedB { name } } } } }").get("pagedItems");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> itemNames(Map<String, Object> page) {
+        return ((List<Map<String, Object>>) page.get("edges")).stream()
+            .map(e -> ((Map<String, Object>) e.get("node")).get("name")).toList();
     }
 
     @SuppressWarnings("unchecked")

@@ -25,13 +25,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>If a new emission site is legitimately added, update the expected count here; the
  * deliberate moment of
  * touching this test is the architectural review point the pin is designed to create.
- *
- * <p>Note: the dispatch and render pins don't cover {@link MultiTablePolymorphicEmitter}'s
- * batched fetcher family, which is its own emit family with its own structural axes. The
- * unified seam targets the service-permit rows-method shape (the SQL-shaped bodies render
- * through the launcher-command path); the polymorphic family reads its registration facts off
- * the batched leaves' {@code BatchKeyField} capability but keeps its own emission, which is
- * why {@code dataLoaderFactory_registrationHomes} names it as a distinct registration home.
  */
 @UnitTier
 class UnifiedEmissionPinsTest {
@@ -92,13 +85,11 @@ class UnifiedEmissionPinsTest {
     void dataLoaderFactory_registrationHomes() throws IOException {
         // The DataLoader-regime census: every source file (recursively under generators/) that
         // builds a loader through LoaderConstruction is a registration home, and the homes are
-        // named exactly so a new hand-rolled regime cannot hide. The three:
-        // DataLoaderFetcherEmitter (the unified seam; container-forked entry point),
-        // MultiTablePolymorphicEmitter (the batched polymorphic family's list and connection
-        // fetchers; positional-list by the batched leaves' constructor entailment), and
+        // named exactly so a new hand-rolled regime cannot hide. The two:
+        // DataLoaderFetcherEmitter (the unified seam; container-forked entry point) and
         // util/EntityFetcherDispatchClassGenerator (the entity loader per type, key alternative
         // and connection key that _entities reads through). The node lookup's loader is built in
-        // emit, by QueryNodeEmitter, outside this walk. A fourth match means a fourth regime: fold it
+        // emit, by QueryNodeEmitter, outside this walk. A third match means a third regime: fold it
         // through the seam or name it here deliberately.
         Pattern construction = Pattern.compile("LoaderConstruction\\s*\\.(positional|mapped)\\(");
         var homes = new java.util.TreeMap<String, Long>();

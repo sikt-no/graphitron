@@ -221,14 +221,19 @@ public final class RootQuery {
      * the client asks for none, {@code null} for a list or a record.
      */
     public record MultiTable(String coordinate, String parentType, String fieldName, boolean list,
-                             List<Branch> branches, Ordered ordered, Integer pageSize, List<Dispatch> dispatches)
+                             List<Branch> branches, List<PageValues.Typed> typed, Ordered ordered, Integer pageSize,
+                             List<Dispatch> dispatches)
             implements Result {
         public MultiTable {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(parentType, "parentType");
             Objects.requireNonNull(fieldName, "fieldName");
             branches = List.copyOf(branches);
+            typed = List.copyOf(typed);
             dispatches = List.copyOf(dispatches);
+            if (typed.size() != branches.size()) {
+                throw new IllegalArgumentException("a participant's selection for each branch of " + coordinate);
+            }
         }
     }
 
@@ -632,7 +637,8 @@ public final class RootQuery {
                 }
                 Integer pageSize = !connection ? null
                     : row.value18() != null ? row.value18() : ConnectionDefaults.defaultPageSize(maxPageSize);
-                out.put(at.coordinate(), multiTable(store, at, pageSize, signatures));
+                out.put(at.coordinate(), multiTable(store, at, pageSize, signatures, sessionTypes, row.value12(),
+                    row.value20()));
                 continue;
             }
             // Nor does a routine read reach participants a discriminator tells apart, of an interface
@@ -907,7 +913,8 @@ public final class RootQuery {
      * connection's page where the client asks for none, {@code null} for a list or a record.
      */
     private static Result multiTable(StoreHandle store, Producer at, Integer pageSize,
-                                     Map<List<String>, Signature> signatures) {
+                                     Map<List<String>, Signature> signatures, java.util.Set<String> sessionTypes,
+                                     String scope, String outcome) {
         var graph = store.graphName();
         String coordinate = at.coordinate();
         boolean connection = pageSize != null;
@@ -937,9 +944,9 @@ public final class RootQuery {
                 + coordinate + " a sort key down a path over several tables' rows, which"
                 + " SORT_KEY_ACROSS_PARTICIPANTS refuses");
         }
-        var rsc = GRAPHITRON_OCCURRENCE_READ_SCOPE;
-        if (store.dsl().fetchExists(rsc, rsc.GRAPH_NAME.eq(graph), rsc.COORDINATE.eq(coordinate),
-                rsc.SCOPE.in("TENANT", "ACROSS"))) {
+        // Held back as a root of one table is: a read across a tenant's tables and global ones, and a
+        // tenant's read the store states no connection for.
+        if ("ACROSS".equals(scope) && !"SCATTER".equals(outcome) || "TENANT".equals(scope) && outcome == null) {
             return new NotYet(coordinate, Reason.TENANTED);
         }
         var branches = new ArrayList<Branch>();
@@ -962,8 +969,9 @@ public final class RootQuery {
             return new NotYet(coordinate, Reason.NOT_ONE_TABLE);
         }
         return new MultiTable(coordinate, at.parentType(), at.fieldName(),
-            connection || "RECORD_LIST".equals(at.shape()), branches, ordered(store, coordinate, byBound, connection),
-            pageSize, dispatches);
+            connection || "RECORD_LIST".equals(at.shape()), branches,
+            branches.stream().map(b -> new PageValues.Typed(b.typeName(), sessionTypes.contains(b.typeName()))).toList(),
+            ordered(store, coordinate, byBound, connection), pageSize, dispatches);
     }
 
     /**
