@@ -2566,9 +2566,13 @@ the store is not, each emitter's query being its own.
       en global database så må vi bruke en dataloader for hver tenant og disse må bruke egne
       databaser. Dette kan vi avvise enn så lenge." So under a tenant's row the union or interface
       is read on that tenant's connection, and under a global row one whose members are a tenant's
-      tables is refused for now, wanting a loader per tenant. Not settled by it and asked again:
-      members that are all global tables under a tenant's row, which one global table reads at the
-      default source. The
+      tables is refused for now, wanting a loader per tenant. Asked again of members that are all global tables under a
+      tenant's row, he answered the same day: "Den globale tabellen kan leses fra den globale
+      basen." So those are read at the default source, as one global table is. Members mixing
+      global tables and a tenant's are named by neither answer; the planner reads them as a
+      deferral, a stored defect, the page being one `UNION ALL` on one connection. All of it is
+      the sidekick's after its reads off the parent, run with a connection per tenant before it
+      lands, and cleared with the R1274 session, whose the page is. The
       correction also refuses two forms accepted before, as their unpaged forms are: a page of a
       global table through a tenant's table (`TENANT_READ_ACROSS_SCOPES`) and a page of a tenant's
       rows under a global row with no key naming the tenant (`UNROUTED_CHILD`), so it lands
