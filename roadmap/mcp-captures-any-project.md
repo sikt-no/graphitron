@@ -34,6 +34,7 @@ Alf, 2026-12-30:
 
 - "I believe a lot of the details can be worked out over time and that a first mvp version can prove the concept quite simply and be a tremendous help for us wrt understanding the fs-plattform subgraphs etc."
 - "Notice that the MCP must be able to capture a graph in a given maven project independently of the current working directory. This flexibility will allow us to make use of the MCP to drive graphitron development with knowledge of our actual graphs."
+- Accepted when asked: `capture` starts a Maven process for now. R1283 records "The MCP also runs the model capture" and "The plugin should not have to run maven to bootstrap itself"; here the server starts without Maven and decides what to capture, and a Maven process does the reading until R1284 lands.
 
 ## User documentation (first-client check)
 
@@ -111,8 +112,6 @@ A new `graphs` tool lists each graph with its supergraph, directory, when it was
 - **Have a person fill the store and the server only read it.** Smaller, but the agent could not capture what it needs when it needs it.
 
 ## Open questions
-
-For Alf: R1283 records "The MCP also runs the model capture" and "The plugin should not have to run maven to bootstrap itself". Here the server starts without Maven and decides what to capture, and a Maven process does the reading until R1284 lands. Recommended: accept that as the interim.
 
 To try before implementing:
 
