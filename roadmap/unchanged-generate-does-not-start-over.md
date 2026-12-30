@@ -43,17 +43,19 @@ An earlier prototype kept the *fact store*, the database graphitron reads its in
 - the jars graphitron itself runs from, which the plugin adds from its class realm, so a new graphitron always generates
 - the JDK, by `PlatformClasses.stamp()`
 
-It is built from existing rules rather than beside them. A classpath entry is stamped by the rule `ClasspathSourceCapture.stampOf` holds, moved to where both can call it. A value is written by one encoder that walks records component by component, keeps a list's order, sorts a set and a map, and throws on a type it does not know. `StoreEntries.stampOf` goes over to that encoder and drops its list of parts.
+It is built from existing rules rather than beside them. A classpath entry is stamped by the rule `ClasspathSourceCapture.stampOf` holds, moved to where both can call it, with the one difference given below. A value is written by one encoder that walks records component by component, keeps a list's order, sorts a set and a map, and throws on a type it does not know. `StoreEntries.stampOf` goes over to that encoder and drops its list of parts.
+
+One list has an order nobody chose: `SchemaRecipe.extensions`, which the plugin copies out of a set. The order stops mattering at the type: `SchemaRecipe` sorts its extensions as it is made, so every caller, the encoder included, meets one order. They are a filter, and nothing reads their order.
 
 An input that cannot be stamped reads as changed.
 
-**The goal decides.** `GenerateMojo` runs its existing refusals (`checkDependencyFloor`, `checkPluginRealm`) and builds the context, then compares the inputs with the record of the last run before a store is opened. The record is a file at `target/graphitron-generate/<outputPackage>`, so each execution of the goal has its own and `mvn clean` removes them. It holds the inputs' stamps, each file the run left (`GenerationResult.emitted`) with a content hash, and the run's warnings.
+**The goal decides.** `GenerateMojo` runs its existing refusals (`checkDependencyFloor`, `checkPluginRealm`) and builds the context, then compares the inputs with the record of the last run before a store is opened. The record is a file at `target/graphitron-generate/<outputPackage>`, so each execution of the goal has its own and `mvn clean` removes them. It holds the inputs' stamps as they were taken before the run, so a file edited while `generate` ran reads as changed next time, each file the run left (`GenerationResult.emitted`) with a content hash, and the run's warnings.
 
 The run is skipped where every input is the same, every file is there with its hash, and the packages graphitron owns hold no other Java file. Which packages those are comes from the orphan sweep in `GraphQLRewriteGenerator`, made callable, not from a second list. A skip shows the warnings, says that the generated code is up to date, and registers the source and resource directories with Maven as a full run does.
 
 Otherwise the goal deletes the record, runs as today, and writes the record last. A run that fails, or is killed, leaves none. The goal says in one line which input or file led to a full run where there was a record.
 
-**Warnings are kept as source, line, column and message**, and rendered when shown, since the path shown is relative to where Maven was started. `logWarnings` and `logStoredWarnings` become one method over that row. Four warnings go straight to the log today, three in `JooqCatalog` and one in `ServiceCatalog`, and would be lost on a skip; they join the run's warnings. The one about a schema pattern that matches nothing comes from building the context, which a skip also does.
+**Warnings are kept as source, line, column and message**, and rendered when shown, since the path shown is relative to where Maven was started. `logWarnings` and `logStoredWarnings` become one method over that row. Four warnings go straight to the log today, three in `JooqCatalog` and one in `ServiceCatalog`, and would be lost on a skip; they join the run's warnings. `ServiceCatalog` is the generator's own and adds to its list. `JooqCatalog` keeps what it warns of, and the capture hands that on in `CapturedSchema`, which already carries the tag findings from the capture to the generator's warnings; a message met by more than one catalog of a run is shown once. The one about a schema pattern that matches nothing comes from building the context, which a skip also does.
 
 **A switch.** `-Dgraphitron.generate.force=true` always generates.
 
@@ -67,6 +69,8 @@ Skipping goes wrong if the run reads something `RunInputs` does not hold. Three 
 
 One gap stays, and the manual says it: generating loads the consumer's jOOQ classes and scalar constants, and their static initializers can read anything. Such a consumer uses the switch.
 
+The store's stamping rule would leave another. It knows what the build itself wrote by length and modification time, so a class rewritten at the same length within the same millisecond, or by something that puts the old time back, reads as unchanged. In the store that is a stale fact; here it would be stale code, so `RunInputs` reads the bytes of what the build wrote. The rule takes that as a choice its caller makes, and the store keeps its cheaper one, which a `dev` round relies on. The prototype read the bytes, and its times above include that.
+
 ## User documentation
 
 `docs/manual/reference/mojo-configuration.adoc`, a new section under "Goals":
@@ -77,7 +81,7 @@ These sentences stop being true and change in the same commit: "Every goal reads
 
 ## Tests
 
-- `RunInputs`: changing each component moves the stamp, and one built from sets and maps filled in another order does not.
+- `RunInputs`: changing each component moves the stamp, and one built from sets and maps filled in another order, or from the schema file extensions in another order, does not; `StoreEntriesTest.theOrderOfTheExtensionsIsNoChange` stays as it is. A class file rewritten with other bytes at the same length and time moves it.
 - The goal, in the plugin's tests: nothing changed skips; an edited, deleted or added generated file, a changed schema file, classpath entry or parameter each lead to a full run and name themselves; a failed run leaves no record; a skip shows the same warnings, those four included, and registers the directories; both refusals come before a skip; the switch generates.
 - An integration project under `graphitron-maven-plugin/src/it` built three times: the second generates, the third does not, and it compiles from what is there.
 - The measurement above, repeated once and recorded here.
@@ -91,6 +95,7 @@ These sentences stop being true and change in the same commit: "Every goal reads
 
 - **Keeping the store**, as above: slower first builds, more than half of the time still spent, and it needs R1303 and R1203 first. This plan needs neither.
 - **Maven's build cache extension.** A consumer can use it today. It works on whole modules, and each consumer has to say what `generate` reads, where nobody notices a missing input.
+- **One rule for what the build wrote,** by length and time as in the store: about as fast, and a miss would be stale code.
 - **Leaving the module's own classes out,** to skip already in the second build. A schema can name them, as services for instance, so they are read for a reason.
 
 ## For Alf and Filip
@@ -115,3 +120,5 @@ Not blocking:
 - The plan does not say that the inputs written to the record are the stamps taken before the run. Stamped again after it, a file edited while `generate` ran would be recorded as read, and the next build would skip over the edit.
 - The manual is to name one gap. The stamping rule reused for workspace output leaves a second: a class rewritten at the same length and modification time reads as unchanged. In the store that costs a stale fact; here it is stale generated code.
 - `JooqCatalog` is also built during the capture (`JooqFactCapture`), before the generator exists, so its three warnings need a way from there to the goal. The plan says they join the run's warnings, not how.
+
+Answered 2026-12-30, all four in the plan: `SchemaRecipe` sorts its extensions as it is made, and the `RunInputs` test has them in another order; the record holds the stamps taken before the run; `RunInputs` reads the bytes of what the build wrote, which closes the second gap rather than naming it; and `JooqCatalog`'s warnings travel in `CapturedSchema`, as the tag findings do.
