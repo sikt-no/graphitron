@@ -1,7 +1,7 @@
 # A lookup keyed by more columns than jOOQ's typed rows carry beside the key's index. Query.widesByKey
-# is keyed by an input object naming 22 columns of nodeidfixture.too_wide; its keys are joined to its rows
-# as untyped rows, each cell read back by its column, so the store states each of its 22 keys and refuses
-# nothing.
+# is keyed by an input object naming all 23 columns of nodeidfixture.too_wide's primary key; its keys are
+# joined to its rows as untyped rows, each cell read back by its column, so the store states each of its
+# 23 keys and refuses nothing.
 
 type TooWide @table(name: "nodeidfixture.too_wide") { k1: String }
 
@@ -28,6 +28,7 @@ input WideKey {
     k20: String!
     k21: String!
     k22: String!
+    k23: String!
 }
 
 type Query {
@@ -59,4 +60,5 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", where:
   Query.widesByKey(key.k20:), COLUMN,   0,                19
   Query.widesByKey(key.k21:), COLUMN,   0,                20
   Query.widesByKey(key.k22:), COLUMN,   0,                21
+  Query.widesByKey(key.k23:), COLUMN,   0,                22
   """)

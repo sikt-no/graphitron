@@ -116,9 +116,9 @@ class CompositeKeyLookupQueryTest {
 
     @Test
     void carriedNodeIdKey_matchesThroughTheForeignKeyColumn() {
-        // Address 3 is Linda's (customer 3) alone; address 4 has no customer.
-        Map<String, Object> data = execute("{ customersByAddressKey(key: [{address: \"" + address(3)
-            + "\"}, {address: \"" + address(4) + "\"}]) { customerId } }");
+        // Linda (customer 3) lives at address 3, not at address 4.
+        Map<String, Object> data = execute("{ customersByAddressKey(key: [{customerId: 3, address: \"" + address(3)
+            + "\"}, {customerId: 3, address: \"" + address(4) + "\"}]) { customerId } }");
 
         assertThat(data).extractingByKey("customersByAddressKey", as(list(Map.class)))
             .extracting(r -> r == null ? null : r.get("customerId"))
@@ -127,26 +127,13 @@ class CompositeKeyLookupQueryTest {
 
     @Test
     void carriedNodeIdKey_nullOrAbsentIdAnswersNullAtItsPosition() {
-        Map<String, Object> data = execute("{ customersByAddressKey(key: [{address: null}, {address: \""
-            + address(3) + "\"}, {}]) { customerId } }");
+        Map<String, Object> data = execute("{ customersByAddressKey(key: [{customerId: 3, address: null},"
+            + " {customerId: 3, address: \"" + address(3) + "\"}, {customerId: 3}]) { customerId } }");
 
         assertThat(data).extractingByKey("customersByAddressKey", as(list(Map.class)))
             .as("a null and an absent id match nothing and keep their slots; the other key still matches")
             .extracting(r -> r == null ? null : r.get("customerId"))
             .containsExactly(null, 3, null);
-    }
-
-    @Test
-    void mixedKey_matchesOnTheColumnAndTheCarriedId() {
-        // Mary (customer 1) lives at address 1, not 2; Linda's key has no address.
-        Map<String, Object> data = execute("{ customersByEmailAndAddress(key: ["
-            + "{email: \"mary.smith@example.com\", address: \"" + address(1) + "\"}, "
-            + "{email: \"mary.smith@example.com\", address: \"" + address(2) + "\"}, "
-            + "{email: \"linda.williams@example.com\", address: null}]) { customerId } }");
-
-        assertThat(data).extractingByKey("customersByEmailAndAddress", as(list(Map.class)))
-            .extracting(r -> r == null ? null : r.get("customerId"))
-            .containsExactly(1, null, null);
     }
 
     @Test
@@ -166,7 +153,7 @@ class CompositeKeyLookupQueryTest {
     void carriedNodeIdKey_idOfAnotherType_failsWithTheDecodeClientError() {
         String film = NodeIdEncoder.encode("Film", 1);
         graphql.ExecutionResult result = executeRaw(
-            "{ customersByAddressKey(key: [{address: \"" + film + "\"}]) { customerId } }");
+            "{ customersByAddressKey(key: [{customerId: 1, address: \"" + film + "\"}]) { customerId } }");
 
         assertThat(result.getErrors())
             .singleElement()

@@ -42,9 +42,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * {@link RootReadEmitter}'s lookup bodies, emitted from the store's facts, compiled as a consumer compiles
  * them and run against PostgreSQL: a scalar key's list answering one slot per key in key order, a miss
- * holding {@code null} and a repeated key answered at each position, a key several rows match answering
- * one of them, no keys answering an empty list, one key answering its record or {@code null}, an input
- * object's column beside a node id its foreign key carries back, an absent id matching nothing and a
+ * holding {@code null} and a repeated key answered at each position, no keys answering an empty list,
+ * one key answering its record or {@code null}, an input object's column beside a node id its foreign
+ * key carries back onto a column a unique key holds, an absent id matching nothing and a
  * malformed one failing the field, and a node id of the lookup's own table. The projection units, the
  * selection scaffold, the node-id encoder and the condition methods are stubbed, so the key rows and the
  * join are what is checked. Read over the {@code scenarios/root-lookup} fact document.
@@ -85,8 +85,7 @@ class RootReadEmitterLookupTest {
         }
     };
 
-    private static final List<String> LOOKUPS = List.of("filmsByKey", "filmsByLanguage", "filmByKey",
-        "customersByKey", "storesById");
+    private static final List<String> LOOKUPS = List.of("filmsByKey", "filmByKey", "detailsByKey", "storesById");
 
     private static EmittedCodeHarness harness;
     private static Map<String, Method> bodies;
@@ -103,7 +102,7 @@ class RootReadEmitterLookupTest {
         var units = new ArrayList<JavaFile>();
         units.add(JavaFile.builder(PACKAGE, host.build()).build());
         units.add(JavaFile.builder(PACKAGE, projectionStub("Film", "Film", "FILM_ID", "TITLE")).build());
-        units.add(JavaFile.builder(PACKAGE, projectionStub("Customer", "Customer", "CUSTOMER_ID", "EMAIL")).build());
+        units.add(JavaFile.builder(PACKAGE, projectionStub("PresenceDetail", "PresenceDetail", "DETAIL_ID", "CITY")).build());
         units.add(JavaFile.builder(PACKAGE, projectionStub("Store", "Store", "STORE_ID")).build());
         units.add(JavaFile.builder(PACKAGE, selectionStub()).build());
         units.add(JavaFile.builder(PACKAGE + "." + ConditionNames.PACKAGE, conditionsStub()).build());
@@ -165,8 +164,8 @@ class RootReadEmitterLookupTest {
     private static TypeSpec conditionsStub() {
         var type = TypeSpec.classBuilder(ConditionNames.conditionsClass(PACKAGE, "Query")).addModifiers(Modifier.PUBLIC);
         var args = ParameterizedTypeName.get(Map.class, String.class, Object.class);
-        var tables = Map.of("filmsByKey", "Film", "filmsByLanguage", "Film", "filmByKey", "Film",
-            "customersByKey", "Customer", "storesById", "Store");
+        var tables = Map.of("filmsByKey", "Film", "filmByKey", "Film", "detailsByKey", "PresenceDetail",
+            "storesById", "Store");
         for (var field : LOOKUPS) {
             type.addMethod(MethodSpec.methodBuilder(ConditionNames.method(field))
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -181,31 +180,37 @@ class RootReadEmitterLookupTest {
     }
 
     /**
-     * The node-id encoder, a store's id spelled {@code Store:<store_id>}: its decode and the type prefix the
-     * refusal peeks.
+     * The node-id encoder, a store's id spelled {@code Store:<store_id>} and a host's
+     * {@code PresenceHost:<host_id>}: their decodes and the type prefix the refusal peeks.
      */
     private static TypeSpec encoderStub() {
-        var record = ParameterizedTypeName.get(ClassName.get(Record1.class), ClassName.get(Integer.class));
         return TypeSpec.classBuilder("NodeIdEncoder").addModifiers(Modifier.PUBLIC)
-            .addMethod(MethodSpec.methodBuilder(NodeIdHelperNames.decode("Store"))
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC).returns(record).addParameter(String.class, "id")
-                .beginControlFlow("if (!id.startsWith($S))", "Store:")
-                .addStatement("return null")
-                .endControlFlow()
-                .beginControlFlow("try")
-                .addStatement("$T key = $T.using($T.DEFAULT).newRecord($T.STORE.STORE_ID)", record, DSL.class,
-                    SQLDialect.class, Tables.class)
-                .addStatement("key.value1($T.parseInt(id.substring(6)))", Integer.class)
-                .addStatement("return key")
-                .nextControlFlow("catch ($T e)", NumberFormatException.class)
-                .addStatement("return null")
-                .endControlFlow()
-                .build())
+            .addMethod(decodeStub("Store", "STORE.STORE_ID"))
+            .addMethod(decodeStub("PresenceHost", "PRESENCE_HOST.HOST_ID"))
             .addMethod(MethodSpec.methodBuilder("peekTypeId").addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                 .returns(String.class).addParameter(String.class, "id")
                 .addStatement("int colon = id == null ? -1 : id.indexOf(':')")
                 .addStatement("return colon <= 0 ? null : id.substring(0, colon)")
                 .build())
+            .build();
+    }
+
+    /** {@code decode<Type>}: an id spelled {@code <Type>:<key>} decoded to a record of {@code column}. */
+    private static MethodSpec decodeStub(String type, String column) {
+        var record = ParameterizedTypeName.get(ClassName.get(Record1.class), ClassName.get(Integer.class));
+        return MethodSpec.methodBuilder(NodeIdHelperNames.decode(type))
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC).returns(record).addParameter(String.class, "id")
+            .beginControlFlow("if (!id.startsWith($S))", type + ":")
+            .addStatement("return null")
+            .endControlFlow()
+            .beginControlFlow("try")
+            .addStatement("$T key = $T.using($T.DEFAULT).newRecord($T.$L)", record, DSL.class, SQLDialect.class,
+                Tables.class, column)
+            .addStatement("key.value1($T.parseInt(id.substring($L)))", Integer.class, type.length() + 1)
+            .addStatement("return key")
+            .nextControlFlow("catch ($T e)", NumberFormatException.class)
+            .addStatement("return null")
+            .endControlFlow()
             .build();
     }
 
@@ -250,18 +255,6 @@ class RootReadEmitterLookupTest {
     }
 
     @Test
-    void aKeySeveralRowsMatchAnswersOneOfThemAtItsPosition() throws Exception {
-        var language = TestDatabase.dsl().select(Tables.FILM.LANGUAGE_ID).from(Tables.FILM)
-            .groupBy(Tables.FILM.LANGUAGE_ID).having(DSL.count().gt(1)).limit(1).fetchOne(Tables.FILM.LANGUAGE_ID);
-        var answer = (List<?>) lookup("filmsByLanguage", Map.of("language_id", Arrays.asList(language, 999999)));
-        assertThat(answer).hasSize(2);
-        assertThat(answer.get(1)).isNull();
-        var film = ((Record) answer.get(0)).get("film_id", Integer.class);
-        assertThat(TestDatabase.dsl().fetchValue(DSL.select(Tables.FILM.LANGUAGE_ID).from(Tables.FILM)
-            .where(Tables.FILM.FILM_ID.eq(film)))).isEqualTo(language);
-    }
-
-    @Test
     void oneKeyAnswersItsRecordOrNull() throws Exception {
         assertThat(((Record) lookup("filmByKey", Map.of("film_id", 2))).get("film_id")).isEqualTo(2);
         assertThat(lookup("filmByKey", Map.of("film_id", 999999))).isNull();
@@ -269,27 +262,22 @@ class RootReadEmitterLookupTest {
 
     @Test
     void anInputObjectsColumnAndCarriedNodeIdBothNarrowTheKey() throws Exception {
-        var customer = TestDatabase.dsl().selectFrom(Tables.CUSTOMER).where(Tables.CUSTOMER.EMAIL.isNotNull())
-            .orderBy(Tables.CUSTOMER.CUSTOMER_ID).limit(1).fetchOne();
-        var email = customer.get(Tables.CUSTOMER.EMAIL);
-        var store = customer.get(Tables.CUSTOMER.STORE_ID);
-        var otherStore = TestDatabase.dsl().select(Tables.STORE.STORE_ID).from(Tables.STORE)
-            .where(Tables.STORE.STORE_ID.ne(store)).limit(1).fetchOne(Tables.STORE.STORE_ID);
+        // Host 1's detail, 11, is in Oslo; host 4's is in Bergen.
         var absent = new HashMap<String, Object>();
-        absent.put("email", email);
-        var answer = lookup("customersByKey", Map.of("key", List.of(
-            Map.of("email", email, "store", "Store:" + otherStore),
-            Map.of("email", email, "store", "Store:" + store),
+        absent.put("city", "Oslo");
+        var answer = lookup("detailsByKey", Map.of("key", List.of(
+            Map.of("city", "Oslo", "host", "PresenceHost:4"),
+            Map.of("city", "Oslo", "host", "PresenceHost:1"),
             absent)));
-        assertThat(slots(answer, "customer_id")).containsExactly(null, customer.get(Tables.CUSTOMER.CUSTOMER_ID), null);
+        assertThat(slots(answer, "detail_id")).containsExactly(null, 11, null);
     }
 
     @Test
     void aMalformedNodeIdFailsTheField() {
-        assertThatThrownBy(() -> lookup("customersByKey",
-            Map.of("key", List.of(Map.of("email", "x", "store", "not-a-node-id")))))
+        assertThatThrownBy(() -> lookup("detailsByKey",
+            Map.of("key", List.of(Map.of("city", "x", "host", "not-a-node-id")))))
             .hasMessageContaining("Invalid node id \"not-a-node-id\"")
-            .hasMessageContaining("not a valid Store id");
+            .hasMessageContaining("not a valid PresenceHost id");
         assertThatThrownBy(() -> lookup("storesById", Map.of("id", List.of("Film:1"))))
             .hasMessageContaining("decodes to type \"Film\", expected a Store id");
     }

@@ -742,7 +742,6 @@ type Query {
     customersByIdKey(key: [CustomerIdKey!]! @lookupKey): [Customer]!
     customerByIdKey(key: CustomerIdKey! @lookupKey): Customer
     customersByAddressKey(key: [CustomerAddressKey!]! @lookupKey): [Customer]!
-    customersByEmailAndAddress(key: [CustomerEmailAddressKey!]! @lookupKey): [Customer]!
     filmActorsByIdKey(key: [FilmActorIdKey!]! @lookupKey): [FilmActor]!
     # A key wider than jOOQ's typed rows carry beside the key's index: nodeidfixture.too_wide has 23
     # key columns, so the keys are joined as untyped rows, each cell read back by its column.
@@ -3044,17 +3043,25 @@ type SplitParentTag @table(name: "split_parent_tag") {
 # NO primary key, the shape a consumer reported. A keyless target leaves the deterministic-order
 # validator no key to fall back on, so it compels an explicit @defaultOrder on any list field
 # returning role_assignment and the author cannot opt out of the contract; the batched emission
-# then has to honour it. `rolesByCode` is the @lookupKey sibling over the same target, which answers
-# one position per key in key order instead and so takes no ordering directive. The seed
-# stores each holder's rows in an order that contradicts role_code, so the assertions can fail.
+# then has to honour it. `rolesByCode` is the @lookupKey sibling over the same rows in role_holding,
+# which a unique key over (holder_id, role_code) identifies, so a role code under a holder reaches
+# one row; it answers one position per key in key order instead and so takes no ordering directive.
+# The seed stores each holder's rows in an order that contradicts role_code, so the assertions can fail.
 type RoleHolder @table(name: "role_holder") {
     holderId:   Int!    @field(name: "HOLDER_ID")
     holderName: String! @field(name: "HOLDER_NAME")
     roles: [RoleAssignment!]! @splitQuery
         @reference(path: [{key: "role_assignment_holder_id_fkey"}])
         @defaultOrder(fields: [{name: "ROLE_CODE"}])
-    rolesByCode(role_code: [String!] @lookupKey): [RoleAssignment]! @splitQuery
-        @reference(path: [{key: "role_assignment_holder_id_fkey"}])
+    rolesByCode(role_code: [String!] @lookupKey): [RoleHolding]! @splitQuery
+        @reference(path: [{key: "role_holding_holder_id_fkey"}])
+}
+
+# A role a holder holds, once: the rows role_assignment holds, under a unique key over
+# (holder_id, role_code).
+type RoleHolding @table(name: "role_holding") {
+    roleCode: String! @field(name: "ROLE_CODE")
+    roleName: String! @field(name: "ROLE_NAME")
 }
 
 type RoleAssignment @table(name: "role_assignment") {
@@ -4294,21 +4301,17 @@ input FilmActorKey {
     actorId: Int! @field(name: "actor_id")
 }
 
-# Node ids inside input keys. CustomerIdKey's id is customer's own key; CustomerAddressKey's is
-# Address's, carried back through customer.address_id and nullable so a null id is reachable;
-# CustomerEmailAddressKey mixes a plain column with a carried id; FilmActorIdKey's id decodes to
-# film_actor's two key columns.
+# Node ids inside input keys. CustomerIdKey's id is customer's own key; CustomerAddressKey mixes
+# customer's key column with Address's id, carried back through customer.address_id and nullable so a
+# null id is reachable: a key has to identify a customer, and an address does not, several customers
+# sharing one; FilmActorIdKey's id decodes to film_actor's two key columns.
 input CustomerIdKey {
     id: ID! @nodeId(typeName: "Customer")
 }
 
 input CustomerAddressKey {
-    address: ID @nodeId(typeName: "Address")
-}
-
-input CustomerEmailAddressKey {
-    email:   String! @field(name: "email")
-    address: ID @nodeId(typeName: "Address")
+    customerId: Int! @field(name: "customer_id")
+    address:    ID @nodeId(typeName: "Address")
 }
 
 input FilmActorIdKey {

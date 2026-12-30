@@ -14,9 +14,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The keys {@link RootQuery} states for a root lookup whose input object carries a node id, read over
- * the {@code scenarios/inline-list-lookup-key} fact document: {@code Query.customersByKey} takes a
- * {@code CustomerKey} of a column, {@code email}, and a store's node id, {@code store}, whose key the
- * customer's foreign key carries back to {@code customer.store_id}.
+ * the {@code scenarios/inline-list-lookup-key} fact document: {@code Query.detailsByKey} takes a
+ * {@code PresenceDetailKey} of a column, {@code city}, and a host's node id, {@code host}, whose key the
+ * detail's foreign key carries back to {@code presence_detail.host_id}.
  */
 @PipelineTier
 class RootLookupKeysTest {
@@ -33,22 +33,22 @@ class RootLookupKeysTest {
 
     @Test
     void anInputObjectsNodeIdIsDecodedOntoTheColumnItsForeignKeyCarriesItTo() {
-        assertThat(stated.get("Query.customersByKey")).singleElement()
+        assertThat(stated.get("Query.detailsByKey")).singleElement()
             .isInstanceOfSatisfying(RootQuery.LookupArg.Fields.class, fields -> {
                 assertThat(fields.argument()).isEqualTo("key");
                 assertThat(fields.list()).isTrue();
                 assertThat(fields.fields()).hasSize(2);
-                assertThat(fields.fields().get(0)).isInstanceOfSatisfying(RootQuery.FieldKey.Column.class, email -> {
-                    assertThat(email.field()).isEqualTo("email");
-                    assertThat(email.column().sqlName()).isEqualTo("email");
+                assertThat(fields.fields().get(0)).isInstanceOfSatisfying(RootQuery.FieldKey.Column.class, city -> {
+                    assertThat(city.field()).isEqualTo("city");
+                    assertThat(city.column().sqlName()).isEqualTo("city");
                 });
-                assertThat(fields.fields().get(1)).isInstanceOfSatisfying(RootQuery.FieldKey.NodeId.class, store -> {
-                    assertThat(store.field()).isEqualTo("store");
-                    assertThat(store.decode().nodeType()).isEqualTo("Store");
-                    assertThat(store.decode().typeId()).isEqualTo("Store");
-                    assertThat(store.decode().keyColumns()).extracting(ColumnRef::sqlName).containsExactly("store_id");
-                    assertThat(store.targetColumns()).extracting(ColumnRef::sqlName).containsExactly("store_id");
-                    assertThat(store.decode().table().tableName()).isEqualToIgnoringCase("store");
+                assertThat(fields.fields().get(1)).isInstanceOfSatisfying(RootQuery.FieldKey.NodeId.class, host -> {
+                    assertThat(host.field()).isEqualTo("host");
+                    assertThat(host.decode().nodeType()).isEqualTo("PresenceHost");
+                    assertThat(host.decode().typeId()).isEqualTo("PresenceHost");
+                    assertThat(host.decode().keyColumns()).extracting(ColumnRef::sqlName).containsExactly("host_id");
+                    assertThat(host.targetColumns()).extracting(ColumnRef::sqlName).containsExactly("host_id");
+                    assertThat(host.decode().table().tableName()).isEqualToIgnoringCase("presence_host");
                 });
             });
     }

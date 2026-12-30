@@ -2990,6 +2990,20 @@ INSERT INTO role_assignment (holder_id, role_code, role_name) VALUES
     (2, 'YOTA',  'Yota role'),
     (2, 'BRAVO', 'Bravo role');
 
+-- The roles a holder holds, each once: role_assignment's rows under a unique key over
+-- (holder_id, role_code). A lookup by role_code under a holder answers one slot per key, so its key
+-- with the column the path from the holder binds, holder_id, has to identify a row; role_assignment
+-- stays keyless, the fixture of a table with no key at all, and this table is the one keyed so.
+CREATE TABLE role_holding (
+    holder_id integer     NOT NULL REFERENCES role_holder(holder_id),
+    role_code varchar(16) NOT NULL,
+    role_name varchar(64) NOT NULL,
+    UNIQUE (holder_id, role_code)
+);
+
+INSERT INTO role_holding (holder_id, role_code, role_name)
+    SELECT holder_id, role_code, role_name FROM role_assignment;
+
 -- A table jOOQ generates no record class for: this module's codegen names it in recordsExcludes,
 -- which is a configuration a consumer's codegen can have. Its rows then bind to org.jooq.Record,
 -- which names no class, so a type bound to it stands on a table and is backed by no class. Here so

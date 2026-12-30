@@ -48,24 +48,25 @@ type Film @table(name: "film") {
         @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
 }
 
-# A store's node id in an input object under a customer list: its key is carried back through the
-# customer's foreign key to customer.store_id, which the lookup keys on.
-type Store implements Node @table(name: "store") @node(typeId: "Store", keyColumns: ["store_id"]) {
+# A host's node id in an input object under a list of details: its key is carried back through the
+# detail's foreign key to presence_detail.host_id, which the lookup keys on, and which a unique key
+# makes identify a detail.
+type PresenceHost implements Node @table(name: "presence_host") @node(typeId: "PresenceHost", keyColumns: ["host_id"]) {
     id: ID!
 }
 
-type Customer @table(name: "customer") {
-    email: String
+type PresenceDetail @table(name: "presence_detail") {
+    city: String
 }
 
-input CustomerKey {
-    email: String
-    store: ID @nodeId(typeName: "Store")
+input PresenceDetailKey {
+    city: String
+    host: ID @nodeId(typeName: "PresenceHost")
 }
 
 type Query {
     films: [Film!]!
-    customersByKey(key: [CustomerKey] @lookupKey): [Customer]
+    detailsByKey(key: [PresenceDetailKey] @lookupKey): [PresenceDetail]
     filmsByKey(film_id: [Int] @lookupKey @field(name: "film_id")): [Film]!
     node(id: ID!): Node
 }
@@ -83,18 +84,18 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", rows: 
   Film.actorsById,      public.actor,      Film.actorsById(id:),             public.actor,      NODE_ID,  0,                -1
   Film.actorsSplit,     public.actor,      Film.actorsSplit(actor_id:),      public.actor,      COLUMN,   0,                -1
   Query.filmsByKey,     public.film,       Query.filmsByKey(film_id:),       public.film,       COLUMN,   0,                -1
-  Query.customersByKey, public.customer,   Query.customersByKey(key.email:), public.customer,   COLUMN,   0,                0
-  Query.customersByKey, public.customer,   Query.customersByKey(key.store:), public.store,      NODE_ID,  0,                1
+  Query.detailsByKey,   public.presence_detail, Query.detailsByKey(key.city:), public.presence_detail, COLUMN, 0,          0
+  Query.detailsByKey,   public.presence_detail, Query.detailsByKey(key.host:), public.presence_host,   NODE_ID, 0,         1
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_node_id_carried", where: "coordinate LIKE 'Query.customersByKey%'", rows: """
-  coordinate,                       bound,        position, table_name, column_name
-  Query.customersByKey(key.store:), public.store, 0,        customer,   store_id
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_carried", where: "coordinate LIKE 'Query.detailsByKey%'", rows: """
+  coordinate,                     bound,                position, table_name,      column_name
+  Query.detailsByKey(key.host:),  public.presence_host, 0,        presence_detail, host_id
   """)
 
 # Where each key position lands on the list's table: a column key on its own column, a node id of the
-# list's own node on that node's key column, and the store's node id on the column of customer it is
-# carried back to; the near miss is Film.allActors, which holds no key and lands nothing.
+# list's own node on that node's key column, and the host's node id on the column of presence_detail it
+# is carried back to; the near miss is Film.allActors, which holds no key and lands nothing.
 extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing", rows: """
   coordinate,           bound,             key_coordinate,                   position, key_kind, node_type_name, table_name, column_name
   Film.actors,          public.actor,      Film.actors(actor_id:),           0,        COLUMN,   ,              actor,      actor_id
@@ -104,8 +105,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing"
   Film.actorsById,      public.actor,      Film.actorsById(id:),             0,        NODE_ID,  Actor,          actor,      actor_id
   Film.actorsSplit,     public.actor,      Film.actorsSplit(actor_id:),      0,        COLUMN,   ,              actor,      actor_id
   Query.filmsByKey,     public.film,       Query.filmsByKey(film_id:),       0,        COLUMN,   ,              film,       film_id
-  Query.customersByKey, public.customer,   Query.customersByKey(key.email:), 0,        COLUMN,   ,              customer,   email
-  Query.customersByKey, public.customer,   Query.customersByKey(key.store:), 0,        NODE_ID,  Store,          customer,   store_id
+  Query.detailsByKey,   public.presence_detail, Query.detailsByKey(key.city:), 0,     COLUMN,   ,              presence_detail, city
+  Query.detailsByKey,   public.presence_detail, Query.detailsByKey(key.host:), 0,     NODE_ID,  PresenceHost,   presence_detail, host_id
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect")

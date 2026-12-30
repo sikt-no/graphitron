@@ -1,11 +1,15 @@
-"Root lookups the store states whole: filmsByKey by a scalar key, filmsByLanguage by a key no row is unique on, filmByKey by one key, customersByKey by an input object of a column and a store's node id carried back to customer.store_id, and storesById by a node id of the lookup's own table."
+"Root lookups the store states whole: filmsByKey by a scalar key, filmByKey by one key, detailsByKey by an input object of a column and a host's node id carried back to presence_detail.host_id, which a unique key makes identify a detail, and storesById by a node id of the lookup's own table. A key no row is unique on is LOOKUP_KEY_NOT_IDENTIFYING (defects/lookup-key-list-not-identifying)."
 type Film @table(name: "film") {
   filmId: Int! @field(name: "film_id")
   title: String
 }
 
-type Customer @table(name: "customer") {
-  email: String
+type PresenceDetail @table(name: "presence_detail") {
+  city: String
+}
+
+type PresenceHost implements Node @table(name: "presence_host") @node(typeId: "PresenceHost", keyColumns: ["host_id"]) {
+  id: ID!
 }
 
 type Store implements Node @table(name: "store") @node(typeId: "Store", keyColumns: ["store_id"]) {
@@ -16,32 +20,31 @@ interface Node {
   id: ID!
 }
 
-input CustomerKey {
-  email: String
-  store: ID @nodeId(typeName: "Store")
+input PresenceDetailKey {
+  city: String
+  host: ID @nodeId(typeName: "PresenceHost")
 }
 
 type Query {
   filmsByKey(film_id: [Int] @lookupKey @field(name: "film_id")): [Film]!
-  filmsByLanguage(language_id: [Int] @lookupKey @field(name: "language_id")): [Film]!
   filmByKey(film_id: Int! @lookupKey @field(name: "film_id")): Film
-  customersByKey(key: [CustomerKey] @lookupKey): [Customer]!
+  detailsByKey(key: [PresenceDetailKey] @lookupKey): [PresenceDetail]!
   storesById(id: [ID!] @nodeId(typeName: "Store") @lookupKey): [Store]!
   node(id: ID!): Node
 }
 
 extend schema @assertContains(relation: "graphitron_occurrence_lookup_key", rows: """
-  coordinate,           bound,           key_coordinate,                   key_bound,       key_kind, argument_ordinal, field_ordinal
-  Query.customersByKey, public.customer, Query.customersByKey(key.email:), public.customer, COLUMN,   0,                0
-  Query.customersByKey, public.customer, Query.customersByKey(key.store:), public.store,    NODE_ID,  0,                1
+  coordinate,         bound,                  key_coordinate,                key_bound,              key_kind, argument_ordinal, field_ordinal
+  Query.detailsByKey, public.presence_detail, Query.detailsByKey(key.city:), public.presence_detail, COLUMN,   0,                0
+  Query.detailsByKey, public.presence_detail, Query.detailsByKey(key.host:), public.presence_host,   NODE_ID,  0,                1
   """)
 
 # A root lookup's node id of its own table's node lands on the node's key column, and an input object's
 # column field on its own column.
-extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing", where: "coordinate IN ('Query.storesById', 'Query.customersByKey')", rows: """
-  coordinate,           key_coordinate,                   position, key_kind, node_type_name, table_name, column_name
-  Query.customersByKey, Query.customersByKey(key.email:), 0,        COLUMN,   ,              customer,   email
-  Query.customersByKey, Query.customersByKey(key.store:), 0,        NODE_ID,  Store,          customer,   store_id
+extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key_landing", where: "coordinate IN ('Query.storesById', 'Query.detailsByKey')", rows: """
+  coordinate,         key_coordinate,                position, key_kind, node_type_name, table_name,      column_name
+  Query.detailsByKey, Query.detailsByKey(key.city:), 0,        COLUMN,   ,               presence_detail, city
+  Query.detailsByKey, Query.detailsByKey(key.host:), 0,        NODE_ID,  PresenceHost,   presence_detail, host_id
   Query.storesById,     Query.storesById(id:),            0,        NODE_ID,  Store,          store,      store_id
   """)
 

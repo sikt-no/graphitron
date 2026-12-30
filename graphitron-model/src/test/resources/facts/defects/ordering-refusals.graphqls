@@ -65,7 +65,7 @@ type Query {
     roleAssignments: [RoleAssignment!]!
     roleAssignmentPage: [RoleAssignment!]! @asConnection
     roleAssignmentsOrdered: [RoleAssignment!]! @defaultOrder(fields: [{name: "role_code"}])
-    roleAssignmentsByCode(roleCode: [String!]! @lookupKey @field(name: "role_code")): [RoleAssignment]!
+    roleHoldingsByKey(holderId: [Int!]! @lookupKey @field(name: "holder_id"), roleCode: [String!]! @lookupKey @field(name: "role_code")): [RoleHolding]!
     stints: [Stint!]!
     holdersSplit: [HolderSplit!]!
     filmRows(actorId: Int!, minLength: Int!): [ActorFilm!]!
@@ -128,7 +128,7 @@ input ActorUndirectedOrderBy {
 # role_holder, Query.filmRows and ActorWithFilms.films over films_for_actor's result, and
 # Query.search's keyless participant film_list. The near misses draw nothing: the same reads ordered
 # by a column, Query.roleAssignments and Query.stints, lists read at the root in #tableKey, and
-# roleAssignmentsByCode, a lookup answering in its keys' order.
+# roleHoldingsByKey, a lookup answering in its keys' order over a table with no primary key.
 
 type Stint @table(name: "stint") {
     validFrom: String @field(name: "valid_from")
@@ -403,3 +403,10 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   ORDER_INPUT_LIST,                RoleChoiceOrderBy
   ORDER_INPUT_SHAPE,               ActorNullableOrderBy
   """)
+
+# A table with no primary key whose unique key over (holder_id, role_code) identifies a row: a lookup
+# by both reaches one row a key and needs no order, where a lookup over a table with no key at all is
+# LOOKUP_KEY_NOT_IDENTIFYING (defects/lookup-key-list-not-identifying).
+type RoleHolding @table(name: "role_holding") {
+    roleCode: String @field(name: "role_code")
+}

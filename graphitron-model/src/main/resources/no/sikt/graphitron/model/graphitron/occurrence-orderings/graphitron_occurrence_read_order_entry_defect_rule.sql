@@ -127,22 +127,23 @@ SELECT DISTINCT c.graph_name, ra.source_name, ra.source_line, ra.source_column, 
                    AND (ca.database_type IS DISTINCT FROM cb.database_type
                         OR ca.binding_type IS DISTINCT FROM cb.binding_type)))
 UNION ALL
--- A field below the root returning one object, looked up by keys covering no identifying key of its
--- table, each key position where graphitron_occurrence_lookup_key_landing lands it: several rows could
--- match.
+-- A field looked up by keys, at the root or below it, a list or one value, inline or split, whose keys,
+-- with the columns the path from its parent binds, cover no key identifying a row of the one table it
+-- reads, each key position where graphitron_occurrence_lookup_key_landing lands it: a key answers one
+-- slot, so several rows could match it. A column the path binds is one its last step joins on at that
+-- table, where every step before it reaches one row: the parent's row then fixes its value. A field
+-- reading several tables is refused at the root by LOOKUP_KEY_ON_UNBOUND_TYPE and states no identifying
+-- key, so it is not judged here.
 SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column, 'LOOKUP_KEY_NOT_IDENTIFYING',
        lk.bound, 'occurrence-orderings'
   FROM graphitron_occurrence_lookup_key lk
-  JOIN graphitron_occurrence o ON o.graph_name = lk.graph_name AND o.coordinate = lk.coordinate
-  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_occurrence ao
     ON ao.graph_name = lk.graph_name AND ao.parent_coordinate = lk.coordinate AND ao.kind = 'FIELD_ARGUMENT'
   JOIN graphql_directive_application da
     ON da.graph_name = ao.graph_name AND da.coordinate = ao.element_coordinate AND da.directive_name = 'lookupKey'
- WHERE lk.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
-                    WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_field_many m
-                    WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
+ WHERE lk.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_table x
+                    WHERE x.graph_name = lk.graph_name AND x.coordinate = lk.coordinate AND x.bound <> lk.bound)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_key_column ik
                     WHERE ik.graph_name = lk.graph_name AND ik.coordinate = lk.coordinate AND ik.bound = lk.bound
                       AND NOT EXISTS (
@@ -154,7 +155,22 @@ SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column,
                               WHERE kl.graph_name = lk.graph_name AND kl.coordinate = lk.coordinate
                                 AND kl.bound = lk.bound AND kl.table_source_name = ic.table_source_name
                                 AND kl.table_schema = ic.table_schema AND kl.table_name = ic.table_name
-                                AND kl.column_name = ic.column_name)))
+                                AND kl.column_name = ic.column_name)
+                           AND NOT EXISTS (
+                             SELECT 1 FROM graphitron_join_path_step_column sc
+                              WHERE sc.graph_name = lk.graph_name AND sc.coordinate = lk.coordinate
+                                AND sc.to_source_name = ic.table_source_name AND sc.to_schema = ic.table_schema
+                                AND sc.to_table = ic.table_name AND sc.to_column = ic.column_name
+                                AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step later
+                                                 WHERE later.graph_name = sc.graph_name
+                                                   AND later.coordinate = sc.coordinate
+                                                   AND later.target_type = sc.target_type
+                                                   AND later.position > sc.position)
+                                AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_reach r
+                                                 WHERE r.graph_name = sc.graph_name AND r.coordinate = sc.coordinate
+                                                   AND r.target_type = sc.target_type
+                                                   AND r.position < sc.position
+                                                   AND r.reach_reason <> 'KEY_ONE'))))
 UNION ALL
 -- A @defaultOrder on a field taking a @lookupKey argument, at the root or below it, at the directive:
 -- a lookup answers one position per key in its keys' order, so a written order states nothing it

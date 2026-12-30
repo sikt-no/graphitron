@@ -1,0 +1,85 @@
+# A lookup answers one position per key, so a key reaching several rows has nowhere to put the rest:
+# a @lookupKey list, at the root, read inline in its parent's statement or split from it, whose keys
+# cover no key identifying a row of its table is refused at each @lookupKey application, as a single
+# child is (defects/lookup-key-refusals). role_assignment has no key at all, so no lookup of it holds,
+# and the inline one is also a list over a table with no key read in no order; film's language is no
+# key of film. role_holding holds role_assignment's rows under a unique key over (holder_id,
+# role_code): a role code alone covers half of it at the root. Below the root the columns the path
+# binds count with the keys: the column its last step joins on, where every step before reaches one
+# row, so the near misses identify a row. Under a holder the code with the holder_id the path binds is
+# role_holding's unique key; under a film, or a copy of a film reached in one row first, an actor id
+# with the film_id the path binds is film_actor's primary key. Under a language the path reaches its
+# films first, several of them, so the film_id its last step joins on is no one value and an actor id
+# alone identifies no row of film_actor.
+
+type Film @table(name: "film") {
+    title: String
+    castInline(actor_id: [Int!] @lookupKey): [FilmActor]!
+        @reference(path: [{key: "film_actor_film_id_fkey"}])
+}
+
+type FilmActor @table(name: "film_actor") {
+    actorId: Int @field(name: "actor_id")
+}
+
+type Inventory @table(name: "inventory") {
+    castOfFilm(actor_id: [Int!] @lookupKey): [FilmActor]!
+        @reference(path: [{key: "inventory_film_id_fkey"}, {key: "film_actor_film_id_fkey"}])
+}
+
+type RoleAssignment @table(name: "role_assignment") {
+    roleCode: String @field(name: "role_code")
+}
+
+type RoleHolding @table(name: "role_holding") {
+    roleCode: String @field(name: "role_code")
+}
+
+type RoleHolder @table(name: "role_holder") {
+    rolesInline(role_code: [String!] @lookupKey): [RoleAssignment]!
+        @reference(path: [{key: "role_assignment_holder_id_fkey"}])
+    rolesSplit(role_code: [String!] @lookupKey): [RoleAssignment]! @splitQuery
+        @reference(path: [{key: "role_assignment_holder_id_fkey"}])
+    holdingsSplit(role_code: [String!] @lookupKey): [RoleHolding]! @splitQuery
+        @reference(path: [{key: "role_holding_holder_id_fkey"}])
+}
+
+type Query {
+    films: [Film!]!
+    copies: [Inventory!]!
+    languages: [Language!]!
+    holders: [RoleHolder!]!
+    rolesByCode(role_code: [String!]! @lookupKey @field(name: "role_code")): [RoleAssignment]!
+    filmsByLanguage(language_id: [Int] @lookupKey @field(name: "language_id")): [Film]!
+    holdingsByCode(role_code: [String!]! @lookupKey @field(name: "role_code")): [RoleHolding]!
+    # The near miss at the root: both columns of the unique key.
+    holdingsByKey(holder_id: [Int!]! @lookupKey @field(name: "holder_id"),
+        role_code: [String!]! @lookupKey @field(name: "role_code")): [RoleHolding]!
+}
+
+type Language @table(name: "language") {
+    castOfLanguage(actor_id: [Int!] @lookupKey): [FilmActor]!
+        @reference(path: [{key: "film_language_id_fkey"}, {key: "film_actor_film_id_fkey"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  source_line, code
+  39,          LIST_ORDER_UNDETERMINED
+  39,          LOOKUP_KEY_NOT_IDENTIFYING
+  41,          LOOKUP_KEY_NOT_IDENTIFYING
+  52,          LOOKUP_KEY_NOT_IDENTIFYING
+  53,          LOOKUP_KEY_NOT_IDENTIFYING
+  54,          LOOKUP_KEY_NOT_IDENTIFYING
+  61,          LOOKUP_KEY_NOT_IDENTIFYING
+  """)
+
+# The table the keys fail to identify a row of, in the detail.
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'LOOKUP_KEY_NOT_IDENTIFYING'", rows: """
+  code,                       detail
+  LOOKUP_KEY_NOT_IDENTIFYING, public.film
+  LOOKUP_KEY_NOT_IDENTIFYING, public.film_actor
+  LOOKUP_KEY_NOT_IDENTIFYING, public.role_assignment
+  LOOKUP_KEY_NOT_IDENTIFYING, public.role_assignment
+  LOOKUP_KEY_NOT_IDENTIFYING, public.role_assignment
+  LOOKUP_KEY_NOT_IDENTIFYING, public.role_holding
+  """)
