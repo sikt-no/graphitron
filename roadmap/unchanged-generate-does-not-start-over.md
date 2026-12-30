@@ -99,3 +99,19 @@ These sentences stop being true and change in the same commit: "Every goal reads
 - **A goal that succeeds without opening a store** is new, and no page rules on it. The three pages named above would say so.
 
 `principles-architect` was consulted and preferred this to keeping the store. The full record pattern, the shared stamping rule, the warnings as rows and the four that bypass the list, the guard over system properties, and leaving `validate` out come from it.
+
+## Reviewer findings
+
+### Round 1: Spec → Ready, revisions requested (session_01WkW2JEZqRj9FUcokgxUXox, 2026-12-30)
+
+Question 1 passes: a consumer who builds again with nothing changed waits about as long as Maven takes to start, once the module's own classes have settled. Question 2 fails on one point; the rest of the design fits, reusing the stamps, the orphan sweep and the goal's existing seams.
+
+1. **The encoder brings back the fault the plan sets out to avoid (question 2).** It "keeps a list's order", and `SchemaRecipe.extensions` is a list whose order is not anybody's. For a consumer who configures no `<schemaFileExtensions>`, `AbstractRewriteMojo.buildSchemaRecipe` fills it with `List.copyOf` of `RunContext.DEFAULT_SCHEMA_FILE_EXTENSIONS`, a `Set.of` of two, whose order differs between JVMs; a configured list passes through `Set.copyOf` and has the same fault. So with the default configuration an unchanged build would at times read as changed and generate again. Moving `StoreEntries.stampOf` to the same encoder and dropping its parts also drops the `TreeSet` that corrected this there, and `StoreEntriesTest.theOrderOfTheExtensionsIsNoChange` would fail.
+
+   What would satisfy: the plan says where that order stops mattering, at the type, where the list is built, or in the encoder, so that both callers get it; and the `RunInputs` test covers the extensions in another order. The planned test builds from sets and maps only, so it would pass with the fault in place.
+
+Not blocking:
+
+- The plan does not say that the inputs written to the record are the stamps taken before the run. Stamped again after it, a file edited while `generate` ran would be recorded as read, and the next build would skip over the edit.
+- The manual is to name one gap. The stamping rule reused for workspace output leaves a second: a class rewritten at the same length and modification time reads as unchanged. In the store that costs a stale fact; here it is stale generated code.
+- `JooqCatalog` is also built during the capture (`JooqFactCapture`), before the generator exists, so its three warnings need a way from there to the goal. The plan says they join the run's warnings, not how.
