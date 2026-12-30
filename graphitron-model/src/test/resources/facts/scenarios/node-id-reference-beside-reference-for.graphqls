@@ -1,0 +1,35 @@
+# A @nodeId argument of a field over several tables carrying a @reference beside its @referenceFor:
+# a member the @referenceFor names follows it, and every member none of them names follows the
+# @reference, so both of the argument's paths are written. staff has two keys to store and is named;
+# customer has one and is not, so the near miss, writing no @reference, infers customer's.
+
+interface Node { id: ID! }
+
+type Store implements Node @table(name: "store") @node {
+  id: ID!
+}
+
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
+
+union Person = Customer | Staff
+
+type Query {
+  people(
+    storeId: ID @nodeId(typeName: "Store")
+      @reference(path: [{key: "customer_store_id_fkey"}])
+      @referenceFor(type: "Staff", path: [{key: "staff_store_id_fkey"}])
+  ): [Person!]!
+  peopleInferred(
+    storeId: ID @nodeId(typeName: "Store")
+      @referenceFor(type: "Staff", path: [{key: "staff_store_id_fkey"}])
+  ): [Person!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_path", where: "coordinate LIKE 'Query.%' AND origin <> 'EMPTY'", rows: """
+  coordinate,                     target_type, kind, origin
+  Query.people(storeId:),         Customer,    JOIN, WRITTEN
+  Query.people(storeId:),         Staff,       JOIN, WRITTEN
+  Query.peopleInferred(storeId:), Customer,    JOIN, INFERRED
+  Query.peopleInferred(storeId:), Staff,       JOIN, WRITTEN
+  """)

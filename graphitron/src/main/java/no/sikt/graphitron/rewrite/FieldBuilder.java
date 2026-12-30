@@ -286,23 +286,13 @@ class FieldBuilder {
      *                                   adds a {@link BuildWarning} on the always-bounded shape
      *                                   and classification continues normally. {@code null}
      *                                   otherwise — including the "all hits are optional" case.
-     * @param participant                the participant of a multi-table interface / union this plan
-     *                                   was built against, or {@code null} at a single-table
-     *                                   coordinate. A plan is already built once per participant, so
-     *                                   it is the natural carrier for the identity, and every
-     *                                   classification the plan reaches ({@link #classifyArgument}'s
-     *                                   {@code @nodeId} arm, and the plain-input descent's
-     *                                   {@link ClassifyContext}) reads the same one. Type name and
-     *                                   table travel together as the model's own pair rather than as
-     *                                   a bare String that could disagree with the table beside it.
      */
     record NodeIdArgPlan(
             Map<String, NodeIdLeafResolver.Resolved> byArgName,
-            SameTableHit firstRequiredSameTableHit,
-            ParticipantRef.TableBound participant) {
+            SameTableHit firstRequiredSameTableHit) {
 
         /** Empty plan for non-table-bound fields and fields with no {@code @nodeId} leaves. */
-        static final NodeIdArgPlan EMPTY = new NodeIdArgPlan(Map.of(), null, null);
+        static final NodeIdArgPlan EMPTY = new NodeIdArgPlan(Map.of(), null);
 
         /**
          * Carries enough context to build the {@code @asConnection} + required-same-table
@@ -329,8 +319,7 @@ class FieldBuilder {
      * Cycle protection on nested input types is scoped (add on entry, remove on return) so
      * sibling subtrees that share an input-type subgraph are each visited independently.
      */
-    private NodeIdArgPlan buildNodeIdArgPlan(GraphQLFieldDefinition fieldDef, TableRef containingTable,
-                                            ParticipantRef.TableBound participant) {
+    private NodeIdArgPlan buildNodeIdArgPlan(GraphQLFieldDefinition fieldDef, TableRef containingTable) {
         var resolver = ctx.nodeIdLeafResolver();
         var byArgName = new java.util.LinkedHashMap<String, NodeIdLeafResolver.Resolved>();
         var firstRequiredHit = new NodeIdArgPlan.SameTableHit[]{null};
@@ -341,7 +330,7 @@ class FieldBuilder {
                 var unwrapped = GraphQLTypeUtil.unwrapAll(arg.getType());
                 if (unwrapped instanceof GraphQLNamedType named && "ID".equals(named.getName())) {
                     var resolved = resolver.resolve(arg, arg.getName(), containingTable,
-                        participant, leafOverride(arg));
+                        leafOverride(arg));
                     byArgName.put(arg.getName(), resolved);
                     if (resolved instanceof NodeIdLeafResolver.Resolved.SameTable st) {
                         anyHit = true;
@@ -356,7 +345,7 @@ class FieldBuilder {
             if (argType instanceof GraphQLInputObjectType iot) {
                 boolean[] sawNested = {false};
                 walkInputTypeForSameTableNodeId(
-                    resolver, iot, containingTable, participant, argRequired,
+                    resolver, iot, containingTable, argRequired,
                     new java.util.LinkedHashSet<>(),
                     hit -> {
                         sawNested[0] = true;
@@ -368,12 +357,9 @@ class FieldBuilder {
             }
         }
         if (byArgName.isEmpty() && !anyHit) {
-            // EMPTY carries no participant, and deliberately: with no @nodeId leaf anywhere in the
-            // argument set there is no classification the identity would reach.
-            return participant == null ? NodeIdArgPlan.EMPTY
-                : new NodeIdArgPlan(Map.of(), null, participant);
+            return NodeIdArgPlan.EMPTY;
         }
-        return new NodeIdArgPlan(Map.copyOf(byArgName), firstRequiredHit[0], participant);
+        return new NodeIdArgPlan(Map.copyOf(byArgName), firstRequiredHit[0]);
     }
 
     /**
@@ -391,7 +377,6 @@ class FieldBuilder {
 
     private void walkInputTypeForSameTableNodeId(
             NodeIdLeafResolver resolver, GraphQLInputObjectType iot, TableRef containingTable,
-            ParticipantRef.TableBound participant,
             boolean pathRequiredSoFar, java.util.LinkedHashSet<String> visited,
             java.util.function.Consumer<SameTableHitWithRequired> hits) {
         if (!visited.add(iot.getName())) return;
@@ -403,7 +388,7 @@ class FieldBuilder {
                     var unwrapped = GraphQLTypeUtil.unwrapAll(inputField.getType());
                     if (unwrapped instanceof GraphQLNamedType named && "ID".equals(named.getName())) {
                         var resolved = resolver.resolve(inputField, inputField.getName(),
-                            containingTable, participant, leafOverride(inputField));
+                            containingTable, leafOverride(inputField));
                         if (resolved instanceof NodeIdLeafResolver.Resolved.SameTable st) {
                             hits.accept(new SameTableHitWithRequired(
                                 new NodeIdArgPlan.SameTableHit(
@@ -415,7 +400,7 @@ class FieldBuilder {
                 var nestedType = GraphQLTypeUtil.unwrapAll(inputField.getType());
                 if (nestedType instanceof GraphQLInputObjectType nestedIot) {
                     walkInputTypeForSameTableNodeId(
-                        resolver, nestedIot, containingTable, participant, pathRequired, visited, hits);
+                        resolver, nestedIot, containingTable, pathRequired, visited, hits);
                 }
             }
         } finally {
@@ -458,25 +443,17 @@ class FieldBuilder {
      *        any other. Non-empty only for a {@code @routine} chain, whose bindings supply the
      *        routine's IN parameters; every other caller passes the empty set and reads the whole
      *        argument list.
-     *
-     * <p>A plan built for a multitable participant ({@link NodeIdArgPlan#participant()} set) runs
-     * once per participant table, so the {@code @asConnection} same-table advisory is suppressed
-     * here and emitted at most once across participants via {@link #warnAsConnectionSameTable};
-     * its ordering is not completed either, the participant fold appending its own key slots.
      */
     private TableFieldComponents resolveTableFieldComponents(
             String parentTypeName, GraphQLFieldDefinition fieldDef, TableRef table, String returnTypeName, NodeIdArgPlan plan,
             Set<NodeIdDecodeCoordinate> spentInputs) {
-        boolean singleTable = plan.participant() == null;
-        if (singleTable) {
-            warnAsConnectionSameTable(fieldDef, plan);
-        }
+        warnAsConnectionSameTable(fieldDef, plan);
         var classifyErrors = new ArrayList<String>();
         var refs = classifyArguments(parentTypeName, fieldDef, table, returnTypeName, plan,
             spentInputs, classifyErrors);
         var rejections = new ArrayList<Rejection>();
         for (String e : classifyErrors) rejections.add(Rejection.structural(e));
-        return projectForFilter(refs, parentTypeName, fieldDef, table, returnTypeName, singleTable, rejections);
+        return projectForFilter(refs, parentTypeName, fieldDef, table, returnTypeName, rejections);
     }
 
     /**
@@ -504,7 +481,7 @@ class FieldBuilder {
     }
 
     /**
-     * One participant's answer for one leaf, or {@code null} when the leaf did not resolve there.
+     * The decoder a leaf's resolution answers with, or {@code null} when the leaf did not resolve.
      * Total over every arm that resolves, the author-owned one included: the author owns the
      * predicate, never the wire format. Shared with {@link BuildContext}'s input-field coordinate so
      * the two sites read one derivation.
@@ -515,7 +492,7 @@ class FieldBuilder {
             case NodeIdLeafResolver.Resolved.FkTarget.DirectFk direct -> direct.decodeMethod();
             case NodeIdLeafResolver.Resolved.FkTarget.TranslatedFk translated -> translated.decodeMethod();
             // The author owns the predicate, not the wire format: the glue still decodes, so this arm
-            // answers with its decoder like any other and its leaf votes in the divergence verdict.
+            // answers with its decoder like any other.
             case NodeIdLeafResolver.Resolved.AuthorOwnedPredicate authorOwned -> authorOwned.decodeMethod();
             case NodeIdLeafResolver.Resolved.Rejected ignored -> null;
         };
@@ -574,7 +551,7 @@ class FieldBuilder {
             // terminal hop landing elsewhere would compile to javac-rejected generated code.
             requireTerminalLandsOnTarget(parentTypeName, name, referencePath);
             var components = resolveTableFieldComponents(parentTypeName, fieldDef, returnType.table(), elementTypeName,
-                buildNodeIdArgPlan(fieldDef, returnType.table(), null));
+                buildNodeIdArgPlan(fieldDef, returnType.table()));
             if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
             var tfc = (TableFieldComponents.Ok) components;
             // A child connection is always fetched in a query of its own, @splitQuery written or
@@ -633,7 +610,7 @@ class FieldBuilder {
             // Terminal-target invariant: same $project(terminalAlias) invariant as the TableBoundReturnType arm.
             requireTerminalLandsOnTarget(parentTypeName, name, referencePath);
             var components = resolveTableFieldComponents(parentTypeName, fieldDef, tableInterfaceType.table(), elementTypeName,
-                buildNodeIdArgPlan(fieldDef, tableInterfaceType.table(), null));
+                buildNodeIdArgPlan(fieldDef, tableInterfaceType.table()));
             if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
             var tfc = (TableFieldComponents.Ok) components;
             var joinPathError = validateSingleHopFkJoin(referencePath.elements(), name);
@@ -1188,7 +1165,7 @@ class FieldBuilder {
             boolean enclosingOverride = fieldOverride
                 || argCondition.map(c -> c.override()).orElse(false);
             return switch (inputFieldResolver.resolve(typeName, rt, enclosingOverride,
-                    plan.participant(), useSite, spentInputs)) {
+                    useSite, spentInputs)) {
                 case InputFieldResolver.Resolution.Ok ok -> new ArgumentRef.InputTypeArg.PlainInputArg(
                     name, typeName, nonNull, list, argCondition, ok.fields());
                 case InputFieldResolver.Resolution.Rejected r -> new ArgumentRef.UnclassifiedArg(
@@ -1212,8 +1189,7 @@ class FieldBuilder {
             }
             var resolved = plan.byArgName().get(name);
             if (resolved == null) {
-                resolved = ctx.nodeIdLeafResolver().resolve(arg, name, rt,
-                    plan.participant(), leafOverride(arg));
+                resolved = ctx.nodeIdLeafResolver().resolve(arg, name, rt, leafOverride(arg));
             }
             // The resolver's verdict, transcribed at the site that holds the coordinate. Minted
             // before the composition gates below act on it, so a coordinate this method goes on to
@@ -1575,7 +1551,7 @@ class FieldBuilder {
      */
     private TableFieldComponents projectForFilter(List<ArgumentRef> refs, String parentTypeName,
                                                   GraphQLFieldDefinition fieldDef,
-                                                  TableRef rt, String returnTypeName, boolean singleTable,
+                                                  TableRef rt, String returnTypeName,
                                                   List<Rejection> errors) {
         var columnSlots = new ArrayList<ColumnBindingLedger.ColumnBoundSlot>();
         var filters = projectFilters(refs, parentTypeName, fieldDef, rt, returnTypeName, errors,
@@ -1607,7 +1583,7 @@ class FieldBuilder {
             withField.add(fieldCondition);
             filters = List.copyOf(withField);
         }
-        var orderByResolved = orderByResolver.resolve(refs, parentTypeName, fieldDef, rt, returnTypeName, singleTable);
+        var orderByResolved = orderByResolver.resolve(refs, parentTypeName, fieldDef, rt, returnTypeName);
         if (orderByResolved instanceof OrderByResolver.Resolved.Rejected r) {
             errors.add(r.rejection());
             return new TableFieldComponents.Rejected(foldRejections(errors));
@@ -2686,7 +2662,7 @@ class FieldBuilder {
             GraphQLFieldDefinition fieldDef, ChainWalk.Ok walk) {
         var terminus = walk.tb().returnType().table();
         return resolveTableFieldComponents(parentTypeName, fieldDef, terminus,
-            walk.tb().returnType().returnTypeName(), buildNodeIdArgPlan(fieldDef, terminus, null),
+            walk.tb().returnType().returnTypeName(), buildNodeIdArgPlan(fieldDef, terminus),
             routineSpentInputs(walk.tb().routine()));
     }
 
@@ -3394,7 +3370,7 @@ class FieldBuilder {
         String lookupTypeName = baseTypeName(fieldDef);
         var lookupReturnType = ctx.resolveReturnType(lookupTypeName, buildWrapper(fieldDef));
         NodeIdArgPlan lookupPlan = lookupReturnType instanceof ReturnTypeRef.TableBoundReturnType tableBound
-            ? buildNodeIdArgPlan(fieldDef, tableBound.table(), null)
+            ? buildNodeIdArgPlan(fieldDef, tableBound.table())
             : NodeIdArgPlan.EMPTY;
         if (hasLookupKeyAnywhere(fieldDef)) {
             var tb = lookupKeyResolver.resolveAtRoot(lookupReturnType);
@@ -3426,7 +3402,7 @@ class FieldBuilder {
             // carries the verdict this field needs without a registry read.
             var returnType = new ReturnTypeRef.TableBoundReturnType(elementTypeName, tbt.table(), wrapper);
             var components = resolveTableFieldComponents(parentTypeName, fieldDef, returnType.table(), elementTypeName,
-                buildNodeIdArgPlan(fieldDef, returnType.table(), null));
+                buildNodeIdArgPlan(fieldDef, returnType.table()));
             if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
             var tfc = (TableFieldComponents.Ok) components;
             return new QueryField.QueryTableField(parentTypeName, name, location, returnType, tfc.filters(), tfc.orderBy(), tfc.pagination(), tfc.lookup());
@@ -3438,7 +3414,7 @@ class FieldBuilder {
             // has nothing to dispatch on here. What keeps that true is the resolver's bare-@nodeId
             // ambiguity rejection, which nodeIdDecodeKeys names and the reference gate pins.
             var components = resolveTableFieldComponents(parentTypeName, fieldDef, tableInterfaceType.table(), elementTypeName,
-                buildNodeIdArgPlan(fieldDef, tableInterfaceType.table(), null));
+                buildNodeIdArgPlan(fieldDef, tableInterfaceType.table()));
             if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
             var tfc = (TableFieldComponents.Ok) components;
             var knownValues = knownDiscriminatorValues(tableInterfaceType);
@@ -3447,11 +3423,12 @@ class FieldBuilder {
                 tableInterfaceType.discriminatorColumn(), knownValues, tableInterfaceType.participants(),
                 tfc.filters(), tfc.orderBy(), tfc.pagination());
         }
-        // A root over participants on tables of their own is the store's whole where the store reads it
-        // (classifyFieldInner); one it reads no root for has no fetcher to render.
+        // A root over participants on tables of their own is the store's whole (classifyFieldInner), and
+        // the store states every one whole or refuses it before the walk is built.
         if (elementType instanceof InterfaceType || elementType instanceof UnionType) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("the store reads no"
-                + " root over the participants of '" + elementTypeName + "' at this field, so it has no fetcher"));
+            throw new IllegalStateException("Graphitron generator bug (root over participants): the store states "
+                + parentTypeName + "." + name + " no root over participants on tables of their own, where it"
+                + " states every one whole");
         }
         return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("return type '" + elementTypeName + "' is not a @table, interface, or union Graphitron type; " +
             "@service and @lookupKey are both absent"));
@@ -3752,7 +3729,7 @@ class FieldBuilder {
         return switch (resolvedReturnType) {
             case ReturnTypeRef.TableBoundReturnType tb -> {
                 var components = resolveTableFieldComponents(parentTypeName, fieldDef, tb.table(), elementTypeName,
-                    buildNodeIdArgPlan(fieldDef, tb.table(), null));
+                    buildNodeIdArgPlan(fieldDef, tb.table()));
                 if (components instanceof TableFieldComponents.Rejected rj) yield new UnclassifiedField(parentTypeName, name, location, rj.rejection());
                 var tfc = (TableFieldComponents.Ok) components;
                 // A handed table record holds its primary key and nothing else it is sure to, so a

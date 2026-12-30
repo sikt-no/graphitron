@@ -119,12 +119,9 @@ final class OrderByResolver {
      *
      * @param parentTypeName the field's declaring type, for the coordinate rejections name
      * @param returnTypeName the field's element type, whose {@code @node} key can identify a row
-     * @param singleTable    {@code false} at a multitable participant, whose orders are folded
-     *                       with key slots of their own and so are never completed here, and
-     *                       which therefore admits no sort-key entry
      */
     Resolved resolve(List<ArgumentRef> refs, String parentTypeName, GraphQLFieldDefinition fieldDef,
-                     TableRef table, String returnTypeName, boolean singleTable) {
+                     TableRef table, String returnTypeName) {
         GraphQLType unwrapped = GraphQLTypeUtil.unwrapNonNull(fieldDef.getType());
         boolean isList = (unwrapped instanceof GraphQLList)
             || ctx.isConnectionType(baseTypeName(fieldDef))
@@ -132,11 +129,9 @@ final class OrderByResolver {
         if (!isList || table == null) return new Resolved.Ok(new OrderBySpec.None());
         String tableSqlName = table.tableName();
         var scope = new FieldScope(parentTypeName + "." + fieldDef.getName(), fieldDef.getName(), table,
-            sortKeyRefusal(singleTable), methodKeyRefusal(tableSqlName));
+            methodKeyRefusal(tableSqlName));
 
-        Optional<RowIdentity> identity = singleTable
-            ? Optional.of(rowIdentity(table, returnTypeName))
-            : Optional.empty();
+        Optional<RowIdentity> identity = Optional.of(rowIdentity(table, returnTypeName));
 
         Resolved resolved = null;
         for (var ref : refs) {
@@ -152,21 +147,7 @@ final class OrderByResolver {
     }
 
     /**
-     * Why the field admits no sort-key entry, or {@code null} when it does. A multitable
-     * participant folds each participant's order into shared slots typed from a participant column,
-     * which an expression slot does not fit.
-     */
-    private static String sortKeyRefusal(boolean singleTable) {
-        if (!singleTable) {
-            return "at a multitable interface or union participant: the participants' orders are folded"
-                + " into shared column slots, and a related-table or derived sort key has no slot";
-        }
-        return null;
-    }
-
-    /**
-     * Why the field admits no {@code method:} sort key beyond {@link #sortKeyRefusal}, or {@code null}
-     * when it does. A table-valued function result is not a table class a method's parameter is
+     * Why the field admits no {@code method:} sort key, or {@code null} when it does. A table-valued function result is not a table class a method's parameter is
      * typed on. A {@code path:} from one is admitted: it reaches a table by that table's primary key,
      * the result's columns matched by name.
      */
@@ -512,8 +493,6 @@ final class OrderByResolver {
      */
     private SortKeyResolution resolveSortKeyPath(List<?> elements, String colName, String tableSqlName,
                                                  FieldScope scope) {
-        String refused = scope.sortKeyRefusal("path:");
-        if (refused != null) return new SortKeyResolution.Failed(refused);
         // A condition is refused as written, before resolution: a condition-only element has no
         // key to resolve a target table from, so its resolution error would name the wrong problem.
         int written = 0;
@@ -592,7 +571,7 @@ final class OrderByResolver {
      * has nothing to bind.
      */
     private SortKeyResolution resolveSortKeyMethod(Map<String, Object> ref, String directiveName, FieldScope scope) {
-        String refused = scope.sortKeyRefusal("method:");
+        String refused = scope.methodKeyRefusal();
         if (refused != null) return new SortKeyResolution.Failed(refused);
         String className = Optional.ofNullable(ref.get(ARG_CLASS_NAME)).map(Object::toString).map(String::strip).orElse(null);
         String methodName = Optional.ofNullable(ref.get(ARG_METHOD)).map(Object::toString).map(String::strip).orElse(null);
@@ -635,30 +614,28 @@ final class OrderByResolver {
     /**
      * What one {@link #resolve} call knows about the field that a sort-key entry needs: the
      * coordinate its rejections name, the field's table (a {@code method:}'s parameter type), why
-     * the site admits no sort key and why no {@code method:} key ({@code null} when it does), and
+     * it admits no {@code method:} key ({@code null} when it does), and
      * the running ordinal that numbers the field's sort keys across all of its orders.
      */
     private static final class FieldScope {
         final String coordinate;
         final String fieldName;
         final TableRef table;
-        private final String refusal;
         private final String methodRefusal;
         private int ordinal;
 
-        FieldScope(String coordinate, String fieldName, TableRef table, String refusal, String methodRefusal) {
+        FieldScope(String coordinate, String fieldName, TableRef table, String methodRefusal) {
             this.coordinate = coordinate;
             this.fieldName = fieldName;
             this.table = table;
-            this.refusal = refusal;
             this.methodRefusal = methodRefusal;
         }
 
         int nextOrdinal() { return ordinal++; }
 
-        String sortKeyRefusal(String form) {
-            String why = refusal != null ? refusal : "method:".equals(form) ? methodRefusal : null;
-            return why == null ? null : "field '" + coordinate + "' cannot order by " + form + " " + why;
+        String methodKeyRefusal() {
+            return methodRefusal == null ? null
+                : "field '" + coordinate + "' cannot order by method: " + methodRefusal;
         }
     }
 

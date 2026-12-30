@@ -3217,7 +3217,7 @@ class BuildContext {
             // resolver is being told is what the author declared.
             var leafCondition = readConditionDirective(field);
             var resolved = nodeIdLeafResolver.resolve(field, name, resolvedTable,
-                ctx.participant(), leafCondition != null && leafCondition.override());
+                leafCondition != null && leafCondition.override());
             // The resolver has just pronounced install-or-refusal and this caller holds the
             // coordinate it declines to carry, so the ledger row is a transcription rather than a
             // second decision. A context standing at no use site cannot name a coordinate at the

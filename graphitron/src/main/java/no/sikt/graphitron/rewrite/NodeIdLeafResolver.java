@@ -7,7 +7,6 @@ import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.HelperRef;
 import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.rewrite.model.On;
-import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.jooq.TableRef;
 
@@ -16,12 +15,9 @@ import java.util.List;
 import java.util.Optional;
 
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_NAME;
-import static no.sikt.graphitron.rewrite.BuildContext.ARG_PATH;
-import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE_NAME;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_NODE_ID;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE_FOR;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_TABLE;
 import static no.sikt.graphitron.rewrite.BuildContext.argString;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
@@ -68,15 +64,8 @@ import no.sikt.graphitron.model.jooq.JooqCatalog;
  * {@link no.sikt.graphitron.rewrite.model.InputField.ConditionOwnedField} /
  * {@link ArgumentRef.ScalarArg.ConditionOwnedArg} for the author-owned arm).
  *
- * <p>The resolver knows <em>which</em> participant it is standing on and not the participant
- * <em>set</em>. The identity is what lets it pick that participant's {@code @referenceFor} route and
- * name a remedy that works at a per-participant coordinate; every question about the set (do the
- * branches agree on a node type, do they agree on who owns the predicate) stays in
- * {@code FieldBuilder}, which is the only site holding every branch's answer at once.
- *
- * <p>The failure mode is the caller's to pick, and the resolver takes no view: it resolves one leaf
- * against one containing table and never sees the participant set the choice depends on. Almost
- * every caller picks {@link CallSiteExtraction.NodeIdDecodeKeys.ThrowOnMismatch}, so a malformed or
+ * <p>The failure mode is the caller's to pick: it resolves one leaf against one containing table.
+ * Every caller picks {@link CallSiteExtraction.NodeIdDecodeKeys.ThrowOnMismatch}, so a malformed or
  * wrong-type id fails the field; the implicit arm in {@code FieldBuilder.classifyArgument} (no
  * {@code @nodeId} declared) does too, covering synthesised lookup-key paths where a wrong-type id is
  * a contract violation rather than a filter miss.
@@ -230,9 +219,7 @@ final class NodeIdLeafResolver {
          * predicate, not the wire format: the leaf's node type is settled before the route is
          * attempted, so the key that reaches the method is typed by that type's key columns and a
          * malformed or wrong-type id fails the request before the method runs. Carrying the helper
-         * here is also what makes {@code FieldBuilder}'s decode-target read total over this seal, so
-         * an all-author-owned leaf whose participants infer different node types votes in the
-         * divergence verdict instead of passing unexamined.
+         * here is also what makes {@code FieldBuilder}'s decode-target read total over this seal.
          *
          * <p>Produced here rather than at the two consumers so one predicate is evaluated once over
          * one pre-resolved value: a consumer cannot silently omit the ownership question, and the two
@@ -274,10 +261,6 @@ final class NodeIdLeafResolver {
      *
      * <p>{@code leafName} is the GraphQL field-/argument-name; surfaces only in error messages.
      *
-     * <p>{@code participant} is the participant of a multi-table interface / union the consuming
-     * field is standing on, or {@code null} at a single-table coordinate. It selects the
-     * {@code @referenceFor} route for that participant.
-     *
      * <p>{@code authorOwnedPredicate} is the leaf's own {@code @condition(override: true)}, read by
      * the caller off the directive rather than off a built condition (condition resolution stays the
      * caller's, per this class's note above). It turns an unresolvable route from a rejection into
@@ -285,7 +268,7 @@ final class NodeIdLeafResolver {
      * owes no route.
      */
     Resolved resolve(GraphQLDirectiveContainer leaf, String leafName, TableRef containingTable,
-                     ParticipantRef.TableBound participant, boolean authorOwnedPredicate) {
+                     boolean authorOwnedPredicate) {
         var typeNameInference = inferTypeName(leaf, containingTable);
         if (typeNameInference.error() != null) {
             return new Resolved.Rejected(Rejection.structural(typeNameInference.error()));
@@ -298,20 +281,19 @@ final class NodeIdLeafResolver {
             // refuses or answers empty on, which the walk reads as its first member's route.
             Resolved first = null;
             for (var member : members(typeNameInference.typeName())) {
-                var each = resolveAs(member, leaf, leafName, containingTable, participant, authorOwnedPredicate);
+                var each = resolveAs(member, leaf, leafName, containingTable, authorOwnedPredicate);
                 if (!(each instanceof Resolved.Rejected)) return each;
                 if (first == null) first = each;
             }
             if (first != null) return first;
         }
         return resolveAs(onTable.orElse(typeNameInference.typeName()), leaf, leafName, containingTable,
-            participant, authorOwnedPredicate);
+            authorOwnedPredicate);
     }
 
     /** {@link #resolve} with the node type settled as {@code refTypeName}. */
     private Resolved resolveAs(String refTypeName, GraphQLDirectiveContainer leaf, String leafName,
-                               TableRef containingTable, ParticipantRef.TableBound participant,
-                               boolean authorOwnedPredicate) {
+                               TableRef containingTable, boolean authorOwnedPredicate) {
         if (!(ctx.schema.getType(refTypeName) instanceof GraphQLObjectType targetObj
                 && targetObj.hasAppliedDirective(DIR_TABLE))) {
             // A name no type carries, or a type no table stands for, is NODE_ID_TYPE_NAME_NOT_NODE;
@@ -363,23 +345,15 @@ final class NodeIdLeafResolver {
         }
 
         // The route is chosen before the same-table short-circuit because the short-circuit's own
-        // condition is "no route was stated". A leaf-local contradiction (@reference alongside
-        // @referenceFor, a repeated participant) is a malformed leaf rather than a missing route, so
-        // it rejects here and stays a rejection under @condition(override: true): no authored method
-        // makes a contradictory pair of directives mean something.
-        var route = selectRoute(leaf, leafName, participant);
-        if (route instanceof Route.Refused refusedRoute) {
-            return new Resolved.Rejected(refusedRoute.rejection());
-        }
+        // condition is "no route was stated".
+        var route = selectRoute(leaf);
 
         // Same-table short-circuit (own-PK identity) only when no route is stated for this
         // coordinate. A stated route on a same-table @nodeId names a self-FK: "this field points at
         // a *different* row of the same table". Falling through to resolveFkJoinPath resolves that
         // self-FK; the path parse orients it with selfRefFkOnSource=true, so liftedSourceColumns
         // become the self-FK's child columns on the row's own table, the same DirectFk data shape a
-        // cross-table FK carries. Reading the chosen route rather than the directive's presence is
-        // what makes a @referenceFor naming *another* participant inert here too: it states no route
-        // at this coordinate, so this participant keeps its own identity reading.
+        // cross-table FK carries.
         if (containingTable.sameTable(targetTableName) && route instanceof Route.AutoDiscover) {
             return new Resolved.SameTable(refTypeName, decodeMethod, keys.keyColumns());
         }
@@ -496,75 +470,27 @@ final class NodeIdLeafResolver {
     private record KeyLanding(ColumnRef keyColumn, Optional<ColumnRef> localColumn) {}
 
     /**
-     * Which route the leaf takes from the containing table to the {@code @nodeId} target. Three
-     * ways to get there and one way not to, sealed so {@link #resolveFkJoinPath} dispatches on the
-     * choice instead of re-testing the same directives down an if-chain, and so a fourth route
-     * (were the plain-{@code @reference} input rail to gain per-participant paths) arrives as an arm
-     * rather than as another branch.
+     * Which route the leaf takes from the containing table to the {@code @nodeId} target, sealed so
+     * {@link #resolveFkJoinPath} dispatches on the choice instead of re-testing the directives.
      */
     private sealed interface Route {
 
-        /** An explicit {@code @reference} on the leaf: one path, read once, applied at every participant. */
+        /** An explicit {@code @reference} on the leaf: one path, read once. */
         record UniformReference() implements Route {}
-
-        /**
-         * The {@code @referenceFor} application naming the participant in scope: that participant's
-         * complete path from its own table to the target's.
-         */
-        record ParticipantRoute(String participantType, List<?> elements) implements Route {}
 
         /** No stated route for this coordinate: single-hop FK auto-discovery answers. */
         record AutoDiscover() implements Route {}
-
-        /** The stated routes contradict each other or are malformed; nothing to walk. */
-        record Refused(Rejection rejection) implements Route {}
     }
 
     /**
-     * Picks the leaf's route. The leaf-local contradictions are settled here rather than at the
-     * consuming field, because they are facts of the one leaf and would otherwise be re-derived once
-     * per participant at a coordinate that only sees them all at once.
-     *
-     * <p>An application whose {@code type:} is not the participant in scope is <em>inert</em>, not an
-     * error: the same input type may be consumed by two queries with different participant sets, and
-     * demanding that every application match at every consumer would force an author to fork the
-     * input type. The typo that inertness alone would swallow is caught whole-schema, at the one
-     * altitude that sees every consumer of the input surface.
+     * Picks the leaf's route. A {@code @referenceFor} names a participant of a read over several
+     * tables, which the store owns whole, so here it states no route: a {@code @reference} beside it
+     * is the path of every participant none of its applications names, and the walk reads that.
      */
-    private static Route selectRoute(GraphQLDirectiveContainer leaf, String leafName,
-                                     ParticipantRef.TableBound participant) {
-        boolean hasReferenceFor = !leaf.getAppliedDirectives(DIR_REFERENCE_FOR).isEmpty();
-        if (!hasReferenceFor) {
-            return leaf.hasAppliedDirective(DIR_REFERENCE)
-                ? new Route.UniformReference()
-                : new Route.AutoDiscover();
-        }
-        var byType = new java.util.LinkedHashMap<String, List<?>>();
-        for (var app : leaf.getAppliedDirectives(DIR_REFERENCE_FOR)) {
-            var typeArg = app.getArgument(ARG_TYPE);
-            String type = typeArg != null && typeArg.getValue() != null ? typeArg.getValue().toString() : null;
-            if (type == null || type.isBlank()) {
-                return new Route.Refused(Rejection.structural(
-                    "@nodeId leaf '" + leafName + "': a @referenceFor application is missing its"
-                    + " 'type' argument."));
-            }
-            if (byType.containsKey(type)) {
-                throw new IllegalStateException("@nodeId leaf '" + leafName + "': @referenceFor names"
-                    + " participant '" + type + "' more than once, which the store refuses as"
-                    + " REFERENCE_FOR_DUPLICATE_TYPE before the walk reads it");
-            }
-            var pathArg = app.getArgument(ARG_PATH);
-            Object pathValue = pathArg != null ? pathArg.getValue() : null;
-            byType.put(type, pathValue instanceof List<?> l ? l
-                : pathValue != null ? List.of(pathValue) : List.of());
-        }
-        // A @reference beside the applications is the path of every participant none of them names.
-        if (participant == null || !byType.containsKey(participant.typeName())) {
-            return leaf.hasAppliedDirective(DIR_REFERENCE)
-                ? new Route.UniformReference()
-                : new Route.AutoDiscover();
-        }
-        return new Route.ParticipantRoute(participant.typeName(), byType.get(participant.typeName()));
+    private static Route selectRoute(GraphQLDirectiveContainer leaf) {
+        return leaf.hasAppliedDirective(DIR_REFERENCE)
+            ? new Route.UniformReference()
+            : new Route.AutoDiscover();
     }
 
     /**
@@ -573,19 +499,12 @@ final class NodeIdLeafResolver {
      * {@code targetTableName}, threaded into the path-parsing calls so their terminal-target verdict
      * compares jOOQ table-class identity rather than the {@code @table} echo.
      *
-     * <p>{@code route} is the caller's already-made choice; the three arms it can carry are:
+     * <p>{@code route} is the caller's already-made choice; the two arms it can carry are:
      * <ul>
      *   <li>Explicit {@code @reference(path: [{key: ...}, ...])}: parsed elements are taken as-is.
      *       Length 1 is the single-hop shape; length &ge; 2 is a chain, and a chain whose adjacent
      *       pairs stop carrying the departing columns forward lands no key position, which is a
-     *       remote binding rather than a refusal. A single stated path stays legal under a multitable
-     *       consumer: the terminus is fixed by {@code typeName:} and the stated hops resolve once per
-     *       participant against that participant's own table, so a uniform path survives exactly
-     *       where the per-participant resolutions coincide.</li>
-     *   <li>Explicit {@code @referenceFor(type: "<Participant>", path: [...])}: the same grammar,
-     *       scoped to the participant the consuming field is standing on. The path runs from that
-     *       participant's own table to the target's, which is the direction the generated predicate
-     *       reaches in.</li>
+     *       remote binding rather than a refusal.</li>
      *   <li>Neither: the one foreign key between the two tables, in either direction, via
      *       {@link JooqCatalog#findForeignKeysBetweenTables}. Multi-hop is always explicit;
      *       auto-discovery does not search past one hop. None or several is refused here without
@@ -609,8 +528,6 @@ final class NodeIdLeafResolver {
                                              String targetTableName, TableRef targetTable,
                                              List<ColumnRef> keyColumns) {
         switch (route) {
-            case Route.Refused refused -> throw new IllegalStateException(
-                "unreachable: resolve() rejects a malformed route before walking one");
             case Route.UniformReference ignored -> {
                 var path = ctx.parsePath(leaf, leafName, containingTable.tableName(), targetTableName, targetTable);
                 if (path.hasError()) {
@@ -620,18 +537,6 @@ final class NodeIdLeafResolver {
                     return refuse("@reference path on @nodeId leaf '" + leafName + "': path is empty");
                 }
                 return walkExplicit(path.elements(), leafName, "@reference", keyColumns);
-            }
-            case Route.ParticipantRoute stated -> {
-                // selfRefFkOnSource = !isList, and a decode leaf always binds decoded keys against
-                // the row's own table, so the orientation hint is the auto-discovery arm's.
-                var path = ctx.parseExplicitPath(stated.elements(), leafName, containingTable.tableName(),
-                    targetTableName, targetTable, /*isList=*/false);
-                if (path.hasError()) {
-                    return refuse("@referenceFor(type: \"" + stated.participantType() + "\") path on"
-                        + " @nodeId leaf '" + leafName + "': " + path.errorMessage());
-                }
-                return walkExplicit(path.elements(), leafName,
-                    "@referenceFor(type: \"" + stated.participantType() + "\")", keyColumns);
             }
             case Route.AutoDiscover ignored -> {
                 // No stated route: the one foreign key between the two tables, declared on either.

@@ -2,7 +2,6 @@ package no.sikt.graphitron.rewrite;
 
 import graphql.schema.GraphQLInputObjectType;
 import no.sikt.graphitron.rewrite.model.InputField;
-import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.diagnostics.NodeIdDecodeCoordinate;
 import no.sikt.graphitron.model.jooq.TableRef;
@@ -62,11 +61,6 @@ final class InputFieldResolver {
      * lifts to {@link InputField.UnboundField}); the flag rides through for nested-input cascade
      * propagation and future-growth axes.
      *
-     * <p>{@code participant} is the participant of a multi-table interface / union this call is
-     * standing on, or {@code null} at a single-table coordinate. It rides the same
-     * {@link ClassifyContext} as the cascade flag and reaches the {@code @nodeId} decode rail, which
-     * is the one classifier branch that resolves a per-participant path.
-     *
      * <p>{@code useSite} is the consuming coordinate this input surface hangs under, threaded so a
      * {@code @nodeId} leaf under it can name itself at use-site grain rather than at the input
      * type's own definition grain; see {@link ClassifyContext.UseSite}.
@@ -84,16 +78,14 @@ final class InputFieldResolver {
      * when at least one field fails column resolution or any {@code @condition} reflection fails.
      */
     Resolution resolve(String typeName, TableRef rt, boolean enclosingOverride,
-                       ParticipantRef.TableBound participant, ClassifyContext.UseSite useSite,
-                       Set<NodeIdDecodeCoordinate> spentInputs) {
+                       ClassifyContext.UseSite useSite, Set<NodeIdDecodeCoordinate> spentInputs) {
         if (rt == null) return new Resolution.Ok(List.of());
         var rawType = ctx.schema.getType(typeName);
         if (!(rawType instanceof GraphQLInputObjectType iot)) return new Resolution.Ok(List.of());
         var conditionFailures = new ArrayList<InputFieldConditionFailure>();
         var classified = new ArrayList<InputField>();
         var failures = new ArrayList<InputFieldResolution.Unresolved>();
-        var ctxAt = ClassifyContext.forParticipant(enclosingOverride, participant, useSite,
-            spentInputs);
+        var ctxAt = ClassifyContext.at(enclosingOverride, useSite, spentInputs);
         for (var f : iot.getFieldDefinitions()) {
             if (useSite != null && ctxAt.isSpent(useSite.at(typeName, f.getName()))) {
                 continue;
