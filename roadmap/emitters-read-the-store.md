@@ -1742,8 +1742,10 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       the getter's list and the payload's list. The first ruling stands for every list graphitron
       itself reads. Ruled by Alf on 2026-12-29, to the sidekick: an order directive on a list from
       an `@externalField`'s object is refused too ("1. Sortering på lister fra externalField skal
-      avvises, dette er samme regel som lister fra service"), owed and held by the sidekick after
-      P3; and a type reached both from a service and from a table row stays refused at the field
+      avvises, dette er samme regel som lister fra service"), `done` (`ee7d249e4`, the sidekick's): a
+      `@defaultOrder` or `@orderBy` on a list an `@externalField` answers, or on one the object it
+      returns hands over, is `ORDER_ON_SERVICE`, and `graphitron_occurrence_handed_order` states
+      both; and a type reached both from a service and from a table row stays refused at the field
       ("2. Behold avvisning"), although the order would hold under the row. Left standing: `ORDER_INPUT_SHAPE`, `ORDER_INPUT_LIST`,
       `ORDER_ON_LOOKUP` and the connection refusals can be drawn beside `ORDER_ON_SERVICE` on one
       field.
@@ -2181,6 +2183,19 @@ the store is not, each emitter's query being its own.
       `scenarios/write-payload-child-connection.graphqls` states the outcome on trunk (`languages`
       `UNSCOPED`, start `KEY_TABLE`, key `film`). Whether every lifted child from a tenant's table
       to a global one does the same is not checked.
+    * **A global table read from a tenant's record an `@externalField` hands over is refused**
+      `done` (`c487fea81`, the sidekick's; Alf, 2026-12-29, on the tenant forms: run them against a
+      database per tenant and refuse what reads wrong). In a tenant build, a global table read by a
+      path from a tenant's record an `@externalField` hands over is
+      `TENANT_ROW_TO_GLOBAL_UNSUPPORTED`: run against recorded pools, it looked the record up on the
+      key with no tenant. The tenant's own rows below such a record, or below the object holding it,
+      were read at the tenant, correctly. `plan` was not touched. Waiting on Alf: an `@asConnection`
+      from a tenant's row to a global table read the global table in the tenant's database,
+      `graphitron_occurrence_connection_rule` not knowing a paged list's table; the same field
+      unpaged is read right, so the sidekick proposes correcting the rule over refusing, the
+      correction on a local branch and not landed without his word. The rule does the same for a
+      field to a union or an interface over global tables (seen in the store, not run), asked with
+      it.
     * **A `@splitQuery` child through a tenant's table to a global one is refused** `done`
       (`83e37beae`, breaking). Ruled by Alf on 2026-12-29, to the planner's advice to run it against
       a database with tenants first and then refuse it: "Jeg sa at jeg er enig med deg. Vi sjekker,
