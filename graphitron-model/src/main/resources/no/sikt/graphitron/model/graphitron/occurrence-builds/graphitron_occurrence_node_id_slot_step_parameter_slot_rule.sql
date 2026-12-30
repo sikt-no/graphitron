@@ -16,6 +16,7 @@ SELECT pr.graph_name,
        rp.binding_type AS erased_class,
        CAST(NULL AS VARCHAR) AS element_class,
        CAST(NULL AS VARCHAR) AS delivery,
+       'SINGLE' AS container,
        CAST(NULL AS VARCHAR) AS type_source_name,
        CAST(NULL AS VARCHAR) AS declared_type
   FROM graphitron_join_path_step_parameter_pair pr

@@ -387,6 +387,32 @@ type Query {
         method: "filmsByIds",
         argMapping: "ids: ids.film_id"
     })
+    # A list of film ids each decoded into its film record, at a @service parameter gathering the
+    # records in a List, a Set and an array, and at a @condition parameter likewise.
+    filmsHandedAsList(films: [ID!] @nodeId(typeName: "Film")): [Film!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfList"
+    })
+    filmsHandedAsSet(films: [ID!] @nodeId(typeName: "Film")): [Film!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfSet"
+    })
+    filmsHandedAsArray(films: [ID!] @nodeId(typeName: "Film")): [Film!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfArray"
+    })
+    filmIdsOfSet(in: FilmSetInput!): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmIdsOfSet"
+    })
+    filmIdsOfArray(in: FilmArrayInput!): String @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmIdsOfArray"
+    })
+    filmsAmongList(films: [ID!] @nodeId(typeName: "Film") @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.NodeIdContainerConditions", method: "filmsInList"
+    }, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+    filmsAmongSet(films: [ID!] @nodeId(typeName: "Film") @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.NodeIdContainerConditions", method: "filmsInSet"
+    }, override: true)): [Film!]! @defaultOrder(primaryKey: true)
+    filmsAmongArray(films: [ID!] @nodeId(typeName: "Film") @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.NodeIdContainerConditions", method: "filmsInArray"
+    }, override: true)): [Film!]! @defaultOrder(primaryKey: true)
     # A list argument into the Set<Integer> filmsByIdSet takes: copied into a set in the list's order.
     filmsByIdSet(ids: [Int!]!): [Film!]! @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
@@ -5045,6 +5071,15 @@ input LanguagePairAssignmentInput {
 # key columns in one fromArray call — composite keys are in scope, not deferred.
 input FilmActorRecordAssignmentInput {
     filmActor: ID! @nodeId(typeName: "FilmActor")
+}
+
+# Film ids filling a Set<FilmRecord> and a FilmRecord[] member, each id decoded into its record.
+input FilmSetInput {
+    films: [ID!] @nodeId(typeName: "Film")
+}
+
+input FilmArrayInput {
+    films: [ID!] @nodeId(typeName: "Film")
 }
 
 # R195 list fixture: input bean whose member is List<FilmRecord>, backed by

@@ -12324,13 +12324,14 @@ CREATE TABLE graphitron_occurrence_node_id_slot (
   erased_class     VARCHAR,
   element_class    VARCHAR,
   delivery         VARCHAR,
+  container        VARCHAR,
   slot_shape       VARCHAR GENERATED ALWAYS AS (
-                     CASE WHEN erased_class IS NULL THEN NULL
-                          WHEN list_depth = 1 AND erased_class = 'java.util.List' THEN 'LIST'
-                          WHEN list_depth = 0 AND delivery IS DISTINCT FROM 'MANY' THEN 'SINGLE'
+                     CASE WHEN list_depth = 1 AND container IN ('LIST', 'SET', 'ARRAY') THEN container
+                          WHEN list_depth = 0 AND container = 'SINGLE' THEN 'SINGLE'
+                          WHEN container IS NULL AND erased_class IS NULL THEN NULL
                           ELSE 'MISMATCH' END),
   landing_class    VARCHAR GENERATED ALWAYS AS (
-                     CASE WHEN list_depth = 1 AND erased_class = 'java.util.List' THEN element_class
+                     CASE WHEN list_depth = 1 AND container IN ('LIST', 'SET', 'ARRAY') THEN element_class
                           ELSE erased_class END),
   type_source_name VARCHAR,
   declared_type    VARCHAR,
@@ -12341,6 +12342,7 @@ CREATE TABLE graphitron_occurrence_node_id_slot (
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (kind IN ('PARAMETER', 'STEP_PARAMETER', 'MEMBER', 'RECORD')),
   CHECK (delivery IS NULL OR delivery IN ('DIRECT', 'WRAPPED', 'MANY')),
+  CHECK (container IS NULL OR container IN ('SINGLE', 'LIST', 'SET', 'ARRAY')),
   CHECK ((type_source_name IS NULL) = (declared_type IS NULL))
 );
 COMMENT ON TABLE graphitron_occurrence_node_id_slot IS 'Where a node id at an occurrence lands in Java: one row per node id occurrence and place it lands. For example Query.greetings(userId:), written @nodeId(typeName: "Film") on a @service whose method takes String userId, lands on that parameter, at java.lang.String in the SINGLE shape.';
@@ -12350,10 +12352,11 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot.slot IS 'the place, spelled
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.kind IS 'PARAMETER, a call parameter taking the id, whole or one key column an argMapping pair projects; STEP_PARAMETER, a routine step''s parameter a written pair binds from the id; MEMBER, the member of the class its input object is built into that the id fills; RECORD, the jOOQ record its parent input object is built into, whose columns take the key. Each kind''s subtype holds the place; the column identifying the slot''s subtype';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.list_depth IS 'the id''s own list depth, as the field or argument the generator works with states it';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.erased_class IS 'the place''s erased class, the record''s own for RECORD and the catalog''s binding type for a @routine''s parameter; null where the census names no class';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot.element_class IS 'a collection place''s element class; null otherwise';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot.element_class IS 'a collection place''s element class, an array''s component; null otherwise';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.delivery IS 'how the place takes values, DIRECT, WRAPPED or MANY, as the census states it; null for RECORD and for a @routine''s parameter, which takes one value';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot.slot_shape IS 'LIST, SINGLE or MISMATCH: a list id at a java.util.List, a single id at a single value, or neither; null where the place names no class. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot.landing_class IS 'the class one decoded value meets: a list''s element where the place is a java.util.List the list id fills, otherwise its erased class. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot.container IS 'what the place gathers its values in, as its declared class states it: ARRAY where it is a Java array, LIST where it erases to java.util.List, SET where it erases to java.util.Set, SINGLE where it takes one value, a Map among them; null where it takes many in any other class, a Collection among them, or names no class, the census naming no erased class for an array. The one fact slot_shape and landing_class are read off';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot.slot_shape IS 'LIST, SET, ARRAY, SINGLE or MISMATCH: a list id at a place gathering it in a list, a set or an array, a single id at a single value, or neither; null where the place names no class and is no array. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot.landing_class IS 'the class one decoded value meets: the element, or the array''s component, where the list id fills a list, a set or an array, otherwise the erased class. Generated, so nothing writes it';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.type_source_name IS 'the classpath entry declaring the place, the leading half of its declared type''s key in code_type';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.declared_type IS 'the place''s type as declared, whose element''s type arguments code_type_element_argument states; null for a @routine''s parameter, which the code census does not read';
 

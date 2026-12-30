@@ -12,6 +12,7 @@ SELECT o.graph_name,
        bc.class_name AS erased_class,
        CAST(NULL AS VARCHAR) AS element_class,
        CAST(NULL AS VARCHAR) AS delivery,
+       'SINGLE' AS container,
        bc.class_source_ref AS type_source_name,
        bc.class_name_ref AS declared_type
   FROM graphitron_occurrence o

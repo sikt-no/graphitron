@@ -117,7 +117,7 @@ type Query {
   # A composite key at a List of single values is refused per element.
   pairingsByIds(ids: [ID!] @nodeId(typeName: "FilmActor")): [Film]
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
-  # A Set of the very record: the element is right and the container is not.
+  # A Set of the very record, which a list of ids is taken into, each id its own record.
   titleTitlecase(films: [ID!] @nodeId(typeName: "Film")): String
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleTitlecase"})
   # One id at a List parameter.
@@ -194,7 +194,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Query.pairings(userId:),                 NODE_ID_KEY_ARITY_EXCEEDS_SLOT
   Query.pairingsByIds(ids:),               NODE_ID_KEY_ARITY_EXCEEDS_SLOT
   Query.rateFilms(ratings:),               NODE_ID_KEY_ARITY_EXCEEDS_SLOT
-  Query.titleTitlecase(films:),            NODE_ID_SLOT_SHAPE_MISMATCH
   Query.filmActorByIds(ids:),              NODE_ID_SLOT_SHAPE_MISMATCH
   Query.untyped(ids:),                     NODE_ID_KEY_ARITY_EXCEEDS_SLOT
   Query.untypedPairing(ids:),              NODE_ID_KEY_ARITY_EXCEEDS_SLOT
@@ -216,7 +215,6 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       ids
   NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       userId
   NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       ratings
-  NODE_ID_SLOT_SHAPE_MISMATCH,          films
   NODE_ID_SLOT_SHAPE_MISMATCH,          ids
   NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       pCustomerId
   NODE_ID_KEY_ARITY_EXCEEDS_SLOT,       languageId
@@ -230,7 +228,7 @@ extend schema @assertContains(relation: "graphitron_occurrence_node_id_slot", ro
   Query.greetings(userId:),      PARAMETER, SINGLE,     java.lang.String
   Query.pairingsByIds(ids:),     PARAMETER, LIST,       java.lang.Integer
   Query.rateFilms(ratings:),     PARAMETER, LIST,       no.sikt.graphitron.rewrite.test.services.FilmRating
-  Query.titleTitlecase(films:),  PARAMETER, MISMATCH,   java.util.Set
+  Query.titleTitlecase(films:),  PARAMETER, SET,        no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
   Query.filmActorByIds(ids:),    PARAMETER, MISMATCH,   java.util.List
   """)
 

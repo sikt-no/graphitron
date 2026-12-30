@@ -125,7 +125,7 @@ xref:routine.adoc#node-id-key-projection[Binding a parameter to a node id's key 
 
 At a `@service` or xref:condition.adoc[`@condition`] method parameter a list of node ids projects
 too: each id is decoded and the parameter takes the named column of each, in the order the ids came,
-as a `List` of the column's type. A null id is a null element. Any key column can be projected, so a composite key hands over
+as a `List` of the column's type, or a `Set` or an array of it. A null id is a null element. Any key column can be projected, so a composite key hands over
 whichever of its columns the method needs:
 
 [source,graphql]
@@ -138,7 +138,8 @@ type Film @table(name: "film") @node {
 }
 ----
 
-A parameter that is not of the column's type, or not a `List` of it for a list of ids, is refused
+A parameter that is not of the column's type, or not a `List`, a `Set` or an array of it for a list
+of ids, is refused
 at the `@service` or `@condition` reference, naming the declaration that would take it. A list
 projected at a `@routine` parameter is not emitted yet and fails the build saying so.
 
@@ -484,8 +485,10 @@ Decoding, on an argument or input field:
   xref:../../how-to/multi-hop-nodeid-filter.adoc[the multi-hop how-to].
 | A jOOQ record slot
 | The value reaches Java at a slot typed as the generated record of the node type's own table: a
-  producer parameter, or a record-typed member of a consumer bean.
-| The whole decoded tuple is loaded onto that record's key columns. Any key arity.
+  producer parameter, or a record-typed member of a consumer bean. A list of ids reaches a `List`,
+  a `Set` or an array of the record (`List<FilmRecord>`, `Set<FilmRecord>`, `FilmRecord[]`).
+| The whole decoded tuple is loaded onto that record's key columns, each id onto a record of its own
+  for a list. Any key arity.
 | A typed key slot
 | The value reaches Java at a slot typed `RecordN` or `RowN` (`Record2<Integer, String>`,
   `Row3<String, String, String>`) that is the key's tuple: its `N` the node key's arity and each type

@@ -1,0 +1,93 @@
+# A list of node ids decoded whole, each id into the node's own record, reaches a parameter gathering
+# the records in a List, a Set or a Java array, at a @service and at a @condition alike: what the place
+# gathers its values in is read off its declaration once, an array where the code census captures one
+# with its component, a list or a set by the class it erases to, and the decode lands on the element
+# or the component. Any other container, a Collection or a Map, takes no list of ids and is refused on
+# the slot's shape. NodeIdContainerService and NodeIdContainerConditions hold one method per container,
+# and a member of an input built into a record is judged as a parameter is.
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+
+input FilmSetInput { films: [ID!] @nodeId(typeName: "Film") }
+input FilmArrayInput { films: [ID!] @nodeId(typeName: "Film") }
+
+type Query {
+  filmIdsOfSet(in: FilmSetInput!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmIdsOfSet"})
+  filmIdsOfArray(in: FilmArrayInput!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmIdsOfArray"})
+  filmsOfList(films: [ID!] @nodeId(typeName: "Film")): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfList"})
+  filmsOfSet(films: [ID!] @nodeId(typeName: "Film")): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfSet"})
+  filmsOfArray(films: [ID!] @nodeId(typeName: "Film")): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfArray"})
+  # The near misses: a container no list of ids is taken into.
+  filmsOfCollection(films: [ID!] @nodeId(typeName: "Film")): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfCollection"})
+  filmsOfMap(films: [ID!] @nodeId(typeName: "Film")): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfMap"})
+  filmsInList(films: [ID!] @nodeId(typeName: "Film") @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.NodeIdContainerConditions", method: "filmsInList"},
+      override: true)): [Film!]!
+  filmsInSet(films: [ID!] @nodeId(typeName: "Film") @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.NodeIdContainerConditions", method: "filmsInSet"},
+      override: true)): [Film!]!
+  filmsInArray(films: [ID!] @nodeId(typeName: "Film") @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.NodeIdContainerConditions", method: "filmsInArray"},
+      override: true)): [Film!]!
+}
+
+# Each place's container, the shape a list id has there, and the class one decoded id meets: the
+# film record for the List, the Set and the array. The Collection gathers in none the id is taken
+# into, and the Map is one value.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_slot", rows: """
+  coordinate,                     kind,      container, slot_shape, landing_class
+  Query.filmsOfList(films:),      PARAMETER, LIST,      LIST,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Query.filmsOfSet(films:),       PARAMETER, SET,       SET,        no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Query.filmsOfArray(films:),     PARAMETER, ARRAY,     ARRAY,      no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Query.filmsOfCollection(films:), PARAMETER, ,         MISMATCH,   java.util.Collection
+  Query.filmsOfMap(films:),       PARAMETER, SINGLE,    MISMATCH,   java.util.Map
+  Query.filmsInList(films:),      PARAMETER, LIST,      LIST,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Query.filmsInSet(films:),       PARAMETER, SET,       SET,        no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Query.filmsInArray(films:),     PARAMETER, ARRAY,     ARRAY,      no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Query.filmIdsOfSet(in.films:),  MEMBER,    SET,       SET,        no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Query.filmIdsOfArray(in.films:), MEMBER,   ARRAY,     ARRAY,      no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  """)
+
+# The decode lands on the film's own record at each place a list id is taken into.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape", rows: """
+  coordinate,                 node_type_name, decode_shape
+  Query.filmsOfList(films:),  Film,           OWN_RECORD
+  Query.filmsOfSet(films:),   Film,           OWN_RECORD
+  Query.filmsOfArray(films:), Film,           OWN_RECORD
+  Query.filmsInList(films:),  Film,           OWN_RECORD
+  Query.filmsInSet(films:),   Film,           OWN_RECORD
+  Query.filmsInArray(films:), Film,           OWN_RECORD
+  Query.filmIdsOfSet(in.films:), Film,        OWN_RECORD
+  Query.filmIdsOfArray(in.films:), Film,      OWN_RECORD
+  """)
+
+# And the parameter takes each id decoded into its record, gathered in the container it declares.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction", rows: """
+  coordinate,                 kind,      extraction,     container
+  Query.filmsOfList(films:),  PARAMETER, NODE_ID_RECORD, LIST
+  Query.filmsOfSet(films:),   PARAMETER, NODE_ID_RECORD, SET
+  Query.filmsOfArray(films:), PARAMETER, NODE_ID_RECORD, ARRAY
+  Query.filmsInList(films:),  PARAMETER, NODE_ID_RECORD, LIST
+  Query.filmsInSet(films:),   PARAMETER, NODE_ID_RECORD, SET
+  Query.filmsInArray(films:), PARAMETER, NODE_ID_RECORD, ARRAY
+  Query.filmIdsOfSet(in.films:), MEMBER, NODE_ID_RECORD, SET
+  Query.filmIdsOfArray(in.films:), MEMBER, NODE_ID_RECORD, ARRAY
+  Query.filmIdsOfSet(in:),    PARAMETER, BUILT,          SINGLE
+  Query.filmIdsOfArray(in:),  PARAMETER, BUILT,          SINGLE
+  """)
+
+# The Collection and the Map are refused at the @nodeId, the parameter named; the List, the Set and the
+# array draw nothing.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'NODE_ID_SLOT_SHAPE_MISMATCH'", rows: """
+  coordinate,                      code
+  Query.filmsOfCollection(films:), NODE_ID_SLOT_SHAPE_MISMATCH
+  Query.filmsOfMap(films:),        NODE_ID_SLOT_SHAPE_MISMATCH
+  """)

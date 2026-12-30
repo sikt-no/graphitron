@@ -53,7 +53,7 @@ public final class OccurrenceNodeIdSlots {
         var slotKey = List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT);
         var slotIdentity = List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT, s.KIND);
         var slotColumns = List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT, s.KIND, s.LIST_DEPTH, s.ERASED_CLASS,
-            s.ELEMENT_CLASS, s.DELIVERY, s.TYPE_SOURCE_NAME, s.DECLARED_TYPE);
+            s.ELEMENT_CLASS, s.DELIVERY, s.CONTAINER, s.TYPE_SOURCE_NAME, s.DECLARED_TYPE);
         var sp = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
         var st = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_STEP_PARAMETER;
         var sm = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_MEMBER;
