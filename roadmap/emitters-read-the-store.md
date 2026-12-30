@@ -1355,9 +1355,23 @@ consider an sql query a private thing and each emitter should have its own").
         is deleted, the store's `KeyedValues` reading wider keys as `RowN`, and the tests that
         refused 22 columns accept them. The root's order and cursor are untouched, and the manual
         now says so: a child keeps 9.4's cursor and the root refuses it (`sort-results`,
-        `connections`); whether the root is brought to 9.4 is R1279's and L5's. Next from the R1274
-        session: the components on `InterfaceField`, `UnionField` and their batched forms the walk
-        alone read (`participantJoinPaths`, `parentKeyLift`, `parentKeyOwnerTable`,
+        `connections`); that difference does not stand (Alf, 2026-12-30: "Jeg ser ikke noen grunn
+        til at det skal være mulig at rot og barn oppfører seg forskjellig her? Burde ikke dette
+        være den samme koden som håndterer markørene?"). The planner's "do not touch the root before
+        L5 and R1279" read too much into what Alf put out of scope, which was a version and new
+        cursor forms and not following 9.4; the rewrite not yet standing where 9.4 stands, bringing
+        the root to 9.4 restores what clients hold. Landing 3, the R1274 session's and before its
+        clearing of the components the walk alone read: a root field over participants on tables of
+        their own, list, connection and single record, is emitted from the store by the code a
+        child's is, one emitter and not two alike, the same `UNION ALL` page, the same typed cursor
+        and the same order, the root differing only in having no parent key to partition on. Today
+        the walk renders it (`MultiTablePolymorphicEmitter`, the array cursor, key then
+        `__typename`) with `RootQuery.MultiTable` passed through `plan`
+        (`LauncherRelation.multiTables`, `LauncherCommands`, `FetcherEdgeCommands.storeRowOf`); both
+        go, `plan` left smaller. Held by tests as the child's, their expectations read off the tag,
+        and the manual's sentence that the root refuses 9.4's cursor is corrected. Next from the
+        R1274 session: the components on `InterfaceField`, `UnionField` and their batched forms the
+        walk alone read (`participantJoinPaths`, `parentKeyLift`, `parentKeyOwnerTable`,
         `parentResultType`) and `FieldBuilder.resolveChildPolymorphicJoinPaths`, after checking that
         every join form that path refused is a stored defect.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
