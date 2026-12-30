@@ -141,10 +141,11 @@ The walk's read path is gone
     │   ├── An inline list is emitted from the store in its stated or chosen order (done, but for its subtract)
     │   ├── A single child is looked up by its keys
     │   └── An inline child whose path step is joined by a condition method is emitted from the store (done)
-    ├── A narrowed inline list is emitted from the store
+    ├── A narrowed inline list is emitted from the store (done)
     ├── An inline child whose path steps by a routine is emitted from the store
-    ├── A lookup key that does not identify a row is refused
-    ├── A child looked up by keys is loaded by the child load
+    ├── A lookup key that does not identify a row is refused (done)
+    ├── A lookup whose path fans out is judged by what the path binds
+    ├── A child looked up by keys is loaded by the child load (done)
     ├── A node id down a path is projected from the store
     ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
@@ -857,7 +858,7 @@ consider an sql query a private thing and each emitter should have its own").
     then "Ja" to the order: the child load's lookup, a node id down a path, the routine step, before
     the plan steps. The refusal goes once the units holding such lists flip and the split lookup is
     the child load's.
-  * **A lookup key that does not identify a row is refused** `open` (R1228 session's, filed on Alf's
+  * **A lookup key that does not identify a row is refused** `done` (R1228 session's, filed on Alf's
     ruling 2026-12-30). A `@lookupKey` answers one slot per key, so its keys, together with the columns
     the path from the parent binds, must cover a key identifying one row of the target table: its
     primary key or a unique key whose columns refuse `NULL`. The single child below the root is refused
@@ -869,7 +870,37 @@ consider an sql query a private thing and each emitter should have its own").
     no emitter keeps a first-row rule and none needs a run-time check. A breaking change: the manual's
     promise goes, and `RoleHolder.rolesByCode`, over `role_assignment` with no unique key, gains a
     unique `(holder_id, role_code)` in the fixture.
-  * **A child looked up by keys is loaded by the child load** `open` (R1228 session's, 2026-12-29).
+    Landed 2026-12-30 as `feat!`: `LOOKUP_KEY_NOT_IDENTIFYING` now judges every lookup reading one
+    table, at the root and below, list or one value, inline or split. A key column counts as covered
+    where a landing names it, or where the path's last step joins on it and every step before reaches
+    one row (`reach_reason = 'KEY_ONE'`). `RoleHolder.rolesByCode` reads a new `role_holding` with a
+    unique `(holder_id, role_code)`, `role_assignment` staying the keyless fixture; `CustomerAddressKey`
+    gains the customer's id; `Query.customersByEmailAndAddress` is deleted. Left open, and filed below:
+    a path fanning out and back to one target row per key is still accepted.
+  * **A lookup whose path fans out is judged by what the path binds** `open` (R1228 session's, filed
+    2026-12-30). The rule above accepts a list whose keys alone cover the target's primary key, even
+    where the path fans out and can reach the same target row twice for one parent, as
+    `Language -> film -> film_actor -> actor` keyed by `actor_id`. The load then meets two rows in one
+    slot and fails the field with an invariant throw at run time, a failure rather than a wrong answer,
+    as Alf ruled for the single child on 2026-12-12. Refusing every step after a `KEY_MANY` would refuse
+    `Film.actors(actor_id)`, which film identifies; the rule needs each intermediate table identified by
+    what the parent binds forward and the keys bind backward, the functional dependencies along the
+    path.
+  * **A child looked up by keys is loaded by the child load** `done` (R1228 session's, 2026-12-29).
+    Landed 2026-12-30 with the keyset as `refactor`: `LookupKeyset` reads
+    `graphitron_occurrence_lookup_key_landing` and renders and scatters the keyset for the root, the
+    inline read and the child load, a second row in one slot an invariant throw; `RootQuery` lost its
+    lookup read and `RootReadEmitter.keyedList` and `ProjectionEmitter.positions` are gone.
+    `ChildLoadQuery` has `Shape.KEYED_LIST` in its one-table arm, and `ChildLoadEmitter` joins one
+    keyset per batch beside the parents' key. The six coordinates are loaded; disjunct (a) of the
+    `LOOKUP` arm had only `Query.partiesByKey`, which `LOOKUP_DISCRIMINATED_UNSUPPORTED` refuses, so
+    `ReadAdmission.Exclusion.LOOKUP` and its `CHECK` value are deleted. The walk's split lookup is
+    deleted (`LaunchSource.CorrelatedLookupChain`, the lookup branch of `BatchedRowsFragments.body`,
+    `LookupRows`' `ENV` arm and `scatterByParentAndKey`, `buildEmptyScatterHelper`, the input-rows block
+    and `emptyScatter` gate in `TypeFetcherGenerator`); `plan/LauncherCommands` shrank, +16 -82. The
+    walk's inline lookup (`lookupMultisetArmBody`, `positionsConverter`, still first row wins) goes
+    with "The walk's read path is gone". `VOUCHER_GUARD_TARGET_UNSUPPORTED` lost its only witness, a
+    lookup connection, and is pinned again over a keyless table.
     Ruled (Alf, 2026-12-30, "Ja"): `LookupKeyset` owns both the read of
     `graphitron_occurrence_lookup_key_landing` and the rendering of its keyset, as `ConditionNames`
     owns a condition's name; the root, the inline read and the child load each call it, `RootQuery`
