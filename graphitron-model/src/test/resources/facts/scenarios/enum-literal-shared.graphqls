@@ -2,12 +2,22 @@
 # off a text column at the other. PivotOverEnum.text_rating aggregates film.rating under a pivot of
 # Language and reads the text column text_rating nested in Film; NestedOverEnum.rating reads
 # film.rating nested in Film and aggregates title_txt under a pivot. TextOnly is a pivot over text.
+#
+# Each is answered as its own column says: a generated enum's constant as its database literal, a text
+# column as the value read. Film.certificate, a GraphQL enum over the text column, is one of the enum's own
+# names or null, and Film.rated, the same enum over the generated one, is the value read, its constants
+# being the enum's values. SortValue.numbers is a list, of which no element is judged. An argument reads no
+# column, so Query.films(title:), which binds one, has no row.
 
 type PivotOverEnum { text_rating: String }
 type NestedOverEnum { rating: String }
 type TextOnly { nob: String }
 
+enum Certificate { G PG_13 }
+
 type Film @table(name: "film") {
+  certificate: Certificate @field(name: "text_rating")
+  rated: Certificate @field(name: "rating")
   first: PivotOverEnum
   second: NestedOverEnum
   third: NestedOverEnum @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
@@ -16,7 +26,8 @@ type Film @table(name: "film") {
 type Language @table(name: "language") {
   first: PivotOverEnum @reference(path: [{key: "film_language_id_fkey"}]) @pivot(on: "title", value: "rating")
 }
-type Query { films: [Film!]! languages: [Language!]! }
+type SortValue @table(name: "cursor_sort_value") { numbers: [Int!]! }
+type Query { sortValues: [SortValue!]! films(title: String): [Film!]! languages: [Language!]! }
 
 extend schema @assertContains(relation: "graphitron_occurrence_binding", rows: """
   coordinate,                 bound,                   kind
@@ -25,4 +36,16 @@ extend schema @assertContains(relation: "graphitron_occurrence_binding", rows: "
   Film.second.rating,         public.film,             COLUMN
   Film.third.rating,          public.film_translation, PIVOT_SLOT
   Film.texts.nob,             public.film_translation, PIVOT_SLOT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column_read", rows: """
+  coordinate,                 bound,                   kind,       answers
+  Film.certificate,           public.film,             COLUMN,     KNOWN_NAME
+  Film.rated,                 public.film,             COLUMN,     VALUE
+  SortValue.numbers,          public.cursor_sort_value, COLUMN,    VALUE
+  Film.first.text_rating,     public.film,             COLUMN,     VALUE
+  Language.first.text_rating, public.film,             PIVOT_SLOT, DATABASE_LITERAL
+  Film.second.rating,         public.film,             COLUMN,     DATABASE_LITERAL
+  Film.third.rating,          public.film_translation, PIVOT_SLOT, VALUE
+  Film.texts.nob,             public.film_translation, PIVOT_SLOT, VALUE
   """)

@@ -9,11 +9,8 @@ import java.util.stream.Collectors;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PIVOT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PIVOT_SLOT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_READ;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_ENUM_LITERAL;
-import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectOne;
 
@@ -69,32 +66,13 @@ public final class EnumLiteralQuery {
                 Collectors.mapping(r -> r.get(l.CLASS_FQN), Collectors.toUnmodifiableSet())));
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
-        var c = SQL_COLUMN;
-        var oc = GRAPHITRON_OCCURRENCE_COLUMN;
-        var s = GRAPHITRON_OCCURRENCE_PIVOT_SLOT;
-        var p = GRAPHITRON_OCCURRENCE_PIVOT;
+        var cr = GRAPHITRON_OCCURRENCE_COLUMN_READ;
         var b = GRAPHITRON_OCCURRENCE_BINDING;
         var fields = store.dsl()
             .select(o.ELEMENT_COORDINATE)
-            .from(oc)
-            .join(o).on(o.GRAPH_NAME.eq(oc.GRAPH_NAME), o.COORDINATE.eq(oc.COORDINATE), o.KIND.eq("FIELD"))
-            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(c).on(c.SOURCE_NAME.eq(oc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(oc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(oc.TABLE_NAME), c.COLUMN_NAME.eq(oc.COLUMN_NAME))
-            .join(l).on(l.GRAPH_NAME.eq(f.GRAPH_NAME), l.TYPE_NAME.eq(f.NAMED_TYPE),
-                l.SOURCE_NAME.eq(c.SOURCE_NAME), l.CLASS_FQN.eq(c.BINDING_TYPE))
-            .where(oc.GRAPH_NAME.eq(store.graphName()))
-            .union(store.dsl()
-                .select(o.ELEMENT_COORDINATE)
-                .from(s)
-                .join(p).on(p.GRAPH_NAME.eq(s.GRAPH_NAME), p.COORDINATE.eq(s.PIVOT_COORDINATE))
-                .join(o).on(o.GRAPH_NAME.eq(s.GRAPH_NAME), o.COORDINATE.eq(s.COORDINATE))
-                .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-                .join(c).on(c.SOURCE_NAME.eq(p.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(p.TABLE_SCHEMA),
-                    c.TABLE_NAME.eq(p.TABLE_NAME), c.COLUMN_NAME.eq(p.VALUE_COLUMN_NAME))
-                .join(l).on(l.GRAPH_NAME.eq(f.GRAPH_NAME), l.TYPE_NAME.eq(f.NAMED_TYPE),
-                    l.SOURCE_NAME.eq(c.SOURCE_NAME), l.CLASS_FQN.eq(c.BINDING_TYPE))
-                .where(s.GRAPH_NAME.eq(store.graphName())))
+            .from(cr)
+            .join(o).on(o.GRAPH_NAME.eq(cr.GRAPH_NAME), o.COORDINATE.eq(cr.COORDINATE))
+            .where(cr.GRAPH_NAME.eq(store.graphName()), cr.ANSWERS.eq("DATABASE_LITERAL"))
             .union(store.dsl()
                 .select(o.ELEMENT_COORDINATE)
                 .from(o)

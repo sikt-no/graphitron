@@ -8,6 +8,7 @@ import org.jooq.Table;
 
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_READ;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONDITION_PARENT_KEYS_FILL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCT_SLOT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
@@ -66,6 +67,10 @@ public final class OccurrenceBindings {
         LandingKeyColumns.write(dsl, graph);
         OccurrenceColumns.write(dsl, graph);
         OccurrenceColumnConversions.write(dsl, graph);
+        // What each field answers the column it reads as, its own or its pivot's.
+        var cr = GRAPHITRON_OCCURRENCE_COLUMN_READ;
+        RuleText.stage(dsl, cr, cr.getPrimaryKey().getFields(), List.of(cr.fields()), noCondition(), "graphitron",
+            "occurrence-bindings", "graphitron_occurrence_column_read_rule", graph);
         // What fills each slot a nesting type's fields read, off the column and foreign node id bindings.
         OccurrenceSlotFills.write(dsl, graph);
         OccurrenceVouchers.write(dsl, graph);

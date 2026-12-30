@@ -501,6 +501,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_service_holder", Arm.DERIVED);
         registrations.put("graphitron_occurrence_binding", Arm.DERIVED);
         registrations.put("graphitron_occurrence_column", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_column_read", Arm.DERIVED);
         registrations.put("graphitron_occurrence_nesting", Arm.DERIVED);
         registrations.put("graphitron_occurrence_call", Arm.DERIVED);
         registrations.put("graphitron_occurrence_call_candidate", Arm.DERIVED);

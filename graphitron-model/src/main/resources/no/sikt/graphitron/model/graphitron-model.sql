@@ -11447,6 +11447,27 @@ COMMENT ON COLUMN graphitron_occurrence_column.table_name IS 'the landing table'
 COMMENT ON COLUMN graphitron_occurrence_column.column_name IS 'the column, as the catalog spells it';
 COMMENT ON COLUMN graphitron_occurrence_column.matched_by IS 'which name the spelling met, folded by case: SQL_NAME, the column''s own; JOOQ_NAME, the generated one, which answers only where no SQL name on the table does';
 
+-- What a field answers the column it reads as. Off the binding, a column's own or a pivot slot's, by the
+-- binding's key and kind.
+CREATE TABLE graphitron_occurrence_column_read (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  bound      VARCHAR   NOT NULL,
+  kind       VARCHAR   NOT NULL,
+  answers    VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, bound),
+  FOREIGN KEY (graph_name, coordinate, bound, kind)
+    REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
+  CHECK (kind IN ('COLUMN', 'PIVOT_SLOT')),
+  CHECK (answers IN ('VALUE', 'DATABASE_LITERAL', 'KNOWN_NAME'))
+);
+COMMENT ON TABLE graphitron_occurrence_column_read IS 'What a column a field reads is answered as: one row per field occurrence reading a column, its own or its pivot''s value column, and table it reads it at. For example Film.rating: String over the generated enum mpaa_rating is answered as its DATABASE_LITERAL, PG-13, Film.certificate: Certificate over a text column as a KNOWN_NAME of the enum, null where it is none, and Film.title as the VALUE read.';
+COMMENT ON COLUMN graphitron_occurrence_column_read.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_column_read.coordinate IS 'the field occurrence, at its nested coordinate';
+COMMENT ON COLUMN graphitron_occurrence_column_read.bound IS 'the table read, schema-qualified, as the binding spells it; with the coordinate the key';
+COMMENT ON COLUMN graphitron_occurrence_column_read.kind IS 'COLUMN where the field reads a column of its own, PIVOT_SLOT where it aggregates its pivot''s value column; carried so the foreign key holds the row to a binding of that kind';
+COMMENT ON COLUMN graphitron_occurrence_column_read.answers IS 'VALUE, what is read as it is; DATABASE_LITERAL, a generated enum''s constant as the value the database stores, for a scalar graphitron_scalar_enum_literal states it for; KNOWN_NAME, a text column''s value where the field''s enum has a value of that runtime name and null where it has none. A list is always VALUE, no element of an array being judged';
+
 CREATE TABLE graphitron_occurrence_column_conversion (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -16480,6 +16501,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_defect_detail'),
   ('occurrence-bindings', 'graphitron_occurrence_binding'),
   ('occurrence-bindings', 'graphitron_occurrence_column'),
+  ('occurrence-bindings', 'graphitron_occurrence_column_read'),
   ('occurrence-bindings', 'graphitron_argmapping_landing'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_column'),
   ('occurrence-bindings', 'graphitron_construct_slot_column'),
@@ -19502,6 +19524,10 @@ INSERT INTO meta_relation VALUES
    'One member call an accessor path makes: one row per path and position, naming the member''s code_read_slot row.',
    'For example Query.filmBlurbHolder.blurb calls FilmBlurbHolder.blurb() at position 0; a path where the object passes through calls nothing and has no step.',
    'What an accessor path calls, as a join path''s steps say what it joins, so a reader renders the call off the row rather than finding the member again. One step today, a bound name being one member. Written by the occurrence-depths stage with its path.'),
+  ('graphitron_occurrence_column_read', 'graph-occurrence-binding', 'graphitron',
+   'What a column a field reads is answered as: one row per field occurrence reading a column, its own or its pivot''s value column, and table it reads it at.',
+   'For example Film.rating: String over the generated enum mpaa_rating is answered as its DATABASE_LITERAL, PG-13, Film.certificate: Certificate over a text column as a KNOWN_NAME of the enum, null where it is none, and Film.title as the VALUE read.',
+   'Decided once for every reader of a field''s value: the class the column binds against the field''s type. A row stands for a VALUE too, so a missing one says the occurrence reads no column rather than that its value passes through. Written by occurrence-bindings once the columns and the pivots'' slots hold this reading''s rows alone.'),
   ('graphitron_occurrence_pivot', 'graph-occurrence', 'graphitron',
    'The columns a @pivot reads where its path lands: one row per occurrence of a field carrying @pivot whose on: and value: each name one column of that table.',
    'For example Film.titleTexts @pivot(on: "lang_code", value: "title_txt") reads lang_code and title_txt at public.film_translation.',

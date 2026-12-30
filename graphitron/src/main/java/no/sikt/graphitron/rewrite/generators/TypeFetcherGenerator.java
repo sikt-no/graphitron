@@ -1556,7 +1556,7 @@ public class TypeFetcherGenerator {
     }
 
     /**
-     * Renders {@code field} where it is read off the object its parent holds
+     * Renders {@code field} where it is read off what its parent holds
      * ({@link no.sikt.graphitron.emit.HeldReadQuery}), as {@link no.sikt.graphitron.emit.HeldReadEmitter}
      * renders it. Whether it renders is the store's answer, so no leaf the walk gave the field is consulted.
      */
@@ -1566,8 +1566,18 @@ public class TypeFetcherGenerator {
         if (occurrences.isEmpty()) {
             return false;
         }
-        builder.addMethod(no.sikt.graphitron.emit.HeldReadEmitter.render(occurrences,
-            frameRuntime(ctx, new no.sikt.graphitron.plan.GeneratedUnits(outputPackage)).outcome()));
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        var handed = handedRuntime(ctx, units, outputPackage);
+        var rendered = no.sikt.graphitron.emit.HeldReadEmitter.render(occurrences,
+            new no.sikt.graphitron.emit.HeldReadEmitter.Runtime(handed.frame().outcome(), handed.nodeIdEncoder(),
+                no.sikt.graphitron.render.ColumnValuesRef.of(outputPackage),
+                (type, value, coordinate) -> CodeBlock.of("$T.$L($L, $S)",
+                    ClassName.bestGuess(units.schemaShape(type).fqcn()),
+                    no.sikt.graphitron.rewrite.generators.schema.EnumTypeGenerator.KNOWN_OR_NULL_METHOD, value, coordinate)));
+        rendered.methods().forEach(builder::addMethod);
+        if (rendered.dispatches()) {
+            ctx.requestOccurrence();
+        }
         return true;
     }
 

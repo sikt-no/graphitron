@@ -139,11 +139,11 @@ public final class FetcherOwnership {
 
     /**
      * Whether the fetcher the store renders for {@code typeName.fieldName} takes its parent's value alone,
-     * a field read off the object it holds, and is registered as a light fetcher rather than one handed
+     * a field read off what it holds alike wherever it is reached, and is registered as a light fetcher rather than one handed
      * the environment.
      */
     public boolean rendersLight(String typeName, String fieldName) {
-        return !heldReads.at(typeName, fieldName).isEmpty();
+        return heldReads.readsAlike(typeName, fieldName);
     }
 
     /** Whether the store owns {@code field}, its fetcher emitted from the store. */

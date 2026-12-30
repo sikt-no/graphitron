@@ -1,0 +1,34 @@
+# A plain type nested in the records producers hand over, of two tables: each record passes through to
+# it, so its field reads one table's column under one record and another's under the other. The field
+# has one fetcher, which chooses the occurrence a fetch serves by reading the execution path back into
+# a coordinate, as nested-child-load-occurrences does for a loaded one.
+#
+# The types nested straight in a producer's records are backed by the records' class, so one shared by
+# both is TYPE_BACKING_CONTESTED. LanguageStamp lies a step further down, where nothing names a class.
+#
+# Not generated yet: the store states each occurrence's table and column, and the walk refuses a type
+# nested two steps below a record handed over, which it gives no backing.
+type FilmStamped { stamp: FilmStamp }
+type FilmStamp { deep: LanguageStamp }
+type LanguageStamped { stamp: OtherStamp }
+type OtherStamp { deep: LanguageStamp }
+type LanguageStamp { languageId: Int @field(name: "language_id") }
+
+type Query {
+  filmStamped(id: Int!): FilmStamped
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  languagesStamped: [LanguageStamped!]
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "languagesOnConnection"})
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_source_table", where: "coordinate LIKE '%.stamp.deep.languageId'", rows: """
+  coordinate,                              table_name, basis
+  Query.filmStamped.stamp.deep.languageId,      film,       HANDED
+  Query.languagesStamped.stamp.deep.languageId, language,   HANDED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "coordinate LIKE '%.stamp.deep.languageId'", rows: """
+  coordinate,                              table_name, column_name
+  Query.filmStamped.stamp.deep.languageId,      film,       language_id
+  Query.languagesStamped.stamp.deep.languageId, language,   language_id
+  """)
