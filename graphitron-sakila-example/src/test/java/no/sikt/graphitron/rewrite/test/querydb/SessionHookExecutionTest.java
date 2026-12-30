@@ -88,7 +88,7 @@ class SessionHookExecutionTest {
             tx.execute("create role " + PROBE_USER + " login password '" + PROBE_PASSWORD + "'");
             tx.execute("grant select, insert, update, delete on rls_probe to " + PROBE_USER);
             tx.execute("grant usage on sequence session_handle_seq to " + PROBE_USER);
-            tx.execute("grant select on customer, store to " + PROBE_USER);
+            tx.execute("grant select on customer, staff, store to " + PROBE_USER);
         });
         exec("insert into rls_probe values (1,'alice','a1'),(2,'bob','b1'),(3,'alice','a2')");
     }
@@ -552,6 +552,37 @@ class SessionHookExecutionTest {
             .build());
         assertThat(nobody.getErrors()).isEmpty();
         assertThat(firstNames(nobody.getData(), "customersOfPrincipal")).isEmpty();
+    }
+
+    @Test
+    void sessionMemberReadByAParticipantCondition_filtersEveryParticipantByTheMountedPrincipal() throws Exception {
+        // A root over Customer and Staff, each on a table of its own: the condition is called once
+        // per participant, and each call reads the principal off the connection the union runs on.
+        var mary = ownedEngine().execute(no.sikt.graphitron.generated.Graphitron
+            .newOwnedExecutionInput(no.sikt.graphitron.sakila.example.app.SakilaSessions.of("{\"sub\":\"mary\"}", probePool()), "{\"sub\":\"mary\"}", "mary")
+            .query("{ occupantsOfPrincipal { __typename ... on Customer { firstName } } }")
+            .build());
+        assertThat(mary.getErrors()).as("errors: " + mary.getErrors()).isEmpty();
+        java.util.Map<String, Object> data = mary.getData();
+        @SuppressWarnings("unchecked")
+        var occupants = (List<java.util.Map<String, Object>>) data.get("occupantsOfPrincipal");
+        assertThat(occupants).as("only the customers named for the principal, no staff")
+            .isNotEmpty()
+            .allSatisfy(o -> {
+                assertThat(o.get("__typename")).isEqualTo("Customer");
+                assertThat((String) o.get("firstName")).isEqualToIgnoringCase("mary");
+            });
+
+        var mike = ownedEngine().execute(no.sikt.graphitron.generated.Graphitron
+            .newOwnedExecutionInput(no.sikt.graphitron.sakila.example.app.SakilaSessions.of("{\"sub\":\"mike\"}", probePool()), "{\"sub\":\"mike\"}", "mike")
+            .query("{ occupantsOfPrincipal { __typename } }")
+            .build());
+        assertThat(mike.getErrors()).as("errors: " + mike.getErrors()).isEmpty();
+        java.util.Map<String, Object> mikeData = mike.getData();
+        @SuppressWarnings("unchecked")
+        var mikes = (List<java.util.Map<String, Object>>) mikeData.get("occupantsOfPrincipal");
+        assertThat(mikes).as("the staff participant's call read the same principal")
+            .extracting(o -> o.get("__typename")).contains("Staff");
     }
 
     @Test

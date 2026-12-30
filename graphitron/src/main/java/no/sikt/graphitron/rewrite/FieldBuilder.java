@@ -1279,8 +1279,8 @@ class FieldBuilder {
      * {@code InputBean}, a {@code NestedInputField} whose leaf is itself one of those, and developer
      * {@code @condition} filters ({@code ConditionFilter} /
      * {@code FkTargetConditionFilter} gate on their per-param extractions like every other filter;
-     * the FK-target alias pass and the registry supply their plumbing). The session reads and the
-     * node id record decodes stay rejected. Rejecting at classify time keeps the failure a clean
+     * the FK-target alias pass and the registry supply their plumbing). The node id record decodes
+     * stay rejected. Rejecting at classify time keeps the failure a clean
      * build error rather than an emitter {@code IllegalStateException} or uncompilable output
      * ("classifier guarantees shape emitter assumptions").
      */
@@ -1327,10 +1327,9 @@ class FieldBuilder {
             case CallSiteExtraction.Direct ignored -> true;
             case CallSiteExtraction.EnumValueOf ignored -> true;
             case CallSiteExtraction.ContextArg ignored -> true;
-            // Not branch-safe: the polymorphic branch filter is built without the executing dsl a
-            // session-reading glue takes, so it is refused here rather than emitted unrunnable.
-            case CallSiteExtraction.SessionHandleRead ignored -> false;
-            case CallSiteExtraction.SessionMemberRead ignored -> false;
+            // Branch-safe: the participant condition call hands its glue the statement's dsl.
+            case CallSiteExtraction.SessionHandleRead ignored -> true;
+            case CallSiteExtraction.SessionMemberRead ignored -> true;
             case CallSiteExtraction.NestedInputField nif -> isBranchSafeExtraction(nif.leaf());
             // Branch-safe: the shared arm emits the DSL.val(raw, col.getDataType()).getValue()
             // coercion, and the branch path pre-declares the shared <name>Keys local (deduped

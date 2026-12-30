@@ -4,7 +4,10 @@
 # integer language_id, and StudyLevel, keyed by a varchar code, is PARTICIPANT_KEYS_DIFFER_IN_TYPE,
 # named at StudyLevel, the participant after Language by name. Query.codes, a union of Rolle, keyed by
 # a varchar(20) rollekode, and StudyLevel, keyed by a varchar(10) code, is the near miss: both are
-# exchanged as a String, and a declared length is not part of that.
+# exchanged as a String, and a declared length is not part of that. Query.orgs, a union of
+# ConverterOrg, keyed by a bigint a converter binds to String, and PlainOrg, keyed by a plain bigint
+# bound to Long, is reported too, named at PlainOrg: both keys are exchanged with the database as a
+# Long, but the combined key column is read through one participant's binding.
 
 type Language @table(name: "language") {
     name: String
@@ -22,19 +25,32 @@ union Label = Language | StudyLevel
 
 union Code = Rolle | StudyLevel
 
+type ConverterOrg @table(name: "converter_org") {
+    orgName: String @field(name: "org_name")
+}
+
+type PlainOrg @table(name: "plain_org") {
+    orgName: String @field(name: "org_name")
+}
+
+union Org = ConverterOrg | PlainOrg
+
 type Query {
     labels: [Label!]!
     codes: [Code!]!
+    orgs: [Org!]!
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'PARTICIPANT_KEYS_DIFFER_IN_TYPE'", rows: """
   code,                            coordinate
   PARTICIPANT_KEYS_DIFFER_IN_TYPE, Query.labels
+  PARTICIPANT_KEYS_DIFFER_IN_TYPE, Query.orgs
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('PARTICIPANT_KEYS_DIFFER_IN_TYPE')",
     rows: """
   code,                            detail
   PARTICIPANT_KEYS_DIFFER_IN_TYPE, StudyLevel
+  PARTICIPANT_KEYS_DIFFER_IN_TYPE, PlainOrg
   """)

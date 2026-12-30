@@ -1,0 +1,32 @@
+# A @referenceFor on a field over participants each on a table of its own names the participant whose
+# join path it states. Address.occupants, over Customer and Staff, carries one naming Store, a type
+# with a table of its own outside the union: REFERENCE_FOR_NOT_A_PARTICIPANT at the application,
+# naming Store, since no participant reads the path and Customer joins by the path found for it.
+# Address.residents is the near miss, its @referenceFor naming Customer, a participant.
+
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
+type Store @table(name: "store") { storeId: Int @field(name: "store_id") }
+union Occupant = Customer | Staff
+
+type Address @table(name: "address") {
+  occupants: [Occupant!]!
+    @referenceFor(type: "Store", path: [{key: "customer_address_id_fkey"}])
+  residents: [Occupant!]!
+    @referenceFor(type: "Customer", path: [{key: "customer_address_id_fkey"}])
+}
+
+type Query {
+  addresses: [Address!]!
+  stores: [Store!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'REFERENCE_FOR_NOT_A_PARTICIPANT'", rows: """
+  coordinate,        code
+  Address.occupants, REFERENCE_FOR_NOT_A_PARTICIPANT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'REFERENCE_FOR_NOT_A_PARTICIPANT'", rows: """
+  code,                            detail
+  REFERENCE_FOR_NOT_A_PARTICIPANT, Store
+  """)

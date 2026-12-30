@@ -119,11 +119,13 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
                       AND dp.recognized_by = 'DISCRIMINATOR')
 UNION ALL
 -- Participants told apart by their tables whose primary keys have as many columns, and columns at one
--- position the database exchanges as different Java types: the combined read unions every
--- participant's key column at a position into one column, read back as one value of one type, so the
--- columns at a position must agree. Compared by the type jOOQ exchanges with the database for each
--- column (database_type), behind any converter, so a domain over bigint agrees with a bigint and a
--- varchar of one length with one of another, while an integer and a varchar do not. At the field,
+-- position the database exchanges as different Java types, or jOOQ binds as different ones: the
+-- combined read unions every participant's key column at a position into one column, typed by one
+-- participant's column, and reads it back and hands it to every participant's lookup as one value of
+-- one type, so the columns at a position must agree on both sides of the binding. Compared by the
+-- type jOOQ exchanges with the database for each column (database_type) and the type it binds it to
+-- (binding_type), so a varchar of one length agrees with one of another, while an integer and a
+-- varchar do not, nor a bigint bound to Long and one bound to String through a converter. At the field,
 -- naming each participant whose key column at a position differs from a participant before it by
 -- name, on the fields the arity arms judge; keys of different numbers of columns are theirs alone.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
@@ -156,7 +158,7 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
   LEFT JOIN graphitron_producer pr
     ON pr.graph_name = f.graph_name AND pr.type_name = f.type_name AND pr.field_name = f.field_name
  WHERE p.graph_name = ?1 AND p.recognized_by = 'TABLE'
-   AND lt.database_type <> st.database_type
+   AND (lt.database_type <> st.database_type OR lt.binding_type IS DISTINCT FROM st.binding_type)
    AND NOT (pr.kind = 'LOOKUP' AND f.named_type = 'Node')
    AND (pr.kind IS NULL OR pr.kind <> 'SERVICE')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant dp
@@ -176,3 +178,24 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
                                        WHERE la.source_name = kp.source_name AND la.table_schema = kp.table_schema
                                          AND la.table_name = kp.table_name AND la.constraint_name = kp.constraint_name
                                          AND la.position = sa.position))
+UNION ALL
+-- A @referenceFor on an output field over participants each on a table of its own, naming a type that
+-- is not such a participant of any occurrence of the field, at the application, the detail the type it
+-- names. The path is one participant's, read for the participant it names, so one naming no participant
+-- is read by nothing and the participant it was meant for joins by the path found for it. Where the
+-- field has no such participants the application is misplaced, REFERENCE_FOR_MISPLACED's to say.
+SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
+       'REFERENCE_FOR_NOT_A_PARTICIPANT' AS code, r.participant_type_ref AS detail, 'occurrence-participants' AS stage
+  FROM graphql_directive_application da
+  JOIN graphitron_ast_reference_for_entry r
+    ON r.graph_name = da.graph_name AND r.source_name = da.source_name
+   AND r.source_line = da.source_line AND r.source_column = da.source_column
+  JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
+  JOIN graphitron_occurrence o ON o.graph_name = f.graph_name AND o.element_coordinate = f.coordinate
+ WHERE da.graph_name = ?1 AND da.directive_name = 'referenceFor'
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_participant tp
+                WHERE tp.graph_name = o.graph_name AND tp.coordinate = o.coordinate
+                  AND tp.recognized_by = 'TABLE')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant p
+                    WHERE p.graph_name = o.graph_name AND p.coordinate = o.coordinate
+                      AND p.recognized_by = 'TABLE' AND p.participant_type = r.participant_type_ref)

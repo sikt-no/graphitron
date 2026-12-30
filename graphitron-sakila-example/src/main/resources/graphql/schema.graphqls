@@ -8453,6 +8453,12 @@ extend type Query {
         className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
         method: "customerOfPrincipal",
         argMapping: "principal: $session.principal"}) @defaultOrder(primaryKey: true)
+    # The same condition on a root over participants on tables of their own: called once per
+    # participant, each call reading the principal off the connection the statement runs on.
+    occupantsOfPrincipal: [AddressOccupant!]! @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+        method: "occupantOfPrincipal",
+        argMapping: "principal: $session.principal"})
     # The same condition on an inline child, projected into its parent's statement: SessionStore
     # and SessionCustomer are their own types, off every Node and interface path, because a type
     # whose subtree reads the session is projected with the statement's dsl.

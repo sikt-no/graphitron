@@ -277,6 +277,7 @@ class EmissionCensusTest {
             "Query.occupantsByOccupants customer", "Query.occupantsByOccupants staff",
             "Query.occupantsByStoreId customer", "Query.occupantsByStoreId staff",
             "Query.occupantsByTypedNamePrefix customer", "Query.occupantsByTypedNamePrefix staff",
+            "Query.occupantsOfPrincipal customer", "Query.occupantsOfPrincipal staff",
             "Query.occupantsOrStoresByIds customer", "Query.occupantsOrStoresByIds staff",
             "Query.occupantsOrStoresByIds store", "Query.occupantsStartingWithM customer",
             "Query.occupantsStartingWithM staff", "Query.partiesWhere party",
@@ -688,7 +689,7 @@ class EmissionCensusTest {
                 "Query.occupantsByName", "Query.occupantsByNameConnection", "Query.occupantsByNamePrefix",
                 "Query.occupantsByNameRecord", "Query.occupantsByNameRecordSet", "Query.occupantsByNameRecords",
                 "Query.occupantsByNullableIds", "Query.occupantsByOccupants", "Query.occupantsByStoreId", "Query.occupantsByTypedNamePrefix",
-                "Query.occupantsOrStoresByIds", "Query.occupantsOrdered", "Query.occupantsOrderedByKey", "Query.occupantsOrderedConnection",
+                "Query.occupantsOfPrincipal", "Query.occupantsOrStoresByIds", "Query.occupantsOrdered", "Query.occupantsOrderedByKey", "Query.occupantsOrderedConnection",
                 "Query.occupantsStartingWithM", "Query.pagedItems",
                 "Query.pagedItemsByName", "Query.search", "Query.searchConnection", "Query.stockByLanguage",
                 "Query.stockByLanguageName", "Query.stockByLanguageNamePrefix", "Query.stockByLanguageOverride");

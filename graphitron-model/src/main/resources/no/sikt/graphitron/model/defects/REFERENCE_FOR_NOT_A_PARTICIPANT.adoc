@@ -1,0 +1,5 @@
+Reported at each `@referenceFor` on a field returning a union or an interface whose participants each sit on a table of their own, where the type it names is not one of those participants; the detail names the type.
+
+A `@referenceFor` is one participant's join path from the parent's row, and it is read for the participant its `type:` names. Naming a type that is not a participant of the field's union or interface, a misspelt name, a type outside the union, or a type with no table of its own, leaves the path read by nothing, and the participant it was meant for joins its parent by the path found for it, which may not be the one intended. A field with no participants on tables of their own has nothing to route, and a `@referenceFor` there is reported as `REFERENCE_FOR_MISPLACED` instead.
+
+*Next step.* Name a participant of the field's union or interface with `type:`, or remove the `@referenceFor`. See xref:directives/referenceFor.adoc[`@referenceFor`].

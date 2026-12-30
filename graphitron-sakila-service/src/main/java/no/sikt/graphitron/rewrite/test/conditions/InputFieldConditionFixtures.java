@@ -239,6 +239,19 @@ public final class InputFieldConditionFixtures {
     }
 
     /**
+     * {@link #customerOfPrincipal} for a field over participants on tables of their own
+     * ({@code Query.occupantsOfPrincipal}): called once per participant with that participant's
+     * table, so it takes any table and reads its {@code first_name} by name. A {@code null}
+     * principal matches no rows.
+     */
+    public static Condition occupantOfPrincipal(Table<?> table, String principal) {
+        if (principal == null) {
+            return DSL.falseCondition();
+        }
+        return table.field(DSL.name("first_name"), String.class).equalIgnoreCase(principal);
+    }
+
+    /**
      * Field-level {@code @condition} on a routine-backed read ({@code Query.tilgangerAdmin}).
      * The table handed in is the table-valued function's result, aliased into the FROM of the
      * statement that calls it, so the predicate lands in that statement's WHERE like any other

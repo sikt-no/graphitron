@@ -1994,6 +1994,15 @@ CREATE TABLE converter_campus (
     org_code     org_code_domain NOT NULL REFERENCES converter_org(org_code)
 );
 
+-- converter_org's key without the converter: a plain bigint, generated as Field<Long>, where
+-- converter_org.org_code is the same bigint generated as Field<String>. Two keys the database
+-- exchanges as one type and jOOQ binds as two, which a union over the two tables cannot read
+-- through one key column.
+CREATE TABLE plain_org (
+    org_code  bigint      PRIMARY KEY,
+    org_name  varchar(50) NOT NULL
+);
+
 INSERT INTO converter_org (org_code, org_name) VALUES (186, 'UiT'), (1120, 'NTNU');
 INSERT INTO converter_campus (campus_id, campus_name, org_code) VALUES
     (1, 'Tromsø',    186),
