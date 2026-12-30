@@ -2124,7 +2124,7 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       `@error` class, kept because the store refuses no `@error` class it never read; and
       `FieldBuilder` about 6310, the cardinality refusal in the polymorphic hub, which R876's count
       missed. Reported by R876 C on 2026-12-29; its reconciliation files are not in the tree.
-    * **A node id's parameter takes the container the store states** `open`, R876 C's, from the
+    * **A node id's parameter takes the container the store states** `done` (`de1e0e81a`, and `8ff9a92a6`: a `Set` of records and an array of them are taken for a node id, Alf on 2026-12-30 as R876 C reports it, "Ja vi godtar set og array"; the slot's shape and landing class come of one stored container column). Open and put to Alf or Filip: the reshaping rule still settles a container of its own beside the node id's, the two disagreeing for a `Collection` (a list against refused) and for a routine taking many (an array against a single), harmless today; proposed, one container per declared Java position, read by both. R876 C's, from the
       shared argument emitter (`058d53f439`). `graphitron_occurrence_binding_extraction` states a
       binding's element and container (SINGLE, LIST, SET, ARRAY), and `ArgumentConversion` writes
       every other binding from the two. A node id decoded into a parameter (`NODE_ID_RECORD`) still
@@ -2132,13 +2132,13 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       `NodeIdDecodeEmitter.parameterHelper`, a decision the store already holds. The helper reads
       the stored container instead; witnessed by an execution test of a `Set<FilmRecord>` and a
       `FilmRecord[]` parameter taking `[ID!]`.
-    * **Whether a declared class is an array is captured, not parsed** `open`, R876 C's. The
+    * **Whether a declared class is an array is captured, not parsed** `done` (`0cbd45c76`: `code_method_parameter_array` and `code_write_slot_array` with its component class, read by the rules that parsed `[]`), R876 C's. The
       extraction rule and its neighbours decide ARRAY and the element class from the class name's
       text (`RIGHT(..., '[]')`, `element_stated`). The code family captures the declared parameter
       and member classes, so whether one is an array, and its component class, is a fact of that
       capture: capture it there (`code_method_parameter`, `code_write_slot` and the routine's
       delivery) and have the rules read it. Upstream of the binding rules; no behaviour changes.
-    * **A value read through lists is read typed** `open`, R876 C's. `FillEmitter.readThroughLists`
+    * **A value read through lists is read typed** `done` (`1e7f8a20f`; `OutboxEmitter` still calls the untyped `throughLists`, a small follow-up), R876 C's. `FillEmitter.readThroughLists`
       walks an argument path through nested lists as untyped `Object` with casts, the one place left
       that the shared conversion's "typed, straight-line, one cast per map read" does not hold (Alf,
       2026-12-28: "Her er det mye casting og det skal ikke være nødvendig"). It reads each level as
