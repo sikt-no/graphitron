@@ -1273,6 +1273,26 @@ consider an sql query a private thing and each emitter should have its own").
         (`scenarios/participant-rank`: declared `Mid | apple | Zebra`, ranked `Mid`, `Zebra`,
         `apple`, which neither the declaration nor a case-folding collation gives). No reader yet:
         the page selects it as a number in each branch.
+        Landing 1 is in (`e07513b5c4`, the R1274 session's): a list or a single record over
+        participants on tables of their own is loaded by the store, under a table row and under a
+        producer's object, one `UNION ALL` per batch, each branch where the lift binds the source
+        key, filtered by the participant table's condition method, then one lookup per participant.
+        A filter or `@condition` on such a child now applies, where the walk dropped it silently.
+        The parent row projects the source key at every cardinality, `TABLE_PARTICIPANTS` holds
+        connections alone, and the walk's batched list arm and its whole inline path over
+        participants are deleted. Nothing was added to `plan`; `ProjectionCommands.loadKey` reads
+        `load.key()` for `load.correlation()`, a load over several tables having no one correlation.
+        It landed following the walk in two places where 9.4 differs, and Alf has ruled 9.4 the
+        reference; both are step 0 of landing 2, each held by a test whose expectation is read off
+        the tag (planner's reading of `v9.4.5` `FetchMultiTableDBMethodGenerator`): the list is
+        ordered on the participant's key and then the type name, where 9.4 orders on the type name
+        first and then the primary key within the type (`.orderBy($type, $innerRowNum)`); and a
+        single record answers the parent's first row in that order, where 9.4 limits to two rows so
+        that more than one fails. Landing 2 then, in order: R1279's baseline test for 9.4.4's cursor
+        over participants; `Load` sealed, one table or several, the branches shared with
+        `RootQuery.MultiTable` and the second stage through `ParticipantLookupEmitter`; connections
+        over participants with 9.4.4's cursor and order, `TABLE_PARTICIPANTS` and the walk's batched
+        connection arm deleted.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per
