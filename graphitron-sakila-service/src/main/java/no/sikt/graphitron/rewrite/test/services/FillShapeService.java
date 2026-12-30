@@ -32,6 +32,11 @@ public final class FillShapeService {
         return null;
     }
 
+    /** A scalar read through two lists of input objects with an input object between them. */
+    public static String shelved(List<List<Integer>> shelves) {
+        return null;
+    }
+
     /** A list argument, a list input field and a list of enum constants, each taken as a set. */
     public static String asSets(Set<Integer> ids, Set<Integer> inner, Set<FilmMood> moods) {
         return null;

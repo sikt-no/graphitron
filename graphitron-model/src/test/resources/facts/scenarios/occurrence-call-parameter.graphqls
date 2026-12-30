@@ -75,6 +75,8 @@ input FilmIdItem { id: Int! }
 input FilmIdsByItemInput { items: [FilmIdItem!]! }
 input FilmIdGroup { items: [FilmIdItem!]! }
 input FilmIdsListedInput { items: [FilmIdItem!]!, groups: [FilmIdGroup!]! }
+input FilmIdShelf { box: FilmIdGroup }
+input FilmIdShelvesInput { shelves: [FilmIdShelf] }
 input EveryFillInner { deep: String }
 input EveryFillInput { ids: [Int!], inner: EveryFillInner }
 enum FilmMood { HAPPY, SAD }
@@ -108,6 +110,9 @@ type Query {
   callListed(input: FilmIdsListedInput): String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FillShapeService",
       method: "listed", argMapping: "ids: input.items.id, groups: input.groups.items.id"})
+  callShelved(input: FilmIdShelvesInput): String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FillShapeService",
+      method: "shelved", argMapping: "shelves: input.shelves.box.items.id"})
   callSets(ids: [Int!], input: FilmIdsInput, moods: [FilmMood!]): String @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FillShapeService",
       method: "asSets", argMapping: "inner: input.ids"})

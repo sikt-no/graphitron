@@ -314,43 +314,22 @@ public final class FillEmitter {
     }
 
     /**
-     * A path read through lists into {@code local}, of the parameter's {@code type}: the walk is a
-     * helper of its own, added to {@code helpers}, which takes the argument and hands back the value
-     * at the last step, one list deeper for each list above it, each element cast to what the
-     * parameter's innermost list holds and {@code null} wherever a level is absent, at its depth.
+     * A path read through lists into {@code local}, of the parameter's {@code type}: the read is a
+     * helper of its own, added to {@code helpers}, which takes the argument as it arrives and hands
+     * back the value at the last step, one list deeper for each list above it, each level read typed
+     * as {@link ArgumentReads#readThroughLists} does.
      */
     private static CodeBlock readThroughLists(FillQuery.Row row, FillQuery.Fill fill, FillQuery.Landing landing,
                                     TypeName type, String local, List<MethodSpec> helpers) {
         var helper = "read" + row.coordinate().replaceAll("[^A-Za-z0-9]", "_") + "_" + fill.position();
-        var leaf = elementsOf(type, landing);
-        var method = MethodSpec.methodBuilder(helper)
+        var lists = listsAbove(landing);
+        helpers.add(MethodSpec.methodBuilder(helper)
             .addModifiers(javax.lang.model.element.Modifier.PRIVATE, javax.lang.model.element.Modifier.STATIC)
-            .returns(Object.class)
-            .addParameter(Object.class, "wire");
-        if (leaf instanceof ParameterizedTypeName) {
-            method.addAnnotation(com.palantir.javapoet.AnnotationSpec.builder(SuppressWarnings.class)
-                .addMember("value", "$S", "unchecked").build());
-        }
-        helpers.add(method
-            .addCode(ArgumentReads.throughLists(landing.path(), listsAbove(landing), 0, CodeBlock.of("wire"), "read",
-                (value, into, names) -> CodeBlock.builder().addStatement("$L = ($T) $L", into, leaf, value).build()))
-            .addStatement("return read")
+            .returns(type)
+            .addParameter(ArgumentReads.arrivesAs(lists, 0), ArgumentReads.levelLocal(landing.path(), 0))
+            .addCode(ArgumentReads.readThroughLists(landing.path(), lists, type))
             .build());
-        return ArgumentReads.declare(type, local,
-            CodeBlock.of("($T) $L(env.getArgument($S))", type, helper, landing.path().getFirst()));
-    }
-
-    /**
-     * What the last step of a path read through lists casts to: the parameter's type with one list
-     * taken off for each list above the last step, boxed.
-     */
-    private static TypeName elementsOf(TypeName type, FillQuery.Landing landing) {
-        var leaf = type;
-        int lifts = listsAbove(landing).size();
-        for (int i = 0; i < lifts; i++) {
-            leaf = elementOf(leaf);
-        }
-        return leaf.box();
+        return CodeBlock.of("$T $L = $L(env.getArgument($S))", type, local, helper, landing.path().getFirst());
     }
 
     /** A type's element: the type a {@code List} holds, or the type itself. */

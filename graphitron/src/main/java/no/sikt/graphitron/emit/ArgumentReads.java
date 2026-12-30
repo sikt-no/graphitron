@@ -180,6 +180,100 @@ final class ArgumentReads {
         }
     }
 
+    /** What an input object arrives as. */
+    private static final TypeName INPUT_OBJECT = ParameterizedTypeName.get(MAP, ClassName.get(String.class), ClassName.OBJECT);
+
+    /**
+     * The type the value at step {@code at} of a path read through lists arrives as, a step above the
+     * last: a list of input objects where {@code lists} holds it, one input object otherwise.
+     */
+    static TypeName arrivesAs(Set<Integer> lists, int at) {
+        return lists.contains(at) ? ParameterizedTypeName.get(LIST, INPUT_OBJECT) : INPUT_OBJECT;
+    }
+
+    /**
+     * The name of the local holding the value at step {@code at} of {@code steps}: the step's own name
+     * and its depth, which keeps it clear of a keyword and of every other step's.
+     */
+    static String levelLocal(List<String> steps, int at) {
+        return steps.get(at) + at;
+    }
+
+    /**
+     * The body of a method reading the value at the last of {@code steps}, as {@code type}, from the
+     * argument at the first, its parameter named {@link #levelLocal} of step 0 and typed
+     * {@link #arrivesAs}. Each step is read into a local of the type it arrives as, one cast per
+     * input field read: each position in {@code lists}, every one of them above the last step, is a
+     * list read element by element into a {@code List} of what each gives, in order, one list deeper
+     * for each; any other step above the last is an input object. {@code type} is the list each level
+     * of lists gathers into, down to the last step's own type. Where a level is absent, left out or
+     * {@code null}, the value at its depth is {@code null}: the whole value where it is above the
+     * first list, the element's place in its list below it.
+     *
+     * <pre>{@code
+     * @SuppressWarnings("unchecked") List<Map<String, Object>> groups1 = input0 == null ? null
+     *     : (List<Map<String, Object>>) input0.get("groups");
+     * List<List<Integer>> groups1Out = null;
+     * if (groups1 != null) {
+     *     groups1Out = new ArrayList<>(groups1.size());
+     *     for (Map<String, Object> groups1Element : groups1) {
+     *         ...
+     *         Integer id3 = items2Element == null ? null : (Integer) items2Element.get("id");
+     *         ...
+     *     }
+     * }
+     * return groups1Out;
+     * }</pre>
+     */
+    static CodeBlock readThroughLists(List<String> steps, Set<Integer> lists, TypeName type) {
+        if (lists.stream().anyMatch(i -> i < 0 || i >= steps.size() - 1)) {
+            throw new IllegalArgumentException("lists " + lists + " lie outside the steps above the last of " + steps);
+        }
+        var b = CodeBlock.builder();
+        var read = new TypedWalk(steps, lists, b).level(0, levelLocal(steps, 0), type);
+        return b.addStatement("return $L", read).build();
+    }
+
+    /** The statements {@link #readThroughLists} renders, one level at a time. */
+    private record TypedWalk(List<String> steps, Set<Integer> lists, CodeBlock.Builder b) {
+
+        /**
+         * The value read from {@code value}, the local holding step {@code at}'s value, as
+         * {@code type}: the local it is read into, after the statements reading it.
+         */
+        String level(int at, String value, TypeName type) {
+            if (!lists.contains(at)) {
+                return field(at, value, type);
+            }
+            if (!(type instanceof ParameterizedTypeName list && LIST.equals(list.rawType()))) {
+                throw new IllegalArgumentException(steps.get(at) + " is a list, which " + type + " does not gather");
+            }
+            var out = value + "Out";
+            var element = value + "Element";
+            b.addStatement("$T $L = null", type, out)
+                .beginControlFlow("if ($L != null)", value)
+                .addStatement("$L = new $T<>($L.size())", out, ARRAY_LIST, value)
+                .beginControlFlow("for ($T $L : $L)", INPUT_OBJECT, element, value);
+            var each = field(at, element, list.typeArguments().getFirst());
+            b.addStatement("$L.add($L)", out, each).endControlFlow().endControlFlow();
+            return out;
+        }
+
+        /**
+         * The value read from {@code map}, the local holding the input object at step {@code at}, as
+         * {@code type}: its field on the next step, read into a local of its own.
+         */
+        private String field(int at, String map, TypeName type) {
+            int next = at + 1;
+            var last = next == steps.size() - 1;
+            var arrives = last ? type : arrivesAs(lists, next);
+            var local = levelLocal(steps, next);
+            b.addStatement(declare(arrives, local, CodeBlock.of("$L == null ? null : $L", map,
+                typed(arrives, CodeBlock.of("$L.get($S)", map, steps.get(next))))));
+            return last ? local : level(next, local, type);
+        }
+    }
+
     /** {@code value}, an {@code Object}, as {@code type}: cast, unless the type is {@code Object} itself. */
     static CodeBlock typed(TypeName type, CodeBlock value) {
         return ClassName.OBJECT.equals(type) ? value : CodeBlock.of("($T) $L", type, value);

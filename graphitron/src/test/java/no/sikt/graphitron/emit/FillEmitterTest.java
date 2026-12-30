@@ -86,6 +86,7 @@ class FillEmitterTest {
             .addMethods(probe("configured", row("Query.callCountOn"), Optional.empty()))
             .addMethods(probe("enums", row("Query.callMoods"), Optional.empty()))
             .addMethods(probe("listed", row("Query.callListed"), Optional.empty()))
+            .addMethods(probe("shelved", row("Query.callShelved"), Optional.empty()))
             .addMethods(probe("moodsThroughList", row("Query.callMoodsThroughList"), Optional.empty()))
             .addMethods(probe("sets", row("Query.callSets"), Optional.empty()))
             .addMethods(probe("child", row("Film.titleUppercase"), Optional.of(KEYS)))
@@ -190,6 +191,35 @@ class FillEmitterTest {
         assertThat(values[1]).isEqualTo(java.util.Collections.singletonList(null));
         var absent = (Object[]) probes.get("listed").invoke(null, env(Map.of()), DSL.using(SQLDialect.POSTGRES));
         assertThat(absent).containsOnlyNulls();
+    }
+
+    @Test
+    void aScalarReadThroughTwoListsWithAnInputObjectBetweenIsAListOfLists() throws Exception {
+        var arguments = Map.<String, Object>of("input", Map.of("shelves", List.of(
+            Map.of("box", Map.of("items", List.of(Map.of("id", 1), Map.of("id", 2)))),
+            Map.of("box", Map.of("items", List.of(Map.of("id", 4)))))));
+        var values = (Object[]) probes.get("shelved").invoke(null, env(arguments), DSL.using(SQLDialect.POSTGRES));
+        assertThat(values[0]).isEqualTo(List.of(List.of(1, 2), List.of(4)));
+    }
+
+    @Test
+    void anAbsentLevelBetweenTwoListsIsNullAtItsDepth() throws Exception {
+        var shelves = new java.util.ArrayList<Object>();
+        shelves.add(Map.of("box", Map.of("items", List.of(Map.of("id", 1)))));
+        shelves.add(null);
+        shelves.add(Map.of());
+        var box = new java.util.HashMap<String, Object>();
+        box.put("items", null);
+        shelves.add(Map.of("box", box));
+        var values = (Object[]) probes.get("shelved").invoke(null,
+            env(Map.of("input", Map.of("shelves", shelves))), DSL.using(SQLDialect.POSTGRES));
+        assertThat(values[0]).isEqualTo(java.util.Arrays.asList(List.of(1), null, null, null));
+        var noShelves = new java.util.HashMap<String, Object>();
+        noShelves.put("shelves", null);
+        assertThat(((Object[]) probes.get("shelved").invoke(null, env(Map.of("input", noShelves)),
+            DSL.using(SQLDialect.POSTGRES)))[0]).isNull();
+        assertThat(((Object[]) probes.get("shelved").invoke(null, env(Map.of()),
+            DSL.using(SQLDialect.POSTGRES)))[0]).isNull();
     }
 
     @Test
