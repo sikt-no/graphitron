@@ -89,7 +89,7 @@ class GraphitronDevExecutorGeneratorTest {
         // all JDK, so the host reflects it without sharing jOOQ or graphql-java types.
         var execute = executeMethod(generate(emptySchema(), SessionIdentityRows.empty()));
         assertThat(execute.modifiers()).contains(Modifier.PUBLIC, Modifier.STATIC);
-        assertThat(execute.returnType().toString()).isEqualTo("java.lang.String");
+        assertThat(execute.returnType().toString()).isEqualTo("java.util.Map<java.lang.String, java.lang.Object>");
         assertThat(execute.parameters()).extracting(p -> p.name())
             .containsExactly("connection", "dialect", "query", "variables", "session", "contextArgs");
         assertThat(execute.parameters()).extracting(p -> p.type().toString())
@@ -136,7 +136,7 @@ class GraphitronDevExecutorGeneratorTest {
             .isEqualTo(plain.parameters().stream().map(p -> p.type().toString()).toList());
         assertThat(identity.parameters().get(4).type().toString()).isEqualTo("java.util.function.Function<javax.sql.DataSource, java.lang.Object>");
         assertThat(identity.exceptions()).extracting(Object::toString).contains("java.lang.Exception");
-        assertThat(identity.returnType().toString()).isEqualTo("java.lang.String");
+        assertThat(identity.returnType().toString()).isEqualTo("java.util.Map<java.lang.String, java.lang.Object>");
     }
 
     @Test

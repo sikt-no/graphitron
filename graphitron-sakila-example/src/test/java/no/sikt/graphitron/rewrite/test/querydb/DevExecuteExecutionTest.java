@@ -9,7 +9,6 @@ import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
-import org.jooq.tools.json.JSONValue;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -70,7 +69,7 @@ class DevExecuteExecutionTest {
     @Test
     void query_throughTheExecutor_matchesDirectInAppExecution() throws Exception {
         // Keyed on films this class can name, not on what the film table holds. The subject is
-        // byte-equality between the two execution paths, which an unfiltered root field states no
+        // equality between the two execution paths, which an unfiltered root field states no
         // better: on the local-db path every class in this module shares one PostgreSQL instance
         // and classes run concurrently, so a sibling's rolled-back insert is visible to one of the
         // two reads below and not the other, and the failure lands here on rows this class never
@@ -79,7 +78,7 @@ class DevExecuteExecutionTest {
         String query = "{ filmById(film_id: [\"1\", \"2\", \"3\"]) "
             + "{ filmId castMembers { actorId actor { firstName } } } }";
 
-        String devResult;
+        Map<String, Object> devResult;
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
             devResult = GraphitronDevExecutor.execute(
                 connection, "POSTGRES", query, null, ds -> no.sikt.graphitron.sakila.example.app.SakilaSessions.of(CLAIMS, ds), Map.of("claims", CLAIMS, "userId", USER_ID));
@@ -89,9 +88,8 @@ class DevExecuteExecutionTest {
             Graphitron.newOwnedExecutionInput(no.sikt.graphitron.sakila.example.app.SakilaSessions.of(CLAIMS, simpleDataSource()), CLAIMS, USER_ID).query(query).build());
         assertThat(inApp.getErrors()).as("errors: " + inApp.getErrors()).isEmpty();
 
-        // Same serializer on both sides (the executor uses JSONValue internally), so byte-equal
-        // JSON is the fidelity statement: the dev tool sees exactly what the app sees.
-        assertThat(devResult).isEqualTo(JSONValue.toJSONString(inApp.toSpecification()));
+        // The fidelity statement: the dev tool sees exactly what the app sees.
+        assertThat(devResult).isEqualTo(inApp.toSpecification());
     }
 
     @Test
@@ -104,25 +102,26 @@ class DevExecuteExecutionTest {
             "__typename", "Customer",
             "id", no.sikt.graphitron.generated.federated.util.NodeIdEncoder.encode("Customer", 1)));
 
-        String result;
+        Map<String, Object> result;
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
             result = no.sikt.graphitron.generated.federated.GraphitronDevExecutor.execute(
                 connection, "POSTGRES", query, Map.of("reps", reps), ds -> Sources.federated(CLAIMS, ds), Map.of());
         }
-        assertThat(result).contains("\"__typename\":\"Customer\"", "\"firstName\"")
-            .doesNotContain("\"errors\"");
+        assertThat(result).doesNotContainKey("errors");
+        assertThat(result.get("data").toString()).contains("__typename=Customer", "firstName=");
     }
 
     @Test
     void variables_bindThroughTheExecutor() throws Exception {
         String query = "query($ids: [ID]) { filmById(film_id: $ids) { filmId title } }";
-        String result;
+        Map<String, Object> result;
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
             result = GraphitronDevExecutor.execute(
                 connection, "POSTGRES", query, Map.of("ids", java.util.List.of("1")),
                 ds -> no.sikt.graphitron.sakila.example.app.SakilaSessions.of(CLAIMS, ds), Map.of("claims", CLAIMS, "userId", USER_ID));
         }
-        assertThat(result).contains("\"filmId\":1").doesNotContain("\"errors\"");
+        assertThat(result).doesNotContainKey("errors");
+        assertThat(result.get("data").toString()).contains("filmId=1");
     }
 
     @Test
@@ -132,14 +131,15 @@ class DevExecuteExecutionTest {
             mutation { createFilm(in: { title: "%s", languageId: 1 }) { filmId title } }
             """.formatted(title);
 
-        String result;
+        Map<String, Object> result;
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
             result = GraphitronDevExecutor.execute(
                 connection, "POSTGRES", mutation, null, ds -> no.sikt.graphitron.sakila.example.app.SakilaSessions.of(CLAIMS, ds), Map.of("claims", CLAIMS, "userId", USER_ID));
         }
 
         // The mutation ran for real (the generated fetcher returned the inserted row) ...
-        assertThat(result).contains(title).doesNotContain("\"errors\"");
+        assertThat(result).doesNotContainKey("errors");
+        assertThat(result.get("data").toString()).contains(title);
         // ... but ROLLBACK_ONLY settled its transaction by rolling back: an independent
         // connection sees nothing, so dev exploration never persists a write.
         assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title").eq(title)))
@@ -162,17 +162,15 @@ class DevExecuteExecutionTest {
             }
             """.formatted(good, bad);
 
-        String result;
+        Map<String, Object> result;
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
             result = GraphitronDevExecutor.execute(
                 connection, "POSTGRES", mutation, null, ds -> no.sikt.graphitron.sakila.example.app.SakilaSessions.of(CLAIMS, ds), Map.of("claims", CLAIMS, "userId", USER_ID));
         }
 
-        assertThat(result)
-            .as("the successful field's write is observable in the response")
-            .contains(good)
-            .as("the failing field surfaces a GraphQL error")
-            .contains("\"errors\"");
+        assertThat(result.get("data").toString())
+            .as("the successful field's write is observable in the response").contains(good);
+        assertThat(result).as("the failing field surfaces a GraphQL error").containsKey("errors");
         assertThat(dsl.fetchCount(DSL.table("film"), DSL.field("title").in(good, bad)))
             .as("neither field's write persists")
             .isEqualTo(0);

@@ -64,7 +64,7 @@ class GraphitronDevExecutorGeneratorPipelineTest {
             .findFirst()
             .orElseThrow();
         assertThat(execute.modifiers()).contains(Modifier.PUBLIC, Modifier.STATIC);
-        assertThat(execute.returnType().toString()).isEqualTo("java.lang.String");
+        assertThat(execute.returnType().toString()).isEqualTo("java.util.Map<java.lang.String, java.lang.Object>");
         assertThat(execute.parameters()).extracting(p -> p.type().toString())
             .containsExactly(
                 "java.sql.Connection",
