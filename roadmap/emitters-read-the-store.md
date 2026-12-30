@@ -2313,7 +2313,25 @@ the store is not, each emitter's query being its own.
     fact a stage writes, not something the emitter derives. Then a query and an emitter of its own
     beside `HandedChildQuery`, which reads another shape and is the R1228 session's, coverage stated
     to `FetcherOwnership`; and when all 106 are over, `recordReadBinding`, `inlineSuccessReturn` and
-    the two leaves are deleted. Nothing is added to `plan`.
+    the two leaves are deleted. Nothing is added to `plan`. Measured on `d3e922cc8` over every fact
+    scenario and the example, accepted schemas only. Of the 106: 78 have the source `OBJECT` alone,
+    the 72 `RecordReadField` each with the class and one member in `code_read_slot`, the 6
+    `RecordCompositeField` with no member and a `graphitron_accessor_path`, not yet checked to be
+    without steps; 17 have the source `TABLE` alone, 16 with their column in
+    `graphitron_occurrence_column` and one a pass-through (`FilmBox.details`); 6 have both, the ones
+    on a type also nested, taken last and with word to the R1228 session; and 5 lack a source at one
+    occurrence or more (`Query.filmKeySummaries.film.filmRef` and `title`,
+    `Query.enumLiteralShelves.film.filmId`, `rating` and `ratingId`), all one shape, a jOOQ record
+    that is a member of an object, where `graphitron_occurrence_reader` has a row and source and
+    column are missing: one fact, written by the stage. `graphitron_scalar_enum_literal` is there
+    and read by `ConstructEmission`, `graphitron_occurrence_node_id` has the row for the one node id
+    field, `DefaultRead` does not occur under a `ResultType` here, and `graphitron_errors_field`
+    tells the error channel's arm apart. Outside the 106, `RecordReadField` is also the leaf of
+    fields on `@error` types, 122 of them and always `DefaultRead`, read by
+    `GraphitronSchema.errorFieldReads`; they go over before the leaf can be deleted, as a part of
+    this node. The order, a landing each, the walk's arms going as they fall out of use: the source
+    `OBJECT`; the missing fact and the source `TABLE`; `@error`; the six on nested types; the leaves
+    deleted.
   * **The walk's record bindings are the store's type backings** `open`, held by the sidekick from
     2026-12-30. Charted that day, read in the code and not run. `TypeBuilder` alone calls
     `RecordBindingResolver`, some 1090 lines, and takes five answers of it: the class behind a type
