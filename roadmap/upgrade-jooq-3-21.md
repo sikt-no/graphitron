@@ -1,13 +1,13 @@
 ---
 id: R466
 title: "Upgrade jOOQ 3.20.11 -> 3.21.10"
-status: Spec
+status: Ready
 bucket: tech-debt
 priority: 4
 theme: classification-model
 depends-on: []
 created: 2026-07-10
-last-updated: 2026-12-26
+last-updated: 2026-12-30
 ---
 
 # Upgrade jOOQ 3.20.11 -> 3.21.10
