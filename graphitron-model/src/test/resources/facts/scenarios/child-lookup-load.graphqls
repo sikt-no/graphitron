@@ -1,0 +1,36 @@
+# A list below the root looked up by keys, loaded batched over its parents: one statement joins the
+# keys, read once off the field's arguments, beside the parents' keys, and each parent answers one slot
+# per key. Store.customersByKey is keyed by a column, Store.customersById by the child's own node id.
+# Both are reads the store decides on and holds none of back.
+
+type Store implements Node @table(name: "store") @node(typeId: "Store", keyColumns: ["store_id"]) {
+    id: ID!
+    customersByKey(customerId: [Int!] @lookupKey @field(name: "customer_id")): [Customer]! @splitQuery
+        @reference(path: [{key: "customer_store_id_fkey"}])
+    customersById(id: [ID!] @nodeId(typeName: "Customer") @lookupKey): [Customer]! @splitQuery
+        @reference(path: [{key: "customer_store_id_fkey"}])
+}
+
+type Customer implements Node @table(name: "customer") @node(typeId: "Customer", keyColumns: ["customer_id"]) {
+    id: ID!
+    email: String
+}
+
+type Query {
+    stores: [Store!]!
+    node(id: ID!): Node
+}
+
+interface Node {
+    id: ID!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read", rows: """
+  coordinate
+  Store.customersById
+  Store.customersByKey
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

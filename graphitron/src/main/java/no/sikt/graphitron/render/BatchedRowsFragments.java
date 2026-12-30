@@ -94,28 +94,6 @@ public final class BatchedRowsFragments {
                 no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row));
         body.addStatement("selectFields.add($L.as($S))", parentIndex(), IDX_COLUMN);
 
-        // The lookup sibling's key-set narrowing: the emitted input-rows helper's typed key rows
-        // (one per @lookupKey position), the arm-entailed empty-input short-circuit (every parent
-        // gets an empty list before any SQL; jOOQ rejects an empty VALUES), and the second
-        // derived table the topology joins against the terminal.
-        String diagnostic = row.coordinate().getTypeName() + "." + fieldName;
-        KeyedValues lookupValues = chain instanceof LaunchSource.CorrelatedLookupChain lookup
-            ? LookupRows.keyedValues(lookup.mapping(), LookupRows.inputTableAlias(fieldName),
-                CodeBlock.of("$L", prelude.terminalAlias()), diagnostic)
-            : null;
-        if (chain instanceof LaunchSource.CorrelatedLookupChain lookup) {
-            body.addStatement("$T<$T> lookupRows = $L(env, $L)", LIST_CN, lookupValues.keyRowType(),
-                lookup.inputRows().methodName(), prelude.terminalAlias());
-            body.beginControlFlow("if (lookupRows.isEmpty())");
-            body.addStatement("return emptyScatter(keys.size())");
-            body.endControlFlow();
-            body.add(lookupValues.declare("lookupInput", CodeBlock.of("lookupRows.size()"), CodeBlock.of("i"),
-                "lookupRows"));
-            // The key's position rides beside the parent's, so the scatter below places each row
-            // at its key's position in its parent's list.
-            body.addStatement("selectFields.add($L)", LookupRows.keyPositionField("lookupInput"));
-        }
-
         // The list arm's declared sort, one global ORDER BY over the whole batch.
         boolean single = row.result() instanceof no.sikt.graphitron.command.ResultShape.SingleRecord;
         var ordering = row.result() instanceof no.sikt.graphitron.command.ResultShape.RecordList list
@@ -131,9 +109,6 @@ public final class BatchedRowsFragments {
         sel.add(".select(selectFields)\n");
         fromBridgeAndParentJoin(sel, chain.joinPath(), prelude.aliases(), prelude.firstAlias(),
             chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(), prelude.joinOnParentCols(), prelude.keyRestriction());
-        if (lookupValues != null) {
-            sel.add(".join(lookupInput).on($L)\n", lookupValues.on("lookupInput"));
-        }
         sel.add(".where($L)\n", whereCondition(row, chain, prelude));
         if (ordering != null) {
             sel.add(".orderBy(orderBy)\n");
@@ -141,13 +116,6 @@ public final class BatchedRowsFragments {
         sel.add(".fetch();\n");
         sel.unindent();
 
-        if (chain instanceof LaunchSource.CorrelatedLookupChain) {
-            // A lookup answers by position: per parent one slot per key, in key order, null where
-            // the key matched no row.
-            body.add(sel.build());
-            body.add(LookupRows.scatterByParentAndKey("flat", "keys.size()", "lookupRows.size()"));
-            return body.build();
-        }
         body.add(sel.build());
         body.addStatement(single
             ? "return scatterSingleByIdx(flat, keys.size())"

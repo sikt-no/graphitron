@@ -2,7 +2,6 @@ package no.sikt.graphitron.command;
 
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.JoinStep;
-import no.sikt.graphitron.rewrite.model.LookupMapping;
 import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.model.jooq.TableRef;
 
@@ -33,13 +32,13 @@ public sealed interface LaunchSource {
      * The correlated-chain capability shared by the batched child arms: the terminal
      * {@link #table}, the hop chain and the step-0 {@link #correlation}. Exactly the topology
      * the batched renderer's prelude, parent-input attach and WHERE fold read; the arms fork
-     * only where the SQL genuinely differs (the lookup sibling's second VALUES join, the
-     * discriminated arm's participant-driven select list).
+     * only where the SQL genuinely differs (the discriminated arm's participant-driven select
+     * list).
      *
-     * <p>The select list is deliberately <em>not</em> on this capability. Two arms project one
-     * unit's {@code $project} and declare it as a component; the discriminated arm has no
+     * <p>The select list is deliberately <em>not</em> on this capability. One arm projects one
+     * unit's {@code $project} and declares it as a component; the discriminated arm has no
      * single projection unit at all (the same fact {@link DiscriminatedTable} states), so a
-     * {@code projection()} member here would have no answer on a third of the population.
+     * {@code projection()} member here would have no answer on it.
      */
     sealed interface Correlated extends LaunchSource
             permits Correlated.Projected, DiscriminatedCorrelatedChain {
@@ -59,12 +58,12 @@ public sealed interface LaunchSource {
         }
 
         /**
-         * The two correlated arms whose select list is one unit's {@code $project} over the
+         * The correlated arm whose select list is one unit's {@code $project} over the
          * terminal alias. The intermediate seal is what keeps {@link #projection()} total where
          * it is declared instead of unanswerable on the discriminated sibling.
          */
         sealed interface Projected extends Correlated
-                permits CorrelatedChain, CorrelatedLookupChain {
+                permits CorrelatedChain {
             UnitRef projection();
         }
     }
@@ -87,30 +86,6 @@ public sealed interface LaunchSource {
             Objects.requireNonNull(projection, "projection");
             joinPath = List.copyOf(joinPath);
             Objects.requireNonNull(correlation, "correlation");
-        }
-    }
-
-    /**
-     * A batched {@code @lookupKey} child: {@link CorrelatedChain}'s topology joined to the
-     * {@code @lookupKey} VALUES derived table on {@link #mapping}'s key columns, each row placed
-     * at its parent's and its key's position, so a parent's list holds one slot per key. Carries what {@link CorrelatedChain} cannot, a key mapping
-     * beside the chain; a root lookup's keys are {@link no.sikt.graphitron.emit.LookupKeyset.LookupArg}s
-     * read off the store. Key arguments ride the mapping's VALUES rows (built by the emitted
-     * {@link #inputRows} helper, whose ref is minted beside the row's own), never the WHERE
-     * slot. An empty lookup input short-circuits to per-key empty results before any SQL,
-     * arm-entailed like the {@code idx} scatter column.
-     */
-    record CorrelatedLookupChain(TableRef table, UnitRef projection, List<JoinStep> joinPath,
-            no.sikt.graphitron.rewrite.model.ParentCorrelation correlation,
-            LookupMapping.ColumnMapping mapping, UnitMethodRef inputRows)
-            implements Correlated.Projected {
-        public CorrelatedLookupChain {
-            Objects.requireNonNull(table, "table");
-            Objects.requireNonNull(projection, "projection");
-            joinPath = List.copyOf(joinPath);
-            Objects.requireNonNull(correlation, "correlation");
-            Objects.requireNonNull(mapping, "mapping");
-            Objects.requireNonNull(inputRows, "inputRows");
         }
     }
 

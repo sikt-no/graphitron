@@ -198,8 +198,8 @@ public final class ChildLoadEmitter {
         var start = RootReadEmitter.table(path.anchor());
         String anchor = start.terminal();
         var declarations = CodeBlock.builder().add(start.declarations());
-        var joined = RootReadEmitter.join(declarations, new HashSet<>(Set.of(anchor)), anchor, path.hops(),
-            load.coordinate());
+        var tableLocals = new HashSet<>(Set.of(anchor));
+        var joined = RootReadEmitter.join(declarations, tableLocals, anchor, path.hops(), load.coordinate());
         String table = joined.terminal();
         method.addCode(declarations.build());
         var scope = ProjectionCalls.SelectionScope.of(!list);
@@ -219,6 +219,10 @@ public final class ChildLoadEmitter {
         method.addStatement("$T correlation = $L", CONDITION, chain(on));
 
         method.addCode(slot.selection());
+        if (load.shape() == ChildLoadQuery.Shape.KEYED_LIST) {
+            return keyedBody(method, load, path, names, table, anchor, joined.from(), slot, tableLocals, keyType,
+                valueType);
+        }
         if (list) {
             return listBody(method, load, path, names, table, anchor, joined.from(), slot, keyType, valueType);
         }
@@ -470,6 +474,79 @@ public final class ChildLoadEmitter {
             .addStatement("for ($T r : rows) byParent.get(r.get(idx)).add(r)", RECORD);
         // Each key's one row, or null where it reaches none, its record's row gone or hidden.
         answer(method, load);
+        return new RootReadEmitter.Rendered(method.build(), slot.helpers());
+    }
+
+    /** The label a looked-up list's keyset index is selected under, apart from the parents' {@link KeyedValues#INDEX}. */
+    private static final String KEY_INDEX = "__key__";
+
+    /**
+     * A list looked up by keys ({@link ChildLoadQuery.Shape#KEYED_LIST}), after its selection: the
+     * field's keys read once off the arguments the batch was fetched with and drawn as a second derived
+     * table ({@link LookupKeyset}), joined beside the parents' on every key column, so one statement
+     * reads every parent's rows for every key, each row carrying its parent's position and its key's.
+     * The rows are gathered by parent, then placed one per key ({@link LookupKeyset#scatter}): every
+     * parent answers a list of one slot per key in key order, {@code null} where its key reaches no row,
+     * and no keys answer every parent an empty list before any row is read. A node id that does not
+     * decode, or is absent, fails the field. Each column the parent key binds is restricted to the
+     * batch's values of it, as {@link #listBody} does it.
+     */
+    private static RootReadEmitter.Rendered keyedBody(MethodSpec.Builder method, ChildLoadQuery.Load load,
+                                                      ChildLoadQuery.Path path, RootReadEmitter.Names names,
+                                                      String table, String anchor, CodeBlock from, Slot slot,
+                                                      Set<String> tableLocals, TypeName keyType, TypeName valueType) {
+        var root = load.page();
+        if (!(root.selection() instanceof PageValues.Projected)) {
+            throw new IllegalStateException("Graphitron generator bug (child load): the store states "
+                + load.coordinate() + " a list looked up by keys selecting participants, where a lookup's rows are"
+                + " one type's");
+        }
+        var used = new HashSet<>(tableLocals);
+        used.addAll(Set.of("keys", "env", "dsl", "parents", RootReadEmitter.KEY_ROWS, INPUT, "k", "i",
+            LookupKeyset.COUNT, "condition", "correlation", "fields", "selectFields", "flat", "rows", "out",
+            "byParent", "idx", "r", "slots"));
+        var keysetNames = new LookupKeyset.Locals(LookupKeyset.localFor("lookupInput", used),
+            LookupKeyset.localFor("lookupRows", used), KEY_INDEX);
+        var keyset = LookupKeyset.render(root.fieldName() + "Key", load.keys(), table,
+            (argument, list) -> CodeBlock.of("env.getArgument($S)", argument), true, keysetNames, used,
+            names.outputPackage());
+        method.addCode(keyset.reads());
+        method.addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, valueType, HASH_MAP);
+        if (keyset.counted()) {
+            method.beginControlFlow("if ($L == 0)", LookupKeyset.COUNT)
+                .addStatement("for ($T k : parents) out.put(k, $T.of())", keyType, LIST)
+                .addStatement("return out")
+                .endControlFlow();
+        }
+        method.addCode(keyset.rows());
+        var restriction = new ArrayList<CodeBlock>();
+        var key = load.key();
+        for (int i = 0; i < path.correlation().size(); i++) {
+            var pair = path.correlation().get(i);
+            var element = ClassName.bestGuess(key.get(i).columnClass());
+            method.addStatement("$T[] batchValues$L = parents.stream().map(k -> $L).toArray($T[]::new)",
+                element, i, keyCell(load, "k", i), element);
+            restriction.add(ColumnComparison.membershipAgainstValues(anchor, pair.base(), pair.key(),
+                load.parentTable(), CodeBlock.of("batchValues$L", i)));
+        }
+        method.addStatement("$T<$T> selectFields = new $T<>(fields)", LIST, ANY_FIELD, ARRAY_LIST)
+            .addStatement("selectFields.add($L)", KeyedValues.index(INPUT))
+            .addStatement("selectFields.add($L)", keyset.indexField());
+        method.addStatement("$T flat = dsl\n.select(selectFields)\n.from($L)\n.join($L).on(correlation)\n"
+                + ".join($L).on($L)\n.where(condition.and($L))\n.fetch()", ParameterizedTypeName.get(RESULT, RECORD),
+                from, INPUT, keysetNames.input(), keyset.on(), chain(restriction))
+            .addStatement("$T rows = $L", LIST_OF_RECORD, slot.rows())
+            .addStatement("$T<$T> byParent = new $T<>(parents.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
+            .addStatement("for (int i = 0; i < parents.size(); i++) byParent.add(new $T<>())", ARRAY_LIST)
+            .addStatement("$T<$T> idx = $T.field($T.name($S), $T.class)", FIELD, Integer.class, DSL, DSL,
+                KeyedValues.INDEX, Integer.class)
+            .addStatement("for ($T r : rows) byParent.get(r.get(idx)).add(r)", RECORD);
+        method.beginControlFlow("for (int i = 0; i < parents.size(); i++)")
+            .addCode(LookupKeyset.scatter(load.coordinate(), CodeBlock.of("byParent.get(i)"), "slots", keysetNames,
+                used))
+            .addStatement("out.put(parents.get(i), slots)")
+            .endControlFlow()
+            .addStatement("return out");
         return new RootReadEmitter.Rendered(method.build(), slot.helpers());
     }
 

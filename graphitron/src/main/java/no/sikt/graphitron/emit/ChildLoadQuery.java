@@ -70,11 +70,12 @@ public final class ChildLoadQuery {
 
     /**
      * What a loaded child produces, as {@code graphitron_occurrence_producer_result.shape} states it: a
-     * list of every row each parent's keys reach, the one row they reach, or a connection's page of them.
-     * The admission holds every other shape back, so a load of any other is a drift the query refuses.
+     * list of every row each parent's keys reach, a list looked up by keys ({@link Load#keys}), one slot
+     * per key in key order, the one row they reach, or a connection's page of them. The admission holds
+     * every other shape back, so a load of any other is a drift the query refuses.
      */
     public enum Shape {
-        LIST, SINGLE, CONNECTION
+        LIST, KEYED_LIST, SINGLE, CONNECTION
     }
 
     /**
@@ -159,11 +160,13 @@ public final class ChildLoadQuery {
      * slot per key, null where a key reaches no row or a record was null, and otherwise every row the
      * keys reach in their order. A list's page has no page size and surfaces no facets: each parent
      * reads every row its keys reach. A load over participants on tables of their own selects them as
-     * {@link PageValues.OnTables} does, the same participants in the same order.
+     * {@link PageValues.OnTables} does, the same participants in the same order. A {@link Shape#KEYED_LIST}
+     * is looked up by {@code keys} ({@link LookupKeyset#read}), read over one table off a parent handing
+     * one key; any other load has none.
      */
     public record Load(Shape shape, PageValues page, TableRef parentTable, Reads reads,
                        Optional<FrameQuery.Row> frame, Optional<ConnectionQuery.Row> connection, boolean manyKeys,
-                       boolean slotted) {
+                       boolean slotted, List<LookupKeyset.LookupArg> keys) {
         public Load {
             Objects.requireNonNull(shape, "shape");
             Objects.requireNonNull(page, "page");
@@ -171,6 +174,12 @@ public final class ChildLoadQuery {
             Objects.requireNonNull(reads, "reads");
             Objects.requireNonNull(frame, "frame");
             Objects.requireNonNull(connection, "connection");
+            keys = List.copyOf(keys);
+            if ((shape == Shape.KEYED_LIST) != !keys.isEmpty()
+                    || shape == Shape.KEYED_LIST && (manyKeys || !(reads instanceof OneTable))) {
+                throw new IllegalArgumentException(page.coordinate() + ": a load is a keyed list exactly where it is"
+                    + " looked up by keys, over one table off a parent handing one key");
+            }
             boolean agree = switch (reads) {
                 case OneTable ignored -> !(page.selection() instanceof PageValues.OnTables);
                 case OnTables over -> page.selection() instanceof PageValues.OnTables selected
@@ -196,9 +205,12 @@ public final class ChildLoadQuery {
             return reads.key();
         }
 
-        /** Whether each parent reads a list of every row its key reaches rather than a connection's page. */
+        /**
+         * Whether each parent reads a list, of every row its key reaches or of one slot per lookup key,
+         * rather than a connection's page.
+         */
         public boolean list() {
-            return shape == Shape.LIST;
+            return shape == Shape.LIST || shape == Shape.KEYED_LIST;
         }
 
         /** Whether each parent reads the one row its key reaches. */
@@ -211,7 +223,7 @@ public final class ChildLoadQuery {
          * record, or a list over several keys each reaching at most one row.
          */
         public boolean answersRowPerKey() {
-            return single() || list() && manyKeys && slotted;
+            return single() || shape == Shape.LIST && manyKeys && slotted;
         }
     }
 
@@ -413,6 +425,7 @@ public final class ChildLoadQuery {
                                     java.util.Set<String> overParticipants,
                                     Map<String, RootQuery.Discriminated> discriminated) {
         var connections = ConnectionQuery.read(store);
+        var lookups = target ? Map.<String, List<LookupKeyset.LookupArg>>of() : LookupKeyset.read(store);
         var orders = OrderDispatchQuery.read(store);
         var facets = ConnectionFacetsQuery.read(store);
         var o = GRAPHITRON_OCCURRENCE;
@@ -526,14 +539,22 @@ public final class ChildLoadQuery {
                 // A re-read keeps the order of the records it is handed, the rows one record reaches in its
                 // table's key order; a field's own order is for the rows it reads.
                 var order = target ? null : orders.get(coordinate);
+                // A list looked up by keys answers one slot per key, its order theirs.
+                var keys = lookups.getOrDefault(coordinate, List.of());
                 var shape = switch (row.value20()) {
-                    case "RECORD_LIST" -> Shape.LIST;
+                    case "RECORD_LIST" -> keys.isEmpty() ? Shape.LIST : Shape.KEYED_LIST;
                     case "SINGLE_RECORD" -> Shape.SINGLE;
                     case "CONNECTION" -> Shape.CONNECTION;
                     default -> throw new IllegalStateException("Graphitron generator bug (child load): the store"
                         + " admits " + coordinate + ", producing " + row.value20() + ", where the admission holds"
                         + " back every child producing neither records nor a connection");
                 };
+                if (!keys.isEmpty() && (shape != Shape.KEYED_LIST || participant != null)) {
+                    throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
+                        + coordinate + ", looked up by keys, as " + row.value20() + (participant != null
+                            ? " over participants on tables of their own" : "")
+                        + ", where a child looked up by keys is loaded as a list of one table's rows");
+                }
                 // A re-read is handed a key per row its occurrence wrote or was handed; a child, as many as
                 // its source key states.
                 boolean manyKeys = target ? shape == Shape.LIST : "MANY".equals(row.value21());
@@ -596,7 +617,7 @@ public final class ChildLoadQuery {
                     connection.map(ConnectionQuery.Row::outcome).orElse(null), condition,
                     facets.getOrDefault(coordinate, List.of()));
                 out.add(new Load(shape, page, parent, new OneTable(new Path(anchor, row.value12(), hops)), frame,
-                    connection, manyKeys, slotted));
+                    connection, manyKeys, slotted, keys));
             });
         // Each read over participants on tables of their own as one load, a query per participant in
         // rank order.
@@ -615,7 +636,7 @@ public final class ChildLoadQuery {
                     first.connection().map(ConnectionQuery.Row::outcome).orElse(null), null,
                     facets.getOrDefault(coordinate, List.of())),
                 first.parent(), new OnTables(parts.stream().map(Part::participant).toList()), first.frame(),
-                first.connection(), first.manyKeys(), slotted));
+                first.connection(), first.manyKeys(), slotted, List.of()));
         });
         return List.copyOf(out);
     }

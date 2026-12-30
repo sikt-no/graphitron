@@ -163,20 +163,14 @@ class LauncherRelationClosureTest {
     }
 
     /**
-     * Non-vacuity witnesses plus the migration-boundary pins. The negatives are as load-bearing
-     * as the positives: they prove absence follows from the model facts, so the covered set
-     * cannot silently drift wide or narrow.
+     * The migration-boundary pins: they prove absence follows from the model facts, so the covered
+     * set cannot silently drift wide or narrow.
      */
     @Test
     void familyWitnessesAndBoundaryPins() {
-        // Positive witness: the record-sourced carrier, a child lookup keyed by its argument under
-        // the records a service hands, which the store holds back.
-        assertThat(launchers.rowFor("FilmCard", "actorsByLookup"))
-            .hasValueSatisfying(row -> {
-                assertThat(row.unit().methodName()).isEqualTo("rowsActorsByLookup");
-                assertThat(row.unit().owner().fqcn())
-                    .isEqualTo(OUTPUT_PACKAGE + ".fetchers.FilmCardFetchers");
-            });
+        // A child lookup keyed by its argument under the records a service hands is the store's to
+        // load, its keys read beside its parents', and launches through no row.
+        assertThat(launchers.rowFor("FilmCard", "actorsByLookup")).isEmpty();
         // A payload's data field the store loads by the keys of the records handed launches through
         // no row.
         assertThat(launchers.rowFor("FilmPayload", "film")).isEmpty();

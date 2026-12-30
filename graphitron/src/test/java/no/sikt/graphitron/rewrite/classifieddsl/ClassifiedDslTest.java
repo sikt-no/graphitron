@@ -105,6 +105,10 @@ class ClassifiedDslTest {
      * declaring no {@code Sources} parameter: the {@code service} document's no-key coordinates now
      * carry real batch parameters and produce their rows, so the guard they rode is unreachable by
      * construction rather than merely unexercised.
+     *
+     * <p>It shrank to empty when a child looked up by keys came to be loaded by the store: the
+     * {@code record-method} document's one-record-per-key lookup rode the walk's batched-lookup
+     * guard, and a keyed batched child now launches through no row.
      */
     @Test
     void launcherProductionFailureRosterIsExact() {
@@ -114,14 +118,9 @@ class ClassifiedDslTest {
             .map(Map.Entry::getKey)
             .collect(Collectors.toSet());
         assertThat(failed)
-            .as("exactly the one recorded validator-mirror-gap document fails launcher production;"
-                + " an entry leaving means its gap closed (celebrate and shrink the roster), an"
-                + " entry joining means a new document rides an unrecorded gap")
-            .containsExactly("record-method");
-        assertThat(((ClassifiedHarness.LauncherProduction.Failed) productions.get("record-method")).reason())
-            .as("record-method rides the batched-lookup single-record-per-key guard: the"
-                + " validator accepts the shape, no batched-lookup emission exists for the cell")
-            .contains("batched lookup child");
+            .as("no document fails launcher production; an entry joining means a new document"
+                + " rides an unrecorded gap")
+            .isEmpty();
     }
 
     /**

@@ -74,14 +74,6 @@ public record LauncherCommand(
         Objects.requireNonNull(selectionOccurrences, "selectionOccurrences");
         // Cross-axis backstops, not the enforcers; each mirrors a parse-boundary rejection and
         // keeps the pair unrepresentable if that check is ever relaxed without an audit here.
-        // The batched lookup child never paginates: the connection return on a lookup is refused.
-        if (source instanceof LaunchSource.CorrelatedLookupChain) {
-            if (result instanceof ResultShape.Connection) {
-                throw new IllegalArgumentException(
-                    "a batched-lookup launcher never paginates; a lookup returning a connection"
-                    + " is refused by the store as LOOKUP_KEY_ON_CONNECTION");
-            }
-        }
         // The batched pivot answers one record per key: a @pivot field is single by
         // classification, and one projection record per parent is the pivot invariant itself (the
         // key-preserving left join exists to guarantee it).

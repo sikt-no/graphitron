@@ -940,10 +940,6 @@ public final class PlanCompileGraph {
             switch (source) {
                 case LaunchSource.AnchorTable anchor -> precise(owner, anchor.projection());
                 case LaunchSource.CorrelatedChain chain -> precise(owner, chain.projection());
-                case LaunchSource.CorrelatedLookupChain lookup -> {
-                    precise(owner, lookup.projection());
-                    precise(owner, lookup.inputRows().owner());
-                }
                 case LaunchSource.PivotAggregate pivot -> precise(owner, pivot.projection());
                 case LaunchSource.DiscriminatedCorrelatedChain chain ->
                     addDiscriminatedEdges(owner, chain.discriminated());

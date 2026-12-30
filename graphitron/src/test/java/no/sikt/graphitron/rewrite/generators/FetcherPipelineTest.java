@@ -168,58 +168,6 @@ class FetcherPipelineTest {
         assertThat(fetchers.methodSpecs()).extracting(MethodSpec::name).contains("rowsLanguage");
     }
 
-    // ===== record-backed parent, lookup-keyed batched read =====
-    //
-    // Backing class is the real jOOQ FilmRecord the @externalField's Field<FilmRecord> carries, a
-    // TableRecord bound to "film", classifying the parent as JooqTableRecordType. This lets parsePath anchor on
-    // the parent table and resolve the two-hop film → film_actor → actor path, matching the shape
-    // the execution tests exercise in graphitron-sakila-example.
-
-    private static final String RECORD_LOOKUP_TABLE_SDL = """
-            type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
-            type FilmDetails {
-              actorsByLookup(actor_id: [Int!] @lookupKey): [Actor]! @reference(path: [
-                {key: "film_actor_film_id_fkey"},
-                {key: "film_actor_actor_id_fkey"}
-              ])
-            }
-            type Film @table(name: "film") { details: FilmDetails }
-            type Inventory @table(name: "inventory") {
-              filmRef: FilmDetails
-                @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
-            }
-            type Query {
-              film: Film
-              inventory: Inventory
-            }
-            """;
-
-    @Test
-    void recordLookup_onRecordType_hasAsyncDataFetcher() {
-        var fetchers = findSpec("FilmDetailsFetchers", RECORD_LOOKUP_TABLE_SDL);
-        assertThat(fetchers.methodSpecs()).extracting(MethodSpec::name).contains("actorsByLookup");
-    }
-
-    @Test
-    void recordLookup_onRecordType_asyncDataFetcherReturnsCompletableFutureListRecord() {
-        var fetchers = findSpec("FilmDetailsFetchers", RECORD_LOOKUP_TABLE_SDL);
-        assertThat(method(fetchers, "actorsByLookup").returnType().toString())
-            .isEqualTo("java.util.concurrent.CompletableFuture<graphql.execution.DataFetcherResult<java.util.List<org.jooq.Record>>>");
-    }
-
-    @Test
-    void recordLookup_onRecordType_hasRowsMethod() {
-        var fetchers = findSpec("FilmDetailsFetchers", RECORD_LOOKUP_TABLE_SDL);
-        assertThat(fetchers.methodSpecs()).extracting(MethodSpec::name).contains("rowsActorsByLookup");
-    }
-
-    @Test
-    void recordLookup_onRecordType_hasInputRowsHelper() {
-        // Lookup-input VALUES helper: the keyed resolution's own emission beside the rows method.
-        var fetchers = findSpec("FilmDetailsFetchers", RECORD_LOOKUP_TABLE_SDL);
-        assertThat(fetchers.methodSpecs()).extracting(MethodSpec::name).contains("actorsByLookupInputRows");
-    }
-
     // ===== try/catch wrapper: end-to-end SDL exercising the dispatch arm =====
 
     private static final String SAK_DISPATCH_SDL = """

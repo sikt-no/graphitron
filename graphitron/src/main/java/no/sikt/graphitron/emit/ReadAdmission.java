@@ -35,7 +35,8 @@ import static org.jooq.impl.DSL.selectOne;
  *
  * <p>Every child taking keys off its parent's value to query by is a read this answer decides, whatever
  * the parent's value is: a row graphitron selected, records a producer handed over, a write's payload
- * field among them, or an object whose member hands them.
+ * field among them, or an object whose member hands them. A child looked up by {@code @lookupKey}
+ * arguments is one, loaded with its keys read beside its parents' ({@link ChildLoadQuery.Shape#KEYED_LIST}).
  *
  * <p>The verdicts are the {@code occurrence-read-admissions} stage's; this class maps its rows and
  * decides nothing. Each read excluded stays on the schema walk.
@@ -46,11 +47,6 @@ public final class ReadAdmission {
 
     /** Why a read is not loaded by the store. */
     public enum Exclusion {
-        /**
-         * It is read by lookup keys, or is a lookup taking no keys off its parent's value, whose keys the
-         * keyed page does not read.
-         */
-        LOOKUP,
         /** Its rows are a routine's, deferred as a polymorphic return. */
         ROUTINE,
         /**

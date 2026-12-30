@@ -743,7 +743,11 @@ Each producer becomes a data fetcher, and each producer kind decides what that f
 | The same query, keyed by the values the caller supplies, returning one result per key in the order
   given, a key matching no row being a null in its place. A root field with `@lookupKey` arguments
   is this producer, whatever table it lands on (Alf, 2026-11-15): its target table is derived as any
-  root's is, and only the semantics differ from `SELECT`.
+  root's is, and only the semantics differ from `SELECT`. Below the root a list looked up by keys
+  is loaded batched over its parents like any child: one statement joins the keys, read once off the
+  field's arguments, beside the parents' keys, and each parent answers one slot per key. A key that
+  reaches several rows for one parent is refused at build (`LOOKUP_KEY_NOT_IDENTIFYING`), so no read
+  keeps a first row.
 
 | `COUNT`, `FACETS`
 | A count or a facet aggregation over the same rows and arguments as the connection that carries it.

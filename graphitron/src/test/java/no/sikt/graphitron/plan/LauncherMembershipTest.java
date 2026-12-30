@@ -31,9 +31,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LauncherMembershipTest {
 
     // Every launch family in one fixture: the two root catalog shapes (plain table, discriminated
-    // interface), the four batched child shapes (plain
-    // split, split lookup at list-per-key cardinality, split pivot, discriminated interface at
-    // list cardinality). The Boolean DELETE and the UPDATEs are the deliberate non-member
+    // interface), the three batched child shapes (plain
+    // split, split pivot, discriminated interface at list cardinality). A split lookup is the
+    // store's to load and launches through no row, so it is no member. The Boolean DELETE and the UPDATEs are the deliberate non-member
     // witnesses: present in the model, no row, the UPDATEs because the store renders them.
     private static final String SDL = """
         interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
@@ -54,15 +54,10 @@ class LauncherMembershipTest {
         type Language @table(name: "language") {
           name: String
         }
-        type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
         type Film @table(name: "film") {
           title: String
           titleTextsSplit: TranslatedTexts @splitQuery @reference(path: [{table: "film_translation"}])
                                       @pivot(on: "lang_code", value: "title_txt", vocabulary: "Sprak")
-          actorsSplit(actor_id: [Int!] @lookupKey): [Actor]! @splitQuery @reference(path: [
-            {key: "film_actor_film_id_fkey"},
-            {key: "film_actor_actor_id_fkey"}
-          ])
           languages: [Language!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
           contents: [Content!]! @reference(path: [{key: "content_film_id_fkey"}])
         }
@@ -80,13 +75,13 @@ class LauncherMembershipTest {
         """;
 
     /**
-     * The 6 minting coordinates the fixture exercises, pinned so the fixture stays honest. A write
+     * The 5 minting coordinates the fixture exercises, pinned so the fixture stays honest. A write
      * is a store-owned field, its fetcher rendered whole from the store, so neither update mints a
      * launcher row.
      */
     private static final List<String> EXPECTED_COVERED = List.of(
         "Query.films", "Query.content",
-        "Film.titleTextsSplit", "Film.actorsSplit", "Film.languages", "Film.contents");
+        "Film.titleTextsSplit", "Film.languages", "Film.contents");
 
     /** The fixture, walked once for the class. */
     private static final GraphitronSchema schema = TestSchemaHelper.buildSchema(SDL);
@@ -189,7 +184,7 @@ class LauncherMembershipTest {
             .toList();
         assertThat(expected)
             .as("the fixture must exercise every launch family member")
-            .hasSize(6);
+            .hasSize(5);
         assertThat(relation.rows())
             .extracting(r -> r.coordinate().getTypeName() + "." + r.coordinate().getFieldName())
             .containsExactlyInAnyOrderElementsOf(expected);

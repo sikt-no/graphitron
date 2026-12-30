@@ -3,11 +3,12 @@
 #
 # A path stepping through a table-valued routine is joined as any step where it ends on a table type:
 # Actor.recentFilms, stepping on to film, is loaded; Actor.filmCards, the routine's own rows read as
-# ActorFilm, a type bound to no table, is held back (ROUTINE_STEP). A child lookup is loaded where it lifts off what its parent holds and takes no @lookupKey
-# argument: Payload.films, off the records its service's object hands through its accessor, one key
-# per record; Language.filmsByKey, keyed by its argument, is held back (LOOKUP). A list a write hands
-# as several records loads a path off each, RetitledFilms.actors; the same path read as a connection is
-# refused, defects/connection-under-handed-result.
+# ActorFilm, a type bound to no table, is held back (ROUTINE_STEP). A child lookup is loaded where it
+# lifts off what its parent holds: Payload.films, off the records its service's object hands through its
+# accessor, one key per record, and Language.filmsByKey, keyed by its argument besides, its keys read
+# beside its parents' (scenarios/lookup-read-admission shows what LOOKUP still holds back). A list a
+# write hands as several records loads a path off each, RetitledFilms.actors; the same path read as a
+# connection is refused, defects/connection-under-handed-result.
 
 type Film @table(name: "film") { title: String }
 type ActorFilm { filmId: Int @field(name: "FILM_ID") title: String }
@@ -60,7 +61,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read",
 extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
   coordinate,                       exclusion
   Actor.filmCards,                  ROUTINE_STEP
-  Language.filmsByKey,              LOOKUP
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

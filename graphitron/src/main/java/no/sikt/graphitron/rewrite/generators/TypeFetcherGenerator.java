@@ -680,8 +680,9 @@ public class TypeFetcherGenerator {
                     var batchedRow = launchers.rowFor(btf.parentTypeName(), btf.name())
                         .orElseThrow(() -> new IllegalStateException(
                             "Graphitron generator bug (batched child dispatch): coordinate '"
-                            + btf.qualifiedName() + "' has no launcher row;"
-                            + " the producer's membership and this dispatch have drifted"));
+                            + btf.qualifiedName() + "' has no launcher row and the store loads no read for it;"
+                            + " a child lookup the store loads or refuses, and the producer's membership and"
+                            + " this dispatch have drifted otherwise"));
                     builder.addMethod(buildBatchedDataFetcher(ctx, btf, btf.returnType(), btf.sourceKey(), btf.lift(), parentTable, resultType, parentSource, outputPackage, batchedRow));
                     var dslDeclaration = TenantDslEmitter.routesByVoucher(ctx, btf.name())
                         ? TenantDslEmitter.vouchedRead(outputPackage)
@@ -689,23 +690,6 @@ public class TypeFetcherGenerator {
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
                         .render(batchedRow, launchers.carrierDsl(), ctx.connections(), dslDeclaration,
                             ctx.argPathHelpers()));
-                    // The correlated-lookup row additionally owns the VALUES-building
-                    // input-rows helper, named by the row's minted ref (one derivation with
-                    // the body's call). The env-based variant reads args from
-                    // env.getArgument(name): correct for a batched fetcher whose @lookupKey
-                    // args live on the field itself (vs. the inline child-lookup path where
-                    // args live on a parent's SelectedField). Identical for both source
-                    // shapes; the row's source arm is the fork.
-                    if (batchedRow.source()
-                            instanceof no.sikt.graphitron.command.LaunchSource.CorrelatedLookupChain lookupChain) {
-                        var lookupTableClass = GeneratorUtils.ResolvedTableNames
-                            .of(btf.returnType().table(), btf.returnType().returnTypeName(), outputPackage)
-                            .jooqTableClass();
-                        builder.addMethod(no.sikt.graphitron.render.LookupRows.buildInputRowsMethod(
-                            lookupChain.mapping(), lookupChain.inputRows().methodName(),
-                            lookupTableClass, no.sikt.graphitron.render.LookupRows.ArgSource.ENV,
-                            btf.name(), outputPackage));
-                    }
                 }
                 // A node fetcher the store states renders from it; the walk's field otherwise.
                 case QueryField.QueryNodeField f -> builder.addMethod(
@@ -971,9 +955,7 @@ public class TypeFetcherGenerator {
             (f instanceof ChildField.BatchedTableInterfaceField btif
                 && btif.returnType().wrapper() instanceof FieldWrapper.List
             || f instanceof ChildField.BatchedTableField btf
-                && (btf.returnType().wrapper() instanceof FieldWrapper.List
-                    || (btf.lookup().isKeyed()
-                        && btf.sourceShape() == no.sikt.graphitron.rewrite.model.SourceShape.Record)))
+                && btf.returnType().wrapper() instanceof FieldWrapper.List)
                 && launchers.childLoadFor(f.parentTypeName(), f.name()).isEmpty());
         if (hasListSplitField) {
             builder.addMethod(SplitRowsMethodEmitter.buildScatterByIdxHelper());
@@ -1001,16 +983,6 @@ public class TypeFetcherGenerator {
                 && launchers.childLoadFor(f.parentTypeName(), f.name()).isEmpty());
         if (hasConnectionSplitField) {
             builder.addMethod(SplitRowsMethodEmitter.buildScatterConnectionByIdxHelper());
-        }
-
-        // emptyScatter is needed whenever @lookupKey input can be empty at request time, which
-        // is exactly the keyed-lookup batched reads; plain batched fields never use the
-        // empty-input short-circuit.
-        boolean hasSplitLookupField = fields.stream().anyMatch(f ->
-            f instanceof ChildField.BatchedTableField btf
-                && btf.lookup().isKeyed());
-        if (hasSplitLookupField) {
-            builder.addMethod(SplitRowsMethodEmitter.buildEmptyScatterHelper());
         }
 
         // parentKeyCellValue is the RowN-key scalar extraction used by the parent-input VALUES

@@ -20,15 +20,11 @@ import java.util.Map;
 /**
  * Row-construction core for the {@code @lookupKey} VALUES + JOIN keyset: the generated
  * {@code <field>InputRows} helper (one typed key row per position off the lookup arguments) and
- * the {@link KeyedValues} the enclosing SELECT declares its derived table and join through. Driven entirely by the
- * {@link ColumnMapping} data; the two argument sources ({@code DataFetchingEnvironment} at
- * root / batched sites, {@code SelectedField} at inline sites) fork only the root-extraction
- * statements, selected by {@link ArgSource}.
- *
- * <p>Moved here from the legacy lookup emitter when the projection renderer became the
- * inline path's host; the legacy hosts delegate through it, so both migration sides keep one
- * derivation of the row construction (typed {@code DSL.val(value, col.getDataType())} per cell,
- * so jOOQ applies the target column's Converter internally and renders a plain JDBC bind).
+ * the {@link KeyedValues} the enclosing SELECT declares its derived table and join through, for an
+ * inline child lookup the projection renderer hosts. Driven entirely by the {@link ColumnMapping}
+ * data, its arguments read off the {@code SelectedField} the lookup is selected as; each cell is typed
+ * {@code DSL.val(value, col.getDataType())}, so jOOQ applies the target column's Converter internally
+ * and renders a plain JDBC bind.
  */
 public final class LookupRows {
 
@@ -41,16 +37,8 @@ public final class LookupRows {
 
     private LookupRows() {}
 
-    /** Which runtime carrier the helper's root-argument extraction reads. */
-    public enum ArgSource {
-        /** {@code DataFetchingEnvironment env} parameter; roots read {@code env.getArgument(name)}. */
-        ENV,
-        /** {@code SelectedField sf} parameter; roots read {@code sf.getArguments().get(name)}. */
-        SELECTED_FIELD
-    }
-
     /**
-     * Generates the {@code private static List<Row<N>> <methodName>(<carrier>, <TargetTable> table)}
+     * Generates the {@code private static List<Row<N>> <methodName>(SelectedField sf, <TargetTable> table)}
      * helper: one typed key row {@code DSL.row(DSL.val(v, table.COL.getDataType()), …)} per input
      * index, a plain slot's wire value coerced first through {@code ColumnValues.fromWire}, so an
      * over-large key is no key rather than text jOOQ parses. Row count is the length of the first
@@ -62,8 +50,7 @@ public final class LookupRows {
      * raises, through {@link NodeIdDecodeFailure}, and the generated {@code ColumnValues}.
      */
     public static MethodSpec buildInputRowsMethod(ColumnMapping cm, String methodName,
-            TypeName targetTableClass, ArgSource argSource, String diagnosticName,
-            String outputPackage) {
+            TypeName targetTableClass, String diagnosticName, String outputPackage) {
         ClassName clientException = NodeIdDecodeFailure.clientException(outputPackage);
         List<Slot> slots = requireSlots(cm, diagnosticName);
         Map<String, RootSource> roots = rootSources(slots);
@@ -71,40 +58,20 @@ public final class LookupRows {
         var keyed = keyed(slots, "input", CodeBlock.of("table"));
         var builder = MethodSpec.methodBuilder(methodName)
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
-            .returns(ParameterizedTypeName.get(LIST_CLASS, keyed.keyRowType()));
-        switch (argSource) {
-            case ENV -> builder.addParameter(
-                ClassName.get("graphql.schema", "DataFetchingEnvironment"), "env");
-            case SELECTED_FIELD -> builder.addParameter(
-                ClassName.get("graphql.schema", "SelectedField"), "sf");
-        }
-        builder.addParameter(targetTableClass, "table");
+            .returns(ParameterizedTypeName.get(LIST_CLASS, keyed.keyRowType()))
+            .addParameter(ClassName.get("graphql.schema", "SelectedField"), "sf")
+            .addParameter(targetTableClass, "table");
 
         // Extract each root argument into a local. Lists are List<?> (nullable); scalars and
         // composite-key input types both come in as Object (the Map<String,Object> for a
-        // composite root is downcast per column via slotValueExpr). env.getArgument is
-        // <T>-inferred so its cast is implicit; the SelectedField map read takes an explicit
-        // cast for list roots.
+        // composite root is downcast per column via slotValueExpr).
         for (var root : roots.values()) {
-            switch (argSource) {
-                case ENV -> {
-                    if (root.list()) {
-                        builder.addStatement("$T<?> $L = env.getArgument($S)",
-                            LIST_CLASS, root.localName(), root.argName());
-                    } else {
-                        builder.addStatement("$T $L = env.getArgument($S)",
-                            Object.class, root.localName(), root.argName());
-                    }
-                }
-                case SELECTED_FIELD -> {
-                    if (root.list()) {
-                        builder.addStatement("$T<?> $L = ($T<?>) sf.getArguments().get($S)",
-                            LIST_CLASS, root.localName(), LIST_CLASS, root.argName());
-                    } else {
-                        builder.addStatement("$T $L = sf.getArguments().get($S)",
-                            Object.class, root.localName(), root.argName());
-                    }
-                }
+            if (root.list()) {
+                builder.addStatement("$T<?> $L = ($T<?>) sf.getArguments().get($S)",
+                    LIST_CLASS, root.localName(), LIST_CLASS, root.argName());
+            } else {
+                builder.addStatement("$T $L = sf.getArguments().get($S)",
+                    Object.class, root.localName(), root.argName());
             }
         }
 
@@ -127,15 +94,6 @@ public final class LookupRows {
     }
 
     /**
-     * The VALUES derived table's SQL alias for a lookup coordinate's body, a render-side
-     * formula like the table-local names ({@link TableLocal}); the rendered alias appears in
-     * the executed SQL, so the launcher and any remaining legacy host must spell it identically.
-     */
-    public static String inputTableAlias(String fieldName) {
-        return fieldName + "Input";
-    }
-
-    /**
      * The lookup derived table's index column ({@link KeyedValues#index}), the key's position,
      * relabelled {@link ReservedAliases#KEY_IDX} so it stands apart from a parent input's
      * {@link KeyedValues#INDEX}: selected beside the projection so the fetched rows can be placed
@@ -143,34 +101,6 @@ public final class LookupRows {
      */
     public static CodeBlock keyPositionField(String inputLocal) {
         return CodeBlock.of("$L.as($S)", KeyedValues.index(inputLocal), ReservedAliases.KEY_IDX);
-    }
-
-    /**
-     * The batched child lookup's tail: per parent a list of {@code keyCount} slots, each fetched
-     * row placed at its parent ({@link ReservedAliases#IDX}) and its key
-     * ({@link ReservedAliases#KEY_IDX}), so a key that matched no row leaves its slot {@code null}
-     * and a repeated key fills each of its positions. A key matching several rows keeps the
-     * first, as a root lookup does.
-     */
-    public static CodeBlock scatterByParentAndKey(String flatLocal, String parentCount, String keyCount) {
-        TypeName listOfRecord = ParameterizedTypeName.get(LIST_CLASS, RECORD);
-        TypeName listOfLists = ParameterizedTypeName.get(LIST_CLASS, listOfRecord);
-        return CodeBlock.builder()
-            .addStatement("$T lookupByParent = new $T<>($L)", listOfLists, ARRAY_LIST, parentCount)
-            .beginControlFlow("for (int lookupParent = 0; lookupParent < $L; lookupParent++)", parentCount)
-            .addStatement("lookupByParent.add(new $T<$T>($T.nCopies($L, ($T) null)))",
-                ARRAY_LIST, RECORD, COLLECTIONS, keyCount, RECORD)
-            .endControlFlow()
-            .beginControlFlow("for ($T lookupRow : $L)", RECORD, flatLocal)
-            .addStatement("$T lookupSlots = lookupByParent.get(lookupRow.get($S, $T.class))",
-                listOfRecord, ReservedAliases.IDX, Integer.class)
-            .addStatement("int lookupAt = lookupRow.get($S, $T.class)", ReservedAliases.KEY_IDX, Integer.class)
-            .beginControlFlow("if (lookupSlots.get(lookupAt) == null)")
-            .addStatement("lookupSlots.set(lookupAt, lookupRow)")
-            .endControlFlow()
-            .endControlFlow()
-            .addStatement("return lookupByParent")
-            .build();
     }
 
     /**

@@ -1,20 +1,9 @@
--- Why the store does not load a read it decides on, by what the read is: a read by lookup keys or a
--- routine's rows, wherever they are read; under an object, a connection over participants each on a
--- table of their own, or a @pivot's row. Each row a reason that holds, a read under two excluded twice; the
--- reads are the stored graphitron_occurrence_read rows, written first.
--- LOOKUP: a read by lookup keys, or a lookup taking no keys off its parent's value.
-SELECT r.graph_name, r.coordinate, 'LOOKUP' AS exclusion
-  FROM graphitron_occurrence_read r
-  JOIN graphitron_occurrence_producer p ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
- WHERE r.graph_name = ?1
-   AND (p.kind = 'LOOKUP'
-          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_key kr
-                           WHERE kr.graph_name = p.graph_name AND kr.coordinate = p.coordinate)
-        OR EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
-                    WHERE lk.graph_name = p.graph_name AND lk.coordinate = p.coordinate))
-UNION ALL
+-- Why the store does not load a read it decides on, by what the read is: a routine's rows, wherever
+-- they are read; under an object, a connection over participants each on a table of their own, or a
+-- @pivot's row. A read by lookup keys is loaded like any other. Each row a reason that holds, a read
+-- under two excluded twice; the reads are the stored graphitron_occurrence_read rows, written first.
 -- ROUTINE: a routine's rows, deferred as a polymorphic return.
-SELECT r.graph_name, r.coordinate, 'ROUTINE'
+SELECT r.graph_name, r.coordinate, 'ROUTINE' AS exclusion
   FROM graphitron_occurrence_read r
   JOIN graphitron_occurrence_producer p ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
  WHERE r.graph_name = ?1 AND p.kind NOT IN ('SELECT', 'LOOKUP')

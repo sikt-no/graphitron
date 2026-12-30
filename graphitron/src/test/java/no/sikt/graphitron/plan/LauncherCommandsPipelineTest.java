@@ -236,12 +236,11 @@ class LauncherCommandsPipelineTest {
     }
 
     @Test
-    void batchedChildLists_thePlainArmProjectsTheOrdering_theLookupArmAnswersInKeyOrder() {
-        // The two batched list arms over one leaf type: the plain @splitQuery child projects the
-        // coordinate's ordering into the list shape, so a declared sort survives the
-        // model-to-command boundary. The @lookupKey sibling answers one position per key in key
-        // order, so it carries no ordering and its source arm entails the order. The
-        // single-record-per-key sibling is the honest unordered shape and rides its own arm.
+    void batchedChildLists_thePlainArmProjectsTheOrdering_theLookupLaunchesThroughNoRow() {
+        // The plain @splitQuery child projects the coordinate's ordering into the list shape, so a
+        // declared sort survives the model-to-command boundary. The @lookupKey sibling is the
+        // store's to load and launches through no row. The single-record-per-key sibling is the
+        // honest unordered shape and rides its own arm.
         var schema = TestSchemaHelper.buildSchema("""
             type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
             type Language @table(name: "language") { name: String }
@@ -269,13 +268,9 @@ class LauncherCommandsPipelineTest {
             .extracting(c -> ((no.sikt.graphitron.rewrite.model.OrderBySpec.ColumnOrderEntry) c).column().sqlName())
             .containsExactly("actor_id");
 
-        var lookup = relation.rowFor("Film", "actorsByLookup").orElseThrow();
-        assertThat(lookup.source())
-            .isInstanceOf(no.sikt.graphitron.command.LaunchSource.CorrelatedLookupChain.class);
-        assertThat(((ResultShape.RecordList) lookup.result()).ordering())
-            .as("the @lookupKey batched list arm answers in key order")
-            .isNull();
-        assertThat(LauncherCommands.orderIsEntailedBySource(lookup.source())).isTrue();
+        assertThat(relation.rowFor("Film", "actorsByLookup"))
+            .as("a child lookup launches through no row; the store loads it")
+            .isEmpty();
 
         // One record per key carries no ordering: there is nothing to sort, and the arm says so
         // rather than resolving a spec the emission would have no place to render.

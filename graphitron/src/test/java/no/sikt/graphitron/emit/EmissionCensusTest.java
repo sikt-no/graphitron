@@ -645,6 +645,9 @@ class EmissionCensusTest {
                 "Store.customersByAddressDistrictSplit", "Store.customersByFirstNameSplit",
                 "Store.customersByNodeIdSplit", "Store.customersSeenByUser", "Store.manager", "Store.stock.items",
                 "SplitFilterParent.targetSplit",
+                // A list looked up by keys: its keys read beside its parents', one slot per key.
+                "Film.actorsBySplitLookup", "Film.actorsBySplitLookupGenerated", "Film.info.castByKey",
+                "Query.filmDetailsBatch.actorsByLookup", "RoleHolder.rolesByCode", "TooWide.childrenByKey",
                 // A list or record over participants each on a table of its own: one query per participant.
                 "Address.occupants", "Address.occupantsNamed", "Query.occupantsBatch.occupantsNamed", "Category.childRefs", "Category.parentRef", "DivergedRefChild.polyOrg",
                 "DivergedRefOrg.polyChildren", "Film.castByCondition", "Film.firstByCondition",
@@ -666,11 +669,7 @@ class EmissionCensusTest {
             // on to a table, Actor.recentFilmsConnection and Actor.recentFilmsSplit, is loaded.
             .containsEntry("ROUTINE_STEP", List.of(
                 "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit"))
-            // A lookup keyed by its argument, whose rows the keyed load does not narrow to the lookup's.
-            .containsEntry("LOOKUP", List.of(
-                "Film.actorsBySplitLookup", "Film.actorsBySplitLookupGenerated", "Film.info.castByKey",
-                "Query.filmDetailsBatch.actorsByLookup", "RoleHolder.rolesByCode", "TooWide.childrenByKey"))
-            .containsOnlyKeys("PIVOT", "ROUTINE_STEP", "LOOKUP");
+            .containsOnlyKeys("PIVOT", "ROUTINE_STEP");
     }
 
     /**

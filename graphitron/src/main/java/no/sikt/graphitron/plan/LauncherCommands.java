@@ -153,7 +153,6 @@ public final class LauncherCommands {
             Map.entry(LaunchSource.AnchorTable.class, Invocation.Direct.class),
             Map.entry(LaunchSource.DiscriminatedTable.class, Invocation.Direct.class),
             Map.entry(LaunchSource.CorrelatedChain.class, Invocation.Batched.class),
-            Map.entry(LaunchSource.CorrelatedLookupChain.class, Invocation.Batched.class),
             Map.entry(LaunchSource.DiscriminatedCorrelatedChain.class, Invocation.Batched.class),
             Map.entry(LaunchSource.PivotAggregate.class, Invocation.Batched.class));
 
@@ -387,13 +386,12 @@ public final class LauncherCommands {
             FieldFacets facets) {
         return switch (field) {
             case ChildField.BatchedTableField btf -> {
-                var mapping = keyedLookupOf(
-                    schema.operationMembersOf(btf.parentTypeName(), btf.name()));
-                yield mapping != null
-                    ? batchedLookupRow(btf, mapping,
-                        batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units)
-                    : batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units,
-                        facets);
+                // A child lookup launches through no row; the store loads it.
+                if (keyedLookupOf(schema.operationMembersOf(btf.parentTypeName(), btf.name())) != null) {
+                    yield null;
+                }
+                yield batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units,
+                    facets);
             }
             case ChildField.BatchedPivotField bpf -> batchedPivotRow(bpf, units);
             case ChildField.BatchedTableInterfaceField btif -> batchedInterfaceChildRow(btif,
@@ -488,11 +486,12 @@ public final class LauncherCommands {
                     interfaceRow(qtif, no.sikt.graphitron.rewrite.JoinedTableReprojection.EMPTY,
                         fieldsOfType, glueFromInterfaceFilters(qtif, units), units, facets);
                 case ChildField.BatchedTableField btf -> {
-                    var mapping = keyedLookupOf(OperationMembers.membersOf(btf));
-                    var glue = batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units);
-                    yield mapping != null
-                        ? batchedLookupRow(btf, mapping, glue, units)
-                        : batchedRow(btf, glue, units, facets);
+                    // A child lookup launches through no row; the store loads it.
+                    if (keyedLookupOf(OperationMembers.membersOf(btf)) != null) {
+                        yield null;
+                    }
+                    yield batchedRow(btf, batchedWhereOf(btf.parentTypeName(), btf.name(), batchedGlue, units), units,
+                        facets);
                 }
                 case ChildField.BatchedPivotField bpf -> batchedPivotRow(bpf, units);
                 // The residence split is a classified-schema fact, the root interface arm's
@@ -789,47 +788,6 @@ public final class LauncherCommands {
             return connectionShape(conn, ordering, btif.qualifiedName(), facets, units);
         }
         return new ResultShape.RecordList(ordering);
-    }
-
-    /**
-     * The {@code @lookupKey} batched child's row: {@code CorrelatedChain}'s facts plus the
-     * borrowed key mapping and the input-rows helper ref (minted here through the same formula
-     * the helper emission reads). The result derives from the
-     * per-key cardinality capability like the plain sibling's, but the one-record-per-key cell
-     * has no batched-lookup emission (the legacy emitter paired a {@code Record}-valued loader
-     * with a list-shaped rows method there, which does not compile), so production fails loud
-     * on it rather than asserting a shape the model contradicts; the validator accepts that
-     * schema today, a recorded mirror gap.
-     *
-     * <p>The list shape carries no ordering: a lookup answers one position per key, in key order,
-     * so a declared sort has nothing to order.
-     */
-    private static LauncherCommand batchedLookupRow(
-            no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField blf,
-            no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping mapping,
-            GlueCall where, GeneratedUnits units) {
-        if (blf.emitsSingleRecordPerKey()) {
-            throw new IllegalStateException(
-                "Graphitron generator bug (batched lookup child): coordinate '"
-                + blf.qualifiedName() + "' answers one record per key (a single-cardinality"
-                + " record-arm lookup, or a loadMany dispatch); no batched-lookup emission"
-                + " exists for that cell, and generating the list shape against a"
-                + " Record-valued loader does not compile. Failing at production keeps the"
-                + " gap loud until a single-shaped lookup emission or a validator rejection"
-                + " lands.");
-        }
-        return new LauncherCommand(
-            units.rowsMethod(blf.parentTypeName(), blf.name()),
-            FieldCoordinates.coordinates(blf.parentTypeName(), blf.name()),
-            new LaunchSource.CorrelatedLookupChain(blf.returnType().table(),
-                units.typeClass(blf.returnType().returnTypeName()),
-                blf.joinPath(), blf.parentCorrelation(),
-                mapping,
-                units.inputRowsMethod(units.fetchers(blf.parentTypeName()), blf.name())),
-            where,
-            new Invocation.Batched(blf.sourceKey(), blf.loaderRegistration()),
-            new ResultShape.RecordList(null),
-            units.selectionOccurrences());
     }
 
     /**
@@ -1185,7 +1143,7 @@ public final class LauncherCommands {
      * multiset carrying no {@link OrderBySpec.Argument}, because no site lowers one.
      *
      * <p><b>The launcher fold is a ratchet over a closed population.</b> One assertion and not two:
-     * on every non-exempt arm the slot is computed by {@link #orderingOf} directly off the leaf's
+     * on every arm the slot is computed by {@link #orderingOf} directly off the leaf's
      * own spec, and a leaf resolving no spec never reaches the plan, the deterministic-order
      * validator rejecting it first, so an assertion that read the leaf and demanded a slot would be
      * asserting a total function against its own output. What the ratchet buys is that the
@@ -1220,39 +1178,15 @@ public final class LauncherCommands {
             }
         }
         for (var row : launchers.rows()) {
-            if (row.result() instanceof ResultShape.RecordList list && list.ordering() == null
-                    && !orderIsEntailedBySource(row.source())) {
+            if (row.result() instanceof ResultShape.RecordList list && list.ordering() == null) {
                 throw new IllegalStateException(
                     "Graphitron generator bug (launcher ordering): the launcher row at '"
                     + row.coordinate().getTypeName() + "." + row.coordinate().getFieldName()
                     + "' returns a record list with no ordering slot, and its source arm "
                     + row.source().getClass().getSimpleName() + " carries no order of its own."
-                    + " Every non-exempt list launch projects the coordinate's resolved ordering,"
-                    + " so either the producer stopped projecting it or a new source arm owes this"
-                    + " switch an entry saying why its rows arrive ordered");
+                    + " Every list launch projects the coordinate's resolved ordering, so the producer"
+                    + " stopped projecting it");
             }
         }
-    }
-
-    /**
-     * Whether a source arm's own shape already fixes the row order, which is what makes an absent
-     * ordering slot correct rather than dropped. A total switch with no {@code default}, so a new
-     * source arm is a compile-time decision by whoever adds it rather than a silent admission.
-     *
-     * <p>The one home of the exemption set: the ratchet above reads its membership here, and so does
-     * the pipeline-tier closure test, which asserts over a generator run's own relation that the
-     * arms carrying an absent slot are exactly the arms this switch names. A test restating the set
-     * would pass an arm that quietly stopped projecting the ordering it projects today.
-     */
-    public static boolean orderIsEntailedBySource(LaunchSource source) {
-        return switch (source) {
-            case LaunchSource.AnchorTable ignored -> false;
-            case LaunchSource.DiscriminatedTable ignored -> false;
-            case LaunchSource.CorrelatedChain ignored -> false;
-            // A lookup places each row at its key's position, so key order is the list's order.
-            case LaunchSource.CorrelatedLookupChain ignored -> true;
-            case LaunchSource.DiscriminatedCorrelatedChain ignored -> false;
-            case LaunchSource.PivotAggregate ignored -> false;
-        };
     }
 }

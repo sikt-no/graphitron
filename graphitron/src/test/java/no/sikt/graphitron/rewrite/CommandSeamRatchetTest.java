@@ -129,8 +129,10 @@ class CommandSeamRatchetTest {
      * leaf went, taking its fetcher dispatch site with it.
      * Lowered 57 to 50 when which types get a schema class came to be read from the store: the
      * registrations emitter's choice of body became a switch, its arms counted by the pin below.
+     * Lowered 50 to 49 when a child looked up by keys came to be loaded by the store: the type
+     * fetcher generator's input-rows dispatch on the walk's lookup source went.
      */
-    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 50;
+    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 49;
 
     /**
      * {@code case} patterns in {@code generators/} naming a leaf of the seven hierarchies.

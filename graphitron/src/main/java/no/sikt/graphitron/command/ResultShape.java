@@ -28,9 +28,8 @@ public sealed interface ResultShape {
 
     /**
      * A record list: the {@code fetch()} shape under {@link #ordering}. The slot is absent for
-     * the schema-free unit-tier assemblies, and for a source whose own shape fixes the row order
-     * ({@link no.sikt.graphitron.plan.LauncherCommands#orderIsEntailedBySource}), so there is no
-     * order for the classifier to derive. Every other list coordinate carries an ordering, the deterministic-order validator
+     * the schema-free unit-tier assemblies, so there is no order for the classifier to derive.
+     * Every other list coordinate carries an ordering, the deterministic-order validator
      * being what makes that so; a {@code @routine} chain is no exception, ordering against its
      * terminus like any other read. The renderer renders the absent arm with no ORDER BY clause,
      * the same SQL an empty sort list produces.

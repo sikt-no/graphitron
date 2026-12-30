@@ -81,7 +81,6 @@ public final class ProjectionUnitRenderer {
                     && call.wrap() instanceof CallWrap.LookupMultiset lm) {
                 builder.addMethod(LookupRows.buildInputRowsMethod(lm.mapping(),
                     lm.inputRowsHelper().methodName(), CatalogRefs.tableClass(lm.terminalTable()),
-                    LookupRows.ArgSource.SELECTED_FIELD,
                     row.unit().simpleName() + "." + contribution.field(),
                     outputPackage));
             }

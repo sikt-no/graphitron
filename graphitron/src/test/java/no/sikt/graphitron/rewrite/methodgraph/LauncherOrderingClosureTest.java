@@ -4,28 +4,20 @@ import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.command.Arity;
 import no.sikt.graphitron.command.CallWrap;
 import no.sikt.graphitron.command.Contribution;
-import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
-import no.sikt.graphitron.command.ResultShape;
 import no.sikt.graphitron.common.configuration.TestConfiguration;
-import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.plan.EmitPlan;
 import no.sikt.graphitron.plan.LauncherCommands;
 import no.sikt.graphitron.plan.LauncherRelation;
 import no.sikt.graphitron.plan.ProjectionRelation;
-import no.sikt.graphitron.rewrite.GraphQLRewriteGenerator;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Path;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -39,22 +31,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * cannot be held by a corpus, so it throws in production and this file states it in both directions
  * over ours.
  *
- * <p>Three legs, and the first two are not the same kind of check.
- *
- * <ul>
- *   <li><b>The multiset comparison</b>: no list-cardinality multiset carries an
- *       {@link OrderBySpec.Argument}, because the projection renderer lowers the
- *       {@link OrderBySpec.Fixed} arm alone. This is the one place in the command tier where the two
- *       ends are derived independently and can therefore disagree, and the case at the shape that
- *       disagrees is beside the corpus leg.</li>
- *   <li><b>The launcher ratchet</b>: every list-shaped launcher row whose source arm is not exempt
- *       carries an ordering. A ratchet over a closed population rather than a comparison, the slot
- *       being computed off the leaf's own spec on every non-exempt arm.</li>
- *   <li><b>The exemption's membership</b>: the arms carrying an absent slot in this corpus are
- *       exactly the arms the production switch exempts, so an arm that quietly stops projecting its
- *       ordering fails here rather than being absorbed by an exemption written for a different
- *       shape. It pins arm membership and not the leaf's spec.</li>
- * </ul>
+ * <p>The leg here is the multiset comparison: no list-cardinality multiset carries an
+ * {@link OrderBySpec.Argument}, because the projection renderer lowers the {@link OrderBySpec.Fixed}
+ * arm alone. This is the one place in the command tier where the two ends are derived independently
+ * and can therefore disagree, and the case at the shape that disagrees is beside the corpus leg. The
+ * launcher half of the fold, that every list-shaped launcher row carries an ordering, throws in
+ * production and has no row to read here: every list in the corpus, a lookup's among them, is the
+ * store's to read.
  */
 @PipelineTier
 class LauncherOrderingClosureTest {
@@ -122,29 +105,7 @@ class LauncherOrderingClosureTest {
             .hasMessageContaining("argument 'order'");
     }
 
-    /** The ratchet: every list-shaped row on a non-exempt source arm carries an ordering. */
-    @Test
-    void everyNonExemptListRowCarriesAnOrdering() {
-        assertThat(listRows())
-            .isNotEmpty()
-            .allSatisfy(row -> {
-                var list = (ResultShape.RecordList) row.result();
-                if (!LauncherCommands.orderIsEntailedBySource(row.source())) {
-                    assertThat(list.ordering())
-                        .as("row %s on non-exempt source %s", coordinateOf(row),
-                            row.source().getClass().getSimpleName())
-                        .isNotNull();
-                }
-            });
-    }
-
     // ===== Helpers =====
-
-    private static List<LauncherCommand> listRows() {
-        return launchers.rows().stream()
-            .filter(row -> row.result() instanceof ResultShape.RecordList)
-            .toList();
-    }
 
     private static List<CallWrap.Multiset> listMultisets() {
         return projections.rows().stream()
@@ -155,9 +116,5 @@ class LauncherOrderingClosureTest {
             .map(CallWrap.Multiset.class::cast)
             .filter(m -> m.arity() == Arity.LIST)
             .toList();
-    }
-
-    private static String coordinateOf(LauncherCommand row) {
-        return row.coordinate().getTypeName() + "." + row.coordinate().getFieldName();
     }
 }

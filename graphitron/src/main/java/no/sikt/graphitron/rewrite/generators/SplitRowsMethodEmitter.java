@@ -20,8 +20,7 @@ import static no.sikt.graphitron.rewrite.generators.GeneratorUtils.RECORD;
  * <ul>
  *   <li>The scatter helpers turning a flat {@code __idx__}-keyed result into the per-key shapes
  *       the loaders expect: {@link #buildScatterByIdxHelper()},
- *       {@link #buildScatterSingleByIdxHelper()}, {@link #buildScatterConnectionByIdxHelper},
- *       and the lookup arm's {@link #buildEmptyScatterHelper()}.</li>
+ *       {@link #buildScatterSingleByIdxHelper()} and {@link #buildScatterConnectionByIdxHelper}.</li>
  *   <li>The {@code RowN}-key scalar extraction, {@link #buildParentKeyCellValueHelper()}.</li>
  * </ul>
  */
@@ -86,29 +85,6 @@ public final class SplitRowsMethodEmitter {
     // -----------------------------------------------------------------------
     // Scatter helpers, emitted once per fetcher class that has any Split* field.
     // -----------------------------------------------------------------------
-
-    /**
-     * Builds the private static {@code emptyScatter(int keyCount)} helper returning a
-     * pre-populated list of empty sublists. Used by the correlated-lookup rows method's
-     * empty-lookup-input short-circuit (when {@code @lookupKey} args are null/empty, every
-     * parent gets an empty result without touching the database).
-     */
-    public static MethodSpec buildEmptyScatterHelper() {
-        TypeName listOfRecord = ParameterizedTypeName.get(LIST, RECORD);
-        TypeName listOfListOfRecord = ParameterizedTypeName.get(LIST, listOfRecord);
-        return MethodSpec.methodBuilder("emptyScatter")
-            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
-            .returns(listOfListOfRecord)
-            .addParameter(int.class, "keyCount")
-            .addCode(CodeBlock.builder()
-                .addStatement("$T out = new $T<>(keyCount)", listOfListOfRecord, ARRAY_LIST)
-                .beginControlFlow("for (int i = 0; i < keyCount; i++)")
-                .addStatement("out.add(new $T<>())", ARRAY_LIST)
-                .endControlFlow()
-                .addStatement("return out")
-                .build())
-            .build();
-    }
 
     /**
      * Single-cardinality sibling of {@link #buildScatterByIdxHelper}. Builds the private static
