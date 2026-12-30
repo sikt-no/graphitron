@@ -89,7 +89,12 @@ unit's name in `GeneratedUnits` and `FetcherEdgeCommands`, a name and no decisio
 `GraphitronSchemaClassGenerator` keeps a `servesNodes` of its own, each use owning its query
 (`fact-model.adoc`, "The back half"); should the two share an answer it becomes a stored fact. Its
 `2b5866b17e` took 176 lines out of `plan` and added 17. Steps (a) to (c) come after the R1228
-session's three walk-dissolving nodes, on Alf's order of work as that session reports it.
+session's three walk-dissolving nodes, on Alf's order of work as that session reports it. Dealt out
+again on 2026-12-30, Alf asking that idle sessions be given what is open: steps (a) and (b) are the
+sidekick's, after the path elements naming a key and a table and the inline child stepping by a
+routine; step (c) stays the R1228 session's, it and the R1274 session being in the child load; (d)
+goes with the R1274 session's root over participants for the multi-table root and stays open for the
+rest.
 
 **Where it stands (2026-12-29).** Emitted from the store: root reads over one table, discriminated
 and faceted roots, Query-root routine reads, the node fetcher, the order methods and their dispatch,
@@ -856,7 +861,7 @@ consider an sql query a private thing and each emitter should have its own").
     (c) of paying down `plan` follow these three.
   * **An inline child whose path steps by a routine is emitted from the store** `open` (filed on Alf's
     ruling, 2026-12-29). Held by the
-    R1228 session, in the order given under "A child looked up by keys is loaded by the child load". A child `@routine` list or a scalar down a path stepping by a routine
+    sidekick from 2026-12-30, moved from the R1228 session to run beside its two. A child `@routine` list or a scalar down a path stepping by a routine
     (`graphitron_join_path_step_routine`) is refused by `ProjectionEmitter.renders(step)`, which renders
     only column pairs and condition methods; the census counts it on `ROUTINE_STEP`. The multiset calls
     the routine with its arguments as call parameters (`taken_by = 'PARAMETER'`), as the root's routine
@@ -1351,40 +1356,42 @@ consider an sql query a private thing and each emitter should have its own").
         `TypeFetcherGenerator`'s two arms are an invariant. The order stands in the emitter as a
         constant and not as a stored fact, the architect holding that right, it taking no input and
         not varying by occurrence; a stated order on such a page is refused already. Widened, and
-        not ruled by Alf: the classifier's ceiling of 22 columns on a multi-table child's parent key
-        is deleted, the store's `KeyedValues` reading wider keys as `RowN`, and the tests that
-        refused 22 columns accept them. The root's order and cursor are untouched, and the manual
-        now says so: a child keeps 9.4's cursor and the root refuses it (`sort-results`,
-        `connections`); that difference does not stand (Alf, 2026-12-30: "Jeg ser ikke noen grunn
-        til at det skal være mulig at rot og barn oppfører seg forskjellig her? Burde ikke dette
-        være den samme koden som håndterer markørene?"). The planner's "do not touch the root before
-        L5 and R1279" read too much into what Alf put out of scope, which was a version and new
-        cursor forms and not following 9.4; the rewrite not yet standing where 9.4 stands, bringing
-        the root to 9.4 restores what clients hold. Landing 3, the R1274 session's and before its
-        clearing of the components the walk alone read: a root field over participants on tables of
-        their own, list, connection and single record, is emitted from the store by the code a
-        child's is, one emitter and not two alike, the same `UNION ALL` page, the same typed cursor
-        and the same order, the root differing only in having no parent key to partition on. Today
-        the walk renders it (`MultiTablePolymorphicEmitter`, the array cursor, key then
-        `__typename`) with `RootQuery.MultiTable` passed through `plan`
-        (`LauncherRelation.multiTables`, `LauncherCommands`, `FetcherEdgeCommands.storeRowOf`); both
-        go, `plan` left smaller. Held by tests as the child's, their expectations read off the tag,
-        and the manual's sentence that the root refuses 9.4's cursor is corrected. Next from the
-        R1274 session: the components on `InterfaceField`, `UnionField` and their batched forms the
-        walk alone read (`participantJoinPaths`, `parentKeyLift`, `parentKeyOwnerTable`,
-        `parentResultType`) and `FieldBuilder.resolveChildPolymorphicJoinPaths`, after checking that
-        every join form that path refused is a stored defect. One thing the root has that a child
-        refuses and 9.4 had not: a stated order over several tables (`RootQuery.Ordered`,
-        `@defaultOrder(fields:)` and `@orderBy` with named values, lowered to slots per participant,
-        eleven tests in `MultiTableOrderingExecutionTest`). Ruled by Alf on the R1274 session's
-        proposal (2026-12-30: "Ja, jeg klarer ikke å se at dette er problematisk. Det er enklere å
-        forstå lik oppførsel."): one emitter for root and child with the order as data. With no
-        stated order, or the primary key's, it is 9.4's order and typed cursor. With stated columns
-        it is the same page and seek, the order's columns first and then the tiebreak, type name and
-        then key, where the walk had key and then type name, so two tables order alike everywhere;
-        the cursor is the array one over those columns, a typed cursor not carrying sort values and
-        9.4 having none to match. Cursors the rewrite's root over several tables cut before this are
-        no longer read, and the commit says so as breaking.
+        ruled by Alf after it landed (2026-12-30: "Jeg har bedt om at grensen på 22 fjernes og at
+        det skal være lik oppførsel. Så ja, grensen fjernes."): the classifier's ceiling of 22
+        columns on a multi-table child's parent key is deleted, the store's `KeyedValues` reading
+        wider keys as `RowN`, and the tests that refused 22 columns accept them. The root's order
+        and cursor are untouched, and the manual now says so: a child keeps 9.4's cursor and the
+        root refuses it (`sort-results`, `connections`); that difference does not stand (Alf,
+        2026-12-30: "Jeg ser ikke noen grunn til at det skal være mulig at rot og barn oppfører seg
+        forskjellig her? Burde ikke dette være den samme koden som håndterer markørene?"). The
+        planner's "do not touch the root before L5 and R1279" read too much into what Alf put out of
+        scope, which was a version and new cursor forms and not following 9.4; the rewrite not yet
+        standing where 9.4 stands, bringing the root to 9.4 restores what clients hold. Landing 3,
+        the R1274 session's and before its clearing of the components the walk alone read: a root
+        field over participants on tables of their own, list, connection and single record, is
+        emitted from the store by the code a child's is, one emitter and not two alike, the same
+        `UNION ALL` page, the same typed cursor and the same order, the root differing only in
+        having no parent key to partition on. Today the walk renders it
+        (`MultiTablePolymorphicEmitter`, the array cursor, key then `__typename`) with
+        `RootQuery.MultiTable` passed through `plan` (`LauncherRelation.multiTables`,
+        `LauncherCommands`, `FetcherEdgeCommands.storeRowOf`); both go, `plan` left smaller. Held by
+        tests as the child's, their expectations read off the tag, and the manual's sentence that
+        the root refuses 9.4's cursor is corrected. Next from the R1274 session: the components on
+        `InterfaceField`, `UnionField` and their batched forms the walk alone read
+        (`participantJoinPaths`, `parentKeyLift`, `parentKeyOwnerTable`, `parentResultType`) and
+        `FieldBuilder.resolveChildPolymorphicJoinPaths`, after checking that every join form that
+        path refused is a stored defect. One thing the root has that a child refuses and 9.4 had
+        not: a stated order over several tables (`RootQuery.Ordered`, `@defaultOrder(fields:)` and
+        `@orderBy` with named values, lowered to slots per participant, eleven tests in
+        `MultiTableOrderingExecutionTest`). Ruled by Alf on the R1274 session's proposal
+        (2026-12-30: "Ja, jeg klarer ikke å se at dette er problematisk. Det er enklere å forstå lik
+        oppførsel."): one emitter for root and child with the order as data. With no stated order,
+        or the primary key's, it is 9.4's order and typed cursor. With stated columns it is the same
+        page and seek, the order's columns first and then the tiebreak, type name and then key,
+        where the walk had key and then type name, so two tables order alike everywhere; the cursor
+        is the array one over those columns, a typed cursor not carrying sort values and 9.4 having
+        none to match. Cursors the rewrite's root over several tables cut before this are no longer
+        read, and the commit says so as breaking.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per
