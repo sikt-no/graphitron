@@ -1737,6 +1737,10 @@ type Query {
     # node type is still a client error: the leaf names one type, so the decode throws.
     stockByLanguage(filter: LanguageStockFilter): [LanguageStock!]!
 
+    # The same leaf with one participant's route stated by @reference: the @reference is the path
+    # of every participant no @referenceFor names, so the two routes are those of stockByLanguage.
+    stockByLanguageMixed(filter: LanguageStockMixedFilter): [LanguageStock!]!
+
     # The override escape, the second rung of the same ladder: no route is stated and neither
     # participant can discover one, so the leaf's own @condition(override: true) takes the whole
     # WHERE contribution. The method receives each branch's own table plus the decoded key of the
@@ -4745,6 +4749,12 @@ input LanguageStockFilter {
     # key and its branch predicate reaches language through a correlated EXISTS.
     languageId: ID @nodeId(typeName: "LanguageNode")
         @referenceFor(type: "StockFilm", path: [{key: "film_language_id_fkey"}])
+        @referenceFor(type: "StockInventory", path: [{key: "inventory_film_id_fkey"}, {key: "film_language_id_fkey"}])
+}
+
+input LanguageStockMixedFilter {
+    languageId: ID @nodeId(typeName: "LanguageNode")
+        @reference(path: [{key: "film_language_id_fkey"}])
         @referenceFor(type: "StockInventory", path: [{key: "inventory_film_id_fkey"}, {key: "film_language_id_fkey"}])
 }
 

@@ -148,8 +148,22 @@ class MultiTableNodeIdRouteExecutionTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void bothBranchesFilterByTheirOwnRouteToTheDecodedLanguage() {
+        assertBothBranchesFilterByTheirOwnRoute("stockByLanguage");
+    }
+
+    /**
+     * A {@code @reference} beside {@code @referenceFor} on one leaf: the {@code @reference} is the
+     * route of every participant no {@code @referenceFor} names, so the film branch takes it and the
+     * inventory branch its own, and the field answers as the one stating both per participant.
+     */
+    @Test
+    void aReferenceBesideReferenceForRoutesTheParticipantsItDoesNotName() {
+        assertBothBranchesFilterByTheirOwnRoute("stockByLanguageMixed");
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertBothBranchesFilterByTheirOwnRoute(String field) {
         int languageId = dsl.select(DSL.field(DSL.name("language_id"), Integer.class))
             .from(DSL.table(DSL.name("language")))
             .orderBy(DSL.field(DSL.name("language_id")))
@@ -161,13 +175,13 @@ class MultiTableNodeIdRouteExecutionTest {
 
         overWindow(languageId, () -> {
             Map<String, Object> data = execute("""
-                { stockByLanguage(filter: { languageId: "%s" }) {
+                { %s(filter: { languageId: "%s" }) {
                     __typename
                     ... on StockFilm { filmId }
                     ... on StockInventory { stockFilmId }
                 } }
-                """.formatted(NodeIdEncoder.encode("LanguageNode", languageId)));
-            return (List<Map<String, Object>>) data.get("stockByLanguage");
+                """.formatted(field, NodeIdEncoder.encode("LanguageNode", languageId)));
+            return (List<Map<String, Object>>) data.get(field);
         }, (rows, window) -> {
             // The film branch's stated route lands the decoded key on film.language_id, so it
             // returns exactly the films of that language.

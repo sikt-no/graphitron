@@ -539,13 +539,6 @@ final class NodeIdLeafResolver {
                 ? new Route.UniformReference()
                 : new Route.AutoDiscover();
         }
-        if (leaf.hasAppliedDirective(DIR_REFERENCE)) {
-            return new Route.Refused(Rejection.directiveConflict(List.of(DIR_REFERENCE, DIR_REFERENCE_FOR),
-                "@nodeId leaf '" + leafName + "' carries both @reference and @referenceFor. A leaf"
-                + " states one uniform path or per-participant paths, not both: keep the"
-                + " @reference if every participant reaches the target the same way, otherwise"
-                + " replace it with one @referenceFor per participant that needs its own route."));
-        }
         var byType = new java.util.LinkedHashMap<String, List<?>>();
         for (var app : leaf.getAppliedDirectives(DIR_REFERENCE_FOR)) {
             var typeArg = app.getArgument(ARG_TYPE);
@@ -565,8 +558,11 @@ final class NodeIdLeafResolver {
             byType.put(type, pathValue instanceof List<?> l ? l
                 : pathValue != null ? List.of(pathValue) : List.of());
         }
+        // A @reference beside the applications is the path of every participant none of them names.
         if (participant == null || !byType.containsKey(participant.typeName())) {
-            return new Route.AutoDiscover();
+            return leaf.hasAppliedDirective(DIR_REFERENCE)
+                ? new Route.UniformReference()
+                : new Route.AutoDiscover();
         }
         return new Route.ParticipantRoute(participant.typeName(), byType.get(participant.typeName()));
     }
