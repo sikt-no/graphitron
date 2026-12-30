@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,6 +48,12 @@ class AddressOccupantCarrierSingleCardinalityTest {
     }
 
 
+    /** The errors a request answers, where it is expected to answer one. */
+    private List<graphql.GraphQLError> errorsOf(String query) {
+        var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
+        return graphql.execute(input).getErrors();
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> execute(String query) {
         var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
@@ -55,27 +62,16 @@ class AddressOccupantCarrierSingleCardinalityTest {
         return result.getData();
     }
 
-    @SuppressWarnings("unchecked")
     @Test
-    void firstOccupant_recordBackedParent_resolvesFirstPolymorphicRowBySortOrder() {
-        Map<String, Object> data = execute("""
+    void firstOccupant_recordBackedParent_refusesAnAddressReachingTwoParticipantsRows() {
+        // address_id 3 holds staff_id 1 and customer_id 3: a single field picks no one of them, as
+        // Graphitron 9.4 refuses a second row.
+        assertThat(errorsOf("""
             { addressOccupantCarrier(addressId: 3) {
-                firstOccupant {
-                  __typename
-                  ... on Staff    { staffId firstName lastName }
-                  ... on Customer { customerId }
-                }
+                firstOccupant { __typename }
               }
             }
-            """);
-
-        var carrier = (Map<String, Object>) data.get("addressOccupantCarrier");
-        var occupant = (Map<String, Object>) carrier.get("firstOccupant");
-        assertThat(occupant)
-            .as("address_id 3's first occupant by type name, then key, is customer_id 3, ahead of "
-                + "staff_id 1")
-            .containsEntry("__typename", "Customer")
-            .containsEntry("customerId", 3);
+            """)).isNotEmpty();
     }
 
     @SuppressWarnings("unchecked")

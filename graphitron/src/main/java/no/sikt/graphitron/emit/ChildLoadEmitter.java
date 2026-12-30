@@ -463,7 +463,7 @@ public final class ChildLoadEmitter {
                 KeyedValues.INDEX, Integer.class)
             .addStatement("for ($T r : rows) byParent.get(r.get(idx)).add(r)", RECORD);
         // Each key's one row, or null where it reaches none, its record's row gone or hidden.
-        answer(method, load, false);
+        answer(method, load);
         return new RootReadEmitter.Rendered(method.build(), slot.helpers());
     }
 
@@ -487,7 +487,8 @@ public final class ChildLoadEmitter {
      * Each participant's rows are then looked up on its table by their keys, every parent's at once, and
      * selected as {@link PageValues.Typed} selects them, so each row carries its type's name; a row gone
      * between the two statements answers nothing. Each parent's rows come back in that order: its list,
-     * or, where it answers a row per key, the first of them or null.
+     * or, where it answers a row per key, its one row or null, a key reaching rows on two participants'
+     * tables refused by jOOQ's {@code TooManyRowsException}, as Graphitron 9.4 refuses it.
      *
      * <pre>{@code
      * Customer customerTable = Tables.CUSTOMER;
@@ -577,7 +578,7 @@ public final class ChildLoadEmitter {
             .addComment("A row gone between the two statements answers nothing.")
             .addStatement("for (int s = 0; s < looked.length; s++) if (looked[s] != null) byParent.get(stage.get(s).get($S,"
                 + " $T.class)).add(looked[s])", KeyedValues.INDEX, Integer.class);
-        answer(method, load, true);
+        answer(method, load);
         return new RootReadEmitter.Rendered(method.build(), helpers);
     }
 
@@ -630,14 +631,10 @@ public final class ChildLoadEmitter {
      * Each parent's answer out of its rows, {@code byParent} by position, into {@code out}: its one row
      * or null where the load answers a row per key, a key reaching several refused by jOOQ's
      * {@code TooManyRowsException}, as a root's single read refuses a second row rather than picking
-     * one; its rows otherwise. Over participants on tables of their own ({@code first}) a key reaching
-     * several answers the first of them in the read's order, as such a record has always been answered.
+     * one; its rows otherwise.
      */
-    private static void answer(MethodSpec.Builder method, ChildLoadQuery.Load load, boolean first) {
-        if (load.answersRowPerKey() && first) {
-            method.addStatement(
-                "for (int i = 0; i < parents.size(); i++) out.put(parents.get(i), byParent.get(i).isEmpty() ? null : byParent.get(i).get(0))");
-        } else if (load.answersRowPerKey()) {
+    private static void answer(MethodSpec.Builder method, ChildLoadQuery.Load load) {
+        if (load.answersRowPerKey()) {
             method.beginControlFlow("for (int i = 0; i < parents.size(); i++)")
                 .beginControlFlow("if (byParent.get(i).size() > 1)")
                 .addStatement("throw new $T($S + parents.get(i) + $S)", TOO_MANY_ROWS,

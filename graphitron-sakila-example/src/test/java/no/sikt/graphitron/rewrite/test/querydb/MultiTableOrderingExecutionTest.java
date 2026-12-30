@@ -360,21 +360,24 @@ class MultiTableOrderingExecutionTest {
     // ===== The child that shares the stage-1 builder =====
 
     /**
-     * The inline single-cardinality child over the same union shares the root list arm's stage-1
-     * builder. It lowers no ordering and gains no tiebreaker, so it delivers the first row of the
-     * list order: address 3 holds staff 1 and customer 3, and type name, then key, picks customer 3.
+     * The single-cardinality child over the same union picks no row among several: address 3 holds
+     * staff 1 and customer 3, and the field is refused, as Graphitron 9.4 refuses it (a scalar
+     * subquery limited to two rows, so a second row fails).
      */
     @Test
-    @SuppressWarnings("unchecked")
-    void inlineSingleCardinalityChild_deliversTheRowItAlwaysHas() {
-        var data = execute("""
+    void singleCardinalityChild_refusesAParentReachingTwoParticipantsRows() {
+        assertThat(errorsOf("""
             { occupantsRecordWithErrors(addressId: 3) { occupant { %s } } }
-            """.formatted(OCCUPANT));
-        var payload = (Map<String, Object>) data.get("occupantsRecordWithErrors");
-        assertThat(label((Map<String, Object>) payload.get("occupant"))).isEqualTo("C3");
+            """.formatted(OCCUPANT))).isNotEmpty();
     }
 
     // ===== Helpers =====
+
+    /** The errors a request answers, where it is expected to answer one. */
+    private List<graphql.GraphQLError> errorsOf(String query) {
+        var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
+        return graphql.execute(input).getErrors();
+    }
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> execute(String query) {

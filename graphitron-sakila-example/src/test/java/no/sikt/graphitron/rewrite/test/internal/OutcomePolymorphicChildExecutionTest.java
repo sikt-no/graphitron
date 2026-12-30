@@ -50,6 +50,12 @@ class OutcomePolymorphicChildExecutionTest {
     }
 
 
+    /** The errors a request answers, where it is expected to answer one. */
+    private List<graphql.GraphQLError> errorsOf(String query) {
+        var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
+        return graphql.execute(input).getErrors();
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> execute(String query) {
         var input = Graphitron.newExecutionInput(dsl, "{}", "test-user").query(query).build();
@@ -63,13 +69,17 @@ class OutcomePolymorphicChildExecutionTest {
     @Test
     @SuppressWarnings("unchecked")
     void pojoPayload_successArm_resolvesBothPolymorphicChildren() {
+        // Address 4 has no occupant, so the single child answers null and the list nothing; address 3,
+        // with two occupants, answers both in the list.
+        var empty = (Map<String, Object>) execute("""
+            { occupantsWithErrors(addressId: 4) { firstOccupant { __typename } occupants { __typename } } }
+            """).get("occupantsWithErrors");
+        assertThat(empty.get("firstOccupant"))
+            .as("single-valued child reads the hub off Outcome.Success.value(), and address 4 has no occupant")
+            .isNull();
+        assertThat((List<?>) empty.get("occupants")).isEmpty();
         var data = execute("""
             { occupantsWithErrors(addressId: 3) {
-                firstOccupant {
-                  __typename
-                  ... on Staff    { staffId firstName }
-                  ... on Customer { customerId firstName }
-                }
                 occupants {
                   __typename
                   ... on Staff    { staffId firstName }
@@ -81,13 +91,6 @@ class OutcomePolymorphicChildExecutionTest {
             """);
 
         var payload = (Map<String, Object>) data.get("occupantsWithErrors");
-        var first = (Map<String, Object>) payload.get("firstOccupant");
-        assertThat(first)
-            .as("single-valued child reads the hub off Outcome.Success.value(): address 3's "
-                + "first occupant by type name, then key, is customer 3")
-            .containsEntry("__typename", "Customer")
-            .containsEntry("customerId", 3)
-            .containsEntry("firstName", "Linda");
         var occupants = (List<Map<String, Object>>) payload.get("occupants");
         // Order-insensitive: the batched list arm carries no cross-participant ORDER BY (the
         // connection arm owns cursor ordering), so only membership is contractual.
@@ -174,18 +177,27 @@ class OutcomePolymorphicChildExecutionTest {
         assertThat(payload.get("errors")).isNull();
     }
 
+    @Test
+    void singleChild_refusesAnAddressReachingTwoParticipantsRows() {
+        // Address 3 holds staff 1 and customer 3; a single field picks no one of them, on either payload,
+        // as Graphitron 9.4 refuses a second row.
+        assertThat(errorsOf("{ occupantsWithErrors(addressId: 3) { firstOccupant { __typename } } }")).isNotEmpty();
+        assertThat(errorsOf("{ occupantsRecordWithErrors(addressId: 3) { occupant { __typename } } }")).isNotEmpty();
+    }
+
     // ===== Payload backed by the jOOQ record itself =====
 
     @Test
     @SuppressWarnings("unchecked")
     void recordPayload_successArm_resolvesSingleChildAndConnection() {
+        assertThat(((Map<String, Object>) execute("""
+            { occupantsRecordWithErrors(addressId: 4) { occupant { __typename } } }
+            """).get("occupantsRecordWithErrors")).get("occupant"))
+            .as("single-valued child on the record-backed payload reads the FkColumns key off "
+                + "Outcome.Success.value(), and address 4 has no occupant")
+            .isNull();
         var data = execute("""
             { occupantsRecordWithErrors(addressId: 3) {
-                occupant {
-                  __typename
-                  ... on Staff    { staffId firstName }
-                  ... on Customer { customerId firstName }
-                }
                 occupantsConnection {
                   totalCount
                   nodes {
@@ -200,12 +212,6 @@ class OutcomePolymorphicChildExecutionTest {
             """);
 
         var payload = (Map<String, Object>) data.get("occupantsRecordWithErrors");
-        var occupant = (Map<String, Object>) payload.get("occupant");
-        assertThat(occupant)
-            .as("single-valued child on the record-backed payload reads the FkColumns key off "
-                + "Outcome.Success.value()")
-            .containsEntry("__typename", "Customer")
-            .containsEntry("customerId", 3);
         var conn = (Map<String, Object>) payload.get("occupantsConnection");
         assertThat(conn.get("totalCount")).isEqualTo(2);
         var nodes = (List<Map<String, Object>>) conn.get("nodes");
