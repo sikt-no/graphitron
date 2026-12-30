@@ -1,7 +1,7 @@
 ---
 id: R1302
 title: "A transaction's read-only and isolation properties are honoured or refused, never ignored"
-status: Spec
+status: Ready
 bucket: bug
 priority: 4
 theme: runtime-connection
