@@ -82,9 +82,13 @@ public final class ClassfileCensus {
      * {@code qualifiedType} keeps it, being what a type is identified by. The difference is the
      * difference between showing a type and keying one: {@code a.Foo<X>} and {@code b.Foo<X>}
      * render alike and are two types.
+     *
+     * <p>{@code arrayComponent} is the erased component of an array parameter, {@code int} for an
+     * {@code int[]} and {@code java.lang.String[]} for a {@code String[][]}, and null where the
+     * parameter is no array. Read off the erasure, which says it whatever the signature spells.
      */
     public record ParameterAt(int position, String name, String type, String declaredType,
-                              String qualifiedType, List<TypeRefAt> typeRefs) {}
+                              String qualifiedType, List<TypeRefAt> typeRefs, String arrayComponent) {}
 
     /** One record component, on {@link MethodAt}'s terms. */
     public record ComponentAt(String name, int position, String type, String declaredType,
@@ -452,7 +456,7 @@ public final class ClassfileCensus {
                 binaryName(erased),
                 declared.map(ClassfileCensus::declaredName).orElseGet(() -> displayName(erased)),
                 declared.map(ClassfileCensus::qualifiedName).orElseGet(() -> binaryName(erased)),
-                typeRefs(declared, erased)));
+                typeRefs(declared, erased), erased.isArray() ? arrayName(erased.componentType()) : null));
         }
         var result = signature.map(MethodSignature::result);
         return new MethodAt(name, type.descriptorString(),
@@ -611,6 +615,11 @@ public final class ClassfileCensus {
             return;
         }
         into.add(new TypeRefAt(path, binaryName(type), "NONE"));
+    }
+
+    /** A type's binary name with its array brackets kept, which {@link #binaryName} drops the package of. */
+    private static String arrayName(ClassDesc type) {
+        return type.isArray() ? arrayName(type.componentType()) + "[]" : binaryName(type);
     }
 
     /** One step deeper into a type; the root path is empty, so the first step carries no dot. */

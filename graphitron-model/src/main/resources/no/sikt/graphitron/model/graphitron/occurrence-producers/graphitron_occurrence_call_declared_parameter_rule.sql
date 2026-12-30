@@ -16,7 +16,12 @@ SELECT m.graph_name,
        p.parameter_type AS declared_class,
        COALESCE(p.element_class, p.erased_class, p.parameter_type) AS element_class,
        COALESCE(p.delivery, '') = 'MANY' AS takes_many,
-       RIGHT(p.parameter_type, 2) <> '[]' AS element_stated,
+       -- A Java array states no element of its own until the code family peels it: where the
+       -- capture found the position to be one, the element class is the array's own type.
+       NOT EXISTS (SELECT 1 FROM code_method_parameter_array pa
+                    WHERE pa.source_name = p.source_name AND pa.class_name = p.class_name
+                      AND pa.method_name = p.method_name AND pa.descriptor = p.descriptor
+                      AND pa.position = p.position) AS element_stated,
        TRUE AS takes_input_object,
        -- Whether it takes values of a Java enum, one or many, as the census decides it by loading the
        -- class its values land as.

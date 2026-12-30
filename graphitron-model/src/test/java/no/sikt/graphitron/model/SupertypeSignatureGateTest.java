@@ -337,7 +337,13 @@ class SupertypeSignatureGateTest {
         // least of its subtypes' depths, which is another fact than either level's, so it does not
         // carry theirs: a type reached nearer through one table still hands a second table on from
         // the depth that table is reached at.
-        Set.of("graphitron_result_pivot", "graphitron_result_table"));
+        Set.of("graphitron_result_pivot", "graphitron_result_table"),
+        // Whether a declared position is a Java array, and its component, said of a method's
+        // parameter and of a member a built class is filled through. Each is the subtype of its own
+        // position relation, and those two are apart because a constructor's arguments have no
+        // method row to key a parameter on; the component is one word at two grains, not one fact
+        // under two keys.
+        Set.of("code_method_parameter_array", "code_write_slot_array"));
 
     /**
      * Every view the name match finds unioning members that carry one payload column, as

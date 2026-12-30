@@ -1,0 +1,53 @@
+# Whether a declared class is a Java array is captured where the code family reads the position, not
+# parsed back out of the type's spelling: a parameter position, or a member a built class is filled
+# through, declared as an array has a row stating the component the array holds, read off the
+# erasure. DeclaredArrayShapes, a service fixture no schema names, declares one of each shape: a
+# class array, a primitive array, an array of arrays, a type variable's array, a list and a plain
+# class.
+
+type Film @table(name: "film") { title: String }
+type Query { films: [Film!]! }
+
+# A String[] holds String, an int[] the primitive, a String[][] a String[], and a T[] whose T is
+# bounded by CharSequence the bound it erases to.
+extend schema @assertContains(relation: "code_method_parameter_array",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.services.DeclaredArrayShapes'", rows: """
+  method_name, position, component_class
+  any,         0,        java.lang.CharSequence
+  grid,        0,        java.lang.String[]
+  ids,         0,        int
+  titles,      0,        java.lang.String
+  """)
+
+# A List<String> and a plain String are no arrays, so neither position has a row.
+extend schema @assertAbsent(relation: "code_method_parameter_array",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.services.DeclaredArrayShapes'", rows: """
+  method_name, position
+  names,       0
+  title,       0
+  """)
+
+# The record's members are filled through its canonical constructor, and its String[] and int[]
+# components are arrays on the same terms; its List<String> and String components are not.
+extend schema @assertContains(relation: "code_write_slot_array",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.services.DeclaredArrayShapes$Shapes'", rows: """
+  method_name, position, component_class
+  <init>,      0,        java.lang.String
+  <init>,      1,        int
+  """)
+
+extend schema @assertAbsent(relation: "code_write_slot_array",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.services.DeclaredArrayShapes$Shapes'", rows: """
+  method_name, position
+  <init>,      2
+  <init>,      3
+  """)
+
+extend schema @assertContains(relation: "code_write_slot",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.services.DeclaredArrayShapes$Shapes'", rows: """
+  slot_name, position
+  titles,    0
+  ids,       1
+  names,     2
+  title,     3
+  """)

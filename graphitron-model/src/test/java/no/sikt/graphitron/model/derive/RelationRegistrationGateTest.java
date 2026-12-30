@@ -252,7 +252,9 @@ class RelationRegistrationGateTest {
         registrations.put("code_construction", Arm.UNSHADOWED);
         registrations.put("code_constructor", Arm.UNSHADOWED);
         registrations.put("code_write_slot", Arm.UNSHADOWED);
+        registrations.put("code_write_slot_array", Arm.UNSHADOWED);
         registrations.put("code_method_parameter", Arm.UNSHADOWED);
+        registrations.put("code_method_parameter_array", Arm.UNSHADOWED);
         registrations.put("code_method_exception", Arm.UNSHADOWED);
         registrations.put("code_condition_method", Arm.UNSHADOWED);
         registrations.put("code_external_field_method", Arm.UNSHADOWED);

@@ -29,6 +29,7 @@ import static no.sikt.graphitron.model.Tables.CODE_METHOD;
 import static no.sikt.graphitron.model.Tables.STORE_CLASS_FILE;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_EXCEPTION;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
+import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER_ARRAY;
 import static no.sikt.graphitron.model.Tables.CODE_CONSTRUCTION;
 import static no.sikt.graphitron.model.Tables.CODE_CONSTRUCTOR;
 import static no.sikt.graphitron.model.Tables.CODE_TYPE;
@@ -36,6 +37,7 @@ import static no.sikt.graphitron.model.Tables.CODE_TYPE_ELEMENT;
 import static no.sikt.graphitron.model.Tables.CODE_TYPE_ELEMENT_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.CODE_WRITE_SLOT;
+import static no.sikt.graphitron.model.Tables.CODE_WRITE_SLOT_ARRAY;
 import static no.sikt.graphitron.model.Tables.CODE_ENUM_CONSTANT;
 import static no.sikt.graphitron.model.Tables.CODE_SCALAR_CONSTANT;
 import static no.sikt.graphitron.model.Tables.CODE_SERVICE_METHOD;
@@ -967,6 +969,10 @@ public final class CodeCapture {
                 // The parse, at the argument that carries the member, on code_method_parameter's terms.
                 rootOf(carried), elementOf(deliveryOf(carried, containers)),
                 deliveryNameOf(deliveryOf(carried, containers)));
+            if (row.parameter().arrayComponent() != null) {
+                staged.add(CODE_WRITE_SLOT_ARRAY, row.source(), row.className(), row.methodName(),
+                    row.descriptor(), row.position(), row.parameter().arrayComponent());
+            }
         }
     }
 
@@ -1299,6 +1305,10 @@ public final class CodeCapture {
                     deliveryNameOf(deliveryOf(refs, containers)), firstArgumentOf(refs),
                     elementOf(deliveryOf(refs, LIST_ONLY)), roleOf(at, ancestry),
                     extractionOf(refs, ancestry, containers));
+                if (at.arrayComponent() != null) {
+                    staged.add(CODE_METHOD_PARAMETER_ARRAY, member.source(), member.className(),
+                        member.at().name(), member.at().descriptor(), at.position(), at.arrayComponent());
+                }
             }
         }
     }
@@ -1547,6 +1557,10 @@ public final class CodeCapture {
             CODE_METHOD_PARAMETER.DELIVERY, CODE_METHOD_PARAMETER.FIRST_ARGUMENT_CLASS,
             CODE_METHOD_PARAMETER.LIST_ELEMENT_CLASS, CODE_METHOD_PARAMETER.ROLE,
             CODE_METHOD_PARAMETER.EXTRACTION),
+        new Level(CODE_METHOD_PARAMETER_ARRAY, CODE_METHOD_PARAMETER_ARRAY.SOURCE_NAME,
+            CODE_METHOD_PARAMETER_ARRAY.CLASS_NAME, CODE_METHOD_PARAMETER_ARRAY.METHOD_NAME,
+            CODE_METHOD_PARAMETER_ARRAY.DESCRIPTOR, CODE_METHOD_PARAMETER_ARRAY.POSITION,
+            CODE_METHOD_PARAMETER_ARRAY.COMPONENT_CLASS),
         new Level(CODE_METHOD_EXCEPTION, CODE_METHOD_EXCEPTION.SOURCE_NAME, CODE_METHOD_EXCEPTION.CLASS_NAME,
             CODE_METHOD_EXCEPTION.METHOD_NAME, CODE_METHOD_EXCEPTION.DESCRIPTOR,
             CODE_METHOD_EXCEPTION.EXCEPTION_CLASS),
@@ -1563,6 +1577,9 @@ public final class CodeCapture {
             CODE_WRITE_SLOT.METHOD_NAME, CODE_WRITE_SLOT.DESCRIPTOR, CODE_WRITE_SLOT.POSITION,
             CODE_WRITE_SLOT.SLOT_NAME, CODE_WRITE_SLOT.SLOT_TYPE, CODE_WRITE_SLOT.ERASED_CLASS,
             CODE_WRITE_SLOT.ELEMENT_CLASS, CODE_WRITE_SLOT.DELIVERY),
+        new Level(CODE_WRITE_SLOT_ARRAY, CODE_WRITE_SLOT_ARRAY.SOURCE_NAME, CODE_WRITE_SLOT_ARRAY.CLASS_NAME,
+            CODE_WRITE_SLOT_ARRAY.METHOD_NAME, CODE_WRITE_SLOT_ARRAY.DESCRIPTOR, CODE_WRITE_SLOT_ARRAY.POSITION,
+            CODE_WRITE_SLOT_ARRAY.COMPONENT_CLASS),
         new Level(CODE_CONSTRUCTOR, CODE_CONSTRUCTOR.SOURCE_NAME, CODE_CONSTRUCTOR.CLASS_NAME,
             CODE_CONSTRUCTOR.DESCRIPTOR, CODE_CONSTRUCTOR.WIDTH, CODE_CONSTRUCTOR.IS_BUILDABLE));
 

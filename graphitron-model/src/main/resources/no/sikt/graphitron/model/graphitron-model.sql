@@ -6249,6 +6249,25 @@ COMMENT ON COLUMN code_method_parameter.first_argument_class IS 'the class the d
 COMMENT ON COLUMN code_method_parameter.role IS 'what the position is for as far as its type alone decides, in a closed vocabulary of five, and the five are exclusive because no type satisfies two of them. DSL_CONTEXT: the run''s own jOOQ context is passed here, the position declared as org.jooq.DSLContext exactly. CONFIGURATION: the same context as an org.jooq.Configuration, declared exactly so; a class implementing either is OTHER, a value of that class. TABLE_CONCRETE: the declaration names one generated table, the sql_table whose class_fqn is the erased class. TABLE_ANY: the declaration is org.jooq.Table itself, raw or wildcarded, a type variable, or org.jooq.TableLike, which every table is, so the position takes whatever table the site supplies; java.lang.Object takes one too and is OTHER, naming no table type. OTHER: everything else, whose role is the application''s to decide from the arguments and context keys in scope at the site. Decided here rather than by a reader because deciding the table roles needs an assignability walk, which a reader either re-derives through a recursive closure or asks a loader for';
 COMMENT ON COLUMN code_method_parameter.extraction IS 'whether the position takes values of an enum, one or many, decided by the declared type alone: ENUM_VALUE_OF where the class its values land as is an enum, the type itself, the element its delivery containers carry or an array''s component, and DIRECT otherwise, a wrapper such as Optional around the enum among them. How many it takes is delivery''s to say, and how a bound value reaches it, one constant or each element''s, is graphitron_occurrence_binding_extraction''s, which reads the kind of the value''s type beside it. Decided by loading the class, which is what makes it answerable for both populations at once: an author''s own enum and a generated one a column binds to, the second living in the package this reading excludes and so reachable no other way';
 
+CREATE TABLE code_method_parameter_array (
+  source_name     VARCHAR NOT NULL,
+  class_name      VARCHAR NOT NULL,
+  method_name     VARCHAR NOT NULL,
+  descriptor      VARCHAR NOT NULL,
+  position        INT NOT NULL,
+  component_class VARCHAR NOT NULL,
+  PRIMARY KEY (source_name, class_name, method_name, descriptor, position),
+  FOREIGN KEY (source_name, class_name, method_name, descriptor, position)
+    REFERENCES code_method_parameter (source_name, class_name, method_name, descriptor, position) ON DELETE CASCADE
+);
+COMMENT ON TABLE code_method_parameter_array IS 'A parameter position declared as a Java array, and the component the array holds. For example position 0 of byTitleArray(String[]), holding java.lang.String.';
+COMMENT ON COLUMN code_method_parameter_array.source_name IS 'the entry the declaring class was read from, as on code_method_parameter';
+COMMENT ON COLUMN code_method_parameter_array.class_name IS 'the declaring class, as on code_method_parameter';
+COMMENT ON COLUMN code_method_parameter_array.method_name IS 'the method, as on code_method_parameter';
+COMMENT ON COLUMN code_method_parameter_array.descriptor IS 'the method''s descriptor, as on code_method_parameter';
+COMMENT ON COLUMN code_method_parameter_array.position IS 'the position in the parameter list, completing the key; the row is deleted with its parameter';
+COMMENT ON COLUMN code_method_parameter_array.component_class IS 'the array''s erased component, read off the descriptor where the parameter is captured: int for an int[], java.lang.String for a String[], java.lang.String[] for a String[][], and the bound a type variable erases to for a T[]. Presence of the row is whether the position is an array; the component is what a peel through it lands on';
+
 CREATE TABLE code_read_slot (
   source_name     VARCHAR NOT NULL,
   class_name      VARCHAR NOT NULL,
@@ -6382,6 +6401,25 @@ COMMENT ON COLUMN code_write_slot.slot_type IS 'what the member is filled with, 
 COMMENT ON COLUMN code_write_slot.erased_class IS 'the class the member''s type erases to, on code_method_parameter.erased_class'' terms';
 COMMENT ON COLUMN code_write_slot.element_class IS 'the class the member takes once its containers are peeled off, on code_method_parameter.element_class'' terms: which class the value bound here is built as';
 COMMENT ON COLUMN code_write_slot.delivery IS 'how the member takes that class, on code_method_parameter.delivery'' terms; NULL with the element beside it';
+
+CREATE TABLE code_write_slot_array (
+  source_name     VARCHAR NOT NULL,
+  class_name      VARCHAR NOT NULL,
+  method_name     VARCHAR NOT NULL,
+  descriptor      VARCHAR NOT NULL,
+  position        INT NOT NULL,
+  component_class VARCHAR NOT NULL,
+  PRIMARY KEY (source_name, class_name, method_name, descriptor, position),
+  FOREIGN KEY (source_name, class_name, method_name, descriptor, position)
+    REFERENCES code_write_slot (source_name, class_name, method_name, descriptor, position) ON DELETE CASCADE
+);
+COMMENT ON TABLE code_write_slot_array IS 'A member filled with a Java array, and the component the array holds. For example a record component declared String[] titles, holding java.lang.String.';
+COMMENT ON COLUMN code_write_slot_array.source_name IS 'the entry the class was read from, as on code_write_slot';
+COMMENT ON COLUMN code_write_slot_array.class_name IS 'the class being made, as on code_write_slot';
+COMMENT ON COLUMN code_write_slot_array.method_name IS 'the call that fills the member, as on code_write_slot';
+COMMENT ON COLUMN code_write_slot_array.descriptor IS 'that call''s descriptor, as on code_write_slot';
+COMMENT ON COLUMN code_write_slot_array.position IS 'which argument of the call carries the member, completing the key; the row is deleted with its slot';
+COMMENT ON COLUMN code_write_slot_array.component_class IS 'the array''s erased component, as code_method_parameter_array.component_class states it';
 CREATE INDEX code_write_slot_name_ix ON code_write_slot (source_name, slot_name);
 COMMENT ON INDEX code_write_slot_name_ix IS 'The read side''s index, for the same access and the same reason: graphitron_type_backing''s rule''s hop matches every input coordinate in a graph against every member a source can fill, without binding a class first, so the answer is a product and the name is the only thing narrowing it. The primary key leads with the class and the foreign key with the entry, and neither can serve that. Measured rather than assumed: on a corpus of five thousand fillable members, the arm without this index scanned two and a half million rows against the read arm''s twenty thousand, the planner falling back to the foreign key''s own index and filtering the name per row. Both arms took about the same wall clock, which is why the plan is what says this is needed and the clock is not.';
 
@@ -11849,7 +11887,7 @@ COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.call_kind 
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.position IS 'the parameter''s position, 0-based, completing the key';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.declared_class IS 'the type declared at the position: the Java parameter''s type, Outer<A>.Inner and String[] written as the code family writes them, or the class jOOQ binds a routine''s parameter to';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.element_class IS 'the class the parameter takes one value as: a Java parameter''s element class, else its erased class, else its declared type for a primitive; a routine''s parameter''s class once an array is peeled off it. What an argument filling it is coerced into';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.element_stated IS 'whether the declaration states the element it takes: false for a Java array, whose component the code family does not peel yet, so the element class is the array''s own type; true otherwise';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.element_stated IS 'whether the declaration states the element it takes: false for a Java array, a position code_method_parameter_array holds, whose component no rule peels yet, so the element class is the array''s own type; true otherwise';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.takes_table IS 'whether the parameter takes a table, the one the call is applied to: graphitron_call_parameter_table states a CLASS or JOOQ_TYPE fit at the position. That fit holds per graph, method and position, and is copied here per call so a call''s rules ask their own list; false for a routine''s parameter';
 
 CREATE TABLE graphitron_occurrence_producer_service (
@@ -21134,6 +21172,10 @@ INSERT INTO meta_relation VALUES
    'One position in a method''s parameter list: the type bound there, the name it is bound under, and what the type alone says the position is for.',
    'For example position 0 of filmTitleContains, named film and playing the TABLE_CONCRETE role.',
    'A method''s parameters are the method''s own fact, so they are held once and the arms read them. Written rather than derived because a descriptor states types and nothing else: the name a binding targets is in the MethodParameters attribute, and the role is an assignability question the descriptor cannot answer. The role vocabulary is four values and they are exclusive because no type satisfies two; it is one column rather than one per arm because a position typed as a jOOQ table is typed that way whether the method is reached at @condition or anywhere else, and the arm''s reading of what that means is the arm''s. Keyed on position and not on name, since the name is exactly the part a classfile may omit.'),
+  ('code_method_parameter_array', 'method-parameter', 'code',
+   'A parameter position declared as a Java array, and the component the array holds.',
+   'For example position 0 of byTitleArray(String[]), holding java.lang.String.',
+   'Whether a position is an array is a fact the descriptor states, so it is captured where the position is read rather than parsed back out of the spelling by every rule that asks. A subtype at the parameter''s key rather than a column on it, because the component is null on every position that is no array for what kind of position it is, never because the author left it out. At the position and not on the shared type, as every parse of a signature is: an erased component is the position''s, a T[] erasing to the bound of the method that declares it.'),
   ('code_classpath', 'ordered-classpath', 'code',
    'One ordered classpath some graph reads: one row per list of entries in order, however many graphs read it.',
    'For example two modules built against the same entries in the same order are one row, and a third listing those entries in another order is a row of its own.',
@@ -21210,6 +21252,10 @@ INSERT INTO meta_relation VALUES
    'One member an author can fill when a value of the class is made, and the call that fills it.',
    'For example a FilmInput''s title, filled at argument zero of its canonical constructor.',
    'What @field(name:) resolves against on an input, which is not what it resolves against on an output. An output field is read off an accessor and an input field is written through a constructor argument or a setter, and a class can offer one and not the other: a DTO with a getter and no setter answers an output field and cannot answer an input one. Keyed by the call and the argument rather than by the name, on code_read_slot''s terms and for one more reason of its own: at POSITIONAL one call carries every member, so the argument is the only thing telling them apart.'),
+  ('code_write_slot_array', 'construction-argument', 'code',
+   'A member filled with a Java array, and the component the array holds.',
+   'For example a record component declared String[] titles, holding java.lang.String.',
+   'The write side''s statement of what code_method_parameter_array states for a parameter, on its terms and for its reasons: a member is a parameter position of the call that fills it, and whether that position is an array is the descriptor''s answer, captured rather than parsed from the slot''s spelling.'),
   ('code_method_exception', 'method-exception', 'code',
    'One exception a method declares it throws.',
    'For example filmsByRating declaring java.io.IOException.',

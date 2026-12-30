@@ -103,7 +103,10 @@ SELECT bm.graph_name,
                             AND g.class_name = COALESCE(ws.element_class, ws.erased_class))
             THEN 'ENUM_VALUE_OF'
             ELSE 'AS_SENT' END,
-       CASE WHEN RIGHT(ws.slot_type, 2) = '[]' THEN 'ARRAY'
+       CASE WHEN EXISTS (SELECT 1 FROM code_write_slot_array wa
+                          WHERE wa.source_name = ws.source_name AND wa.class_name = ws.class_name
+                            AND wa.method_name = ws.method_name AND wa.descriptor = ws.descriptor
+                            AND wa.position = ws.position) THEN 'ARRAY'
             WHEN ws.erased_class = 'java.util.Set' THEN 'SET'
             WHEN ws.delivery = 'MANY' THEN 'LIST'
             ELSE 'SINGLE' END,
