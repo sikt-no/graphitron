@@ -211,6 +211,7 @@ public final class PlanCompileGraph {
             addUpdateEdges();
             addHandedChildEdges();
             addChildLoadEdges();
+            addParticipantRootEdges();
             addFetcherEdgeRows();
             addEncoderLeafEdges();
             addEnumHelperLeafEdges();
@@ -931,6 +932,37 @@ public final class PlanCompileGraph {
                     precise(owner, units.ordered());
                 }
                 if (load.shape() == no.sikt.graphitron.emit.ChildLoadQuery.Shape.CONNECTION) {
+                    precise(owner, require(GlobalUnitKind.CONNECTION_HELPER));
+                    refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
+                }
+            }
+        }
+
+        /**
+         * The roots over participants on tables of their own the store reads whole, which launch through
+         * no row: the root's fetchers class projects each participant through its type's projection
+         * unit, filters a participant by its condition class where the store states a condition, and
+         * builds a connection's page through the helper and the connections class. The selection
+         * occurrences are a scaffold every fetchers class already reaches.
+         */
+        private void addParticipantRootEdges() {
+            for (var result : plan.rootReads().values()) {
+                if (!(result instanceof no.sikt.graphitron.emit.RootQuery.MultiTable root)) {
+                    continue;
+                }
+                UnitRef owner = fetchersByTypeName.get(root.parentType());
+                if (owner == null || !owner.packageName().endsWith("." + GeneratedUnits.SUB_FETCHERS)) {
+                    throw new IllegalStateException("the root over participants " + root.coordinate()
+                        + " has no fetchers class for its type " + root.parentType());
+                }
+                var units = new GeneratedUnits(owner.packageName().substring(0,
+                    owner.packageName().length() - GeneratedUnits.SUB_FETCHERS.length() - 1));
+                root.typed().forEach(typed -> precise(owner, units.typeClass(typed.typeName())));
+                if (root.branches().stream().anyMatch(branch -> branch.condition() != null)) {
+                    precise(owner, units.conditions(root.parentType()));
+                }
+                declared(owner, require(GlobalUnitKind.SELECTION_OCCURRENCES));
+                if (root.pageSize() != null) {
                     precise(owner, require(GlobalUnitKind.CONNECTION_HELPER));
                     refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
                 }

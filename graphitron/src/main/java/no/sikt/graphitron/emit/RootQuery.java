@@ -459,6 +459,20 @@ public final class RootQuery {
     private record Producer(String coordinate, String kind, String shape, String parentType, String fieldName,
                             String returnType, String source, String schema, String table) {}
 
+    /**
+     * The fields, as {@code Type.field}, of the roots over participants on tables of their own among
+     * {@code roots}: the store reads each whole, so the walk classifies none of them.
+     */
+    public static java.util.Set<String> participantRoots(Map<String, Result> roots) {
+        var fields = new java.util.TreeSet<String>();
+        roots.values().forEach(root -> {
+            if (root instanceof MultiTable multiTable) {
+                fields.add(multiTable.parentType() + "." + multiTable.fieldName());
+            }
+        });
+        return java.util.Set.copyOf(fields);
+    }
+
     /** The verdict of every root {@code SELECT} and {@code LOOKUP} producer of the graph, by occurrence. */
     public static Map<String, Result> read(StoreHandle store) {
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;

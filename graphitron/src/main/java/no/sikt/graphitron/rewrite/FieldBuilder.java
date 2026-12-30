@@ -3487,6 +3487,12 @@ class FieldBuilder {
             return new StoreOwnedField(parentTypeName, name, location);
         }
 
+        // A query root over participants on tables of their own is the store's whole in the same way:
+        // the store reads, orders and pages the participants and refuses every shape it does not render.
+        if (isQueryRoot && ctx.participantRoots.contains(parentTypeName + "." + name)) {
+            return new StoreOwnedField(parentTypeName, name, location);
+        }
+
         // Mutually exclusive claiming directives are no longer intercepted here: every claim is
         // a row in the store's authored claim views, and the conflict is that relation's
         // grouping rule, reported as a located ValidationError while the coordinate classifies

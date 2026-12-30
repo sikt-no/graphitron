@@ -370,7 +370,8 @@ public class GraphQLRewriteGenerator {
                                   List<EmittedRegistry.TagNarrowing> narrowings,
                                   no.sikt.graphitron.emit.ServiceEmission services,
                                   no.sikt.graphitron.emit.ConstructEmission constructs,
-                                  java.util.Set<String> vouchedRoutes) {
+                                  java.util.Set<String> vouchedRoutes,
+                                  java.util.Set<String> participantRoots) {
         var warnings = withLintFindings(schema, attributed, store, narrowings);
         // The store owns validation, the walk's verdict being retired: on the voucher field Graphitron
         // mints, which the store owns whole, the walk's verdict is not asked, the store's defects being
@@ -419,10 +420,13 @@ public class GraphQLRewriteGenerator {
         // store's census of authored decoding @nodeId instructions, and the walk's own ledger of
         // what it did about each. See NodeIdDecodeCoverage. A violation is keyed by its use site and
         // attaches to the field there, so one under a service's arguments sits at the service and
-        // is the store's to judge, the walk installing no decode for a field it does not emit.
+        // is the store's to judge, the walk installing no decode for a field it does not emit. A root
+        // over participants on tables of their own is the store's in the same way: its read decodes
+        // each id per participant.
         fused.addAll(NodeIdDecodeCoverage.violations(
                 storeFacts.nodeIdDecodeCoverage(), bundle.decodeLedger()).stream()
             .filter(error -> !silenced.contains(error.coordinate()))
+            .filter(error -> !participantRoots.contains(error.coordinate()))
             .toList());
         var errors = List.copyOf(fused);
         if (!errors.isEmpty() || !projection.emit()) {
@@ -431,7 +435,8 @@ public class GraphQLRewriteGenerator {
         GraphitronSchemaBuilder.requireVouchedRoutesBatched(schema, vouchedRoutes, childLoads);
         return new Captured(walkErrors, errors,
             EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
-                store, FetcherOwnership.of(services, constructs, childLoads), childLoads), warnings);
+                store, FetcherOwnership.of(services, constructs, childLoads,
+                    no.sikt.graphitron.emit.NestingFetchers.none(), participantRoots), childLoads), warnings);
     }
 
     private GraphIdentity graphIdentity() {
@@ -583,6 +588,10 @@ public class GraphQLRewriteGenerator {
         // The fields the store routes by their parent entity's voucher, which the walk splits and the
         // plan is checked against once the store's child loads are read.
         var vouchedRoutes = no.sikt.graphitron.emit.VoucherRouteQuery.read(store);
+        // The roots over participants on tables of their own the store reads whole: the walk leaves them
+        // to it, and the fetcher generator renders each off the store's read.
+        var participantRoots = no.sikt.graphitron.emit.RootQuery.participantRoots(
+            no.sikt.graphitron.emit.RootQuery.read(store));
         var assembled = emittedSchema();
         var bundle = GraphitronSchemaBuilder.buildBundle(attributed, accepted, ctx,
             no.sikt.graphitron.emit.AuthoredTenantsQuery.read(store),
@@ -595,7 +604,8 @@ public class GraphQLRewriteGenerator {
             constructs,
             no.sikt.graphitron.emit.EnumLiteralQuery.read(store),
             scalarNames(assembled),
-            no.sikt.graphitron.emit.ServedNodesQuery.read(store));
+            no.sikt.graphitron.emit.ServedNodesQuery.read(store),
+            participantRoots);
         var schema = bundle.model();
         boolean federationLink = bundle.federationLink();
 
@@ -610,7 +620,7 @@ public class GraphQLRewriteGenerator {
         // The record getters the VALIDATION pre-step checks a jOOQ record's columns through.
         var recordAccessors = no.sikt.graphitron.emit.RecordAccessorQuery.read(store);
         var captured = capturedFrom(projection, schema, attributed, bundle, federationLink,
-            outputPackage, storeFacts, schemas.narrowings(), services, constructs, vouchedRoutes);
+            outputPackage, storeFacts, schemas.narrowings(), services, constructs, vouchedRoutes, participantRoots);
 
         var warnings = captured.warnings();
         if (captured.plan() == null) {
@@ -659,7 +669,8 @@ public class GraphQLRewriteGenerator {
         // One schema class per published type. The registerFetchers bodies say which types register a
         // fetcher, so a class carries the method exactly where the schema class calls it.
         var fetcherBodies = FetcherRegistrationsEmitter.emit(schema, outputPackage,
-            FetcherOwnership.of(services, constructs, plan.launchers().childLoads(), nestingFetchers));
+            FetcherOwnership.of(services, constructs, plan.launchers().childLoads(), nestingFetchers,
+                participantRoots));
         var publishedTypes = no.sikt.graphitron.emit.PublishedTypeQuery.read(store);
         var schemaShapes = SchemaShapeEmitter.render(schema, assembled, publishedTypes,
             no.sikt.graphitron.emit.EnumRuntimeNameQuery.read(store), fetcherBodies, outputPackage);

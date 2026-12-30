@@ -429,6 +429,13 @@ class BuildContext {
     java.util.Set<String> objectConstructs = java.util.Set.of();
 
     /**
+     * The root fields over participants on tables of their own, by coordinate
+     * ({@link no.sikt.graphitron.emit.RootQuery#participantRoots}): the store's whole, read and
+     * judged by it, so the walk classifies none of them.
+     */
+    java.util.Set<String> participantRoots = java.util.Set.of();
+
+    /**
      * The fields carrying a {@code @construct}, by coordinate, as the store states them
      * ({@link no.sikt.graphitron.emit.ConstructEmission#constructs}): on an {@code @error} type such a
      * field is the store's, its fetcher returning the constant the construct builds.

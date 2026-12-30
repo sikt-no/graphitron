@@ -128,7 +128,7 @@ public class TypeFetcherGenerator {
         // wiring. The @error rows are their own arm, rendered from the row's own refs below.
         var reach = schema.nestingReach();
         var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs(),
-            launchers.childLoads(), nestingFetchers);
+            launchers.childLoads(), nestingFetchers, rootFrames.participants().keySet());
         var result = new ArrayList<TypeSpec>(rows.size() + errorRows.size());
         for (var row : rows) {
             var type = schema.type(row.typeName());
@@ -274,7 +274,7 @@ public class TypeFetcherGenerator {
         // one included, so it is emitted from the store rather than left to graphql-java's default
         // fetcher; a classified service nothing in the schema leads to is left out.
         var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs(),
-            launchers.childLoads(), nestingFetchers);
+            launchers.childLoads(), nestingFetchers, rootFrames.participants().keySet());
         var fields = schema.fieldsOf(typeName).stream()
             .filter(ownership::hasFetcher)
             .sorted(Comparator.comparing(GraphitronField::name))

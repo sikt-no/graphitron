@@ -72,6 +72,19 @@ public final class FetcherOwnership {
     public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs,
                                       no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
                                       no.sikt.graphitron.emit.NestingFetchers nestings) {
+        return of(services, constructs, childLoads, nestings, java.util.Set.of());
+    }
+
+    /**
+     * {@link #of(ServiceEmission, no.sikt.graphitron.emit.ConstructEmission, no.sikt.graphitron.emit.ChildLoadQuery.Loads, no.sikt.graphitron.emit.NestingFetchers)},
+     * with the root fields over participants on tables of their own the store reads whole
+     * ({@link no.sikt.graphitron.emit.RootQuery#participantRoots}), each rendered through the root's
+     * frame as any root read is.
+     */
+    public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs,
+                                      no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
+                                      no.sikt.graphitron.emit.NestingFetchers nestings,
+                                      java.util.Set<String> participantRoots) {
         var fields = new java.util.TreeMap<String, java.util.TreeSet<String>>();
         nestings.fields().stream().filter(no.sikt.graphitron.emit.NestingFetchers.Field::dispatches).forEach(field ->
             fields.computeIfAbsent(field.typeName(), k -> new java.util.TreeSet<>()).add(field.fieldName()));
@@ -85,7 +98,7 @@ public final class FetcherOwnership {
         storeFields.forEach((type, names) -> names.forEach(name -> coordinates.add(type + "." + name)));
         return new FetcherOwnership(c -> services.owns(c) || services.rendersRoutineRead(c)
                 || services.rendersWrite(c) || constructs.owns(c) || constructs.objectConstructs().containsKey(c)
-                || coordinates.contains(c),
+                || coordinates.contains(c) || participantRoots.contains(c),
             services::requireOwnedWhereFetched, constructs.typeFields(), storeFields);
     }
 
