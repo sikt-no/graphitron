@@ -20,7 +20,7 @@ One build is slower to settle than the word "again" suggests. The module's own c
 
 ## What was measured, 2026-12-30
 
-A prototype in the Maven goal stamped what the run reads and hashed what it wrote, in a file under `target/`, and stopped before opening anything where both were as last time. Whole Maven runs, on a 4-core sandbox:
+A prototype in the Maven goal, on the branch `spike/generate-skips-an-unchanged-run` (`2e56132f7f`, not for trunk), stamped what the run reads and hashed what it wrote, in a file under `target/`, and stopped before opening anything where both were as last time. Whole Maven runs, on a 4-core sandbox:
 
 | | without | first run | nothing changed |
 |---|---|---|---|
