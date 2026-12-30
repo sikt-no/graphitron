@@ -2457,7 +2457,17 @@ the store is not, each emitter's query being its own.
       (its `result_delivery`, `SERVICE_PAYLOAD_IN_A_LIST`) and a routine (its arity). Its `CHECK`
       still admits `INSERT`, `UPDATE` and `DELETE` only, and `mutation.adoc` says a routine's count
       "is not stated yet". "Routine writes read only the store" and "A service field's fetcher is
-      emitted from the store" read it.
+      emitted from the store" read it. The service half is done (`52aa5a63a`, the sidekick's): the
+      relation has a row for each service whose method's result names a class, counted per parent
+      under an object, a `Map` by its value and a `List` in the keys' order by its element.
+      `SERVICE_RETURN_MISMATCH`, `SERVICE_PAYLOAD_IN_A_LIST` and
+      `graphitron_occurrence_producer_result` read the row where each derived it. That mended a
+      fault: a field of one record whose child service answers a `List` of records in the keys'
+      order stopped generation on a `ClassCastException`. Held by `service-count.graphqls` and
+      `ServiceInOrderExecutionTest`. `LIST_OVER_ONE_VALUE` still reads the method itself, by intent,
+      judging the declared field. `graphitron_occurrence_source_key_handed_rule.sql` and the DML
+      write's entry defect rule read `INSERT`, `UPDATE` and `DELETE` rows only, as before. The
+      routine half stays open and waits on routine writes. Nothing in `plan`.
     * **The payload concept is charted for removal** `open`, held by no session. Ruled 2026-12-25,
       carried from the closed UPDATE node, whose text at `5804a2103~1` holds the ruling in full:
       `graphitron_payload_type` and the `OBJECT` override for a write handing records over are a
@@ -2487,8 +2497,15 @@ the store is not, each emitter's query being its own.
       paged list's table, where the same field unpaged is read right; the rule is corrected and not
       a refusal, the correction on the sidekick's local branch and landing next, run against a
       database per tenant. The rule does the same for a field to a union or an interface over
-      global tables (seen in the store, not run); the ruling names `@asConnection` only, and
-      whether the correction covers those is asked of the sidekick.
+      global tables (seen in the store, not run); the ruling names `@asConnection` only and the
+      correction does not cover them, a union or an interface over several tables having no one
+      table to look at, so they are asked of Alf apart: read at the global database where every
+      member is global, and refused where the members mix global tables and a tenant's. The
+      correction also refuses two forms accepted before, as their unpaged forms are: a page of a
+      global table through a tenant's table (`TENANT_READ_ACROSS_SCOPES`) and a page of a tenant's
+      rows under a global row with no key naming the tenant (`UNROUTED_CHILD`), so it lands
+      breaking. Its test runs one connection per tenant against the shared database and watches
+      which connection each statement takes (`TenantRowToGlobalExecutionTest`).
     * **A `@splitQuery` child through a tenant's table to a global one is refused** `done`
       (`83e37beae`, breaking). Ruled by Alf on 2026-12-29, to the planner's advice to run it against
       a database with tenants first and then refuse it: "Jeg sa at jeg er enig med deg. Vi sjekker,
