@@ -1,5 +1,5 @@
 Reported at the `@nodeId`, the detail naming the parameter.
 
-A decoded id reaches the xref:directives/service.adoc[`@service`] parameter in the argument's own shape: one value for one id, and for a list of ids a `java.util.List`, a `java.util.Set` or a Java array of what each id is decoded into, `List<FilmRecord>`, `Set<FilmRecord>` or `FilmRecord[]`. A list, set or array parameter where one id arrives, a single value where a list does, or another container such as a `Collection` or a `Map`, cannot be filled.
+A decoded id reaches the xref:directives/service.adoc[`@service`] parameter in the argument's own shape: one value for one id, and for a list of ids a `java.util.List`, a `java.util.Collection`, a `java.util.Set` or a Java array of what each id is decoded into, `List<FilmRecord>`, `Collection<FilmRecord>`, `Set<FilmRecord>` or `FilmRecord[]`. A list, set or array parameter where one id arrives, a single value where a list does, or another container such as an `Iterable` or a `Map`, cannot be filled.
 
-*Next step.* Declare the parameter in the argument's shape, a `List`, a `Set` or an array for a list of ids, or change the argument's list wrapping to match the method.
+*Next step.* Declare the parameter in the argument's shape, a `List`, a `Collection`, a `Set` or an array for a list of ids, or change the argument's list wrapping to match the method.

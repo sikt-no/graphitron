@@ -388,9 +388,12 @@ type Query {
         argMapping: "ids: ids.film_id"
     })
     # A list of film ids each decoded into its film record, at a @service parameter gathering the
-    # records in a List, a Set and an array, and at a @condition parameter likewise.
+    # records in a List, a Collection, a Set and an array, and at a @condition parameter likewise.
     filmsHandedAsList(films: [ID!] @nodeId(typeName: "Film")): [Film!]! @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfList"
+    })
+    filmsHandedAsCollection(films: [ID!] @nodeId(typeName: "Film")): [Film!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfCollection"
     })
     filmsHandedAsSet(films: [ID!] @nodeId(typeName: "Film")): [Film!]! @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfSet"

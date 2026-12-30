@@ -10,10 +10,11 @@ import java.util.Set;
 
 /**
  * A list of film ids decoded into film records, one per id, at a parameter gathering them in each
- * container a list of ids is taken into: a {@code List}, a {@code Set} and an array. Each answers the
- * records it was handed, in the order it holds them, which the field reads back by key. The
- * {@code Collection} and the {@code Map} are containers no list of ids is taken into. The same lists
- * fill a {@code Set} and an array member of an input built into a record of this class's.
+ * container a list of ids is taken into: a {@code List}, a {@code Collection}, a {@code Set} and an
+ * array. Each answers the records it was handed, in the order it holds them, which the field reads
+ * back by key. The {@code Iterable} and the {@code Map} are containers no list of ids is taken into.
+ * The same lists fill a {@code Set} and an array member of an input built into a record of this
+ * class's.
  */
 public final class NodeIdContainerService {
 
@@ -51,6 +52,12 @@ public final class NodeIdContainerService {
 
     public static List<FilmRecord> filmsOfCollection(Collection<FilmRecord> films) {
         return List.copyOf(films);
+    }
+
+    public static List<FilmRecord> filmsOfIterable(Iterable<FilmRecord> films) {
+        var out = new java.util.ArrayList<FilmRecord>();
+        films.forEach(out::add);
+        return out;
     }
 
     public static List<FilmRecord> filmsOfMap(Map<FilmRecord, String> films) {

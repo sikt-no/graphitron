@@ -9,7 +9,7 @@ import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Condition;
 import org.jooq.Field;
-import org.jooq.Record3;
+import org.jooq.Record4;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -609,18 +609,20 @@ public final class CodeCapture {
      */
     private static void types(Staged staged, List<Member> members, Map<String, Container> containers) {
         record Written(String source, String typeName, String displayName, String rootClass,
-                       Delivery delivery) {}
+                       Delivery delivery, String container) {}
         var byKey = new java.util.LinkedHashMap<String, Written>();
         for (Member member : members) {
             byKey.putIfAbsent(member.source() + '\u0000' + member.at().qualifiedReturnType(),
                 new Written(member.source(), member.at().qualifiedReturnType(),
                     member.at().declaredReturnType(), rootOf(member.at().returnTypeRefs()),
-                    deliveryOf(member.at().returnTypeRefs(), containers)));
+                    deliveryOf(member.at().returnTypeRefs(), containers),
+                    containerOf(member.at().returnTypeRefs(), containers)));
             for (ClassfileCensus.ParameterAt parameter : member.at().parameters()) {
                 byKey.putIfAbsent(member.source() + '\u0000' + parameter.qualifiedType(),
                     new Written(member.source(), parameter.qualifiedType(),
                         parameter.declaredType(), rootOf(parameter.typeRefs()),
-                        deliveryOf(parameter.typeRefs(), containers)));
+                        deliveryOf(parameter.typeRefs(), containers),
+                        containerOf(parameter.typeRefs(), containers)));
             }
         }
         // Every class a peel lands on is a type too, and gets a row of its own so the relations
@@ -633,11 +635,11 @@ public final class CodeCapture {
             }
             String element = written.delivery().elementClass();
             byKey.putIfAbsent(written.source() + '\u0000' + element,
-                new Written(written.source(), element, simpleName(element), element, null));
+                new Written(written.source(), element, simpleName(element), element, null, "SINGLE"));
         }
         writeTypes(staged, byKey.values().stream()
             .map(row -> new Named(row.source(), row.typeName(), row.displayName(),
-                row.rootClass()))
+                row.rootClass(), row.container()))
             .toList());
         for (Written row : byKey.values()) {
             if (row.delivery() == null) {
@@ -933,7 +935,8 @@ public final class CodeCapture {
             for (ClassfileCensus.ParameterAt parameter : carried) {
                 named.putIfAbsent(row.at().source() + '\u0000' + parameter.qualifiedType(),
                     new Named(row.at().source(), parameter.qualifiedType(),
-                        parameter.declaredType(), rootOf(parameter.typeRefs())));
+                        parameter.declaredType(), rootOf(parameter.typeRefs()),
+                        containerOf(parameter.typeRefs(), containers)));
             }
         }
         writeTypes(staged, List.copyOf(named.values()));
@@ -1087,7 +1090,7 @@ public final class CodeCapture {
 
     /** One type as this gatherer names it: where it was read, its key, and how it renders. */
     private record Named(String source, String typeName, String displayName,
-                         String rootClass) {}
+                         String rootClass, String container) {}
 
     /**
      * The type rows, the last pass to state a type's row deciding it.
@@ -1099,7 +1102,8 @@ public final class CodeCapture {
      */
     private static void writeTypes(Staged staged, List<Named> types) {
         for (Named row : types) {
-            staged.add(CODE_TYPE, row.source(), row.typeName(), row.displayName(), row.rootClass());
+            staged.add(CODE_TYPE, row.source(), row.typeName(), row.displayName(), row.rootClass(),
+                row.container());
         }
     }
 
@@ -1118,6 +1122,23 @@ public final class CodeCapture {
             }
         }
         return null;
+    }
+
+    /**
+     * What a declared type gathers its values in, on {@code code_type.container}'s terms: ARRAY for
+     * a Java array, what its root class gathers in where it delivers many, null where that root
+     * gathers in nothing graphitron builds, and SINGLE where it delivers one value.
+     */
+    private static String containerOf(List<ClassfileCensus.TypeRefAt> refs, Map<String, Container> containers) {
+        if (refs.stream().anyMatch(ref -> "[]".equals(ref.path()))) {
+            return "ARRAY";
+        }
+        var delivery = deliveryOf(refs, containers);
+        if (delivery == null || !"MANY".equals(delivery.delivery())) {
+            return "SINGLE";
+        }
+        var root = containers.get(rootOf(refs));
+        return root == null ? null : root.gathersAs();
     }
 
     /** A binary class name as a surface renders it, which for a bare class is its last segment. */
@@ -1409,15 +1430,16 @@ public final class CodeCapture {
         return delivery == null ? null : delivery.delivery();
     }
 
-    /** One container the delivery walk peels: which position carries the payload, and whether
-     *  arriving through it means many rather than one. */
-    private record Container(String elementIndex, boolean multiplies) {}
+    /** One container the delivery walk peels: which position carries the payload, whether
+     *  arriving through it means many rather than one, and what a type rooted at it gathers its
+     *  many values in, or null where nothing graphitron builds is one. */
+    private record Container(String elementIndex, boolean multiplies, String gathersAs) {}
 
     /**
      * The one container a value read through lists arrives in, each list as a {@code java.util.List}:
      * peeling this alone says what a parameter takes once those lists are read through.
      */
-    private static final Map<String, Container> LIST_ONLY = Map.of("java.util.List", new Container("0", true));
+    private static final Map<String, Container> LIST_ONLY = Map.of("java.util.List", new Container("0", true, "LIST"));
 
     /**
      * The container vocabulary, read from the code family's stated relation rather than spelled
@@ -1425,9 +1447,9 @@ public final class CodeCapture {
      */
     private static Map<String, Container> deliveryContainers(DSLContext dsl) {
         var c = CODE_DELIVERY_CONTAINER;
-        return dsl.select(c.CONTAINER_CLASS, c.ELEMENT_INDEX, c.MULTIPLIES)
+        return dsl.select(c.CONTAINER_CLASS, c.ELEMENT_INDEX, c.MULTIPLIES, c.GATHERS_AS)
             .from(c)
-            .fetchMap(Record3::value1, row -> new Container(row.value2(), row.value3()));
+            .fetchMap(Record4::value1, row -> new Container(row.value2(), row.value3(), row.value4()));
     }
 
     /**
@@ -1533,7 +1555,7 @@ public final class CodeCapture {
             CODE_CLASS_DECLARED_SUPERTYPE.CLASS_NAME, CODE_CLASS_DECLARED_SUPERTYPE.SUPERTYPE_NAME,
             CODE_CLASS_DECLARED_SUPERTYPE.DECLARED_VIA),
         new Level(CODE_TYPE, CODE_TYPE.SOURCE_NAME, CODE_TYPE.TYPE_NAME, CODE_TYPE.DISPLAY_NAME,
-            CODE_TYPE.ROOT_CLASS),
+            CODE_TYPE.ROOT_CLASS, CODE_TYPE.CONTAINER),
         new Level(CODE_TYPE_ELEMENT, CODE_TYPE_ELEMENT.SOURCE_NAME, CODE_TYPE_ELEMENT.TYPE_NAME,
             CODE_TYPE_ELEMENT.ELEMENT_CLASS, CODE_TYPE_ELEMENT.DELIVERY),
         new Level(CODE_TYPE_ELEMENT_ARGUMENT, CODE_TYPE_ELEMENT_ARGUMENT.SOURCE_NAME,

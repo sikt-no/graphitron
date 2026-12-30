@@ -1,13 +1,20 @@
 # A list of node ids decoded whole, each id into the node's own record, reaches a parameter gathering
-# the records in a List, a Set or a Java array, at a @service and at a @condition alike: what the place
-# gathers its values in is read off its declaration once, an array where the code census captures one
-# with its component, a list or a set by the class it erases to, and the decode lands on the element
-# or the component. Any other container, a Collection or a Map, takes no list of ids and is refused on
-# the slot's shape. NodeIdContainerService and NodeIdContainerConditions hold one method per container,
+# the records in a List, a Collection, a Set or a Java array, at a @service and at a @condition alike:
+# what the place gathers its values in is its declared type's, code_type.container, stated once at
+# capture for the slot and the binding's extraction alike, and the decode lands on the element or the
+# component. A Collection gathers in a list, the ArrayList the decode builds being one. An Iterable,
+# not ruled on yet, and a Map, one value, take no list of ids and are refused on the
+# slot's shape. NodeIdContainerService and NodeIdContainerConditions hold one method per container,
 # and a member of an input built into a record is judged as a parameter is.
+#
+# A root @routine's parameter states its container on the catalog's parameter: filmsByRefs projects
+# each Film id's film_id into films_by_ids's Integer[], an ARRAY over Integer, where rent_film's one
+# Integer pCustomerId is SINGLE. The routine call decodes no list of ids yet, so the array is deferred
+# as ROUTINE_NODE_ID_LIST_UNSUPPORTED rather than refused on its shape.
 
 interface Node { id: ID! }
 type Film implements Node @table(name: "film") @node { id: ID! @nodeId title: String }
+type IdRow { filmId: Int @field(name: "film_id") }
 
 input FilmSetInput { films: [ID!] @nodeId(typeName: "Film") }
 input FilmArrayInput { films: [ID!] @nodeId(typeName: "Film") }
@@ -23,9 +30,11 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfSet"})
   filmsOfArray(films: [ID!] @nodeId(typeName: "Film")): [Film!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfArray"})
-  # The near misses: a container no list of ids is taken into.
   filmsOfCollection(films: [ID!] @nodeId(typeName: "Film")): [Film!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfCollection"})
+  # The near misses: a container no list of ids is taken into.
+  filmsOfIterable(films: [ID!] @nodeId(typeName: "Film")): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfIterable"})
   filmsOfMap(films: [ID!] @nodeId(typeName: "Film")): [Film!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.NodeIdContainerService", method: "filmsOfMap"})
   filmsInList(films: [ID!] @nodeId(typeName: "Film") @condition(condition: {
@@ -37,17 +46,22 @@ type Query {
   filmsInArray(films: [ID!] @nodeId(typeName: "Film") @condition(condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.NodeIdContainerConditions", method: "filmsInArray"},
       override: true)): [Film!]!
+  filmsByRefs(films: [ID!]! @nodeId(typeName: "Film")): [IdRow!]
+    @routine(name: "films_by_ids", argMapping: "pFilmIds: films.film_id")
+    @defaultOrder(fields: [{name: "film_id"}])
 }
 
 # Each place's container, the shape a list id has there, and the class one decoded id meets: the
-# film record for the List, the Set and the array. The Collection gathers in none the id is taken
-# into, and the Map is one value.
+# film record for the List, the Collection, the Set and the array, the Integer for the routine's array.
+# The Iterable gathers in none the id is taken into, and the Map is one value.
 extend schema @expectEquals(relation: "graphitron_occurrence_node_id_slot", rows: """
   coordinate,                     kind,      container, slot_shape, landing_class
   Query.filmsOfList(films:),      PARAMETER, LIST,      LIST,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
   Query.filmsOfSet(films:),       PARAMETER, SET,       SET,        no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
   Query.filmsOfArray(films:),     PARAMETER, ARRAY,     ARRAY,      no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
-  Query.filmsOfCollection(films:), PARAMETER, ,         MISMATCH,   java.util.Collection
+  Query.filmsOfCollection(films:), PARAMETER, LIST,     LIST,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  Query.filmsOfIterable(films:),  PARAMETER, ,          MISMATCH,   java.lang.Iterable
+  Query.filmsByRefs(films:),      PARAMETER, ARRAY,     ARRAY,      java.lang.Integer
   Query.filmsOfMap(films:),       PARAMETER, SINGLE,    MISMATCH,   java.util.Map
   Query.filmsInList(films:),      PARAMETER, LIST,      LIST,       no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
   Query.filmsInSet(films:),       PARAMETER, SET,       SET,        no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
@@ -62,6 +76,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape", row
   Query.filmsOfList(films:),  Film,           OWN_RECORD
   Query.filmsOfSet(films:),   Film,           OWN_RECORD
   Query.filmsOfArray(films:), Film,           OWN_RECORD
+  Query.filmsOfCollection(films:), Film,      OWN_RECORD
+  Query.filmsByRefs(films:),  Film,           KEY_VALUE
   Query.filmsInList(films:),  Film,           OWN_RECORD
   Query.filmsInSet(films:),   Film,           OWN_RECORD
   Query.filmsInArray(films:), Film,           OWN_RECORD
@@ -69,12 +85,15 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape", row
   Query.filmIdsOfArray(in.films:), Film,      OWN_RECORD
   """)
 
-# And the parameter takes each id decoded into its record, gathered in the container it declares.
+# And the parameter takes each id decoded into its record, or, at the routine, into the key column
+# each names, gathered in the container it declares.
 extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction", rows: """
   coordinate,                 kind,      extraction,     container
   Query.filmsOfList(films:),  PARAMETER, NODE_ID_RECORD, LIST
   Query.filmsOfSet(films:),   PARAMETER, NODE_ID_RECORD, SET
   Query.filmsOfArray(films:), PARAMETER, NODE_ID_RECORD, ARRAY
+  Query.filmsOfCollection(films:), PARAMETER, NODE_ID_RECORD, LIST
+  Query.filmsByRefs(films:),  PARAMETER, NODE_ID_RECORD, ARRAY
   Query.filmsInList(films:),  PARAMETER, NODE_ID_RECORD, LIST
   Query.filmsInSet(films:),   PARAMETER, NODE_ID_RECORD, SET
   Query.filmsInArray(films:), PARAMETER, NODE_ID_RECORD, ARRAY
@@ -84,10 +103,38 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_extraction"
   Query.filmIdsOfArray(in:),  PARAMETER, BUILT,          SINGLE
   """)
 
-# The Collection and the Map are refused at the @nodeId, the parameter named; the List, the Set and the
-# array draw nothing.
-extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'NODE_ID_SLOT_SHAPE_MISMATCH'", rows: """
-  coordinate,                      code
-  Query.filmsOfCollection(films:), NODE_ID_SLOT_SHAPE_MISMATCH
-  Query.filmsOfMap(films:),        NODE_ID_SLOT_SHAPE_MISMATCH
+# The Iterable and the Map are refused at the @nodeId, the parameter named; the List, the Collection,
+# the Set and the array draw nothing, and the routine's array is deferred, not refused.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('NODE_ID_SLOT_SHAPE_MISMATCH', 'ROUTINE_NODE_ID_LIST_UNSUPPORTED')", rows: """
+  coordinate,                    code
+  Query.filmsOfIterable(films:), NODE_ID_SLOT_SHAPE_MISMATCH
+  Query.filmsOfMap(films:),      NODE_ID_SLOT_SHAPE_MISMATCH
+  Query.filmsByRefs(films:),     ROUTINE_NODE_ID_LIST_UNSUPPORTED
+  """)
+
+# Where the container is stated, once per declared type and once per routine parameter: each Java
+# type the service's parameters are declared as, and films_by_ids's array beside films_for_actor's
+# one value. The Iterable states none until it is ruled on.
+extend schema @assertContains(relation: "code_type",
+    where: "type_name IN ('java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>', 'java.util.Collection<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>', 'java.util.Set<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>', 'no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord[]', 'java.lang.Iterable<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>', 'java.lang.String')", rows: """
+  type_name,                                                                                    container
+  java.util.List<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>,       LIST
+  java.util.Collection<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>, LIST
+  java.util.Set<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>,        SET
+  no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord[],                     ARRAY
+  java.lang.Iterable<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>,   
+  java.lang.String,                                                                             SINGLE
+  """)
+extend schema @assertAbsent(relation: "code_type",
+    where: "type_name IN ('java.util.Collection<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>', 'java.lang.Iterable<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>')", rows: """
+  type_name,                                                                                    container
+  java.util.Collection<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>, 
+  java.lang.Iterable<no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord>,   LIST
+  """)
+extend schema @assertContains(relation: "sql_routine_parameter",
+    where: "routine_name IN ('films_by_ids', 'films_for_actor') AND position = 0", rows: """
+  routine_name,    container
+  films_by_ids,    ARRAY
+  films_for_actor, SINGLE
   """)

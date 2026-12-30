@@ -125,7 +125,7 @@ xref:routine.adoc#node-id-key-projection[Binding a parameter to a node id's key 
 
 At a `@service` or xref:condition.adoc[`@condition`] method parameter a list of node ids projects
 too: each id is decoded and the parameter takes the named column of each, in the order the ids came,
-as a `List` of the column's type, or a `Set` or an array of it. A null id is a null element. Any key column can be projected, so a composite key hands over
+as a `List` or a `Collection` of the column's type, or a `Set` or an array of it. A null id is a null element. Any key column can be projected, so a composite key hands over
 whichever of its columns the method needs:
 
 [source,graphql]
@@ -138,8 +138,8 @@ type Film @table(name: "film") @node {
 }
 ----
 
-A parameter that is not of the column's type, or not a `List`, a `Set` or an array of it for a list
-of ids, is refused
+A parameter that is not of the column's type, or not a `List`, a `Collection`, a `Set` or an array
+of it for a list of ids, is refused
 at the `@service` or `@condition` reference, naming the declaration that would take it. A list
 projected at a `@routine` parameter is not emitted yet and fails the build saying so.
 
@@ -486,7 +486,8 @@ Decoding, on an argument or input field:
 | A jOOQ record slot
 | The value reaches Java at a slot typed as the generated record of the node type's own table: a
   producer parameter, or a record-typed member of a consumer bean. A list of ids reaches a `List`,
-  a `Set` or an array of the record (`List<FilmRecord>`, `Set<FilmRecord>`, `FilmRecord[]`).
+  a `Collection`, a `Set` or an array of the record (`List<FilmRecord>`, `Collection<FilmRecord>`,
+  `Set<FilmRecord>`, `FilmRecord[]`), in the order the ids came.
 | The whole decoded tuple is loaded onto that record's key columns, each id onto a record of its own
   for a list. Any key arity.
 | A typed key slot

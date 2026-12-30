@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A list of film ids, each decoded into its film record, reaching a parameter that gathers the records
- * in a {@code List}, a {@code Set} or an array: at a {@code @service}, which answers the records it was
+ * in a {@code List}, a {@code Collection}, a {@code Set} or an array: at a {@code @service}, which answers the records it was
  * handed in the order it holds them, and at a {@code @condition}, which narrows the films to them; and
  * a {@code Set} or an array member of the input a {@code @service} takes. A malformed id in the list is
  * the client's error.
@@ -39,7 +39,7 @@ class NodeIdContainerExecutionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"filmsHandedAsList", "filmsHandedAsSet", "filmsHandedAsArray"})
+    @ValueSource(strings = {"filmsHandedAsList", "filmsHandedAsCollection", "filmsHandedAsSet", "filmsHandedAsArray"})
     void aServiceTakesEachIdAsItsRecordInTheListsOrder(String field) {
         assertThat(filmIds(execute("{ %s(films: [\"%s\", \"%s\"]) { filmId } }"
             .formatted(field, film(3), film(1))), field)).containsExactly(3, 1);

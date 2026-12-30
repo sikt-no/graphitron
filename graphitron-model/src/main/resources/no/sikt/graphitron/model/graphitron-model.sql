@@ -5259,6 +5259,7 @@ CREATE TABLE sql_routine_parameter (
   sql_name     VARCHAR,
   element_class VARCHAR NOT NULL,
   delivery     VARCHAR NOT NULL,
+  container    VARCHAR GENERATED ALWAYS AS (CASE WHEN delivery = 'MANY' THEN 'ARRAY' ELSE 'SINGLE' END),
   PRIMARY KEY (source_name, table_schema, routine_name, position),
   FOREIGN KEY (source_name, table_schema, routine_name)
     REFERENCES sql_routine (source_name, table_schema, routine_name) ON DELETE CASCADE,
@@ -5274,6 +5275,7 @@ COMMENT ON COLUMN sql_routine_parameter.binding_type IS 'the fully qualified Jav
 COMMENT ON COLUMN sql_routine_parameter.sql_name IS 'the database''s own name for the parameter, read off the generated Routine class, for a routine that is no table: a name an author writes in a configuration, which jooq_name only camelCases. NULL on a table-valued function''s parameter, whose reading never asked for it';
 COMMENT ON COLUMN sql_routine_parameter.element_class IS 'the class the parameter takes once an array is peeled off it, on code_method_parameter.element_class'' terms: java.lang.Integer for an Integer[] as for an Integer, and the primitive''s own name for a primitive array''s element';
 COMMENT ON COLUMN sql_routine_parameter.delivery IS 'how the parameter takes that class, on code_method_parameter.delivery'' terms: DIRECT for one value, MANY for an array of them';
+COMMENT ON COLUMN sql_routine_parameter.container IS 'what the parameter gathers its values in, on code_type.container''s terms: ARRAY where it takes many, a routine taking many only as an array, and SINGLE otherwise. Generated from delivery, so nothing writes it';
 
 CREATE TABLE sql_node_metadata (
   source_name       VARCHAR NOT NULL,
@@ -6133,12 +6135,15 @@ CREATE TABLE code_type (
   type_name    VARCHAR NOT NULL,
   display_name VARCHAR NOT NULL,
   root_class   VARCHAR,
+  container    VARCHAR,
   PRIMARY KEY (source_name, type_name),
-  FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE
+  FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE,
+  CHECK (container IS NULL OR container IN ('SINGLE', 'LIST', 'SET', 'ARRAY'))
 );
 COMMENT ON TABLE code_type IS 'One type the signatures of an entry''s methods mention, as the source wrote it. For example java.util.List<no.sikt.example.Film>, beside the plain java.lang.String and the int that other positions carry.';
 COMMENT ON COLUMN code_type.source_name IS 'the classpath entry whose signatures mention the type; the key''s leading dimension, so a type is pruned with the entry that mentioned it rather than outliving it. A type name is global and this relation is not, which is the same trade every relation in the family makes: what a reading read is what it can answer for';
 COMMENT ON COLUMN code_type.type_name IS 'the type as the source declared it, type arguments kept and packages kept, which is what makes it a key: two Foo<X> from different packages render alike and are two types. A primitive is its own spelling and an array is its component''s with brackets, so the three silences a resolution cannot tell apart, a primitive, an array and a type variable, are told apart here by the name itself. A type variable spells only its own identifier, so two methods writing T share this row; that costs nothing while the only thing stored about it is that it resolves to no class, and stops being adequate the moment anything method-specific is';
+COMMENT ON COLUMN code_type.container IS 'what a position declared as this type gathers its values in, decided once here for every reader of a parameter, a member or a result: ARRAY for a Java array; where the type delivers many, what the class at its root gathers in, as code_delivery_container.gathers_as states it, LIST for a List<Film> or a Collection<Film> and SET for a Set<Film>; SINGLE where it delivers one value, a Map<String, Film>, an Optional<Film>, a primitive and a type variable among them. NULL where it delivers many through a root gathering none, an Iterable<Film>, a Result<FilmRecord> or an Optional<List<Film>>: no list graphitron builds is one. Decided at capture beside the delivery, the peel being a loop over the type''s own references';
 COMMENT ON COLUMN code_type.display_name IS 'the same type with its packages dropped, which is what a surface shows a person: List<Film> where the name beside it is java.util.List<no.sikt.example.Film>. A rendering and not an identity, which is why it is not the key: two Foo<X> from different packages render alike. Here rather than at each site because a rendering is a property of the type, so it is stated once per type rather than once per position carrying one, and here rather than nowhere because the editor surfaces render a member''s type and a store that held only identities could not tell them what to show';
 
 CREATE TABLE code_type_element (
@@ -10246,21 +10251,25 @@ CREATE TABLE code_delivery_container (
   container_class VARCHAR NOT NULL,
   element_index   VARCHAR NOT NULL,
   multiplies      BOOLEAN NOT NULL,
-  PRIMARY KEY (container_class)
+  gathers_as      VARCHAR,
+  PRIMARY KEY (container_class),
+  CHECK (gathers_as IS NULL OR gathers_as IN ('LIST', 'SET')),
+  CHECK (gathers_as IS NULL OR multiplies)
 );
 COMMENT ON TABLE code_delivery_container IS 'One class a declared type delivers something through, with the type-argument position its element sits at and whether passing through it makes the delivery many. For example java.util.List delivers its argument at position 0, many.';
 COMMENT ON COLUMN code_delivery_container.container_class IS 'the fully-qualified binary name of the container class, spelled as the census spells a class name';
 COMMENT ON COLUMN code_delivery_container.element_index IS 'the 0-based type-argument position the delivered element sits at, as a type_path step: 0 for the single-argument containers, 1 for a map, whose key is not what it delivers';
+COMMENT ON COLUMN code_delivery_container.gathers_as IS 'what a declared type rooted at this class gathers its many values in, as a list from the client is handed to it: LIST where an ArrayList is one, java.util.List and java.util.Collection; SET where a LinkedHashSet is one, java.util.Set; NULL where nothing graphitron builds is one, and for a container that does not multiply. org.jooq.Result is NULL, no list graphitron builds being one; java.lang.Iterable is NULL until it is ruled on, an ArrayList being one. The vocabulary code_type.container is decided with';
 COMMENT ON COLUMN code_delivery_container.multiplies IS 'whether passing through this container makes the delivery many rather than one. A collection multiplies and a wrapper does not, which is why the two live in one relation rather than two: both are stepped through by the same descent, and only what the step means to cardinality differs. A map is the case worth stating, and it is FALSE: a map from a key to one value delivers one, and a map from a key to a list delivers many because of the list, so the map itself is transparent and the descent through it decides nothing.';
 INSERT INTO code_delivery_container VALUES
-  ('java.util.List', '0', TRUE),
-  ('java.util.Set', '0', TRUE),
-  ('java.util.Collection', '0', TRUE),
-  ('java.lang.Iterable', '0', TRUE),
-  ('java.util.Optional', '0', FALSE),
-  ('java.util.concurrent.CompletableFuture', '0', FALSE),
-  ('org.jooq.Result', '0', TRUE),
-  ('java.util.Map', '1', FALSE);
+  ('java.util.List', '0', TRUE, 'LIST'),
+  ('java.util.Set', '0', TRUE, 'SET'),
+  ('java.util.Collection', '0', TRUE, 'LIST'),
+  ('java.lang.Iterable', '0', TRUE, NULL),
+  ('java.util.Optional', '0', FALSE, NULL),
+  ('java.util.concurrent.CompletableFuture', '0', FALSE, NULL),
+  ('org.jooq.Result', '0', TRUE, NULL),
+  ('java.util.Map', '1', FALSE, NULL);
 
 CREATE TABLE code_tuple_class (
   class_name VARCHAR NOT NULL,
@@ -11838,6 +11847,7 @@ CREATE TABLE graphitron_occurrence_call_declared_parameter (
   declared_in        VARCHAR   NOT NULL,
   parameter_name     VARCHAR,
   takes_many         BOOLEAN   NOT NULL,
+  container          VARCHAR,
   takes_input_object BOOLEAN   NOT NULL,
   extraction         VARCHAR   NOT NULL,
   record_source_name VARCHAR,
@@ -11854,6 +11864,8 @@ CREATE TABLE graphitron_occurrence_call_declared_parameter (
   -- What the class a JAVA or SQL declaration states references, the call's kind its owner beside it.
   UNIQUE (graph_name, coordinate, call, position, call_kind),
   CHECK (declared_in IN ('JAVA', 'SQL', 'WRITE')),
+  CHECK (container IS NULL OR container IN ('SINGLE', 'LIST', 'SET', 'ARRAY')),
+  CHECK (container IS NOT NULL OR (declared_in = 'JAVA' AND takes_many)),
   CHECK (extraction IN ('DIRECT', 'ENUM_VALUE_OF')),
   -- The table whose jOOQ record the parameter takes, through the row's own copy of its key: the
   -- prune removes the row the reading no longer states.
@@ -11875,6 +11887,7 @@ COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.position IS 'the
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.declared_in IS 'where the declaration is read: JAVA, the method the call pinned, a code_method_parameter; SQL, the routine a root routine call makes, a sql_routine_parameter; WRITE, the arguments of a write''s field, which it takes whole, as a method extracted from its body would. Provenance, which the columns after it state the answers of, so no reader asks it; a JAVA or SQL declaration also states the class it takes, in graphitron_occurrence_call_declared_parameter_class';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.parameter_name IS 'the name the parameter is bound under: the Java parameter''s, NULL where the class was compiled without -parameters, the name jOOQ gives a routine''s parameter in its generated method, or a write''s argument''s';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.takes_many IS 'whether the parameter takes many values: a Java parameter delivering MANY, a routine''s array parameter, or a write''s list argument';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.container IS 'what the parameter gathers its values in, copied from where the declaration states it: a Java parameter''s declared type''s code_type.container, a routine''s parameter''s sql_routine_parameter.container, and a write''s argument LIST where it is a list and SINGLE otherwise. NULL only where a Java parameter takes many in a class no list is built as, as code_type states it';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.takes_input_object IS 'whether the parameter can take an input object: a Java parameter can, as a record or a bean graphitron builds; a routine''s parameter cannot, the function taking one value of its type';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.extraction IS 'whether the parameter takes values of a Java enum, one or many: ENUM_VALUE_OF or DIRECT. A Java parameter''s is code_method_parameter.extraction; a routine''s is ENUM_VALUE_OF where it takes one value, or an array, of a class the graph read that declares enum constants. How a value reaches it, one constant or each element''s, is the binding''s to decide, with the kind of the value''s type: graphitron_occurrence_binding_extraction';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_source_name IS 'the catalog partition of the table whose generated jOOQ record the parameter takes, itself or as its element type; NULL where it takes no table''s record';
@@ -12348,8 +12361,8 @@ CREATE TABLE graphitron_occurrence_node_id_slot (
   container        VARCHAR,
   slot_shape       VARCHAR GENERATED ALWAYS AS (
                      CASE WHEN list_depth = 1 AND container IN ('LIST', 'SET', 'ARRAY') THEN container
+                          WHEN erased_class IS NULL AND COALESCE(container, 'SINGLE') = 'SINGLE' THEN NULL
                           WHEN list_depth = 0 AND container = 'SINGLE' THEN 'SINGLE'
-                          WHEN container IS NULL AND erased_class IS NULL THEN NULL
                           ELSE 'MISMATCH' END),
   landing_class    VARCHAR GENERATED ALWAYS AS (
                      CASE WHEN list_depth = 1 AND container IN ('LIST', 'SET', 'ARRAY') THEN element_class
@@ -12373,10 +12386,10 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot.slot IS 'the place, spelled
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.kind IS 'PARAMETER, a call parameter taking the id, whole or one key column an argMapping pair projects; STEP_PARAMETER, a routine step''s parameter a written pair binds from the id; MEMBER, the member of the class its input object is built into that the id fills; RECORD, the jOOQ record its parent input object is built into, whose columns take the key. Each kind''s subtype holds the place; the column identifying the slot''s subtype';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.list_depth IS 'the id''s own list depth, as the field or argument the generator works with states it';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.erased_class IS 'the place''s erased class, the record''s own for RECORD and the catalog''s binding type for a @routine''s parameter; null where the census names no class';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot.element_class IS 'a collection place''s element class, an array''s component; null otherwise';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot.element_class IS 'a collection place''s element class, an array''s component, a routine''s array parameter''s element; null otherwise';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.delivery IS 'how the place takes values, DIRECT, WRAPPED or MANY, as the census states it; null for RECORD and for a @routine''s parameter, which takes one value';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot.container IS 'what the place gathers its values in, as its declared class states it: ARRAY where it is a Java array, LIST where it erases to java.util.List, SET where it erases to java.util.Set, SINGLE where it takes one value, a Map among them; null where it takes many in any other class, a Collection among them, or names no class, the census naming no erased class for an array. The one fact slot_shape and landing_class are read off';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot.slot_shape IS 'LIST, SET, ARRAY, SINGLE or MISMATCH: a list id at a place gathering it in a list, a set or an array, a single id at a single value, or neither; null where the place names no class and is no array. Generated, so nothing writes it';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot.container IS 'what the place gathers its values in, copied from the declaration that states it once: code_type.container at a parameter or a member, ARRAY, LIST for a List or a Collection, SET, or SINGLE, a Map among them, null where it takes many in a class no list is built as; sql_routine_parameter.container at a routine''s or a step''s parameter, ARRAY where the function takes an array; SINGLE for a record. The one fact slot_shape and landing_class are read off';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot.slot_shape IS 'LIST, SET, ARRAY, SINGLE or MISMATCH: a list id at a place gathering it in a list, a set or an array, a single id at a single value, or neither; null where the place names no class and is no array, a primitive or a type variable. Generated, so nothing writes it';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.landing_class IS 'the class one decoded value meets: the element, or the array''s component, where the list id fills a list, a set or an array, otherwise the erased class. Generated, so nothing writes it';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.type_source_name IS 'the classpath entry declaring the place, the leading half of its declared type''s key in code_type';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.declared_type IS 'the place''s type as declared, whose element''s type arguments code_type_element_argument states; null for a @routine''s parameter, which the code census does not read';
@@ -12739,7 +12752,7 @@ COMMENT ON COLUMN graphitron_occurrence_binding_extraction.coordinate IS 'the ar
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.bound IS 'the parameter or the member, spelled as graphitron_occurrence_binding_parameter, graphitron_occurrence_binding_step_parameter or graphitron_occurrence_binding_member spells it';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.kind IS 'PARAMETER, STEP_PARAMETER or MEMBER, the binding''s kind, pinned so the foreign key holds the row to a binding of that kind';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.extraction IS 'what each value is turned into on its way to the parameter or the member: SCALAR_COMPONENT, one component of a generated scalar decoded once per call; NODE_ID_RECORD, a node id decoded into its record, the parameter taking the key column component names, or the record or a tuple of its key whole where component is null, as graphitron_occurrence_node_id_shape states at the slot; BUILT, an input object built into its class; ENUM_VALUE_OF, an enum value as the Java enum''s constant of its name, where the parameter or member takes values of a Java enum, decided from the enum kind of the value''s type and the Java type taking it, an enum reaching a String taking its name AS_SENT; AS_SENT, the value as it arrives, which a node id never is: an argument wanting the id as sent declares no @nodeId';
-COMMENT ON COLUMN graphitron_occurrence_binding_extraction.container IS 'the container the parameter or the member gathers the values in, as its declared type states it: ARRAY for a routine parameter taking many or a Java array, SET for a Java type erasing to java.util.Set, LIST for any other Java type taking many, and SINGLE for one value. A list arrives from the client as a java.util.List, which a LIST takes as it is and a SET or an ARRAY is copied into, in the list''s order';
+COMMENT ON COLUMN graphitron_occurrence_binding_extraction.container IS 'the container the parameter or the member gathers the values in, as its declaration states it once: a Java position''s code_type.container, ARRAY, LIST for a List or a Collection, SET or SINGLE, and LIST where it takes many in a class no list is built as; a routine''s parameter''s sql_routine_parameter.container, ARRAY or SINGLE; a write''s argument LIST where it takes many and SINGLE otherwise. A list arrives from the client as a java.util.List, which a LIST takes as it is and a SET or an ARRAY is copied into, in the list''s order';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.component IS 'the component of the generated scalar the parameter takes, always at SCALAR_COMPONENT; at NODE_ID_RECORD the key column of the decoded record the pair names past the id, null where the record or a tuple of its key is taken whole; null otherwise';
 
 CREATE TABLE graphitron_occurrence_producer_node (
@@ -18881,7 +18894,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('NODE_ID_LANDING_TYPE_DISAGREES', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_LANDING_TYPE_DISAGREES',
    'A @nodeId(typeName:) decodes into a key column of the node''s table that jOOQ binds as another Java type than the column of the slot''s table it lands on, so no predicate compares the two: give both columns the same binding, or write a @reference path to the node''s own table.'),
   ('NODE_ID_SLOT_SHAPE_MISMATCH', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_SLOT_SHAPE_MISMATCH',
-   'A @nodeId''s decoded value goes to a @service parameter whose shape is not the argument''s, a list where one id arrives, one value where a list does, or a collection other than java.util.List: declare the parameter in the argument''s shape.'),
+   'A @nodeId''s decoded value goes to a @service parameter whose shape is not the argument''s, a list where one id arrives, one value where a list does, or a collection no list of ids is gathered in, one other than a List, a Collection, a Set or an array: declare the parameter in the argument''s shape.'),
   ('NODE_ID_KEY_ARITY_EXCEEDS_SLOT', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_KEY_ARITY_EXCEEDS_SLOT',
    'A @nodeId''s decoded key goes whole to a @service or @condition parameter, or each element of one, that is neither the node''s record nor a tuple of its key, or to a @routine parameter named for the argument, which takes one value, and a whole key lands only on those: declare the parameter as the node''s record, or as a RecordN or RowN of the key''s columns'' types, or take one key column with argMapping.'),
   ('NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT',

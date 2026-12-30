@@ -2,8 +2,8 @@
 -- a node id. For example Actor.filmsOf(ref:) under @routine(name: "films_for_actor", argMapping:
 -- "pActorId: ref.actor_id") lands on the step's pActorId parameter.
 -- A routine step's parameter a written pair binds from a node id: the class is the binding type the
--- catalog states at the step routine's parameter position, as a root routine's is, one value and
--- never a collection, naming no declared type. Only argument parameters have a pair, so only they
+-- catalog states at the step routine's parameter position, as a root routine's is, one value or an
+-- array of them as its container says, naming no declared type. Only argument parameters have a pair, so only they
 -- have a slot.
 -- The slot each is, written into graphitron_occurrence_node_id_slot ahead of the subtype, from
 -- graphitron_occurrence_node_id_slot_step_parameter_rule's query with the select list cut to the
@@ -14,9 +14,9 @@ SELECT pr.graph_name,
        'STEP_PARAMETER' AS kind,
        COALESCE(a.list_depth, f.list_depth) AS list_depth,
        rp.binding_type AS erased_class,
-       CAST(NULL AS VARCHAR) AS element_class,
+       CASE WHEN rp.container = 'ARRAY' THEN rp.element_class END AS element_class,
        CAST(NULL AS VARCHAR) AS delivery,
-       'SINGLE' AS container,
+       rp.container AS container,
        CAST(NULL AS VARCHAR) AS type_source_name,
        CAST(NULL AS VARCHAR) AS declared_type
   FROM graphitron_join_path_step_parameter_pair pr

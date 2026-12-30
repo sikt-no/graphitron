@@ -14,6 +14,8 @@ SELECT w.graph_name,
        CAST(NULL AS VARCHAR) AS declared_class,
        CAST(NULL AS VARCHAR) AS element_class,
        COALESCE(it.is_list, FALSE) AS takes_many,
+       -- A list argument is taken as the list it arrives as.
+       CASE WHEN it.is_list THEN 'LIST' ELSE 'SINGLE' END AS container,
        CAST(NULL AS BOOLEAN) AS element_stated,
        TRUE AS takes_input_object,
        'DIRECT' AS extraction,

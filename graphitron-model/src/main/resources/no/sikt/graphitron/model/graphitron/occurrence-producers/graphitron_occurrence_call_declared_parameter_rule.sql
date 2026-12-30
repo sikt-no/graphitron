@@ -16,6 +16,8 @@ SELECT m.graph_name,
        p.parameter_type AS declared_class,
        COALESCE(p.element_class, p.erased_class, p.parameter_type) AS element_class,
        COALESCE(p.delivery, '') = 'MANY' AS takes_many,
+       -- What it gathers its values in, its declared type's, stated once at capture.
+       t.container,
        -- A Java array states no element of its own until the code family peels it: where the
        -- capture found the position to be one, the element class is the array's own type.
        NOT EXISTS (SELECT 1 FROM code_method_parameter_array pa
@@ -41,6 +43,7 @@ SELECT m.graph_name,
   JOIN code_method_parameter p
     ON p.source_name = m.method_source_name AND p.class_name = m.method_class_name
    AND p.method_name = m.method_name AND p.descriptor = m.method_descriptor
+  JOIN code_type t ON t.source_name = p.source_name AND t.type_name = p.parameter_type
   -- The table whose generated record the parameter takes, itself or as its element type.
   LEFT JOIN graphitron_call_parameter_table rt
     ON rt.graph_name = m.graph_name AND rt.fit = 'RECORD'
@@ -60,6 +63,7 @@ SELECT oc.graph_name,
        sp.binding_type,
        sp.element_class,
        sp.delivery = 'MANY',
+       sp.container,
        TRUE,
        FALSE,
        CASE WHEN EXISTS (SELECT 1 FROM code_classpath_class g

@@ -2,7 +2,7 @@
 -- For example Mutation.assignOccupantRecord(in.occupant:) fills OccupantRecordAssignment#occupant.
 -- The slot each is, written into graphitron_occurrence_node_id_slot ahead of the subtype, from
 -- graphitron_occurrence_node_id_slot_member_rule's query with the select list cut to the slot's
--- columns. What it gathers its values in is read off the member's declaration as a parameter's is.
+-- columns. What it gathers its values in is the declared type's, code_type.container, as a parameter's is.
 SELECT bm.graph_name,
        bm.coordinate,
        bm.bound AS slot,
@@ -11,11 +11,7 @@ SELECT bm.graph_name,
        w.erased_class,
        COALESCE(wa.component_class, w.element_class) AS element_class,
        w.delivery,
-       CASE WHEN wa.component_class IS NOT NULL THEN 'ARRAY'
-            WHEN w.erased_class = 'java.util.List' THEN 'LIST'
-            WHEN w.erased_class = 'java.util.Set' THEN 'SET'
-            WHEN w.delivery = 'MANY' THEN NULL
-            WHEN w.erased_class IS NOT NULL THEN 'SINGLE' END AS container,
+       t.container,
        w.source_name AS type_source_name,
        w.slot_type AS declared_type
   FROM graphitron_occurrence_binding_member bm
@@ -25,6 +21,7 @@ SELECT bm.graph_name,
     ON w.source_name = bm.slot_source_name AND w.class_name = bm.class_name
    AND w.method_name = bm.slot_method_name AND w.descriptor = bm.slot_descriptor
    AND w.position = bm.slot_position
+  JOIN code_type t ON t.source_name = w.source_name AND t.type_name = w.slot_type
   -- The array the member is declared as, where it is one, and the component it holds.
   LEFT JOIN code_write_slot_array wa
     ON wa.source_name = w.source_name AND wa.class_name = w.class_name AND wa.method_name = w.method_name
