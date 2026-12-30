@@ -43,7 +43,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | In Progress | 2026-12-26 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
-| `R466` | Upgrade jOOQ 3.20.11 -> 3.21.10 | In Progress | 2026-12-30 <sub>created 2026-07-10</sub> | [plan](upgrade-jooq-3-21.md) |
+| `R466` | Upgrade jOOQ 3.20.11 -> 3.21.10 | In Review | 2026-12-30 <sub>created 2026-07-10</sub> | [plan](upgrade-jooq-3-21.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R1296` | An @error handler can claim a message the outbox refuses <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Spec | 2026-12-23 | [plan](outbox-refusal-claimed-by-error-handler.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
@@ -439,7 +439,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R337` [**Surface input-field projections honestly on the lowered coordinate**](input-nesting-projection-classification.md) — Backlog, architecture
 - `R652` [**The stamp comment still asks the retired resolution question**](store-source-stamp-comment-follows-the-arm.md) — Backlog, architecture
 - `R257` [**UpdateRowsWalker raw-SDL substrate absorption**](updaterows-walker-sdl-substrate.md) — Backlog, structural
-- `R466` [**Upgrade jOOQ 3.20.11 -> 3.21.10**](upgrade-jooq-3-21.md) — In Progress, tech-debt
+- `R466` [**Upgrade jOOQ 3.20.11 -> 3.21.10**](upgrade-jooq-3-21.md) — In Review, tech-debt
 - `R1221` [**Where an occurrence's @condition is applied is decided in two rules**](condition-applied-table-stored-upstream.md) — Backlog, cleanup
 - `R565` [**@table-on-input rejection cascades into a misleading @mutation arg-shape error**](unclassified-input-arg-cascade-diagnostic.md) — Backlog, architecture
 - `R1299` [**A connection node over a routine's rows has no occurrence source**](routine-connection-node-has-no-source.md) — Backlog, bug

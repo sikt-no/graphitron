@@ -1,7 +1,7 @@
 ---
 id: R466
 title: "Upgrade jOOQ 3.20.11 -> 3.21.10"
-status: In Progress
+status: In Review
 bucket: tech-debt
 priority: 4
 theme: classification-model
@@ -30,6 +30,8 @@ An earlier dry run with 3.21.6 found neither.
 
 ## Implementation
 
+Shipped at `88063dc431`.
+
 **The version.** `version.org.jooq` in the root `pom.xml`, and the version named in `CLAUDE.md`.
 
 **JSON is written where it is needed.** Only the MCP answer needs JSON, and that is not jOOQ's business. So:
@@ -54,7 +56,7 @@ Changing jOOQ version leaves stale generated sources under `graphitron-sakila-db
 - `DevExecuteExecutionTest`: the executor's map equals what the application's own engine answers, and the class's assertions on the JSON text move to the map.
 - `GraphitronDevExecutorGeneratorTest` and its pipeline sibling: the return type.
 - The generated sources compiled in `graphitron` with `-Werror` hold the deprecation half of the goal.
-- That a consumer may stay on 3.20 has no standing test: after the upgrade nothing in the build compiles against it. The implementer runs the full build once with `-Dversion.org.jooq=3.20.11`, from clean, and records the result here. A standing check would double the generated code's compilation, and is not proposed.
+- That a consumer may stay on 3.20 has no standing test: after the upgrade nothing in the build compiles against it. The full build was run once from clean on 3.20.11, on 2026-12-30, and every module's tests passed. The version has to be set in the root `pom.xml` for this: with `-Dversion.org.jooq=3.20.11` the plugin's integration projects still read 3.21.10 from the installed poms, and the plugin rightly refuses the mix. A standing check would double the generated code's compilation, and is not proposed.
 
 A trial of this plan on 2026-12-26, on trunk at `b081707`, passed the full build with every module's tests.
 
