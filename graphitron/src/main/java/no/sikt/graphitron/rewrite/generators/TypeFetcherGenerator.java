@@ -966,42 +966,12 @@ public class TypeFetcherGenerator {
                             + " among them, so no inline read of the walk's reaches it");
                     }
                 }
-                // Batched polymorphic children: the DataLoader delivery. The rows-method name
-                // is a GeneratedUnits ref (the scheme with no row behind it, the orderBy-helper
-                // precedent for emitted-but-uncommitted methods); the emitter reads the leaf's
-                // minted LoaderRegistration for the load dispatch instead of re-deriving it.
-                case ChildField.BatchedInterfaceField f -> {
-                    var rowsName = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage)
-                        .rowsMethod(f.parentTypeName(), f.name()).methodName();
-                    if (f.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection conn) {
-                        MultiTablePolymorphicEmitter
-                            .emitBatchedConnectionMethods(ctx, f, rowsName, f.participants(), f.participantJoinPaths(),
-                                conn.defaultPageSize(), f.parentKeyLift(), f.parentKeyOwnerTable(),
-                                f.parentResultType(), ErrorArmAnswer.of(f.returnType().wrapper()), parentSource,
-                                outputPackage, ctx.connectionAt(f.parentTypeName(), f.name()))
-                            .forEach(builder::addMethod);
-                    } else {
-                        throw new IllegalStateException("Graphitron generator bug: the store loads every list or"
-                            + " single record over participants on tables of their own, " + f.parentTypeName() + "."
-                            + f.name() + " among them, so no batched read of the walk's reaches it");
-                    }
-                }
-                case ChildField.BatchedUnionField f -> {
-                    var rowsName = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage)
-                        .rowsMethod(f.parentTypeName(), f.name()).methodName();
-                    if (f.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection conn) {
-                        MultiTablePolymorphicEmitter
-                            .emitBatchedConnectionMethods(ctx, f, rowsName, f.participants(), f.participantJoinPaths(),
-                                conn.defaultPageSize(), f.parentKeyLift(), f.parentKeyOwnerTable(),
-                                f.parentResultType(), ErrorArmAnswer.of(f.returnType().wrapper()), parentSource,
-                                outputPackage, ctx.connectionAt(f.parentTypeName(), f.name()))
-                            .forEach(builder::addMethod);
-                    } else {
-                        throw new IllegalStateException("Graphitron generator bug: the store loads every list or"
-                            + " single record over participants on tables of their own, " + f.parentTypeName() + "."
-                            + f.name() + " among them, so no batched read of the walk's reaches it");
-                    }
-                }
+                case ChildField.BatchedInterfaceField f -> throw new IllegalStateException("Graphitron generator bug: the store"
+                    + " loads every connection, list or single record over participants on tables of their own, "
+                    + f.parentTypeName() + "." + f.name() + " among them, so no batched read of the walk's reaches it");
+                case ChildField.BatchedUnionField f -> throw new IllegalStateException("Graphitron generator bug: the store"
+                    + " loads every connection, list or single record over participants on tables of their own, "
+                    + f.parentTypeName() + "." + f.name() + " among them, so no batched read of the walk's reaches it");
                 case ChildField.NestingField ignored            -> { /* source passthrough reified by FetcherEmitter.bind, collected below */ }
                 // Inline @pivot: projection via the coordinate's pivot $project unit (the multiset
                 // arm); the multiset unwrap read is reified by FetcherEmitter.bind, collected below.
@@ -1263,18 +1233,13 @@ public class TypeFetcherGenerator {
      * per-class {@code parentKeyCellValue} helper (see
      * {@link SplitRowsMethodEmitter#buildParentKeyCellValueHelper()}). Mirrors the emission
      * routing above: the four split/record prelude variants always emit the parent-input rows
-     * method; the polymorphic child fields only on the batched (list / connection) arms with at
-     * least one table-bound participant.
+     * method. A polymorphic child is loaded by the store, which needs none.
      */
     private static boolean emitsRowKeyedParentInputRowsMethod(GraphitronField field) {
         return switch (field) {
             case ChildField.BatchedTableField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
             case ChildField.BatchedPivotField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
             case ChildField.BatchedTableInterfaceField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
-            // Batched delivery and a table-bound participant are both leaf identity after the
-            // polymorphic delivery split, so only the key wrap is left to read.
-            case ChildField.BatchedInterfaceField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
-            case ChildField.BatchedUnionField f -> f.sourceKey().wrap() instanceof SourceKey.Wrap.Row;
             default -> false;
         };
     }

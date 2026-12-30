@@ -202,7 +202,7 @@ public class ConnectionHelperClassGenerator {
         var integer = ClassName.get(Integer.class);
         var pageRequestRef = ClassName.get("", "PageRequest");
         var pageRequestBuilder = MethodSpec.methodBuilder("pageRequest")
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
             .returns(pageRequestRef)
             .addParameter(integer, "first")
             .addParameter(integer, "last")
@@ -212,6 +212,7 @@ public class ConnectionHelperClassGenerator {
             .addParameter(listOfSortField, "orderBy")
             .addParameter(listOfField, "extraFields")
             .addParameter(listOfField, "selection")
+            .addParameter(boolean.class, "typed")
             .addCode("if (after != null && after.isBlank()) after = null;\n")
             .addCode("if (before != null && before.isBlank()) before = null;\n")
             .addCode("if (first != null && last != null)\n")
@@ -240,7 +241,8 @@ public class ConnectionHelperClassGenerator {
             .addCode("    throw new $T($S);\n",
                 clientException, "page size must be less than 2147483647")
             .addStatement("String cursor = backward ? before : after")
-            .addStatement("$T seekFields = decodeCursor(cursor, extraFields)", fieldArray)
+            .addStatement("$T seekFields = typed ? decodeTypedCursor(cursor, extraFields) : decodeCursor(cursor, extraFields)",
+                fieldArray)
             .addStatement("$T effectiveOrderBy = backward ? reverseOrderBy(orderBy) : orderBy", listOfSortField)
             // Matching on name (not Field.equals) avoids identity mismatches when the same
             // column arrives through different jOOQ Field instances (e.g. $project vs. the
@@ -260,6 +262,35 @@ public class ConnectionHelperClassGenerator {
                 pageRequestRef)
             .build();
 
+        // --- pageRequest(...) and typedPageRequest(...) → PageRequest ---
+        // The one entry point a page over one table's rows takes, its cursor encodeCursor's array;
+        // and the one a page over participants each on a table of its own takes, its cursor
+        // encodeTypedCursor's object, as Graphitron 9.4 wrote it for such a page.
+        var pageRequestParameters = List.of(
+            com.palantir.javapoet.ParameterSpec.builder(integer, "first").build(),
+            com.palantir.javapoet.ParameterSpec.builder(integer, "last").build(),
+            com.palantir.javapoet.ParameterSpec.builder(String.class, "after").build(),
+            com.palantir.javapoet.ParameterSpec.builder(String.class, "before").build(),
+            com.palantir.javapoet.ParameterSpec.builder(int.class, "defaultPageSize").build(),
+            com.palantir.javapoet.ParameterSpec.builder(listOfSortField, "orderBy").build(),
+            com.palantir.javapoet.ParameterSpec.builder(listOfField, "extraFields").build(),
+            com.palantir.javapoet.ParameterSpec.builder(listOfField, "selection").build());
+        var untypedPageRequest = MethodSpec.methodBuilder("pageRequest")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(pageRequestRef)
+            .addParameters(pageRequestParameters)
+            .addStatement("return pageRequest(first, last, after, before, defaultPageSize, orderBy, extraFields, selection, false)")
+            .build();
+        var typedPageRequest = MethodSpec.methodBuilder("typedPageRequest")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(pageRequestRef)
+            .addJavadoc("{@code pageRequest} for a page over participants each on a table of its own: {@code extraFields}\n"
+                + "the type-name column first, then the key's columns, and an after or before cursor the object\n"
+                + "{@code encodeTypedCursor} writes.\n")
+            .addParameters(pageRequestParameters)
+            .addStatement("return pageRequest(first, last, after, before, defaultPageSize, orderBy, extraFields, selection, true)")
+            .build();
+
         // --- encodeCursor(Record, List<Field<?>>) ---
         // Column-driven: one JSON array element per order column, SQL NULL as null. A column the
         // database writes contributes the text the page selected under its positional alias, as a
@@ -270,14 +301,15 @@ public class ConnectionHelperClassGenerator {
         // there. The same DataType decides how decodeCursor reads it back, so no type tag rides
         // beside it. URL-safe Base64 without padding.
         var columnTextClass = columnValuesClass.nestedClass("Text");
-        var encodeCursor = MethodSpec.methodBuilder("encodeCursor")
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(String.class)
+        var appendJsonArray = MethodSpec.methodBuilder("appendJsonArray")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .addParameter(StringBuilder.class, "json")
             .addParameter(RECORD, "record")
             .addParameter(listOfField, "orderByColumns")
-            .addStatement("$T json = new $T(\"[\")", StringBuilder.class, StringBuilder.class)
-            .addCode("for (int i = 0; i < orderByColumns.size(); i++) {\n")
-            .addCode("    if (i > 0) json.append(',');\n")
+            .addParameter(int.class, "from")
+            .addStatement("json.append('[')")
+            .addCode("for (int i = from; i < orderByColumns.size(); i++) {\n")
+            .addCode("    if (i > from) json.append(',');\n")
             .addCode("    $T column = orderByColumns.get(i);\n", fieldWildcard)
             .addCode("    if ($T.writtenByDatabase(column.getDataType())) {\n", columnValuesClass)
             .addCode("        $T projected = record.field(cursorAlias(i));\n", fieldWildcard)
@@ -300,6 +332,33 @@ public class ConnectionHelperClassGenerator {
             .addCode("    else writeJsonString(json, text.text());\n")
             .addCode("}\n")
             .addStatement("json.append(']')")
+            .build();
+        var encodeCursor = MethodSpec.methodBuilder("encodeCursor")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(String.class)
+            .addParameter(RECORD, "record")
+            .addParameter(listOfField, "orderByColumns")
+            .addStatement("$T json = new $T()", StringBuilder.class, StringBuilder.class)
+            .addStatement("appendJsonArray(json, record, orderByColumns, 0)")
+            .addStatement("return $T.getUrlEncoder().withoutPadding().encodeToString("
+                + "json.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))", BASE64)
+            .build();
+
+        // --- encodeTypedCursor(Record, List<Field<?>>) ---
+        // The cursor of a row of a page over participants each on a table of its own, as Graphitron
+        // 9.4 wrote it: an object of the row's type name and its key, each key column's element
+        // written as encodeCursor writes it, {"typeName":"Customer","fields":[5]}, URL-safe Base64
+        // without padding. The first column is the type name's, the rest the key's.
+        var encodeTypedCursor = MethodSpec.methodBuilder("encodeTypedCursor")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(String.class)
+            .addParameter(RECORD, "record")
+            .addParameter(listOfField, "orderByColumns")
+            .addStatement("$T json = new $T(\"{\\\"typeName\\\":\")", StringBuilder.class, StringBuilder.class)
+            .addStatement("writeJsonString(json, record.get(orderByColumns.get(0).getName(), String.class))")
+            .addStatement("json.append(\",\\\"fields\\\":\")")
+            .addStatement("appendJsonArray(json, record, orderByColumns, 1)")
+            .addStatement("json.append('}')")
             .addStatement("return $T.getUrlEncoder().withoutPadding().encodeToString("
                 + "json.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))", BASE64)
             .build();
@@ -412,6 +471,18 @@ public class ConnectionHelperClassGenerator {
             .returns(listOfObject)
             .addParameter(String.class, "text")
             .addStatement("int[] at = {0}")
+            .addStatement("$T<Object> values = readJsonArray(text, at)", LIST_CLASS)
+            .addCode("while (at[0] < text.length() && \" \\t\\n\\r\".indexOf(text.charAt(at[0])) >= 0) at[0]++;\n")
+            .addCode("if (at[0] != text.length())\n")
+            .addCode("    throw new IllegalArgumentException(\"cursor has content after its array\");\n")
+            .addStatement("return values")
+            .build();
+        // The array starting at the position, which is left just past its closing bracket.
+        var readJsonArrayAt = MethodSpec.methodBuilder("readJsonArray")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(listOfObject)
+            .addParameter(String.class, "text")
+            .addParameter(int[].class, "at")
             .addCode("if (readJsonChar(text, at, true) != '[')\n")
             .addCode("    throw new IllegalArgumentException(\"cursor is not a JSON array\");\n")
             .addStatement("$T<Object> values = new $T<>()", LIST_CLASS, ARRAY_LIST)
@@ -425,9 +496,6 @@ public class ConnectionHelperClassGenerator {
             .addCode("        c = readJsonChar(text, at, true);\n")
             .addCode("    }\n")
             .addCode("}\n")
-            .addCode("while (at[0] < text.length() && \" \\t\\n\\r\".indexOf(text.charAt(at[0])) >= 0) at[0]++;\n")
-            .addCode("if (at[0] != text.length())\n")
-            .addCode("    throw new IllegalArgumentException(\"cursor has content after its array\");\n")
             .addStatement("return values")
             .build();
 
@@ -592,7 +660,14 @@ public class ConnectionHelperClassGenerator {
             .returns(ArrayTypeName.of(fieldWildcard))
             .addParameter(String.class, "text")
             .addParameter(listOfField, "orderByColumns")
-            .addStatement("$T<Object> values = readJsonArray(text)", LIST_CLASS)
+            .addStatement("return bindCursor(readJsonArray(text), orderByColumns)")
+            .build();
+        // A cursor's elements bound one per order column, as readJsonCursor describes.
+        var bindCursor = MethodSpec.methodBuilder("bindCursor")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(ArrayTypeName.of(fieldWildcard))
+            .addParameter(ParameterizedTypeName.get(LIST_CLASS, ClassName.get(Object.class)), "values")
+            .addParameter(listOfField, "orderByColumns")
             .addCode("if (values.size() != orderByColumns.size())\n")
             .addCode("    throw new IllegalArgumentException(\"cursor arity mismatch\");\n")
             .addStatement("$T[] seekFields = new $T[orderByColumns.size()]", fieldWildcard, fieldWildcard)
@@ -654,6 +729,54 @@ public class ConnectionHelperClassGenerator {
             .addStatement("return seekFields")
             .build();
 
+        // --- decodeTypedCursor(String cursor, List<Field<?>>) → Field<?>[] ---
+        // The seek of a page over participants each on a table of its own, read off the object
+        // encodeTypedCursor writes and Graphitron 9.4 wrote: the type name bound at the first order
+        // column, the key's elements at the rest as readJsonCursor binds them. Any whitespace JSON
+        // allows is read, so the text a database rendered reads as well as the compact text. A
+        // malformed cursor, one of another arity, or one whose key is no value of its column is the
+        // client's mistake, as decodeCursor treats it.
+        var decodeTypedCursor = MethodSpec.methodBuilder("decodeTypedCursor")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(ArrayTypeName.of(fieldWildcard))
+            .addParameter(String.class, "cursor")
+            .addParameter(listOfField, "orderByColumns")
+            .addCode("if (cursor == null) return decodeCursor(null, orderByColumns);\n")
+            .addCode("try {\n")
+            .addCode("    String text = new String($T.getUrlDecoder().decode(cursor), java.nio.charset.StandardCharsets.UTF_8);\n",
+                BASE64)
+            .addCode("    int[] at = {0};\n")
+            .addCode("    if (readJsonChar(text, at, true) != '{') throw new IllegalArgumentException(\"cursor is not a JSON object\");\n")
+            .addCode("    String typeName = null;\n")
+            .addCode("    $T<Object> fields = null;\n", LIST_CLASS)
+            .addCode("    for (int member = 0; member < 2; member++) {\n")
+            .addCode("        if (member > 0 && readJsonChar(text, at, true) != ',') throw new IllegalArgumentException(\"cursor object is malformed\");\n")
+            .addCode("        if (readJsonChar(text, at, true) != '\"') throw new IllegalArgumentException(\"cursor object is malformed\");\n")
+            .addCode("        String name = readJsonString(text, at);\n")
+            .addCode("        if (readJsonChar(text, at, true) != ':') throw new IllegalArgumentException(\"cursor object is malformed\");\n")
+            .addCode("        if (name.equals(\"typeName\") && typeName == null) {\n")
+            .addCode("            if (readJsonChar(text, at, true) != '\"') throw new IllegalArgumentException(\"cursor type name is not a string\");\n")
+            .addCode("            typeName = readJsonString(text, at);\n")
+            .addCode("        } else if (name.equals(\"fields\") && fields == null) {\n")
+            .addCode("            fields = readJsonArray(text, at);\n")
+            .addCode("        } else {\n")
+            .addCode("            throw new IllegalArgumentException(\"cursor object is malformed\");\n")
+            .addCode("        }\n")
+            .addCode("    }\n")
+            .addCode("    if (readJsonChar(text, at, true) != '}') throw new IllegalArgumentException(\"cursor object is malformed\");\n")
+            .addCode("    while (at[0] < text.length() && \" \\t\\n\\r\".indexOf(text.charAt(at[0])) >= 0) at[0]++;\n")
+            .addCode("    if (at[0] != text.length()) throw new IllegalArgumentException(\"cursor has content after its object\");\n")
+            .addCode("    $T<Object> values = new $T<>();\n", LIST_CLASS, ARRAY_LIST)
+            .addCode("    values.add(typeName);\n")
+            .addCode("    values.addAll(fields);\n")
+            .addCode("    return bindCursor(values, orderByColumns);\n")
+            .addCode("} catch (IllegalArgumentException | $T e) {\n", DATA_TYPE_EXCEPTION)
+            .addCode("    String echo = cursor.length() > 100 ? cursor.substring(0, 100) + \"\\u2026\" : cursor;\n")
+            .addCode("    throw new $T($S + echo + $S);\n",
+                clientException, "cursor is not valid (was: \"", "\")")
+            .addCode("}\n")
+            .build();
+
         var listOfRecord = ParameterizedTypeName.get(LIST_CLASS, RECORD);
 
         // --- trim(List<Record>, int, boolean) → List<Record> ---
@@ -703,6 +826,14 @@ public class ConnectionHelperClassGenerator {
             .returns(ParameterizedTypeName.get(FUNCTION, RECORD, ClassName.get(String.class)))
             .addParameter(listOfField, "columns")
             .addStatement("return record -> encodeCursor(record, columns)")
+            .build();
+        // The cursor of a row of a page over participants each on a table of its own, as
+        // encodeTypedCursor writes it.
+        var typedCursorOfMethod = MethodSpec.methodBuilder("typedCursorOf")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(ParameterizedTypeName.get(FUNCTION, RECORD, ClassName.get(String.class)))
+            .addParameter(listOfField, "columns")
+            .addStatement("return record -> encodeTypedCursor(record, columns)")
             .build();
 
         var mapStringObject = ParameterizedTypeName.get(MAP, ClassName.get(String.class), ClassName.get(Object.class));
@@ -902,7 +1033,9 @@ public class ConnectionHelperClassGenerator {
             .addType(scopedClass(totalCountRef, tableWildcard))
             .addType(batchCountsClass(outputPackage, totalCountRef, tableWildcard))
             .addType(batchFacetsClass(outputPackage, listOfFacetSpec, facetsReturn))
+            .addMethod(appendJsonArray)
             .addMethod(encodeCursor)
+            .addMethod(encodeTypedCursor)
             .addMethod(cursorTexts)
             .addMethod(cursorText)
             .addMethod(cursorAlias)
@@ -910,17 +1043,23 @@ public class ConnectionHelperClassGenerator {
             .addMethod(writeJsonString)
             .addMethod(decodeCursor)
             .addMethod(readJsonCursor)
+            .addMethod(bindCursor)
+            .addMethod(decodeTypedCursor)
             .addMethod(readReleaseCandidateCursor)
             .addMethod(readJsonArray)
+            .addMethod(readJsonArrayAt)
             .addMethod(readJsonChar)
             .addMethod(readJsonScalar)
             .addMethod(readJsonString)
             .addMethod(reverseOrderBy)
             .addMethod(pageRequest)
+            .addMethod(untypedPageRequest)
+            .addMethod(typedPageRequest)
             .addMethod(trimMethod)
             .addMethod(hasNextPageMethod)
             .addMethod(hasPreviousPageMethod)
             .addMethod(cursorOfMethod)
+            .addMethod(typedCursorOfMethod)
             .addMethod(facetBucketsMethod)
             .addMethod(facetArms)
             .addMethod(facetEntry)

@@ -13976,13 +13976,13 @@ CREATE TABLE graphitron_occurrence_read_exclusion (
   PRIMARY KEY (graph_name, coordinate, exclusion),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_read (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (exclusion IN ('LOOKUP', 'ROUTINE', 'TABLE_PARTICIPANTS', 'PIVOT',
+  CHECK (exclusion IN ('LOOKUP', 'ROUTINE', 'PIVOT',
                        'ROUTINE_STEP', 'TENANT_SLOT', 'KEY'))
 );
 COMMENT ON TABLE graphitron_occurrence_read_exclusion IS 'Why the store does not load a read it decides on: one row per read and exclusion that holds. For example Actor.filmsConnection is ROUTINE_STEP, a path ending in a table-valued routine''s rows, and a @splitQuery @pivot Film.titles is PIVOT.';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read_exclusion.coordinate IS 'the read''s producer, a graphitron_occurrence_read key; with the exclusion, the key';
-COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'LOOKUP, a read by lookup keys, or a lookup taking no keys off its parent''s value, whose keys the keyed page does not read; ROUTINE, a routine''s rows; under an object only: TABLE_PARTICIPANTS, a connection over participants each on a table of their own; PIVOT, a @pivot''s row, one record per parent aggregated over the rows its path reaches, which no page the store loads reads; ROUTINE_STEP, a path ending in a table-valued routine''s rows, read as a type bound to no table; TENANT_SLOT, routed by its parent row''s tenant where no key the parent is batched by names it; KEY, no key read off the parent''s value';
+COMMENT ON COLUMN graphitron_occurrence_read_exclusion.exclusion IS 'LOOKUP, a read by lookup keys, or a lookup taking no keys off its parent''s value, whose keys the keyed page does not read; ROUTINE, a routine''s rows; PIVOT, a @pivot''s row, one record per parent aggregated over the rows its path reaches, which no page the store loads reads; ROUTINE_STEP, a path ending in a table-valued routine''s rows, read as a type bound to no table; TENANT_SLOT, routed by its parent row''s tenant where no key the parent is batched by names it; KEY, no key read off the parent''s value';
 
 CREATE TABLE graphitron_occurrence_condition (
   graph_name       VARCHAR   NOT NULL,

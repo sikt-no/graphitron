@@ -54,11 +54,6 @@ public final class ReadAdmission {
         /** Its rows are a routine's, deferred as a polymorphic return. */
         ROUTINE,
         /**
-         * Under an object, rows of participants each on a table of its own, an interface or union no
-         * discriminator tells apart, which no page reads off one table.
-         */
-        TABLE_PARTICIPANTS,
-        /**
          * A {@code @pivot}'s row, one record per parent aggregated over the rows its path reaches, which no
          * page the store loads reads.
          */

@@ -531,45 +531,6 @@ public class GraphitronSchemaValidator {
         // Unbound participants are caught by the builder (UnclassifiedType). Nothing to validate here.
     }
 
-    /**
-     * Multi-table polymorphic child guard (both list and connection arms): rejects parent-key
-     * arity above jOOQ's typed Row22 cap. The cap is uniform across both arms because the
-     * shared {@code parentInput VALUES} emitter widens the parent key by an {@code __idx__} column
-     * on every batched-rows method (see {@code MultiTablePolymorphicEmitter.buildParentInputValuesEmitter}),
-     * so the resulting {@code Row<N+1>} tops out at jOOQ's {@code Row22} on either arm.
-     * Field-level cap therefore is parent-key arity 21.
-     *
-     * <p>Surfaces the constraint as a build-time validator rejection with file:line instead of a
-     * codegen-time {@code IllegalStateException} or a {@code Row23}-doesn't-exist compile failure.
-     *
-     * <p>Reads {@code field.parentSourceKey().columns()} uniformly across every
-     * {@link no.sikt.graphitron.rewrite.model.KeyLift} arm the polymorphic parent can land on,
-     * the same column tuple the rows-method prelude uses, so the validator's arity surface
-     * tracks the actual key tuple regardless of producer.
-     *
-     * <p>The non-empty invariant is enforced upstream at construction time: the producer
-     * routes empty-PK / unresolved-hub parents through {@code UnclassifiedField} before
-     * constructing a {@link no.sikt.graphitron.rewrite.model.SourceKey}, so an empty
-     * {@code columns()} is unreachable here. The validator's job is purely the upper-bound check.
-     */
-    private void validateChildMultiTableParentPk(String qualifiedName, SourceLocation location,
-            String parentTypeName,
-            no.sikt.graphitron.rewrite.model.SourceKey parentSourceKey,
-            List<ValidationError> errors) {
-        var keyCols = parentSourceKey.columns();
-        if (keyCols.size() > 21) {
-            errors.add(new ValidationError(
-                qualifiedName,
-            Rejection.structural("Field '" + qualifiedName + "': multi-table interface/union child "
-                    + "field whose parent type '" + parentTypeName + "' has a parent key with "
-                    + keyCols.size() + " columns exceeds jOOQ's typed Row22 cap "
-                    + "(parent key + idx must fit in Row<N+1>). Use a narrower parent key or "
-                    + "split the parent type"),
-                location
-            ));
-        }
-    }
-
     // --- Field validators ---
 
     private void validateQueryTableField(no.sikt.graphitron.rewrite.model.QueryField.QueryTableField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
@@ -684,23 +645,15 @@ public class GraphitronSchemaValidator {
     }
     private void validateInterfaceField(no.sikt.graphitron.rewrite.model.ChildField.InterfaceField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateChildMultiTableParentPk(field.qualifiedName(), field.location(),
-            field.parentTypeName(), field.sourceKey(), errors);
     }
     private void validateUnionField(no.sikt.graphitron.rewrite.model.ChildField.UnionField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateChildMultiTableParentPk(field.qualifiedName(), field.location(),
-            field.parentTypeName(), field.sourceKey(), errors);
     }
     private void validateBatchedInterfaceField(no.sikt.graphitron.rewrite.model.ChildField.BatchedInterfaceField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateChildMultiTableParentPk(field.qualifiedName(), field.location(),
-            field.parentTypeName(), field.sourceKey(), errors);
     }
     private void validateBatchedUnionField(no.sikt.graphitron.rewrite.model.ChildField.BatchedUnionField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        validateChildMultiTableParentPk(field.qualifiedName(), field.location(),
-            field.parentTypeName(), field.sourceKey(), errors);
     }
     private void validateNestingField(no.sikt.graphitron.rewrite.model.ChildField.NestingField field,
             GraphitronSchema schema, Map<String, GraphitronType> types, List<ValidationError> errors) {

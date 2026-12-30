@@ -88,21 +88,15 @@ class UnionFieldValidationTest {
     }
 
     @Test
-    void rejects_connection_onParentPkArityOver21() {
-        assertHasKind(validateAgainstWidePkParent(new FieldWrapper.Connection(false, 5), 22),
-            RejectionKind.AUTHOR_ERROR,
-            "Field 'Wide.activities': multi-table interface/union child field whose parent type "
-                + "'Wide' has a parent key with 22 columns exceeds jOOQ's typed Row22 cap "
-                + "(parent key + idx must fit in Row<N+1>)");
+    void accepts_connection_onParentPkArityOver21() {
+        // The store's keyed load reads a key wider than a typed row as RowN, so no width is refused.
+        assertThat(validateAgainstWidePkParent(new FieldWrapper.Connection(false, 5), 22)).isEmpty();
     }
 
     @Test
-    void rejects_listArm_onParentPkArityOver21() {
-        assertHasKind(validateAgainstWidePkParent(new FieldWrapper.List(false, false), 22),
-            RejectionKind.AUTHOR_ERROR,
-            "Field 'Wide.activities': multi-table interface/union child field whose parent type "
-                + "'Wide' has a parent key with 22 columns exceeds jOOQ's typed Row22 cap "
-                + "(parent key + idx must fit in Row<N+1>)");
+    void accepts_listArm_onParentPkArityOver21() {
+        // The store's keyed load reads a key wider than a typed row as RowN, so no width is refused.
+        assertThat(validateAgainstWidePkParent(new FieldWrapper.List(false, false), 22)).isEmpty();
     }
 
     @Test

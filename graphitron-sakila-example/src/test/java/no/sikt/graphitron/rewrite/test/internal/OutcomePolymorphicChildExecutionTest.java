@@ -216,8 +216,9 @@ class OutcomePolymorphicChildExecutionTest {
         assertThat(conn.get("totalCount")).isEqualTo(2);
         var nodes = (List<Map<String, Object>>) conn.get("nodes");
         assertThat(nodes).hasSize(2);
-        assertThat(nodes.get(0)).containsEntry("__typename", "Staff").containsEntry("staffId", 1);
-        assertThat(nodes.get(1)).containsEntry("__typename", "Customer").containsEntry("customerId", 3);
+        // Graphitron 9.4's order: by type name, then key.
+        assertThat(nodes.get(0)).containsEntry("__typename", "Customer").containsEntry("customerId", 3);
+        assertThat(nodes.get(1)).containsEntry("__typename", "Staff").containsEntry("staffId", 1);
         assertThat(payload.get("errors")).isNull();
     }
 

@@ -553,7 +553,9 @@ class EmissionCensusTest {
             .containsExactlyInAnyOrder(
                 "Actor.categoryCounts.counts", "Actor.categoryFilmCounts", "Actor.categoryFilmCountsConnection",
                 "Actor.filmCountsByCategory", "Actor.recentFilmsConnection", "Actor.recentFilmsSplit",
-                "ActorMember.films", "ConverterCampus.organisation", "ConverterOrg.campuses", "Customer.addressSplit",
+                "ActorMember.films", "Address.occupantsConnection", "Film.membersViaJunctionConnection",
+                "PagedGroup.items", "Project.items", "Query.occupantsRecordWithErrors.occupantsConnection",
+                "ConverterCampus.organisation", "ConverterOrg.campuses", "Customer.addressSplit",
                 "Customer.addressSplitRequired", "Customer.storeAddressSplit", "DivergedRefChild.splitOrganisation",
                 "DivergedRefOrg.splitChildren",
                 "EventStream.events", "EventStream.eventsByTitle",
@@ -661,16 +663,11 @@ class EmissionCensusTest {
             // on to a table, Actor.recentFilmsConnection and Actor.recentFilmsSplit, is loaded.
             .containsEntry("ROUTINE_STEP", List.of(
                 "Actor.filmCardsSplit", "Actor.filmsConnection", "Actor.filmsConnectionSplit", "Actor.filmsSplit"))
-            // A connection over participants each on a table of its own, whose page across their tables is
-            // not loaded yet.
-            .containsEntry("TABLE_PARTICIPANTS", List.of(
-                "Address.occupantsConnection", "Film.membersViaJunctionConnection", "PagedGroup.items",
-                "Project.items", "Query.occupantsRecordWithErrors.occupantsConnection"))
             // A lookup keyed by its argument, whose rows the keyed load does not narrow to the lookup's.
             .containsEntry("LOOKUP", List.of(
                 "Film.actorsBySplitLookup", "Film.actorsBySplitLookupGenerated", "Film.info.castByKey",
                 "Query.filmDetailsBatch.actorsByLookup", "RoleHolder.rolesByCode", "TooWide.childrenByKey"))
-            .containsOnlyKeys("PIVOT", "ROUTINE_STEP", "TABLE_PARTICIPANTS", "LOOKUP");
+            .containsOnlyKeys("PIVOT", "ROUTINE_STEP", "LOOKUP");
     }
 
     /**

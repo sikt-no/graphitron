@@ -19,21 +19,6 @@ SELECT r.graph_name, r.coordinate, 'ROUTINE'
   JOIN graphitron_occurrence_producer p ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
  WHERE r.graph_name = ?1 AND p.kind NOT IN ('SELECT', 'LOOKUP')
 UNION ALL
--- TABLE_PARTICIPANTS: a connection over participants each on a table of their own, whose page across
--- the participants' tables is not loaded yet; a list or a single record over them is.
-SELECT r.graph_name, r.coordinate, 'TABLE_PARTICIPANTS'
-  FROM graphitron_occurrence_read r
-  JOIN graphitron_occurrence_producer p
-    ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate AND p.start = 'CHILD'
-  JOIN graphitron_occurrence_producer_result res
-    ON res.graph_name = p.graph_name AND res.coordinate = p.coordinate AND res.shape = 'CONNECTION'
- WHERE r.graph_name = ?1
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
-                WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
-                    WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
-                      AND x.recognized_by = 'DISCRIMINATOR')
-UNION ALL
 -- PIVOT: a @pivot's row, one record per parent aggregated over the rows its path reaches, which no page
 -- the store loads reads; the walk's batched pivot reads it.
 SELECT r.graph_name, r.coordinate, 'PIVOT'

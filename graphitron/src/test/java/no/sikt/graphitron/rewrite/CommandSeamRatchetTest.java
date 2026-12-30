@@ -183,8 +183,10 @@ class CommandSeamRatchetTest {
      * their records, from the store: the arms of the two kinds went.
      * Lowered 49 to 42 when the walk's DML path was deleted: the direct-return DML leaf's and the
      * two DML record carriers' fetcher, edge, tenant and parent-source arms went with the leaves.
+     * Lowered 42 to 40 when the store took the child connections over participants on tables of
+     * their own: the batched interface and union leaves' row-keyed parent-input arms went.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 42;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 40;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation

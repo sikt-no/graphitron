@@ -399,8 +399,8 @@ public final class ChildLoadQuery {
 
     /** One participant's lift of a read over participants on tables of their own, before its load is gathered. */
     private record Part(Shape shape, String parentType, String fieldName, String returnType,
-                        OrderDispatchQuery.Dispatch order, TableRef parent, Participant participant, PageValues.Typed typed,
-                        Optional<FrameQuery.Row> frame,
+                        OrderDispatchQuery.Dispatch order, Integer pageSize, TableRef parent, Participant participant,
+                        PageValues.Typed typed, Optional<FrameQuery.Row> frame,
                         Optional<ConnectionQuery.Row> connection, boolean manyKeys, boolean slotted) {}
 
     /**
@@ -538,10 +538,11 @@ public final class ChildLoadQuery {
                 // its source key states.
                 boolean manyKeys = target ? shape == Shape.LIST : "MANY".equals(row.value21());
                 boolean slotted = Boolean.TRUE.equals(row.value22());
-                // A connection is read in an order; a list is where it may reach several rows per key and
-                // states one, else in its terminal table's key order; one row per key needs none.
+                // A connection is read in an order, over participants on tables of their own Graphitron 9.4's,
+                // by the participant's name and then its row's key; a list is where it may reach several rows
+                // per key and states one, else in its terminal table's key order; one row per key needs none.
                 if (table == null || parent == null || anchor == null || row.value12().isEmpty()
-                        || shape == Shape.CONNECTION && order == null
+                        || shape == Shape.CONNECTION && order == null && participant == null
                         || shape == Shape.LIST && order == null && !table.hasPrimaryKey()) {
                     throw new IllegalStateException("Graphitron generator bug (child load): the store admits "
                         + coordinate + " and states it no table, key column, default order or table its key binds;"
@@ -562,6 +563,10 @@ public final class ChildLoadQuery {
                         + coordinate + " and states no frame for it; the queries have drifted");
                 }
                 var connection = Optional.ofNullable(connections.get(coordinate));
+                // A list has no page: each parent reads every row its key reaches.
+                Integer pageSize = shape != Shape.CONNECTION ? null : row.value8() != null ? row.value8()
+                    : ConnectionDefaults.defaultPageSize(row.value13() == null ? OptionalInt.empty()
+                        : OptionalInt.of(row.value13()));
                 if (participant != null) {
                     // One participant's query of a load over participants on tables of their own,
                     // gathered with the others by coordinate below.
@@ -569,7 +574,7 @@ public final class ChildLoadQuery {
                     var over = new Participant(new RootQuery.Branch(participant, table, condition),
                         new Path(anchor, row.value12(), hops));
                     overTables.computeIfAbsent(coordinate, k -> new ArrayList<>()).add(new Part(shape, row.value2(),
-                        row.value3(), row.value4(), order, parent, over, typed, frame, connection, manyKeys, slotted));
+                        row.value3(), row.value4(), order, pageSize, parent, over, typed, frame, connection, manyKeys, slotted));
                     return;
                 }
                 // Participants where the admission reads the occurrence's as told apart by a discriminator.
@@ -586,10 +591,6 @@ public final class ChildLoadQuery {
                     : told != null ? new PageValues.Participants(told)
                     : soleMembers.containsKey(coordinate) ? soleMembers.get(coordinate)
                     : new PageValues.Projected(row.value4(), takesSession);
-                // A list has no page: each parent reads every row its key reaches.
-                Integer pageSize = shape != Shape.CONNECTION ? null : row.value8() != null ? row.value8()
-                    : ConnectionDefaults.defaultPageSize(row.value13() == null ? OptionalInt.empty()
-                        : OptionalInt.of(row.value13()));
                 var page = new PageValues(coordinate, row.value2(), row.value3(), row.value4(), table,
                     order, pageSize, selection,
                     connection.map(ConnectionQuery.Row::outcome).orElse(null), condition,
@@ -609,7 +610,7 @@ public final class ChildLoadQuery {
             // A key answers one slot only where every participant's lift reaches at most one row by it.
             boolean slotted = parts.stream().allMatch(Part::slotted);
             out.add(new Load(first.shape(), new PageValues(coordinate, first.parentType(), first.fieldName(),
-                    first.returnType(), null, first.order(), null,
+                    first.returnType(), null, first.order(), first.pageSize(),
                     new PageValues.OnTables(parts.stream().map(Part::typed).toList()),
                     first.connection().map(ConnectionQuery.Row::outcome).orElse(null), null,
                     facets.getOrDefault(coordinate, List.of())),

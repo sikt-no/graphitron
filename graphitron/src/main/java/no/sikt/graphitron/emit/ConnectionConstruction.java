@@ -42,13 +42,28 @@ public final class ConnectionConstruction {
      */
     public static CodeBlock build(ClassName helper, FieldConnection connection, String rowsLocal,
             CodeBlock countOf, CodeBlock facetsOf) {
+        return build(helper, connection, rowsLocal, countOf, facetsOf, "cursorOf");
+    }
+
+    /**
+     * {@link #build} for a page over participants on tables of their own, whose cursor is the
+     * participant's name and its row's key ({@code ConnectionHelper.typedCursorOf}); no such page
+     * fills facets.
+     */
+    public static CodeBlock buildTyped(ClassName helper, FieldConnection connection, String rowsLocal,
+            CodeBlock countOf) {
+        return build(helper, connection, rowsLocal, countOf, null, "typedCursorOf");
+    }
+
+    private static CodeBlock build(ClassName helper, FieldConnection connection, String rowsLocal,
+            CodeBlock countOf, CodeBlock facetsOf, String cursorOf) {
         var code = CodeBlock.builder()
             .add("new $T(\n", classOf(helper, connection))
             .indent()
             .add("$T.trim($L, page.pageSize(), page.backward()),\n", helper, rowsLocal)
             .add("$T.hasNextPage($L, page.pageSize(), page.after(), page.backward()),\n", helper, rowsLocal)
             .add("$T.hasPreviousPage($L, page.pageSize(), page.after(), page.backward()),\n", helper, rowsLocal)
-            .add("$T.cursorOf(page.extraFields())", helper);
+            .add("$T.$L(page.extraFields())", helper, cursorOf);
         tail(code, connection, countOf, facetsOf);
         return code.add(")").unindent().build();
     }

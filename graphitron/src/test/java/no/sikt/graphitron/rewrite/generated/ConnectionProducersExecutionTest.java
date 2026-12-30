@@ -323,30 +323,35 @@ class ConnectionProducersExecutionTest {
         assertThat(next.pageInfo().hasPreviousPage()).isTrue();
     }
 
+    /**
+     * The store's batched load over participants each on a table of its own pages each parent in
+     * Graphitron 9.4's order, by the participant's name and then its row's key, its cursor 9.4's.
+     */
     @Test
     void thePolymorphicBatchedProducerBuildsOneConnectionPerParent_andCountsTheBatchInOneStatement() {
         var statements = new AtomicInteger();
         var dsl = counting(statements);
         var env = env(dsl, Map.of("first", 2));
 
-        List<Connections.AddressOccupantsConnection> pages = AddressFetchers.rowsOccupants(
-            List.of(DSL.row(1), DSL.row(2), DSL.row(3), DSL.row(4)), env);
+        var addresses = List.of(address(1), address(2), address(3), address(4));
+        Map<Record1<Integer>, Connections.AddressOccupantsConnection> byAddress =
+            AddressFetchers.occupants$Load(new java.util.LinkedHashSet<>(addresses), env, dsl);
+        var pages = addresses.stream().map(byAddress::get).toList();
         assertThat(statements)
-            .as("the batch's keys are one statement and each participant type's rows one more")
+            .as("the batch's pages are one statement and each participant type's rows one more")
             .hasValue(3);
 
-        assertThat(pages).hasSize(4);
-        assertThat(pages.stream().map(p -> p.edges().stream().map(e -> occupantOf(e.cursor())).toList()).toList())
+        assertThat(pages.stream().map(p -> p.edges().stream().map(e -> typedOccupantOf(e.cursor())).toList()).toList())
             .containsExactly(
                 List.of("Customer 1", "Customer 4"),
-                List.of("Customer 2", "Staff 2"),
-                List.of("Staff 1", "Customer 3"),
+                List.of("Customer 2", "Customer 5"),
+                List.of("Customer 3", "Staff 1"),
                 List.of());
         assertThat(pages.stream().map(p -> p.edges().stream().map(e -> occupantOf(e.node())).toList()).toList())
             .containsExactly(
                 List.of("Customer 1", "Customer 4"),
-                List.of("Customer 2", "Staff 2"),
-                List.of("Staff 1", "Customer 3"),
+                List.of("Customer 2", "Customer 5"),
+                List.of("Customer 3", "Staff 1"),
                 List.of());
         assertThat(pages.stream().map(p -> p.pageInfo().hasNextPage()).toList())
             .containsExactly(false, true, false, false);
@@ -355,13 +360,25 @@ class ConnectionProducersExecutionTest {
         assertThat(pages.stream().map(p -> p.totalCount(env)).toList()).containsExactly(2, 3, 2, 0);
         assertThat(statements).as("every parent's count is one grouped statement").hasValue(4);
 
-        // The second address's next page, after its last cursor: customer 5 alone.
+        // The second address's next page, after its last cursor: staff 2 alone.
         var after = new HashMap<String, Object>();
         after.put("first", 2);
         after.put("after", pages.get(1).pageInfo().endCursor());
-        var next = AddressFetchers.rowsOccupants(List.of(DSL.row(2)), env(dsl, after)).get(0);
-        assertThat(next.edges().stream().map(e -> occupantOf(e.node())).toList()).containsExactly("Customer 5");
+        var next = AddressFetchers.occupants$Load(new java.util.LinkedHashSet<>(List.of(address(2))), env(dsl, after), dsl)
+            .get(address(2));
+        assertThat(next.edges().stream().map(e -> occupantOf(e.node())).toList()).containsExactly("Staff 2");
         assertThat(next.pageInfo().hasNextPage()).isFalse();
         assertThat(next.pageInfo().hasPreviousPage()).isTrue();
+    }
+
+    private static Record1<Integer> address(int id) {
+        return DSL.using(SQLDialect.POSTGRES).newRecord(DSL.field(DSL.name("address_id"), Integer.class)).values(id);
+    }
+
+    /** The type and key a cursor over participants on tables of their own decodes back to. */
+    private static String typedOccupantOf(String cursor) {
+        Field<?>[] seek = ConnectionHelper.decodeTypedCursor(cursor, List.of(
+            DSL.field(DSL.name("__typename"), String.class), DSL.field(DSL.name("__pk0__"), Integer.class)));
+        return ((Param<?>) seek[0]).getValue() + " " + ((Param<?>) seek[1]).getValue();
     }
 }

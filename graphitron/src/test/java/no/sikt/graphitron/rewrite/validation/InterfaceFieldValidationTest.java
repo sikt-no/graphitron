@@ -123,30 +123,19 @@ class InterfaceFieldValidationTest {
     }
 
     @Test
-    void rejects_connection_onParentPkArityOver21() {
-        assertHasKind(validateAgainstWidePkParent(new FieldWrapper.Connection(false, 5), 22),
-            RejectionKind.AUTHOR_ERROR,
-            "Field 'Wide.occupants': multi-table interface/union child field whose parent type "
-                + "'Wide' has a parent key with 22 columns exceeds jOOQ's typed Row22 cap "
-                + "(parent key + idx must fit in Row<N+1>)");
+    void accepts_connection_onParentPkArityOver21() {
+        // The store's keyed load reads a key wider than a typed row as RowN, so no width is refused.
+        assertThat(validateAgainstWidePkParent(new FieldWrapper.Connection(false, 5), 22)).isEmpty();
     }
 
     @Test
-    void rejects_listArm_onParentPkArityOver21() {
-        // The list arm widens to Row<N+1> via the shared parentInput VALUES emitter
-        // exactly like connection, so the arity cap is uniformly 21 across both arms (a 22-PK
-        // parent would generate a reference to non-existent org.jooq.Row23 inside the rows
-        // method). Validator rejects it before codegen.
-        assertHasKind(validateAgainstWidePkParent(new FieldWrapper.List(false, false), 22),
-            RejectionKind.AUTHOR_ERROR,
-            "Field 'Wide.occupants': multi-table interface/union child field whose parent type "
-                + "'Wide' has a parent key with 22 columns exceeds jOOQ's typed Row22 cap "
-                + "(parent key + idx must fit in Row<N+1>)");
+    void accepts_listArm_onParentPkArityOver21() {
+        // The store's keyed load reads a key wider than a typed row as RowN, so no width is refused.
+        assertThat(validateAgainstWidePkParent(new FieldWrapper.List(false, false), 22)).isEmpty();
     }
 
     @Test
     void wellFormed_connection_onParentPkArity21_noErrors() {
-        // Boundary case: 21 PK columns + idx = Row22 fits. One under the cap is well-formed.
         assertThat(validateAgainstWidePkParent(new FieldWrapper.Connection(false, 5), 21)).isEmpty();
     }
 
@@ -173,11 +162,8 @@ class InterfaceFieldValidationTest {
     }
 
     @Test
-    void rejects_listArm_onAccessorManyHubArityOver21() {
-        // Validator reads parentSourceKey.columns().size() uniformly across all record-
-        // parent SourceKey shapes. The accessor lift arm publishes the hub PK as the key
-        // columns; a 22-column hub PK trips the same Row22 cap as the table-backed
-        // KeyLift.FkColumns case. The error message names the parent type and the column count.
+    void accepts_listArm_onAccessorManyHubArityOver21() {
+        // A record parent's wide hub key is no more refused than a table parent's.
         var wideCols = new java.util.ArrayList<ColumnRef>();
         for (int i = 0; i < 22; i++) {
             wideCols.add(new ColumnRef("k" + i, "K" + i, "java.lang.Integer"));
@@ -194,9 +180,6 @@ class InterfaceFieldValidationTest {
         var field = new InterfaceField("PojoParent", "occupants", null,
             new ReturnTypeRef.PolymorphicReturnType("AddressOccupant", new FieldWrapper.List(false, false)),
             participants, Map.of(), parentSourceKey, parentKeyLift, wideHub, resultTypeFor(wideHub));
-        assertHasKind(validate(field), RejectionKind.AUTHOR_ERROR,
-            "Field 'PojoParent.occupants': multi-table interface/union child field whose parent "
-                + "type 'PojoParent' has a parent key with 22 columns exceeds jOOQ's typed Row22 "
-                + "cap (parent key + idx must fit in Row<N+1>)");
+        assertThat(validate(field)).isEmpty();
     }
 }

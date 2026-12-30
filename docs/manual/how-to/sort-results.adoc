@@ -199,7 +199,11 @@ Avoid them when:
 [#sort-across-polymorphism]
 == Sort across polymorphism
 
-A field returning a xref:polymorphic-types.adoc[multi-table polymorphic] interface or union is read as one statement per participant, combined with `UNION ALL`. Every branch projects its participant's primary-key columns, and the combined result is ordered on those columns, position by position, then on the participant's type name. The order is on plain columns, so it comes out the same on every database: a composite key `(1, 10)` sorts after `(1, 2)`.
+A field returning a xref:polymorphic-types.adoc[multi-table polymorphic] interface or union is read as one statement per participant, combined with `UNION ALL`. Every branch projects its participant's primary-key columns.
+
+On a root `Query` field the combined result is ordered on those columns, position by position, then on the participant's type name. That order is on plain columns, so it comes out the same on every database: a composite key `(1, 10)` sorts after `(1, 2)`.
+
+On a child field each parent's rows are ordered as Graphitron 9.4 ordered them: by the participant's type name, then by its primary-key columns, so every `Customer` comes before every `Staff`. The type name is compared as the database compares text, so where two participants' names differ only in case or accents their order follows the database's collation.
 
 On a root `Query` field returning a list or a connection, `@defaultOrder` and `@orderBy` are lowered onto the participant branches. Each declared column is resolved per participant against that participant's own table and projected into every branch as its own column, so the combined result sorts by what was declared, with rows of different participants interleaved by the sort column. An `@orderBy` argument picks among its enum values at request time, and `direction:` reverses the whole order exactly as on a single-table field. A value that orders by the primary key (`@order(primaryKey: true)`, `@defaultOrder(primaryKey: true)`, or the fallback when nothing else is declared) sorts by the primary-key columns directly.
 

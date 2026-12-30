@@ -253,10 +253,10 @@ class MultiTableOrderingExecutionTest {
 
     /**
      * The same composite-key participants under a parent, {@code PagedGroup.items}: one batched
-     * child connection serves all three groups, and each pages on the whole key. Group 1 walks in
-     * {@code (k1, k2, __typename)} order, {@code (1, 10)} after {@code (1, 3)} and the {@code (1, 1)}
-     * tie broken by type name, while groups 2 and 3, loaded in the same batch, each get their own
-     * one-row page.
+     * child connection serves all three groups, and each pages in Graphitron 9.4's order, by type
+     * name and then the whole key. Group 1 walks every {@code PagedItemA} row before every
+     * {@code PagedItemB} one, {@code (1, 10)} after {@code (1, 3)}, while groups 2 and 3, loaded in the
+     * same batch, each get their own one-row page.
      */
     @Test
     void childConnection_overCompositeKeys_pagesEachParentInKeyOrder_forward() {
@@ -275,7 +275,7 @@ class MultiTableOrderingExecutionTest {
             pages.add(nodes(group1));
             if (!hasMore(group1, "hasNextPage")) {
                 assertThat(pages).containsExactly(
-                    List.of("A-1-1", "B-1-1"), List.of("A-1-2", "B-1-3"), List.of("B-1-10"));
+                    List.of("A-1-1", "A-1-2"), List.of("B-1-1", "B-1-3"), List.of("B-1-10"));
                 return;
             }
             after = cursor(group1, "endCursor");
@@ -299,7 +299,7 @@ class MultiTableOrderingExecutionTest {
             pages.addFirst(nodes(group1));
             if (!hasMore(group1, "hasPreviousPage")) {
                 assertThat(pages).containsExactly(
-                    List.of("A-1-1"), List.of("B-1-1", "A-1-2"), List.of("B-1-3", "B-1-10"));
+                    List.of("A-1-1"), List.of("A-1-2", "B-1-1"), List.of("B-1-3", "B-1-10"));
                 return;
             }
             before = cursor(group1, "startCursor");

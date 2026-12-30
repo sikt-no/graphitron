@@ -7,6 +7,7 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
+import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.render.ColumnComparison;
 
@@ -88,6 +89,8 @@ public final class ChildLoadEmitter {
 
     /** The label each page row's position in its parent's page is selected under. */
     static final String ORDINAL = "__ord__";
+    /** The label of a parent's row's number in its page, of a page over participants on tables of their own. */
+    private static final String ROW_NUMBER = "__rn__";
 
     /** The keyed values' local. */
     private static final String INPUT = "input";
@@ -186,8 +189,8 @@ public final class ChildLoadEmitter {
         method.addStatement("for ($T k : parents) $L.add($L)", keyType, RootReadEmitter.KEY_ROWS, values.keyRow(cells));
         method.addCode(values.declare(INPUT, CodeBlock.of("parents.size()"), CodeBlock.of("i"), RootReadEmitter.KEY_ROWS));
         if (load.reads() instanceof ChildLoadQuery.OnTables over) {
-            return onTables(method, load, over, (PageValues.OnTables) root.selection(), names, bodyName, keyType,
-                valueType);
+            return onTables(method, load, over, (PageValues.OnTables) root.selection(), names, connection, bodyName,
+                keyType, valueType);
         }
         var path = ((ChildLoadQuery.OneTable) load.reads()).path();
 
@@ -512,17 +515,20 @@ public final class ChildLoadEmitter {
     private static RootReadEmitter.Rendered onTables(MethodSpec.Builder method, ChildLoadQuery.Load load,
                                                      ChildLoadQuery.OnTables over, PageValues.OnTables onTables,
                                                      RootReadEmitter.Names names,
+                                                     ConnectionsQuery.FieldConnection connection,
                                                      String bodyName, TypeName keyType, TypeName valueType) {
         var root = load.page();
-        if (load.shape() == ChildLoadQuery.Shape.CONNECTION) {
-            throw new IllegalStateException("Graphitron generator bug (child load): the store loads "
-                + load.coordinate() + ", a connection over participants on tables of their own, which the"
-                + " admission holds back as TABLE_PARTICIPANTS");
+        boolean paged = load.shape() == ChildLoadQuery.Shape.CONNECTION;
+        if (root.faceted()) {
+            throw new IllegalStateException("Graphitron generator bug (child load): the store states "
+                + load.coordinate() + " facets over participants on tables of their own, which no producer buckets");
         }
-        int arity = over.participants().getFirst().branch().table().primaryKeyColumns().size();
+        var keyTypes = over.participants().getFirst().branch().table().primaryKeyColumns();
+        int arity = keyTypes.size();
         var locals = new HashSet<String>(Set.of(INPUT));
         var declarations = CodeBlock.builder();
         var selects = new ArrayList<CodeBlock>();
+        var counts = new ArrayList<CodeBlock>();
         var helpers = new ArrayList<MethodSpec>();
         for (int i = 0; i < over.participants().size(); i++) {
             var participant = over.participants().get(i);
@@ -551,41 +557,143 @@ public final class ChildLoadEmitter {
                     pair.key().sqlName(), anchor, pair.base().javaName()));
             }
             declarations.addStatement("$T $LCorrelation = $L", CONDITION, prefix, chain(on));
+            var index = CodeBlock.of("$L.as($S)", KeyedValues.index(INPUT), KeyedValues.INDEX);
             var fields = new ArrayList<CodeBlock>();
-            fields.add(CodeBlock.of("$L.as($S)", KeyedValues.index(INPUT), KeyedValues.INDEX));
+            fields.add(index);
             fields.add(CodeBlock.of("$T.inline($S).as($S)", DSL, typed.typeName(), QueryNodeEmitter.TYPENAME_COLUMN));
             for (int k = 0; k < arity; k++) {
                 fields.add(CodeBlock.of("$L.$L.as($S)", table, keyColumns.get(k).javaName(), keyLabel(k)));
             }
             selects.add(CodeBlock.of("dsl.select($L)\n.from($L)\n.join($L).on($LCorrelation)\n.where($LCondition)",
                 CodeBlock.join(fields, ", "), joined.from(), INPUT, prefix, prefix));
-            helpers.add(lookup(branch, typed, names, bodyName + "$" + typed.typeName()));
+            counts.add(CodeBlock.of("dsl.select($L)\n.from($L)\n.join($L).on($LCorrelation)\n.where($LCondition)",
+                index, joined.from(), INPUT, prefix, prefix));
+            helpers.add(lookup(branch, typed, names, bodyName + "$" + typed.typeName(), paged));
         }
         method.addCode(declarations.build());
-        var statement = CodeBlock.builder().add("$L", selects.getFirst()).indent();
-        for (var select : selects.subList(1, selects.size())) {
-            statement.add("\n.unionAll($L)", select);
-        }
+        // Graphitron 9.4's order for a read over participants on tables of their own: the participant's
+        // name, compared as the database compares text, then its row's key.
         var order = new ArrayList<CodeBlock>();
-        order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, KeyedValues.INDEX));
-        order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, QueryNodeEmitter.TYPENAME_COLUMN));
+        var columns = new ArrayList<CodeBlock>();
+        columns.add(CodeBlock.of("$T.field($T.name($S), $T.class)", DSL, DSL, QueryNodeEmitter.TYPENAME_COLUMN,
+            String.class));
+        var firstTable = over.participants().getFirst().branch().table();
         for (int k = 0; k < arity; k++) {
-            order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, keyLabel(k)));
+            columns.add(CodeBlock.of("$T.field($T.name($S), $T.$L.$L.getDataType())", DSL, DSL, keyLabel(k),
+                CatalogRefs.constantsClass(firstTable), firstTable.javaFieldName(), keyTypes.get(k).javaName()));
         }
-        statement.add("\n.orderBy($L)\n.fetch()", CodeBlock.join(order, ", ")).unindent();
+        columns.forEach(column -> order.add(CodeBlock.of("$L.asc()", column)));
+        if (paged) {
+            return onTablesPage(method, load, names, connection, selects, counts, columns, order, helpers, keyType,
+                valueType);
+        }
+        var statement = CodeBlock.builder().add("$L", union(selects)).indent();
+        statement.add("\n.orderBy($T.field($T.name($S)), $L)\n.fetch()", DSL, DSL, KeyedValues.INDEX,
+            CodeBlock.join(order, ", ")).unindent();
         method.addStatement("$T stage = $L", STAGE, statement.build());
+        looked(method, helpers);
+        method.addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, valueType, HASH_MAP);
+        answer(method, load);
+        return new RootReadEmitter.Rendered(method.build(), helpers);
+    }
+
+    /**
+     * A connection over participants on tables of their own: each parent's page of the first
+     * statement's rows, in Graphitron 9.4's order, past the cursor and up to the page's limit, numbered
+     * per parent; each row looked up on its participant's table as a list's rows are, carrying its key
+     * for its cursor, which is 9.4's, the participant's name and the row's key
+     * ({@code ConnectionHelper.encodeTypedCursor}). The count is every parent's rows over the
+     * participants' tables, one statement grouped by parent the first time one is read.
+     *
+     * <pre>{@code
+     * PageRequest page = ConnectionHelper.typedPageRequest(first, last, after, before, 5, orderBy, cursorColumns, cursorColumns);
+     * Table<?> ranked = dsl.select(pages.asterisk(), DSL.rowNumber().over(DSL.partitionBy(<__idx__>).orderBy(page.effectiveOrderBy())).as("__rn__"))
+     *     .from(<every participant's branch, UNION ALL>.asTable("pages"))
+     *     .orderBy(page.effectiveOrderBy()).seek(page.seekFields()).asTable("ranked");
+     * Result<Record> stage = dsl.select().from(ranked).where(<__rn__> <= page.limit()).orderBy(<__idx__>, <__rn__>).fetch();
+     * }</pre>
+     */
+    private static RootReadEmitter.Rendered onTablesPage(MethodSpec.Builder method, ChildLoadQuery.Load load,
+                                                         RootReadEmitter.Names names,
+                                                         ConnectionsQuery.FieldConnection connection,
+                                                         List<CodeBlock> selects, List<CodeBlock> counts,
+                                                         List<CodeBlock> columns, List<CodeBlock> order,
+                                                         List<MethodSpec> helpers, TypeName keyType,
+                                                         TypeName valueType) {
+        var root = load.page();
+        if (root.dispatch() != null) {
+            throw new IllegalStateException("Graphitron generator bug (child load): the store states "
+                + load.coordinate() + " an order over participants on tables of their own, whose page is in"
+                + " Graphitron 9.4's order alone");
+        }
+        var helper = names.connectionHelper();
+        method.addStatement("$T<$T> cursorColumns = $T.of($L)", LIST, ANY_FIELD, LIST, CodeBlock.join(columns, ", "))
+            .addStatement("$T<$T<?>> orderBy = $T.of($L)", LIST, SORT_FIELD, LIST, CodeBlock.join(order, ", "))
+            .addStatement("Integer first = env.getArgument($S)", "first")
+            .addStatement("Integer last = env.getArgument($S)", "last")
+            .addStatement("String after = env.getArgument($S)", "after")
+            .addStatement("String before = env.getArgument($S)", "before")
+            .addStatement("$T page = $T.typedPageRequest(first, last, after, before, $L, orderBy, cursorColumns,"
+                + " cursorColumns)", helper.nestedClass("PageRequest"), helper, root.pageSize());
+        var index = CodeBlock.of("$T.field($T.name($S), $T.class)", DSL, DSL, KeyedValues.INDEX, Integer.class);
+        method.addStatement("$T stage", STAGE)
+            .beginControlFlow("if ($L)", ConnectionConstruction.readsPage(helper, connection))
+            .addStatement("$T pages = $L\n.asTable($S)", ANY_TABLE, union(selects), "pages")
+            .addStatement("$T ranked = dsl.select(pages.asterisk(), $T.rowNumber().over($T.partitionBy($L)"
+                    + ".orderBy(page.effectiveOrderBy())).as($S))\n"
+                    + ".from(pages)\n.orderBy(page.effectiveOrderBy())\n.seek(page.seekFields())\n.asTable($S)",
+                ANY_TABLE, DSL, DSL, index, ROW_NUMBER, "ranked")
+            .addStatement("stage = dsl.select().from(ranked)\n"
+                    + ".where(ranked.field($S, $T.class).le(page.limit()))\n"
+                    + ".orderBy(ranked.field($S), ranked.field($S))\n.fetch()",
+                ROW_NUMBER, Integer.class, KeyedValues.INDEX, ROW_NUMBER)
+            .nextControlFlow("else")
+            .addStatement("stage = dsl.newResult()")
+            .endControlFlow();
+        looked(method, helpers);
+        // Every parent's count over the participants' tables, one statement grouped by parent the first
+        // time one is read.
+        var batchCounts = helper.nestedClass("BatchCounts");
+        method.addStatement("$T countSource = $L\n.asTable($S)", ANY_TABLE, union(counts), "countSource")
+            .addStatement("$T batchCounts = new $T(countSource, countSource.field($S, $T.class), parents.size())",
+                batchCounts, batchCounts, KeyedValues.INDEX, Integer.class);
+        boolean routed = load.connection().isPresent();
+        var count = ConnectionConstruction.countOf(CodeBlock.of("batchCounts.slot(slot).count($L)",
+            ConnectionConstruction.closureDsl(helper, routed, ConnectionConstruction.COUNT_ENV)));
+        method.addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, valueType, HASH_MAP)
+            .beginControlFlow("for (int i = 0; i < parents.size(); i++)")
+            .addStatement("int slot = i")
+            .addStatement("$T pageRows = byParent.get(i)", LIST_OF_RECORD)
+            .addStatement("out.put(parents.get(i), $L)", ConnectionConstruction.buildTyped(helper, connection,
+                "pageRows", count))
+            .endControlFlow()
+            .addStatement("return out");
+        return new RootReadEmitter.Rendered(method.build(), helpers);
+    }
+
+    /** {@code selects}, one statement per participant, as one {@code UNION ALL}. */
+    private static CodeBlock union(List<CodeBlock> selects) {
+        var union = CodeBlock.builder().add("$L", selects.getFirst()).indent();
+        for (var select : selects.subList(1, selects.size())) {
+            union.add("\n.unionAll($L)", select);
+        }
+        return union.unindent().build();
+    }
+
+    /**
+     * The first statement's rows looked up on their participants' tables, each written at its
+     * position, then each parent's rows in the first statement's order: {@code byParent}.
+     */
+    private static void looked(MethodSpec.Builder method, List<MethodSpec> helpers) {
         method.addStatement("$T[] looked = new $T[stage.size()]", RECORD, RECORD);
         for (var helper : helpers) {
             method.addStatement("$N(stage, env, dsl, looked)", helper);
         }
-        method.addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, valueType, HASH_MAP)
-            .addStatement("$T<$T> byParent = new $T<>(parents.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
+        method.addStatement("$T<$T> byParent = new $T<>(parents.size())", LIST, LIST_OF_RECORD, ARRAY_LIST)
             .addStatement("for (int i = 0; i < parents.size(); i++) byParent.add(new $T<>())", ARRAY_LIST)
             .addComment("A row gone between the two statements answers nothing.")
             .addStatement("for (int s = 0; s < looked.length; s++) if (looked[s] != null) byParent.get(stage.get(s).get($S,"
                 + " $T.class)).add(looked[s])", KeyedValues.INDEX, Integer.class);
-        answer(method, load);
-        return new RootReadEmitter.Rendered(method.build(), helpers);
     }
 
     /**
@@ -595,7 +703,7 @@ public final class ChildLoadEmitter {
      * {@code looked} at its position in the first statement; no statement where there are none.
      */
     private static MethodSpec lookup(RootQuery.Branch branch, PageValues.Typed typed, RootReadEmitter.Names names,
-                                     String name) {
+                                     String name, boolean paged) {
         var start = RootReadEmitter.table(branch.table());
         String table = start.terminal();
         var keyColumns = branch.table().primaryKeyColumns();
@@ -604,7 +712,8 @@ public final class ChildLoadEmitter {
         for (int k = 0; k < keyColumns.size(); k++) {
             cells.add(CodeBlock.of("stage.get(s).get($S)", keyLabel(k)));
         }
-        var scope = ProjectionCalls.SelectionScope.of(false);
+        // A page's rows are its nodes, selected under the connection; a list's, the field's own.
+        var scope = ProjectionCalls.SelectionScope.of(paged);
         var own = CodeBlock.of("$T.restrictTo($L, $S)", names.selectionOccurrences(),
             ProjectionCalls.envSelection(names.selectionOccurrences(), scope), typed.typeName());
         return MethodSpec.methodBuilder(name)
@@ -625,10 +734,35 @@ public final class ChildLoadEmitter {
                 ProjectionCalls.fromGrouped(names.projectionUnit(typed.typeName()), own, CodeBlock.of("$L", table),
                     ProjectionCalls.NO_ROW_GATE, typed.takesSession()))
             .addStatement("fields.add($T.inline($S).as($S))", DSL, typed.typeName(), QueryNodeEmitter.TYPENAME_COLUMN)
+            .addCode(paged ? cursorFields(names, typed, table, keyColumns) : CodeBlock.of(""))
             .addStatement("$T<$T> position = $L", FIELD, Integer.class, KeyedValues.index("keyed"))
             .addStatement("fields.add(position)")
             .addStatement("for ($T r : dsl.select(fields).from($L).join(keyed).on($L).fetch()) looked[r.get(position)] = r",
                 RECORD, table, keyed.on("keyed"))
+            .build();
+    }
+
+    /**
+     * What a page's row carries for its cursor beside its fields: its key under the first statement's
+     * labels, and the database's text of each key column the database writes, as
+     * {@code ConnectionHelper.cursorTexts} selects it, the type name standing first.
+     */
+    private static CodeBlock cursorFields(RootReadEmitter.Names names, PageValues.Typed typed, String table,
+                                          List<ColumnRef> keyColumns) {
+        var code = CodeBlock.builder();
+        var columns = new ArrayList<CodeBlock>();
+        var sources = new ArrayList<CodeBlock>();
+        columns.add(CodeBlock.of("$T.field($T.name($S), $T.class)", DSL, DSL, QueryNodeEmitter.TYPENAME_COLUMN,
+            String.class));
+        sources.add(CodeBlock.of("$T.inline($S)", DSL, typed.typeName()));
+        for (int k = 0; k < keyColumns.size(); k++) {
+            code.addStatement("fields.add($L.$L.as($S))", table, keyColumns.get(k).javaName(), keyLabel(k));
+            columns.add(CodeBlock.of("$T.field($T.name($S), $L.$L.getDataType())", DSL, DSL, keyLabel(k), table,
+                keyColumns.get(k).javaName()));
+            sources.add(CodeBlock.of("$L.$L", table, keyColumns.get(k).javaName()));
+        }
+        return code.addStatement("fields.addAll($T.cursorTexts($T.of($L), $T.of($L)))", names.connectionHelper(), LIST,
+                CodeBlock.join(columns, ", "), LIST, CodeBlock.join(sources, ", "))
             .build();
     }
 

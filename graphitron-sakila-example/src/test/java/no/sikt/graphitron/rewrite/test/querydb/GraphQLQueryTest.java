@@ -8479,91 +8479,86 @@ class GraphQLQueryTest {
         assertThat(((Map<String, Object>) page2Conn.get("pageInfo")).get("hasNextPage")).isEqualTo(false);
     }
 
+    /**
+     * Graphitron 9.4's page over participants each on a table of its own, its expectations read off
+     * v9.4.4's FetchMultiTableDBMethodGenerator and QueryHelper: ordered by the participant's name, then
+     * its row's key; the cursor the URL-safe Base64, without padding, of
+     * {"typeName":"&lt;name&gt;","fields":[&lt;key&gt;]}; an after cursor seeks past its row across the
+     * participants, so a cursor 9.4 issued keeps its place. Address(2) holds Customer 2 (Patricia),
+     * Customer 5 (Elizabeth) and Staff 2 (Jon).
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void addressOccupantsConnection_pagesAsGraphitron94() {
+        var first = occupantsPage("first: 2");
+        assertThat((List<Map<String, Object>>) first.get("edges"))
+            .extracting(e -> ((Map<String, Object>) e.get("node")).get("firstName"), e -> e.get("cursor"))
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple("Patricia", cursor94("{\"typeName\":\"Customer\",\"fields\":[2]}")),
+                org.assertj.core.groups.Tuple.tuple("Elizabeth", cursor94("{\"typeName\":\"Customer\",\"fields\":[5]}")));
+        assertThat(((Map<String, Object>) first.get("pageInfo")).get("hasNextPage")).isEqualTo(true);
+
+        // A cursor in the middle of a participant's rows, and one at its last row, the next page
+        // starting on the next participant's.
+        assertThat(names(occupantsPage("first: 5, after: \"" + cursor94("{\"typeName\":\"Customer\",\"fields\":[2]}") + "\"")))
+            .containsExactly("Elizabeth", "Jon");
+        var boundary = occupantsPage("first: 5, after: \"" + cursor94("{\"typeName\":\"Customer\",\"fields\":[5]}") + "\"");
+        assertThat(names(boundary)).containsExactly("Jon");
+        assertThat(((Map<String, Object>) boundary.get("pageInfo")).get("hasPreviousPage")).isEqualTo(true);
+        // The object as a database renders it, spaced, reads the same.
+        assertThat(names(occupantsPage("first: 5, after: \"" + cursor94("{\"typeName\" : \"Customer\", \"fields\" : [5]}") + "\"")))
+            .containsExactly("Jon");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> occupantsPage(String arguments) {
+        var data = execute("{ customerById(customer_id: [\"2\"], store_id: \"1\") { address { occupantsConnection("
+            + arguments + ") { edges { cursor node { ... on Customer { firstName } ... on Staff { firstName } } }"
+            + " pageInfo { hasNextPage hasPreviousPage } } } } }");
+        return (Map<String, Object>) ((Map<String, Object>) ((List<Map<String, Object>>) data.get("customerById"))
+            .get(0).get("address")).get("occupantsConnection");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> names(Map<String, Object> page) {
+        return ((List<Map<String, Object>>) page.get("edges")).stream()
+            .map(e -> ((Map<String, Object>) e.get("node")).get("firstName")).toList();
+    }
+
+    private static String cursor94(String json) {
+        return java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void addressOccupantsConnection_dataLoaderBatchesAcrossParents() {
-        // Batching ratchet: the statement count does not grow with the number of parents. Three
-        // active customers and two inactive ones issue the same number of statements; a
-        // per-parent shape would fire one page query per parent.
-        QUERY_COUNT.set(0);
-        Map<String, Object> data = execute("""
-            { customers(active: true) {
-                customerId
-                address {
-                    addressId
-                    occupantsConnection(first: 1) {
-                        edges { node { __typename } }
-                    }
-                }
-            } }
-            """);
-        var customers = (List<Map<String, Object>>) data.get("customers");
-        assertThat(customers)
-            .as("the fixture's three active customers")
-            .hasSize(3);
-        // Every customer carries an address with an occupantsConnection sublist.
-        assertThat(customers).allSatisfy(c -> {
-            var address = (Map<String, Object>) c.get("address");
-            assertThat(address.get("addressId")).isNotNull();
-            var conn = (Map<String, Object>) address.get("occupantsConnection");
-            assertThat(conn).isNotNull();
-        });
-        int threeParents = QUERY_COUNT.get();
+        // Batching ratchet: the statement count does not grow with the number of parents. Each
+        // batch's pages are one statement and each participant a page reaches one lookup more, so
+        // three active customers and two inactive ones each add at most three statements to the
+        // same query without the connection; a per-parent shape would fire one page query per
+        // parent. Selecting totalCount adds the batch's one grouped count.
+        for (boolean active : List.of(true, false)) {
+            int base = statements(active, "");
+            int paged = statements(active, "occupantsConnection(first: 1) { edges { node { __typename } } }");
+            int counted = statements(active,
+                "occupantsConnection(first: 1) { edges { node { __typename } } totalCount }");
+            assertThat(paged - base)
+                .as("the pages and their lookups, active: " + active)
+                .isBetween(2, 3);
+            assertThat(counted)
+                .as("totalCount adds one statement, active: " + active)
+                .isEqualTo(paged + 1);
+        }
+    }
 
+    @SuppressWarnings("unchecked")
+    private int statements(boolean active, String occupants) {
         QUERY_COUNT.set(0);
-        var inactive = (List<Map<String, Object>>) execute("""
-            { customers(active: false) {
-                customerId
-                address {
-                    addressId
-                    occupantsConnection(first: 1) {
-                        edges { node { __typename } }
-                    }
-                }
-            } }
-            """).get("customers");
-        assertThat(customers).hasSize(3);
-        assertThat(inactive).hasSize(2);
-        assertThat(QUERY_COUNT.get())
-            .as("two parents issue as many statements as three")
-            .isEqualTo(threeParents);
-
-        // The same twin with totalCount: the batch's one grouped count is the only addition, so
-        // the totals still do not grow with the number of parents.
-        QUERY_COUNT.set(0);
-        execute("""
-            { customers(active: true) {
-                customerId
-                address {
-                    addressId
-                    occupantsConnection(first: 1) {
-                        edges { node { __typename } }
-                        totalCount
-                    }
-                }
-            } }
-            """);
-        int threeParentsCounted = QUERY_COUNT.get();
-        QUERY_COUNT.set(0);
-        execute("""
-            { customers(active: false) {
-                customerId
-                address {
-                    addressId
-                    occupantsConnection(first: 1) {
-                        edges { node { __typename } }
-                        totalCount
-                    }
-                }
-            } }
-            """);
-        int twoParentsCounted = QUERY_COUNT.get();
-        assertThat(threeParentsCounted)
-            .as("selecting totalCount adds one statement for three parents")
-            .isEqualTo(threeParents + 1);
-        assertThat(twoParentsCounted)
-            .as("and the same one statement for two")
-            .isEqualTo(threeParentsCounted);
+        var customers = (List<Map<String, Object>>) execute("{ customers(active: " + active
+            + ") { customerId address { addressId " + occupants + " } } }").get("customers");
+        assertThat(customers).as("the fixture's active and inactive customers").hasSize(active ? 3 : 2);
+        return QUERY_COUNT.get();
     }
 
     // ===== Composite-PK parent for child interface @asConnection =====
