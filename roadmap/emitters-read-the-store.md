@@ -2495,8 +2495,10 @@ the store is not, each emitter's query being its own.
       regelen for @asConnection". An `@asConnection` from a tenant's row to a global table read the
       global table in the tenant's database, `graphitron_occurrence_connection_rule` not knowing a
       paged list's table, where the same field unpaged is read right; the rule is corrected and not
-      a refusal, the correction on the sidekick's local branch and landing next, run against a
-      database per tenant. The rule does the same for a field to a union or an interface over
+      a refusal, landed as `f87bf1c32` (the sidekick's, breaking): the rule reads the table the
+      nodes' type is bound to, a connection's result naming none, so the page is `UNSCOPED` as the
+      unpaged field is; a page off a handed record was refused already,
+      `CONNECTION_OFF_HANDED_RECORD_UNSUPPORTED`. The rule does the same for a field to a union or an interface over
       global tables (seen in the store, not run); the ruling names `@asConnection` only and the
       correction does not cover them, a union or an interface over several tables having no one
       table to look at, so they are asked of Alf apart: read at the global database where every
