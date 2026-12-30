@@ -792,7 +792,7 @@ consider an sql query a private thing and each emitter should have its own").
     "The generator's key-projection route goes" waited on it. Landed as that closing: a hop supertype
     with a key and a matched subtype and its column pairs, `SORT_KEY_PATH_UNRESOLVED` and
     `ROUTE_AMBIGUOUS` raised at the element, and a routine read's matched path rendered at the root.
-  * **A narrowed inline list is emitted from the store** `open`. Taken up by the R1228 session on 2026-12-29,
+  * **A narrowed inline list is emitted from the store** `done`. Taken up by the R1228 session on 2026-12-29,
     after the single-child flip.
     An inline list an argument besides its `@orderBy` or a `@condition` narrows is the census's
     `NARROWED_LIST` line: the multiset renders no filter yet. It reads the conditions and the
@@ -823,6 +823,22 @@ consider an sql query a private thing and each emitter should have its own").
     "enig. Plan-laget skal dissolves! Det er viktig! Emitters eier sine egne queries. Simplicity rules.":
     the condition method's name is minted emit-side, as `FieldHelperNames` mints the helpers, and
     `ConditionEmitter` and every caller read it there, not through `GeneratedUnits`.
+    Landed 2026-12-30 as one answer-preserving refactor, in two steps as Alf asked ("Hvorfor så mange
+    commits?"): `ProjectionQuery.Narrowing` is read positively and the two negative queries, with
+    `SingleRead` and the `LookupKey` family, are deleted; `NARROWED_LIST` is gone, its seven routine
+    lists on `ROUTINE_STEP`, eleven members and `languageFiltered` now waiting only on their callee
+    unit (`CALLEE_NOT_EMITTED`), and seven rendered (`FanAlpha`, `FanBeta`, `FanItem`, `SessionStore`,
+    `TooWide` emitted). `ConditionNames` mints every condition name, the participant's included, and
+    `RootReadEmitter.Names` holds none; `LookupKeyset` is the root's and the inline read's one keyset; a
+    unit reading the session takes `dsl`, and `ProjectionFlip.ReadsSession` is deleted. `plan` was
+    touched by deletion only. Generated sources are unchanged. Ruling (2) did not land: retiring
+    `LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED` while the walk still renders the inline list in an unflipped
+    unit and every split lookup list would compile a schema whose key column gets the encoded id
+    undecoded. Ruled (Alf, 2026-12-29): "Det er greit å vente med LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED,
+    men burde vi vurdere hvor dyrt det er å flippe bort fra walken for det som blokker oss her først?",
+    then "Ja" to the order: the child load's lookup, a node id down a path, the routine step, before
+    the plan steps. The refusal goes once the units holding such lists flip and the split lookup is
+    the child load's.
   * **A child looked up by keys is loaded by the child load** `open` (R1228 session's, 2026-12-29).
     A `@splitQuery` child whose argument is a `@lookupKey` is loaded by `ChildLoadQuery`, the load
     binding the shared keyset `LookupKeyset`, the one the root and the narrowed inline list call,
