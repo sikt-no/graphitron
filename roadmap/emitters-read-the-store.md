@@ -2535,8 +2535,15 @@ the store is not, each emitter's query being its own.
       `CONNECTION_OFF_HANDED_RECORD_UNSUPPORTED`. The rule does the same for a field to a union or an interface over
       global tables (seen in the store, not run); the ruling names `@asConnection` only and the
       correction does not cover them, a union or an interface over several tables having no one
-      table to look at, so they are asked of Alf apart: read at the global database where every
-      member is global, and refused where the members mix global tables and a tenant's. The
+      table to look at, so they were asked of Alf apart, the planner advising the global database where every
+      member is global and a refusal where the members mix. Alf, 2026-12-30: "En union eller et
+      interface under en tenant rad skal leses videre i den tenant-basen. Dersom raden kommer fra
+      en global database så må vi bruke en dataloader for hver tenant og disse må bruke egne
+      databaser. Dette kan vi avvise enn så lenge." So under a tenant's row the union or interface
+      is read on that tenant's connection, and under a global row one whose members are a tenant's
+      tables is refused for now, wanting a loader per tenant. Not settled by it and asked again:
+      members that are all global tables under a tenant's row, which one global table reads at the
+      default source. The
       correction also refuses two forms accepted before, as their unpaged forms are: a page of a
       global table through a tenant's table (`TENANT_READ_ACROSS_SCOPES`) and a page of a tenant's
       rows under a global row with no key naming the tenant (`UNROUTED_CHILD`), so it lands
