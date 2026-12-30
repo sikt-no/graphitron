@@ -1,0 +1,5 @@
+Reported at the field, the detail naming the member. The schema is valid: the first element of a xref:directives/referenceFor.adoc[`@referenceFor`] path names a key or a table and a `condition` beside it.
+
+A condition beside a key filters the rows that key reaches. On the first element those are the rows reached from the parent's table, and filtering them is not generated yet for a union or an interface whose members sit on tables of their own, so the condition would be dropped and its rows kept.
+
+*Instead.* Write the condition as a first element of its own, `{condition: ...}`, which joins the step on it, or move it onto a later element of the path, where it filters that element's rows.

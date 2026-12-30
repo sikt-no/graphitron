@@ -1,0 +1,46 @@
+# A union or interface whose members sit on tables of their own, reached by a path that starts in a way
+# no load over them reads yet.
+#
+# A list reaching a member through a foreign key the parent's table holds: customer.address_id reaches
+# one address per customer, so Customer.addresses refuses where Customer.located, single-valued, reads
+# it. Rentals and payments hold the key to the customer themselves, so a list of them is read.
+#
+# A condition beside the key of a path's first element: Customer.filtered refuses, where a condition
+# standing alone as the first element, Customer.joined, is how the step is joined.
+
+interface Located { id: Int }
+type AddressP implements Located @table(name: "address") { id: Int @field(name: "address_id") }
+type RentalP implements Located @table(name: "rental") { id: Int @field(name: "rental_id") }
+type PaymentP implements Located @table(name: "payment") { id: Int @field(name: "payment_id") }
+union Dealing = RentalP | PaymentP
+
+type Customer @table(name: "customer") {
+  addresses: [Located!]!
+  located: Located
+  dealings: [Dealing!]!
+  filtered: Located @referenceFor(type: "AddressP", path: [{key: "customer_address_id_fkey",
+    condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures", method: "besideAKey"}}])
+  joined: Located @referenceFor(type: "AddressP", path: [
+    {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ConditionMethodRouteFixtures", method: "customerToAddress"}}])
+}
+
+type Query { customers: [Customer!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code IN ('PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED', 'PARTICIPANT_FIRST_HOP_FILTER_UNSUPPORTED')", rows: """
+  code,                                            coordinate
+  PARTICIPANT_FIRST_HOP_FILTER_UNSUPPORTED,        Customer.filtered
+  PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED, Customer.addresses
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED', 'PARTICIPANT_FIRST_HOP_FILTER_UNSUPPORTED')", rows: """
+  code,                                            detail
+  PARTICIPANT_FIRST_HOP_FILTER_UNSUPPORTED,        AddressP
+  PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED, AddressP
+  """)
+
+# Nothing else on the type is refused: the single-valued field, the list of members holding the key,
+# and the condition standing alone.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site",
+    where: "coordinate IN ('Customer.located', 'Customer.dealings', 'Customer.joined')")

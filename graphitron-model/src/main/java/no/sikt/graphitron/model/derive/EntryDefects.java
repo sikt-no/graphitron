@@ -400,7 +400,7 @@ public final class EntryDefects {
     /**
      * The keys and lift defects' rule, {@link OccurrenceDepthDefects}. The stage raises its other
      * families from rules of their own beside it, {@link #RESULT_SHAPES}, {@link #ROUTINE_RETURNS}, {@link #COLUMNS},
-     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #PIVOT_PARENTS}, {@link #MEMBER_PATHS}, {@link #CHILD_ROUTINES}, {@link #CONNECTIONS}, {@link #HANDED_PARTICIPANTS}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
+     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES}, {@link #ROUTINE_READ_PAYLOADS}, {@link #DML_WRITES}, {@link #SPLIT_QUERIES}, {@link #PIVOT_PARENTS}, {@link #MEMBER_PATHS}, {@link #CHILD_ROUTINES}, {@link #CONNECTIONS}, {@link #HANDED_PARTICIPANTS}, {@link #PARTICIPANT_ROUTES}, {@link #FACET_CARRIERS} and {@link #FACET_REFERENCES}: H2 keeps a parsed copy of a union
      * at every level of its nesting, so no rule nests one deeper than seven.
      */
     public static final Rule DEPTHS = Rule.file("graphitron", "occurrence-depth-defects",
@@ -471,6 +471,15 @@ public final class EntryDefects {
     public static final Rule HANDED_PARTICIPANTS =
         Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_handed_participant_entry_defect_rule");
+
+    /**
+     * A union or interface over participants on tables of their own whose path to a participant starts
+     * in a way no load reads yet: off a key the parent holds, in a list or a connection, or with a
+     * condition beside the first element's key.
+     */
+    public static final Rule PARTICIPANT_ROUTES =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_participant_route_entry_defect_rule");
 
     /** A {@code @splitQuery} that changes nothing, the field's rows being fetched on their own anyway. */
     public static final Rule SPLIT_QUERIES =

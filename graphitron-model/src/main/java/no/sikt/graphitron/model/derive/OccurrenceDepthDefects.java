@@ -33,7 +33,7 @@ public final class OccurrenceDepthDefects {
         EntryDefects.derive(dsl, graph, EntryDefects.DEPTHS, EntryDefects.RESULT_SHAPES, EntryDefects.ROUTINE_RETURNS,
             EntryDefects.COLUMNS, EntryDefects.NEEDS, EntryDefects.FILTERS,
             EntryDefects.ROUTINE_WRITES, EntryDefects.ROUTINE_READ_PAYLOADS, EntryDefects.DML_WRITES, EntryDefects.SPLIT_QUERIES, EntryDefects.PIVOT_PARENTS, EntryDefects.MEMBER_PATHS,
-            EntryDefects.CHILD_ROUTINES, EntryDefects.CONNECTIONS, EntryDefects.HANDED_PARTICIPANTS,
+            EntryDefects.CHILD_ROUTINES, EntryDefects.CONNECTIONS, EntryDefects.HANDED_PARTICIPANTS, EntryDefects.PARTICIPANT_ROUTES,
             EntryDefects.FACET_CARRIERS,
             EntryDefects.FACET_REFERENCES);
     }

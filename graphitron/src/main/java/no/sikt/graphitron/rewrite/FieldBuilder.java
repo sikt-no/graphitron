@@ -6411,11 +6411,9 @@ class FieldBuilder {
      * route carrying a condition ({@link On.Predicate}) hop. Both arms are emittable
      * by {@code MultiTablePolymorphicEmitter} in all three cardinality forms.
      *
-     * <p><b>Gap C.</b> Once the correlation is resolved, a list/connection-cardinality field
-     * whose parent side reads a column off the parent/hub table's own key range gets a DEFERRED
-     * rejection: see {@link #parentHoldsFkListReject}. This is the one shape left
-     * unclosed here (a parent-holds-FK participant batched through the DataLoader key would emit
-     * {@code parentInput.field("<fk-col>")} returning null); every other shape classifies.
+     * <p>A list over a participant reached by a key the parent holds, and a condition beside a first
+     * hop's key, are refused by the store before the walk reads the field; see
+     * {@link #requireKeyOnParentSingleValued}.
      */
     private ParticipantRouteOutcome classifyParticipantRoute(boolean explicit, boolean isList,
             BuildContext.ParsedPath parsed,
@@ -6433,25 +6431,11 @@ class FieldBuilder {
                     + " land on that participant's table, which the store refuses as NO_ROUTE_TO_TARGET"
                     + " before the walk reads it");
             }
-            // Hop-0 filter() reject: a {key:, condition:} (or {table:, condition:}) element heading the
-            // path carries a filter whose source parameter is the parent table, but on a multi-table
-            // child field the parent side never enters the branch as a joined SQL alias — correlation is
-            // value-bound against parentRecord (single) / parentInput (batched). So there is nothing to
-            // bind the filter's first argument against. Neither carrier arm emits it: KeyTupleWhere holds
-            // only the FK column pairs (the filter is dropped entirely), and JoinedCorrelation's
-            // hopFilterTerms reads only intermediate hops (i>=1). Both are silent wrong data — rows the
-            // authored filter should exclude survive. Reject; a pure {condition:} hop-0 route (which
-            // joins the parent alias) or an intermediate-hop filter is the emittable surface.
-            // Mirrors the single-table OnParentJoin "hop-0 condition: filter has no parent table" reject.
             if (!parsed.elements().isEmpty()
                     && parsed.elements().get(0) instanceof JoinStep.Hop hop0 && hop0.filter() != null) {
-                return ParticipantRouteOutcome.fail(Rejection.structural(
-                    "@referenceFor route for participant '" + type + "' carries a filter "
-                    + "(a condition: alongside a key:/table:) on its first hop. On a multi-table "
-                    + "interface/union child field the parent side of the first hop correlates by value, "
-                    + "not a joined alias, so the filter's parent-table source parameter has nothing to "
-                    + "bind against and would be silently dropped. Express the correlation as a pure "
-                    + "{condition:} first hop, or move the filter onto a later (intermediate) hop."));
+                throw new IllegalStateException("@referenceFor route for participant '" + type + "' carries a"
+                    + " condition beside the key of its first hop, which the store refuses as"
+                    + " PARTICIPANT_FIRST_HOP_FILTER_UNSUPPORTED before the walk reads it");
             }
             // Single-hop FK: correlation is a key-tuple WHERE against the parent's bound key values,
             // no joins. Everything else (a multi-hop FK chain, or a route carrying a
@@ -6476,55 +6460,31 @@ class FieldBuilder {
                 + "which the path parser never infers"));
             correlation = new no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere(pairs);
         }
-        Rejection gapC = parentHoldsFkListReject(isList, correlation, tb, parentTable);
-        if (gapC != null) return ParticipantRouteOutcome.fail(gapC);
+        requireKeyOnParentSingleValued(isList, correlation, tb, parentTable);
         return ParticipantRouteOutcome.ok(correlation);
     }
 
     /**
-     * Gap C guard. A list/connection-cardinality multi-table polymorphic child field whose
-     * resolved correlation reads a parent-side column outside the parent/hub table's primary key
-     * (a {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere} slot or a
-     * {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation} FK hop-0 slot
-     * with an off-key {@code sourceSide()}) gets a {@link Rejection#deferred},
-     * naming the participant and the FK column. A condition hop-0 correlates on the parent's bound key
-     * ({@code parentKeyBoundWhere} / {@code parentInputKeyPredicate}) and is exempt; a lateral hop
-     * cannot head a {@code @referenceFor} path, so neither reads an off-key parent column.
-     *
-     * <p>Single cardinality is served by projection (gap A: the parent-side column is force-projected
-     * onto the parent SELECT via the {@code ParentRowDemand} capability), so the guard fires only on
-     * {@code isList}. The batched forms correlate the branch to a {@code parentInput VALUES} table
-     * aliased to the bound-key names only, so a parent-holds-FK participant would emit
-     * {@code parentInput.field("<fk-col>")} returning null; carrying correlation columns through the
-     * DataLoader key is the deferred capability work. A parent-holds-FK participant is single-valued (at most
-     * one parent row per child), so the message steers toward single cardinality.
-     *
-     * <p>The invariant (a list-cardinality correlation with a non-key parent side) is representable in
-     * the model, so the enforcer is {@link #resolveChildPolymorphicJoinPaths} remaining the sole
-     * producer of {@code ParticipantCorrelation}; a pipeline test pins the rejection. Returns
-     * {@code null} when the shape is not this deferred case.
+     * A list or connection whose correlation reads a parent-side column outside the parent table's
+     * primary key reaches a participant through a foreign key the parent holds, which the store refuses
+     * as {@code PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED} before the walk reads the field. A
+     * condition first hop correlates on the parent's bound key and is exempt.
      */
-    private Rejection parentHoldsFkListReject(boolean isList,
+    private static void requireKeyOnParentSingleValued(boolean isList,
             no.sikt.graphitron.rewrite.model.ParticipantCorrelation correlation,
             ParticipantRef.TableBound tb, TableRef parentTable) {
-        if (!isList) return null;
+        if (!isList) return;
         On hop0On = switch (correlation) {
             case no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere k -> k.on();
             case no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation jc ->
                 ((JoinStep.Hop) jc.hops().get(0)).on();
         };
-        if (!(hop0On instanceof On.ColumnPairs cp)) return null;
+        if (!(hop0On instanceof On.ColumnPairs cp)) return;
         var pkColumns = new java.util.HashSet<>(parentTable.primaryKeyColumns());
-        var offKey = cp.sourceSideColumns().stream().filter(c -> !pkColumns.contains(c)).toList();
-        if (offKey.isEmpty()) return null;
-        String cols = offKey.stream().map(ColumnRef::sqlName).collect(Collectors.joining(", "));
-        return Rejection.deferred(
-            "participant '" + tb.typeName() + "' correlates through a foreign key held "
-            + "on the parent/hub table '" + parentTable.tableName() + "' (parent-side column(s) " + cols
-            + " outside its primary key). A parent-holds-FK participant is single-valued (at most one "
-            + "row per parent), so it is served at single cardinality; batching it through the "
-            + "DataLoader key is not yet supported. Make the field single-valued, or await batched "
-            + "parent-holds-FK correlation support.");
+        if (cp.sourceSideColumns().stream().allMatch(pkColumns::contains)) return;
+        throw new IllegalStateException("participant '" + tb.typeName() + "' is reached through a foreign key"
+            + " held on '" + parentTable.tableName() + "' in a list, which the store refuses as"
+            + " PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED before the walk reads it");
     }
 
     /**

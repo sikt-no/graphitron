@@ -1,0 +1,5 @@
+Reported at the field, the detail naming the member. The schema is valid: the path is a foreign key the parent's table holds, as a customer's `address_id` reaching its address.
+
+Such a key reaches at most one of the member's rows for each parent, so a single-valued field reads it. A list or a connection reads every parent's members at once, and reading a member through a key the parent holds that way is not generated yet.
+
+*Instead.* Make the field single-valued, or reach the member by a key its own table holds. See xref:../how-to/polymorphic-types.adoc[How-to: Polymorphic types].
