@@ -1311,11 +1311,18 @@ consider an sql query a private thing and each emitter should have its own").
         9.4 fails in the database, a subquery of more than one row, and the load fails in Java with
         `TooManyRowsException`, so graphitron's default handler shows the client the same masked
         error and a handler matching on the class sees another. No row was seeded, `Store.contact`
-        holding the case of exactly one. Step 0 is so done. Landing 2 then, in order: `Load` sealed,
-        one table or several, the branches shared with `RootQuery.MultiTable` and the second stage
-        through `ParticipantLookupEmitter`; connections over participants with 9.4.4's cursor and
-        order, held by R1279's baseline test with its expectations read off the tag,
-        `TABLE_PARTICIPANTS` and the walk's batched connection arm deleted.
+        holding the case of exactly one. Step 0 is so done. The walk's two refusals in the way of
+        landing 2 are stored defects (`078e3ae69e`), refusals still and nothing widened, on the
+        planner's advice and not Alf's word: `PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED`, a
+        list or connection whose path to a participant leaves the parent's table outside the row
+        key, and `PARTICIPANT_FIRST_HOP_FILTER_UNSUPPORTED`, a condition beside key and table in the
+        first element. `FieldBuilder`'s checks stay as invariants naming the codes, and five walk
+        tests are deleted. Landing 2 then, in order, after the R1228 session's "A child looked up by
+        keys is loaded by the child load", which it is built on: `Load` sealed, one table or
+        several, the branches shared with `RootQuery.MultiTable` and the second stage through
+        `ParticipantLookupEmitter`; connections over participants with 9.4.4's cursor and order,
+        held by R1279's baseline test with its expectations read off the tag, `TABLE_PARTICIPANTS`
+        and the walk's batched connection arm deleted.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per
