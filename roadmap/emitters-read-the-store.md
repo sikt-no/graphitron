@@ -1324,7 +1324,18 @@ consider an sql query a private thing and each emitter should have its own").
         several, the branches shared with `RootQuery.MultiTable` and the second stage through
         `ParticipantLookupEmitter`; connections over participants with 9.4.4's cursor and order,
         held by R1279's baseline test with its expectations read off the tag, `TABLE_PARTICIPANTS`
-        and the walk's batched connection arm deleted.
+        and the walk's batched connection arm deleted. Its first step is in (`e844547e2a`): `Load`
+        holds a sealed `Reads`, `OneTable` or `OnTables`, the participants as `RootQuery.Branch` and
+        a path. Two departures from the first proposal, both agreed with the architect: the second
+        stage keeps a lookup of its own, `ParticipantLookupEmitter` being shaped for joined-table
+        participants and its reuse turning a row that vanishes between the statements from nothing
+        into a row of nulls; and `PageValues` keeps `OnTables` with no table of its own, four
+        readers calling `page()` for every load. Owed with connections, on the architect's word: the
+        order, type name then key in the database's comparison, stands as data as
+        `RootQuery.MultiTable` has `Ordered`, not written into the emitter; and table, condition and
+        dispatch may move from `PageValues` to a sealed component where connections make it worth
+        it. The order is 9.4's by Alf's ruling above and not the stored rank, which orders the
+        branches inside the query alone; an order by rank would be a new generation under R1279.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per
