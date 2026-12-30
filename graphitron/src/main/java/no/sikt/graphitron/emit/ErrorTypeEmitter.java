@@ -1,23 +1,23 @@
-package no.sikt.graphitron.rewrite.generators.util;
+package no.sikt.graphitron.emit;
 
 import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
-import no.sikt.graphitron.plan.GeneratedUnits;
+import no.sikt.graphitron.emit.ErrorFieldQuery.Field;
+import no.sikt.graphitron.emit.ErrorFieldQuery.Value;
 import no.sikt.graphitron.render.CatalogRefs;
-import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
-import no.sikt.graphitron.rewrite.model.ErrorFieldRead;
-import no.sikt.graphitron.rewrite.model.GraphitronType;
 
 import javax.lang.model.element.Modifier;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * Generates the per-{@code @error}-type {@code <ErrorType>Fetchers} class, carrying the
- * {@code path} and {@code message} reads as named {@code public static} methods. The schema's
- * {@code registerFetchers} wiring references {@code <ErrorType>Fetchers::path} /
- * {@code ::message} in place of the inline lambdas previously emitted by
- * {@code GraphitronSchemaClassGenerator}.
+ * {@code path} and {@code message} reads as named {@code public static} methods, and the statements
+ * registering a fetcher for each of the type's fields ({@link #registrations}). What the fields are is
+ * {@link ErrorFieldQuery}'s.
  *
  * <p>An {@code @error} type declares the required {@code path: [String!]!} / {@code message: String!}
  * and may declare extra fields. The source object can be a {@code Throwable} (no
@@ -29,11 +29,8 @@ import java.util.List;
  * an error in a payload's errors list answers the payload field's path, alias and list indices
  * included. The walk reads only graphql-java's step info, so every shape an {@code @error} object
  * can land in gets the one answer and the non-null contract holds regardless of handler kind.
- * An extra field is read at runtime by
- * graphql-java's {@code PropertyDataFetcher} on its accessor base, registered by
- * {@code GraphitronSchemaClassGenerator} and not through this class, with one exception: a field
- * carrying {@code @nodeId} has to encode what that read yielded, and a bare
- * {@code PropertyDataFetcher} has nowhere to put the encode, so its read is reified here too.
+ * Any other field is graphql-java's {@code PropertyDataFetcher} read of the name the field reads by,
+ * encoded where the field is a node id.
  *
  * <p>{@code message} resolves in two arms, in this order:
  *
@@ -44,8 +41,8 @@ import java.util.List;
  *       own message where the handler has none or no handler of this type claimed it, and hands
  *       it to {@code ErrorRouter.clientMessage}, which returns it unless the consumer's
  *       {@code FetcherErrorResponse} replaces it at runtime; a {@code null} default, an exception
- *       with no message, becomes {@link ConnectionRuntimeClassGenerator#GENERIC_ERROR_MESSAGE}
- *       there, not here. The body is the same whatever the type's handlers are.</li>
+ *       with no message, becomes the generic error message there, not here. The body is the same
+ *       whatever the type's handlers are.</li>
  *   <li>The {@code GraphQLError} arm, {@code ge.getMessage()}, reached only by a source that is not
  *       a {@code Throwable}. This is the validation path:
  *       {@code ConstraintViolations.toGraphQLError} puts {@code GraphQLError} instances in the
@@ -71,7 +68,7 @@ import java.util.List;
  * the rule it shares, so an {@code @outbox(on: ERROR)} companion reading a claimed error's field
  * reads what the response shows.
  */
-public final class ErrorTypeFetcherClassGenerator {
+public final class ErrorTypeEmitter {
 
     /** The name of the named read of one declared field: the field's name and {@code Of}. */
     public static String readMethodName(String field) {
@@ -84,46 +81,54 @@ public final class ErrorTypeFetcherClassGenerator {
     private static final ClassName THROWABLE     = ClassName.get(Throwable.class);
     private static final ClassName STRING_CN     = ClassName.get(String.class);
     private static final ClassName PROPERTY_FETCHER = ClassName.get("graphql.schema", "PropertyDataFetcher");
+    private static final ClassName FIELD_COORDINATES = ClassName.get("graphql.schema", "FieldCoordinates");
     private static final ClassName ENV_IMPL = ClassName.get("graphql.schema", "DataFetchingEnvironmentImpl");
 
-    private ErrorTypeFetcherClassGenerator() {}
+    private ErrorTypeEmitter() {}
 
     /**
-     * Renders one {@code @error} type's fetchers class; membership is the type-unit relation's
-     * {@code @error} fetchers row, and {@code errorRouter} is the ref that row carries, the address
-     * the {@code message} body names besides its own. This method builds the fixed method pair for
-     * the type the row names.
+     * The generated classes the output calls into: the error router, its mapping interface, the node id
+     * encoder, and the fetchers class of an {@code @error} type, by its name.
      */
-    public static TypeSpec generateFor(GraphitronType.ErrorType et,
-            ClassName errorRouter, List<ErrorFieldRead> fieldReads) {
-        return generateFor(et, errorRouter, fieldReads, List.of(), "");
+    public record Runtime(ClassName errorRouter, ClassName mapping, ClassName nodeIdEncoder,
+                          Function<String, ClassName> fetchers) {
+        public Runtime {
+            Objects.requireNonNull(errorRouter, "errorRouter");
+            Objects.requireNonNull(mapping, "mapping");
+            Objects.requireNonNull(nodeIdEncoder, "nodeIdEncoder");
+            Objects.requireNonNull(fetchers, "fetchers");
+        }
     }
 
     /**
-     * {@link #generateFor(GraphitronType.ErrorType, ClassName, List)}, with the type's
-     * constant construct fields: each a {@code static final} instance of the record the construct
-     * builds, in {@code outputPackage}, made of its texts, its named read returning that instance and
-     * its fetcher delegating to the read, so a field's response and an outbox reading it agree.
+     * The fetchers class of the {@code @error} type {@code typeName}, whose fields are {@code fields}
+     * and whose constant construct fields are {@code constants}: each a {@code static final} instance of
+     * the record the construct builds, in {@code outputPackage}, made of its texts, its named read
+     * returning that instance and its fetcher delegating to the read, so a field's response and an
+     * outbox reading it agree.
      */
-    public static TypeSpec generateFor(GraphitronType.ErrorType et,
-            ClassName errorRouter, List<ErrorFieldRead> fieldReads,
-            List<no.sikt.graphitron.emit.ConstructEmission.Constant> constants, String outputPackage) {
-        var cls = TypeSpec.classBuilder(et.name() + GeneratedUnits.FETCHERS_SUFFIX)
+    public static TypeSpec render(String typeName, List<Field> fields, List<ConstructEmission.Constant> constants,
+                                  Runtime runtime, String outputPackage) {
+        var cls = TypeSpec.classBuilder(runtime.fetchers().apply(typeName).simpleName())
             .addModifiers(Modifier.PUBLIC)
             .addMethod(pathMethod())
             .addMethod(pathAtMethod())
             .addMethod(messageMethod())
-            .addMethod(messageOfMethod(et, errorRouter));
+            .addMethod(messageOfMethod(typeName, runtime));
         cls.addMethod(pathOfMethod());
         boolean readsProperty = false;
-        for (var read : fieldReads) {
-            if (read instanceof ErrorFieldRead.SourceAccessor accessor) {
-                readsProperty = true;
-                if (accessor.wire() instanceof CallSiteCompaction.NodeIdEncodeKeys encode) {
-                    cls.addMethod(encodedFieldMethod(accessor));
-                    cls.addMethod(encodedFieldReadMethod(accessor, encode));
-                } else {
-                    cls.addMethod(accessorReadMethod(accessor));
+        for (var field : fields) {
+            switch (field.value()) {
+                case Value.Synthesised ignored -> { }
+                case Value.Property property -> {
+                    readsProperty = true;
+                    cls.addMethod(fieldMethod(field.fieldName()));
+                    cls.addMethod(propertyReadMethod(field.fieldName(), property));
+                }
+                case Value.Id id -> {
+                    readsProperty = true;
+                    cls.addMethod(fieldMethod(field.fieldName()));
+                    cls.addMethod(encodedFieldReadMethod(field.fieldName(), id, runtime));
                 }
             }
         }
@@ -135,21 +140,40 @@ public final class ErrorTypeFetcherClassGenerator {
     }
 
     /**
+     * The {@code codeRegistry.dataFetcher(...)} statements of the {@code @error} type {@code typeName},
+     * one per field, each naming the method of its fetchers class.
+     */
+    public static CodeBlock registrations(String typeName, List<Field> fields,
+                                          List<ConstructEmission.Constant> constants, Runtime runtime) {
+        var fetchers = runtime.fetchers().apply(typeName);
+        var code = CodeBlock.builder();
+        fields.forEach(field -> code.add(registration(typeName, field.fieldName(), fetchers)));
+        constants.forEach(constant -> code.add(registration(typeName, constant.field(), fetchers)));
+        return code.build();
+    }
+
+    /** The statement registering {@code fetchers}' method of the field's name as its fetcher. */
+    private static CodeBlock registration(String typeName, String fieldName, ClassName fetchers) {
+        return CodeBlock.builder().addStatement("codeRegistry.dataFetcher($T.coordinates($S, $S), $T::$L)",
+            FIELD_COORDINATES, typeName, fieldName, fetchers, fieldName).build();
+    }
+
+    /**
      * Adds each constant construct field of an {@code @error} type to its fetchers class {@code cls}:
      * a {@code static final} instance of the record the construct builds, in {@code outputPackage},
      * made of its texts; the field's named read ({@link #readMethodName}) returning it, whatever the
      * error; and its fetcher delegating to the read, as the type's other fields do.
      */
     public static void addConstants(TypeSpec.Builder cls,
-            List<no.sikt.graphitron.emit.ConstructEmission.Constant> constants, String outputPackage) {
+            List<ConstructEmission.Constant> constants, String outputPackage) {
         for (var constant : constants) {
-            var record = no.sikt.graphitron.emit.ProjectionEmitter.constructRecordClass(outputPackage,
+            var record = ProjectionEmitter.constructRecordClass(outputPackage,
                 constant.type().name());
             String constantName = constantFieldName(constant.field());
             cls.addField(com.palantir.javapoet.FieldSpec.builder(record, constantName,
                     Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
-                .initializer("new $T($L)", record, com.palantir.javapoet.CodeBlock.join(
-                    constant.texts().stream().map(text -> com.palantir.javapoet.CodeBlock.of("$S", text)).toList(),
+                .initializer("new $T($L)", record, CodeBlock.join(
+                    constant.texts().stream().map(text -> CodeBlock.of("$S", text)).toList(),
                     ", "))
                 .build());
             cls.addMethod(MethodSpec.methodBuilder(constant.field())
@@ -175,57 +199,38 @@ public final class ErrorTypeFetcherClassGenerator {
         return field.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toUpperCase(java.util.Locale.ROOT) + "_VALUE";
     }
 
-    /**
-     * An extra field carrying {@code @nodeId}: read the accessor through graphql-java's own
-     * property machinery, then encode. Reified here rather than registered as a bare
-     * {@code PropertyDataFetcher} because there is no seam on that fetcher to apply the encode to,
-     * and the read itself is graphql-java's either way.
-     *
-     * <p>{@code throws Exception} because {@code PropertyDataFetcher.get} declares it;
-     * {@code DataFetcher.get} declares it too, so the method reference the registration emits is
-     * still a {@code DataFetcher}. The null test is on the value rather than on the id: a source
-     * that carries no key has an absent field, never an id encoding the absence.
-     */
-    private static MethodSpec encodedFieldMethod(ErrorFieldRead.SourceAccessor accessor) {
-        return MethodSpec.methodBuilder(accessor.sdlFieldName())
+    /** The fetcher of a field read off the error, delegating to the field's named read. */
+    private static MethodSpec fieldMethod(String fieldName) {
+        return MethodSpec.methodBuilder(fieldName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(Object.class)
             .addParameter(ENV, "env")
-            .addException(Exception.class)
-            .addStatement("return $L(env.getSource(), env)", readMethodName(accessor.sdlFieldName()))
+            .addStatement("return $L(env.getSource(), env)", readMethodName(fieldName))
             .build();
     }
 
-    /** The named read behind {@link #encodedFieldMethod}: the accessor's value, encoded. */
-    private static MethodSpec encodedFieldReadMethod(ErrorFieldRead.SourceAccessor accessor,
-            CallSiteCompaction.NodeIdEncodeKeys encode) {
-        var keyType = CatalogRefs.columnType(encode.encodeMethod().paramSignature().get(0));
-        return MethodSpec.methodBuilder(readMethodName(accessor.sdlFieldName()))
+    /** The property's value encoded, a source carrying no key answering {@code null} and no id. */
+    private static MethodSpec encodedFieldReadMethod(String fieldName, Value.Id id, Runtime runtime) {
+        var keyType = CatalogRefs.columnType(id.node().keyColumns().get(0));
+        return namedRead(fieldName)
+            .addStatement("$T key = ($T) $L", keyType, keyType, propertyRead(id.name()))
+            .addStatement("return key == null ? null : $T.$L(key)", runtime.nodeIdEncoder(),
+                NodeIdHelperNames.encode(id.node().typeName()))
+            .build();
+    }
+
+    /** The property's value as it is. */
+    private static MethodSpec propertyReadMethod(String fieldName, Value.Property property) {
+        return namedRead(fieldName).addStatement("return $L", propertyRead(property.name())).build();
+    }
+
+    private static MethodSpec.Builder namedRead(String fieldName) {
+        return MethodSpec.methodBuilder(readMethodName(fieldName))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(Object.class)
             .addParameter(Object.class, "source")
             .addParameter(ENV, "env")
-            .addStatement("$T key = ($T) $L", keyType, keyType, propertyRead(accessor))
-            .addStatement("return key == null ? null : $T.$L(key)",
-                encode.encodeMethod().encoderClass(), encode.encodeMethod().methodName())
-            .addJavadoc("The {@code $L} of {@code source}, as the response reads it.\n", accessor.sdlFieldName())
-            .build();
-    }
-
-    /**
-     * The named read of an extra field the schema registers as graphql-java's
-     * {@code PropertyDataFetcher} on its accessor base: the same fetcher, over an environment whose
-     * source is {@code source}.
-     */
-    private static MethodSpec accessorReadMethod(ErrorFieldRead.SourceAccessor accessor) {
-        return MethodSpec.methodBuilder(readMethodName(accessor.sdlFieldName()))
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(Object.class)
-            .addParameter(Object.class, "source")
-            .addParameter(ENV, "env")
-            .addStatement("return $L", propertyRead(accessor))
-            .addJavadoc("The {@code $L} of {@code source}, as the response reads it.\n", accessor.sdlFieldName())
-            .build();
+            .addJavadoc("The {@code $L} of {@code source}, as the response reads it.\n", fieldName);
     }
 
     /**
@@ -252,9 +257,9 @@ public final class ErrorTypeFetcherClassGenerator {
             .build();
     }
 
-    /** graphql-java's property read of {@code accessor} off {@code source}, its checked failure unchecked. */
-    private static com.palantir.javapoet.CodeBlock propertyRead(ErrorFieldRead.SourceAccessor accessor) {
-        return com.palantir.javapoet.CodeBlock.of("readProperty($S, source, env)", accessor.accessorBase());
+    /** graphql-java's read of the property {@code name} off {@code source}, its checked failure unchecked. */
+    private static CodeBlock propertyRead(String name) {
+        return CodeBlock.of("readProperty($S, source, env)", name);
     }
 
     private static MethodSpec pathMethod() {
@@ -307,9 +312,7 @@ public final class ErrorTypeFetcherClassGenerator {
             .build();
     }
 
-    private static MethodSpec messageOfMethod(GraphitronType.ErrorType et, ClassName errorRouter) {
-        var mapping = errorRouter.nestedClass(
-            no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator.MAPPING_INTERFACE);
+    private static MethodSpec messageOfMethod(String typeName, Runtime runtime) {
         return MethodSpec.methodBuilder(readMethodName("message"))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(Object.class)
@@ -318,12 +321,13 @@ public final class ErrorTypeFetcherClassGenerator {
             .addJavadoc("The {@code message} of {@code src}, as the response reads it; {@code env} supplies the\n"
                 + "request's context and is handed to a configured {@code FetcherErrorResponse}. For a\n"
                 + "{@code Throwable} it is the {@code description:} of the handler of {@code $L} that claimed\n"
-                + "it, or its own message where that handler has none.\n", et.name())
+                + "it, or its own message where that handler has none.\n", typeName)
             .beginControlFlow("if (src instanceof $T thr)", THROWABLE)
-            .addStatement("$T claimed = $T.claimedAs($S, thr, env.getGraphQlContext())", mapping, errorRouter, et.name())
+            .addStatement("$T claimed = $T.claimedAs($S, thr, env.getGraphQlContext())", runtime.mapping(),
+                runtime.errorRouter(), typeName)
             .addStatement("$T description = claimed == null ? null : claimed.description()", STRING_CN)
             .addStatement("return $T.clientMessage(thr, description != null ? description : thr.getMessage(), env)",
-                errorRouter)
+                runtime.errorRouter())
             .endControlFlow()
             .beginControlFlow("if (src instanceof $T ge)", GRAPHQL_ERROR)
             .addStatement("return ge.getMessage()")

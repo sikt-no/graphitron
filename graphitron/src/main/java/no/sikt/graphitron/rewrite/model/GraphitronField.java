@@ -55,8 +55,8 @@ public sealed interface GraphitronField
     }
 
     /**
-     * A field the store owns whole: a {@code @service} field, generated from the store and judged by
-     * the store's defects alone. The classified model takes nothing from it, so it carries no service
+     * A field the store owns whole, a {@code @service} field or an {@code @error} type's, generated from
+     * the store and judged by the store's defects alone. The classified model takes nothing from it, so it carries no service
      * data and raises no error; whether it has a fetcher is the store's to say
      * ({@link no.sikt.graphitron.rewrite.FetcherOwnership}).
      *

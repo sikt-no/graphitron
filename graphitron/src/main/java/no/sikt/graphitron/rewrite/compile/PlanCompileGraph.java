@@ -210,6 +210,7 @@ public final class PlanCompileGraph {
             addDeleteEdges();
             addUpdateEdges();
             addHandedChildEdges();
+            addErrorFieldEdges();
             addChildLoadEdges();
             addParticipantRootEdges();
             addFetcherEdgeRows();
@@ -899,6 +900,17 @@ public final class PlanCompileGraph {
                     case no.sikt.graphitron.emit.HandedChildQuery.Read.Id id ->
                         precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));
                     case no.sikt.graphitron.emit.HandedChildQuery.Read.Errors errors -> { }
+                }
+            }
+        }
+
+        /** An {@code @error} type's fetchers class encodes, through the encoder, an id its error's getter answers the key of. */
+        private void addErrorFieldEdges() {
+            var errorFields = no.sikt.graphitron.emit.ErrorFieldQuery.read(store);
+            for (var row : plan.typeUnits().errorFetchers()) {
+                var fields = errorFields.byType().getOrDefault(row.typeName(), List.of());
+                if (fields.stream().anyMatch(f -> f.value() instanceof no.sikt.graphitron.emit.ErrorFieldQuery.Value.Id)) {
+                    precise(row.unit(), require(GlobalUnitKind.NODE_ID_ENCODER));
                 }
             }
         }

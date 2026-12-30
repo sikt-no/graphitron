@@ -1,0 +1,42 @@
+# Where an @error type's fields come from. path and message are Graphitron's own; any other field is a
+# property of the matched error, by its @field(name:) or else its own name, and one carrying
+# @nodeId(typeName:) encodes the key that property holds. A field a @construct of texts builds reads
+# nothing of the error. FilmLookupInvalidIdException's getAttemptedId answers an Integer, as film_id is.
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node { id: ID! title: String }
+
+type Named { nb: String en: String }
+
+type FilmInvalid @error(handlers: [{handler: GENERIC, className: "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException"}]) {
+  path: [String!]!
+  message: String!
+  localizedMessage: String
+  attempted: Int @field(name: "attemptedId")
+  attemptedFilm: ID @nodeId(typeName: "Film") @field(name: "attemptedId")
+  name: Named @construct(argMapping: """nb: "Ugyldig", en: "Invalid" """)
+}
+
+type FilmLookupPayload { title: String errors: [FilmInvalid] }
+
+type Query {
+  filmLookup(id: Int!): FilmLookupPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmLookupService", method: "lookup"})
+}
+
+extend schema @expectEquals(relation: "graphitron_field", where: "type_name = 'FilmInvalid'", rows: """
+  field_name,       bound_name
+  path,             path
+  message,          message
+  localizedMessage, localizedMessage
+  attempted,        attemptedId
+  attemptedFilm,    attemptedId
+  name,             name
+  """)
+
+extend schema @expectEquals(relation: "graphitron_binding_claim",
+    where: "coordinate LIKE 'FilmInvalid.%' AND kind = 'NODE_ID'", rows: """
+  coordinate,                kind,    named
+  FilmInvalid.attemptedFilm, NODE_ID, Film
+  """)

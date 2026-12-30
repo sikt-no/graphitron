@@ -167,7 +167,7 @@ Since it is per handler, only entries that can *match* carry one. A `{handler: V
 
 Every `@error` type's `path: [String!]!` and `message: String!` slots get synthesised data fetchers. The slots are matched by *name*; an `@error` type without one of them is rejected at classify time.
 
-`path:` answers the response path of the field whose payload holds the error (`ErrorTypeFetcherClassGenerator.pathMethod`; the schema class only wires the `<ErrorType>Fetchers::path` reference). It uses the field's alias when the query gives one, and carries a list index when the payload hangs off an element of a list: a child `@service` payload under the second of a list of films answers `["films", "1", "<childField>"]`.
+`path:` answers the response path of the field whose payload holds the error. It uses the field's alias when the query gives one, and carries a list index when the payload hangs off an element of a list: a child `@service` payload under the second of a list of films answers `["films", "1", "<childField>"]`.
 
 A `GraphQLError` that carries its own path keeps it. Two producers build one: Bean Validation (`ConstraintViolations.toGraphQLError` records each violation's input path) and the column-length check before a `@mutation` write (see above), so their per-element input paths survive intact. A `GraphQLError` with no path, such as graphitron's own `GraphitronClientException` claimed by a handler, answers the holder like any other exception.
 

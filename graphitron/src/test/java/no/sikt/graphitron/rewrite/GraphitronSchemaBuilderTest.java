@@ -2598,25 +2598,6 @@ class GraphitronSchemaBuilderTest {
                 var f = (RecordReadField) schema.field("FilmDetailsRating", "rating");
                 assertThat(f.locator()).isInstanceOf(ValueLocator.JavaAccessor.class);
                 assertThat(f.compaction()).isInstanceOf(CallSiteCompaction.Direct.class);
-            }),
-
-        ERROR_TYPE_FIELD(
-            "an enum field on an @error type (a DefaultRead off the matched source) -> Direct",
-            TEXT_RATING_ENUM + """
-            type ValidationErr @error(handlers: [{handler: VALIDATION}]) {
-                path: [String!]! message: String! rating: TextRating
-            }
-            union SakError = ValidationErr
-            type FilmRecordPayload { title: String @field(name: "TITLE") errors: [SakError] }
-            type Query {
-                film: FilmRecordPayload
-                    @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "getFilm"})
-            }
-            """,
-            schema -> {
-                var f = (RecordReadField) schema.field("ValidationErr", "rating");
-                assertThat(f.locator()).isInstanceOf(ValueLocator.DefaultRead.class);
-                assertThat(f.compaction()).isInstanceOf(CallSiteCompaction.Direct.class);
             });
 
         final String sdl;
@@ -5140,14 +5121,6 @@ class GraphitronSchemaBuilderTest {
     void errorTypeClassification(ErrorTypeCase tc) {
         tc.assertions.accept(build(tc.sdl));
     }
-
-    // ===== Fields on @error parents =====
-
-    // The `@error parent path/message -> RecordReadField (DefaultRead)` verdict lives in the
-    // spec-by-example corpus (the `error-field` corpus document, MyError.path /
-    // MyError.message); both fields resolve off the developer-supplied @error class via
-    // graphql-java's default PropertyDataFetcher. No ErrorFieldCase enum exists here; the
-    // RecordReadField leaf is also covered by the slot-asserting record cases above.
 
     // ===== Errors-shaped fields lifting from PolymorphicReturnType to ErrorsField =====
 

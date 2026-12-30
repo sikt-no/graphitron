@@ -107,7 +107,7 @@ public class TypeFetcherGenerator {
             String outputPackage,
             no.sikt.graphitron.plan.LauncherRelation launchers,
             List<no.sikt.graphitron.command.TypeUnitCommand.FetchersUnit> rows,
-            List<no.sikt.graphitron.command.TypeUnitCommand.ErrorFetchersUnit> errorRows,
+            no.sikt.graphitron.emit.ErrorFieldQuery.Rows errorFields,
             no.sikt.graphitron.emit.RoutineWriteQuery.Rows routineWrites,
             no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
             no.sikt.graphitron.emit.ErrorChannelRelation errorChannels,
@@ -137,7 +137,7 @@ public class TypeFetcherGenerator {
         var reach = schema.nestingReach();
         var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs(),
             childLoads, heldReads, nestingFetchers, rootFrames.participants().keySet());
-        var result = new ArrayList<TypeSpec>(rows.size() + errorRows.size());
+        var result = new ArrayList<TypeSpec>(rows.size() + errorFields.byType().size());
         for (var row : rows) {
             var type = schema.type(row.typeName());
             // A type a @construct builds hosts only the reads of its record's components, which the
@@ -193,19 +193,9 @@ public class TypeFetcherGenerator {
                     nestingFetchers, heldReads));
             }
         }
-        for (var row : errorRows) {
-            if (!(schema.type(row.typeName()) instanceof GraphitronType.ErrorType et)) {
-                throw new IllegalStateException(
-                    "Graphitron generator bug (fetchers fold): @error row for type '" + row.typeName()
-                    + "' does not name an @error classification; the producer's membership and this"
-                    + " renderer have drifted");
-            }
-            result.add(no.sikt.graphitron.rewrite.generators.util.ErrorTypeFetcherClassGenerator
-                .generateFor(et, com.palantir.javapoet.ClassName.get(
-                        row.errorRouter().packageName(), row.errorRouter().simpleName()),
-                    schema.errorFieldReads(row.typeName()),
-                    projectionFlip.constructs().constantsOn(row.typeName()), outputPackage));
-        }
+        var errorRuntime = ErrorRouterClassGenerator.errorTypeRuntime(outputPackage);
+        errorFields.byType().forEach((type, fields) -> result.add(no.sikt.graphitron.emit.ErrorTypeEmitter.render(
+            type, fields, projectionFlip.constructs().constantsOn(type), errorRuntime, outputPackage)));
         requireEveryRootFrameRendered(schema, rootFrames);
         return result;
     }
@@ -2201,7 +2191,7 @@ public class TypeFetcherGenerator {
                 public CodeBlock fieldRead(String memberType, String field, String sourceLocal, String envLocal) {
                     var fetchers = units.fetchers(memberType);
                     return CodeBlock.of("$T.$L($L, $L)", ClassName.get(fetchers.packageName(), fetchers.simpleName()),
-                        no.sikt.graphitron.rewrite.generators.util.ErrorTypeFetcherClassGenerator.readMethodName(field),
+                        no.sikt.graphitron.emit.ErrorTypeEmitter.readMethodName(field),
                         sourceLocal, envLocal);
                 }
             });

@@ -138,6 +138,17 @@ public final class ErrorRouterClassGenerator {
         return ClassName.get(unit.packageName(), unit.simpleName());
     }
 
+    /** The generated classes an {@code @error} type's fetchers and their registrations call into. */
+    public static no.sikt.graphitron.emit.ErrorTypeEmitter.Runtime errorTypeRuntime(String outputPackage) {
+        var router = routerClass(outputPackage);
+        var units = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage);
+        return new no.sikt.graphitron.emit.ErrorTypeEmitter.Runtime(router, router.nestedClass(MAPPING_INTERFACE),
+            no.sikt.graphitron.render.NodeIdEncoderRef.of(outputPackage), type -> {
+                var fetchers = units.fetchers(type);
+                return ClassName.get(fetchers.packageName(), fetchers.simpleName());
+            });
+    }
+
     /** The emitted {@code ErrorMappings} class, resolved through the plan's naming vocabulary. */
     public static ClassName mappingsClass(String outputPackage) {
         var unit = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).errorMappings();

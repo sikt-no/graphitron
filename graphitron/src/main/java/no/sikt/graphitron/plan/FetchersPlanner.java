@@ -78,10 +78,9 @@ public final class FetchersPlanner {
                 rows.add(new TypeUnitCommand.FetchersUnit(name, units.fetchers(name)));
             }
         }
-        // The @error population gets its own arm: its rows carry the ErrorRouter ref the emitted
-        // message() body asks for the handler that claimed its source.
+        // The @error population gets its own arm.
         schema.errorTypes().keySet().forEach(name -> rows.add(new TypeUnitCommand.ErrorFetchersUnit(
-            name, units.fetchers(name), units.errorRouter())));
+            name, units.fetchers(name))));
         return rows;
     }
 }

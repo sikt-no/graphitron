@@ -9,7 +9,6 @@ import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
 import no.sikt.graphitron.emit.stub.OutboxFailureRuntime;
 import no.sikt.graphitron.model.test.FactGraphs;
-import no.sikt.graphitron.rewrite.generators.util.ErrorTypeFetcherClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.db.TestDatabase;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
@@ -66,7 +65,7 @@ class ErrorConstantEmitterExecutionTest {
         compiled.put(PACKAGE + ".fetchers.FeilnavnFetchers", feilnavnFetchers.build());
         for (var member : List.of("FilmLanguageMissing", "FilmGone")) {
             var cls = TypeSpec.classBuilder(member + "Fetchers").addModifiers(Modifier.PUBLIC);
-            ErrorTypeFetcherClassGenerator.addConstants(cls, read.constructs().constantsOn(member), PACKAGE);
+            ErrorTypeEmitter.addConstants(cls, read.constructs().constantsOn(member), PACKAGE);
             compiled.put(PACKAGE + ".fetchers." + member + "Fetchers", cls.build());
         }
 
@@ -83,7 +82,7 @@ class ErrorConstantEmitterExecutionTest {
                 @Override
                 public CodeBlock fieldRead(String memberType, String field, String sourceLocal, String envLocal) {
                     return CodeBlock.of("$T.$L($L, $L)", ClassName.get(PACKAGE + ".fetchers", memberType + "Fetchers"),
-                        ErrorTypeFetcherClassGenerator.readMethodName(field), sourceLocal, envLocal);
+                        ErrorTypeEmitter.readMethodName(field), sourceLocal, envLocal);
                 }
             });
         var row = read.rows().rowFor("Mutation", "createFilm").orElseThrow();

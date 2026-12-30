@@ -58,9 +58,7 @@ public record TypeUnitRelation(List<TypeUnitCommand> rows) {
     }
 
     /**
-     * The fetchers family's committed refs (plain rows and {@code @error} rows), the write step's expected unit set for the one fetchers fold. The
-     * {@code errorMappings} ref an {@code @error} row carries is not in this set: that unit is
-     * committed by the global relation, and a row naming it is a reference, not a second claim.
+     * The fetchers family's committed refs (plain rows and {@code @error} rows), the write step's expected unit set for the one fetchers fold.
      */
     public List<UnitRef> fetchersUnits() {
         var refs = new java.util.ArrayList<UnitRef>();

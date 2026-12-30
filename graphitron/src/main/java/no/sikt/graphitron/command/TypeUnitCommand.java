@@ -40,7 +40,7 @@ public sealed interface TypeUnitCommand {
      * empty class the retired loop emitted) and for every nesting/pivot-reached type that owns
      * at least one classified coordinate (the schema's nesting-reach fold, whose one
      * representative wiring also decides the emitted content). {@code @error} types have their
-     * own arm ({@link ErrorFetchersUnit}), which carries the extra ref their bodies name. The
+     * own arm ({@link ErrorFetchersUnit}). The
      * key is the bare type name; the coarse grain for shared nested types is made safe by the
      * nesting-parent compatibility validation, and its widening is recorded on the roadmap.
      */
@@ -51,20 +51,11 @@ public sealed interface TypeUnitCommand {
         }
     }
 
-    /**
-     * An {@code @error} type's {@code <Type>Fetchers} class: the fixed {@code path} / {@code
-     * message} method pair, emitted for every {@code ErrorType} the schema registers. Its own arm
-     * rather than a {@link FetchersUnit} because its body names one more unit: {@code message}
-     * answers the authored {@code description:} of the handler {@code errorRouter}'s {@code claim}
-     * recorded as having claimed the source, so the join between the addresses is the producer's
-     * to make. Membership and naming only, as every row.
-     */
-    record ErrorFetchersUnit(String typeName, UnitRef unit, UnitRef errorRouter)
-            implements TypeUnitCommand {
+    /** An {@code @error} type's {@code <Type>Fetchers} class. Membership and naming only, as every row. */
+    record ErrorFetchersUnit(String typeName, UnitRef unit) implements TypeUnitCommand {
         public ErrorFetchersUnit {
             Objects.requireNonNull(typeName, "typeName");
             Objects.requireNonNull(unit, "unit");
-            Objects.requireNonNull(errorRouter, "errorRouter");
         }
     }
 }

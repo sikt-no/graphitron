@@ -401,7 +401,8 @@ public final class TestSchemaHelper {
                                no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
                                java.util.Set<String> projectionSessions,
                                no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
-                               no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {}
+                               no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads,
+                               no.sikt.graphitron.emit.ErrorFieldQuery.Rows errorFields) {}
 
     private static StoreBacked storeBacked(java.nio.file.Path directory, String schemaText, RunContext ctx) {
         var bundle = walkBundle(schemaText, ctx);
@@ -439,7 +440,8 @@ public final class TestSchemaHelper {
                     no.sikt.graphitron.emit.NestingFetchers.of(
                         no.sikt.graphitron.emit.ProjectionQuery.read(graph.handle()),
                         plan.projections().flip()::flips, plan.projections().flip().constructs()),
-                    heldReads);
+                    heldReads,
+                    no.sikt.graphitron.emit.ErrorFieldQuery.read(graph.handle()));
             });
     }
 
@@ -466,7 +468,7 @@ public final class TestSchemaHelper {
         var plan = backed.plan();
         return no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator.generate(
             bundle.model(), bundle.assembled(), ctx.outputPackage(), plan.launchers(),
-            plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(), backed.routineWrites(),
+            plan.typeUnits().fetchers(), backed.errorFields(), backed.routineWrites(),
             backed.rootFrames(),
             backed.errorChannels(), backed.outboxes(), backed.recordAccessors(), backed.services(),
             backed.childLoads(), backed.projectionSessions().stream()

@@ -12,9 +12,7 @@ import no.sikt.graphitron.rewrite.ScalarTypeResolver;
 import no.sikt.graphitron.model.schema.OneOfDirectiveSdl;
 import no.sikt.graphitron.emit.ErrorMappingsEmitter;
 import no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator;
-import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
-import no.sikt.graphitron.rewrite.model.GraphitronType.ErrorType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.InterfaceType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.NodeType;
 import no.sikt.graphitron.rewrite.model.GraphitronType.TableInterfaceType;
@@ -120,6 +118,7 @@ public final class GraphitronSchemaClassGenerator {
                                           no.sikt.graphitron.emit.ConstructEmission constructs,
                                           Map<String, Map<String, String>> joinedRoutes,
                                           java.util.Set<String> errorContainers,
+                                          no.sikt.graphitron.emit.ErrorFieldQuery.Rows errorFields,
                                           no.sikt.graphitron.model.read.StoreHandle store) {
         String schemaPackage = outputPackage + ".schema";
 
@@ -265,18 +264,10 @@ public final class GraphitronSchemaClassGenerator {
             .filter(name -> !resolved.contains(name))
             .forEach(name -> body.addStatement("codeRegistry.typeResolver($S, env -> null)", name));
 
-        // Per-@error-type path/message DataFetchers. The SDL grammar restricts
-        // @error types to {path: [String!]!, message: String!}; the @error type's source
-        // class can be a Throwable (no getPath()) or a GraphQLError (has getPath()/getMessage()).
-        // Synthesize the path field from the GraphQL execution context for non-GraphQLError
-        // sources so the schema's non-null contract holds regardless of handler kind. Message
-        // routes universally through getMessage(), defined on both Throwable and GraphQLError.
-        schema.types().entrySet().stream()
-            .filter(e -> e.getValue() instanceof ErrorType)
-            .sorted(Map.Entry.comparingByKey())
-            .forEach(e -> body.add(buildErrorTypeFieldFetchers(
-                (ErrorType) e.getValue(), schema.errorFieldReads(e.getKey()), constructs.constantsOn(e.getKey()),
-                outputPackage)));
+        // The @error types' fetchers.
+        var errorRuntime = ErrorRouterClassGenerator.errorTypeRuntime(outputPackage);
+        errorFields.byType().forEach((type, fields) -> body.add(
+            no.sikt.graphitron.emit.ErrorTypeEmitter.registrations(type, fields, constructs.constantsOn(type), errorRuntime)));
 
         body.addStatement("$T schemaBuilder = $T.newSchema()", SCHEMA_BUILDER, GRAPHQL_SCHEMA);
 
@@ -447,77 +438,6 @@ public final class GraphitronSchemaClassGenerator {
             ErrorMappingsEmitter.typeChoiceMethodName(typeName));
         cb.addStatement("return name == null ? null : env.getSchema().getObjectType(name)");
         cb.unindent().add("});\n");
-        return cb.build();
-    }
-
-    /**
-     * Emits {@code codeRegistry.dataFetcher(...)} calls for one @error type, one per declared
-     * field, folding over the type's per-field reads
-     * ({@link no.sikt.graphitron.rewrite.model.ErrorFieldRead}). The required {@code path} and
-     * {@code message} fields (both {@code [String!]!} / {@code String!}, so a missing or null value
-     * would violate the schema's non-null contract) wire the reified {@code <ErrorType>Fetchers}
-     * methods; an extra field registers a {@code PropertyDataFetcher} on its accessor base, so the
-     * runtime read matches the classify-time accessor check, or the reified encoding method where
-     * the field carries {@code @nodeId}.
-     *
-     * <p>The fold used to run over the type's {@code @field(name:)} overrides alone, which left an
-     * extra field without one unregistered and resolving through graphql-java's default
-     * {@code PropertyDataFetcher} on its SDL name. That is the same read this now emits explicitly,
-     * so the registration is unchanged for those fields and the type gains the one thing the
-     * override subset could not carry: a per-field wire direction.
-     *
-     * <ul>
-     *   <li>{@code message} routes through {@code getMessage()} on the source: defined on
-     *       both {@code Throwable} (for GENERIC/DATABASE handlers' matched exceptions) and
-     *       {@code GraphQLError} (for VALIDATION-derived sources).</li>
-     *   <li>{@code path} synthesises the value from the GraphQL execution context's path
-     *       (the SDL field path where the error fired) for non-{@code GraphQLError} sources.
-     *       VALIDATION sources route through {@code GraphQLError.getPath()} so the per-element
-     *       paths recorded by {@code ConstraintViolations.toGraphQLError} survive intact.</li>
-     * </ul>
-     *
-     * <p>The read bodies are reified onto {@code <ErrorType>Fetchers} by
-     * {@link no.sikt.graphitron.rewrite.generators.util.ErrorTypeFetcherClassGenerator}; this site
-     * only wires the {@code <ErrorType>Fetchers::path} / {@code ::message} references.
-     */
-    private static CodeBlock buildErrorTypeFieldFetchers(ErrorType errorType,
-            List<no.sikt.graphitron.rewrite.model.ErrorFieldRead> reads,
-            List<no.sikt.graphitron.emit.ConstructEmission.Constant> constants, String outputPackage) {
-        String typeName       = errorType.name();
-        var FIELD_COORDINATES = ClassName.get("graphql.schema", "FieldCoordinates");
-        var PROPERTY_FETCHER  = ClassName.get("graphql.schema", "PropertyDataFetcher");
-        var fetchersRef       = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).fetchers(typeName);
-        var fetchers          = ClassName.get(fetchersRef.packageName(), fetchersRef.simpleName());
-        var cb = CodeBlock.builder();
-        for (var read : reads) {
-            switch (read) {
-                // path / message: graphitron synthesises the value, so the read is a reified
-                // method on the type's own fetchers class.
-                case no.sikt.graphitron.rewrite.model.ErrorFieldRead.Builtin builtin ->
-                    cb.addStatement("codeRegistry.dataFetcher($T.coordinates($S, $S), $T::$L)",
-                        FIELD_COORDINATES, typeName, builtin.sdlFieldName(), fetchers,
-                        builtin.sdlFieldName());
-                case no.sikt.graphitron.rewrite.model.ErrorFieldRead.SourceAccessor accessor -> {
-                    // An encode has nowhere to go on a bare PropertyDataFetcher, so the encoding
-                    // read is reified alongside path / message and wired the same way.
-                    if (accessor.wire() instanceof CallSiteCompaction.NodeIdEncodeKeys) {
-                        cb.addStatement("codeRegistry.dataFetcher($T.coordinates($S, $S), $T::$L)",
-                            FIELD_COORDINATES, typeName, accessor.sdlFieldName(), fetchers,
-                            accessor.sdlFieldName());
-                    } else {
-                        cb.addStatement("codeRegistry.dataFetcher($T.coordinates($S, $S), $T.fetching($S))",
-                            FIELD_COORDINATES, typeName, accessor.sdlFieldName(),
-                            PROPERTY_FETCHER, accessor.accessorBase());
-                    }
-                }
-            }
-        }
-        // A constant construct: the record it builds, the same whatever the error, is a reified
-        // read on the type's fetchers class, wired as path / message are.
-        for (var constant : constants) {
-            cb.addStatement("codeRegistry.dataFetcher($T.coordinates($S, $S), $T::$L)",
-                FIELD_COORDINATES, typeName, constant.field(), fetchers, constant.field());
-        }
         return cb.build();
     }
 

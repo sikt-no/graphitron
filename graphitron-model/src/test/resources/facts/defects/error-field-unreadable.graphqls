@@ -8,7 +8,9 @@
 # neither of which is read: an extra field reads a get or is getter.
 # FilmLookupRatedException's getters return a Java enum, a list of one and a plain class for fields
 # typed as a GraphQL enum, nullable or not, a list of it and an object: graphql-java writes an enum
-# constant by its name, so each is read, and only bogusRating, which no getter answers, is refused.
+# constant by its name, so each enum is read, and bogusRating, which no getter answers, is refused. So
+# is detail, though getDetail answers it: an error's getter fills no object. The object
+# alone settles that, so Handlerless.detail is refused with no handler to name a class.
 # A GENERIC handler naming the client exception the run emits, under the output package configured
 # here, is read against graphql-java's GraphqlErrorException, its superclass, which offers no bogus.
 # A field carrying @nodeId(typeName:) encodes what its getter yields, so the getter has to return the
@@ -61,6 +63,12 @@ type FilmRated @error(handlers: [{handler: GENERIC, className: "no.sikt.graphitr
   bogusRating: FilmRating
 }
 
+type Handlerless @error(handlers: []) {
+  path: [String!]!
+  message: String!
+  detail: FilmLookupDetail
+}
+
 type RateOverflow @error(handlers: [{handler: DATABASE, sqlState: "22003"}]) {
   path: [String!]!
   message: String!
@@ -103,6 +111,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   ERROR_FIELD_UNREADABLE, FilmCoded.code
   ERROR_FIELD_UNREADABLE, FilmCoded.hint
   ERROR_FIELD_UNREADABLE, FilmRated.bogusRating
+  ERROR_FIELD_UNREADABLE, FilmRated.detail
+  ERROR_FIELD_UNREADABLE, Handlerless.detail
   ERROR_FIELD_UNREADABLE, RateOverflow.sqlState
   ERROR_FIELD_UNREADABLE, ClientMistake.bogus
   ERROR_FIELD_UNREADABLE, FilmInvalid.messageFilm
@@ -118,6 +128,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   ERROR_FIELD_UNREADABLE, no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException
   ERROR_FIELD_UNREADABLE, no.sikt.graphitron.rewrite.test.services.FilmLookupCodedException
   ERROR_FIELD_UNREADABLE, no.sikt.graphitron.rewrite.test.services.FilmLookupRatedException
+  ERROR_FIELD_UNREADABLE, FilmLookupDetail is no scalar or enum
   ERROR_FIELD_UNREADABLE, java.sql.SQLException
   ERROR_FIELD_UNREADABLE, graphql.GraphqlErrorException
   ERROR_FIELD_UNREADABLE, "no.sikt.graphitron.rewrite.test.services.FilmLookupInvalidIdException.getLocalizedMessage() returns java.lang.String, and key column film_id of Film is java.lang.Integer"

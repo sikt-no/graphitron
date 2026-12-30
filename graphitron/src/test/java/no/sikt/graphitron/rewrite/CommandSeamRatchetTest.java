@@ -131,8 +131,10 @@ class CommandSeamRatchetTest {
      * registrations emitter's choice of body became a switch, its arms counted by the pin below.
      * Lowered 50 to 49 when a child looked up by keys came to be loaded by the store: the type
      * fetcher generator's input-rows dispatch on the walk's lookup source went.
+     * Lowered 49 to 48 when an {@code @error} type's fields came to be read from the store: the schema
+     * class generator's filter on the classified type went.
      */
-    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 49;
+    private static final int GENERATOR_LEAF_INSTANCEOF_SITES = 48;
 
     /**
      * {@code case} patterns in {@code generators/} naming a leaf of the seven hierarchies.

@@ -66,11 +66,8 @@ public sealed interface ValueLocator {
 
     /**
      * Graphitron locates nothing; graphql-java's default property machinery reads the named
-     * property off the source object. Home of the two populations that resolve no column and
-     * no accessor without being {@link ByName}: fields on {@code @error}-type parents (whose
-     * parent is not a {@link GraphitronType.ResultType} at all; their read is mediated by
-     * {@link GraphitronType.ErrorType#accessorBaseFor} against the developer's exception
-     * class) and class-backed parents whose backing class could not be loaded.
+     * property off the source object. It resolves no column and no accessor without being
+     * {@link ByName}: the field of a class-backed parent whose backing class could not be loaded.
      */
     record DefaultRead(String name) implements ValueLocator {
         public DefaultRead {

@@ -40,7 +40,6 @@ import no.sikt.graphitron.rewrite.generators.schema.InputRecordGenerator;
 import no.sikt.graphitron.rewrite.generators.schema.SchemaSdlEmitter;
 import no.sikt.graphitron.rewrite.generators.schema.SchemaShapeEmitter;
 import no.sikt.graphitron.rewrite.generators.util.LightFetcherClassGenerator;
-import no.sikt.graphitron.rewrite.generators.util.ErrorTypeFetcherClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.GraphitronConnectionInstrumentationGenerator;
@@ -655,6 +654,9 @@ public class GraphQLRewriteGenerator {
         var flip = plan.projections().flip();
         var nestingFetchers = no.sikt.graphitron.emit.NestingFetchers.of(
             no.sikt.graphitron.emit.ProjectionQuery.read(store), flip::flips, flip.constructs());
+        // The fields of the @error types the plan commits a fetchers class for, for the classes and the
+        // schema class's registrations alike.
+        var errorFields = no.sikt.graphitron.emit.ErrorFieldQuery.read(store).of(schema.errorTypes().keySet());
         // The fields read off the object their parent holds, for the classes and the registrations alike.
         var heldReads = no.sikt.graphitron.emit.HeldReadQuery.read(store);
         // The child connections, lists and records the store loads, read off the store by the fetchers
@@ -667,7 +669,7 @@ public class GraphQLRewriteGenerator {
             .map(new no.sikt.graphitron.plan.GeneratedUnits(outputPackage)::typeClass)
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
         var fetcherClasses = TypeFetcherGenerator.generate(schema, assembled, outputPackage,
-            plan.launchers(), plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(),
+            plan.launchers(), plan.typeUnits().fetchers(), errorFields,
             no.sikt.graphitron.emit.RoutineWriteQuery.framed(store),
             rootFrames,
             no.sikt.graphitron.emit.ErrorChannelRelation.read(store),
@@ -745,7 +747,7 @@ public class GraphQLRewriteGenerator {
         for (GlobalCommand command : plan.globals()) {
             writeCommand(command,
                 renderGlobal(command, outputPackage, schema, assembled, publishedTypes, fetcherBodies.keySet(), tenantKeyType, tenantColumn,
-                    connectionKeyShape, federationLink, errorMappings, storeFacts.legacyKeyShapes(),
+                    connectionKeyShape, federationLink, errorMappings, errorFields, storeFacts.legacyKeyShapes(),
                     sessionIdentity, registrars, generatedScalars, generatedScalarNames,
                     voucherRoles,
                     outboxes.rows().stream().anyMatch(row -> !row.failureMessages().isEmpty()),
@@ -860,6 +862,7 @@ public class GraphQLRewriteGenerator {
                                         no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
                                         boolean federationLink,
                                         no.sikt.graphitron.emit.ErrorMappingsQuery.Rows errorMappings,
+                                        no.sikt.graphitron.emit.ErrorFieldQuery.Rows errorFields,
                                         no.sikt.graphitron.model.derive.StoreLegacyKeyShapes.Shapes legacyKeyShapes,
                                         no.sikt.graphitron.emit.SessionIdentityRows sessionIdentity,
                                         List<com.palantir.javapoet.ClassName> registrars,
@@ -905,7 +908,7 @@ public class GraphQLRewriteGenerator {
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, publishedTypes, typesWithFetchers, outputPackage,
                 federationLink, registrars, generatedScalars, generatedScalarNames, entityDispatch,
                 constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.joinedRoutes(store),
-                errorMappings.containerNames(), store);
+                errorMappings.containerNames(), errorFields, store);
             case FACADE -> GraphitronFacadeGenerator.generate(schema, outputPackage, federationLink,
                 no.sikt.graphitron.model.schema.OneOfDirectiveSdl.usesOneOf(assembled), sessionIdentity, vouches,
                 !connectionKeyShape.accepts());

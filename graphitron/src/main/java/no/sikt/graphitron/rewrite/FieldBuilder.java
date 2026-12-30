@@ -2640,7 +2640,7 @@ class FieldBuilder {
             return classifyChildFieldOnResultType(fieldDef, parentTypeName, resultType, parentBackingClass);
         }
         if (parentType instanceof ErrorType) {
-            return classifyChildFieldOnErrorType(fieldDef, parentTypeName);
+            return new StoreOwnedField(parentTypeName, name, location);
         }
 
         return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("parent type is unclassified"));
@@ -3044,50 +3044,6 @@ class FieldBuilder {
                 + "' ends on '" + walk.terminusTable().tableName() + "' rather than its return's table, "
                 + "which the store refuses as " + code + " before the walk reads it");
         }
-    }
-
-    /**
-     * Classifies one field of an {@code @error} type. The parent is not a {@link ResultType}, so
-     * graphitron locates nothing itself and the read is mediated by graphql-java's property
-     * machinery against the developer's exception class; the located name is therefore the
-     * <em>accessor base</em>, the type's {@code @field(name:)} override when the field carries one.
-     * Carrying that here rather than the SDL name is what lets the runtime registration fold over
-     * these leaves instead of over the type-level override list, which is the only way a wire
-     * direction on the leaf can reach the wire.
-     *
-     * <p>{@code path} and {@code message} are graphitron's own synthesised reads and take no
-     * direction: their values are a GraphQL path and a message string, neither of which is a node
-     * key.
-     *
-     * <p>A field carrying a {@code @construct} is the store's: its every slot filled by a text, it
-     * returns the one record the construct builds whatever the error is.
-     */
-    private GraphitronField classifyChildFieldOnErrorType(GraphQLFieldDefinition fieldDef, String parentTypeName) {
-        String name = fieldDef.getName();
-        SourceLocation location = locationOf(fieldDef);
-        if (ctx.constructFields.contains(parentTypeName + "." + name)) {
-            return new StoreOwnedField(parentTypeName, name, location);
-        }
-        if (!isScalarOrEnum(fieldDef)) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.invalidSchema(
-                "fields on @error types must be scalar or enum, or an object a @construct of texts builds"));
-        }
-        boolean builtIn = ErrorType.BUILT_IN_FIELD_NAMES.contains(name);
-        var wire = builtIn
-            ? new ReadWireDirection.AsRead()
-            : resolveReadWireDirection(fieldDef, parentTypeName, name);
-        if (wire instanceof ReadWireDirection.Refused refused) {
-            return new UnclassifiedField(parentTypeName, name, location, refused.rejection());
-        }
-        String accessorBase = builtIn
-            ? name
-            : ctx.errors.forName(parentTypeName).map(et -> et.accessorBaseFor(name)).orElse(name);
-        return new RecordReadField(parentTypeName, name, location,
-            ctx.resolveReturnType(baseTypeName(fieldDef), buildWrapper(fieldDef)),
-            new ValueLocator.DefaultRead(accessorBase),
-            wire instanceof ReadWireDirection.Encode encode
-                ? encode.compaction()
-                : new no.sikt.graphitron.rewrite.model.CallSiteCompaction.Direct());
     }
 
     /**

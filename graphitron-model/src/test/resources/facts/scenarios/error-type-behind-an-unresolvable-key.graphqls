@@ -1,0 +1,26 @@
+# An @error type only a type no router enters leads to: FilmHidden's key says resolvable: false and
+# nothing returns it, so neither it nor what hangs under it is reached, its @error type among them. A
+# run writes a fetchers class for the error type all the same, and registers it.
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+type Film @table(name: "film") { title: String }
+
+type FilmHidden @table(name: "film") @key(fields: "filmId", resolvable: false) {
+  filmId: Int! @field(name: "film_id")
+  titleCheck: HiddenPayload @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmTitleCheckService", method: "check"})
+}
+
+type HiddenPayload { title: String errors: [HiddenError] }
+
+type HiddenError @error(handlers: [{handler: GENERIC, className: "java.lang.IllegalStateException"}]) {
+  path: [String!]!
+  message: String!
+  localizedMessage: String
+}
+
+type Query { films: [Film!]! }
+
+extend schema @assertEmpty(relation: "graphitron_type_schema_reach",
+    where: "type_name IN ('FilmHidden', 'HiddenPayload', 'HiddenError')")

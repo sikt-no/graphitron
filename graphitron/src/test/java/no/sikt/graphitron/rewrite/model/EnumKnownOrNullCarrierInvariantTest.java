@@ -11,8 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * The carrier invariants that keep {@link CallSiteCompaction.EnumKnownOrNull} to database reads:
  * {@link ChildField.RecordReadField} takes it only with a {@link ValueLocator.TypedColumn} or
- * {@link ValueLocator.ByName} locator, and {@link ErrorFieldRead.SourceAccessor} never carries
- * it. The classifier never builds the rejected combinations, and the emitter has no arm for them.
+ * {@link ValueLocator.ByName} locator. The classifier never builds the rejected combinations, and the emitter has no arm for them.
  */
 @UnitTier
 class EnumKnownOrNullCarrierInvariantTest {
@@ -60,12 +59,5 @@ class EnumKnownOrNullCarrierInvariantTest {
         assertThatThrownBy(() -> read(new ValueLocator.DefaultRead("textRating")))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("DefaultRead");
-    }
-
-    @Test
-    void errorSourceAccessor_rejectsTheWrap() {
-        assertThatThrownBy(() -> new ErrorFieldRead.SourceAccessor("rating", "rating", WRAP))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("rating");
     }
 }

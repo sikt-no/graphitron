@@ -39,7 +39,7 @@ public final class TypeFetcherRenderTestSupport {
             LauncherCommands.produce(schema,
                 ConditionCommands.produce(schema, outputPackage), outputPackage, null),
             typeUnits.fetchers(),
-            typeUnits.errorFetchers(),
+            no.sikt.graphitron.emit.ErrorFieldQuery.Rows.none(),
             RoutineWriteQuery.Rows.empty(),
             no.sikt.graphitron.emit.RootFrame.Rows.empty(),
             no.sikt.graphitron.emit.ErrorChannelRelation.empty(),

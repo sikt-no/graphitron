@@ -2,9 +2,7 @@ package no.sikt.graphitron.rewrite.test.services;
 
 /**
  * Fixture for query-side {@code @error} channel generation, end-to-end. The {@code lookup} method drives the
- * {@code GraphitronSchema.java} emit path that broke in production (the
- * {@code buildErrorTypeFieldFetchers} cast disambiguation + {@code env.getSource()} call) by
- * forcing both compile-spec (sakila-example {@code mvn compile}) and execute-spec (real
+ * fetchers of an {@code @error} type and their registrations by forcing both compile-spec (sakila-example {@code mvn compile}) and execute-spec (real
  * PostgreSQL round-trip via {@code GraphQLQueryTest}) to exercise the synthesized per-
  * {@code @error}-type {@code DataFetcher}s for {@code path} and {@code message}, the union's
  * mapping-table {@code TypeResolver}, and the per-fetcher try/catch route through

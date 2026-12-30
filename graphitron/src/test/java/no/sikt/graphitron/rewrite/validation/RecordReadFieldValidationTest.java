@@ -120,11 +120,8 @@ class RecordReadFieldValidationTest {
 
     @Test
     void defaultReadIsUnconstrained() {
-        // @error-type parent (not a ResultType) and a class-backed parent are both admissible:
-        // graphitron locates nothing, so no cast depends on the parent shape.
-        var errorParent = new GraphitronType.ErrorType("Film", null, List.of(), List.of());
+        // Graphitron locates nothing, so no cast depends on the parent shape.
         var classParent = new GraphitronType.JavaRecordType("Film", null, "fake.FilmDto");
-        assertThat(validateUnder(errorParent, new ValueLocator.DefaultRead("title"))).isEmpty();
         assertThat(validateUnder(classParent, new ValueLocator.DefaultRead("title"))).isEmpty();
     }
 }

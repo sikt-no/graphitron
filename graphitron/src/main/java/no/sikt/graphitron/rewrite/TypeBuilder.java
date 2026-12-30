@@ -1543,8 +1543,7 @@ class TypeBuilder {
         SourceLocation location = locationOf(objType);
 
         // Structural field check: every @error type declares path: [String!]! and message: String!.
-        // Extras are admitted here and validated against each handler's source class by the
-        // per-(channel, @error type, handler) accessor check on the carrier (FieldBuilder).
+        // Extras are admitted here; the store judges each against each handler's source class.
         List<String> rejectReasons = new ArrayList<>();
         var pathField = objType.getFieldDefinition("path");
         if (pathField == null) {
@@ -1572,10 +1571,6 @@ class TypeBuilder {
             if (h != null) handlers.add(h);
         }
 
-        // Read @field(name:) on each extra field (everything except path / message) into the
-        // accessor-override list the classify-time check and the runtime fetcher both consult. In
-        // SDL declaration order so the emitter's fetcher-registration order is deterministic.
-        List<ErrorType.FieldAccessorOverride> accessorOverrides = new ArrayList<>();
         for (var f : objType.getFieldDefinitions()) {
             String fieldName = f.getName();
             if ("path".equals(fieldName) || "message".equals(fieldName)) {
@@ -1585,22 +1580,18 @@ class TypeBuilder {
                 }
                 continue;
             }
-            var override = argString(f, DIR_FIELD, ARG_NAME);
-            if (override.isEmpty()) continue;
-            if (override.get().isBlank()) {
+            if (argString(f, DIR_FIELD, ARG_NAME).filter(String::isBlank).isPresent()) {
                 rejectReasons.add("extra field '" + fieldName + "' carries @field(name:) with a "
                     + "blank value; give it the source-class accessor name to read, or drop the "
                     + "directive to read by the field's own name");
-                continue;
             }
-            accessorOverrides.add(new ErrorType.FieldAccessorOverride(fieldName, override.get()));
         }
 
         if (!rejectReasons.isEmpty()) {
             return new UnclassifiedType(name, location, Rejection.structural(
                 "@error type rejected: " + String.join("; ", rejectReasons)));
         }
-        return new ErrorType(name, location, List.copyOf(handlers), List.copyOf(accessorOverrides));
+        return new ErrorType(name, location, List.copyOf(handlers));
     }
 
     private static boolean isStringNonNull(GraphQLType type) {
