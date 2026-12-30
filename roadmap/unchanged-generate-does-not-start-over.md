@@ -1,7 +1,7 @@
 ---
 id: R1309
 title: "Running generate again with nothing changed does not start over"
-status: Spec
+status: Ready
 bucket: architecture
 priority: 6
 theme: model-cleanup

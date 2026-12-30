@@ -62,7 +62,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1107` | Two foreign keys to a node type resolve to the one whose referenced columns are the node key | In Progress | 2026-12-10 <sub>created 2026-10-27</sub> | [plan](fk-ambiguity-resolved-by-node-key-columns.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
-| `R1309` | Running generate again with nothing changed does not start over | Spec | 2026-12-30 | [plan](unchanged-generate-does-not-start-over.md) |
+| `R1309` | Running generate again with nothing changed does not start over | Ready | 2026-12-30 | [plan](unchanged-generate-does-not-start-over.md) |
 | `R730` | The javadoc reference gate reaches test sources, and the capture-API residue it missed | Ready | 2026-08-19 | [plan](capture-api-residue-after-nodehood-move.md) |
 | `R92` | Surface database CHECK constraints as Jakarta validation rules | Spec | 2026-08-06 | [plan](catalog-check-constraint-validation.md) |
 | `R427` | Type-ahead search backed by native database indexes | Ready | 2026-08-06 <sub>created 2026-07-02</sub> | [plan](relevance-ranked-search.md) |
@@ -737,7 +737,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1276` [**Which member a name reaches on a class is decided once, for every reader**](name-to-member-decided-once.md) — Backlog, architecture
 - `R729` [**findColumn picks silently where two columns answer one spelled name**](findcolumn-picks-silently-on-a-colliding-table.md) — Backlog, cleanup
 - `R239` [**Lift ColumnBackedField.parentTable from emitter parameter to record component**](column-field-parent-table-record-component.md) — Backlog, architecture
-- `R1309` [**Running generate again with nothing changed does not start over**](unchanged-generate-does-not-start-over.md) — Spec, architecture
+- `R1309` [**Running generate again with nothing changed does not start over**](unchanged-generate-does-not-start-over.md) — Ready, architecture
 - `R974` [**Ordinals stop being shifted: the store keeps the number SQL gives it, and the fourteen subtractions go**](ordinals-follow-the-row-number.md) — Backlog, cleanup
 - `R1196` [**What slice 8c.3 left standing in the model and the instrumentation generator goes**](fold-global-read-into-default-source.md) — Backlog, cleanup
 - `R280` [**Typed non-empty carrier for fetcher-registration bodies**](fetcher-bodies-nonempty-carrier.md) — Backlog, cleanup
