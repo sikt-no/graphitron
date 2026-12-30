@@ -129,9 +129,9 @@ class BatchedChildExecutionTest {
     }
 
     @Test
-    void polymorphicListChild_filtersEachParticipantOnItsOwnTable_inKeyThenTypeNameOrder() {
+    void polymorphicListChild_filtersEachParticipantOnItsOwnTable_inTypeNameThenKeyOrder() {
         // Address 2 holds customers 2 (Patricia) and 5 (Elizabeth) and staff 2 (Jon). The filter keeps
-        // Elizabeth on customer and Jon on staff; staff 2 comes before customer 5 on the key.
+        // Elizabeth on customer and Jon on staff, the customer first by type name, as Graphitron 9.4 orders them.
         STATEMENT_COUNT.set(0);
         var data = execute("{ customerByPk(customerId: 2) { addressSplit { occupantsNamed(firstName: [\"Elizabeth\", \"Jon\"]) { "
             + "__typename ... on Customer { customerId } ... on Staff { staffId } } } } }");
@@ -139,7 +139,7 @@ class BatchedChildExecutionTest {
             .as("customer, addressSplit batch, the union of both participants, a lookup per participant")
             .isEqualTo(5);
         assertThat(occupantKeys((List<Map<String, Object>>) addressSplit(data).get("occupantsNamed")))
-            .containsExactly("Staff:2", "Customer:5");
+            .containsExactly("Customer:5", "Staff:2");
     }
 
     @Test

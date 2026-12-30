@@ -61,8 +61,8 @@ class PolymorphicProjectionQueryTest {
 
         assertThat(occupantsPerCustomer(data)).containsExactly(
             List.of("Customer:Mary", "Customer:Barbara"),
-            List.of("Customer:Patricia", "Staff", "Customer:Elizabeth"),
-            List.of("Staff", "Customer:Linda"));
+            List.of("Customer:Patricia", "Customer:Elizabeth", "Staff"),
+            List.of("Customer:Linda", "Staff"));
     }
 
     @Test
@@ -78,8 +78,8 @@ class PolymorphicProjectionQueryTest {
 
         assertThat(occupantsPerCustomer(data)).containsExactly(
             List.of("Customer", "Customer"),
-            List.of("Customer", "Staff:Jon", "Customer"),
-            List.of("Staff:Mike", "Customer"));
+            List.of("Customer", "Customer", "Staff:Jon"),
+            List.of("Customer", "Staff:Mike"));
     }
 
     @Test
@@ -94,8 +94,8 @@ class PolymorphicProjectionQueryTest {
 
         assertThat(occupantsPerCustomer(data)).containsExactly(
             List.of("Customer:Mary", "Customer:Barbara"),
-            List.of("Customer:Patricia", "Staff:Jon", "Customer:Elizabeth"),
-            List.of("Staff:Mike", "Customer:Linda"));
+            List.of("Customer:Patricia", "Customer:Elizabeth", "Staff:Jon"),
+            List.of("Customer:Linda", "Staff:Mike"));
     }
 
     /**

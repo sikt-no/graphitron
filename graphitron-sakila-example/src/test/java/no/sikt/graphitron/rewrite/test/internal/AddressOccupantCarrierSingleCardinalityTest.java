@@ -72,12 +72,10 @@ class AddressOccupantCarrierSingleCardinalityTest {
         var carrier = (Map<String, Object>) data.get("addressOccupantCarrier");
         var occupant = (Map<String, Object>) carrier.get("firstOccupant");
         assertThat(occupant)
-            .as("address_id 3's first occupant by PK sort is staff_id 1 (Mike Hillyer), ahead of "
-                + "customer_id 3")
-            .containsEntry("__typename", "Staff")
-            .containsEntry("staffId", 1)
-            .containsEntry("firstName", "Mike")
-            .containsEntry("lastName", "Hillyer");
+            .as("address_id 3's first occupant by type name, then key, is customer_id 3, ahead of "
+                + "staff_id 1")
+            .containsEntry("__typename", "Customer")
+            .containsEntry("customerId", 3);
     }
 
     @SuppressWarnings("unchecked")

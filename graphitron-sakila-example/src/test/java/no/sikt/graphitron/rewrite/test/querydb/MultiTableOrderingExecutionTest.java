@@ -361,8 +361,8 @@ class MultiTableOrderingExecutionTest {
 
     /**
      * The inline single-cardinality child over the same union shares the root list arm's stage-1
-     * builder. It lowers no ordering and gains no tiebreaker, so it delivers the row it always has:
-     * address 3 holds staff 1 and customer 3, and the key order picks staff 1.
+     * builder. It lowers no ordering and gains no tiebreaker, so it delivers the first row of the
+     * list order: address 3 holds staff 1 and customer 3, and type name, then key, picks customer 3.
      */
     @Test
     @SuppressWarnings("unchecked")
@@ -371,7 +371,7 @@ class MultiTableOrderingExecutionTest {
             { occupantsRecordWithErrors(addressId: 3) { occupant { %s } } }
             """.formatted(OCCUPANT));
         var payload = (Map<String, Object>) data.get("occupantsRecordWithErrors");
-        assertThat(label((Map<String, Object>) payload.get("occupant"))).isEqualTo("S1");
+        assertThat(label((Map<String, Object>) payload.get("occupant"))).isEqualTo("C3");
     }
 
     // ===== Helpers =====

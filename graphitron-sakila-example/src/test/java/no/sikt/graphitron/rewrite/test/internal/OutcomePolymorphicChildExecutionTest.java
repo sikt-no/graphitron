@@ -84,10 +84,10 @@ class OutcomePolymorphicChildExecutionTest {
         var first = (Map<String, Object>) payload.get("firstOccupant");
         assertThat(first)
             .as("single-valued child reads the hub off Outcome.Success.value(): address 3's "
-                + "first occupant by PK sort is staff 1")
-            .containsEntry("__typename", "Staff")
-            .containsEntry("staffId", 1)
-            .containsEntry("firstName", "Mike");
+                + "first occupant by type name, then key, is customer 3")
+            .containsEntry("__typename", "Customer")
+            .containsEntry("customerId", 3)
+            .containsEntry("firstName", "Linda");
         var occupants = (List<Map<String, Object>>) payload.get("occupants");
         // Order-insensitive: the batched list arm carries no cross-participant ORDER BY (the
         // connection arm owns cursor ordering), so only membership is contractual.
@@ -204,9 +204,8 @@ class OutcomePolymorphicChildExecutionTest {
         assertThat(occupant)
             .as("single-valued child on the record-backed payload reads the FkColumns key off "
                 + "Outcome.Success.value()")
-            .containsEntry("__typename", "Staff")
-            .containsEntry("staffId", 1)
-            .containsEntry("firstName", "Mike");
+            .containsEntry("__typename", "Customer")
+            .containsEntry("customerId", 3);
         var conn = (Map<String, Object>) payload.get("occupantsConnection");
         assertThat(conn.get("totalCount")).isEqualTo(2);
         var nodes = (List<Map<String, Object>>) conn.get("nodes");

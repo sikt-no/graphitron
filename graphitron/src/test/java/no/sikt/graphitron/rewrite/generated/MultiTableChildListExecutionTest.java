@@ -22,9 +22,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The load of the fact scenario {@code multitable-child-list.graphqls}, called directly against the
  * shared database with a batch the test fixes: each address's occupants, the union
- * {@code Occupant = Customer | Staff}, come in the order every multi-table list falls back to, on the
- * participants' primary keys and then on the participants' type names, whatever order the participants'
- * branches are unioned in. Every read is over seeded rows: address 1 has customers 1 (Mary) and 4
+ * {@code Occupant = Customer | Staff}, come in Graphitron 9.4's order for such a list, on the
+ * participants' type names and then on their primary keys, whatever order the participants' branches
+ * are unioned in. Every read is over seeded rows: address 1 has customers 1 (Mary) and 4
  * (Barbara); address 2 has customers 2 (Patricia) and 5 (Elizabeth) and staff 2 (Jon); address 3
  * has customer 3 (Linda) and staff 1 (Mike); address 4 has no occupant.
  */
@@ -57,16 +57,16 @@ class MultiTableChildListExecutionTest {
     }
 
     @Test
-    void eachParentsOccupantsComeInKeyOrder_thenByTypeName_inOneBatch() {
+    void eachParentsOccupantsComeByTypeName_thenInKeyOrder_inOneBatch() {
         var keys = new LinkedHashSet<>(List.of(address(3), address(2), address(1), address(4)));
         var loaded = AddressFetchers.occupants$Load(keys, env(), TestDatabase.dsl());
 
         assertThat(keys.stream().map(k -> loaded.get(k).stream().map(MultiTableChildListExecutionTest::occupantOf).toList()).toList())
             .containsExactly(
-                // Staff 1 before customer 3: key order, against the order the branches are unioned in.
-                List.of("Staff Mike", "Customer Linda"),
-                // Customer 2 and staff 2 tie on the key, the type name breaks it; customer 5 follows.
-                List.of("Customer Patricia", "Staff Jon", "Customer Elizabeth"),
+                // Customer 3 before staff 1: the type name first, though staff 1 has the lower key.
+                List.of("Customer Linda", "Staff Mike"),
+                // Both customers, in key order, then the staff.
+                List.of("Customer Patricia", "Customer Elizabeth", "Staff Jon"),
                 List.of("Customer Mary", "Customer Barbara"),
                 List.of());
     }

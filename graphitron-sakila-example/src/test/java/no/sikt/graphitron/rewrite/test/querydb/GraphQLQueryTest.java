@@ -8256,11 +8256,11 @@ class GraphQLQueryTest {
         var address = (Map<String, Object>) customers.get(0).get("address");
         assertThat(address.get("addressId")).isEqualTo(3);
         var occupants = (List<Map<String, Object>>) address.get("occupants");
-        // Key order across the participants: Staff 1 (Mike) before Customer 3 (Linda).
+        // Graphitron 9.4's order: by type name, then key, so Customer 3 (Linda) before Staff 1 (Mike).
         assertThat(occupants).extracting(o -> o.get("__typename"))
-            .containsExactly("Staff", "Customer");
+            .containsExactly("Customer", "Staff");
         assertThat(occupants).extracting(o -> o.get("firstName"))
-            .containsExactly("Mike", "Linda");
+            .containsExactly("Linda", "Mike");
     }
 
     @Test
@@ -8352,8 +8352,8 @@ class GraphQLQueryTest {
             .as("address 1 occupants are only Customers (Mary, Barbara), in key order")
             .containsExactly("Mary", "Barbara");
         assertThat(lindaOccupants).extracting(o -> o.get("firstName"))
-            .as("address 3 occupants are mixed, in key order (Staff 1 Mike, Customer 3 Linda)")
-            .containsExactly("Mike", "Linda");
+            .as("address 3 occupants are mixed, by type name then key (Customer 3 Linda, Staff 1 Mike)")
+            .containsExactly("Linda", "Mike");
     }
 
     // ===== ChildField.UnionField + @asConnection =====

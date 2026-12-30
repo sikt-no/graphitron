@@ -481,9 +481,9 @@ public final class ChildLoadEmitter {
      * reaches on every participant's table: a {@code UNION ALL} of one narrow branch per participant,
      * each starting at the table its lift binds, correlated with the batch's keys there, joined on to its
      * participant's table and filtered by that table's condition method, and selecting the parent's
-     * position, the participant's name and its row's key, ordered by position, key and the participant's
-     * name compared as the database compares text; the stored rank compares names by character code,
-     * which is not shown to give the same order.
+     * position, the participant's name and its row's key, ordered by position, the participant's name
+     * compared as the database compares text, and key: Graphitron 9.4's order for such a list. The
+     * stored rank compares names by character code, which is not shown to give the same order.
      * Each participant's rows are then looked up on its table by their keys, every parent's at once, and
      * selected as {@link PageValues.Typed} selects them, so each row carries its type's name; a row gone
      * between the two statements answers nothing. Each parent's rows come back in that order: its list,
@@ -497,7 +497,7 @@ public final class ChildLoadEmitter {
      * Result<Record> stage = dsl.select(<input.__idx__>, DSL.inline("Customer").as("__typename"),
      *         customerTable.CUSTOMER_ID.as("__pk0__")).from(customerTable).join(input).on(customerCorrelation).where(customerCondition)
      *     .unionAll(<staff's branch>)
-     *     .orderBy(DSL.field(DSL.name("__idx__")), DSL.field(DSL.name("__pk0__")), DSL.field(DSL.name("__typename")))
+     *     .orderBy(DSL.field(DSL.name("__idx__")), DSL.field(DSL.name("__typename")), DSL.field(DSL.name("__pk0__")))
      *     .fetch();
      * Record[] looked = new Record[stage.size()];
      * occupantsLoad$Customer(stage, env, dsl, looked);
@@ -561,10 +561,10 @@ public final class ChildLoadEmitter {
         }
         var order = new ArrayList<CodeBlock>();
         order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, KeyedValues.INDEX));
+        order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, QueryNodeEmitter.TYPENAME_COLUMN));
         for (int k = 0; k < arity; k++) {
             order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, keyLabel(k)));
         }
-        order.add(CodeBlock.of("$T.field($T.name($S))", DSL, DSL, QueryNodeEmitter.TYPENAME_COLUMN));
         statement.add("\n.orderBy($L)\n.fetch()", CodeBlock.join(order, ", ")).unindent();
         method.addStatement("$T stage = $L", STAGE, statement.build());
         method.addStatement("$T[] looked = new $T[stage.size()]", RECORD, RECORD);
