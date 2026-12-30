@@ -2356,7 +2356,24 @@ the store is not, each emitter's query being its own.
     `GraphitronSchema.errorFieldReads`; they go over before the leaf can be deleted, as a part of
     this node. The order, a landing each, the walk's arms going as they fall out of use: the source
     `OBJECT`; the missing fact and the source `TABLE`; `@error`; the six on nested types; the leaves
-    deleted.
+    deleted. Parts 1 and 2 are in (`51daf1bce`, `d0eeb16a1`, `d003406fd`): `HeldReadQuery` and
+    `HeldReadEmitter` render a field read off what its parent holds, an object's member, a handed
+    record's column or its own node id, or what is held itself where it passes through.
+    `graphitron_occurrence_column_read` states once per occurrence what a column passes through
+    (`VALUE`, `DATABASE_LITERAL`, `KNOWN_NAME`); `EnumLiteralQuery` and `VoucherIssueQuery` read it,
+    and `ConstructEmission` still reads `graphitron_scalar_enum_literal`, asking per component class
+    of a constructor and not per column occurrence, a grain the new fact does not have. Where a
+    field's occurrences read differently, the fetcher finds the occurrence it was reached through.
+    Nothing was added to `plan`. Open: `@error` types, next; types read both off a row and off a
+    value handed over; getters taking arguments or the environment, waiting on code capture, R876
+    C's (its branch `c-getter-args`, as the sidekick reports); a stored defect for a member whose
+    type does not fit the field, which the walk alone refuses (`accessorMismatch`); then the leaves
+    deleted. The store accepts a plain type nested two steps down in records handed over and the
+    walk refuses it (`undecided/nested-in-records-of-two-tables`). From the architect:
+    `HeldReadQuery` and `HandedChildQuery` each settle that a node id is the record's own and divide
+    the fields between them with nothing stored stating the division; it becomes one stored fact per
+    occurrence, written by the sidekick, `HandedChildQuery` reading it once the R1228 session's swap
+    is in.
   * **The walk's record bindings are the store's type backings** `open`, held by the sidekick from
     2026-12-30. Charted that day, read in the code and not run. `TypeBuilder` alone calls
     `RecordBindingResolver`, some 1090 lines, and takes five answers of it: the class behind a type
