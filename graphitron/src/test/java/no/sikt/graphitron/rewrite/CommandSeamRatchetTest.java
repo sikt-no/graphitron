@@ -191,8 +191,10 @@ class CommandSeamRatchetTest {
      * their own: the batched interface and union leaves' row-keyed parent-input arms went.
      * Lowered 40 to 38 when the store took the roots over participants on tables of their own whole:
      * the root interface and union leaves' render arms went.
+     * Lowered 38 to 34 (2026-12-30) when the store took the children over participants on tables of
+     * their own whole: the four child interface and union leaves' fetcher dispatch arms went.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 38;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 34;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation
@@ -359,8 +361,11 @@ class CommandSeamRatchetTest {
      * be folded by its load: the condition producer's refusal of that leaf went.
      * Lowered 88 to 86 when the store took the roots over participants on tables of their own whole:
      * the fetcher edge producer's root interface and union arms went.
+     * Lowered 86 to 78 (2026-12-30) when the store took the children over participants on tables of
+     * their own whole: the fetcher edge and projection producers' arms for the four child interface
+     * and union leaves went.
      */
-    private static final int PLAN_LEAF_REFERENCES = 86;
+    private static final int PLAN_LEAF_REFERENCES = 78;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

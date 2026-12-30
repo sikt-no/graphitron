@@ -15,11 +15,11 @@ package no.sikt.graphitron.rewrite.model;
  *   <li>{@link Connection}: the Relay-connection container shape, wrapping the inner element shape.
  *       Its many-ness lives on its own {@code edges} / {@code nodes} fields, classified normally; the
  *       windowed-<em>read</em> verb lives on the {@link OperationMember.Paginate} member.</li>
- *   <li>{@link Interface} / {@link Union}: the polymorphic shapes. Both are catalog-bound (every
- *       participant is a {@code @table} / NodeType), the catalog projection landing on participant
- *       rows. They carry no payload (no participant set, join paths, or backing distinction);
- *       consumers dispatch on the shape identity alone. {@code Union} is target-only and
- *       {@code Table}-backed only.</li>
+ *   <li>{@link Interface}: the polymorphic shape. Catalog-bound (every participant is a
+ *       {@code @table} / NodeType), the catalog projection landing on participant rows. It carries
+ *       no payload (no participant set, join paths, or backing distinction); consumers dispatch on
+ *       the shape identity alone. A field returning a union is the store's whole, so no leaf
+ *       carries a union shape.</li>
  * </ul>
  */
 public sealed interface TargetShape {
@@ -35,6 +35,4 @@ public sealed interface TargetShape {
     record Connection(TargetShape inner) implements TargetShape {}
     /** A multi-table polymorphic interface result. */
     record Interface() implements TargetShape {}
-    /** A multi-table polymorphic union result ({@code Table}-backed, target-only). */
-    record Union() implements TargetShape {}
 }

@@ -1628,12 +1628,29 @@ consider an sql query a private thing and each emitter should have its own").
         lowering of participant filters and orderings, `NodeIdArgDispatch` and the `OnParticipant`
         and `PolymorphicOrderBy` arms, and hands each such root to the store on sight; the tenant
         fold reads what the root passes on from the store's connection
-        (`ConnectionQuery.storeOwnedOutcomes`), as for a `@service` and a root `@routine`. Open:
-        whether the not-yet arms of `RootQuery.multiTable` (`TENANTED`, `NOT_ONE_TABLE`,
-        `POLYMORPHIC`) become stored defects or invariants, `TENANTED` being out of reach on a graph
-        the store accepts. Next the child half (`InterfaceField`, `UnionField`, the batched leaves,
-        `participantJoinPaths`, `parentKeyLift`, `addParticipantTypeClasses`, the walk's gates on
-        where `@referenceFor` may stand), then the one query for root and child.
+        (`ConnectionQuery.storeOwnedOutcomes`), as for a `@service` and a root `@routine`. Every
+        refusal a schema can reach is a stored defect, and a generator throw is a safety net for a
+        state no accepted graph reaches (Alf, 2026-12-30: "We never chose generator-bug throws.
+        That's a safety measure the user should never hit. We do defects in the store."): the
+        not-yet arms of `RootQuery.multiTable` are such throws, each naming the defect or foreign
+        key that keeps its state out (`UNROUTED_ROOT_READ` and `TENANT_READ_ACROSS_SCOPES`,
+        `FIELD_WITHOUT_FETCHER`, the participant's and node id's keys), and the reason `POLYMORPHIC`
+        is gone. The child half is in, as one landing: the walk hands a child over participants on
+        tables of their own to the store on sight, under a table parent, a parent holding an object
+        of a class and a nesting type, and the parent's projection selects the key each of the
+        store's child loads reads off its row (`ProjectionCommands.ParentKeys`, beside the
+        `@service` keys, one key per field per projection unit, the load's replacing a leaf's), so `InterfaceField`, `UnionField`, the batched leaves,
+        `ParticipantCorrelation`, the record parent's hub derivation, the per-participant route
+        resolution, `addParticipantTypeClasses`, `TargetShape.Union` and the placement gate on
+        `@referenceFor` are deleted. Two stored defects first: `NO_KEY_FROM_PARENT` refuses a child
+        over participants under a parent holding an object of a class with no member returning the
+        records its participants' paths start at (the walk's "typed accessor" refusal), and
+        `REFERENCE_FOR_MISPLACED` a `@referenceFor` on an argument or input field of a field
+        returning one type, so the walk's argument gate went too. `ChildLoadQuery.read` throws on any
+        other child read over participants the store holds back, naming the refusal that keeps each
+        reason out: a routine's or a service's rows of several types, a `@pivot` returning a union,
+        and a routing by the parent row's tenant, which has no first key of the field to fan out by.
+        Next the one query for root and child.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per

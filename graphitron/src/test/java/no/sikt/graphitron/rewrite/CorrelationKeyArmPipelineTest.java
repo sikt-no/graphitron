@@ -19,8 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>One test per parent-row-reading leaf family without a natural home elsewhere: the nested
  * split shape lives in {@link NestingFieldPipelineTest}, and a {@code @service} child's key columns
- * are projected from the store's frames. The projection membership census's unexercised list
- * points here for the polymorphic shapes.
+ * are projected from the store's frames, as are the keys of a child over participants on tables
+ * of their own, which the store loads whole. The projection membership census's unexercised list
+ * points here for the discriminated interface shapes.
  */
 @PipelineTier
 class CorrelationKeyArmPipelineTest {
@@ -94,37 +95,6 @@ class CorrelationKeyArmPipelineTest {
         assertThat(TypeSpecAssertions.armProjectsColumn(language, "name", "LANGUAGE_ID"))
             .as("and no other arm carries the key on its behalf")
             .isFalse();
-    }
-
-    @Test
-    void interfaceField_armProjectsTheSourceKey() {
-        var customer = findType("Customer", """
-            interface CustRef { rowId: Int }
-            type AddressP implements CustRef @table(name: "address") { rowId: Int @field(name: "address_id") }
-            type StoreP implements CustRef @table(name: "store") { rowId: Int @field(name: "store_id") }
-            type Customer @table(name: "customer") { ref: CustRef }
-            type Query { customer: Customer }
-            """);
-        assertThat(TypeSpecAssertions.armProjectsColumn(customer, "ref", "CUSTOMER_ID"))
-            .as("the multi-table interface child's arm projects the source key the load binds its key from")
-            .isTrue();
-    }
-
-    @Test
-    void unionField_armProjectsEveryBranchCorrelationColumn() {
-        var filmActor = findType("FilmActor", """
-            type Film @table(name: "film") { title: String }
-            type Actor @table(name: "actor") { firstName: String @field(name: "FIRST_NAME") }
-            union FilmOrActor = Film | Actor
-            type FilmActor @table(name: "film_actor") { related: FilmOrActor }
-            type Query { filmActor: FilmActor }
-            """);
-        assertThat(TypeSpecAssertions.armProjectsColumn(filmActor, "related", "FILM_ID"))
-            .as("the union child's arm projects each branch's parent-side column")
-            .isTrue();
-        assertThat(TypeSpecAssertions.armProjectsColumn(filmActor, "related", "ACTOR_ID"))
-            .as("the union child's arm projects each branch's parent-side column")
-            .isTrue();
     }
 
     @Test

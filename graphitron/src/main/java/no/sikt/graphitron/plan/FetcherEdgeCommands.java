@@ -8,7 +8,6 @@ import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.InputField;
 import no.sikt.graphitron.rewrite.model.MutationField;
-import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.rewrite.model.QueryField;
 
 import java.util.ArrayList;
@@ -26,11 +25,6 @@ import java.util.List;
  * <p>The covered families, with each family's target derivation:
  *
  * <ul>
- *   <li><b>Polymorphic children</b> ({@link ChildField.InterfaceField},
- *       {@link ChildField.UnionField}, {@link ChildField.BatchedInterfaceField},
- *       {@link ChildField.BatchedUnionField}): the per-typename SELECT helpers project each
- *       table-bound participant's projection class, so the targets are the
- *       {@link ParticipantRef.TableBound} participants' type classes.</li>
  *   <li><b>Node lookups</b> ({@link QueryField.QueryNodeField},
  *       {@link QueryField.QueryNodesField}): the thin entry delegates to the node dispatch
  *       unit, so the one target is the {@code QueryNodeFetcher} global, whether the store states
@@ -138,23 +132,14 @@ public final class FetcherEdgeCommands {
     }
 
     /**
-     * The child family's membership-and-production switch, total with no default: the
-     * polymorphic deliveries mint their participant-projection rows;
-     * everything else is outside by the fact (launcher rows for the batched and pivot
+     * The child family's membership-and-production switch, total with no default: every child
+     * leaf is outside by the fact (launcher rows for the batched and pivot
      * deliveries; the child load for the single discriminated child; the projection relation
      * for the inline SQL children; parent-row or routed
      * reads for the rest).
      */
     private static FetcherEdgeCommand childRowOf(ChildField field, GeneratedUnits units) {
         return switch (field) {
-            case ChildField.InterfaceField f -> row(f.parentTypeName(), f.name(), units,
-                targets -> addParticipantTypeClasses(targets, f.participants(), units));
-            case ChildField.UnionField f -> row(f.parentTypeName(), f.name(), units,
-                targets -> addParticipantTypeClasses(targets, f.participants(), units));
-            case ChildField.BatchedInterfaceField f -> row(f.parentTypeName(), f.name(), units,
-                targets -> addParticipantTypeClasses(targets, f.participants(), units));
-            case ChildField.BatchedUnionField f -> row(f.parentTypeName(), f.name(), units,
-                targets -> addParticipantTypeClasses(targets, f.participants(), units));
             // Launcher rows carry these coordinates' references (source projection, WHERE glue,
             // connection runtime refs). The discriminated child's batched twin joins them: its
             // assembly moved onto the launcher seam, so its participant projections are edges of
@@ -208,21 +193,6 @@ public final class FetcherEdgeCommands {
             ConditionRelation conditions, GeneratedUnits units) {
         return row(parentTypeName, fieldName, units,
             targets -> addConditionGlueTargets(targets, parentTypeName, fieldName, conditions));
-    }
-
-    /**
-     * One target per table-bound participant's projection class, in declaration order. The
-     * joined-table and unbound arms contribute no target: a joined-table participant's
-     * contribution is detail columns behind a gated LEFT JOIN, and an unbound participant has
-     * no SQL branch at all.
-     */
-    private static void addParticipantTypeClasses(LinkedHashSet<UnitRef> targets,
-            List<ParticipantRef> participants, GeneratedUnits units) {
-        for (var participant : participants) {
-            if (participant instanceof ParticipantRef.TableBound tb) {
-                targets.add(units.typeClass(tb.typeName()));
-            }
-        }
     }
 
     /** The distinct glue classes the condition relation's rows for the coordinate land on. */

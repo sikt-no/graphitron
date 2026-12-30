@@ -229,19 +229,10 @@ public sealed interface ParentSourceBinding {
      * {@code FetcherEmitter.bind}'s fork onto the same producer; the three
      * {@link no.sikt.graphitron.rewrite.model.SourceEnvelope}-carrying leaves answer the same
      * question through their classify-time envelope, this binding's leaf-level twin.
-     *
-     * <p>The degenerate connection arm of {@link ChildField.InterfaceField} /
-     * {@link ChildField.UnionField} (the all-unbound participant set) routes to the root-shaped
-     * connection emitter, which reads no parent source at all; the leaves stay in this bucket
-     * for their parent-reading arms.
      */
     Set<Class<? extends GraphitronField>> BINDING_SEAM_LEAVES = Set.of(
         ChildField.BatchedTableField.class,
         ChildField.BatchedTableInterfaceField.class,
-        ChildField.InterfaceField.class,
-        ChildField.UnionField.class,
-        ChildField.BatchedInterfaceField.class,
-        ChildField.BatchedUnionField.class,
         ChildField.RecordReadField.class,
         ChildField.NestingField.class,
         ChildField.SingleRecordIdField.class,

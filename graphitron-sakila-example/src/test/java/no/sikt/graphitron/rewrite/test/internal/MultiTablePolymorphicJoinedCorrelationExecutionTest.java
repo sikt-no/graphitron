@@ -18,10 +18,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Execution-tier coverage (multi-hop FK chains and condition correlation) for
- * {@code @referenceFor} on a <em>multi-table</em> polymorphic child field: the
- * {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation} arm the classifier
- * lowers a richer-than-single-hop route to, emitted by {@code ChildLoadEmitter} in all
- * three cardinality forms.
+ * {@code @referenceFor} on a <em>multi-table</em> polymorphic child field: a route richer than a
+ * single hop, which the store loads and {@code ChildLoadEmitter} emits in all three cardinality
+ * forms.
  *
  * <p>Fixtures ({@code schema.graphqls}), all on the {@code Film} parent:
  *

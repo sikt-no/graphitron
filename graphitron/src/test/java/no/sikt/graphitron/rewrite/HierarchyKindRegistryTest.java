@@ -32,7 +32,6 @@ import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.model.OutputField;
 import no.sikt.graphitron.rewrite.model.ParamSource;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
-import no.sikt.graphitron.rewrite.model.ParticipantCorrelation;
 import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.rewrite.model.ProducerBinding;
 import no.sikt.graphitron.rewrite.model.QueryField;
@@ -170,7 +169,6 @@ class HierarchyKindRegistryTest {
         Map.entry(On.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(TableExpr.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(ParentCorrelation.class, HierarchyKind.RESOLVED_VIEW),
-        Map.entry(ParticipantCorrelation.class, HierarchyKind.RESOLVED_VIEW),
         Map.entry(ParticipantRef.class, HierarchyKind.RESOLVED_VIEW),
         // Which name owns a result-key-aliased field's alias namespace: a pure function over the
         // walked implements edges and the participants' field census, with no walk of its own.

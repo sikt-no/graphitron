@@ -1903,11 +1903,10 @@ class TenantBindingClassificationTest {
         """;
 
     /**
-     * An argument the walk refuses, a @referenceFor on an argument carrying no @nodeId, so the field
+     * An argument the walk refuses, a @reference naming a key the catalog does not have, so the field
      * it sits on is rejected.
      */
-    private static final String REJECTING_ARGUMENT = "(rejected: String"
-        + " @referenceFor(type: \"Film\", path: [{key: \"film_language_id_fkey\"}]))";
+    private static final String REJECTING_ARGUMENT = "(rejected: String @reference(path: [{key: \"no_such_key\"}]))";
 
     private static GraphitronSchema withRejectedField(String coordinate, String inventoriesDirectives,
                                                       String rest) {

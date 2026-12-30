@@ -12,7 +12,6 @@ import no.sikt.graphitron.rewrite.GraphQLRewriteGenerator;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
-import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.OutputField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
@@ -178,16 +177,12 @@ class LauncherRelationClosureTest {
         // no row.
         assertThat(launchers.rowFor("FilmPayload", "film")).isEmpty();
 
-        // The batched polymorphic pair's interface half: emitted-and-uncommitted by decision.
-        // Model fact first (the fixture really instantiates the leaf), then the absence.
+        // A child over participants on tables of their own is the store's to load, and launches
+        // through no row.
         assertThat(model.field("City", "namedPlaces"))
-            .as("an interface-typed list child with a table-bound participant classifies to the"
-                + " batched interface leaf")
-            .isInstanceOf(ChildField.BatchedInterfaceField.class);
-        assertThat(launchers.rowFor("City", "namedPlaces"))
-            .as("the batched polymorphic pair is emitted-and-uncommitted: rows methods are named"
-                + " through the GeneratedUnits scheme with no launcher row behind them")
-            .isEmpty();
+            .as("an interface-typed list child over participants on tables of their own is store-owned")
+            .isInstanceOf(GraphitronField.StoreOwnedField.class);
+        assertThat(launchers.rowFor("City", "namedPlaces")).isEmpty();
 
         // An UPDATE is the store's to render: whatever it returns, the coordinate is store-owned
         // and launches through no row.

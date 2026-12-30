@@ -36,7 +36,7 @@ enum TargetWrapper { Single List }
 
 enum SourceShape { Table Record }
 
-enum TargetShape { Table Record Column Field Connection Interface Union }
+enum TargetShape { Table Record Column Field Connection Interface }
 
 # Mirrors the non-failure leaves of GraphitronType.
 enum TypeVerdict {

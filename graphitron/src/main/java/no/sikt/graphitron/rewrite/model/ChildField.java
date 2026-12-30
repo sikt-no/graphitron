@@ -16,8 +16,6 @@ public sealed interface ChildField extends OutputField
     permits ChildField.ColumnBackedField, ChildField.ColumnBackedReferenceField,
             ChildField.ParticipantColumnReferenceField,
             ChildField.TableTargetField,
-            ChildField.InterfaceField, ChildField.UnionField,
-            ChildField.BatchedInterfaceField, ChildField.BatchedUnionField,
             ChildField.NestingField,
             ChildField.PivotSpecField, ChildField.PivotSlotField,
             ChildField.RecordReadField,
@@ -50,10 +48,6 @@ public sealed interface ChildField extends OutputField
             case BatchedTableInterfaceField ignored -> SourceShape.Table;
             case ComputedField ignored -> SourceShape.Table;
             case NestingField ignored -> SourceShape.Table;
-            case InterfaceField ignored -> SourceShape.Table;
-            case UnionField ignored -> SourceShape.Table;
-            case BatchedInterfaceField ignored -> SourceShape.Table;
-            case BatchedUnionField ignored -> SourceShape.Table;
             // @pivot leaves sit on an SQL-backed (@table) parent by classifier guarantee (a
             // record-backed parent is rejected at classify time), so the source is a table row.
             case PivotField ignored -> SourceShape.Table;
@@ -99,11 +93,6 @@ public sealed interface ChildField extends OutputField
             case PivotSlotField ignored -> OutputField.single(new TargetShape.Field());
             // @externalField inlines a jOOQ Field<X> into the parent SELECT; the shape stays Column.
             case ComputedField f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Column());
-            // Polymorphic children: catalog-bound.
-            case InterfaceField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Interface());
-            case UnionField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Union());
-            case BatchedInterfaceField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Interface());
-            case BatchedUnionField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Union());
             // Encoded-PK scalar carriers: Column.
             case SingleRecordIdField f -> OutputField.listOrSingle(f.returnType().wrapper(), new TargetShape.Column());
             // The errors field reads an Outcome wrapper arm off env.getSource(); @error element types
@@ -533,12 +522,10 @@ public sealed interface ChildField extends OutputField
      * one keyed statement for the batch of parents, folding the field's filters, and a parent
      * whose filtered read reaches two rows fails the field rather than answering one of them.
      *
-     * <p>Delivery is leaf identity, the same cardinality rule the multi-table
-     * {@link InterfaceField} / {@link BatchedInterfaceField} pair follows: single cardinality
-     * stays here; list cardinality batches through a DataLoader as
-     * {@link BatchedTableInterfaceField}. The participant precondition the polymorphic sibling
-     * applies has no analogue: a discriminated interface rejects non-table implementors at the
-     * parse boundary, so every participant is table-backed by construction.
+     * <p>Delivery is leaf identity: single cardinality stays here; list cardinality batches
+     * through a DataLoader as {@link BatchedTableInterfaceField}. A discriminated interface
+     * rejects non-table implementors at the parse boundary, so every participant is
+     * table-backed by construction.
      */
     record TableInterfaceField(
         String parentTypeName,
@@ -576,11 +563,9 @@ public sealed interface ChildField extends OutputField
      * unbatched twin.
      *
      * <p>Component semantics are {@link TableInterfaceField}'s. The delta is
-     * {@link BatchedTableField}'s, not {@link BatchedInterfaceField}'s, because the key is:
-     * the single FK hop's source side, the same columns the twin reports as its parent-row
-     * demand, derived through the plain batched child's {@code deriveSplitQuerySource}. The
-     * polymorphic sibling keys on the parent's <em>primary key</em> (each participant holds its
-     * own FK back to the parent) and rejects an empty PK for that reason; neither applies here.
+     * {@link BatchedTableField}'s, because the key is: the single FK hop's source side, the
+     * same columns the twin reports as its parent-row demand, derived through the plain batched
+     * child's {@code deriveSplitQuerySource}.
      *
      * <p>Declines {@link ParentRowDemand} deliberately: the batched arm of
      * {@code ProjectionCommands.tableTargetContribution} precedes its demand arm and reads
@@ -647,242 +632,6 @@ public sealed interface ChildField extends OutputField
         }
         @Override public DomainReturnType domainReturnType() {
             return new DomainReturnType.Record(returnType.table());
-        }
-    }
-
-    /**
-     * A single-cardinality child field returning a multi-table
-     * {@link GraphitronType.InterfaceType}: the inline per-parent delivery. Carries the resolved
-     * participants list plus the per-participant {@code joinPath} (one auto-discovered FK chain
-     * from the parent table to each participant's table) so the multi-table polymorphic emitter
-     * can emit a per-branch WHERE in the stage-1 narrow UNION ALL.
-     *
-     * <p>Delivery is leaf identity, mirroring the {@link PivotField} / {@link BatchedPivotField}
-     * split: this inline arm fetches per parent (no DataLoader) and deliberately does not
-     * implement {@link BatchKeyField}; the list and connection cardinalities with at least one
-     * table-bound participant classify as {@link BatchedInterfaceField}, which does. The
-     * degenerate all-unbound participant set stays here at any cardinality (nothing to batch;
-     * the fetcher hands back the empty payload inline), which is why this leaf reads its
-     * cardinality off the wrapper rather than pinning single.
-     *
-     * <p>{@code participantJoinPaths} is keyed by participant typename: exactly one entry per
-     * {@link ParticipantRef.TableBound} participant. {@link ParticipantRef.Unbound} participants
-     * are absent from the map; they contribute no SQL branch. Each value is a
-     * {@link ParticipantCorrelation} carrying the resolved parent-to-participant correlation:
-     * the classifier decided the shape is supported once, and the emitter cannot represent an
-     * unsupported one. Every value is a {@link ParticipantCorrelation.KeyTupleWhere} (single-hop
-     * FK, auto-discovered or {@code @referenceFor}-disambiguated) or a
-     * {@link ParticipantCorrelation.JoinedCorrelation} (multi-hop FK chain or condition
-     * correlation).
-     *
-     * <p>{@code sourceKey} and {@code parentResultType} are the parent-object key-extraction
-     * strategy and shape, threaded into {@code GeneratorUtils.buildRecordParentKeyExtraction}.
-     * The classifier produces a catalog-FK {@link KeyLift.FkColumns} key for a table-backed
-     * parent and an accessor-derived {@link KeyLift.Accessor} key for a class-backed / record
-     * parent (the hub discovered by {@code FieldBuilder.derivePolymorphicHubSource}).
-     * {@link KeyLift#checkResidueAgreement} pins the residue {@code sourceKey} to the lift
-     * arm at construction.
-     *
-     * <p>{@code parentKeyOwnerTable} is the parent/hub table owning
-     * {@code sourceKey.columns()} (the parent's {@code @table} on the table-backed arm,
-     * the accessor-discovered hub on the record-backed arm), resolved at the same classification
-     * site as the key. The batched rows methods read
-     * {@code Tables.<OWNER>.<COL>.getDataType()} off it so converter-backed parent keys bind
-     * through the column's registered jOOQ Converter at the DB type.
-     */
-    record InterfaceField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.PolymorphicReturnType returnType,
-        List<ParticipantRef> participants,
-        java.util.Map<String, ParticipantCorrelation> participantJoinPaths,
-        SourceKey sourceKey,
-        KeyLift parentKeyLift,
-        TableRef parentKeyOwnerTable,
-        GraphitronType.ResultType parentResultType
-    ) implements ChildField, ParentRowDemand {
-        public InterfaceField {
-            participants = List.copyOf(participants);
-            participantJoinPaths = ParentRowDemand.inParticipantOrder(participants, participantJoinPaths);
-            // Validator and emitter both read sourceKey / parentResultType
-            // unconditionally; carry the non-null contract in the type system rather than
-            // by reviewer-tracked correspondence.
-            java.util.Objects.requireNonNull(sourceKey, "sourceKey");
-            java.util.Objects.requireNonNull(parentKeyLift, "parentKeyLift");
-            java.util.Objects.requireNonNull(parentKeyOwnerTable, "parentKeyOwnerTable");
-            java.util.Objects.requireNonNull(parentResultType, "parentResultType");
-            KeyLift.checkResidueAgreement(parentKeyLift, sourceKey, "InterfaceField");
-        }
-        /**
-         * The value handed down is one of the participant types' rows, chosen at run time by the
-         * polymorphic dispatch, so no single Java class names what arrives:
-         * {@link DomainReturnType.NoClaim}. An interface SDL return is filtered out of the
-         * conflict reduction's grouping in any case, so the answer's only surface is the
-         * rejection rendering.
-         */
-        @Override public DomainReturnType domainReturnType() {
-            return new DomainReturnType.NoClaim();
-        }
-        @Override public List<ColumnRef> parentRowColumns() {
-            return ParentRowDemand.polymorphicParentRowColumns(sourceKey);
-        }
-    }
-
-    /**
-     * A single-cardinality child field returning a multi-table
-     * {@link GraphitronType.UnionType}: the inline per-parent delivery. Same shape as
-     * {@link InterfaceField}; differs only in the source of the participant set (union member
-     * types vs. interface implementers). The list and connection cardinalities with a
-     * table-bound participant classify as {@link BatchedUnionField}; the degenerate all-unbound
-     * set stays here at any cardinality.
-     */
-    record UnionField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.PolymorphicReturnType returnType,
-        List<ParticipantRef> participants,
-        java.util.Map<String, ParticipantCorrelation> participantJoinPaths,
-        SourceKey sourceKey,
-        KeyLift parentKeyLift,
-        TableRef parentKeyOwnerTable,
-        GraphitronType.ResultType parentResultType
-    ) implements ChildField, ParentRowDemand {
-        public UnionField {
-            participants = List.copyOf(participants);
-            participantJoinPaths = ParentRowDemand.inParticipantOrder(participants, participantJoinPaths);
-            java.util.Objects.requireNonNull(sourceKey, "sourceKey");
-            java.util.Objects.requireNonNull(parentKeyLift, "parentKeyLift");
-            java.util.Objects.requireNonNull(parentKeyOwnerTable, "parentKeyOwnerTable");
-            java.util.Objects.requireNonNull(parentResultType, "parentResultType");
-            KeyLift.checkResidueAgreement(parentKeyLift, sourceKey, "UnionField");
-        }
-        /** See {@link InterfaceField#domainReturnType()}: the same run-time-chosen participant row. */
-        @Override public DomainReturnType domainReturnType() {
-            return new DomainReturnType.NoClaim();
-        }
-        @Override public List<ColumnRef> parentRowColumns() {
-            return ParentRowDemand.polymorphicParentRowColumns(sourceKey);
-        }
-    }
-
-    /**
-     * A list- or connection-cardinality child field returning a multi-table
-     * {@link GraphitronType.InterfaceType}: the DataLoader-batched delivery, the batched half of
-     * the {@link InterfaceField} delivery split. Component semantics are {@link InterfaceField}'s;
-     * this leaf additionally carries the {@link LoaderRegistration} the batched fetcher registers
-     * with, so the loader container and the {@code load}-vs-{@code loadMany} dispatch are
-     * classifier decisions read as data, not emitter re-derivations from the lift's arity.
-     *
-     * <p>The compact constructor pins {@link LoaderRegistration.Container#POSITIONAL_LIST}: the
-     * polymorphic classifier never mints a mapped container (there is no {@code Set}-shaped
-     * source declaration on this path), and the emitter's single
-     * {@code DataLoaderFactory.newDataLoader} call assumes it without a guard because this
-     * entailment makes the mapped cell unrepresentable.
-     */
-    record BatchedInterfaceField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.PolymorphicReturnType returnType,
-        List<ParticipantRef> participants,
-        java.util.Map<String, ParticipantCorrelation> participantJoinPaths,
-        SourceKey sourceKey,
-        KeyLift parentKeyLift,
-        TableRef parentKeyOwnerTable,
-        GraphitronType.ResultType parentResultType,
-        LoaderRegistration loaderRegistration
-    ) implements ChildField, BatchKeyField, ParentRowDemand {
-        public BatchedInterfaceField {
-            participants = List.copyOf(participants);
-            participantJoinPaths = ParentRowDemand.inParticipantOrder(participants, participantJoinPaths);
-            java.util.Objects.requireNonNull(sourceKey, "sourceKey");
-            java.util.Objects.requireNonNull(parentKeyLift, "parentKeyLift");
-            java.util.Objects.requireNonNull(parentKeyOwnerTable, "parentKeyOwnerTable");
-            java.util.Objects.requireNonNull(parentResultType, "parentResultType");
-            java.util.Objects.requireNonNull(loaderRegistration, "loaderRegistration");
-            KeyLift.checkResidueAgreement(parentKeyLift, sourceKey, "BatchedInterfaceField");
-            if (loaderRegistration.container() != LoaderRegistration.Container.POSITIONAL_LIST) {
-                throw new IllegalStateException("BatchedInterfaceField '" + name
-                    + "': the polymorphic batched delivery registers a positional-list "
-                    + "DataLoader; a mapped container cannot be minted on this path");
-            }
-            if (participants.stream().noneMatch(p -> p instanceof ParticipantRef.TableBound)) {
-                throw new IllegalStateException("BatchedInterfaceField '" + name
-                    + "': the batched delivery requires a table-bound participant; the "
-                    + "all-unbound set classifies as the inline leaf");
-            }
-        }
-        /** See {@link InterfaceField#domainReturnType()}: the same run-time-chosen participant row. */
-        @Override public DomainReturnType domainReturnType() {
-            return new DomainReturnType.NoClaim();
-        }
-        @Override public List<ColumnRef> parentRowColumns() {
-            return ParentRowDemand.polymorphicParentRowColumns(sourceKey);
-        }
-        /**
-         * {@code false} unconditionally, stated rather than inherited: the polymorphic family
-         * is outside both consumer sites the base contract names (it inlines its own scatter
-         * and never renders through the launcher relation), and its per-key value is never a
-         * single record — a bucket on the list arm, one connection class instance on the
-         * connection arm, a bucket flattened by the {@code loadMany} tail on the accessor-many
-         * arm.
-         */
-        @Override public boolean emitsSingleRecordPerKey() {
-            return false;
-        }
-    }
-
-    /**
-     * A list- or connection-cardinality child field returning a multi-table
-     * {@link GraphitronType.UnionType}: the DataLoader-batched delivery, the batched half of the
-     * {@link UnionField} delivery split. Same shape as {@link BatchedInterfaceField}; differs
-     * only in the source of the participant set.
-     */
-    record BatchedUnionField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.PolymorphicReturnType returnType,
-        List<ParticipantRef> participants,
-        java.util.Map<String, ParticipantCorrelation> participantJoinPaths,
-        SourceKey sourceKey,
-        KeyLift parentKeyLift,
-        TableRef parentKeyOwnerTable,
-        GraphitronType.ResultType parentResultType,
-        LoaderRegistration loaderRegistration
-    ) implements ChildField, BatchKeyField, ParentRowDemand {
-        public BatchedUnionField {
-            participants = List.copyOf(participants);
-            participantJoinPaths = ParentRowDemand.inParticipantOrder(participants, participantJoinPaths);
-            java.util.Objects.requireNonNull(sourceKey, "sourceKey");
-            java.util.Objects.requireNonNull(parentKeyLift, "parentKeyLift");
-            java.util.Objects.requireNonNull(parentKeyOwnerTable, "parentKeyOwnerTable");
-            java.util.Objects.requireNonNull(parentResultType, "parentResultType");
-            java.util.Objects.requireNonNull(loaderRegistration, "loaderRegistration");
-            KeyLift.checkResidueAgreement(parentKeyLift, sourceKey, "BatchedUnionField");
-            if (loaderRegistration.container() != LoaderRegistration.Container.POSITIONAL_LIST) {
-                throw new IllegalStateException("BatchedUnionField '" + name
-                    + "': the polymorphic batched delivery registers a positional-list "
-                    + "DataLoader; a mapped container cannot be minted on this path");
-            }
-            if (participants.stream().noneMatch(p -> p instanceof ParticipantRef.TableBound)) {
-                throw new IllegalStateException("BatchedUnionField '" + name
-                    + "': the batched delivery requires a table-bound participant; the "
-                    + "all-unbound set classifies as the inline leaf");
-            }
-        }
-        /** See {@link InterfaceField#domainReturnType()}: the same run-time-chosen participant row. */
-        @Override public DomainReturnType domainReturnType() {
-            return new DomainReturnType.NoClaim();
-        }
-        @Override public List<ColumnRef> parentRowColumns() {
-            return ParentRowDemand.polymorphicParentRowColumns(sourceKey);
-        }
-        /** See {@link BatchedInterfaceField#emitsSingleRecordPerKey()}: same fact, same reasons. */
-        @Override public boolean emitsSingleRecordPerKey() {
-            return false;
         }
     }
 

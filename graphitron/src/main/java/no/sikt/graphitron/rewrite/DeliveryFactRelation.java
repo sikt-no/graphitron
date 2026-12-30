@@ -12,13 +12,11 @@ import no.sikt.graphitron.rewrite.model.DeliveryFact;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.OutputField;
-import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.model.Target;
 import no.sikt.graphitron.rewrite.model.TargetShape;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -96,19 +94,11 @@ public record DeliveryFactRelation(Map<FieldCoordinates, DeliveryFact> byCoordin
         TargetShape unwrapped = shape instanceof TargetShape.Connection c ? c.inner() : shape;
         boolean listOrConnection = shape instanceof TargetShape.Connection
             || leaf.target() instanceof Target.List;
-        // The polymorphic fan-in: the mint rule at the classifier's polymorphic arms, read
-        // from the type verdict's participant set. Precedes the record-handed rule because a
-        // record parent's polymorphic child batches by the same fan-in, not by the handoff.
-        if (unwrapped instanceof TargetShape.Interface || unwrapped instanceof TargetShape.Union) {
-            return listOrConnection && anyTableBoundParticipant(types, fieldDef)
-                ? new DeliveryFact.Batched(DeliveryFact.Trigger.PolymorphicFanIn.INSTANCE)
-                : DeliveryFact.Inline.INSTANCE;
-        }
-        // The discriminated interface child, the same cardinality rule with the participant
-        // conjunct holding by construction (the parse boundary rejects a non-table implementor).
-        // It carries a Table-shaped target rather than an Interface one, so it needs its own arm
-        // rather than the fan-in's; it precedes the marker reads so the redundant @splitQuery an
-        // author may write on it cannot claim the trigger at either cardinality.
+        // The discriminated interface child batches a list or a connection by the polymorphic
+        // fan-in (the parse boundary rejects a non-table implementor, so every participant is on
+        // its table); it precedes the marker reads so the redundant @splitQuery an author may write
+        // on it cannot claim the trigger at either cardinality. A child over participants on tables
+        // of their own is the store's whole and reaches no leaf.
         if (discriminatedInterfaceTarget(types, fieldDef)) {
             return listOrConnection
                 ? new DeliveryFact.Batched(DeliveryFact.Trigger.PolymorphicFanIn.INSTANCE)
@@ -147,23 +137,6 @@ public record DeliveryFactRelation(Map<FieldCoordinates, DeliveryFact> byCoordin
             }
         }
         return DeliveryFact.Inline.INSTANCE;
-    }
-
-    /**
-     * Whether the polymorphic element's verdict carries a directly table-bound participant:
-     * the batched fan-in's second conjunct, read where the classifier's mint rule reads it.
-     */
-    private static boolean anyTableBoundParticipant(Map<String, GraphitronType> types,
-                                                    GraphQLFieldDefinition fieldDef) {
-        if (fieldDef == null) {
-            return false;
-        }
-        List<ParticipantRef> participants = switch (types.get(baseTypeName(fieldDef))) {
-            case GraphitronType.InterfaceType it -> it.participants();
-            case GraphitronType.UnionType ut -> ut.participants();
-            case null, default -> List.of();
-        };
-        return participants.stream().anyMatch(p -> p instanceof ParticipantRef.TableBound);
     }
 
     /**

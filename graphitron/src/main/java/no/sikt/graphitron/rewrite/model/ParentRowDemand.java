@@ -1,7 +1,6 @@
 package no.sikt.graphitron.rewrite.model;
 
 import java.util.List;
-import java.util.Map;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 
 /**
@@ -16,9 +15,7 @@ import no.sikt.graphitron.model.jooq.ColumnRef;
  * {@link BatchKeyField}. Generators receive {@link GraphitronField} and pattern-match with
  * {@code instanceof ParentRowDemand}.
  *
- * <p>Implementers: the multi-table polymorphic {@link ChildField.InterfaceField} /
- * {@link ChildField.UnionField}, whose demand {@link #polymorphicParentRowColumns} derives, and
- * the single-table {@link ChildField.TableInterfaceField}, whose demand is its FK hop's
+ * <p>Implementers: the single-table {@link ChildField.TableInterfaceField}, whose demand is its FK hop's
  * source-side columns, and {@link ChildField.NestingField}, whose demand is the columns its
  * null-collapse check reads ({@link ChildField.NestingField#nullContract}).
  *
@@ -32,37 +29,7 @@ public interface ParentRowDemand {
 
     /**
      * The columns this child field's generated fetcher reads off the parent's already-materialized
-     * row by base name. Possibly empty (a single-cardinality polymorphic field with only
-     * unbound participants demands nothing). Never {@code null}.
+     * row by base name. Never {@code null}.
      */
     List<ColumnRef> parentRowColumns();
-
-    /**
-     * {@code paths}, unmodifiable, in the order of {@code participants}, the order the SDL states them
-     * in. A polymorphic field's participant paths are iterated where the parent row's columns are
-     * unioned, so their order is the projection's; a copy that does not keep one, as
-     * {@link java.util.Map#copyOf} does not, changes the generated source from run to run.
-     */
-    static <V> java.util.Map<String, V> inParticipantOrder(List<ParticipantRef> participants,
-                                                           java.util.Map<String, V> paths) {
-        var ordered = new java.util.LinkedHashMap<String, V>();
-        for (var participant : participants) {
-            var path = paths.get(participant.typeName());
-            if (path != null) {
-                ordered.put(participant.typeName(), path);
-            }
-        }
-        paths.forEach(ordered::putIfAbsent);
-        return java.util.Collections.unmodifiableMap(ordered);
-    }
-
-    /**
-     * The parent-row column demand for a multi-table polymorphic child field, shared by
-     * {@link ChildField.InterfaceField} and {@link ChildField.UnionField} (identical shape): the
-     * parent's source key, which is what a load over the participants binds its key from, whatever
-     * each participant's correlation is.
-     */
-    static List<ColumnRef> polymorphicParentRowColumns(SourceKey parentSourceKey) {
-        return List.copyOf(parentSourceKey.columns());
-    }
 }

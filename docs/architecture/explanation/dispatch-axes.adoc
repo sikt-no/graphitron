@@ -20,7 +20,7 @@ record SourceKey(
 )
 ----
 
-`KeyLift`, carried by `BatchedTableField` (both source shapes, lookup-keyed or not), and (as `parentKeyLift`) by the polymorphic `InterfaceField` / `UnionField`, names how the key tuple is lifted off the parent's held object:
+`KeyLift`, carried by `BatchedTableField` (both source shapes, lookup-keyed or not), names how the key tuple is lifted off the parent's held object:
 
 [source]
 ----

@@ -85,8 +85,10 @@ class LeafRatchetTest {
      * {@code @reference}, an ordinary TableField over the identity join.
      * 23 to 21 (2026-11-20): the two child {@code @service} leaves deleted, as the query pin's.
      * 21 to 20: the id-from-RETURNING leaf deleted, a DELETE's payload being emitted from the store.
+     * 20 to 16 (2026-12-30): the child interface and union leaves and their batched halves deleted;
+     * the store owns a child over participants on tables of their own whole.
      */
-    private static final int CHILD_FIELD_LEAVES = 20;
+    private static final int CHILD_FIELD_LEAVES = 16;
 
     /**
      * Installed at 4 (census 2026-08-02, unchanged from the 2026-08-01 baseline).

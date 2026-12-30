@@ -22,7 +22,6 @@ import no.sikt.graphitron.rewrite.model.LookupMapping;
 import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.OutputField;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
-import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.model.ChildField;
@@ -1155,9 +1154,8 @@ public record TenantBindingIndex(
         }
 
         /**
-         * The tables the field's own SQL touches: the Record-shaped return target, a multi-table
-         * polymorphic field's table-backed participants (including a joined participant's detail
-         * table), or a pivot field's attribute table. Empty for fields that execute no SQL of
+         * The tables the field's own SQL touches: the Record-shaped return target or a pivot
+         * field's attribute table. Empty for fields that execute no SQL of
          * their own (scalars, node dispatch, plain service returns).
          */
         private static List<TableRef> reachedTables(OutputField out) {
@@ -1166,10 +1164,6 @@ public record TenantBindingIndex(
             }
             var tables = new ArrayList<TableRef>();
             switch (out) {
-                case ChildField.InterfaceField f -> addParticipantTables(f.participants(), tables);
-                case ChildField.UnionField f -> addParticipantTables(f.participants(), tables);
-                case ChildField.BatchedInterfaceField f -> addParticipantTables(f.participants(), tables);
-                case ChildField.BatchedUnionField f -> addParticipantTables(f.participants(), tables);
                 case ChildField.PivotSpecField f -> tables.add(f.pivot().table());
                 default -> { }
             }
@@ -1216,14 +1210,6 @@ public record TenantBindingIndex(
                     emptyList;
                 default -> Optional.empty();
             };
-        }
-
-        private static void addParticipantTables(List<ParticipantRef> participants, List<TableRef> out) {
-            for (ParticipantRef participant : participants) {
-                if (participant instanceof ParticipantRef.TableBacked tb) {
-                    out.add(tb.table());
-                }
-            }
         }
 
         private boolean tenantScoped(TableRef table) {

@@ -97,21 +97,15 @@ public sealed interface DeliveryFact {
             // The batched pivot's only mint gate is the authored marker; @pivot rejects
             // record-backed parents, so the record-handed trigger cannot arise.
             case ChildField.BatchedPivotField _ -> new Batched(Trigger.Authored.INSTANCE);
-            // The pair mints from the cardinality-plus-participant rule on table and record
-            // parents alike (the record-parent arm applies the same rule), so the fan-in
-            // trigger is the provenance regardless of the parent's backing.
-            case ChildField.BatchedInterfaceField _, ChildField.BatchedUnionField _ ->
-                new Batched(Trigger.PolymorphicFanIn.INSTANCE);
-            // The discriminated interface child mints from the same cardinality rule as the
-            // multi-table pair above (its participant precondition holding by construction
-            // rather than by a guard), so it shares their provenance. The @splitQuery marker
-            // an author may write on it is redundant and warned about, never the trigger.
+            // The discriminated interface child mints from cardinality alone (its participants
+            // are table-backed by construction), so its provenance is the fan-in. The @splitQuery
+            // marker an author may write on it is redundant and warned about, never the trigger.
             case ChildField.BatchedTableInterfaceField _ ->
                 new Batched(Trigger.PolymorphicFanIn.INSTANCE);
             case ChildField.ColumnBackedField _, ChildField.ColumnBackedReferenceField _,
                  ChildField.ParticipantColumnReferenceField _, ChildField.TableField _,
                  ChildField.TableInterfaceField _,
-                 ChildField.InterfaceField _, ChildField.UnionField _, ChildField.NestingField _,
+                 ChildField.NestingField _,
                  ChildField.PivotField _, ChildField.PivotSlotField _,
                  ChildField.RecordReadField _, ChildField.RecordCompositeField _,
                  ChildField.ComputedField _, ChildField.SingleRecordIdField _,

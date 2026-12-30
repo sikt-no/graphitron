@@ -2,7 +2,6 @@ package no.sikt.graphitron.rewrite;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.TypeName;
-import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
@@ -78,43 +77,9 @@ public final class TestFixtures {
         return new SourceKey(fkColumns, fkColumnsLift().wrap());
     }
 
-    /** The catalog-FK / polymorphic-Row lift arm (per-column reads off the parent). */
+    /** The catalog-FK lift arm (per-column reads off the parent). */
     public static KeyLift fkColumnsLift() {
         return new KeyLift.FkColumns();
-    }
-
-    /**
-     * Polymorphic-Row {@link SourceKey} for an {@link ChildField.InterfaceField} /
-     * {@link ChildField.UnionField} on a table-backed parent: the parent IS the
-     * source; pairs with {@link #fkColumnsLift()} as the leaf's {@code parentKeyLift}.
-     */
-    public static SourceKey polymorphicRowParentSourceKey(List<ColumnRef> pkColumns) {
-        return new SourceKey(pkColumns, fkColumnsLift().wrap());
-    }
-
-    /**
-     * Polymorphic-Accessor lift for {@link ChildField.InterfaceField} /
-     * {@link ChildField.UnionField} on a record-backed parent with a typed hub
-     * accessor (Single ⇒ {@link Arity#ONE}, Many ⇒ {@link Arity#MANY}). Pair with
-     * {@link #polymorphicAccessorParentSourceKey}; the hub table itself is carried as the
-     * leaf's {@code parentKeyOwnerTable} (no hop, no path).
-     */
-    public static KeyLift.Accessor polymorphicAccessorParentLift(
-            no.sikt.graphitron.rewrite.model.AccessorRef accessor,
-            boolean isMany) {
-        return new KeyLift.Accessor(accessor, isMany ? Arity.MANY : Arity.ONE);
-    }
-
-    /**
-     * Polymorphic-Accessor {@link SourceKey}: columns=hubTable.PK, wrap from the accessor lift
-     * arm's derivation ({@code RecordN}).
-     */
-    public static SourceKey polymorphicAccessorParentSourceKey(
-            no.sikt.graphitron.model.jooq.TableRef hubTable,
-            no.sikt.graphitron.rewrite.model.AccessorRef accessor,
-            boolean isMany) {
-        return new SourceKey(hubTable.primaryKeyColumns(),
-            polymorphicAccessorParentLift(accessor, isMany).wrap());
     }
 
     /**
@@ -341,30 +306,6 @@ public final class TestFixtures {
         }
         return new JoinStep.Hop(new TableExpr.Catalog(targetTable),
             new On.ColumnPairs(new On.Keying.ForeignKey(fk), slots), originTable, whereFilter, alias);
-    }
-
-    /**
-     * Builds the resolved single-hop FK correlation carrier
-     * ({@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere}) a multi-table
-     * polymorphic interface/union child field holds per participant, from parent-side /
-     * participant-side column lists ({@code parentColumns[i]} → {@code slot.sourceSide()},
-     * {@code participantColumns[i]} → {@code slot.targetSide()}). Same orientation convention as
-     * {@link #fkJoin}. The {@link On.Keying} is a {@code NameMatchedKey} placeholder: the key-tuple
-     * WHERE emit reads only the slots, never the keying provenance.
-     */
-    public static no.sikt.graphitron.rewrite.model.ParticipantCorrelation participantFkPath(
-            List<ColumnRef> parentColumns, List<ColumnRef> participantColumns) {
-        if (parentColumns.size() != participantColumns.size()) {
-            throw new IllegalArgumentException(
-                "participantFkPath fixture: parent/participant column arity mismatch ("
-                + parentColumns.size() + " vs " + participantColumns.size() + ")");
-        }
-        List<JoinSlot.FkSlot> slots = new ArrayList<>(parentColumns.size());
-        for (int i = 0; i < parentColumns.size(); i++) {
-            slots.add(new JoinSlot.FkSlot(parentColumns.get(i), participantColumns.get(i)));
-        }
-        return new no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere(
-            new On.ColumnPairs(new On.Keying.NameMatchedKey("fixture_key"), slots));
     }
 
     /** True when the step is a {@link JoinStep.Hop} joining on FK-derived column pairs. */

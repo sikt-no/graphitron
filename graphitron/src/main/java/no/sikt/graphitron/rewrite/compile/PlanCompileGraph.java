@@ -1127,32 +1127,6 @@ public final class PlanCompileGraph {
         // The blanket: the declared over-approximation, expressed over the plan's rows.
         // --------------------------------------------------------------------------------------
 
-        private void addPolymorphicConnectionEdges(GraphitronField field, UnitRef connections) {
-            if (field instanceof ChildField.NestingField nesting) {
-                for (var nested : nesting.nestedFields()) {
-                    addPolymorphicConnectionEdges(nested, connections);
-                }
-            }
-            if (isPolymorphicConnection(field)) {
-                UnitRef fetchers = fetchersByTypeName.get(field.parentTypeName());
-                if (fetchers != null) {
-                    precise(fetchers, connections);
-                }
-            }
-        }
-
-        private static boolean isPolymorphicConnection(GraphitronField field) {
-            var returnType = switch (field) {
-                case ChildField.InterfaceField f -> f.returnType();
-                case ChildField.UnionField f -> f.returnType();
-                case ChildField.BatchedInterfaceField f -> f.returnType();
-                case ChildField.BatchedUnionField f -> f.returnType();
-                default -> null;
-            };
-            return returnType != null
-                && returnType.wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection;
-        }
-
         private void addBlanketEdges() {
             UnitRef schemaClass = require(GlobalUnitKind.SCHEMA_CLASS);
             UnitRef context = require(GlobalUnitKind.GRAPHITRON_CONTEXT);
@@ -1176,15 +1150,6 @@ public final class PlanCompileGraph {
             refOf(GlobalUnitKind.GENERATED_SCALARS).ifPresent(generated -> {
                 for (UnitRef fetchers : plan.typeUnits().fetchersUnits()) {
                     declared(fetchers, generated);
-                }
-            });
-            // A polymorphic connection field's fetcher builds the field's connection class with no
-            // launcher row behind it, so the edge is the leaf's.
-            refOf(GlobalUnitKind.CONNECTIONS).ifPresent(connections -> {
-                for (var type : schema.types().values()) {
-                    for (var field : schema.fieldsOf(type.name())) {
-                        addPolymorphicConnectionEdges(field, connections);
-                    }
                 }
             });
             for (var shape : schemaShapes) {

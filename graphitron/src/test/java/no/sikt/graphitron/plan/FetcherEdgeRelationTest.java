@@ -7,7 +7,6 @@ import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.Scenario;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
-import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.QueryField;
@@ -72,10 +71,6 @@ class FetcherEdgeRelationTest {
         return switch (f) {
             case QueryField.QueryNodeField ignored -> true;
             case QueryField.QueryNodesField ignored -> true;
-            case ChildField.InterfaceField ignored -> true;
-            case ChildField.UnionField ignored -> true;
-            case ChildField.BatchedInterfaceField ignored -> true;
-            case ChildField.BatchedUnionField ignored -> true;
             case MutationField.MutationRoutineWriteField ignored -> true;
             // Condition-derived families: a member exactly when the coordinate has a condition
             // row (see the producer's javadoc; empty today).
@@ -107,15 +102,6 @@ class FetcherEdgeRelationTest {
             .collect(Collectors.toSet());
         assertThat(plan.fetcherEdges().coordinates())
             .noneMatch(launcherKeys::contains);
-    }
-
-    @Test
-    void polymorphicChildCarriesParticipantProjections() {
-        var row = rowFor("Address", "occupants");
-        assertThat(row.owner()).isEqualTo(UNITS.fetchers("Address"));
-        assertThat(row.targets()).containsExactlyInAnyOrder(
-            UNITS.typeClass("Customer"),
-            UNITS.typeClass("Staff"));
     }
 
     @Test

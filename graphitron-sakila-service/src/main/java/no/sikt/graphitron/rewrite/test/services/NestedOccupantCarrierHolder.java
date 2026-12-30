@@ -10,14 +10,10 @@ import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.AddressRecord
  *
  * <p>Returned by {@link NestedOccupantCarrierService#byId}, so the SDL {@code NestedOccupantCarrier}
  * type binds as a {@code PojoResultType} whose {@code fqClassName} carries the {@code $}-qualified
- * binary name. The single-cardinality polymorphic {@code firstOccupant} child derives its hub from
- * the {@code address()} accessor via {@code derivePolymorphicHubSource} (producer #2), which builds
- * the {@code AccessorRef}'s parent-backing {@code ClassName}. Previously that {@code ClassName} was
- * built with {@code ClassName.bestGuess(binaryName)}, which does not split on {@code $}, so the emitted cast
- * spelled {@code ((pkg.NestedOccupantCarrierHolder$Carrier) env.getSource()).address()} and failed
- * {@code javac}. The boundary now resolves the enclosing structure via
- * {@code ClassName.get(Class)}, so the cast spells {@code NestedOccupantCarrierHolder.Carrier} and
- * compiles.
+ * binary name. The single-cardinality polymorphic {@code firstOccupant} child reads its hub off
+ * the {@code address()} accessor, so the emitted cast to the parent backing class must spell
+ * {@code NestedOccupantCarrierHolder.Carrier}; the binary name
+ * {@code NestedOccupantCarrierHolder$Carrier} fails {@code javac}.
  */
 public final class NestedOccupantCarrierHolder {
 

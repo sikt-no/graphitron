@@ -398,10 +398,6 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField f      -> validateBatchedTableField(f, types, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.TableInterfaceField f     -> validateTableInterfaceField(f, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.BatchedTableInterfaceField f -> validateBatchedTableInterfaceField(f, errors);
-            case no.sikt.graphitron.rewrite.model.ChildField.InterfaceField f          -> validateInterfaceField(f, types, errors);
-            case no.sikt.graphitron.rewrite.model.ChildField.UnionField f              -> validateUnionField(f, types, errors);
-            case no.sikt.graphitron.rewrite.model.ChildField.BatchedInterfaceField f   -> validateBatchedInterfaceField(f, errors);
-            case no.sikt.graphitron.rewrite.model.ChildField.BatchedUnionField f       -> validateBatchedUnionField(f, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.NestingField f            -> validateNestingField(f, schema, types, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.PivotSpecField f          -> {} // what no pivot can be the store refuses
             case no.sikt.graphitron.rewrite.model.ChildField.PivotSlotField f          -> {} // readName-only leaf
@@ -629,18 +625,6 @@ public class GraphitronSchemaValidator {
             no.sikt.graphitron.rewrite.model.ChildField.BatchedTableInterfaceField field,
             List<ValidationError> errors) {
         validateReferencePath(field.qualifiedName(), field.location(), field.joinPath(), errors);
-        validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-    }
-    private void validateInterfaceField(no.sikt.graphitron.rewrite.model.ChildField.InterfaceField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
-        validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-    }
-    private void validateUnionField(no.sikt.graphitron.rewrite.model.ChildField.UnionField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
-        validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-    }
-    private void validateBatchedInterfaceField(no.sikt.graphitron.rewrite.model.ChildField.BatchedInterfaceField field, List<ValidationError> errors) {
-        validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-    }
-    private void validateBatchedUnionField(no.sikt.graphitron.rewrite.model.ChildField.BatchedUnionField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
     }
     private void validateNestingField(no.sikt.graphitron.rewrite.model.ChildField.NestingField field,
@@ -1129,11 +1113,9 @@ public class GraphitronSchemaValidator {
      * {@link no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField} instead).
      *
      * <p>Path <em>shape</em> is likewise gated at classification time, not here: the single-table
-     * {@code TableInterfaceField} arm through {@code FieldBuilder.validateSingleHopFkJoin}, and the
-     * multi-table interface/union child arm through {@code FieldBuilder.resolveChildPolymorphicJoinPaths},
-     * which carries its resolved correlation as a
-     * {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation} so an unsupported join shape is
-     * unrepresentable downstream. No reference-path shape rule is left for the validator to enforce.
+     * {@code TableInterfaceField} arm through {@code FieldBuilder.validateSingleHopFkJoin}; a child
+     * over participants on tables of their own is the store's whole and never reaches the validator.
+     * No reference-path shape rule is left for the validator to enforce.
      */
     private void validateReferencePath(String fieldName, SourceLocation location, List<JoinStep> path, List<ValidationError> errors) {
         // All elements are resolved and the join-path shape is gated in the builder; nothing to check.

@@ -87,6 +87,13 @@ class ProducerFillPinTest {
         // neither the read nor the type it returns, so its data field's lift is the store's alone.
         stored.keySet().removeIf(coordinate ->
             !schema.types().containsKey(coordinate.substring(0, coordinate.indexOf('.'))));
+        // A child over participants on tables of their own is the store's whole, the walk lifting
+        // no key for it, so its source key is the store's alone.
+        stored.keySet().removeIf(coordinate -> {
+            int dot = coordinate.indexOf('.');
+            return schema.field(coordinate.substring(0, dot), coordinate.substring(dot + 1))
+                instanceof no.sikt.graphitron.rewrite.model.GraphitronField.StoreOwnedField;
+        });
         assertThat(walked).as("the classifier lifts keys off a held object at this many fields")
             .hasSizeGreaterThanOrEqualTo(30);
         var onlyWalked = new TreeMap<>(walked);
@@ -111,10 +118,6 @@ class ProducerFillPinTest {
             }
             KeyLift lift = switch (cf) {
                 case ChildField.BatchedTableField b -> b.sourceShape() == SourceShape.Record ? b.lift() : null;
-                case ChildField.InterfaceField i -> i.parentKeyLift();
-                case ChildField.UnionField u -> u.parentKeyLift();
-                case ChildField.BatchedInterfaceField i -> i.parentKeyLift();
-                case ChildField.BatchedUnionField u -> u.parentKeyLift();
                 case ChildField.BatchedPivotField p -> p.lift();
                 default -> null;
             };

@@ -1364,9 +1364,9 @@ type Query {
     # R370 compilation-tier fixture (producer #2): the photo-negative of addressOccupantCarrier.
     # The service returns a NESTED record (NestedOccupantCarrierHolder.Carrier), whose binary name
     # carries a $ segment, so NestedOccupantCarrier binds as a PojoResultType with a $-qualified
-    # fqClassName. Its single-cardinality polymorphic firstOccupant child routes through
-    # derivePolymorphicHubSource -> buildScalarPerParentFetcher; the emitted cast to the parent
-    # backing class must spell Outer.Nested (not Outer$Nested) or the generated fetcher fails javac.
+    # fqClassName. Its single-cardinality polymorphic firstOccupant child is the store's child load,
+    # reading the hub off the carrier's accessor; the emitted cast to the parent backing class must
+    # spell Outer.Nested (not Outer$Nested) or the generated fetcher fails javac.
     nestedOccupantCarrier(addressId: Int!): NestedOccupantCarrier
         @service(service: {
             className: "no.sikt.graphitron.rewrite.test.services.NestedOccupantCarrierService",
@@ -2792,13 +2792,12 @@ type Address implements Node @table(name: "address") @node {
     addressId:  Int!     @field(name: "ADDRESS_ID")
     address:    String!  @field(name: "ADDRESS")
     district:   String!  @field(name: "DISTRICT")
-    # stub-interface-union-fetchers.md Track B3 fixture: ChildField.UnionField on a parent
-    # type. AddressOccupant = Customer | Staff; both participant tables have a single FK
+    # A union child on a parent type, which the store loads whole. AddressOccupant = Customer | Staff; both participant tables have a single FK
     # back to address (customer_address_id_fkey, staff_address_id_fkey), so the per-branch
     # parent-FK condition auto-discovers cleanly. Each row in the result is the linked
     # customer or staff row whose address_id matches the parent Address record.
     occupants:  [AddressOccupant!]!
-    # Track B4c-1 fixture: ChildField.UnionField + @asConnection. Same auto-discovered FK
+    # A union child with @asConnection. Same auto-discovered FK
     # paths as Address.occupants; the connection-mode emitter wraps the per-branch UNION ALL
     # in a derived table so .seek/.limit + cursor pagination apply across the union, and
     # totalCount counts only this parent's occupants.
@@ -2900,7 +2899,7 @@ type FilmCardOutbox {
 # record holding an AddressRecord), so this type binds as a PojoResultType whose fqClassName has a
 # $ segment. firstOccupant is the single-cardinality polymorphic child: @field(name: "address")
 # points the accessor-derivation at the carrier's address() accessor (the hub). This is the only
-# compiling witness that derivePolymorphicHubSource resolves a nested backing class to Outer.Nested.
+# compiling witness that the store's child load resolves a nested backing class to Outer.Nested.
 type NestedOccupantCarrier {
     firstOccupant: AddressOccupant @field(name: "address")
 }

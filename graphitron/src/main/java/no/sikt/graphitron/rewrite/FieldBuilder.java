@@ -25,16 +25,12 @@ import no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedReferenceField;
 import no.sikt.graphitron.rewrite.model.ChildField.ParticipantColumnReferenceField;
 import no.sikt.graphitron.rewrite.model.ChildField.ComputedField;
 import no.sikt.graphitron.rewrite.model.ChildField.ErrorsField;
-import no.sikt.graphitron.rewrite.model.ChildField.InterfaceField;
-import no.sikt.graphitron.rewrite.model.ChildField.BatchedInterfaceField;
-import no.sikt.graphitron.rewrite.model.ChildField.BatchedUnionField;
 import no.sikt.graphitron.rewrite.model.ChildField.NestingField;
 import no.sikt.graphitron.rewrite.model.ChildField.RecordReadField;
 import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.model.ValueLocator;
 import no.sikt.graphitron.rewrite.model.ChildField.TableField;
 import no.sikt.graphitron.rewrite.model.ChildField.TableInterfaceField;
-import no.sikt.graphitron.rewrite.model.ChildField.UnionField;
 import no.sikt.graphitron.rewrite.model.AccessorRef;
 import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.rewrite.model.OperationMember;
@@ -112,8 +108,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.ARG_CLASS_NAME;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_ARGMAPPING;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_METHOD;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_NAME;
-import static no.sikt.graphitron.rewrite.BuildContext.ARG_PATH;
-import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_TYPE_NAME;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_AS_CONNECTION;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_EXTERNAL_FIELD;
@@ -128,7 +122,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.ARG_VALUE;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_VOCABULARY;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_ORDER_BY;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE_FOR;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_SERVICE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_SPLIT_QUERY;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_ROUTINE;
@@ -656,90 +649,11 @@ class FieldBuilder {
                 referencePath.elements(), tfc.filters(), tfc.orderBy(), tfc.pagination());
         }
 
-        if (elementType instanceof InterfaceType interfaceType) {
-            // Per-participant FK auto-discovery from parent table to each participant's table.
-            // resolveChildPolymorphicJoinPaths is the gate: absent a @referenceFor
-            // route, it rejects a zero/multi-FK auto-discovery failure, a same-table participant counting its
-            // table's self-referencing keys. The correlations reaching the emitter are the
-            // auto-discovered single-hop FK plus any explicit @referenceFor route (single-hop,
-            // multi-hop, condition, or self-FK).
-            var resolved = resolveChildPolymorphicJoinPaths(fieldDef, name, parentTypeName,
-                location, parentTableType.table(), interfaceType.participants(), buildWrapper(fieldDef).isList(),
-                /*inferSelfKey=*/true);
-            if (resolved.rejection() != null) {
-                return new UnclassifiedField(parentTypeName, name, location, resolved.rejection());
-            }
-            var pkCols = parentTableType.table().primaryKeyColumns();
-            if (pkCols.isEmpty()) {
-                // Validator surfaces this as a structural rejection on the parent type's PK
-                // (validateChildMultiTableParentPk); routing through UnclassifiedField here keeps
-                // the SourceKey canonical-constructor non-empty invariant unreachable.
-                return new UnclassifiedField(parentTypeName, name, location,
-                    Rejection.structural("multi-table interface child field requires a non-empty "
-                        + "primary key on parent type '" + parentTypeName + "'"));
-            }
-            var parentKeyLift = new KeyLift.FkColumns();
-            no.sikt.graphitron.rewrite.model.SourceKey parentSourceKey =
-                buildTableBackedPolymorphicParentSourceKey(pkCols, parentKeyLift);
-            GraphitronType.ResultType parentResultType =
-                new GraphitronType.JooqTableRecordType(parentTypeName, location, null, parentTableType.table());
-            var wrapper = buildWrapper(fieldDef);
-            var polymorphicReturnType = new ReturnTypeRef.PolymorphicReturnType(elementTypeName, wrapper);
-            // Delivery is leaf identity: list / connection cardinalities with at least one
-            // table-bound participant batch through a DataLoader; single cardinality, and the
-            // degenerate all-unbound participant set (nothing to batch), fetch inline per
-            // parent. A catalog-FK key is one key per parent row, so the batched leaf's
-            // dispatch is LOAD_ONE as a fact.
-            if ((wrapper instanceof FieldWrapper.Connection || wrapper.isList())
-                    && interfaceType.participants().stream().anyMatch(p -> p instanceof ParticipantRef.TableBound)) {
-                return new BatchedInterfaceField(parentTypeName, name, location,
-                    polymorphicReturnType,
-                    interfaceType.participants(), resolved.paths(), parentSourceKey, parentKeyLift,
-                    parentTableType.table(), parentResultType,
-                    new LoaderRegistration(wrapper.isList(),
-                        LoaderRegistration.Container.POSITIONAL_LIST,
-                        LoaderRegistration.Dispatch.LOAD_ONE));
-            }
-            return new InterfaceField(parentTypeName, name, location,
-                polymorphicReturnType,
-                interfaceType.participants(), resolved.paths(), parentSourceKey, parentKeyLift,
-                parentTableType.table(), parentResultType);
-        }
-
-        if (elementType instanceof UnionType unionType) {
-            var resolved = resolveChildPolymorphicJoinPaths(fieldDef, name, parentTypeName,
-                location, parentTableType.table(), unionType.participants(), buildWrapper(fieldDef).isList(),
-                /*inferSelfKey=*/true);
-            if (resolved.rejection() != null) {
-                return new UnclassifiedField(parentTypeName, name, location, resolved.rejection());
-            }
-            var pkCols = parentTableType.table().primaryKeyColumns();
-            if (pkCols.isEmpty()) {
-                return new UnclassifiedField(parentTypeName, name, location,
-                    Rejection.structural("multi-table union child field requires a non-empty "
-                        + "primary key on parent type '" + parentTypeName + "'"));
-            }
-            var parentKeyLift = new KeyLift.FkColumns();
-            no.sikt.graphitron.rewrite.model.SourceKey parentSourceKey =
-                buildTableBackedPolymorphicParentSourceKey(pkCols, parentKeyLift);
-            GraphitronType.ResultType parentResultType =
-                new GraphitronType.JooqTableRecordType(parentTypeName, location, null, parentTableType.table());
-            var wrapper = buildWrapper(fieldDef);
-            var polymorphicReturnType = new ReturnTypeRef.PolymorphicReturnType(elementTypeName, wrapper);
-            if ((wrapper instanceof FieldWrapper.Connection || wrapper.isList())
-                    && unionType.participants().stream().anyMatch(p -> p instanceof ParticipantRef.TableBound)) {
-                return new BatchedUnionField(parentTypeName, name, location,
-                    polymorphicReturnType,
-                    unionType.participants(), resolved.paths(), parentSourceKey, parentKeyLift,
-                    parentTableType.table(), parentResultType,
-                    new LoaderRegistration(wrapper.isList(),
-                        LoaderRegistration.Container.POSITIONAL_LIST,
-                        LoaderRegistration.Dispatch.LOAD_ONE));
-            }
-            return new UnionField(parentTypeName, name, location,
-                polymorphicReturnType,
-                unionType.participants(), resolved.paths(), parentSourceKey, parentKeyLift,
-                parentTableType.table(), parentResultType);
+        // A child over participants on tables of their own is the store's whole: the store correlates,
+        // reads, orders and pages the participants, and refuses every shape it does not render before
+        // the walk is built.
+        if (elementType instanceof InterfaceType || elementType instanceof UnionType) {
+            return new StoreOwnedField(parentTypeName, name, location);
         }
 
         // NestingField: a plain object type projected off the parent's table row. Its fields are
@@ -826,9 +740,13 @@ class FieldBuilder {
                 }
                 if (nested instanceof ChildField cf) {
                     nestedFields.add(cf);
+                } else if (nested instanceof StoreOwnedField owned) {
+                    // A nested child the store owns whole (a child over participants on tables of
+                    // their own) rides beside the projected children, as a nested @service does.
+                    storeOwned.add(owned);
                 } else {
                     // Unreachable by construction: classifyChildFieldOnTableType only emits
-                    // ChildField or UnclassifiedField (the latter handled above). Surface a
+                    // ChildField, StoreOwnedField or UnclassifiedField (the latter handled above). Surface a
                     // generator bug at the site rather than fabricating a user-facing rejection.
                     throw new AssertionError(
                         "classifyChildFieldOnTableType returned " + nested.getClass().getSimpleName()
@@ -1115,23 +1033,6 @@ class FieldBuilder {
             case ConditionResolver.ArgConditionResult.Rejected r -> throw new IllegalStateException(
                 "a refused argument condition returned above");
         };
-
-        // @referenceFor is the per-participant path surface, and the decode rail is the only
-        // consumer of one at this coordinate so far. Ahead of the input-like routing below, so an
-        // input-typed argument carrying the directive is caught rather than descending into a plain
-        // input classification that never asks the question. Worded on the axis rather than on the
-        // directive: the plain-@reference argument rail has the same expressibility gap and is the
-        // natural place for the next arm, so nothing here should teach that only @nodeId arguments
-        // may carry @referenceFor.
-        if (arg.hasAppliedDirective(DIR_REFERENCE_FOR)
-                && !("ID".equals(typeName) && arg.hasAppliedDirective(DIR_NODE_ID))) {
-            return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                Rejection.structural(
-                    "@referenceFor states a per-participant join path, and the only per-participant"
-                    + " path an argument resolves today is the one a @nodeId decode leaf walks. Add"
-                    + " @nodeId(typeName:) if this argument carries an encoded node id, or state the"
-                    + " path with @reference, which applies uniformly."));
-        }
 
         // Route the arg to an input-shaped classification when the classifier recognises its type
         // as something input-like. InputType (Pojo / Java record / jOOQ record) and
@@ -2509,34 +2410,7 @@ class FieldBuilder {
 
     GraphitronField classifyField(GraphQLFieldDefinition fieldDef, String parentTypeName, GraphitronType parentType,
             Class<?> parentBackingClass) {
-        var result = classifyFieldInner(fieldDef, parentTypeName, parentType, parentBackingClass);
-        // A field the store owns whole raises nothing here: the placement gates below are the
-        // store's to judge on it, as everything else about it is.
-        if (result instanceof StoreOwnedField) {
-            return result;
-        }
-        // Placement gate: @referenceFor is only meaningful on a multi-table interface/union
-        // child field (the only site resolveChildPolymorphicJoinPaths reads it). On any other field
-        // the directive is silently ignored by classification, so a field that carries it yet
-        // classifies successfully as something other than an InterfaceField / UnionField (a plain
-        // field, a single-table discriminated polymorphic field, a root field, …) is a misplacement.
-        // A genuine multi-table polymorphic child whose route failed is an UnclassifiedField carrying
-        // its own route rejection, which is left intact.
-        if (fieldDef.hasAppliedDirective(DIR_REFERENCE_FOR)
-                && !(result instanceof UnclassifiedField)
-                && !(result instanceof InterfaceField)
-                && !(result instanceof UnionField)
-                && !(result instanceof BatchedInterfaceField)
-                && !(result instanceof BatchedUnionField)) {
-            return new UnclassifiedField(parentTypeName,
-                fieldDef.getName(), locationOf(fieldDef), Rejection.structural(
-                    "Field '" + parentTypeName + "." + fieldDef.getName() + "': @referenceFor is only "
-                    + "valid on a multi-table interface/union child field. It states a per-participant "
-                    + "join path, which has no meaning on this field (single-table discriminated "
-                    + "polymorphic fields, non-polymorphic fields, and root fields have no participant "
-                    + "set to bind a path to). Remove the @referenceFor directive."));
-        }
-        return result;
+        return classifyFieldInner(fieldDef, parentTypeName, parentType, parentBackingClass);
     }
 
     private GraphitronField classifyFieldInner(GraphQLFieldDefinition fieldDef, String parentTypeName, GraphitronType parentType,
@@ -3735,8 +3609,9 @@ class FieldBuilder {
             case ReturnTypeRef.PolymorphicReturnType p -> {
                 var lift = liftToErrorsField(fieldDef, parentTypeName, p);
                 if (lift != null) yield lift;
-                yield classifyRecordParentPolymorphicChild(fieldDef, parentTypeName, name, location,
-                    elementTypeName, p, parentResultType);
+                // A child over participants on tables of their own is the store's whole, under a
+                // record parent as under a table parent.
+                yield new StoreOwnedField(parentTypeName, name, location);
             }
         };
     }
@@ -4168,21 +4043,6 @@ class FieldBuilder {
     }
 
     /**
-     * Builds the parent-side {@link SourceKey} for a table-backed multi-table polymorphic child
-     * field ({@link InterfaceField} / {@link UnionField} on a {@code @table} parent). The
-     * parent's identity is its PK, read directly off {@code env.getSource()} (a typed
-     * {@code TableRecord}), so the lift is {@link KeyLift.FkColumns} (per-column PK reads, one
-     * parent entity) and the key's wrap is that arm's {@code RowN} derivation, with no
-     * traversal. Mirrors the polymorphic-Row arm of the deleted {@code SourceKeyResolver
-     * .resolveRecordParentForPolymorphic} (the parent IS the source — no separate target
-     * table).
-     */
-    private static no.sikt.graphitron.rewrite.model.SourceKey buildTableBackedPolymorphicParentSourceKey(
-            List<ColumnRef> pkCols, KeyLift parentKeyLift) {
-        return new no.sikt.graphitron.rewrite.model.SourceKey(pkCols, parentKeyLift.wrap());
-    }
-
-    /**
      * Whether a first hop leaves its parent by exactly the parent table's primary key with no
      * condition, so the hop's own source columns are the key a handed record is sure to hold.
      */
@@ -4397,19 +4257,15 @@ class FieldBuilder {
      * field name, matching the scalar/result branch on the same parent shape,
      * which threads the directive value through {@link #resolveRecordAccessor}.
      * {@code fieldName} is retained for the cardinality-mismatch text, which quotes the SDL
-     * field name rather than the accessor base. When {@code expectedTable} is non-null, only
-     * matches whose element table denotes the same table by reified jOOQ class identity
-     * ({@link TableRef#denotesSameTableAs}) are kept (table-bound case). Both operands are
+     * field name rather than the accessor base. Only matches whose element table denotes
+     * {@code expectedTable} by reified jOOQ class identity ({@link TableRef#denotesSameTableAs})
+     * are kept. Both operands are
      * catalog-constructed and carry a real {@code tableClass}: the accessor side resolves through
      * {@code svc.resolveTableByRecordClass} (record-class identity in the catalog) and the expected
      * side is {@code tb.table()}, so the compare is identity-vs-identity and a schema-qualified
-     * {@code @table} echo matches jOOQ's unqualified canonical name across colliding schemas. When
-     * {@code null}, every {@code TableRecord} element matches and the caller (polymorphic-hub case)
-     * discovers the hub from the unique surviving match.
+     * {@code @table} echo matches jOOQ's unqualified canonical name across colliding schemas.
      *
-     * <p>Shared between {@link #deriveAccessorRecordParentSource} (table-bound, expected-table
-     * check) and {@link #derivePolymorphicHubSource} (polymorphic, hub discovery). The reduction
-     * step differs across callers; only the per-method match logic is shared.
+     * <p>Read by {@link #deriveAccessorRecordParentSource} (table-bound, expected-table check).
      */
     private List<AccessorMatch> collectAccessorMatches(Class<?> parentClass, String fieldName,
             String accessorBaseName, boolean fieldIsList, TableRef expectedTable) {
@@ -4433,7 +4289,7 @@ class FieldBuilder {
 
             var elementTableRef = svc.resolveTableByRecordClass(axis.elementClass());
             if (elementTableRef.isEmpty()) continue;
-            if (expectedTable != null && !elementTableRef.get().denotesSameTableAs(expectedTable)) continue;
+            if (!elementTableRef.get().denotesSameTableAs(expectedTable)) continue;
 
             if (fieldIsList) {
                 if (axis.container() == ServiceCatalog.ContainerKind.LIST
@@ -4457,262 +4313,6 @@ class FieldBuilder {
             }
         }
         return matches;
-    }
-
-    /**
-     * Classifies an interface- or union-typed child field on a class-backed parent. The
-     * sole producer of {@link InterfaceField} / {@link UnionField} on the class-backed-parent
-     * branch (the table-backed branch produces them in {@link #classifyObjectReturnChildField};
-     * those two construction sites are the entirety of the multi-table polymorphic surface).
-     *
-     * <p>Resolves the parent's {@link SourceKey} and hub
-     * {@link TableRef} via {@link #resolvePolymorphicRecordParent}; routes the resolved hub through
-     * {@link #resolveChildPolymorphicJoinPaths} for per-participant FK auto-discovery; constructs
-     * the appropriate {@code ChildField} variant. Any rejection at either step lands as
-     * {@link UnclassifiedField}.
-     */
-    private GraphitronField classifyRecordParentPolymorphicChild(
-            GraphQLFieldDefinition fieldDef, String parentTypeName, String name,
-            SourceLocation location, String elementTypeName,
-            ReturnTypeRef.PolymorphicReturnType returnType,
-            GraphitronType.ResultType parentResultType) {
-        // Registry-free look-ahead at the polymorphic element (interface / union).
-        GraphitronType elementType = typeBuilder.lookAheadVerdict(elementTypeName);
-        List<ParticipantRef> participants;
-        boolean isInterface;
-        if (elementType instanceof InterfaceType interfaceType) {
-            participants = interfaceType.participants();
-            isInterface = true;
-        } else if (elementType instanceof UnionType unionType) {
-            participants = unionType.participants();
-            isInterface = false;
-        } else {
-            // BuildContext.resolveReturnType answers PolymorphicReturnType only for an
-            // InterfaceType or a UnionType verdict, and the look-ahead verdict is memoized.
-            throw new IllegalStateException("polymorphic return type '" + elementTypeName
-                + "' is neither a multi-table interface nor a union, which resolveReturnType "
-                + "never answers as polymorphic");
-        }
-
-        String accessorBaseName = fieldDef.hasAppliedDirective(DIR_FIELD)
-            ? argString(fieldDef, DIR_FIELD, ARG_NAME).orElse(name)
-            : name;
-        var resolution = resolvePolymorphicRecordParent(name, accessorBaseName,
-            returnType.wrapper().isList(), parentResultType);
-        if (resolution instanceof PolymorphicRecordParentResolution.Rejected rj) {
-            return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
-        }
-        var resolved = (PolymorphicRecordParentResolution.Resolved) resolution;
-
-        var paths = resolveChildPolymorphicJoinPaths(fieldDef, name, parentTypeName,
-            location, resolved.hubTable(), participants, returnType.wrapper().isList(),
-            // A record parent's fields are resolved by the lift from its primary key, never a self-join.
-            /*inferSelfKey=*/false);
-        if (paths.rejection() != null) {
-            return new UnclassifiedField(parentTypeName, name, location, paths.rejection());
-        }
-
-        boolean batched = (returnType.wrapper() instanceof FieldWrapper.Connection
-            || returnType.wrapper().isList())
-            && participants.stream().anyMatch(p -> p instanceof ParticipantRef.TableBound);
-        if (isInterface) {
-            return batched
-                ? new BatchedInterfaceField(parentTypeName, name, location, returnType,
-                    participants, paths.paths(), resolved.parentSourceKey(), resolved.parentKeyLift(),
-                    resolved.hubTable(), parentResultType, resolved.loaderRegistration())
-                : new InterfaceField(parentTypeName, name, location, returnType,
-                    participants, paths.paths(), resolved.parentSourceKey(), resolved.parentKeyLift(),
-                    resolved.hubTable(), parentResultType);
-        }
-        return batched
-            ? new BatchedUnionField(parentTypeName, name, location, returnType,
-                participants, paths.paths(), resolved.parentSourceKey(), resolved.parentKeyLift(),
-                resolved.hubTable(), parentResultType, resolved.loaderRegistration())
-            : new UnionField(parentTypeName, name, location, returnType,
-                participants, paths.paths(), resolved.parentSourceKey(), resolved.parentKeyLift(),
-                resolved.hubTable(), parentResultType);
-    }
-
-    /**
-     * Builder-internal sealed result of {@link #resolvePolymorphicRecordParent}. The classifier
-     * arm reads {@code Resolved.parentSourceKey()} / {@code Resolved.hubTable()} when
-     * constructing the polymorphic child leaf: the hub is handed to
-     * {@link #resolveChildPolymorphicJoinPaths} and also carried onto the field
-     * record as {@code parentKeyOwnerTable}, so the batched rows methods can bind the parent-key
-     * VALUES cells through the hub columns' registered Converter DataTypes.
-     *
-     * <p>{@code loaderRegistration} is minted beside the lift, where the accessor arity is
-     * decided, so the {@code load}-vs-{@code loadMany} dispatch derivation has one home; the
-     * classifier arm carries it onto the batched leaf and discards it on the inline
-     * single-cardinality leaf, which registers no DataLoader.
-     */
-    private sealed interface PolymorphicRecordParentResolution {
-        record Resolved(SourceKey parentSourceKey, KeyLift parentKeyLift, TableRef hubTable,
-                        LoaderRegistration loaderRegistration)
-            implements PolymorphicRecordParentResolution {}
-        record Rejected(Rejection rejection) implements PolymorphicRecordParentResolution {}
-    }
-
-    private static final String POLYMORPHIC_HUB_AUTHOR_ERROR_TAIL =
-        "on a free-form record-backed parent (Pojo / JavaRecord) requires a typed accessor to "
-        + "discover the hub table the polymorphic participants share an FK to. Either expose a "
-        + "typed accessor on the parent returning '...HubRecord' (single cardinality) or "
-        + "'List<...HubRecord>' / 'Set<...HubRecord>' (list cardinality), where '...HubRecord' "
-        + "is the concrete jOOQ TableRecord all participants reference; or back the parent with "
-        + "a typed jOOQ TableRecord (via a producing @service return type or a @table type) annotated with the hub table so "
-        + "RowKeyed can be derived from the parent's PK.";
-
-    /**
-     * Resolves the parent-side {@link SourceKey} and hub table for a polymorphic child
-     * field on a class-backed parent. Three reachable shapes; all four
-     * {@link GraphitronType.ResultType} permits handled:
-     *
-     * <ul>
-     *   <li>{@link GraphitronType.JooqTableRecordType} with a non-null table → {@code Resolved}
-     *       with a {@link KeyLift.FkColumns} lift, a residue {@link SourceKey} over the parent PK
-     *       (wrap {@code Row}), and {@code parent.table()}. Empty PK or null table is routed through
-     *       {@code Rejected(structural)}, same shape as the existing table-backed arm's
-     *       {@code UnclassifiedField} path.</li>
-     *   <li>{@link GraphitronType.PojoResultType} / {@link GraphitronType.JavaRecordType} →
-     *       delegates to {@link #derivePolymorphicHubSource}, which discovers the hub from
-     *       the unique matching typed accessor and projects to a {@link KeyLift.Accessor} lift
-     *       with the single / list {@link Arity}.</li>
-     *   <li>{@link GraphitronType.JooqRecordType} → {@code Rejected(structural)} (no table
-     *       reference, no hub derivation).</li>
-     * </ul>
-     */
-    private PolymorphicRecordParentResolution resolvePolymorphicRecordParent(
-            String fieldName, String accessorBaseName, boolean fieldIsList,
-            GraphitronType.ResultType parentResultType) {
-        return switch (parentResultType) {
-            case GraphitronType.JooqTableRecordType jtr -> {
-                if (jtr.table() == null) {
-                    yield new PolymorphicRecordParentResolution.Rejected(Rejection.structural(
-                        "parent backed by jOOQ TableRecord '" + jtr.fqClassName()
-                        + "' has no resolvable table at build time; cannot derive hub for "
-                        + "polymorphic child field '" + fieldName + "'"));
-                }
-                var pkCols = jtr.table().primaryKeyColumns();
-                if (pkCols.isEmpty()) {
-                    yield new PolymorphicRecordParentResolution.Rejected(Rejection.structural(
-                        "multi-table interface/union child field '" + fieldName
-                        + "' requires a non-empty primary key on the record-backed parent table '"
-                        + jtr.table().tableName() + "'"));
-                }
-                // Polymorphic Row arm: the parent IS the source; the key is its PK tuple, read
-                // per column (a single parent entity — the arity fork is accessor-only, so the
-                // dispatch here is LOAD_ONE as a fact).
-                var rowLift = new KeyLift.FkColumns();
-                SourceKey parentSourceKey = new SourceKey(pkCols, rowLift.wrap());
-                yield new PolymorphicRecordParentResolution.Resolved(parentSourceKey, rowLift, jtr.table(),
-                    new LoaderRegistration(fieldIsList,
-                        LoaderRegistration.Container.POSITIONAL_LIST,
-                        LoaderRegistration.Dispatch.LOAD_ONE));
-            }
-            case GraphitronType.PojoResultType _, GraphitronType.JavaRecordType _ ->
-                // Both cardinalities route through the hub-deriving accessor classifier. The
-                // single-cardinality typed accessor returns the hub TableRecord directly;
-                // a load over the participants reads the hub's key off that accessor return. Either
-                // cardinality is the store's load.
-                derivePolymorphicHubSource(fieldName, accessorBaseName, fieldIsList,
-                    parentResultType.fqClassName());
-            case GraphitronType.JooqRecordType jrt ->
-                new PolymorphicRecordParentResolution.Rejected(Rejection.structural(
-                    "parent backed by jOOQ Record '" + jrt.fqClassName()
-                    + "' has no table reference; polymorphic child field '" + fieldName
-                    + "' cannot derive a hub. Back the parent with a typed jOOQ TableRecord "
-                    + "(via a producing @service return type or a @table type) annotated with the hub table."));
-        };
-    }
-
-    /**
-     * {@code parentFqClassName} is the name of the class the walk reflected the parent's type from
-     * ({@code Class.getName()} of a class the codegen loader already loaded), so it is non-null and
-     * loads again.
-     */
-    private PolymorphicRecordParentResolution derivePolymorphicHubSource(
-            String fieldName, String accessorBaseName, boolean fieldIsList,
-            String parentFqClassName) {
-        Class<?> parentClass;
-        try {
-            // nameability: exempt (parent backing class from an already-classified type verdict)
-            parentClass = Class.forName(parentFqClassName, false, ctx.codegenLoader());
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException("the backing class '" + parentFqClassName + "' of the parent of"
-                + " polymorphic child field '" + fieldName + "' was reflected by the walk yet does not load", e);
-        }
-
-        List<AccessorMatch> matches = collectAccessorMatches(parentClass, fieldName, accessorBaseName, fieldIsList, null);
-
-        List<AccessorMatch> resolvable = matches.stream()
-            .filter(am -> am instanceof AccessorMatch.Single || am instanceof AccessorMatch.Many)
-            .toList();
-        if (resolvable.size() > 1) {
-            String candidates = resolvable.stream()
-                .map(am -> switch (am) {
-                    case AccessorMatch.Single s -> s.method().getName() + " → "
-                        + s.elementClass().getSimpleName();
-                    case AccessorMatch.Many mm -> mm.method().getName() + " → "
-                        + mm.elementClass().getSimpleName();
-                    case AccessorMatch.CardinalityMismatch _ -> "";
-                })
-                .collect(Collectors.joining(", "));
-            return new PolymorphicRecordParentResolution.Rejected(Rejection.structural(
-                "polymorphic child field '" + fieldName + "': record-backed parent '" + parentFqClassName
-                + "' exposes more than one typed TableRecord-returning accessor whose element "
-                + "would be eligible as the polymorphic hub: [" + candidates + "]. Cannot pick a "
-                + "unique hub. Disambiguate by removing the unintended accessor or backing the "
-                + "parent with a typed jOOQ TableRecord whose table is the hub."));
-        }
-        if (resolvable.isEmpty()) {
-            List<AccessorMatch.CardinalityMismatch> cmms = matches.stream()
-                .filter(am -> am instanceof AccessorMatch.CardinalityMismatch)
-                .map(am -> (AccessorMatch.CardinalityMismatch) am)
-                .toList();
-            if (cmms.isEmpty()) {
-                return new PolymorphicRecordParentResolution.Rejected(Rejection.structural(
-                    "polymorphic child field '" + fieldName + "' " + POLYMORPHIC_HUB_AUTHOR_ERROR_TAIL));
-            }
-            String joined = cmms.stream().map(AccessorMatch.CardinalityMismatch::message)
-                .collect(Collectors.joining("; "));
-            return new PolymorphicRecordParentResolution.Rejected(Rejection.structural(joined));
-        }
-
-        AccessorMatch only = resolvable.get(0);
-        boolean accessorIsMany = only instanceof AccessorMatch.Many;
-        java.lang.reflect.Method accessorMethod = switch (only) {
-            case AccessorMatch.Single s -> s.method();
-            case AccessorMatch.Many mm -> mm.method();
-            case AccessorMatch.CardinalityMismatch _ -> throw new IllegalStateException("filtered above");
-        };
-        Class<?> elementClass = switch (only) {
-            case AccessorMatch.Single s -> s.elementClass();
-            case AccessorMatch.Many mm -> mm.elementClass();
-            case AccessorMatch.CardinalityMismatch _ ->
-                throw new IllegalStateException("filtered above");
-        };
-        TableRef hubTable = svc.resolveTableByRecordClass(elementClass).orElseThrow(() ->
-            new IllegalStateException("collectAccessorMatches verified element table presence "
-                + "but resolveTableByRecordClass returned empty for " + elementClass.getName()));
-
-        // Polymorphic accessor arm: the hub table (where the accessor's typed return lives) is
-        // carried as the leaf's parentKeyOwnerTable; cardinality follows the accessor (Single →
-        // ONE, Many → MANY for per-element walk through the parent's typed list-accessor).
-        var ref = new AccessorRef(
-            ClassName.get(parentClass),
-            accessorMethod.getName(),
-            ClassName.get(elementClass));
-        var hubLift = new KeyLift.Accessor(ref, accessorIsMany ? Arity.MANY : Arity.ONE);
-        SourceKey parentSourceKey = new SourceKey(hubTable.primaryKeyColumns(), hubLift.wrap());
-        // The dispatch derivation's one home: an accessor-many parent fans out per element, so
-        // its batched fetcher dispatches loader.loadMany; every other shape loads one key. The
-        // per-key value follows the wrapper (a list bucket, or one connection class instance when the
-        // isList parameter is false because the wrapper is a connection).
-        var loaderRegistration = new LoaderRegistration(fieldIsList,
-            LoaderRegistration.Container.POSITIONAL_LIST,
-            accessorIsMany ? LoaderRegistration.Dispatch.LOAD_MANY : LoaderRegistration.Dispatch.LOAD_ONE);
-        return new PolymorphicRecordParentResolution.Resolved(parentSourceKey, hubLift, hubTable,
-            loaderRegistration);
     }
 
     private record ReturnAxis(ServiceCatalog.ContainerKind container, Class<?> elementClass) {}
@@ -5186,258 +4786,6 @@ class FieldBuilder {
             + " BuildContext.readConditionDirective");
     }
 
-    /**
-     * Carries the result of {@link #resolveChildPolymorphicJoinPaths}: a per-participant
-     * {@code Map<String, ParticipantCorrelation>} keyed by typename (each value the resolved
-     * parent→participant correlation), or a non-null {@link Rejection} when a participant's FK cannot
-     * be uniquely auto-discovered, a {@code @referenceFor} route is malformed or names an unknown
-     * participant, or a route resolves to a shape that has no emitter.
-     */
-    private record ChildPolymorphicJoinPaths(
-            java.util.Map<String, no.sikt.graphitron.rewrite.model.ParticipantCorrelation> paths, Rejection rejection) {
-        static ChildPolymorphicJoinPaths ok(
-                java.util.Map<String, no.sikt.graphitron.rewrite.model.ParticipantCorrelation> paths) {
-            return new ChildPolymorphicJoinPaths(paths, null);
-        }
-        static ChildPolymorphicJoinPaths fail(Rejection rejection) {
-            return new ChildPolymorphicJoinPaths(java.util.Map.of(), rejection);
-        }
-    }
-
-    /**
-     * Resolves the per-participant parent→participant correlation from {@code parentTable} to each
-     * {@link ParticipantRef.TableBound} participant's table, producing the sealed
-     * {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation} carrier the multi-table
-     * polymorphic emitter dispatches on.
-     *
-     * <p>Single choke point for all four producers (interface / union × table-backed / record-backed
-     * parent). It is also the build-time gate: a participant's correlation is
-     * either auto-discovered (the single unique FK from the participant's table to the parent's) or
-     * stated explicitly with {@code @referenceFor}. Every shape the emitter cannot yet lower is
-     * rejected here rather than lowered to an arbitrary-participant-row result on a green build.
-     *
-     * <ul>
-     *   <li><b>Rule 1a</b>: a field-level {@code @reference} never arrives here, since the store
-     *       refuses a path written on a field whose type has no one table; a single stated path
-     *       would apply the same hops to every participant.</li>
-     *   <li><b>{@code @referenceFor} routes</b> — each application binds one participant's complete
-     *       path. An unknown / non-table-bound {@code type:} rejects structurally; a duplicate
-     *       {@code type:} is the store's to refuse. A route's path is resolved via
-     *       {@link BuildContext#parseExplicitPath}; a resolution error or terminal-target mismatch
-     *       rejects naming the participant. A single-hop FK route lowers to
-     *       {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere} (multi-FK
-     *       disambiguation and same-table self-FK). A multi-hop FK chain, or a route carrying a
-     *       condition (predicate) hop, lowers to
-     *       {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation}; both
-     *       arms are emittable by {@code ParticipantsPage} and {@code ChildLoadEmitter} in all three cardinality
-     *       forms.</li>
-     *   <li><b>Rule 1b</b>: a same-table participant with no {@code @referenceFor} rides its
-     *       table's one self-referencing key by cardinality; with none the auto-path is empty, a
-     *       structural steer to {@code @referenceFor}, and with several it is rule 1c.</li>
-     *   <li><b>Rule 1c</b> — a zero-FK / multi-FK auto-discovery failure carries the generic
-     *       {@code fkCountMessage} steer; wrapped here with multi-table-child context and a
-     *       {@code @referenceFor} steer.</li>
-     * </ul>
-     *
-     * <p>Per-participant errors are aggregated rather than short-circuited on the first, so the
-     * author sees every failing participant in one build. {@link ParticipantRef.Unbound} participants
-     * are skipped and produce no map entry.
-     *
-     * <p>{@code isList} is the child field's cardinality (from its wrapper). It threads into both
-     * path resolvers as the {@code selfRefFkOnSource = !isList} orientation hint: for a
-     * <em>self-referential</em> FK (participant table equals the parent/hub table) both endpoints are
-     * the same generated class, so neither identity nor name can tell the parent side from the child
-     * side, and this flag is the sole discriminator (see {@code JooqCatalog.foreignKeyOnSource}). A
-     * single-valued field navigates <em>to</em> the parent (FK on the parent/source side); a list or
-     * connection field collects the <em>children</em> pointing back (FK on the child/target side). A
-     * flipped orientation is silently wrong data, so a same-table self-FK route, written or inferred,
-     * must resolve against the real cardinality rather than a hardcoded default. For non-self FKs the
-     * hint is ignored (orientation comes from FK class identity), so it is inert on cross-table
-     * routes.
-     */
-    private ChildPolymorphicJoinPaths resolveChildPolymorphicJoinPaths(
-            GraphQLFieldDefinition fieldDef, String fieldName, String parentTypeName,
-            SourceLocation location, TableRef parentTable, List<ParticipantRef> participants,
-            boolean isList, boolean inferSelfKey) {
-        // Rule 1a: a field-level @reference cannot express a distinct join per participant.
-        if (fieldDef.hasAppliedDirective(DIR_REFERENCE)) {
-            throw new IllegalStateException("a field-level @reference on the multi-table child field '"
-                + parentTypeName + "." + fieldName + "', which the store refuses as "
-                + "REFERENCE_WITHOUT_TARGET_TABLE before the walk reads it");
-        }
-
-        // Valid @referenceFor `type:` targets are the field's table-bound participants.
-        var tableBoundByName = new java.util.LinkedHashMap<String, ParticipantRef.TableBound>();
-        for (var p : participants) {
-            if (p instanceof ParticipantRef.TableBound tb) tableBoundByName.put(tb.typeName(), tb);
-        }
-
-        // Read @referenceFor applications, keyed by participant type. Repeated applications are
-        // independent (one per participant); the store refuses a duplicate type:.
-        var explicitRoutes = new java.util.LinkedHashMap<String, List<?>>();
-        for (var app : fieldDef.getAppliedDirectives(DIR_REFERENCE_FOR)) {
-            // `type:` is declared String!, so graphql-java refuses a missing or null value; a blank
-            // one names no participant and is refused below.
-            String type = app.getArgument(ARG_TYPE).getValue().toString();
-            if (explicitRoutes.containsKey(type)) {
-                throw new IllegalStateException("@referenceFor names participant '" + type
-                    + "' more than once, which the store refuses as REFERENCE_FOR_DUPLICATE_TYPE "
-                    + "before the walk reads it");
-            }
-            if (!tableBoundByName.containsKey(type)) {
-                return ChildPolymorphicJoinPaths.fail(Rejection.structural(
-                    "@referenceFor names '" + type + "', which is not a table-bound "
-                    + "participant of the field's return type. Valid participant names: "
-                    + tableBoundByName.keySet() + "."));
-            }
-            var pathArg = app.getArgument(ARG_PATH);
-            Object pathValue = pathArg != null ? pathArg.getValue() : null;
-            List<?> elements = pathValue instanceof List<?> l ? l
-                : pathValue != null ? List.of(pathValue) : List.of();
-            explicitRoutes.put(type, elements);
-        }
-
-        var paths = new java.util.LinkedHashMap<String, no.sikt.graphitron.rewrite.model.ParticipantCorrelation>();
-        var errors = new java.util.ArrayList<Rejection>();
-        for (var p : participants) {
-            if (!(p instanceof ParticipantRef.TableBound tb)) continue;
-            String type = tb.typeName();
-            boolean explicit = explicitRoutes.containsKey(type);
-            var parsed = explicit
-                ? ctx.parseExplicitPath(explicitRoutes.get(type), fieldName, parentTable.tableName(),
-                    tb.table().tableName(), tb.table(), isList)
-                : ctx.parsePath(fieldDef, fieldName, parentTable.tableName(), tb.table().tableName(), tb.table(), isList,
-                    /*admitPrimaryKey=*/false, inferSelfKey);
-
-            var outcome = classifyParticipantRoute(explicit, isList, parsed, tb, parentTable);
-            if (outcome.rejection() != null) {
-                errors.add(outcome.rejection());
-            } else {
-                paths.put(type, outcome.correlation());
-            }
-        }
-        if (!errors.isEmpty()) {
-            return ChildPolymorphicJoinPaths.fail(aggregateChildPolymorphicErrors(errors));
-        }
-        return ChildPolymorphicJoinPaths.ok(paths);
-    }
-
-    /** One participant's route outcome: a resolved correlation or a rejection (exactly one non-null). */
-    private record ParticipantRouteOutcome(
-            no.sikt.graphitron.rewrite.model.ParticipantCorrelation correlation, Rejection rejection) {
-        static ParticipantRouteOutcome ok(no.sikt.graphitron.rewrite.model.ParticipantCorrelation c) {
-            return new ParticipantRouteOutcome(c, null);
-        }
-        static ParticipantRouteOutcome fail(Rejection r) {
-            return new ParticipantRouteOutcome(null, r);
-        }
-    }
-
-    /**
-     * Classifies one participant's resolved path (explicit {@code @referenceFor} route or
-     * auto-discovered) into a {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation} or a
-     * per-participant rejection.
-     *
-     * <p>A single-hop foreign key lowers to
-     * {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere} (the branch joins
-     * nothing; the parent side is bound values). Every richer shape lowers to
-     * {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation} (the branch
-     * joins real tables): a multi-hop FK chain through intermediate join tables and any
-     * route carrying a condition ({@link On.Predicate}) hop. Both arms are emittable
-     * by {@code ParticipantsPage} and {@code ChildLoadEmitter} in all three cardinality forms.
-     *
-     * <p>A list over a participant reached by a key the parent holds, and a condition beside a first
-     * hop's key, are refused by the store before the walk reads the field; see
-     * {@link #requireKeyOnParentSingleValued}.
-     */
-    private ParticipantRouteOutcome classifyParticipantRoute(boolean explicit, boolean isList,
-            BuildContext.ParsedPath parsed,
-            ParticipantRef.TableBound tb, TableRef parentTable) {
-        String type = tb.typeName();
-        no.sikt.graphitron.rewrite.model.ParticipantCorrelation correlation;
-        if (explicit) {
-            if (parsed.hasError()) {
-                throw new IllegalStateException("@referenceFor route for participant '" + type + "' does not"
-                    + " resolve (" + parsed.errorMessage() + "), which the store refuses where the route is"
-                    + " written, as ELEMENT_UNRESOLVED for a key the catalog lacks, before the walk reads it");
-            }
-            if (parsed.terminalTargetVerdict() instanceof BuildContext.TerminalTargetVerdict.Mismatch) {
-                throw new IllegalStateException("@referenceFor route for participant '" + type + "' does not"
-                    + " land on that participant's table, which the store refuses as NO_ROUTE_TO_TARGET"
-                    + " before the walk reads it");
-            }
-            if (!parsed.elements().isEmpty()
-                    && parsed.elements().get(0) instanceof JoinStep.Hop hop0 && hop0.filter() != null) {
-                throw new IllegalStateException("@referenceFor route for participant '" + type + "' carries a"
-                    + " condition beside the key of its first hop, which the store refuses as"
-                    + " PARTICIPANT_FIRST_HOP_FILTER_UNSUPPORTED before the walk reads it");
-            }
-            // Single-hop FK: correlation is a key-tuple WHERE against the parent's bound key values,
-            // no joins. Everything else (a multi-hop FK chain, or a route carrying a
-            // condition/predicate hop) joins real tables and lowers to JoinedCorrelation.
-            var pairs = singleHopFkColumnPairs(parsed.elements());
-            correlation = pairs.isPresent()
-                ? new no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere(pairs.get())
-                : new no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation(parsed.elements());
-        } else {
-            // Auto-discovery arm (no @referenceFor for this participant).
-            // No foreign key between the tables or several, and a participant on the parent's own
-            // table, which has no key to itself, leave no route to infer.
-            if (parsed.hasError() || parsed.elements().isEmpty()) {
-                throw new IllegalStateException("participant '" + type + "' has no route to infer from '"
-                    + parentTable.tableName() + "', which the store refuses as NO_ROUTE_TO_TARGET or"
-                    + " ROUTE_AMBIGUOUS before the walk reads it");
-            }
-            // With a field-level @reference refused, auto-discovery only produces a single-hop FK hop; anything else
-            // is a producer change that must not reach the emitter's KeyTupleWhere invariant.
-            var pairs = singleHopFkColumnPairs(parsed.elements()).orElseThrow(() -> new IllegalStateException(
-                "participant '" + type + "' auto-discovered a route other than a single-hop foreign key, "
-                + "which the path parser never infers"));
-            correlation = new no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere(pairs);
-        }
-        requireKeyOnParentSingleValued(isList, correlation, tb, parentTable);
-        return ParticipantRouteOutcome.ok(correlation);
-    }
-
-    /**
-     * A list or connection whose correlation reads a parent-side column outside the parent table's
-     * primary key reaches a participant through a foreign key the parent holds, which the store refuses
-     * as {@code PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED} before the walk reads the field. A
-     * condition first hop correlates on the parent's bound key and is exempt.
-     */
-    private static void requireKeyOnParentSingleValued(boolean isList,
-            no.sikt.graphitron.rewrite.model.ParticipantCorrelation correlation,
-            ParticipantRef.TableBound tb, TableRef parentTable) {
-        if (!isList) return;
-        On hop0On = switch (correlation) {
-            case no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere k -> k.on();
-            case no.sikt.graphitron.rewrite.model.ParticipantCorrelation.JoinedCorrelation jc ->
-                ((JoinStep.Hop) jc.hops().get(0)).on();
-        };
-        if (!(hop0On instanceof On.ColumnPairs cp)) return;
-        var pkColumns = new java.util.HashSet<>(parentTable.primaryKeyColumns());
-        if (cp.sourceSideColumns().stream().allMatch(pkColumns::contains)) return;
-        throw new IllegalStateException("participant '" + tb.typeName() + "' is reached through a foreign key"
-            + " held on '" + parentTable.tableName() + "' in a list, which the store refuses as"
-            + " PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED before the walk reads it");
-    }
-
-    /**
-     * Folds per-participant route rejections into one. A single failing participant yields its own
-     * rejection verbatim (so the exact structural / deferred kind and message survive); multiple
-     * failures join their messages, structural-dominates-deferred (any author-fixable failure makes
-     * the aggregate an author error).
-     */
-    private Rejection aggregateChildPolymorphicErrors(List<Rejection> errors) {
-        if (errors.size() == 1) return errors.get(0);
-        String joined = errors.stream().map(Rejection::message)
-            .collect(java.util.stream.Collectors.joining("; "));
-        boolean anyStructural = errors.stream().anyMatch(r -> !(r instanceof Rejection.Deferred));
-        return anyStructural
-            ? Rejection.structural(joined)
-            : Rejection.deferred(joined);
-    }
-
     /** Collects the non-null discriminator values from all table-backed participants
      * ({@link ParticipantRef.TableBound} and {@link ParticipantRef.JoinedTableBound}). */
     private static List<String> knownDiscriminatorValues(GraphitronType.TableInterfaceType tit) {
@@ -5491,9 +4839,8 @@ class FieldBuilder {
     }
 
     /**
-     * The single-hop-FK shape predicate shared by the single-table {@link ChildField.TableInterfaceField}
-     * arm ({@link #validateSingleHopFkJoin}) and the multi-table interface/union child arm
-     * ({@link #resolveChildPolymorphicJoinPaths}). Returns the {@link On.ColumnPairs}
+     * The single-hop-FK shape predicate behind the single-table {@link ChildField.TableInterfaceField}
+     * arm ({@link #validateSingleHopFkJoin}). Returns the {@link On.ColumnPairs}
      * when {@code path} is exactly one {@link JoinStep.Hop} keyed by column pairs; empty
      * otherwise. (The pairs themselves are never empty; {@link On.ColumnPairs} rejects the
      * degenerate shape at construction.) Callers phrase their own per-arm rejection message.

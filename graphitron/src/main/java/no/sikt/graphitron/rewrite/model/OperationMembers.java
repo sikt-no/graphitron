@@ -147,14 +147,6 @@ public final class OperationMembers {
             shape(Set.of(Kind.SELECT), CHILD_TABLE_READ_OPTIONALS)),
         Map.entry(ChildField.BatchedTableInterfaceField.class,
             shape(Set.of(Kind.SELECT), CHILD_TABLE_READ_OPTIONALS)),
-        Map.entry(ChildField.InterfaceField.class,
-            shape(Set.of(Kind.SELECT), Set.of())),
-        Map.entry(ChildField.UnionField.class,
-            shape(Set.of(Kind.SELECT), Set.of())),
-        Map.entry(ChildField.BatchedInterfaceField.class,
-            shape(Set.of(Kind.SELECT), Set.of())),
-        Map.entry(ChildField.BatchedUnionField.class,
-            shape(Set.of(Kind.SELECT), Set.of())),
         Map.entry(ChildField.NestingField.class,
             shape(Set.of(), Set.of())),
         Map.entry(ChildField.PivotField.class,
@@ -223,12 +215,6 @@ public final class OperationMembers {
                 tableRead(f.returnType().table(), f.joinPath(), f.filters(), f.orderBy(), f.pagination());
             case ChildField.BatchedTableInterfaceField f ->
                 tableRead(f.returnType().table(), f.joinPath(), f.filters(), f.orderBy(), f.pagination());
-
-            // --- Child fields: polymorphic reads (no field-level filter surface on these leaves) ---
-            case ChildField.InterfaceField _ -> List.of(new Select());
-            case ChildField.UnionField _ -> List.of(new Select());
-            case ChildField.BatchedInterfaceField _ -> List.of(new Select());
-            case ChildField.BatchedUnionField _ -> List.of(new Select());
 
             // --- Child fields: pivot. The member row is the leaf's carried component, by
             // identity (PivotSpecField). ---

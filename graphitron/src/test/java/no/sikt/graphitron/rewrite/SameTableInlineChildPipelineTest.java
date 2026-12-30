@@ -402,8 +402,7 @@ class SameTableInlineChildPipelineTest {
 
     /**
      * Every output field reaching a type on its own start's table infers the one self-referencing
-     * key as the store does: a discriminated interface on the table and a polymorphic participant on
-     * it, besides the plain table field.
+     * key as the store does: a discriminated interface on the table, besides the plain table field.
      */
     @Nested
     class SelfReferencingKeyOnEveryOutputArm {
@@ -443,33 +442,6 @@ class SameTableInlineChildPipelineTest {
                     assertSelfKey(onlyHop(f.joinPath()), "category_id", "parent_category_id"));
             assertThat(errorsAt(schema, "Category.parentKind")).isEmpty();
             assertThat(errorsAt(schema, "Category.childKinds")).isEmpty();
-        }
-
-        @Test
-        void polymorphicParticipant_ridesTheKeyByCardinality() {
-            var schema = TestSchemaHelper.buildSchema("""
-                type CategoryLabel @table(name: "category_label") { label: String }
-                union CategoryLink = Category | CategoryLabel
-                type Category @table(name: "category") {
-                    name: String
-                    parentLink: CategoryLink
-                    links: [CategoryLink!]!
-                }
-                type Query { categories: [Category!]! }
-                """);
-
-            assertThat(schema.field("Category", "parentLink"))
-                .isInstanceOfSatisfying(ChildField.UnionField.class, f ->
-                    assertThat(f.participantJoinPaths().get("Category"))
-                        .isInstanceOfSatisfying(no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere.class,
-                            k -> assertSelfKey(k.on(), "parent_category_id", "category_id")));
-            assertThat(schema.field("Category", "links"))
-                .isInstanceOfSatisfying(ChildField.BatchedUnionField.class, f ->
-                    assertThat(f.participantJoinPaths().get("Category"))
-                        .isInstanceOfSatisfying(no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere.class,
-                            k -> assertSelfKey(k.on(), "category_id", "parent_category_id")));
-            assertThat(errorsAt(schema, "Category.parentLink")).isEmpty();
-            assertThat(errorsAt(schema, "Category.links")).isEmpty();
         }
     }
 }

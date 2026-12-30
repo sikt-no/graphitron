@@ -8245,7 +8245,7 @@ class GraphQLQueryTest {
         assertThat(conn.get("totalCount")).isEqualTo(7);
     }
 
-    // ===== ChildField.UnionField =====
+    // ===== Union child =====
     //
     // Address.occupants returns a union of Customer + Staff rows whose address_id matches
     // the parent Address record. Stage-1 narrow UNION ALL adds a per-branch
@@ -8377,7 +8377,7 @@ class GraphQLQueryTest {
             .containsExactly("Linda", "Mike");
     }
 
-    // ===== ChildField.UnionField + @asConnection =====
+    // ===== Union child + @asConnection =====
     //
     // Address.occupantsConnection wraps the same union as Address.occupants but in connection
     // mode. The per-branch parent-FK WHERE lives inside each UNION ALL branch; the outer

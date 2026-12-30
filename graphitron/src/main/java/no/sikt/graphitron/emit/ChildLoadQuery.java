@@ -319,8 +319,13 @@ public final class ChildLoadQuery {
             else excluded.put(v.coordinate(), v.exclusions());
         });
         // Only the store's load reads a child over participants on tables of their own, so one it holds
-        // back would answer nothing: the store refuses each such read before generation, the key it
-        // cannot read off the parent as NO_KEY_FROM_PARENT and every other reason on its own terms.
+        // back would answer nothing, and the store refuses each such read before generation: the key it
+        // cannot read off the parent as NO_KEY_FROM_PARENT; a routine's or a service's rows of several
+        // types as POLYMORPHIC_RETURN_UNSUPPORTED and SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED; a @pivot
+        // returning a union or an interface as PIVOT_PROJECTION_NOT_OBJECT; and a routing by the parent
+        // row's tenant has no first key of the field to fan out by, a key on the parent refused as
+        // PARTICIPANT_KEY_ON_PARENT_IN_A_LIST_UNSUPPORTED and a read across scopes as
+        // TENANT_READ_ACROSS_SCOPES.
         if (!excluded.isEmpty()) {
             var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
             var heldOverParticipants = new java.util.TreeSet<>(store.dsl().selectDistinct(x.COORDINATE).from(x)
@@ -328,8 +333,9 @@ public final class ChildLoadQuery {
                 .fetch(x.COORDINATE));
             if (!heldOverParticipants.isEmpty()) {
                 throw new IllegalStateException("Graphitron generator bug (child over participants): the store holds back "
-                    + heldOverParticipants + ", reads over participants on tables of their own only its load reads,"
-                    + " where it refuses every one it does not load");
+                    + heldOverParticipants + ", reads over participants on tables of their own only its load reads, where it refuses every"
+                    + " one it does not load: NO_KEY_FROM_PARENT, POLYMORPHIC_RETURN_UNSUPPORTED,"
+                    + " SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED, PIVOT_PROJECTION_NOT_OBJECT and TENANT_READ_ACROSS_SCOPES");
             }
         }
         if (admitted.isEmpty()) {

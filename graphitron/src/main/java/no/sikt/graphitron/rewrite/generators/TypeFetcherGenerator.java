@@ -355,10 +355,6 @@ public class TypeFetcherGenerator {
         ChildField.TableInterfaceField.class,
         ChildField.BatchedTableInterfaceField.class,
         ChildField.ParticipantColumnReferenceField.class,
-        ChildField.InterfaceField.class,
-        ChildField.UnionField.class,
-        ChildField.BatchedInterfaceField.class,
-        ChildField.BatchedUnionField.class,
         ChildField.ErrorsField.class);
 
     /**
@@ -782,20 +778,6 @@ public class TypeFetcherGenerator {
                 // read + NodeId encode is likewise reified by FetcherEmitter.bind into a named env
                 // method, collected below. No-op arm here.
                 case ChildField.SingleRecordIdField ignored -> { }
-                // Inline polymorphic children: every read over participants on tables of their own
-                // is the store's.
-                case ChildField.InterfaceField f -> throw new IllegalStateException("Graphitron generator bug: the store"
-                    + " reads every connection, list or single record over participants on tables of their own, "
-                    + f.parentTypeName() + "." + f.name() + " among them, so no inline read of the walk's reaches it");
-                case ChildField.UnionField f -> throw new IllegalStateException("Graphitron generator bug: the store"
-                    + " reads every connection, list or single record over participants on tables of their own, "
-                    + f.parentTypeName() + "." + f.name() + " among them, so no inline read of the walk's reaches it");
-                case ChildField.BatchedInterfaceField f -> throw new IllegalStateException("Graphitron generator bug: the store"
-                    + " loads every connection, list or single record over participants on tables of their own, "
-                    + f.parentTypeName() + "." + f.name() + " among them, so no batched read of the walk's reaches it");
-                case ChildField.BatchedUnionField f -> throw new IllegalStateException("Graphitron generator bug: the store"
-                    + " loads every connection, list or single record over participants on tables of their own, "
-                    + f.parentTypeName() + "." + f.name() + " among them, so no batched read of the walk's reaches it");
                 case ChildField.NestingField ignored            -> { /* source passthrough reified by FetcherEmitter.bind, collected below */ }
                 // Inline @pivot: projection via the coordinate's pivot $project unit (the multiset
                 // arm); the multiset unwrap read is reified by FetcherEmitter.bind, collected below.

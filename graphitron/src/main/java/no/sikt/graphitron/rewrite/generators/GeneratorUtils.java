@@ -216,9 +216,7 @@ class GeneratorUtils {
      *
      * <p>{@code keyOwnerTable} is the table whose typed {@code Tables.X.COL} constants the
      * {@link KeyLift.Accessor} and single-arity {@link KeyLift.ProducedRecords} arms project the
-     * key through: the field's return-type table on the child-field path, the hub table
-     * ({@code parentKeyOwnerTable}) on the polymorphic record-parent path. Read off the carrier
-     * at the call site; the other lift arms ignore it.
+     * key through, the field's return-type table. The other lift arms ignore it.
      */
     static CodeBlock buildRecordParentKeyExtraction(
             SourceKey sourceKey,

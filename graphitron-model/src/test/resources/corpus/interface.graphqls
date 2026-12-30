@@ -1,11 +1,12 @@
 interface Named @classifiedType(as: InterfaceType) { name: String }
 type Address implements Named @table(name: "address") { name: String @field(name: "ADDRESS") }
 type Customer @table(name: "customer") {
-  address: Named @classified(operations: [Select], target: Single, targetShape: Interface)
+  "A child over the participants' own table rows, which the store loads whole."
+  address: Named
 }
 type City @table(name: "city") {
-  "The batched half of the same verdict: at list cardinality with a table-bound participant the child goes through a DataLoader, which is delivery rather than a tuple axis. Here the child holds the foreign key, address.city_id pointing at the parent."
-  namedPlaces: [Named!]! @classified(operations: [Select], target: List, targetShape: Interface)
+  "The list child, which the store loads whole as well. Here the child holds the foreign key, address.city_id pointing at the parent."
+  namedPlaces: [Named!]!
 }
 extend type Query {
   customer: Customer

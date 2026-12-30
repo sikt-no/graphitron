@@ -193,7 +193,7 @@ public record OperationMemberRelation(Map<FieldCoordinates, List<OperationMember
                              GraphitronType.ConnectionType _, GraphitronType.EdgeType _ -> true;
                         case null, default -> false;
                     };
-                case TargetShape.Interface _, TargetShape.Union _ -> true;
+                case TargetShape.Interface _ -> true;
                 // A column target reads the catalog exactly when its source is a table row; a
                 // record-sourced column read projects off the in-memory producer record.
                 case TargetShape.Column _ -> !(leaf instanceof ChildField cf)

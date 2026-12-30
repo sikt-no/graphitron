@@ -93,11 +93,7 @@ public final class ProjectionCommands {
         ChildField.BatchedPivotField.class,
         ChildField.BatchedTableField.class,
         ChildField.TableInterfaceField.class,
-        ChildField.BatchedTableInterfaceField.class,
-        ChildField.InterfaceField.class,
-        ChildField.UnionField.class,
-        ChildField.BatchedInterfaceField.class,
-        ChildField.BatchedUnionField.class
+        ChildField.BatchedTableInterfaceField.class
     );
 
     public static ProjectionRelation produce(GraphitronSchema schema, ConditionRelation conditions,
@@ -122,7 +118,7 @@ public final class ProjectionCommands {
      * no.sikt.graphitron.emit.VoucherBindingQuery.Rows)}, with the store's frames: a {@code @service}
      * under an object is the store's whole ({@link GraphitronField.StoreOwnedField}), so the key it
      * batches on reaches the unit of the type declaring it from its frame rather than from a leaf
-     * ({@link ServiceKeys}). Projected under the field's name, the columns are selected exactly when
+     * ({@link ParentKeys}). Projected under the field's name, the columns are selected exactly when
      * the field is.
      */
     public static ProjectionRelation produce(GraphitronSchema schema, ConditionRelation conditions,
@@ -143,7 +139,7 @@ public final class ProjectionCommands {
             String outputPackage, no.sikt.graphitron.emit.VoucherBindingQuery.Rows vouchers,
             List<FrameQuery.Row> frames, no.sikt.graphitron.emit.ProjectionFlip flip,
             no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
-        var serviceKeys = ServiceKeys.of(frames);
+        var parentKeys = ParentKeys.of(frames, childLoads);
         var units = new GeneratedUnits(outputPackage);
         var glueEnvByMethod = conditions.rows().stream()
             .collect(Collectors.toMap(row -> row.glue(),
@@ -158,9 +154,9 @@ public final class ProjectionCommands {
             var anchor = units.typeClass(typeName);
             var contributions = collectContributions(
                 schema, schema.fieldsOf(typeName), anchor, typeName, units, glueEnvByMethod,
-                census, serviceKeys, false);
-            contributions.addAll(serviceKeys.contributions(typeName, typeName, type.table()));
-            contributions.replaceAll(c -> loadKey(childLoads, typeName, c));
+                census, parentKeys, false);
+            contributions.addAll(parentKeys.contributions(typeName, typeName, type.table()));
+            parentKeys.addLoadKeys(contributions, typeName, typeName, type.table());
             vouchers.of(typeName).forEach((field, columns) -> contributions.add(new Contribution.Project(field,
                 columns.stream()
                     .map(col -> (SelectTerm) new SelectTerm.Column(col, TermAlias.BY_COLUMN_IDENTITY))
@@ -196,13 +192,13 @@ public final class ProjectionCommands {
     private static List<Contribution> collectContributions(GraphitronSchema schema,
             List<? extends GraphitronField> fields,
             UnitRef owner, String anchorTypeName, GeneratedUnits units,
-            Map<UnitMethodRef, GlueCall> glueEnvByMethod, AddressCensus census, ServiceKeys serviceKeys,
+            Map<UnitMethodRef, GlueCall> glueEnvByMethod, AddressCensus census, ParentKeys parentKeys,
             boolean nested) {
         var contributions = new ArrayList<Contribution>();
         for (var field : fields) {
             // An unclassified field carries a rejection, which the validator fails the build on
             // before production; a store-owned field is the store's whole, its key columns coming
-            // from its frame (ServiceKeys). Neither is an output leaf, and neither projects.
+            // from its frame (ParentKeys). Neither is an output leaf, and neither projects.
             if (!(field instanceof OutputField)) {
                 continue;
             }
@@ -213,7 +209,7 @@ public final class ProjectionCommands {
                     + "root operation types are never projection units");
             }
             var contribution = contributionFor(schema, cf, owner, anchorTypeName, units,
-                glueEnvByMethod, census, serviceKeys, nested);
+                glueEnvByMethod, census, parentKeys, nested);
             contribution.ifPresent(c -> {
                 requireAliasedWriteArm(cf, c);
                 contributions.add(c);
@@ -224,7 +220,7 @@ public final class ProjectionCommands {
 
     private static Optional<Contribution> contributionFor(GraphitronSchema schema, ChildField field,
             UnitRef owner, String anchorTypeName, GeneratedUnits units,
-            Map<UnitMethodRef, GlueCall> glueEnvByMethod, AddressCensus census, ServiceKeys serviceKeys,
+            Map<UnitMethodRef, GlueCall> glueEnvByMethod, AddressCensus census, ParentKeys parentKeys,
             boolean nested) {
         return switch (field) {
             case ChildField.ColumnBackedField cf -> Optional.of(new Contribution.Project(cf.name(),
@@ -258,7 +254,7 @@ public final class ProjectionCommands {
             // both off the schema's contract, the one the fetcher emitter reads.
             case ChildField.NestingField nf -> {
                 var nested2 = mintNestedUnit(schema, nf, anchorTypeName, units, glueEnvByMethod, census,
-                    serviceKeys);
+                    parentKeys);
                 var contract = schema.nullContractOf(nf);
                 yield Optional.of(new Contribution.Call(nf.name(), nested2,
                     new CallWrap.Splice(contract.presenceColumns(),
@@ -280,18 +276,6 @@ public final class ProjectionCommands {
             case ChildField.PivotSlotField slot -> throw new IllegalStateException(
                 "PivotSlotField '" + slot.qualifiedName() + "' reached a table-context projection "
                 + "walk; slots live on the pivot projection type and are read by their pivot unit");
-            // Correlation-key arms: these leaves deliver their data through their own fetcher
-            // methods (polymorphic dispatch), but the fetchers extract
-            // their key / correlation columns off the parent row, so the parent SELECT must
-            // carry those columns exactly when the field is selected. The column list is read
-            // from the same accessors the extraction emitters consume
-            // (BatchKeyField.sourceKey(), ParentRowDemand.parentRowColumns()), so supply and
-            // demand are one read, not two derivations to cross-check. The
-            // table-target family's correlation-key arms live in the merged arm above.
-            case ChildField.InterfaceField pif -> correlationKeyArm(pif, pif.parentRowColumns());
-            case ChildField.UnionField uf -> correlationKeyArm(uf, uf.parentRowColumns());
-            case ChildField.BatchedInterfaceField bif -> correlationKeyArm(bif, bif.parentRowColumns());
-            case ChildField.BatchedUnionField buf -> correlationKeyArm(buf, buf.parentRowColumns());
             // No projection output: leaves with no parent-row read of any kind.
             case ChildField.ParticipantColumnReferenceField ignored -> Optional.empty();
             case ChildField.RecordReadField ignored -> Optional.empty();
@@ -420,12 +404,13 @@ public final class ProjectionCommands {
     private static UnitRef mintNestedUnit(GraphitronSchema schema, ChildField.NestingField nf,
             String anchorTypeName,
             GeneratedUnits units, Map<UnitMethodRef, GlueCall> glueEnvByMethod, AddressCensus census,
-            ServiceKeys serviceKeys) {
+            ParentKeys parentKeys) {
         var unit = units.nestingUnit(anchorTypeName, nf.returnType().returnTypeName());
         var contributions = collectContributions(
-            schema, nf.nestedFields(), unit, anchorTypeName, units, glueEnvByMethod, census, serviceKeys, true);
-        contributions.addAll(serviceKeys.contributions(anchorTypeName, nf.returnType().returnTypeName(),
+            schema, nf.nestedFields(), unit, anchorTypeName, units, glueEnvByMethod, census, parentKeys, true);
+        contributions.addAll(parentKeys.contributions(anchorTypeName, nf.returnType().returnTypeName(),
             nf.returnType().table()));
+        parentKeys.addLoadKeys(contributions, anchorTypeName, nf.returnType().returnTypeName(), nf.returnType().table());
         census.add(new ProjectionCommand.NestedUnit(unit, nf.returnType().table(), contributions),
             "nesting type '" + nf.returnType().returnTypeName() + "' under anchor '"
                 + anchorTypeName + "'");
@@ -545,41 +530,82 @@ public final class ProjectionCommands {
     }
 
     /**
-     * {@code contribution}, or, where it is the key arm of a child connection the store loads under
-     * {@code typeName}, the projection of the columns the load's lift reads its key off, in key order.
+     * The keys the fields the store fetches batch on, by the projection unit selecting the parent row:
+     * the {@code @service} fields under an object, whose frames read their key off the parent row the
+     * unit selects, and the children the store loads, whose loads read theirs off it. The row is one of
+     * the table the declaring type binds or, under a nesting type, of the table it projects off. A
+     * nesting type is projected once per table-bound type it is reached from, so a frame or a load
+     * belongs to the unit of its own occurrence's anchor, the type its coordinate starts at, and the
+     * declaring type: a nesting type two parents share takes each parent's key into that parent's unit.
+     * A frame whose key is read through a member of the parent's class reads no projected row and is not
+     * here, nor is a load under an object of a class, which no unit selects.
      */
-    private static Contribution loadKey(no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
-            String typeName, Contribution contribution) {
-        return childLoads.loadFor(typeName, contribution.field())
-            .<Contribution>map(load -> new Contribution.Project(contribution.field(),
-                load.key().stream()
-                    .map(c -> (SelectTerm) new SelectTerm.Column(c, TermAlias.BY_COLUMN_IDENTITY))
-                    .toList(),
-                AliasOwner.shared(), AliasScope.rowOwner()))
-            .orElse(contribution);
-    }
-
-    /**
-     * The keys the {@code @service} fields under an object batch on, by the projection unit selecting
-     * the parent row: the frames whose key is read off the parent row the unit selects, a row of the
-     * table the declaring type binds or, under a nesting type, the row of the table it projects off.
-     * A nesting type is projected once per table-bound type it is reached from, so a frame belongs to
-     * the unit of its own occurrence's anchor, the type its coordinate starts at, and the declaring
-     * type: a nesting type two parents share takes each parent's key into that parent's unit. A frame
-     * whose key is read through a member of the parent's class reads no projected row and is not here.
-     */
-    private record ServiceKeys(Map<Unit, List<FrameQuery.Row>> byUnit) {
+    private record ParentKeys(Map<Unit, List<FrameQuery.Row>> byUnit,
+                              Map<Unit, List<no.sikt.graphitron.emit.ChildLoadQuery.Load>> loadsByUnit) {
 
         /** A projection unit: the table-bound type anchoring it and the type whose fields it projects. */
         private record Unit(String anchorType, String declaringType) {}
 
-        static ServiceKeys of(List<FrameQuery.Row> frames) {
-            return new ServiceKeys(frames.stream()
+        static ParentKeys of(List<FrameQuery.Row> frames, no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
+            return new ParentKeys(frames.stream()
                 .filter(frame -> frame.parent().isPresent() && frame.accessor().isEmpty())
                 .collect(Collectors.groupingBy(
                     frame -> new Unit(frame.coordinate().substring(0, frame.coordinate().indexOf('.')),
                         frame.declaringType()),
-                    LinkedHashMap::new, Collectors.toList())));
+                    LinkedHashMap::new, Collectors.toList())),
+                childLoads.byOccurrence().values().stream()
+                    .sorted(java.util.Comparator.comparing(no.sikt.graphitron.emit.ChildLoadQuery.Load::coordinate))
+                    .collect(Collectors.groupingBy(
+                        load -> new Unit(load.coordinate().substring(0, load.coordinate().indexOf('.')),
+                            load.page().parentType()),
+                        LinkedHashMap::new, Collectors.toList())));
+        }
+
+        /**
+         * Into {@code contributions}, the projection of each key a load {@code typeName} declares reads off
+         * the parent row, for the unit {@code anchorTypeName} anchors, selecting rows of {@code table}, in
+         * key order: one key per field, the load's deciding it. A field the classified model still mints a
+         * leaf for has the leaf's key arm replaced by it; one the store owns whole has no leaf, and the key
+         * is added where it reads any column. A load under a row of another table names a key that unit
+         * cannot select, which the store should have refused.
+         */
+        void addLoadKeys(List<Contribution> contributions, String anchorTypeName, String typeName,
+                no.sikt.graphitron.model.jooq.TableRef table) {
+            var decided = new java.util.HashSet<String>();
+            for (var load : loadsByUnit.getOrDefault(new Unit(anchorTypeName, typeName), List.of())) {
+                String fieldName = load.page().fieldName();
+                if (!decided.add(fieldName)) {
+                    continue;
+                }
+                int leaf = -1;
+                for (int i = 0; i < contributions.size(); i++) {
+                    if (contributions.get(i).field().equals(fieldName)) {
+                        leaf = i;
+                        break;
+                    }
+                }
+                if (leaf < 0 && load.key().isEmpty()) {
+                    continue;
+                }
+                var parent = load.parentTable();
+                if (!parent.constantsClassName().equals(table.constantsClassName())
+                        || !parent.javaFieldName().equals(table.javaFieldName())) {
+                    throw new IllegalStateException("Graphitron generator bug: the load of " + load.coordinate()
+                        + " reads its key off " + parent.tableName() + ", but " + typeName + "'s projection"
+                        + " selects rows of " + table.tableName() + ": the store accepted the graph, so it"
+                        + " should have refused this");
+                }
+                var key = new Contribution.Project(fieldName,
+                    load.key().stream()
+                        .map(c -> (SelectTerm) new SelectTerm.Column(c, TermAlias.BY_COLUMN_IDENTITY))
+                        .toList(),
+                    AliasOwner.shared(), AliasScope.rowOwner());
+                if (leaf < 0) {
+                    contributions.add(key);
+                } else {
+                    contributions.set(leaf, key);
+                }
+            }
         }
 
         /**

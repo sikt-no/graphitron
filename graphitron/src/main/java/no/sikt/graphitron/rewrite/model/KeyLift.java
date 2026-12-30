@@ -13,9 +13,7 @@ import no.sikt.graphitron.model.diagnostics.Arity;
  * same mechanism a record-backed result parent uses.
  *
  * <p>Carried by {@link ChildField.BatchedTableField} (the Table-sourced arm always carries
- * {@link FkColumns}, lookup-keyed or not), and (as
- * {@code parentKeyLift}) the polymorphic {@link ChildField.InterfaceField} /
- * {@link ChildField.UnionField}. Dispatched exhaustively by
+ * {@link FkColumns}, lookup-keyed or not), and the other batched leaves. Dispatched exhaustively by
  * {@code GeneratorUtils.buildRecordParentKeyExtraction} on the record-sourced paths. The
  * Table-sourced emit path is wrap-driven ({@code GeneratorUtils.buildKeyExtraction} against
  * the parent's own table row; re-deriving the read through the lift would be a second spelling
@@ -37,8 +35,7 @@ public sealed interface KeyLift {
      * Table-sourced batched leaf the held record is the parent's own table row (the
      * {@code @splitQuery} shape); on a record-backed result parent it is the producer's
      * record (catalog-FK columns, or sql-name / accessor reads per the enclosing
-     * {@link GraphitronType.ResultType}). Also the polymorphic Row arm, where the parent IS the
-     * source and the key is its PK tuple.
+     * {@link GraphitronType.ResultType}).
      */
     record FkColumns() implements KeyLift {}
 

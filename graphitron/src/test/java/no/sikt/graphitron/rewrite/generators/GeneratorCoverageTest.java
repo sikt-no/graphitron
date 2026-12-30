@@ -83,9 +83,7 @@ public class GeneratorCoverageTest {
             .containsExactlyInAnyOrder(ChildField.ColumnBackedField.class,
                 ChildField.ComputedField.class, ChildField.BatchedPivotField.class,
                 ChildField.BatchedTableField.class, ChildField.TableInterfaceField.class,
-                ChildField.BatchedTableInterfaceField.class,
-                ChildField.InterfaceField.class, ChildField.UnionField.class,
-                ChildField.BatchedInterfaceField.class, ChildField.BatchedUnionField.class);
+                ChildField.BatchedTableInterfaceField.class);
 
         Set<Class<?>> projected = new HashSet<>(minting);
         projected.removeAll(implemented);

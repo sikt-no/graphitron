@@ -15,13 +15,11 @@ import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedReferenceField;
 import no.sikt.graphitron.rewrite.model.ChildField.ComputedField;
-import no.sikt.graphitron.rewrite.model.ChildField.InterfaceField;
 import no.sikt.graphitron.rewrite.model.ChildField.NestingField;
 import no.sikt.graphitron.rewrite.model.ChildField.RecordReadField;
 import no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField;
 import no.sikt.graphitron.rewrite.model.ChildField.TableField;
 import no.sikt.graphitron.rewrite.model.ChildField.TableInterfaceField;
-import no.sikt.graphitron.rewrite.model.ChildField.UnionField;
 import no.sikt.graphitron.rewrite.model.AccessorResolution;
 import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.rewrite.model.KeyLift;
@@ -2087,13 +2085,13 @@ class GraphitronSchemaBuilderTest {
         tc.assertions.accept(build(tc.sdl));
     }
 
-    // ===== TableInterfaceField / InterfaceField / UnionField =====
+    // ===== TableInterfaceField and the polymorphic types =====
 
     enum InterfaceUnionFieldCase implements ClassificationCase {
-        // The bare polymorphic child verdicts (TableInterfaceField, InterfaceField) live in the
-        // spec-by-example corpus (`table-interface` example Inventory.media; `interface` example
-        // Customer.address). This enum keeps the InterfaceType / participant-shape cases below,
-        // which assert type-level slots.
+        // The bare discriminated child verdict (TableInterfaceField) lives in the spec-by-example
+        // corpus (`table-interface` example Inventory.media); a child over participants on tables
+        // of their own is the store's whole. This enum keeps the InterfaceType / participant-shape
+        // cases below, which assert type-level slots.
 
         INTERFACE_WITH_NESTING_IMPLEMENTORS(
             "interface whose implementing types are nesting types (no @table) → InterfaceType with Unbound participants, no error",
@@ -2120,9 +2118,8 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(InterfaceType.class); }
         },
 
-        // The bare `field returning a union -> UnionField` verdict lives in the spec-by-example
-        // corpus (FilmActor.related in the `union` example). This enum keeps the
-        // union-with-nesting rejection case below.
+        // A field returning a union is the store's whole. This enum keeps the union-with-nesting
+        // rejection case below.
 
         UNION_WITH_NESTING_MEMBER(
             "union with a nesting-type member (no @table) → union classified as UnclassifiedType",
