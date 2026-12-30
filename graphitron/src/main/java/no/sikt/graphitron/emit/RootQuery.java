@@ -14,12 +14,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Supplier;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONNECTION_CARRIER;
@@ -35,11 +32,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_CONVERSION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONNECTION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
@@ -148,7 +142,7 @@ public final class RootQuery {
      * client picks none. {@code routine} is the routine whose result its rows are read from, and the
      * steps on to its table, {@code null} for a read of a table.
      */
-    public record Emitted(PageValues page, boolean list, List<LookupArg> keys, Routine routine)
+    public record Emitted(PageValues page, boolean list, List<LookupKeyset.LookupArg> keys, Routine routine)
             implements Result {
         public Emitted {
             Objects.requireNonNull(page, "page");
@@ -350,65 +344,6 @@ public final class RootQuery {
     /** One column pair of a step: the column on the table the step leaves and the one on the table it reaches. */
     public record Pair(ColumnRef from, ColumnRef to) {}
 
-    /**
-     * One argument a lookup's keys are handed in: its name and whether it takes a list, and what it
-     * carries. Its conversion is how a caller's value becomes the column's, as
-     * {@code graphitron_occurrence_column_conversion} states it: {@code DIRECT}, {@code CONVERTED} or
-     * {@code ENUM_CONSTANT}.
-     */
-    public sealed interface LookupArg {
-        String argument();
-
-        boolean list();
-
-        /** An argument whose value is one key, matching one column. */
-        record Scalar(String argument, boolean list, ColumnRef column, String conversion) implements LookupArg {}
-
-        /** An argument taking an input object, each of whose key fields matches one column. */
-        record Fields(String argument, boolean list, List<FieldKey> fields) implements LookupArg {
-            public Fields {
-                fields = List.copyOf(fields);
-            }
-        }
-
-        /**
-         * An argument whose value is a node id, decoded to its node's key columns, and per key position
-         * the column of the lookup's table the decoded value lands on. Where the id is named for an
-         * interface or union, {@code container} names it: its judgement says which member an id is, and
-         * {@code decode} is the member's on the lookup's table, an id of another member keying no row.
-         */
-        record NodeId(String argument, boolean list, NodeDecode decode, List<ColumnRef> targetColumns,
-                      Optional<String> container) implements LookupArg {
-            public NodeId {
-                targetColumns = List.copyOf(targetColumns);
-                Objects.requireNonNull(container, "container");
-            }
-        }
-    }
-
-    /** One key field of an input object a lookup's argument takes, by its name. */
-    public sealed interface FieldKey {
-        String field();
-
-        /** A field matching one column of the lookup's table: its column and its conversion. */
-        record Column(String field, ColumnRef column, String conversion) implements FieldKey {}
-
-        /**
-         * A field whose value is a node id: how it decodes to its node's key columns, and per key
-         * position the column of the lookup's table the decoded value lands on, the node's own key
-         * column where the node is on that table and the column its foreign key carries it back to
-         * where it is not. {@code container} names the interface or union the id is named for, as at
-         * an argument.
-         */
-        record NodeId(String field, NodeDecode decode, List<ColumnRef> targetColumns, Optional<String> container)
-                implements FieldKey {
-            public NodeId {
-                targetColumns = List.copyOf(targetColumns);
-                Objects.requireNonNull(container, "container");
-            }
-        }
-    }
-
     /** A condition method a step joins by, taking the table it leaves and the one it reaches. */
     public record JoinMethod(String className, String methodName) {}
 
@@ -600,7 +535,7 @@ public final class RootQuery {
 
         var dispatches = OrderDispatchQuery.read(store);
         var signatures = signatures(store);
-        var lookups = lookups(store);
+        var lookups = LookupKeyset.read(store);
         var maxPageSize = maxPageSize(store);
         var discriminated = DiscriminatedPageQuery.read(store);
         var admission = ReadAdmission.read(store);
@@ -1198,156 +1133,6 @@ public final class RootQuery {
         var max = store.dsl().select(m.MAX_PAGE_SIZE).from(m).where(m.GRAPH_NAME.eq(store.graphName()))
             .fetchOne(m.MAX_PAGE_SIZE);
         return max == null ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(max);
-    }
-
-    /**
-     * Each lookup's keys, by its field occurrence, at a root or below one, an argument at a time in
-     * declaration order: a scalar {@code @lookupKey} argument binding a column of the table the field
-     * reads, an input object whose key fields each bind one or are a node id decoded to its node's key
-     * columns, or a node id decoded to its node's key columns. Each key lands where
-     * {@code graphitron_occurrence_lookup_key_landing} states it, so this read never decides whether a
-     * node id's position lands on its node's own column or on one carried back. Every key is stated
-     * whole: the store refuses a lookup with a key it cannot state, so one it states in part is a
-     * generator bug. The root read and a projection unit's child read both read their keys here, and
-     * render them by {@link LookupKeyset}.
-     */
-    static Map<String, List<LookupArg>> lookups(StoreHandle store) {
-        var lk = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
-        var ko = GRAPHITRON_OCCURRENCE.as("ko");
-        var ao = GRAPHITRON_OCCURRENCE.as("ao");
-        var a = GRAPHITRON_ARGUMENT;
-        var cv = GRAPHITRON_OCCURRENCE_COLUMN_CONVERSION;
-        var landings = lookupLandings(store);
-        var keys = new LinkedHashMap<String, List<LookupArg>>();
-        store.dsl()
-            .select(lk.COORDINATE, lk.KEY_KIND, lk.FIELD_ORDINAL, a.ARGUMENT_NAME, a.IS_LIST, ko.NAME,
-                lk.KEY_COORDINATE, cv.CONVERSION)
-            .from(lk)
-            .join(ko).on(ko.GRAPH_NAME.eq(lk.GRAPH_NAME), ko.COORDINATE.eq(lk.KEY_COORDINATE))
-            .join(ao).on(ao.GRAPH_NAME.eq(ko.GRAPH_NAME), ao.COORDINATE.eq(ko.ARGUMENT_COORDINATE))
-            .join(a).on(a.GRAPH_NAME.eq(ao.GRAPH_NAME), a.COORDINATE.eq(ao.ELEMENT_COORDINATE))
-            .leftJoin(cv).on(cv.GRAPH_NAME.eq(lk.GRAPH_NAME), cv.COORDINATE.eq(lk.KEY_COORDINATE),
-                cv.BOUND.eq(lk.KEY_BOUND), lk.KEY_KIND.eq("COLUMN"))
-            .where(lk.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(lk.COORDINATE, lk.ARGUMENT_ORDINAL, lk.FIELD_ORDINAL)
-            .forEach(row -> {
-                String coordinate = row.value1();
-                boolean field = row.value3() != -1;
-                boolean nodeId = "NODE_ID".equals(row.value2());
-                var landing = landings.get(List.of(coordinate, row.value7()));
-                if (landing == null) {
-                    throw new IllegalStateException("Graphitron generator bug (lookup key): the store states "
-                        + row.value7() + " a key of " + coordinate + " and no column of the lookup's table it lands"
-                        + " on, which the lookup key landing rule states for every key it can");
-                }
-                var args = keys.computeIfAbsent(coordinate, k -> new ArrayList<>());
-                String argument = row.value4();
-                boolean list = Boolean.TRUE.equals(row.value5());
-                FieldKey key;
-                if (nodeId) {
-                    if (landing.decode() == null) {
-                        throw new IllegalStateException("Graphitron generator bug (lookup key): the store states "
-                            + row.value7() + " a node id key of " + coordinate + " and no decode of it, which a node"
-                            + " with a type id on a table with a generated class has");
-                    }
-                    if (!field) {
-                        args.add(new LookupArg.NodeId(argument, list, landing.decode(), landing.columns(),
-                            landing.container()));
-                        return;
-                    }
-                    key = new FieldKey.NodeId(row.value6(), landing.decode(), landing.columns(), landing.container());
-                } else {
-                    if (row.value8() == null) {
-                        throw new IllegalStateException("Graphitron generator bug (lookup key): the store states "
-                            + row.value7() + " a column key of " + coordinate + " and no conversion of its"
-                            + " value onto the column");
-                    }
-                    var column = landing.columns().getFirst();
-                    if (!field) {
-                        args.add(new LookupArg.Scalar(argument, list, column, row.value8()));
-                        return;
-                    }
-                    key = new FieldKey.Column(row.value6(), column, row.value8());
-                }
-                if (!args.isEmpty() && args.getLast() instanceof LookupArg.Fields fields
-                        && fields.argument().equals(argument)) {
-                    var more = new ArrayList<>(fields.fields());
-                    more.add(key);
-                    args.set(args.size() - 1, new LookupArg.Fields(argument, list, more));
-                } else {
-                    args.add(new LookupArg.Fields(argument, list, List.of(key)));
-                }
-            });
-        var out = new LinkedHashMap<String, List<LookupArg>>();
-        keys.forEach((coordinate, list) -> out.put(coordinate, List.copyOf(list)));
-        return out;
-    }
-
-    /**
-     * Where a lookup's key lands: per key position the column of the lookup's table, and for a
-     * node id how it decodes, null where its node has no type id or its table no generated class, and
-     * the interface or union the id is named for, if any.
-     */
-    private record KeyLanding(List<ColumnRef> columns, NodeDecode decode, Optional<String> container) {}
-
-    /**
-     * Where each lookup's keys land, by the lookup and the key's occurrence, as
-     * {@code graphitron_occurrence_lookup_key_landing} states it: per position the column of the
-     * lookup's table, and for a node id the node it decodes as, its type id, its table and its key
-     * columns in order, each the node id's own key column at that position. An id named for an
-     * interface or union lands as the member the landing names, which the read decodes; the container
-     * is the claim the key's element names.
-     */
-    private static Map<List<String>, KeyLanding> lookupLandings(StoreHandle store) {
-        var la = GRAPHITRON_OCCURRENCE_LOOKUP_KEY_LANDING;
-        var ni = GRAPHITRON_OCCURRENCE_NODE_ID;
-        var gn = GRAPHITRON_NODE;
-        var c = SQL_COLUMN;
-        var nc = SQL_COLUMN.as("nc");
-        var ko = GRAPHITRON_OCCURRENCE.as("ko");
-        var kc = GRAPHITRON_BINDING_CLAIM_CONTAINER;
-        var cl = GRAPHITRON_BINDING_CLAIM;
-        record Read(ColumnRef landing, String nodeType, String typeId, String source, String schema, String table,
-                    ColumnRef keyColumn, String container) {}
-        var byKey = new LinkedHashMap<List<String>, List<Read>>();
-        store.dsl()
-            .select(la.COORDINATE, la.KEY_COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
-                ni.NODE_TYPE_NAME, gn.TYPE_ID, ni.TABLE_SOURCE_NAME, ni.TABLE_SCHEMA, ni.TABLE_NAME, nc.COLUMN_NAME,
-                nc.JOOQ_NAME, nc.BINDING_TYPE, nc.DATABASE_TYPE, cl.NAMED)
-            .from(la)
-            .join(c).on(c.SOURCE_NAME.eq(la.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(la.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(la.TABLE_NAME), c.COLUMN_NAME.eq(la.COLUMN_NAME))
-            .leftJoin(ni).on(ni.GRAPH_NAME.eq(la.GRAPH_NAME), ni.COORDINATE.eq(la.KEY_COORDINATE),
-                ni.NODE_TYPE_NAME.eq(la.NODE_TYPE_NAME), ni.BOUND.eq(la.KEY_BOUND), ni.POSITION.eq(la.POSITION))
-            .leftJoin(nc).on(nc.SOURCE_NAME.eq(ni.TABLE_SOURCE_NAME), nc.TABLE_SCHEMA.eq(ni.TABLE_SCHEMA),
-                nc.TABLE_NAME.eq(ni.TABLE_NAME), nc.COLUMN_NAME.eq(ni.COLUMN_NAME))
-            .leftJoin(gn).on(gn.GRAPH_NAME.eq(ni.GRAPH_NAME), gn.TYPE_NAME.eq(ni.NODE_TYPE_NAME))
-            .join(ko).on(ko.GRAPH_NAME.eq(la.GRAPH_NAME), ko.COORDINATE.eq(la.KEY_COORDINATE))
-            .leftJoin(kc).on(kc.GRAPH_NAME.eq(ko.GRAPH_NAME), kc.COORDINATE.eq(ko.ELEMENT_COORDINATE))
-            .leftJoin(cl).on(cl.GRAPH_NAME.eq(kc.GRAPH_NAME), cl.COORDINATE.eq(kc.COORDINATE), cl.KIND.eq(kc.KIND),
-                cl.CLAIMER.eq(kc.CLAIMER))
-            .where(la.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(la.COORDINATE, la.KEY_COORDINATE, la.POSITION)
-            .forEach(r -> byKey.computeIfAbsent(List.of(r.value1(), r.value2()), k -> new ArrayList<>())
-                .add(new Read(new ColumnRef(r.value3(), r.value4(), r.value5(), r.value6()), r.value7(), r.value8(),
-                    r.value9(), r.value10(), r.value11(),
-                    r.value12() == null ? null : new ColumnRef(r.value12(), r.value13(), r.value14(), r.value15()),
-                    r.value16())));
-        var out = new LinkedHashMap<List<String>, KeyLanding>();
-        byKey.forEach((key, reads) -> {
-            var columns = reads.stream().map(Read::landing).toList();
-            var first = reads.getFirst();
-            NodeDecode decode = null;
-            if (first.nodeType() != null && first.typeId() != null) {
-                var table = tableRef(store, first.source(), first.schema(), first.table());
-                if (table != null) {
-                    decode = new NodeDecode(first.nodeType(), first.typeId(), table,
-                        reads.stream().map(Read::keyColumn).toList());
-                }
-            }
-            out.put(key, new KeyLanding(columns, decode, Optional.ofNullable(first.container())));
-        });
-        return out;
     }
 
     /** The occurrence's {@code @orderBy} argument offers a choice: a value of its sort enum the store reads as one. */

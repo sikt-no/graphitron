@@ -94,7 +94,7 @@ public sealed interface LaunchSource {
      * A batched {@code @lookupKey} child: {@link CorrelatedChain}'s topology joined to the
      * {@code @lookupKey} VALUES derived table on {@link #mapping}'s key columns, each row placed
      * at its parent's and its key's position, so a parent's list holds one slot per key. Carries what {@link CorrelatedChain} cannot, a key mapping
-     * beside the chain; a root lookup's keys are {@link no.sikt.graphitron.emit.RootQuery.LookupArg}s
+     * beside the chain; a root lookup's keys are {@link no.sikt.graphitron.emit.LookupKeyset.LookupArg}s
      * read off the store. Key arguments ride the mapping's VALUES rows (built by the emitted
      * {@link #inputRows} helper, whose ref is minted beside the row's own), never the WHERE
      * slot. An empty lookup input short-circuits to per-key empty results before any SQL,

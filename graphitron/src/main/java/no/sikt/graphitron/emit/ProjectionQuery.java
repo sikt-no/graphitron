@@ -153,13 +153,13 @@ public final class ProjectionQuery {
     /**
      * What narrows a child read to some of the rows its path reaches, as the store states it: the keys
      * it is looked up by, in key order, landing where {@code graphitron_occurrence_lookup_key_landing}
-     * states ({@link RootQuery#lookups}); the condition method it is filtered by at each table it
+     * states ({@link LookupKeyset#read}); the condition method it is filtered by at each table it
      * binds, by the table as the binding spells it ({@code graphitron_occurrence_condition_signature});
      * the arguments a {@code PAGE} binder takes, a list's {@code first} limiting it, a connection's
      * several paging it; and the
      * arguments nothing the read renders takes, which no read the store renders may leave behind.
      */
-    public record Narrowing(List<RootQuery.LookupArg> keys, Map<String, RootQuery.Signature> conditions,
+    public record Narrowing(List<LookupKeyset.LookupArg> keys, Map<String, RootQuery.Signature> conditions,
                             List<String> pages, List<String> uncovered) {
         public Narrowing {
             keys = List.copyOf(keys);
@@ -589,14 +589,14 @@ public final class ProjectionQuery {
     private static final List<String> CONDITION_TAKERS = List.of("COMPARED", "CONDITION", "PARAMETER");
 
     /**
-     * Each field occurrence's narrowing: its lookup keys ({@link RootQuery#lookups}), its condition
+     * Each field occurrence's narrowing: its lookup keys ({@link LookupKeyset#read}), its condition
      * methods by the table they filter, the arguments a {@code PAGE} binder takes, and its arguments
      * nothing the read renders takes. An argument is rendered where anything at or under it is taken by
      * a key, an order or a page, or where the occurrence has a condition method and anything at or under
      * the argument is taken by what the method reads, or an overriding condition stands in for it.
      */
     private static Map<String, Narrowing> narrowings(StoreHandle store) {
-        var keys = RootQuery.lookups(store);
+        var keys = LookupKeyset.read(store);
         var cs = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
         var conditions = new LinkedHashMap<String, Map<String, RootQuery.Signature>>();
         store.dsl()

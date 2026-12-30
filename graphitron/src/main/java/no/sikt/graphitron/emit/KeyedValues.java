@@ -126,7 +126,15 @@ public record KeyedValues(String alias, CodeBlock table, List<ColumnRef> key) {
      * not be empty, since {@code VALUES} takes no empty set of rows.
      */
     public CodeBlock declare(String local, CodeBlock count, CodeBlock index, String keys) {
-        var labels = CodeBlock.builder().add("$S, $S", alias, INDEX);
+        return declare(local, count, index, keys, INDEX);
+    }
+
+    /**
+     * {@link #declare(String, CodeBlock, CodeBlock, String)}, its index column labelled {@code label}: a
+     * body joining a second derived table beside one labelled {@link #INDEX} keeps the two indexes apart.
+     */
+    public CodeBlock declare(String local, CodeBlock count, CodeBlock index, String keys, String label) {
+        var labels = CodeBlock.builder().add("$S, $S", alias, label);
         key.forEach(column -> labels.add(", $S", column.sqlName()));
         if (wide()) {
             // One RowN per position, its index cell then its key's cells, collected into a RowN[],
@@ -159,7 +167,12 @@ public record KeyedValues(String alias, CodeBlock table, List<ColumnRef> key) {
 
     /** {@code <local>.field("__idx__", Integer.class)}: the derived table's index column. */
     public static CodeBlock index(String local) {
-        return CodeBlock.of("$L.field($S, $T.class)", local, INDEX, Integer.class);
+        return index(local, INDEX);
+    }
+
+    /** {@code <local>.field("<label>", Integer.class)}: the index column of a derived table labelled {@code label}. */
+    public static CodeBlock index(String local, String label) {
+        return CodeBlock.of("$L.field($S, $T.class)", local, label, Integer.class);
     }
 
     /** The predicate joining {@link #table} to the derived table {@code local}, see {@link #on(CodeBlock, List, String)}. */

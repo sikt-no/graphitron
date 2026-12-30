@@ -48,7 +48,6 @@ public final class RootReadEmitter {
     private static final TypeName LIST_OF_RECORD = ParameterizedTypeName.get(LIST, RECORD);
     private static final ClassName MAP = ClassName.get("java.util", "Map");
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
-    private static final ClassName ARRAYS = ClassName.get("java.util", "Arrays");
 
     /** The locals a body declares itself, which no parameter's local may take. */
     private static final Set<String> TAKEN = Set.of("dsl", "env", "condition", "orderBy", "ordering", "extraFields",
@@ -192,7 +191,20 @@ public final class RootReadEmitter {
         }
 
         if (source.shape() instanceof Shape.KeyedList keyed) {
-            method.addCode(keyedList(source, keyed, projection));
+            // A lookup's list: the rows its keys match, fetched with no order, the keyset's index selected
+            // beside the projection, each row placed at that index, so the answer holds one slot per key in
+            // key order.
+            var keyset = keyed.keyset();
+            method.addStatement("$T selectFields = new $T<>($L)", FIELD_LIST, ARRAY_LIST, projection);
+            method.addStatement("selectFields.add($L)", keyset.indexField());
+            method.addCode(CodeBlock.builder().add("$T flat = dsl\n", RESULT_OF_RECORD).indent()
+                .add(".select(selectFields)\n")
+                .add(".from($L)\n", source.from())
+                .add(".where(condition)\n")
+                .add(".fetch();\n").unindent().build());
+            method.addCode(LookupKeyset.scatter(root.coordinate(), CodeBlock.of("flat"), "out", keyset.names(),
+                keyed.used()));
+            method.addStatement("return out");
             return new Rendered(method.build(), source.helpers());
         }
         boolean ordered = root.list() && root.dispatch() != null;
@@ -210,37 +222,6 @@ public final class RootReadEmitter {
         fetch.add(root.list() ? ".fetch()" : ".fetchOne()").unindent();
         method.addStatement("return $L", fetch.build());
         return new Rendered(method.build(), source.helpers());
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // The keyed list: a lookup's list, one slot per key.
-    // ---------------------------------------------------------------------------------------------
-
-    /**
-     * A lookup's list: the rows its keys match, fetched with no order, the key index the source states
-     * selected beside the projection under its label {@link KeyedValues#INDEX}, each row placed at
-     * that index among the slots the source states, so the answer holds one slot per key in key order.
-     * A key no row matched leaves its slot {@code null}, and a key several rows match keeps the first
-     * the database yields, since a lookup's key columns need not be unique; a key given twice is
-     * answered at each of its positions. The input order is the scatter's, so the select needs none.
-     */
-    private static CodeBlock keyedList(Source source, Shape.KeyedList keyed, CodeBlock projection) {
-        var code = CodeBlock.builder();
-        code.addStatement("$T selectFields = new $T<>($L)", FIELD_LIST, ARRAY_LIST, projection);
-        code.addStatement("selectFields.add($L)", keyed.indexField());
-        code.add("$T flat = dsl\n", RESULT_OF_RECORD).indent()
-            .add(".select(selectFields)\n")
-            .add(".from($L)\n", source.from())
-            .add(".where(condition)\n")
-            .add(".fetch();\n").unindent();
-        code.addStatement("$T[] out = new $T[$L]", RECORD, RECORD, keyed.slotCount());
-        code.beginControlFlow("for ($T r : flat)", RECORD)
-            .addStatement("int idx = r.get($S, $T.class)", KeyedValues.INDEX, Integer.class)
-            .beginControlFlow("if (out[idx] == null)")
-            .addStatement("out[idx] = r")
-            .endControlFlow()
-            .endControlFlow();
-        return code.addStatement("return $T.asList(out)", ARRAYS).build();
     }
 
     /**
@@ -464,10 +445,10 @@ public final class RootReadEmitter {
         record Stated() implements Shape {}
 
         /**
-         * One slot per key: {@code slotCount} the number of slots, and {@code indexField} the field
-         * of the source's rows carrying each row's slot.
+         * One slot per key: the lookup's keyset, whose index each of the source's rows carries, and the
+         * locals the body declares by then, which the scatter's keep apart from.
          */
-        record KeyedList(CodeBlock slotCount, CodeBlock indexField) implements Shape {}
+        record KeyedList(LookupKeyset.Rendered keyset, Set<String> used) implements Shape {}
     }
 
     /** A table, read whole. */
@@ -594,6 +575,9 @@ public final class RootReadEmitter {
         return ClassName.get(outputPackage + ".util", "NodeIdEncoder");
     }
 
+    /** The names a root lookup's keyset is declared under, each held back from every other local by {@link #TAKEN}. */
+    private static final LookupKeyset.Locals KEYSET = new LookupKeyset.Locals("input", "keys", KeyedValues.INDEX);
+
     /**
      * A lookup's keys, joined to its table as rows of a {@code VALUES} table ({@link LookupKeyset}), each
      * key argument read off the environment, no keys answering the empty list or {@code null} before any
@@ -607,7 +591,8 @@ public final class RootReadEmitter {
         used.add(table);
         var declarations = CodeBlock.builder().add(declare(root.table(), table));
         var keyset = LookupKeyset.render(root.fieldName(), root.keys(), table,
-            (argument, list) -> CodeBlock.of("env.getArgument($S)", argument), true, used, names.outputPackage());
+            (argument, list) -> CodeBlock.of("env.getArgument($S)", argument), true, KEYSET, used,
+            names.outputPackage());
         declarations.add(keyset.reads());
         if (root.list()) {
             declarations.addStatement("if ($L == 0) return $T.of()", LookupKeyset.COUNT, LIST);
@@ -615,10 +600,8 @@ public final class RootReadEmitter {
             declarations.addStatement("if ($L == 0) return null", LookupKeyset.COUNT);
         }
         declarations.add(keyset.rows());
-        var from = CodeBlock.of("$L.join($L).on($L)", table, LookupKeyset.INPUT, keyset.input().on(LookupKeyset.INPUT));
-        Shape shape = root.list()
-            ? new Shape.KeyedList(CodeBlock.of("$L", LookupKeyset.COUNT), KeyedValues.index(LookupKeyset.INPUT))
-            : new Shape.Stated();
+        var from = CodeBlock.of("$L.join($L).on($L)", table, KEYSET.input(), keyset.on());
+        Shape shape = root.list() ? new Shape.KeyedList(keyset, used) : new Shape.Stated();
         return new Source(declarations.build(), table, from, shape);
     }
 

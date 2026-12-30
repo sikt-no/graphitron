@@ -834,15 +834,19 @@ public final class ProjectionEmitter {
             body.nextControlFlow("else");
             body.add(keyset.rows());
             var select = CodeBlock.builder().add("$T.select($L).select($L).from(x0)", DSL,
-                callee(arm, occurrences, listed, callable, outputPackage), KeyedValues.index(LookupKeyset.INPUT));
+                callee(arm, occurrences, listed, callable, outputPackage), keyset.indexField());
             for (int i = 1; i < steps.size(); i++) {
                 select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
             }
-            select.add(".join($L).on($L)", LookupKeyset.INPUT, keyset.input().on(LookupKeyset.INPUT));
+            select.add(".join($L).on($L)", keyset.names().input(), keyset.on());
             select.add("$L", where);
-            body.add(positions());
-            body.addStatement("fields.add($T.multiset($L).convertFrom($L).as($S + rkPath + entry.getKey()))", DSL,
-                select.build(), POSITIONS, aliasPrefix(arm.aliasOwner()));
+            // The matched rows placed one per key, each at the index it carries.
+            String found = LookupKeyset.localFor("found", used);
+            String slots = LookupKeyset.localFor("slots", used);
+            // The scatter is statements, so the lambda holding them is written out rather than as one statement.
+            body.add("fields.add($T.multiset($L).convertFrom($L -> {\n$>", DSL, select.build(), found)
+                .add(LookupKeyset.scatter(arm.coordinate(), CodeBlock.of("$L", found), slots, keyset.names(), used))
+                .add("return $L;\n$<}).as($S + rkPath + entry.getKey()));\n", slots, aliasPrefix(arm.aliasOwner()));
             body.endControlFlow();
             return body.unindent().add("}\n").build();
         }
@@ -928,7 +932,7 @@ public final class ProjectionEmitter {
         if (keyed) {
             keyset = keyset(arm, listed, used, outputPackage);
             body.add(keyset.reads());
-            select.add(".join($L).on($L)", LookupKeyset.INPUT, keyset.input().on(LookupKeyset.INPUT));
+            select.add(".join($L).on($L)", keyset.names().input(), keyset.on());
         }
         select.add("$L.limit(2)", where(arm, unit, listed, outputPackage));
         var add = CodeBlock.of("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
@@ -957,7 +961,7 @@ public final class ProjectionEmitter {
     private static java.util.Set<String> aliases(CodeBlock.Builder body, List<ProjectionQuery.Step> steps,
                                                  String outputPackage) {
         var used = new java.util.HashSet<>(java.util.Set.of("fields", "grouped", "table", "env", "rkPath", "rowGate",
-            "dsl", "entry", "sf", OrderDispatchEmitter.ORDERED, POSITIONS));
+            "dsl", "entry", "sf", OrderDispatchEmitter.ORDERED));
         for (int i = 0; i < steps.size(); i++) {
             var step = steps.get(i);
             body.addStatement("$T x$L = $T.$L.as($L)", ClassName.bestGuess(step.tableClassName()), i,
@@ -971,9 +975,11 @@ public final class ProjectionEmitter {
     /** {@code arm}'s keys as rows keyed at the table aliased {@code listed}, read off the field's own arguments. */
     private static LookupKeyset.Rendered keyset(ProjectionQuery.Arm arm, String listed, java.util.Set<String> used,
                                                 String outputPackage) {
+        var names = new LookupKeyset.Locals(LookupKeyset.localFor("input", used), LookupKeyset.localFor("keys", used),
+            KeyedValues.INDEX);
         return LookupKeyset.render(arm.field(), arm.narrowing().keys(), listed,
             (argument, list) -> list ? CodeBlock.of("($T<?>) sf.getArguments().get($S)", LIST, argument)
-                : CodeBlock.of("sf.getArguments().get($S)", argument), false, used, outputPackage);
+                : CodeBlock.of("sf.getArguments().get($S)", argument), false, names, used, outputPackage);
     }
 
     /**
@@ -990,35 +996,6 @@ public final class ProjectionEmitter {
                 ConditionNames.method(arm.field()), condition, CodeBlock.of("sf.getArguments()"), listed, null));
         }
         return where.build();
-    }
-
-    /** The local a keyed list's converter is declared as. */
-    private static final String POSITIONS = "positions";
-
-    /**
-     * {@code Function<Result<Record>, List<Record>> positions}: a keyed list's matched rows placed one
-     * per key, each at the index it carries ({@link KeyedValues#INDEX}), a key no row matched leaving
-     * its slot {@code null} and a key several rows match keeping the first.
-     */
-    private static CodeBlock positions() {
-        var listOfRecord = ParameterizedTypeName.get(LIST, RECORD);
-        var resultOfRecord = ParameterizedTypeName.get(ClassName.get("org.jooq", "Result"), RECORD);
-        return CodeBlock.builder()
-            .add("$T $L = found -> {\n", ParameterizedTypeName.get(ClassName.get("java.util.function", "Function"),
-                resultOfRecord, listOfRecord), POSITIONS)
-            .indent()
-            .addStatement("$T slots = new $T<$T>($T.nCopies($L, ($T) null))", listOfRecord, ARRAY_LIST, RECORD,
-                ClassName.get("java.util", "Collections"), LookupKeyset.COUNT, RECORD)
-            .beginControlFlow("for ($T row : found)", RECORD)
-            .addStatement("int at = row.get($S, $T.class)", KeyedValues.INDEX, Integer.class)
-            .beginControlFlow("if (slots.get(at) == null)")
-            .addStatement("slots.set(at, row)")
-            .endControlFlow()
-            .endControlFlow()
-            .addStatement("return slots")
-            .unindent()
-            .add("};\n")
-            .build();
     }
 
     /**
