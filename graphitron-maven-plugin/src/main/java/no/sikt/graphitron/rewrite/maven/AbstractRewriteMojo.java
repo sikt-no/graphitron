@@ -1370,12 +1370,20 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
         var holder = new RunContext[1];
         withCodegenScope(ctx -> {
             holder[0] = ctx;
+            var skip = this instanceof GenerateMojo && Boolean.getBoolean("graphitron.spike.skip") ? spikeSkip(ctx) : null;
+            if (skip != null && skip.current()) {
+                getLog().info("SPIKE up to date");
+                return;
+            }
             // One store for the whole invocation, opened here because opening it is this goal's
             // business and nobody else's. The pass captures into it and the generator is handed a
             // reader over it: a goal that grows a second pass shares this store with it instead of
             // opening another, and no pass can open one at all.
             try (var captured = GraphitronStore.captured(ctx)) {
                 call.invoke(new GraphQLRewriteGenerator(ctx, captured.handle(), captured.schema()));
+                if (skip != null) {
+                    skip.record();
+                }
             } catch (SchemaProblem e) {
                 var loaded = loadedSchemaFiles(ctx);
                 // Wrap the SchemaProblem in a null-message intermediary so Maven's
@@ -1509,5 +1517,38 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
             }
         }
         return new URLClassLoader(urls.toArray(URL[]::new), getClass().getClassLoader());
+    }
+
+    private SpikeSkip spikeSkip(RunContext ctx) {
+        long t0 = System.nanoTime();
+        var jars = new ArrayList<Path>();
+        for (var url : pluginDescriptor.getClassRealm().getURLs()) {
+            jars.add(Path.of(java.net.URI.create(url.toString())));
+        }
+        var parts = new ArrayList<String>();
+        ctx.schemaInputs().forEach(i -> parts.add(i + " " + (i.source() instanceof SchemaSource.File f
+            ? no.sikt.graphitron.model.read.SourceStamp.ofFile(f.path()) : "")));
+        parts.add(ctx.schemaRecipe().buildFile() + " " + ctx.schemaRecipe().bindings() + " "
+            + new java.util.TreeSet<>(ctx.schemaRecipe().extensions()));
+        parts.add(String.join("\n", String.valueOf(ctx.basedir()), ctx.graphName(), ctx.outputDirectory().toString(),
+            ctx.outputResourcesDirectory().toString(), ctx.outputPackage(), ctx.jooqPackage(),
+            new java.util.TreeSet<>(ctx.lintConfig().disabledRuleIds()) + " " + ctx.lintConfig().excludedTypePatterns(),
+            String.valueOf(ctx.sessionStateConfig()), String.valueOf(ctx.tenantColumn()),
+            new java.util.TreeMap<>(ctx.dependencyVersions().observed()) + " " + new java.util.TreeMap<>(ctx.dependencyVersions().reference()), String.valueOf(ctx.supergraph()),
+            String.valueOf(ctx.maxAllowedPageSize()), String.valueOf(ctx.outboxConfig()),
+            Runtime.version() + System.getProperty("java.vendor")));
+        long t1 = System.nanoTime();
+        ctx.classpathRoots().stream().map(e -> e.path() + " " + e.origin() + " " + e.kind() + " "
+            + (Files.isDirectory(e.path()) ? SpikeSkip.tree(e.path())
+                : e.suppliedStamp() != null ? e.suppliedStamp() : no.sikt.graphitron.model.read.SourceStamp.ofFile(e.path())))
+            .forEach(parts::add);
+        long t2 = System.nanoTime();
+        jars.stream().map(j -> j + " " + (resolvedIdentity(j) != null ? resolvedIdentity(j)
+            : no.sikt.graphitron.model.read.SourceStamp.ofFile(j))).forEach(parts::add);
+        long t3 = System.nanoTime();
+        getLog().info("SPIKE inputs ms: schema+config " + (t1 - t0) / 1000000 + ", classpath " + (t2 - t1) / 1000000
+            + " (" + ctx.classpathRoots().size() + "), realm " + (t3 - t2) / 1000000 + " (" + jars.size() + ")");
+        return new SpikeSkip(Path.of(project.getBuild().getDirectory(), "graphitron-generate", ctx.outputPackage() + ".txt"),
+            parts, List.of(ctx.outputDirectory().resolve(ctx.outputPackage().replace('.', '/')), ctx.outputResourcesDirectory()));
     }
 }
