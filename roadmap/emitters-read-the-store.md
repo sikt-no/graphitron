@@ -1373,7 +1373,18 @@ consider an sql query a private thing and each emitter should have its own").
         R1274 session: the components on `InterfaceField`, `UnionField` and their batched forms the
         walk alone read (`participantJoinPaths`, `parentKeyLift`, `parentKeyOwnerTable`,
         `parentResultType`) and `FieldBuilder.resolveChildPolymorphicJoinPaths`, after checking that
-        every join form that path refused is a stored defect.
+        every join form that path refused is a stored defect. One thing the root has that a child
+        refuses and 9.4 had not: a stated order over several tables (`RootQuery.Ordered`,
+        `@defaultOrder(fields:)` and `@orderBy` with named values, lowered to slots per participant,
+        eleven tests in `MultiTableOrderingExecutionTest`). Ruled by Alf on the R1274 session's
+        proposal (2026-12-30: "Ja, jeg klarer ikke å se at dette er problematisk. Det er enklere å
+        forstå lik oppførsel."): one emitter for root and child with the order as data. With no
+        stated order, or the primary key's, it is 9.4's order and typed cursor. With stated columns
+        it is the same page and seek, the order's columns first and then the tiebreak, type name and
+        then key, where the walk had key and then type name, so two tables order alike everywhere;
+        the cursor is the array one over those columns, a typed cursor not carrying sort values and
+        9.4 having none to match. Cursors the rewrite's root over several tables cut before this are
+        no longer read, and the commit says so as breaking.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per
