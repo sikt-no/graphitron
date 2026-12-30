@@ -1,8 +1,10 @@
 -- The column a node id's key position is carried back to on the table its path departs: where the
 -- path to the node's table is one foreign-key step, the departing table's column paired with the key
 -- column. A filter or a lookup on that table then reads its own column rather than joining the
--- node's table. A path of several steps, one whose foreign key does not pair the key column, or
--- paths to several types pairing it with different columns, carry nothing back, and state no row.
+-- node's table, and so does the table's projection, which packs an output node id down that path
+-- from the row's own columns where every key position is carried. A path of several steps, one
+-- whose foreign key does not pair the key column, or paths to several types pairing it with
+-- different columns, carry nothing back, and state no row.
 SELECT n.graph_name,
        n.coordinate,
        n.node_type_name,

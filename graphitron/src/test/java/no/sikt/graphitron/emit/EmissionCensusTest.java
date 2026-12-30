@@ -417,7 +417,7 @@ class EmissionCensusTest {
             "CaseOpened", "Catalogue", "CatalogueItem", "CatalogueShelf", "Category", "CategoryLabel",
             "CategoryNode", "City", "Company", "ComputedTitleFilm", "ConstructFilm", "ConstructLanguage",
             "Content", "ContentEntry", "ConverterCampus", "ConverterCampusTerm", "ConverterIdChange",
-            "ConverterOrg", "ConverterSite", "DisplayAccount", "DisplayPerson", "DivergedCampusRef",
+            "ConverterOrg", "ConverterSite", "Customer", "DisplayAccount", "DisplayPerson", "DivergedCampusRef",
             "DivergedChildRef", "DivergedLabelSide", "DivergedOrgSide", "DivergedRefChild", "DivergedRefOrg",
             "Email", "Entry", "EntryAlpha", "EntryBeta", "Event", "EventBadge", "EventNote", "EventPlain",
             "EventStream", "FanAlpha", "FanBeta", "FanDetail", "FanItem", "FanLabelled", "FanLabelledAlpha",
@@ -433,19 +433,12 @@ class EmissionCensusTest {
             "Rental", "RoleAssignment", "RoleHolder", "RoleHolding", "ScopeDeferredChild", "ScopeMarker", "SecureNote",
             "SessionCustomer", "SessionStore", "ShortContent", "ShortEntry", "SplitFilterParent",
             "SplitFilterTarget", "SplitKeyChild", "SplitKeyParent", "SplitParent", "SplitParentTag",
-            "SquadMember", "Staff", "StockFilm", "StockInventory", "StorageBin", "StoreLocation",
+            "SquadMember", "Staff", "StockFilm", "StockInventory", "StorageBin", "Store", "StoreLocation",
             "StoreManager", "StudyLevel", "Subject", "Tilgang", "TooWide", "TooWideChild", "ValidityPeriod",
             "XlatChild", "XlatCompChild", "XlatCompParent", "XlatParent");
         // Each line goes as its fact lands; an occurrence moving between lines is a change to look at,
         // not to re-pin.
-        assertThat(refused)
-            // A child read inline whose own shape renders, its keys, condition and first among it,
-            // under a unit that calls one the store refuses: Customer's.
-            .containsEntry("CALLEE_NOT_EMITTED", List.of("Store.customers", "Store.customersByAddressDistrict",
-                "Store.customersByFirstName", "Store.customersByNodeId", "Store.customersByOccupant",
-                "Store.customersFirstN"))
-            .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId"))
-            .containsOnlyKeys("CALLEE_NOT_EMITTED", "SCALAR_PATH");
+        assertThat(refused).as("every occurrence the store renders").isEmpty();
     }
 
     /**
@@ -502,23 +495,27 @@ class EmissionCensusTest {
         // Each line goes as the units reaching its types flip; a type moving between lines is a change
         // to look at, not to re-pin.
         assertThat(held)
-            // Reached by a unit the store refuses: Customer's and Store's.
-            .containsEntry("UNIT_NOT_EMITTED", List.of("OccupantLocation", "StockSheet"))
-            // Film's unit is emitted, but its nesting fields nest others, so it stays the walk's, and with
-            // it every unit reading a film inline: Actor's, FilmSameRow's and PivotNestingHost's.
             // PresenceHost's unit is emitted, but the single children it reads inline, PresenceDetail
             // and PresenceDetailNode, nest nothing, so their units stay the walk's and it stays with them.
             // FanAlpha's and FanBeta's units are emitted, their first-limited lists among them, but the
             // children they read inline, FanDetail and FanMark, nest nothing, so they stay with them.
+            // Customer's, Film's and Store's units are emitted but held, and the nesting types they
+            // reach stay with them.
             .containsEntry("UNIT_NOT_FLIPPED", List.of("ActorCategoryCounts", "EnumLiteralShared",
                 "EnumLiteralSharedText", "FanAlphaPlacement", "FanBetaPlacement", "FilmBlurb", "FilmDetails",
                 "FilmDetailsForMethod", "FilmInfo", "FilmInlineBundle", "FilmOriginalLanguage",
                 "FilmProjectedLeaves", "FilmSameRowNest", "FilmSpokenLanguage", "FilmSummary", "HostLabels",
-                "HostLabelsComputed", "HostLabelsMixed", "HostOrigin", "PresenceDetailRefs", "PresenceHoldings",
-                "PresenceHoldingsSplit", "TranslatedTexts"))
+                "HostLabelsComputed", "HostLabelsMixed", "HostOrigin", "OccupantLocation", "PresenceDetailRefs",
+                "PresenceHoldings", "PresenceHoldingsSplit", "StockSheet", "TranslatedTexts"))
             // Film.info.meta and Film.projected.inner.
             .containsEntry("INNER_NESTING", List.of("FilmMeta", "FilmProjectedLeavesInner"))
-            .containsOnlyKeys("UNIT_NOT_EMITTED", "UNIT_NOT_FLIPPED", "INNER_NESTING");
+            .containsOnlyKeys("UNIT_NOT_FLIPPED", "INNER_NESTING");
+        // Customer reads Address inline, whose unit nests nothing and stays the walk's, and Store reads
+        // Customer inline.
+        assertThat(flip.hold("Customer")).as("why Customer's unit stays the walk's")
+            .hasValue(new ProjectionFlip.InlineChildHeld());
+        assertThat(flip.hold("Store")).as("why Store's unit stays the walk's")
+            .hasValue(new ProjectionFlip.InlineChildHeld());
         assertThat(flip.hold("FanAlpha")).as("why FanAlpha's unit stays the walk's")
             .hasValue(new ProjectionFlip.InlineChildHeld());
         assertThat(flip.hold("FanBeta")).as("why FanBeta's unit stays the walk's")

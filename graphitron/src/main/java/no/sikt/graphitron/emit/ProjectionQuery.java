@@ -30,6 +30,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PROVABLE_MEM
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONSTRUCTED_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_CARRIED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
@@ -225,9 +226,10 @@ public final class ProjectionQuery {
     /**
      * One occurrence of the unit: its coordinate, the type declaring its field, the field's name at each step from the unit's
      * type down to it, whether the field is non-null and how many lists wrap it, the columns it
-     * binds, the key columns its node id packs in key order, the origin of each path that meets
-     * one of its needs, the side its field is fetched on with the producer's kind or the reader's
-     * way of reading, the type it returns and whether that type is table-bound, whether the field
+     * binds, the columns its node id packs in key order (its own key columns, or those its path's one
+     * foreign key carries back to the row, {@code graphitron_occurrence_node_id_carried}, none for a
+     * node id down a path the row does not carry), the origin of each path that meets one of its
+     * needs, the side its field is fetched on with the producer's kind or the reader's way of reading, the type it returns and whether that type is table-bound, whether the field
      * carries {@code @pivot} and what the store states it reads, null where it states nothing,
      * whether it is a nesting field, its fields read off its parent's row, its join path's steps
      * in order, the type owning the name a projection writes for it where that is not shared
@@ -368,6 +370,10 @@ public final class ProjectionQuery {
         var pv = GRAPHQL_DIRECTIVE_APPLICATION;
         var oc = GRAPHITRON_OCCURRENCE_COLUMN;
         var on = GRAPHITRON_OCCURRENCE_NODE_ID;
+        var uncarried = GRAPHITRON_OCCURRENCE_NODE_ID.as("uncarried");
+        var carried = GRAPHITRON_OCCURRENCE_NODE_ID_CARRIED;
+        var carries = GRAPHITRON_OCCURRENCE_NODE_ID_CARRIED.as("carries");
+        var js = GRAPHITRON_JOIN_PATH_STEP;
         var fk = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
         var sf = GRAPHITRON_OCCURRENCE_SLOT_FILL_COLUMN;
         var ci = GRAPHITRON_CONSTRUCTED_NODE_ID;
@@ -399,11 +405,27 @@ public final class ProjectionQuery {
                         c.TABLE_NAME.eq(oc.TABLE_NAME), c.COLUMN_NAME.eq(oc.COLUMN_NAME))
                     .where(oc.GRAPH_NAME.eq(o.GRAPH_NAME), oc.COORDINATE.eq(o.COORDINATE)))
                     .convertFrom(rs -> rs.map(Records.mapping(ProjectionQuery::column))),
-                multiset(select(on.TABLE_SOURCE_NAME, on.TABLE_SCHEMA, on.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME)
+                // A node id's key columns on the row: its own where it reads no step, else the
+                // columns its path's one foreign key carries every key position back to; none where
+                // the path carries some position back to no column of the row.
+                multiset(select(coalesce(carried.TABLE_SOURCE_NAME, on.TABLE_SOURCE_NAME),
+                        coalesce(carried.TABLE_SCHEMA, on.TABLE_SCHEMA), coalesce(carried.TABLE_NAME, on.TABLE_NAME),
+                        c.COLUMN_NAME, c.JOOQ_NAME)
                     .from(on)
-                    .join(c).on(c.SOURCE_NAME.eq(on.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(on.TABLE_SCHEMA),
-                        c.TABLE_NAME.eq(on.TABLE_NAME), c.COLUMN_NAME.eq(on.COLUMN_NAME))
-                    .where(on.GRAPH_NAME.eq(o.GRAPH_NAME), on.COORDINATE.eq(o.COORDINATE))
+                    .leftJoin(carried).on(carried.GRAPH_NAME.eq(on.GRAPH_NAME), carried.COORDINATE.eq(on.COORDINATE),
+                        carried.NODE_TYPE_NAME.eq(on.NODE_TYPE_NAME), carried.POSITION.eq(on.POSITION))
+                    .join(c).on(c.SOURCE_NAME.eq(coalesce(carried.TABLE_SOURCE_NAME, on.TABLE_SOURCE_NAME)),
+                        c.TABLE_SCHEMA.eq(coalesce(carried.TABLE_SCHEMA, on.TABLE_SCHEMA)),
+                        c.TABLE_NAME.eq(coalesce(carried.TABLE_NAME, on.TABLE_NAME)),
+                        c.COLUMN_NAME.eq(coalesce(carried.COLUMN_NAME, on.COLUMN_NAME)))
+                    .where(on.GRAPH_NAME.eq(o.GRAPH_NAME), on.COORDINATE.eq(o.COORDINATE),
+                        notExists(selectOne().from(js).where(js.GRAPH_NAME.eq(o.GRAPH_NAME), js.COORDINATE.eq(o.COORDINATE)))
+                            .or(notExists(selectOne().from(uncarried)
+                                .where(uncarried.GRAPH_NAME.eq(o.GRAPH_NAME), uncarried.COORDINATE.eq(o.COORDINATE),
+                                    notExists(selectOne().from(carries).where(carries.GRAPH_NAME.eq(uncarried.GRAPH_NAME),
+                                        carries.COORDINATE.eq(uncarried.COORDINATE),
+                                        carries.NODE_TYPE_NAME.eq(uncarried.NODE_TYPE_NAME),
+                                        carries.POSITION.eq(uncarried.POSITION)))))))
                     .orderBy(on.POSITION))
                     .convertFrom(rs -> rs.map(Records.mapping(ProjectionQuery::column))),
                 multiset(select(p.ORIGIN).from(p)

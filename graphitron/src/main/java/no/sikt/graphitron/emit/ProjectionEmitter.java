@@ -75,8 +75,9 @@ public final class ProjectionEmitter {
          */
         CALLEE_NOT_EMITTED,
         /**
-         * A scalar whose column lies down a path that is not one subselect of steps from the unit's
-         * row, each joined on its column pairs, by its condition method or both: a node id down a path.
+         * A node id down a path whose key the unit's row does not carry: a path of several steps, or
+         * one foreign key onto a key other than the node's, which no column of the row pairs with
+         * every key position ({@code graphitron_occurrence_node_id_carried}).
          */
         SCALAR_PATH,
         /**
@@ -483,8 +484,8 @@ public final class ProjectionEmitter {
             case "EXPRESSION" -> expression(arm, unitTable) != null ? null : Reason.UNSTATED;
             case "NESTED" -> nesting(arm) ? null
                 : arm.pivoted() ? pivotReason(arm, unitTable) : inlineReason(arm, unit, callable, units);
-            case "COLUMN" -> sameRow(arm) && !projected(arm, unitTable).isEmpty() || terminal(arm, unitTable) != null
-                ? null : Reason.SCALAR_PATH;
+            case "COLUMN" -> (sameRow(arm) || carriedBack(arm)) && !projected(arm, unitTable).isEmpty()
+                || terminal(arm, unitTable) != null ? null : Reason.SCALAR_PATH;
             default -> Reason.UNSTATED;
         };
     }
@@ -501,7 +502,8 @@ public final class ProjectionEmitter {
     /**
      * The column a scalar down a path reads where its steps land, or null where they cannot be
      * rendered as one correlated subselect: steps that are no chain from the unit's table
-     * ({@link #landing}), a node id, or not one column on the last step's table.
+     * ({@link #landing}), a node id, whose key is read off the row where its path carries it back
+     * ({@link #carriedBack}), or not one column on the last step's table.
      */
     private static ProjectionQuery.Column terminal(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable) {
         if (!arm.nodeKeys().isEmpty()) return null;
@@ -716,14 +718,24 @@ public final class ProjectionEmitter {
         return arm.nesting();
     }
 
+    /**
+     * A node id down a path whose key the row carries: {@link ProjectionQuery} states a node id read
+     * down steps with key columns only where its path's one foreign key carries every key position
+     * back to a column of the row it departs.
+     */
+    private static boolean carriedBack(ProjectionQuery.Arm arm) {
+        return !arm.steps().isEmpty() && !arm.nodeKeys().isEmpty();
+    }
+
     /** The occurrence's one path is empty: what it reads ends where its parent's row starts. */
     private static boolean sameRow(ProjectionQuery.Arm arm) {
         return arm.pathOrigins().equals(List.of("EMPTY"));
     }
 
     /**
-     * The columns a rendered column arm projects: a node id's key columns where it packs them,
-     * else its columns, each on the unit's own table; empty where any lies on another.
+     * The columns a rendered column arm projects: a node id's key columns where it packs them, its
+     * own or those its path's one foreign key carries back to the row, else its columns, each on the
+     * unit's own table; empty where any lies on another.
      */
     private static List<ProjectionQuery.Column> projected(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable) {
         var columns = arm.nodeKeys().isEmpty() ? arm.columns() : arm.nodeKeys();

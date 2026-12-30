@@ -88,6 +88,9 @@ class ProjectionEmitterExecutionTest {
     private static final String SESSION = "session";
     private static EmittedCodeHarness sessionHarness;
     private static Method projectSessionRental;
+    private static final String CARRIED = "carried";
+    private static EmittedCodeHarness carriedHarness;
+    private static Method projectCarriedCustomer;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -169,6 +172,11 @@ class ProjectionEmitterExecutionTest {
             "Customer");
         projectSessionRental = sessionHarness.load(SESSION + ".types.Rental").getMethod("$project", Map.class,
             Tables.RENTAL.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class, DSLContext.class);
+        // A node id down one foreign key onto the node's key, carried back to the row's own column.
+        var carried = read("scenarios/projection-node-id-carried", CARRIED);
+        carriedHarness = compile(CARRIED, ProjectionEmitter.emitAll(carried.units(), CARRIED), carried, "Customer");
+        projectCarriedCustomer = carriedHarness.load(CARRIED + ".types.Customer").getMethod("$project", Map.class,
+            Tables.CUSTOMER.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
     }
 
     /**
@@ -278,6 +286,24 @@ class ProjectionEmitterExecutionTest {
         if (narrowedHarness != null) narrowedHarness.close();
         if (keyedHarness != null) keyedHarness.close();
         if (sessionHarness != null) sessionHarness.close();
+        if (carriedHarness != null) carriedHarness.close();
+    }
+
+    @Test
+    @DisplayName("a node id down a foreign key onto its node's key is read off the row's own column, as its reader reads it")
+    void aNodeIdCarriedBackToTheRow() throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectCarriedCustomer.invoke(null, grouped(field("addressNodeId")),
+            Tables.CUSTOMER, null, org.jooq.impl.DSL.noCondition());
+        // The column itself, no subselect named for the field: the reader packs the key off the row by
+        // the column's identity, as it does a same-row node id's.
+        assertThat(fields).as("the projected fields").containsExactly(Tables.CUSTOMER.ADDRESS_ID);
+        var row = TestDatabase.dsl().select(fields).from(Tables.CUSTOMER)
+            .where(Tables.CUSTOMER.CUSTOMER_ID.eq(1)).fetchOne();
+        var expected = TestDatabase.dsl().select(Tables.ADDRESS.ADDRESS_ID).from(Tables.ADDRESS)
+            .join(Tables.CUSTOMER).on(Tables.CUSTOMER.ADDRESS_ID.eq(Tables.ADDRESS.ADDRESS_ID))
+            .where(Tables.CUSTOMER.CUSTOMER_ID.eq(1)).fetchOne(Tables.ADDRESS.ADDRESS_ID);
+        assertThat(row.get(Tables.CUSTOMER.ADDRESS_ID)).as("addressNodeId's key, the address's own").isEqualTo(expected);
     }
 
     @Test
