@@ -151,7 +151,10 @@ The walk's read path is gone
     ├── A lookup key that does not identify a row is refused (done)
     ├── A lookup whose path fans out is judged by what the path binds
     ├── A child looked up by keys is loaded by the child load (done)
-    ├── A node id down a path is projected from the store
+    ├── A node id down a path is projected from the store (done)
+    ├── A node id carried back past a condition on its step answers as if the condition held
+    ├── An inner nesting field's fetcher reads the store's row
+    ├── Every projection unit is the store's, and `ProjectionFlip` is gone
     ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
     │   ├── A root list in its default order calls its order's method (done)
@@ -942,13 +945,52 @@ consider an sql query a private thing and each emitter should have its own").
     in fields, a cycle being cut, gets no unit, a refusal and safe; and
     `ProjectionFlip.inlineReader` knows one occurrence for a routine's type, so `Film` cannot flip
     while `Actor.filmCardsSplit.film` stands.
-  * **A node id down a path is projected from the store** `open` (filed on Alf's ruling, 2026-12-27). Held by the
+  * **A node id down a path is projected from the store** `done` (filed on Alf's ruling, 2026-12-27). Held by the
     R1228 session, in the order given under "A child looked up by keys is loaded by the child load".
     A scalar `@nodeId` read down a join path, the census's `SCALAR_PATH` member `Customer.addressNodeId`,
     is the "node id down a path" the projection unit node leaves: the store emitter renders a column
     down a path as a correlated subselect over the steps' column pairs, but not a node id's key
     columns there. `Store.customers` waits on it, being an inline child whose callee, Customer's unit,
     refuses only on it and on the condition step, and so does every unit that waits on Store's.
+    Landed 2026-12-30 as `refactor`: `ProjectionQuery` reads `graphitron_occurrence_node_id_carried`
+    as the arm's node keys where every key position is carried, and the unit renders
+    `CUSTOMER.ADDRESS_ID`, the column the walk's reader reads; no answer changes, generated sources
+    unchanged. Customer and Store are emitted, and with the inline routine step landed beside it the
+    emitter's refusal census on the example is empty: every unit is emitted. Customer and Store do
+    not flip, each held `InlineChildHeld` (Address nests nothing) and past
+    that reached outside the store. Ruled (Alf, 2026-12-30, "Det er ok, la oss få på plass flippen."):
+    `SCALAR_PATH` stays, narrowed to a node id whose key the row does not carry (several steps, or one
+    foreign key onto a key other than the node's), until the readers flip. Filed below: a carried
+    column read past a condition on its step.
+  * **A node id carried back past a condition on its step answers as if the condition held** `open`
+    (R1228 session's, filed 2026-12-30). `graphitron_occurrence_node_id_carried` pairs a node id's key
+    with the departing table's foreign-key column on a one-step path, without asking whether that step
+    also carries a condition. Where it does, the filter, the lookup, the projection and the walk's
+    foreign-key mirror all read the row's own column and answer the target's id even for a row the
+    condition excludes, where a join would answer null. The rule should carry nothing back for a step
+    with a condition, leaving the occurrence to its join (or `SCALAR_PATH` until that renders).
+  * **An inner nesting field's fetcher reads the store's row** `open` (R1228 session's, filed on
+    Alf's ruling 2026-12-30). `Film.info.meta` and `Film.projected.inner`, a nesting type inside a
+    nesting type, are the census's `INNER_NESTING` hold: the absence is stated per occurrence, the
+    walk's fetcher is one per definition. Ruled (Alf, 2026-12-30): "En per forekomst. Selv om vi kun
+    skal emitte én fetcher så må denne kunne håndtere alle de relevante occurrences." One fetcher per
+    nesting field, handling every occurrence that reaches it from the store's row. `NestsInner` and
+    `ProjectionFlip.nestsInner` go with it.
+  * **Every projection unit is the store's, and `ProjectionFlip` is gone** `open` (R1228 session's,
+    filed on Alf's rulings 2026-12-30, "la oss få på plass flippen."). With the emitter's refusal
+    census empty on the example, the holds left are the ones `ProjectionFlip` keeps because the
+    generator chooses per unit (`NestsNothing`, `InlineChildHeld`, `NestingTypeHeld`,
+    `ReachedOutsideStore`, `UNIT_NOT_FLIPPED`, the construct guard), and they go by switching every
+    unit at once, as Alf asked on 2026-12-27 ("Hva hindrer oss fra å ta alle projections i samme
+    sleng?"). The switch needs the walk's field readers and nesting bodies to read the columns under
+    the aliases the store writes, and every `$project` caller still the walk's (node fetcher,
+    multi-table, `_entities`, connection edges, payload lifts, the child loads still excluded) to meet
+    the store unit's contract; `ProjectionCommands.produce`'s table loop, the flip check in `EmitPlan`
+    and the walk's nesting fetcher go. Ruled (Alf, 2026-12-30): (b) the walk's remaining `$project`
+    callers call the store unit in the switch, "Disse burde være ganske trivielle å flippe, men det er
+    ok med et slikt mellomsteg."; (c) no census over the consumer schemas first, "Det er lettere å
+    gjennomføre byttet og heller ta en ny runde om det viser seg at FS ikke kan oppdatere."; (d) the
+    switch and the deletion of `ProjectionFlip` in one commit, "Enig." After the inner nesting node.
   * **A pivot is stated at its occurrence and projected inline** `open`. A `@pivot` is the census's
     `PIVOT` line, held back because the only pivot fact is the field-grain `graphitron_result_pivot`,
     which L12 marks deprecated with nothing at the occurrence to replace it; `Film` and `FilmActor`
