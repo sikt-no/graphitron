@@ -18,8 +18,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1228` | Generated code is emitted from the store, each emitter owning its query and its side of every seam | In Progress | 2026-12-28 <sub>created 2026-12-01</sub> | [plan](emitters-read-the-store.md) |
 | `R857` | A dev round refreshes what the edit touched <sub>blocked by: [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)</sub> | Spec | 2026-09-04 <sub>created 2026-08-27</sub> | [plan](refresh-what-the-edit-touched.md) |
 | `R923` | A grain declares its corpora, so a cross-corpus grain can say so | Spec | 2026-09-05 | [plan](grain-declares-its-corpora.md) |
+| `R1310` | An agent can capture any Maven project's graph and ask about it, from any directory <sub>blocked by: [store-query-mcp-tool](store-query-mcp-tool.md)</sub> | Spec | 2026-12-30 | [plan](mcp-captures-any-project.md) |
 | `R776` | An agent cannot run SQL against the fact store, only the queries we anticipated | Spec | 2026-08-21 | [plan](store-query-mcp-tool.md) |
-| `R1283` | An agent's own MCP server holds the whole supergraph its reactor builds | Spec | 2026-12-29 <sub>created 2026-12-19</sub> | [plan](agent-owns-its-mcp-server.md) |
+| `R1283` | An agent's own MCP server holds the whole supergraph its reactor builds | Spec | 2026-12-30 <sub>created 2026-12-19</sub> | [plan](agent-owns-its-mcp-server.md) |
 | `R1284` | Capture a set of Maven modules with the running graphitron, whatever version they configure <sub>blocked by: [graph-name-shared-by-two-executions](graph-name-shared-by-two-executions.md)</sub> | Spec | 2026-12-20 <sub>created 2026-12-19</sub> | [plan](capture-modules-with-the-running-version.md) |
 | `R1259` | Simplifying the capture model: graphitron reads graphql anchors, not graphql entries | Spec | 2026-12-11 | [plan](simplifying-the-capture-model.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
@@ -780,6 +781,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R616` [**Landed-note SHA citations die when a branch is rebased before its gate**](collapsed-plan-sha-citations.md) — Backlog, process
 - `R1157` [**A Done entry that leads with prose escapes the board-or-changelog check and the revive retraction**](changelog-prose-first-entries-escape-the-invariant.md) — Backlog, bug
 - `R857` [**A dev round refreshes what the edit touched**](refresh-what-the-edit-touched.md) — Spec, dx, blocked by [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)
+- `R1310` [**An agent can capture any Maven project's graph and ask about it, from any directory**](mcp-captures-any-project.md) — Spec, architecture, blocked by [store-query-mcp-tool](store-query-mcp-tool.md)
 - `R776` [**An agent cannot run SQL against the fact store, only the queries we anticipated**](store-query-mcp-tool.md) — Spec, dx
 - `R913` [**An agent re-reads every diagnostic to learn what one edit changed**](mcp-diagnostics-delta-and-capture-notification.md) — Backlog, mcp
 - `R1283` [**An agent's own MCP server holds the whole supergraph its reactor builds**](agent-owns-its-mcp-server.md) — Spec, architecture

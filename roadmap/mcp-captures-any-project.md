@@ -1,0 +1,124 @@
+---
+id: R1310
+title: "An agent can capture any Maven project's graph and ask about it, from any directory"
+status: Spec
+bucket: architecture
+priority: 2
+theme: tooling
+depends-on: [store-query-mcp-tool]
+created: 2026-12-30
+last-updated: 2026-12-30
+---
+
+# An agent can capture any Maven project's graph and ask about it, from any directory
+
+## Goal
+
+An agent working anywhere, in the graphitron repository above all, can name a Maven project by its path, have the graphitron it is running capture that project's graph, and ask about it: which types and fields it has, what each binds to, which tables and services stand behind them, and which defects this graphitron raises. It can do so for one subgraph after another, such as all of fs-plattform's, and ask across them. This is what lets graphitron be developed with knowledge of the graphs it is really used for, where today that knowledge arrives second-hand from sessions in the consumer's repository.
+
+A *graph* here is one schema with the configuration, database catalog and Java classes it was written against. A *capture* reads those into the *fact store*, an H2 database that graphitron's tools answer from. An *MCP server* is a program an agent's client starts and calls tools on.
+
+When this item lands:
+
+- **The agent starts the server.** One command, registered with the client, runs it as a plain Java program over stdio. No dev server, port or earlier build of the consumer's is needed to start it.
+- **Any project, from any directory.** A `capture` tool takes the path of a Maven module. Where the server was started plays no part, and the project need not share a parent, a reactor or a directory with anything else captured.
+- **The running graphitron captures.** The version the project's pom pins is neither used nor changed.
+- **Many graphs, one store.** Each captured graph joins the server's own store; every tool can be asked about any of them, and SQL can be asked across them.
+- **The project is read, never changed.** No file is written in it.
+
+It is the first landing of R1283 "An agent's own MCP server holds the whole supergraph its reactor builds": it proves the concept and gives the real use that R1283's open questions wait for. Finding subgraphs by itself, noticing that a file changed, generating, and search by meaning stay with R1283.
+
+## Decided
+
+Alf, 2026-12-30:
+
+- "I believe a lot of the details can be worked out over time and that a first mvp version can prove the concept quite simply and be a tremendous help for us wrt understanding the fs-plattform subgraphs etc."
+- "Notice that the MCP must be able to capture a graph in a given maven project independently of the current working directory. This flexibility will allow us to make use of the MCP to drive graphitron development with knowledge of our actual graphs."
+
+## User documentation (first-client check)
+
+> **Let an agent explore a project's graph.** Register the server once:
+>
+> `claude mcp add graphitron -- jbang --main no.sikt.graphitron.mcp.Main no.sikt:graphitron-mcp:10-SNAPSHOT`
+>
+> Then ask for what you want to know. The agent captures the project first, by path:
+>
+> `capture {"project": "/work/fs-plattform/sis/sis-graphql-spec"}`
+>
+> and asks about it afterwards: `graphs` lists what has been captured, `schema {"graph": "sis", "type": "Student"}` describes a type, and `store.query` answers in SQL, across every graph. Build the project once before capturing it, since its jOOQ classes and services are read from compiled output. After changing a project, capture it again.
+
+## What was tried
+
+A throwaway run, 2026-12-30, on this sandbox: `CaptureMojo` given a `graphitron.store.directory` parameter, and `mvn -f <project>/pom.xml no.sikt:graphitron-maven-plugin:10-SNAPSHOT:capture` started from an unrelated directory.
+
+- **It works against a project pinning another version.** Two standalone projects whose poms pin `10.0.0-RC66`, a version not present on the machine, were captured by `10-SNAPSHOT` into one store. The pinned plugin was never resolved, and nothing was written in either project.
+- **It costs 13 to 32 s a capture**, Maven's start included, for the sakila example's main schema and a small one.
+- **A JVM outside Maven, on the same build, opens the store the plugin wrote.** The store's directory is stamped with the build that wrote it, and the stamps agreed. Reopening took 0.2 to 0.3 s in a warm JVM (3.3 s the first time) and closing about 1 s.
+- **R973 did not reproduce.** A first capture into an empty store and a second into the same store left every relation at the same row count, apart from the capture's own timing records.
+- **An execution's `<configuration>` is silently missed.** Maven gives a goal run from the command line the plugin-level block only. A project configured in its `<execution>` was reported captured, with none of its own schema or tables in the store. `capture@<execution id>` reads it correctly.
+- **Two projects with the same graph name overwrite each other.** The second capture replaced the first without a word. `ModelCapture.writeGraph` takes the name over on purpose, which suits a store one workspace owns and not one that holds projects from anywhere.
+- **A real reactor module captures whole.** `graphitron-sakila-example` by its own path gave 980 service methods, 187 condition methods and 5 defects, 4 of them saying a sibling module had not been built. A service that comes from an ordinary dependency rather than the project's own reactor is not offered as one, so a schema naming such services draws defects.
+
+Not tried: fs-plattform itself, which the sandbox cannot reach.
+
+## Implementation
+
+**The server captures by running the project's own Maven.** The `capture` tool starts Maven on the named module with `graphitron-maven-plugin:<the server's own version>:capture`, not recursing into child modules, and points it at the server's store. `mvn` from the path is used, or the command `GRAPHITRON_MVN` names; the process runs in the project's directory, so its `.mvn` settings, private registries and the developer's credentials apply as in any build of theirs. This reads the configuration through the one decoding that exists, the plugin's. `graphitron-mcp` gains no dependency on the plugin: it names it by coordinates.
+
+`capture` takes `project` (absolute path of a module directory or its pom) and an optional `execution` id. A capture that passes a fixed time limit is stopped and reported. It answers with the graph's name, module, time taken and defect counts, read from the store; a failed build answers with Maven's error lines.
+
+**`CaptureMojo` gains `graphitron.store.directory`,** as `DevMojo` has, defaulting to the build directory as today. Naming a store says the run shares it with other projects, and such a run refuses the two silent failures above; a run into the build directory, and a dev session, behave as they do now.
+
+- *A configuration it cannot see.* A command-line run without an execution id, in a module where any execution of the plugin carries a `<configuration>`, fails and names the ids. It looks at whether the block is there and not at what it says, so no second reading of the configuration arises. Naming the execution is always right, since Maven merges the plugin-level block into it.
+- *A name another project holds.* A graph name the store records against another base directory fails and names both directories, before any row is written. The caller states this policy to the capture in `graphitron-model`, where taking the name over stays the default: a moved checkout, or worktrees sharing a pinned dev store, rely on it.
+
+`docs/manual/reference/mojo-configuration.adoc` gains the parameter and both refusals in the same change, and the javadoc of `CaptureMojo.resolveStoreDirectory` ("one store per module") and `DevMojo.storeDirectory` ("nothing for a consumer to point elsewhere") changes with it.
+
+**One server, one store.** The server makes a store directory of its own at start and removes it at exit, so servers side by side never meet. A file store admits one process, so the server gives its store up while a capture's Maven process writes. One class owns that: it is either open, with the store and every reader minted from it, or capturing a named project since a stated time. To capture, it lets the reads in progress finish, closes the readers and then the store, runs Maven, and opens the store and mints the readers again, whether the capture succeeded or not. Tools ask it for a reader at each call where today they are handed one at construction. A tool called during a capture answers which project is being captured and since when, rather than waiting; a second capture is answered the same way. The store is opened for a use that does not compact on close, its file being temporary.
+
+**A stdio `main` in `graphitron-mcp`.** Building the tool list is separated from the Jetty transport in `GraphitronMcpServer`'s constructor, so `graphitron:dev` and the new `Main` share it. The pinned SDK ships `StdioServerTransportProvider`. Only the protocol may reach standard output; logging goes to standard error. The embedder is not started, so `catalog.search` and `docs.search` are not offered, though their jars still download. `execute` and the store console are not offered either. The server has an instructions text of its own, since today's speaks of `graphitron:dev`.
+
+**Every tool is asked about a graph.** `status`, `schema`, `code`, `catalog.tables`, `catalog.describe`, `diagnostics` and `diagnostics.aggregate` take a `graph` argument, resolved per call where `Handles.reading` fixes one name for the server's life. With one graph in the store it may be left out, and the answer names the graph used. With several, leaving it out is refused with their names. `graphitron:dev` keeps answering for its session's graph when it is left out.
+
+A new `graphs` tool lists each graph with its supergraph, directory, when it was last captured, and whether that capture finished.
+
+**Questions across graphs are SQL.** R776's `store.query` answers them; this item adds only that its answer names any graph whose capture is unfinished or failed, since a store-wide read passes the guard a one-graph read has.
+
+## Tests
+
+- `graphitron-model`: under the refusing policy, a graph name recorded against another directory is refused and the first graph's rows are untouched, and the same directory again is a recapture; under the default the name is taken over.
+- `graphitron-maven-plugin`, invoker tier: a project configured in its execution, captured into a named store, is refused without the id and captured with it, and without a named store runs as today; a project pinning a version that does not exist is captured into a named store.
+- `graphitron-mcp`, handler tier: `graph` left out with none, one and several graphs, and an unknown name; `graphs`; the answer given while a capture runs, and reads that work again after one that succeeded, failed or was stopped, with a stand-in for the Maven process.
+- One stdio round trip: start `Main` in an unrelated directory, capture two projects, ask about each and across both, and assert that standard output carried only the protocol.
+
+**Acceptance on fs-plattform,** by a developer who can reach it: a graphitron session captures all ten subgraphs by path and answers questions about them. The time and the defects per subgraph are recorded in R1283.
+
+## Known limits
+
+- The project must have been built, and its dependencies resolvable, as for its own build. An unbuilt sibling is reported as a module defect.
+- The plugin and the server must be the same build. Rebuilding graphitron locally means restarting the server; a capture that then writes to a store of another stamp is reported as such, never answered from as an empty graph.
+- Defects are shown, and the refusals only the generator raises are not (R1228's "The generator writes nothing to the store").
+- What a graph's types bind to can depend on which graphs were captured before it (R876's node "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds"). The instructions say so.
+- The store lasts as long as the agent's session; each session captures what it needs again, at 13 to 32 s a graph as measured here.
+- Two checkouts of one project cannot be held by one server, their graphs having one name.
+- Two executions of one module that share a graph name still replace each other (R1198).
+
+## Other solutions we've considered
+
+- **Land R1284 first.** It captures without a Maven process, through a configuration decoder shared with the plugin, and is the better end state. It is a larger change still in review. When it lands it replaces what `capture` does inside; the tool, its arguments and everything that reads the store stay.
+- **Read poms in the server now, as R1284's spike did.** A second decoding of the configuration, which Alf ruled out there.
+- **Serve only the module the server was started in,** R1283's earlier recommendation. It answers nothing about graphs elsewhere, which is what this is for.
+- **Have a person fill the store and the server only read it.** Smaller, but the agent could not capture what it needs when it needs it.
+
+## Open questions
+
+For Alf: R1283 records "The MCP also runs the model capture" and "The plugin should not have to run maven to bootstrap itself". Here the server starts without Maven and decides what to capture, and a Maven process does the reading until R1284 lands. Recommended: accept that as the interim.
+
+To try before implementing:
+
+- The time to capture, and the store's size, open and close, with all ten fs-plattform subgraphs.
+- That a stopped capture releases the store's file. A `mvn` that is really `mvnd` keeps its JVM alive; if it holds the file, plain `mvn` is required and the manual says so.
+
+## Architect consult
+
+Consulted 2026-12-30 at the design fork and again on the draft. It recommended composing `CaptureMojo`, a stdio `main`, a per-call `graph` argument and R776 over waiting for R1284, as an item of its own: taken, with the server running the capture where it had a person do so, after Alf's second ruling. On the draft it found the name refusal would break moved checkouts and shared dev stores, that a refusal reading other executions' content is a second decoding, and that readers minted once would outlive the store: all three reshaped the plan. Its cuts (a store kept between sessions, wrapper detection, a caller-set time limit, defect counts in `graphs`) are taken.

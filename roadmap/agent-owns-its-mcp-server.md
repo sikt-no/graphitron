@@ -7,7 +7,7 @@ priority: 2
 theme: tooling
 depends-on: []
 created: 2026-12-19
-last-updated: 2026-12-29
+last-updated: 2026-12-30
 ---
 
 # An agent's own MCP server holds the whole supergraph its reactor builds
@@ -83,6 +83,11 @@ Rulings from Alf, 2026-12-29:
 - "Modellen vår, Grafhydron sin modell, den er på engelsk, men det er irrelevant for det innholdet i modellen som er relevant for det kontinenten populerer den med. Så skjemaet til FS er i all hovedsak på norsk. Og dermed så vil innholdet i modellen være på norsk." What a consumer fills the store with is in the consumer's language, Norwegian for FS; the store's own relation and column names being English says nothing about it.
 - "Et annet viktig poeng det er at pga. måten Grafitron fungerer, så sitter vi med en modell som er full av alt som allerede finnes av databaser, tabeller, metoder og service kode og alt. Så Grafitron sitter plutselig med all informasjonen som skal til." The store already holds what designing an API against the existing system needs; the server's work is to make it askable.
 
+Rulings from Alf, 2026-12-30:
+
+- "I believe a lot of the details can be worked out over time and that a first mvp version can prove the concept quite simply and be a tremendous help for us wrt understanding the fs-plattform subgraphs etc." The first landing is R1310 "An agent can capture any Maven project's graph and ask about it, from any directory".
+- "Notice that the MCP must be able to capture a graph in a given maven project independently of the current working directory. This flexibility will allow us to make use of the MCP to drive graphitron development with knowledge of our actual graphs." The set of graphs a server holds is therefore not bounded by the build it was started in. Where this item says "the reactor", that is the set it finds by itself; fs-plattform is ten reactors with no root pom, so the set may also be named, project by project.
+
 ## What the tree already has
 
 Facts the plan can lean on, not choices:
@@ -124,7 +129,6 @@ To be researched before the plan is written, not answered here:
 - **Trying an edit before writing it.** The goal says "what a change would do, before it writes a line", which implies a dry run (hand the server proposed SDL, get the capture's verdict, touch no file); writing the file and recapturing may be enough if recapture is fast. Recommended: keep open until recapture cost is known.
 - **The SQL escape hatch.** Whether R776's read-only SQL becomes the agent's fallback for questions no tool covers, here or after.
 - **Leaving `graphitron:dev`.** What `dev` keeps, and the order of the move relative to R1228's node. With the agent's flow a root flow of its own, also what the manual tells a project that has both: which one a session uses, and that they share nothing.
-- **What lands first.** The goal holds two changes of different size: the agent starts the server itself, and the server holds the whole supergraph. Recommended, pending Alf: the first landing is the launch alone, the tools the server has today answering over stdio for the module it is started in, since that is what adoption waits on and it rests on none of the prerequisites below but R973; the supergraph follows on a server sessions already use, and the real sessions the first open question asks for come from that use.
 
 ## Related items
 
@@ -136,12 +140,16 @@ No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal o
 - R913 "An agent re-reads every diagnostic to learn what one edit changed" (Backlog): the capture-finished notification assumes a dev JVM capturing on a watcher's schedule and dissolves when the server recaptures inside the call that needs it; the delta half survives.
 - R594 "Snapshot axis keys are consistent across the snapshot-reporting MCP tools" (Backlog): the freshness axis is the dev snapshot's; whether its spelling still matters depends on how this item reports currency.
 
+**First landing**
+
+- R1310 "An agent can capture any Maven project's graph and ask about it, from any directory" (Spec): the stdio server, one store of many graphs, a `capture` tool by project path and a `graph` argument on the tools. The open questions here on launching, addressing, registration and what an agent needs are answered from its use; none of them holds it up.
+
 **Prerequisites**
 
 - R1284 "Capture a set of Maven modules with the running graphitron, whatever version they configure" (Spec): the capture this server needs, stated as a tool of its own; the graphitron-developer half of this item rests on it most directly.
 - R1228's "The generator writes nothing to the store" (In Progress item, node blocked): until it lands, refusals reach the store only through the dev loop.
 - R876's "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds" (In Progress item, node open): a whole-reactor store can give a graph a wrong backing depending on capture order until it lands.
-- R973 "A first capture into an empty store writes no classpath facts" (Backlog): a server starting from an empty store answers short until it lands.
+- R973 "A first capture into an empty store writes no classpath facts" (Backlog): a server starting from an empty store answers short until it lands. It did not reproduce on 2026-12-30 over the sakila schema (R1310, *What was tried*); to be measured again on `sis`.
 - R857 "A dev round refreshes what the edit touched" (Spec): what makes recapture on need cheap across many subgraphs; framed as a dev round, the mechanism carries over.
 
 **Inputs to the open questions**
@@ -165,4 +173,4 @@ No active item is absorbed wholesale: every MCP and dev-loop item keeps a goal o
 
 ## Architect consult
 
-Consulted at filing and on an earlier, more detailed draft. Points that shape the open questions: the walk-loaded `rejection_` arm (now R1228's node); a recapture baseline belongs in the store rather than in server state; a check standing in for a watcher has to say so in `Observation`'s terms; reads across subgraphs go through the per-graph guard while recapture can run; subgraph enumeration has a stated axis in `store_graph` / `store_graph_supergraph`; `javac_` keeps a writer and loses its reader when the server leaves `dev` (now retired outright). Not yet consulted on the goal as now stated, nor on the additions of 2026-12-29 (adoption as the first measure, the embedder's cost, launching without a person, what lands first).
+Consulted at filing and on an earlier, more detailed draft. Points that shape the open questions: the walk-loaded `rejection_` arm (now R1228's node); a recapture baseline belongs in the store rather than in server state; a check standing in for a watcher has to say so in `Observation`'s terms; reads across subgraphs go through the per-graph guard while recapture can run; subgraph enumeration has a stated axis in `store_graph` / `store_graph_supergraph`; `javac_` keeps a writer and loses its reader when the server leaves `dev` (now retired outright). Not yet consulted on the goal as now stated, nor on the additions of 2026-12-29 (adoption as the first measure, the embedder's cost, launching without a person); what lands first was consulted 2026-12-30 and is recorded in R1310.
