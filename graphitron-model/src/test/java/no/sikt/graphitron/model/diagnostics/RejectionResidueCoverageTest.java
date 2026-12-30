@@ -282,53 +282,6 @@ class RejectionResidueCoverageTest {
                 "com.example.jooq.enums.MpaaRating", List.of("PG_13"), List.of("G", "PG", "R"),
                 "input-bean field 'rating' of method 'createFilm'");
         }
-        // PivotError sub-seal of AuthorError (@pivot classification). One sample per arm;
-        // the residue loader's switch on Rejection.AuthorError catches them uniformly (Error
-        // severity), and lspCodeOf forwards each arm's stable graphitron.pivot.* code.
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.NonNullSlot.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.NonNullSlot("nn", "TranslatedTexts");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.NonScalarSlot.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.NonScalarSlot("nn", "TranslatedTexts");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.DivergentSlotType.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.DivergentSlotType(
-                "nn", "TranslatedTexts", "String", "Int");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.VocabularyNotTextEnum.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.VocabularyNotTextEnum("Sprak");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.SlotMissingFromVocabulary.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.SlotMissingFromVocabulary(
-                "se", "Sprak", List.of("nn", "nb"));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.DuplicateSlotToken.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.DuplicateSlotToken(
-                "nob", List.of("nb", "bokmaal"));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.ColumnUnresolved.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.ColumnUnresolved(
-                "on", "langcode", "film_translation", List.of("lang_code", "title_txt"));
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.ValueTypeMismatch.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.ValueTypeMismatch(
-                "amount", "java.math.BigDecimal", "String");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.ListReturn.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.ListReturn("Film.titleTranslations");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.UnsupportedReferencePath.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.UnsupportedReferencePath(
-                "Film.titleTranslations", "the path has 2 hops");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.RecordBackedParent.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.RecordBackedParent(
-                "Holder.texts", "Holder");
-        }
-        if (permit == no.sikt.graphitron.model.diagnostics.PivotError.InvalidProjectionType.class) {
-            return new no.sikt.graphitron.model.diagnostics.PivotError.InvalidProjectionType(
-                "Film.titleTranslations", "Language", "is not a plain output type");
-        }
         return null;
     }
 }

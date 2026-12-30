@@ -64,4 +64,13 @@ public final class FilmKeySummaryService {
         }
         return out;
     }
+
+    /** A batched child whose value is an object of a class, and no table's record. */
+    public static Map<FilmRecord, FilmBlurb> blurbs(Set<FilmRecord> keys) {
+        Map<FilmRecord, FilmBlurb> out = new LinkedHashMap<>();
+        for (FilmRecord key : keys) {
+            out.put(key, new FilmBlurb("film " + key.getFilmId()));
+        }
+        return out;
+    }
 }

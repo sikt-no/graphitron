@@ -1,7 +1,6 @@
 package no.sikt.graphitron.model.diagnostics;
 
 import graphql.language.SourceLocation;
-import no.sikt.graphitron.model.diagnostics.PivotError;
 import no.sikt.graphitron.model.diagnostics.ReflectionError;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.model.diagnostics.RejectionKind;
@@ -153,7 +152,6 @@ public final class RejectionFacts {
             case Rejection.AuthorError.NoTenantBinding ignored -> NONE;
             case ReflectionError e -> coded(e.lspCode());
             case WireCoercionError e -> coded(e.lspCode());
-            case PivotError e -> coded(e.lspCode());
             case Rejection.InvalidSchema.DirectiveConflict d ->
                 new TypedColumns(null, null, null, null, d.directives());
             case Rejection.InvalidSchema.CaseFoldCollision ignored -> NONE;

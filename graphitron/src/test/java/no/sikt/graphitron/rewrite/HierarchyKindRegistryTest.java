@@ -34,7 +34,6 @@ import no.sikt.graphitron.rewrite.model.ParamSource;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
 import no.sikt.graphitron.rewrite.model.ParticipantCorrelation;
 import no.sikt.graphitron.rewrite.model.ParticipantRef;
-import no.sikt.graphitron.model.diagnostics.PivotError;
 import no.sikt.graphitron.rewrite.model.ProducerBinding;
 import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.model.diagnostics.ReflectionError;
@@ -236,7 +235,6 @@ class HierarchyKindRegistryTest {
 
         // The walk's error channel: minted by the gathering pass, keyed by location plus code.
         Map.entry(Rejection.class, HierarchyKind.ERROR_CHANNEL),
-        Map.entry(PivotError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(ReflectionError.class, HierarchyKind.ERROR_CHANNEL),
         Map.entry(WireCoercionError.class, HierarchyKind.ERROR_CHANNEL),
         // The non-fatal half of the channel, enumerated by name (see the scope note above).

@@ -63,7 +63,6 @@ import no.sikt.graphitron.rewrite.model.SourceEnvelope;
 import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.rewrite.model.On;
 import no.sikt.graphitron.model.diagnostics.NodeIdDecodeCoordinate;
-import no.sikt.graphitron.model.diagnostics.PivotError;
 import no.sikt.graphitron.rewrite.model.PivotSpec;
 import no.sikt.graphitron.rewrite.model.LoaderRegistration;
 import no.sikt.graphitron.rewrite.model.LookupMapping;
@@ -1710,10 +1709,8 @@ class FieldBuilder {
     /**
      * Classifies a {@code @pivot}-bearing child field on a {@code @table}-backed parent into
      * {@link ChildField.PivotField} (inline) or {@link ChildField.BatchedPivotField}
-     * ({@code @splitQuery} present). Every admission check fires here as a typed
-     * {@link PivotError} arm; the distinct-token invariant is the one check left to
-     * validate time ({@code GraphitronSchemaValidator.validatePivotSpec}), since it is checkable
-     * on the classified leaf.
+     * ({@code @splitQuery} present). What no pivot can be the store refuses before the walk runs, so
+     * all that is refused here is a valid pivot over a type a {@code @routine} or a mutation returns too.
      *
      * <p>The slot → token map is resolved registry-free off the SDL: the {@code vocabulary:}
      * enum's values are read with the same {@code argString(value, DIR_FIELD, ARG_NAME)}
@@ -1727,26 +1724,17 @@ class FieldBuilder {
         SourceLocation location = locationOf(fieldDef);
         String qualified = parentTypeName + "." + name;
 
-        var wrapper = buildWrapper(fieldDef);
-        if (wrapper.isList()) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.ListReturn(qualified));
-        }
-
         String returnTypeName = baseTypeName(fieldDef);
         if (!(ctx.schema.getType(returnTypeName) instanceof GraphQLObjectType projectionType)) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.InvalidProjectionType(qualified, returnTypeName,
-                    "is not an output object type"));
+            throw storeRefusesPivot(qualified, "PIVOT_PROJECTION_NOT_OBJECT");
         }
-        // The same edge-level gate nesting uses: a plain directiveless output type, possibly also
-        // reached through a class-backed producer (the mixed-source reach). A @table or otherwise
-        // directive-bound type cannot serve as a projection.
+        // A type a @routine or a mutation returns too is a pivot the store accepts and this walk cannot render: the
+        // type has one fetcher per field, which would read the other's column off the pivot's record.
         if (!typeBuilder.isNestingEdgeTarget(returnTypeName)) {
             return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.InvalidProjectionType(qualified, returnTypeName,
-                    "is not a plain output type (a @table-backed or otherwise directive-bound "
-                    + "type cannot serve as a pivot projection)"));
+                Rejection.deferred("@pivot on '" + qualified + "' returns '" + returnTypeName
+                    + "', which a @routine or a mutation returns too; one type read both ways is not generated yet",
+                    ChildField.PivotField.class));
         }
 
         var referencePath = ctx.parsePath(fieldDef, name, parentTableType.table().tableName(), null);
@@ -1756,99 +1744,41 @@ class FieldBuilder {
         }
         var elements = referencePath.elements();
         if (elements.isEmpty()) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.UnsupportedReferencePath(qualified,
-                    "no @reference path establishes the join to the attribute table"));
+            throw storeRefusesPivot(qualified, "PIVOT_WITHOUT_PATH");
         }
-        if (elements.size() > 1) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.UnsupportedReferencePath(qualified,
-                    "the path has " + elements.size() + " hops, and multi-hop chains are not key-"
-                    + "preserving on the batched delivery"));
-        }
-        if (!(elements.get(0) instanceof JoinStep.Hop hop) || !(hop.on() instanceof On.ColumnPairs)) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.UnsupportedReferencePath(qualified,
-                    "the hop is not a plain foreign-key join (condition and routine hops are not "
-                    + "key-preserving on the batched delivery)"));
-        }
-        if (hop.filter() != null) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.UnsupportedReferencePath(qualified,
-                    "the hop carries a join condition, which is not key-preserving on the batched "
-                    + "delivery"));
+        if (elements.size() > 1 || !(elements.get(0) instanceof JoinStep.Hop hop)) {
+            throw storeRefusesPivot(qualified, "PIVOT_PATH_UNSUPPORTED");
         }
         TableRef pivotTable = hop.targetTable();
 
         // Both arguments are non-null in the directive's declaration, so graphql-java refuses a
         // schema missing either before the walk runs.
-        String onArg = argString(fieldDef, DIR_PIVOT, ARG_ON).orElseThrow();
-        String valueArg = argString(fieldDef, DIR_PIVOT, ARG_VALUE).orElseThrow();
-        List<String> pivotColumnCandidates = pivotTable.allColumns().stream()
-            .map(ColumnRef::sqlName).toList();
-        Optional<ColumnRef> discriminator = pivotTable.column(onArg);
-        if (discriminator.isEmpty()) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.ColumnUnresolved("on", onArg, pivotTable.tableName(), pivotColumnCandidates));
-        }
-        Optional<ColumnRef> value = pivotTable.column(valueArg);
-        if (value.isEmpty()) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.ColumnUnresolved("value", valueArg, pivotTable.tableName(), pivotColumnCandidates));
-        }
+        ColumnRef discriminator = pivotColumn(fieldDef, ARG_ON, pivotTable, qualified);
+        ColumnRef value = pivotColumn(fieldDef, ARG_VALUE, pivotTable, qualified);
 
         var slots = new ArrayList<ChildField.PivotSlotField>();
-        String declaredScalar = null;
         for (var slotDef : projectionType.getFieldDefinitions()) {
-            if (slotDef.getType() instanceof GraphQLNonNull) {
-                return new UnclassifiedField(parentTypeName, name, location,
-                    new PivotError.NonNullSlot(slotDef.getName(), returnTypeName));
-            }
-            if (!(GraphQLTypeUtil.unwrapAll(slotDef.getType()) instanceof GraphQLScalarType scalar)
-                    || GraphQLTypeUtil.unwrapNonNull(slotDef.getType()) instanceof GraphQLList) {
-                return new UnclassifiedField(parentTypeName, name, location,
-                    new PivotError.NonScalarSlot(slotDef.getName(), returnTypeName));
-            }
-            if (declaredScalar == null) {
-                declaredScalar = scalar.getName();
-            } else if (!declaredScalar.equals(scalar.getName())) {
-                return new UnclassifiedField(parentTypeName, name, location,
-                    new PivotError.DivergentSlotType(slotDef.getName(), returnTypeName,
-                        declaredScalar, scalar.getName()));
-            }
             // The read name is the same @field(name:)-or-SDL-name derivation the inline column
             // mapping uses; it is both the projected aggregate's alias and the slot fetcher's
             // by-name read, single-sourced here so the two cannot drift.
             String readName = argString(slotDef, DIR_FIELD, ARG_NAME).orElse(slotDef.getName());
             slots.add(new ChildField.PivotSlotField(
                 returnTypeName, slotDef.getName(), locationOf(slotDef), readName,
-                enumLiteralCompaction(returnTypeName, slotDef.getName(), scalar.getName(), value.get().columnClass())));
-        }
-        if (declaredScalar != null && !valueColumnMapsToScalar(value.get(), declaredScalar)) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.ValueTypeMismatch(valueArg, value.get().columnClass(), declaredScalar));
+                enumLiteralCompaction(returnTypeName, slotDef.getName(), baseTypeName(slotDef), value.columnClass())));
         }
 
         var tokenBySlot = new LinkedHashMap<String, String>();
         Optional<String> vocabulary = argString(fieldDef, DIR_PIVOT, ARG_VOCABULARY);
         if (vocabulary.isPresent()) {
             if (!(ctx.schema.getType(vocabulary.get()) instanceof GraphQLEnumType vocabEnum)) {
-                return new UnclassifiedField(parentTypeName, name, location,
-                    new PivotError.VocabularyNotTextEnum(vocabulary.get()));
-            }
-            var tokenByValueName = new LinkedHashMap<String, String>();
-            for (var enumValue : vocabEnum.getValues()) {
-                tokenByValueName.put(enumValue.getName(),
-                    argString(enumValue, DIR_FIELD, ARG_NAME).orElse(enumValue.getName()));
+                throw storeRefusesPivot(qualified, "PIVOT_VOCABULARY_NOT_ENUM");
             }
             for (var slot : slots) {
-                String token = tokenByValueName.get(slot.name());
+                var token = vocabEnum.getValue(slot.name());
                 if (token == null) {
-                    return new UnclassifiedField(parentTypeName, name, location,
-                        new PivotError.SlotMissingFromVocabulary(slot.name(), vocabulary.get(),
-                            List.copyOf(tokenByValueName.keySet())));
+                    throw storeRefusesPivot(qualified, "PIVOT_SLOT_NOT_IN_VOCABULARY");
                 }
-                tokenBySlot.put(slot.name(), token);
+                tokenBySlot.put(slot.name(), argString(token, DIR_FIELD, ARG_NAME).orElse(token.getName()));
             }
         } else {
             for (var slot : slots) {
@@ -1858,7 +1788,7 @@ class FieldBuilder {
 
         var correlation = ctx.tableParentCorrelation(elements, parentTableType.table());
 
-        var pivot = new OperationMember.Pivot(pivotTable, discriminator.get(), value.get(),
+        var pivot = new OperationMember.Pivot(pivotTable, discriminator, value,
             tokenBySlot);
         var spec = new PivotSpec(elements, returnTypeName, slots);
         if (ctx.facts.delivery().splitQuery(fieldDef)) {
@@ -1871,36 +1801,17 @@ class FieldBuilder {
                 aliasScopeOf(parentTypeName));
     }
 
-    /**
-     * Best-effort check that the {@code value:} column's Java type can produce the slots'
-     * declared scalar. Enforced for the GraphQL spec built-ins (whose serializers reject
-     * mismatched Java types at request time — the failure this check moves to build time);
-     * custom scalars and unloadable column classes are admitted, since their coercion surface
-     * is not knowable here. A generated enum class the store reads as its database literal for
-     * the scalar ({@link BuildContext#enumLiterals}) maps to {@code String} and {@code ID}, whose
-     * slots then answer the value the database stores.
-     */
-    private boolean valueColumnMapsToScalar(ColumnRef value, String declaredScalar) {
-        return switch (declaredScalar) {
-            case "String" -> "java.lang.String".equals(value.columnClass())
-                || ctx.enumLiterals.reads(declaredScalar, value.columnClass());
-            case "Boolean" -> "java.lang.Boolean".equals(value.columnClass());
-            case "Int", "Float" -> isNumberColumnClass(value.columnClass());
-            case "ID" -> "java.lang.String".equals(value.columnClass())
-                || ctx.enumLiterals.reads(declaredScalar, value.columnClass())
-                || isNumberColumnClass(value.columnClass());
-            default -> true;
-        };
+    /** The column of {@code pivotTable} the {@code @pivot}'s argument names. */
+    private static ColumnRef pivotColumn(GraphQLFieldDefinition fieldDef, String argument, TableRef pivotTable,
+            String qualified) {
+        return pivotTable.column(argString(fieldDef, DIR_PIVOT, argument).orElseThrow())
+            .orElseThrow(() -> storeRefusesPivot(qualified, "COLUMN_UNRESOLVED"));
     }
 
-    private static boolean isNumberColumnClass(String columnClass) {
-        try {
-            return Number.class.isAssignableFrom(
-                // nameability: exempt (jOOQ catalog column class on the plugin's own loader)
-                Class.forName(columnClass, false, FieldBuilder.class.getClassLoader()));
-        } catch (ClassNotFoundException e) {
-            return true; // not loadable here — admit rather than false-reject
-        }
+    /** A pivot no statement can read, which the store refuses as {@code code} first. */
+    private static IllegalStateException storeRefusesPivot(String qualified, String code) {
+        return new IllegalStateException("@pivot on '" + qualified + "' cannot be read, which the store"
+            + " refuses as " + code + " before the walk reads it");
     }
 
     // ===== Wrapper helpers =====
@@ -4576,13 +4487,8 @@ class FieldBuilder {
         String name = fieldDef.getName();
         SourceLocation location = locationOf(fieldDef);
 
-        // @pivot needs a parent SELECT to fold its correlated aggregate into (inline) or a
-        // catalog-keyed batch seam (@splitQuery); a record-backed parent offers neither.
-        // The typed rejection deliberately does not suggest @splitQuery, which is redundant on
-        // record-backed parents (the store's SPLIT_QUERY_REDUNDANT).
         if (fieldDef.hasAppliedDirective(DIR_PIVOT)) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                new PivotError.RecordBackedParent(parentTypeName + "." + name, parentTypeName));
+            throw storeRefusesPivot(parentTypeName + "." + name, "PIVOT_AT_ROOT or PIVOT_OFF_HANDED_ROW_UNSUPPORTED");
         }
 
         // A child field on an @service-carrier payload. The producer is an @service method returning

@@ -26,7 +26,6 @@ import java.util.function.Predicate;
 
 import no.sikt.graphitron.model.grammar.ArgMappingSigil;
 import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.model.diagnostics.PivotError;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 
 /**
@@ -336,9 +335,8 @@ public class GraphitronSchemaValidator {
      * and the cross-cutting checks that close it. Every site that reaches a classified field runs
      * this, so no site can validate a leaf less than another does.
      *
-     * <p>Three sites call it: the top-level field walk ({@link #validateField}), the nested walk
-     * under a {@link ChildField.NestingField} ({@link #walkNestedVariants}), and the
-     * {@code @pivot} slot walk ({@link #validatePivotSpec}). The nested walk used to run only
+     * <p>Two sites call it: the top-level field walk ({@link #validateField}) and the nested walk
+     * under a {@link ChildField.NestingField} ({@link #walkNestedVariants}). The nested walk used to run only
      * {@link #validateVariantIsImplemented} and {@link #validateVariantIsSupportedAtNestedDepth},
      * so every per-variant check was shadowed at nested depth by the blanket nested-depth
      * deferral; a leaf admitted there would have reached the emitter unchecked.
@@ -407,8 +405,8 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.ChildField.BatchedInterfaceField f   -> validateBatchedInterfaceField(f, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.BatchedUnionField f       -> validateBatchedUnionField(f, errors);
             case no.sikt.graphitron.rewrite.model.ChildField.NestingField f            -> validateNestingField(f, schema, types, errors);
-            case no.sikt.graphitron.rewrite.model.ChildField.PivotSpecField f          -> validatePivotSpec(f, schema, types, errors);
-            case no.sikt.graphitron.rewrite.model.ChildField.PivotSlotField f          -> {} // readName-only leaf; every pivot admission check fires at classify time (PivotError via UnclassifiedField), and the consuming leaf's validatePivotSpec walks the slots
+            case no.sikt.graphitron.rewrite.model.ChildField.PivotSpecField f          -> {} // what no pivot can be the store refuses
+            case no.sikt.graphitron.rewrite.model.ChildField.PivotSlotField f          -> {} // readName-only leaf
             case no.sikt.graphitron.rewrite.model.ChildField.SingleRecordIdField f -> {} // Narrow ScalarReturnType + SourceKey compact-constructor invariants (ResultRowWalk, Wrap.TableRecord) pin the structural shape; admission-time checks (encoder-pins-to-producer-table, @node resolution) live in the serviceEmitted classifier branch
             case no.sikt.graphitron.rewrite.model.ChildField.RecordCompositeField f    -> {} // Narrow ResultReturnType + non-null fqClassName / envelope compact-constructor invariants pin the structural shape; the near-miss rejections (mismatched producer, a @field child neither @table-backed nor a resolvable composite accessor, the re-leveled cardinality mismatch) fire at classify time as UnclassifiedField (accessor-mismatch / the composite-carrier cardinality reject; a mismatched producer is the store's TYPE_BACKING_CONTESTED), surfaced via validateUnclassifiedField
             case no.sikt.graphitron.rewrite.model.ChildField.RecordReadField f         -> requireLocatorFitsParent(f, types);
@@ -681,35 +679,6 @@ public class GraphitronSchemaValidator {
             Rejection.invalidSchema("Field '" + field.qualifiedName() + "': list cardinality on a plain-object nesting field is not supported"),
                 field.location()
             ));
-        }
-    }
-
-    /**
-     * Shared by both {@code @pivot} delivery leaves: mirrors at validate time the classifier
-     * invariants that survive into the model. The schema-shape rejections (non-null / non-scalar
-     * slots, vocabulary misses, unresolved columns, path shape, record parent, list return) fire
-     * at classify time as typed {@link no.sikt.graphitron.model.diagnostics.PivotError} arms via
-     * {@code UnclassifiedField}; what remains checkable on the classified leaf is the
-     * distinct-token invariant (the emitter would otherwise project two identical aggregates
-     * under different aliases) plus the slot leaves' own validation, routed through the same
-     * {@link #validateVariantSpecific} the top-level walk and the nested walk use.
-     */
-    private void validatePivotSpec(no.sikt.graphitron.rewrite.model.ChildField.PivotSpecField field,
-            GraphitronSchema schema, Map<String, GraphitronType> types, List<ValidationError> errors) {
-        var slotsByToken = new java.util.LinkedHashMap<String, List<String>>();
-        field.pivot().tokenBySlot().forEach((slot, token) ->
-            slotsByToken.computeIfAbsent(token, k -> new java.util.ArrayList<>()).add(slot));
-        slotsByToken.forEach((token, slots) -> {
-            if (slots.size() > 1) {
-                slots.sort(String::compareTo);
-                errors.add(new ValidationError(
-                    field.qualifiedName(),
-                    new no.sikt.graphitron.model.diagnostics.PivotError.DuplicateSlotToken(token, slots),
-                    field.location()));
-            }
-        });
-        for (var slot : field.spec().slots()) {
-            validateVariantSpecific(slot, schema, types, errors);
         }
     }
 

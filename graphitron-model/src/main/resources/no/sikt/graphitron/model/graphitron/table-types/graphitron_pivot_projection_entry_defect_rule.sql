@@ -4,8 +4,8 @@
 -- A field with a @service is left alone, the two being a CLAIMS_CONFLICT.
 -- A pivot returning a type that is a table's row or an @error, at the field: its fields read that row
 -- or that exception, and a slot reads an aggregate. A type a @service also hands back is no such type,
--- its fields being read off whichever object or row reached them. One a @routine fills is
--- PIVOT_PATH_UNSUPPORTED's. The detail is the type.
+-- its fields being read off whichever object or row reached them. Beside a @routine on the
+-- field itself the two are a CLAIMS_CONFLICT. The detail is the type.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
        'PIVOT_PROJECTION_BOUND' AS code, f.named_type AS detail, 'table-types' AS stage
   FROM graphitron_ast_pivot_entry p

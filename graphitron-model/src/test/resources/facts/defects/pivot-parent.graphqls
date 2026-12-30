@@ -10,7 +10,10 @@
 # Referred.titles is the same under the film record an @externalField hands back.
 #
 # Shelved.titles is the same under a film record that a member of a @service's object holds,
-# and so is Inner.titles, in a plain object nested in it.
+# and so are Inner.titles, in a plain object nested in it, and Deeper.titles, nested two levels in it.
+#
+# Stats.titles is under the object a @service on a @service's object returns, and Looked.titles under a
+# field only a getter taking its argument could answer: neither has a row, PIVOT_AT_ROOT.
 #
 # The near misses draw nothing: Film.single, under Query.served too, a @service returning the @table
 # type, Nested.titles, whose plain parent is Film's row, and Unreached.titles, which nothing returns.
@@ -32,13 +35,21 @@ type Held { titles: Titles @reference(path: [{table: "film_translation"}]) @pivo
 type Handed { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
 type Shelf { film: Shelved }
 type Inner { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
-type Shelved { inner: Inner titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
+type Deeper { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
+type Middle { deeper: Deeper }
+type Shelved { inner: Inner middle: Middle titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
 type Unreached { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
 type Written {
   film: Film
   titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
 }
 type Titles { nob: String }
+type Summary {
+  stats: Stats @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "blurbs"})
+}
+type Stats { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
+type KeyedShelf { lookup(key: String): Looked }
+type Looked { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
 type Inventory @table(name: "inventory") {
   ref: Referred @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmRef"})
 }
@@ -56,6 +67,10 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
   shelves(ids: [Int!]!): [Shelf!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.EnumLiteralService", method: "shelves"})
+  summaries: [Summary!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "summaries"})
+  keyedShelf: KeyedShelf
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmShelfService", method: "shelf"})
   handed: Handed
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
 }
@@ -71,9 +86,12 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   PIVOT_AT_ROOT,                    Query.many
   PIVOT_AT_ROOT,                    Held.titles
   PIVOT_AT_ROOT,                    Shared.titles
+  PIVOT_AT_ROOT,                    Stats.titles
+  PIVOT_AT_ROOT,                    Looked.titles
   PIVOT_OFF_HANDED_ROW_UNSUPPORTED, Handed.titles
   PIVOT_OFF_HANDED_ROW_UNSUPPORTED, Referred.titles
   PIVOT_OFF_HANDED_ROW_UNSUPPORTED, Shelved.titles
   PIVOT_OFF_HANDED_ROW_UNSUPPORTED, Inner.titles
+  PIVOT_OFF_HANDED_ROW_UNSUPPORTED, Deeper.titles
   WRITE_RESULT_HOLDS_ONLY_KEYS,     Written.titles
   """)

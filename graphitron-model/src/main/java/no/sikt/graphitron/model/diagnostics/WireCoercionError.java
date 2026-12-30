@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
  * emitted call that compiles at the consumer and is wrong about what the value at that position
  * actually is. Which declared types take a decoded {@code @nodeId} is the store's to judge.
  *
- * <p>Sibling to {@link ReflectionError} / {@link PivotError}: each typed arm carries the
+ * <p>Sibling to {@link ReflectionError}: each typed arm carries the
  * structural data its diagnostic message needs and a stable {@link #lspCode()} under the
  * {@code graphitron.wire-coercion.} namespace so the LSP {@code Diagnostic} projector reads the
  * wire code without a separate dispatch table (see {@code Diagnostics.lspCodeOf}). Adding a permit

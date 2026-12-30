@@ -1,0 +1,28 @@
+# A type two fields answer in two ways: Film.names pivots the film's translations into it, its slots the
+# languages, and Actor.names and Query.names list a routine's rows as it, its fields that result's
+# columns. Neither is a mistake, and Film.names is a pivot as it would be over a type nothing else returns.
+# It is not generated: the type has one fetcher per field, which would read the routine's column off the
+# pivot's record, so the walk defers a pivot over a type a routine's rows fill.
+
+type Film @table(name: "film") {
+  names: Names @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt")
+}
+type Actor @table(name: "actor") {
+  names(minLength: Int): [Names!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "title"}])
+}
+type Names { title: String }
+type Query {
+  films: [Film!]!
+  actors: [Actor!]!
+  names(actorId: Int!, minLength: Int): [Names!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "title"}])
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+extend schema @expectEquals(relation: "graphitron_occurrence_pivot_slot", rows: """
+  coordinate,       pivot_coordinate, bound,                   token
+  Film.names.title, Film.names,       public.film_translation, title
+  """)

@@ -10,7 +10,7 @@ package no.sikt.graphitron.model.diagnostics;
  * reflected Java method regardless of which directive references it, so these arms live in their
  * own sub-seal under {@code graphitron.reflect.}.
  *
- * <p>Sibling to {@link WireCoercionError} / {@link PivotError}:
+ * <p>Sibling to {@link WireCoercionError}:
  * each typed arm carries the structural data its diagnostic message needs and a stable
  * {@link #lspCode()} so the LSP {@code Diagnostic} projector can read the wire code without a
  * separate dispatch table (see {@code Diagnostics.lspCodeOf}). Adding a permit here lands with a

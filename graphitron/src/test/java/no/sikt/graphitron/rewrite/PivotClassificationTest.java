@@ -145,4 +145,26 @@ class PivotClassificationTest {
         assertThat(schema.type("TranslatedTexts")).isInstanceOf(GraphitronType.NestingType.class);
         assertThat(no.sikt.graphitron.rewrite.validation.FieldValidationTestHelper.validate(schema)).isEmpty();
     }
+
+    /** One fetcher per field would read the routine's column off the pivot's record. */
+    @Test
+    void pivotOverATypeARoutineFillsToo_isDeferred() {
+        var schema = TestSchemaHelper.buildSchema("""
+            type Names { title: String }
+            type Film @table(name: "film") {
+              names: Names
+                @reference(path: [{table: "film_translation"}])
+                @pivot(on: "lang_code", value: "title_txt")
+            }
+            type Query {
+              film: Film
+              names(actorId: Int!, minLength: Int): [Names!]!
+                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+                @defaultOrder(fields: [{name: "title"}])
+            }
+            """);
+        var refused = (no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField) schema.field("Film", "names");
+        assertThat(refused.rejection()).isInstanceOf(no.sikt.graphitron.model.diagnostics.Rejection.Deferred.class);
+        assertThat(refused.rejection().message()).contains("Film.names", "Names", "@routine");
+    }
 }

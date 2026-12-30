@@ -92,7 +92,7 @@ class DiagnosticFactsTest {
                 ValidationError.forField("Film.texts",
                     Rejection.deferred("computed fields are not generated yet", ComputedField.class), loc),
                 ValidationError.forField("Film.title",
-                    new PivotError.NonNullSlot("nn", "TranslatedTexts"), loc),
+                    new ReflectionError.ParameterNamesMissing("com.example.Titles", "title"), loc),
                 new ValidationError(null, Rejection.invalidSchema("schema-wide"), null));
             rejectionFacts(dsl, graphName, lent.directory()).write(errors);
 
@@ -131,8 +131,8 @@ class DiagnosticFactsTest {
             assertThat(deferred.getStubKey()).isEqualTo("DiagnosticFactsTest.ComputedField");
 
             var coded = rows.get(3);
-            assertThat(coded.getVariant()).isEqualTo("PivotError.NonNullSlot");
-            assertThat(coded.getLspCode()).isEqualTo(new PivotError.NonNullSlot("nn", "T").lspCode());
+            assertThat(coded.getVariant()).isEqualTo("ReflectionError.ParameterNamesMissing");
+            assertThat(coded.getLspCode()).isEqualTo(new ReflectionError.ParameterNamesMissing("C", "m").lspCode());
 
             var schemaWide = rows.get(4);
             assertThat(schemaWide.getTypeName()).isNull();

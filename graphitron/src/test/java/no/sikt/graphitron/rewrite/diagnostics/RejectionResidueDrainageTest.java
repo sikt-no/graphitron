@@ -50,12 +50,6 @@ class RejectionResidueDrainageTest {
         "ReflectionError.ReturnTypeMismatch",
         "ReflectionError.ParameterNamesMissing",
         "WireCoercionError.Assignability", "WireCoercionError.EnumConstantDivergence",
-        "PivotError.NonNullSlot", "PivotError.NonScalarSlot", "PivotError.DivergentSlotType",
-        "PivotError.VocabularyNotTextEnum", "PivotError.SlotMissingFromVocabulary",
-        "PivotError.DuplicateSlotToken", "PivotError.ColumnUnresolved",
-        "PivotError.ValueTypeMismatch", "PivotError.ListReturn",
-        "PivotError.UnsupportedReferencePath", "PivotError.RecordBackedParent",
-        "PivotError.InvalidProjectionType",
         "Rejection.InvalidSchema.DirectiveConflict", "Rejection.InvalidSchema.CaseFoldCollision",
         "Rejection.InvalidSchema.Structural", "Rejection.Deferred");
 

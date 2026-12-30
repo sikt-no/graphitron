@@ -46,7 +46,6 @@ public final class DummyService {
     public static DummyFetcherFixtures.FilmDetailsRecord makeFilmDetailsRecord() { return unused(); }
     public static DummyFetcherFixtures.DetailsProps makeDetailsProps() { return unused(); }
     public static DummyFetcherFixtures.FilmDetailsRating makeFilmDetailsRating() { return unused(); }
-    public static DummyFetcherFixtures.PivotHolder makePivotHolder() { return unused(); }
     public static DummyFetcherFixtures.FilmKeyHolder makeFilmKeyHolder() { return unused(); }
     public static DummyFetcherFixtures.FilmRecordHolder makeFilmRecordHolder() { return unused(); }
 
