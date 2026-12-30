@@ -2325,7 +2325,24 @@ the store is not, each emitter's query being its own.
     cost is the walk's own tests, which build a schema with no store
     (`TestSchemaHelper.buildSchema`), 43 test files naming `@service` or `@externalField`; the
     answers can be handed in as `rowTenants` and `constructs` are, from a document, or the tests
-    moved to fact documents.
+    moved to fact documents. Measured by the sidekick on 2026-12-30 over 325 generations, every fact
+    scenario and the example, on trunk before `ad9278ccc`; it covers schemas the store accepts and
+    the walk classifies, not refused schemas and not the tests building the walk with no store. 1154
+    types agree and no type gets two classes; every difference is one side answering alone. Payloads
+    (21, `FilmsPayload`, `FilmsWithActorsPayload` and their like): the store binds the payload, the
+    walk leaves it unbound and finds the class again in `carrierBinding`, ending with a type of the
+    same kind. A `@table` interface: the store has the table's class and the walk does not use it.
+    Interfaces, unions and scalars (`Searchable`, `AddressOccupant`, `Node`, `ID`): the walk records
+    a class, the store none, the type classified the same either way. Two `@error` types: the store
+    has the class, the walk classifies them `ErrorType`. `Note`, bound to a table with no generated
+    class: the walk says `org.jooq.Record`, the store nothing by intent
+    (`type-backing-without-a-record-class`). `FilmNodePick`, an input: the walk binds the wrapper to
+    `FilmRecord`, reading argMapping `in: pick.film` as `pick`, which is wrong, the `film` field
+    giving the record; the store is right in saying nothing. None changes what a schema is accepted
+    as, so nothing is put to Alf, on condition that the store's class is read in `classifyType`
+    after `@error`, interface and `@table` are settled, as now. To be checked before the second
+    step: no generator seems to read an input type's class, only its shape (`HasInputRecordShape`),
+    and if so the input half is deleted and not read from the store.
   * **A routine write's fetcher is emitted from the store** `blocked`, on "Routine writes read only the
     store". `RoutineWriteQuery` and `RoutineWriteEmitter` exist.
   * **A projected child field's fetcher is emitted from the store** `blocked`, on "The projection units
