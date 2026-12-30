@@ -94,7 +94,12 @@ again on 2026-12-30, Alf asking that idle sessions be given what is open: steps 
 sidekick's, after the path elements naming a key and a table and the inline child stepping by a
 routine; step (c) stays the R1228 session's, it and the R1274 session being in the child load; (d)
 goes with the R1274 session's root over participants for the multi-table root and stays open for the
-rest.
+rest. Steps (a) and (b) are done (`be9abe111`, the sidekick's): `EmitPlan` no longer carries the
+routine writes, error channels, error mappings, outbox rows and session identity, the generator
+reading each where it is used, and `RoutineWriteQuery.framed` puts a write's frame, connection and
+lift beside it. The entity dispatch is written beside the fixed runtime where `EntityKeyQuery` has
+an entity and is no longer planned, its tenant routing still the walk's. `GlobalCommand` has one
+shape and is a record. `EmitPlan` is 106 lines smaller net. Left: (c) and (d).
 
 **Where it stands (2026-12-29).** Emitted from the store: root reads over one table, discriminated
 and faceted roots, Query-root routine reads, the node fetcher, the order methods and their dispatch,
@@ -917,13 +922,26 @@ consider an sql query a private thing and each emitter should have its own").
     and with them Language and Store. `LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED` goes once the inline
     units have flipped and the split lookup is the store's (Alf, as reported: "ok"). Steps (a) to
     (c) of paying down `plan` follow these three.
-  * **An inline child whose path steps by a routine is emitted from the store** `open` (filed on Alf's
-    ruling, 2026-12-29). Held by the
-    sidekick from 2026-12-30, moved from the R1228 session to run beside its two. A child `@routine` list or a scalar down a path stepping by a routine
-    (`graphitron_join_path_step_routine`) is refused by `ProjectionEmitter.renders(step)`, which renders
-    only column pairs and condition methods; the census counts it on `ROUTINE_STEP`. The multiset calls
-    the routine with its arguments as call parameters (`taken_by = 'PARAMETER'`), as the root's routine
-    read does.
+  * **An inline child whose path steps by a routine is emitted from the store** `done` (`a627268fa`, the
+    sidekick's; filed on Alf's ruling, 2026-12-29). A child read inline down a path calling a
+    table-valued routine is rendered from the store, the routine as the last step, between two
+    tables, or its result read on to a table. A type bound to no table whose rows are one routine's
+    result has a unit of its own over that result (`ActorFilm`, `ActorFilmCard`, `Tilgang`).
+    `ROUTINE_STEP` is gone from the census. `Actor`, `Film`, `FilmActor`, `FilmSameRow`,
+    `HostLabelsWithFilms`, `Language` and `PivotNestingHost` are emitted; none of the example's
+    units has flipped by it, `Film` being held by its inner nesting. Left on the census:
+    `Customer.addressNodeId` and the six `Store` lists calling `Customer`. Four things it leaves,
+    none begun, each a node to be: which types have a projection unit, and over which table, is
+    settled in Java (`ProjectionQuery.resultTables`) and should be a relation on the type, with
+    `graphitron_occurrence_projection` reaching occurrences under a routine's rows, which also ends
+    `SESSION_UNSTATED`, `graphitron_tabletype_session` covering table-bound types only (suspected
+    and not confirmed: a root returning such a type with a session-reading condition below it
+    generates code that does not compile); under a connection over a routine's rows the store states
+    no columns for the node's fields, only under a field calling the routine itself, so a type
+    reached through connections alone gets no unit; a type of routine rows whose occurrences differ
+    in fields, a cycle being cut, gets no unit, a refusal and safe; and
+    `ProjectionFlip.inlineReader` knows one occurrence for a routine's type, so `Film` cannot flip
+    while `Actor.filmCardsSplit.film` stands.
   * **A node id down a path is projected from the store** `open` (filed on Alf's ruling, 2026-12-27). Held by the
     R1228 session, in the order given under "A child looked up by keys is loaded by the child load".
     A scalar `@nodeId` read down a join path, the census's `SCALAR_PATH` member `Customer.addressNodeId`,
