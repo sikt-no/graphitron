@@ -83,7 +83,7 @@ Not tried: fs-plattform itself, which the sandbox cannot reach.
 
 A new `graphs` tool lists each graph with its supergraph, directory, when it was last captured, and whether that capture finished.
 
-**Questions across graphs are SQL.** R776's `store.query` answers them; this item adds only that its answer names any graph whose capture is unfinished or failed, since a store-wide read passes the guard a one-graph read has.
+**Questions across graphs are SQL.** R776's `store.query` answers them, and names any graph whose capture is unfinished or failed beside its rows.
 
 ## Tests
 

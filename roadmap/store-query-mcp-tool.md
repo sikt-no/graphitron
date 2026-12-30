@@ -7,139 +7,110 @@ priority: 2
 theme: tooling
 depends-on: []
 created: 2026-08-21
-last-updated: 2026-08-21
+last-updated: 2026-12-30
 ---
 
 # An agent cannot run SQL against the fact store, only the queries we anticipated
 
-The MCP server answers from the fact store through a fixed set of tools: `catalog.tables`,
-`catalog.describe`, `catalog.search`, `schema`, `code`, `diagnostics`, `diagnostics.aggregate`,
-`status`. Each is a query somebody wrote in advance. An agent debugging a generator verdict has a
-question none of them asked, and 215 relations that hold the answer, so it either gives up or asks its
-human to go look. The fixed tools are the right shape for the questions they cover; the gap is that
-there is no way to ask anything else.
+## Goal
 
-When this item lands, an agent sends read-only SQL and gets rows back as structured content, over the
-same facts the session is answering from. It is the agent-side counterpart to the psql console for
-humans, and it needs nothing from that console: no port, no wire protocol, no linked database.
+An agent can ask the *fact store* any question in SQL and get rows back in the tool's own answer. The fact store is the H2 database a `graphitron:dev` session captures the schema, the jOOQ catalog and the Java classes into, and the session's MCP server answers from it through a fixed set of tools, each a query somebody wrote in advance. An agent debugging a generator verdict has a question none of them asked, while 584 tables and views hold the answer.
+
+Today the way to those is `store.console`: an agent gets the coordinates of a PostgreSQL-protocol port and must have `psql` and a shell to use it, and the port is off unless the developer started the session with it on. When this item lands the agent calls `store.query` with a statement, with nothing to install, enable or connect to. The console stays, for people and for results too large for a tool's answer.
+
+R1310 "An agent can capture any Maven project's graph and ask about it, from any directory" rests on this: SQL is how its server is asked about several graphs at once.
+
+## What the tree already has
+
+- Every reader the store mints is already limited. `GraphitronModelStore.reader(ReadBudget)` connects as `GRAPHITRON_READER`, a user the store's DDL creates with `SELECT` on the schema and nothing else.
+- `StoreReader` gives one snapshot transaction per answer, on a connection of its own, and aborts a statement that overruns its `ReadBudget` (`StoreAnswer.OutOfBudget`).
+- `StoreReader.readStoreWide` reads across graphs and does not ask whether a graph's capture has finished; `read(graphName, ...)` does, and answers `StoreAnswer.Unfinished`.
+- `store.console` and its section in `docs/manual/how-to/mcp-agent-context.adoc`.
+- No door takes SQL as text; every read today is a jOOQ query in this codebase.
 
 ## What was measured
 
-Against H2 2.4.240, on a store booted from the real fact schema.
+2026-12-30, through today's `StoreReader` on a store built from today's DDL.
 
-- **One statement grants a read-only reader.** `GRANT SELECT ON SCHEMA PUBLIC TO <user>` is accepted,
-  so the grant does not have to be issued per relation, and it covers relations created *after* the
-  grant, which means nothing has to re-grant when the schema grows.
-- **The rights are real, and they close the write paths.** As that user: `SELECT` on tables and views
-  is allowed, `information_schema` stays readable (so introspection still works), while `INSERT`,
-  `UPDATE`, `DROP TABLE` and `CREATE TABLE` are refused with "Not enough rights", and
-  `CREATE LINKED TABLE` (the writable back door onto another database) is refused with "Admin rights
-  are required". The store's rows were unchanged after all of it.
-- **This enforcement is available here but not on the psql door.** H2's `PgServerThread` issues
-  `SET DEFAULT_NULL_ORDERING HIGH` at connect, which requires admin, so the wire protocol refuses a
-  rights-limited user outright. A plain in-process JDBC connection has no such constraint, which is why
-  the tool can hold its contract structurally while the console cannot.
+Refused by the grant: `INSERT`, `UPDATE`, `DELETE`, `DROP TABLE`, `CREATE TABLE`, `CREATE LINKED TABLE`, `CREATE USER`, `SCRIPT`, `FILE_READ`, `CSVREAD`, `CSVWRITE`, `LINK_SCHEMA`, `CANCEL_SESSION` and `SHUTDOWN`. Readable: every relation, `information_schema`, and `EXPLAIN`.
 
-## The design
+**The grant is not enough once the SQL comes from outside.** It limits what a statement does to the schema, not to the session or the user. Four things got through:
 
-**A `store.query` MCP tool over a rights-limited connection onto the store itself.** No second
-database and no links: the tool holds a connection authenticated as a `SELECT`-only H2 user, so
-read-only is enforced by the engine on every statement rather than by anything this codebase parses.
+- `SET PASSWORD 'x'` changes the readers' shared user, and no reader can connect to that store again.
+- `SET QUERY_TIMEOUT 0` removes the reader's budget for every later statement; a query that should have been aborted after two seconds then ran until its process was killed.
+- `SELECT 1; SET QUERY_TIMEOUT 0` does the same. H2 runs every statement of the text and answers with the first one's rows.
+- `SELECT ... FOR UPDATE`, also inside a subquery or a `WITH`, takes locks, and a capture writing the same relation meanwhile fails on its lock timeout.
 
-The point of the grant is not defence against an attacker, since this is a dev tool on a developer's
-machine with no listener of its own. It is that "read-only" becomes a property of the connection rather
-than a promise this codebase keeps by inspecting SQL: a model-generated `DELETE` is refused by H2
-instead of by a filter we would have to keep correct as the tool grows.
+Three checks before running close them:
 
-The store mints that connection, as it mints `reader()` and the console, and for the same reason: the
-url is private. The shape to extend is `StoreReader`, which already answers exactly the way a query
-tool should (its own connection so it never blocks behind a capture, one transaction per answer so a
-multi-query answer cannot straddle two commits, and a rollback at the end so nothing it does can reach
-the writer's rows). What this item adds to that shape is the rights-limited user and a statement
-surface that takes SQL from outside.
-
-**One statement per call, as a response-shape rule rather than a guard.** A call returns one
-`columns`/`rows` pair, so a payload carrying several statements has no well-defined answer and is
-refused for that reason. Writes are already impossible by grant; this is about the tool having one
-contract.
-
-**Bounded answers.** A tool response is not a cursor: the tool caps rows (a `limit` argument with a
-default, plus a hard ceiling) and reports truncation explicitly in its structured content, so an agent
-learns that it saw part of the answer instead of concluding the tail does not exist. A query whose
-result exceeds the ceiling is where an agent should reach for the psql console instead, and the
-truncation message says so.
+- H2's `org.h2.util.ScriptReader` counts the statements in a text, reading quotes, `$$` and comments correctly; `h2` is already a compile dependency of `graphitron-model`.
+- A prepared statement's `getMetaData()` is null for everything that returns no rows, `SET`, `COMMIT`, `CREATE LOCAL TEMPORARY TABLE` and `EXECUTE IMMEDIATE` among them, and is known before anything runs.
+- `FOR UPDATE` returns rows, so neither of those sees it. It is the only locking clause this H2 has: `FOR SHARE`, `FOR KEY SHARE`, `FOR NO KEY UPDATE` and `WITH RS` do not parse. The two words side by side, outside quotes and comments, occur in no other statement that returns rows.
 
 ## Implementation
 
-`graphitron-model`, `no.sikt.graphitron.model.boot`:
+**`StoreQueryReader`, in `graphitron-model`,** minted by `GraphitronModelStore.queryReader(ReadBudget)` and holding one method, `query(String sql, int maxRows)`. It connects as the user every reader has and runs in the same snapshot transaction, which it shares with `StoreReader` rather than restating. A type of its own, so that no holder of a `StoreReader`, the language server's among them, is handed a way to run SQL from outside, and `StoreReader` keeps its claim that its two doors are all it has. Before running it refuses, each with its reason: a text that is not exactly one statement; a statement that returns no rows; and `FOR UPDATE`. The grant still refuses the rest. The third check is a filter on the text, kept by hand, because nothing H2 offers answers the question; it strips quotes and comments first, and a text whose quotes or comments do not close is refused. The answer is a sealed type of its own, carried as the value of `StoreAnswer.Answered`, so `StoreAnswer` gains no arm:
 
-- `GraphitronModelStore.queryReader()` (name to settle at implementation), minting a `StoreReader`-
-  shaped handle on a connection authenticated as the read-only user, creating the user and issuing
-  `GRANT SELECT ON SCHEMA PUBLIC` on first use. The password is fixed and internal, never printed or
-  handed out: nothing outside the store opens this connection, and the tool holds no listener. It is a distinct
-  member from `reader()` rather than a flag on it: the existing readers are the session's own
-  machinery and must keep full read access to relations a grant might not cover, and a caller should
-  not be able to get the constrained thing by accident or the unconstrained thing by typo.
-- The handle exposes one door: run one SQL string, return rows plus column metadata, roll back. It
-  does not expose `DSLContext`, for the same reason `StoreReader` does not.
+- *Rows:* the column names and types, the rows as lists in column order (two columns may share a name), whether more rows were left, and the graphs whose capture is unfinished or failed, read in the same snapshot.
+- *Refused:* one of the three checks, or the database's own message for SQL it will not run. A mistake in the agent's SQL is an answer to the agent and not a defect here, which is where it differs from `StoreReader`, whose failures propagate.
 
-`graphitron-mcp`, `no.sikt.graphitron.mcp`:
+It fetches one row more than asked for to know whether any were left. `OutOfBudget` stays as it is.
 
-- New `StoreQueryTool` beside `ExecuteTool`, registered by `GraphitronMcpServer` on the same terms as
-  the store-backed tools: `{sql, limit?}` in, `{status, columns, rows, rowCount, truncated}` out,
-  refusals as structured content (`status: invalid` with the reason) rather than as exceptions, which
-  is what `catalog.search` already does for a bad argument.
-- Ambient instructions gain a routing sentence, in the conditional-composition shape
-  `instructions-execute.txt` uses, so an agent is told the tool exists and told that it is read-only
-  and row-capped.
+The unfinished graphs are named rather than refused, pending the ruling under Open questions. `StoreWideReadCensusTest` scans for this door too, and lists `StoreQueryTool` as its one caller with the reason.
+
+`StoreReader`'s javadoc says a commit is safe because its user holds `SELECT` and nothing else. That holds for queries written here and not for SQL from outside, and is reworded to say which.
+
+**`StoreQueryTool` in `graphitron-mcp`,** beside `ExecuteTool`, always registered; without a store it refuses as the other store-backed tools do. It takes `sql` and an optional `limit`, and answers `{status, columns, rows, rowCount, truncated, unfinishedGraphs}`. The first line of the text says how many rows there are and whether more were left. A refusal is `status: invalid` with the reason; an overrun answers as the other tools' do. `limit` defaults to 100 and is capped at 1000. An answer also stops at 100,000 characters, since a few rows of the store's longer texts can outweigh many of its keys, and says it was truncated.
+
+`DevMojo` mints its reader beside `mcpStore` and `mcpHandles`, so a slow query holds up no other tool.
+
+**Teaching it.** The tool's description says that `information_schema.tables` and `information_schema.columns` carry each relation's meaning in `remarks`, that identifiers there are upper-case, that rows of every graph are visible so a question about one filters on `graph_name`, and that relations change between graphitron versions. In `instructions.txt` the line "Anything these cannot ask, in SQL: `store.console`" names `store.query` instead, and the console for results too large for an answer.
 
 ## User documentation (first-client check)
 
-`docs/manual/how-to/mcp-agent-context.adoc`, beside the other store-backed tools:
+The section `store-console` of `docs/manual/how-to/mcp-agent-context.adoc` opens with this, and the tool table gains its row:
 
-> **Ask the fact store a question nobody anticipated.** `store.query` takes one read-only SQL statement
-> and returns `columns` and `rows` as structured content, over the same facts every other tool answers
-> from. The connection is `SELECT`-only, enforced by the database rather than by a filter, so a
-> statement that writes is refused rather than rolled back, so a generated `DELETE` cannot touch the
-> session's rows. Answers are capped: pass `limit` to widen
-> up to the ceiling, and check `truncated` before concluding an empty tail means no rows. For a result
-> too large to carry, or an interactive session, use the psql console instead.
-
-If that draft does not read simply at implementation time, the design is wrong and changes first.
+> **Ask the fact store a question nobody anticipated.** `store.query` takes one SQL statement that reads, and answers with `columns` and `rows`, from the same facts every other tool uses. There is nothing to turn on. It cannot change the store: a statement that writes, changes the session or locks rows is refused with the reason.
+>
+> To find a relation, ask the store: `SELECT table_name, remarks FROM information_schema.tables WHERE remarks LIKE '%@service%'`.
+>
+> An answer holds 100 rows unless you pass `limit`, and 1000 at most. Check `truncated` before concluding that something is not there, and `unfinishedGraphs` before trusting rows of a graph that is being captured. For a larger result, use the console.
 
 ## Tests
 
-`graphitron-model` unit tier, `StoreQueryReaderTest`:
+`graphitron-model`, `StoreQueryReaderTest`:
 
-- A `SELECT` over a booted store returns rows and column metadata; a view is readable; a query over
-  `information_schema` is readable.
-- `INSERT`, `UPDATE`, `DELETE`, `DROP TABLE`, `CREATE TABLE` and `CREATE LINKED TABLE` are each
-  refused, and the store is unchanged afterwards. This is the item's central claim, so every arm is
-  pinned rather than sampled.
-- A relation created after the grant is readable, the property that keeps the grant from needing
-  maintenance as the fact schema grows.
-- The session's own `reader()` keeps full read access while the query reader is constrained, so the
-  new member cannot have narrowed the old one.
+- A `SELECT`, a `WITH`, a `VALUES`, an `EXPLAIN` and a query over `information_schema` answer with rows; two columns of one name both survive.
+- Each statement listed as refused under "What was measured" is refused, and the store is unchanged.
+- Each of the four that got through is refused without running, the second statement of a pair and a nested `FOR UPDATE` included. Afterwards a new reader connects, the budget still aborts a runaway query, and a write by the store's owner succeeds. A `;` and the words `for update` inside a string, a quoted name and a comment are not refused, and an unclosed quote is.
+- One row more than `maxRows` is reported as more left, and exactly `maxRows` is not.
+- A graph with an unfinished capture and one with a failed capture are both named, beside rows.
 
-`graphitron-mcp`, MCP-handler tier, `GraphitronMcpServerTest`, structured-content assertions only:
+`graphitron-mcp`:
 
-- `store.query` is advertised in `tools/list`; a `SELECT` returns columns and rows; a write statement
-  returns `status: invalid` with the refusal reason rather than throwing.
-- A multi-statement payload is refused.
-- A result past the cap comes back truncated with `truncated: true` and a row count at the cap, the
-  arm that stops an agent from reading a clipped answer as a complete one.
-- `ServerInstructionsTest`: the routing sentence appears exactly when the tool is registered.
+- `GraphitronMcpServerTest`: rows, a refusal, wrong SQL, the default and capped `limit`, and an answer cut at the character limit, on structured content.
+- `StoreOutOfBudgetTest`: an overrun fails the call.
+- `ServerInstructionsTest` covers the new tool in the instructions and the manual's table as it stands, its size ceiling included.
 
 ## Out of scope
 
-- Write access of any kind, including a "confirm" argument. The store is the session's, and an agent
-  that wants rows changed should change the schema and let a round capture them.
-- Query plans, `EXPLAIN` shaping, or cursors. If an answer does not fit a capped response, the psql
-  console is the door for it.
-- Anything about the psql console itself, which is specified in its own item; this one shares no code
-  with it beyond the store's minting convention.
+- Writing, in any form. An agent that wants other facts changes the schema and has it captured.
+- Paging and cursors. An agent narrows its query or uses the console.
+- The console.
+
+## Other solutions we've considered
+
+- **`store.console` alone.** It needs `psql`, a shell and a session started with it, and R1310's server offers no console.
+- **Wrapping the text in `SELECT * FROM (...)`,** which refuses a second statement without counting. It loses the order of the rows, refuses columns that share a name, and lets a nested `FOR UPDATE` through.
+- **Refusing while any graph is unfinished,** as `read(graphName, ...)` does for its one graph; see Open questions.
 
 ## Open questions
 
-- The row ceiling's value, and whether `limit` should be allowed to exceed it for a caller that
-  explicitly asks. Settle from what a tool response can carry comfortably rather than from taste.
+For Alf or Filip: may a query from outside read a graph whose capture is unfinished, if the answer says so? `docs/architecture/explanation/fact-model.adoc` ("No reader assumes deletion is deferred") has a graph's read refused while its capture is unfinished, and excepts only questions about the store as a whole. The database cannot tell which kind a piece of SQL is.
+
+- *Name them, recommended.* A query may be about the store as a whole, or about the capture that failed, and with ten graphs in a store one failed capture would otherwise close the tool for all of them. `store.console` already reads this way. The page then states the exception, and the change lands with this item.
+- *Refuse while any graph is unfinished.* The page stands as written, and the tool is unavailable during every capture and after every failed one.
+
+## Architect consult
+
+Consulted 2026-12-30 on this revision. It found that naming unfinished graphs departs from the page above (now an open question), that a third door on `StoreReader` would hand SQL from outside to every holder (now a type of its own), that the census test would not see the door, and that the text check on `FOR UPDATE` is a hand-kept filter and must say so: all taken. It asked for more statements to be measured; they are in the lists above.
