@@ -1288,8 +1288,13 @@ consider an sql query a private thing and each emitter should have its own").
         ordered on the participant's key and then the type name, where 9.4 orders on the type name
         first and then the primary key within the type (`.orderBy($type, $innerRowNum)`); and a
         single record answers the parent's first row in that order, where 9.4 limits to two rows so
-        that more than one fails. Landing 2 then, in order: R1279's baseline test for 9.4.4's cursor
-        over participants; `Load` sealed, one table or several, the branches shared with
+        that more than one fails. The list's order is corrected (`d94cf09a8d`): type name, in the
+        database's collation, then key, as 9.4, and the tests that held the walk's order are
+        corrected with it. The single record still answers the first row, now in 9.4's order;
+        failing on two rows is the rest of step 0, its own commit, with a seeded address of one
+        occupant for the case that succeeds, four sakila tests turning from the first row to the
+        failure. Landing 2 then, in order: R1279's baseline test for 9.4.4's cursor over
+        participants; `Load` sealed, one table or several, the branches shared with
         `RootQuery.MultiTable` and the second stage through `ParticipantLookupEmitter`; connections
         over participants with 9.4.4's cursor and order, `TABLE_PARTICIPANTS` and the walk's batched
         connection arm deleted.
