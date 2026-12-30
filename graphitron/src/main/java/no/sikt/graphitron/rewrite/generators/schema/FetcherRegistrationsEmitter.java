@@ -99,7 +99,7 @@ public final class FetcherRegistrationsEmitter {
         // made of it.
         var payloadFields = ownership.storeRenderedTypes().get(name);
         if (payloadFields != null) {
-            return Optional.of(payloadBody(name, payloadFields, fetchersClass(units, name)));
+            return Optional.of(payloadBody(name, payloadFields, fetchersClass(units, name), ownership, outputPackage));
         }
         return switch (schema.type(name)) {
             // The store-rendered Connections class registers these fields itself.
@@ -122,7 +122,8 @@ public final class FetcherRegistrationsEmitter {
                 typeBody(schema, name, units, outputPackage, nestedTypeMap.get(name), ownership);
             case null, default -> reach.wiringFor(name) == null && ownership.storeFields().containsKey(name)
                 // A type the classified model wires nothing of, whose fields the store renders one by one.
-                ? Optional.of(payloadBody(name, ownership.storeFields().get(name), fetchersClass(units, name)))
+                ? Optional.of(payloadBody(name, ownership.storeFields().get(name), fetchersClass(units, name), ownership,
+                    outputPackage))
                 : nestedBody(schema, name, reach, units, outputPackage, ownership);
         };
     }
@@ -186,7 +187,7 @@ public final class FetcherRegistrationsEmitter {
             // which reads a single table child's null contract off it.
             body.add(registrationEntry(schema, ntw.nestedTypeName(), field,
                 nestedFetchersClass, ntw.representativeParentTable(), null, outputPackage, parentSource, null,
-                ownership.rendersField(ntw.nestedTypeName(), field.name())));
+                ownership));
         }
         body.add(";\n").unindent();
         return Optional.of(body.build());
@@ -196,13 +197,24 @@ public final class FetcherRegistrationsEmitter {
      * A type the store renders whole, a payload or a type a {@code @construct} builds: each field the
      * store renders registered to the fetcher of its name in the type's fetchers class.
      */
-    private static CodeBlock payloadBody(String typeName, List<String> fields, ClassName fetchersClass) {
+    private static CodeBlock payloadBody(String typeName, List<String> fields, ClassName fetchersClass,
+            FetcherOwnership ownership, String outputPackage) {
         var body = CodeBlock.builder().add("codeRegistry").indent();
         for (String field : fields) {
-            body.add("\n.dataFetcher($T.coordinates($S, $S), $T::$L)", FIELD_COORDS, typeName, field,
-                fetchersClass, field);
+            body.add("\n.dataFetcher($T.coordinates($S, $S), $L)", FIELD_COORDS, typeName, field,
+                storeFetcher(ownership, typeName, field, fetchersClass, outputPackage));
         }
         return body.add(";\n").unindent().build();
+    }
+
+    /** The fetcher the store renders for one field, wrapped as a light one where it reads its parent's value alone. */
+    private static CodeBlock storeFetcher(FetcherOwnership ownership, String typeName, String fieldName,
+            ClassName fetchersClass, String outputPackage) {
+        var fetcher = CodeBlock.of("$T::$L", fetchersClass, fieldName);
+        return ownership.rendersLight(typeName, fieldName)
+            ? CodeBlock.of("new $T<>($L)", ClassName.get(outputPackage + ".util",
+                no.sikt.graphitron.rewrite.generators.util.LightFetcherClassGenerator.CLASS_NAME), fetcher)
+            : fetcher;
     }
 
     /**
@@ -232,7 +244,7 @@ public final class FetcherRegistrationsEmitter {
         var body = CodeBlock.builder().add("codeRegistry").indent();
         for (var field : fields) {
             body.add(registrationEntry(schema, typeName, field, fetchersClass, parentTable, resultType,
-                outputPackage, parentSource, dualWiring, ownership.rendersField(typeName, field.name())));
+                outputPackage, parentSource, dualWiring, ownership));
         }
         body.add(";\n").unindent();
         return body.build();
@@ -256,10 +268,11 @@ public final class FetcherRegistrationsEmitter {
     private static CodeBlock registrationEntry(GraphitronSchema schema, String typeName, GraphitronField field,
             ClassName fetchersClass, TableRef parentTable, GraphitronType.ResultType resultType,
             String outputPackage, ParentSourceBinding parentSource, NestedTypeWiring dualWiring,
-            boolean storeRendered) {
+            FetcherOwnership ownership) {
         // A field the store renders one by one is registered to the fetcher of its name, whatever leaf
         // the walk gave it.
-        var registrationValue = storeRendered ? CodeBlock.of("$T::$L", fetchersClass, field.name())
+        var registrationValue = ownership.rendersField(typeName, field.name())
+            ? storeFetcher(ownership, typeName, field.name(), fetchersClass, outputPackage)
             : dispatchRegistrationValue(schema, typeName, field, fetchersClass, resultType, outputPackage, dualWiring);
         if (registrationValue == null) {
             registrationValue = FetcherEmitter.bind(schema, field, fetchersClass, parentTable, resultType,

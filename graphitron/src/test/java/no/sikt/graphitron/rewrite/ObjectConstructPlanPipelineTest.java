@@ -52,7 +52,8 @@ class ObjectConstructPlanPipelineTest {
             var model = bundle.model();
             var stub = model.field("LanguageHolder", "stub");
             var ownership = FetcherOwnership.of(ServiceEmission.read(graph.handle()), constructs,
-                no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
+                no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(),
+                no.sikt.graphitron.emit.HeldReadQuery.read(graph.handle()));
             assertThat(ownership.hasFetcher(stub)).as("the construct's own fetcher is planned").isTrue();
             return EmitPlan.produce(model, bundle.federationLink(), bundle.usesOneOf(),
                 ctx.outputPackage(), graph.handle(), ownership);

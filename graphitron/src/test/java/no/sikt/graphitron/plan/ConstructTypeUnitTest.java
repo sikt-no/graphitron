@@ -36,7 +36,8 @@ class ConstructTypeUnitTest {
         var bundle = TestSchemaHelper.walkBundle(Scenario.load(path).composed(), ctx);
         return FACTS.read(path, graph -> EmitPlan.produce(bundle.model(), bundle.federationLink(), bundle.usesOneOf(),
             ctx.outputPackage(), graph.handle(), FetcherOwnership.of(ServiceEmission.read(graph.handle()),
-                ConstructEmission.read(graph.handle()), no.sikt.graphitron.emit.ChildLoadQuery.Loads.none())).typeUnits());
+                ConstructEmission.read(graph.handle()), no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(),
+                no.sikt.graphitron.emit.HeldReadQuery.read(graph.handle()))).typeUnits());
     }
 
     /** The {@code registerFetchers} bodies of the document at {@code path}, by type, under the same ownership. */
@@ -45,7 +46,8 @@ class ConstructTypeUnitTest {
         var bundle = TestSchemaHelper.walkBundle(Scenario.load(path).composed(), ctx);
         return FACTS.read(path, graph -> FetcherRegistrationsEmitter.emit(bundle.model(), ctx.outputPackage(),
             FetcherOwnership.of(ServiceEmission.read(graph.handle()), ConstructEmission.read(graph.handle()),
-                no.sikt.graphitron.emit.ChildLoadQuery.Loads.none())));
+                no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(),
+                no.sikt.graphitron.emit.HeldReadQuery.read(graph.handle()))));
     }
 
     @Test

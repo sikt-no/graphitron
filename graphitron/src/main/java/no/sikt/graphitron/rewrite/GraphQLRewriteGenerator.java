@@ -436,6 +436,7 @@ public class GraphQLRewriteGenerator {
         return new Captured(walkErrors, errors,
             EmitPlan.produce(schema, federationLink, bundle.usesOneOf(), outputPackage,
                 store, FetcherOwnership.of(services, constructs, childLoads,
+                    no.sikt.graphitron.emit.HeldReadQuery.read(store),
                     no.sikt.graphitron.emit.NestingFetchers.none(), participantRoots), childLoads), warnings);
     }
 
@@ -654,6 +655,8 @@ public class GraphQLRewriteGenerator {
         var flip = plan.projections().flip();
         var nestingFetchers = no.sikt.graphitron.emit.NestingFetchers.of(
             no.sikt.graphitron.emit.ProjectionQuery.read(store), flip::flips, flip.constructs());
+        // The fields read off the object their parent holds, for the classes and the registrations alike.
+        var heldReads = no.sikt.graphitron.emit.HeldReadQuery.read(store);
         var fetcherClasses = TypeFetcherGenerator.generate(schema, assembled, outputPackage,
             plan.launchers(), plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(),
             no.sikt.graphitron.emit.RoutineWriteQuery.framed(store),
@@ -664,11 +667,12 @@ public class GraphQLRewriteGenerator {
             services,
             connectionKeyShape,
             flip,
-            nestingFetchers);
+            nestingFetchers,
+            heldReads);
         // One schema class per published type. The registerFetchers bodies say which types register a
         // fetcher, so a class carries the method exactly where the schema class calls it.
         var fetcherBodies = FetcherRegistrationsEmitter.emit(schema, outputPackage,
-            FetcherOwnership.of(services, constructs, plan.launchers().childLoads(), nestingFetchers,
+            FetcherOwnership.of(services, constructs, plan.launchers().childLoads(), heldReads, nestingFetchers,
                 participantRoots));
         var publishedTypes = no.sikt.graphitron.emit.PublishedTypeQuery.read(store);
         var schemaShapes = SchemaShapeEmitter.render(schema, assembled, publishedTypes,

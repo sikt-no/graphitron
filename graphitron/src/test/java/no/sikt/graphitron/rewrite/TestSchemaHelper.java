@@ -398,7 +398,8 @@ public final class TestSchemaHelper {
                                no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
                                no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
                                no.sikt.graphitron.emit.ServiceEmission services,
-                               no.sikt.graphitron.emit.NestingFetchers nestingFetchers) {}
+                               no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
+                               no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {}
 
     private static StoreBacked storeBacked(java.nio.file.Path directory, String schemaText, RunContext ctx) {
         var bundle = walkBundle(schemaText, ctx);
@@ -416,9 +417,12 @@ public final class TestSchemaHelper {
             no.sikt.graphitron.model.test.CatalogInput.of(ctx), testClasspath(), configuration,
             graph -> {
                 var services = no.sikt.graphitron.emit.ServiceEmission.read(graph.handle());
+                var heldReads = no.sikt.graphitron.emit.HeldReadQuery.read(graph.handle());
                 var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(),
                     bundle.federationLink(), bundle.usesOneOf(), ctx.outputPackage(),
-                    graph.handle(), no.sikt.graphitron.rewrite.FetcherOwnership.of(services));
+                    graph.handle(), no.sikt.graphitron.rewrite.FetcherOwnership.of(services,
+                        no.sikt.graphitron.emit.ConstructEmission.none(),
+                        no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(), heldReads));
                 return new StoreBacked(plan, no.sikt.graphitron.emit.RoutineWriteQuery.framed(graph.handle()),
                     no.sikt.graphitron.emit.ErrorChannelRelation.read(graph.handle()),
                     no.sikt.graphitron.emit.OutboxQuery.read(graph.handle()),
@@ -430,7 +434,8 @@ public final class TestSchemaHelper {
                     services,
                     no.sikt.graphitron.emit.NestingFetchers.of(
                         no.sikt.graphitron.emit.ProjectionQuery.read(graph.handle()),
-                        plan.projections().flip()::flips, plan.projections().flip().constructs()));
+                        plan.projections().flip()::flips, plan.projections().flip().constructs()),
+                    heldReads);
             });
     }
 
@@ -460,7 +465,8 @@ public final class TestSchemaHelper {
             plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(), backed.routineWrites(),
             backed.rootFrames(),
             backed.errorChannels(), backed.outboxes(), backed.recordAccessors(), backed.services(),
-            no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip(), backed.nestingFetchers());
+            no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip(), backed.nestingFetchers(),
+            backed.heldReads());
     }
 
     /**

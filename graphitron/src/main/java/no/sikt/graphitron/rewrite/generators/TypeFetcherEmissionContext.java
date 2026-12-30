@@ -172,6 +172,17 @@ final class TypeFetcherEmissionContext {
         return services;
     }
 
+    /** The fields read off the object their parent holds, which the store renders; none until set. */
+    private no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads = no.sikt.graphitron.emit.HeldReadQuery.Rows.none();
+
+    void setHeldReads(no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {
+        this.heldReads = heldReads;
+    }
+
+    no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads() {
+        return heldReads;
+    }
+
     /** The units the store emits in place of the walk's. */
     private no.sikt.graphitron.emit.ProjectionFlip projectionFlip = no.sikt.graphitron.emit.ProjectionFlip.none();
 
