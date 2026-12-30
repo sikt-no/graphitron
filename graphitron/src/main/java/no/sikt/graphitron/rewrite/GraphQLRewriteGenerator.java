@@ -657,6 +657,15 @@ public class GraphQLRewriteGenerator {
             no.sikt.graphitron.emit.ProjectionQuery.read(store), flip::flips, flip.constructs());
         // The fields read off the object their parent holds, for the classes and the registrations alike.
         var heldReads = no.sikt.graphitron.emit.HeldReadQuery.read(store);
+        // The child connections, lists and records the store loads, read off the store by the fetchers
+        // classes and their registrations alike.
+        var childLoads = no.sikt.graphitron.emit.ChildLoadQuery.read(store);
+        // The projection units of the types whose projection reads the session, read off the store by the
+        // walk's projection units and the launchers calling them alike, so a call hands dsl to exactly the
+        // units taking it.
+        var sessionUnits = no.sikt.graphitron.emit.ProjectionSessionQuery.read(store).stream()
+            .map(new no.sikt.graphitron.plan.GeneratedUnits(outputPackage)::typeClass)
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
         var fetcherClasses = TypeFetcherGenerator.generate(schema, assembled, outputPackage,
             plan.launchers(), plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(),
             no.sikt.graphitron.emit.RoutineWriteQuery.framed(store),
@@ -665,6 +674,8 @@ public class GraphQLRewriteGenerator {
             outboxes,
             recordAccessors,
             services,
+            childLoads,
+            sessionUnits,
             connectionKeyShape,
             flip,
             nestingFetchers,
@@ -672,7 +683,7 @@ public class GraphQLRewriteGenerator {
         // One schema class per published type. The registerFetchers bodies say which types register a
         // fetcher, so a class carries the method exactly where the schema class calls it.
         var fetcherBodies = FetcherRegistrationsEmitter.emit(schema, outputPackage,
-            FetcherOwnership.of(services, constructs, plan.launchers().childLoads(), heldReads, nestingFetchers,
+            FetcherOwnership.of(services, constructs, childLoads, heldReads, nestingFetchers,
                 participantRoots));
         var publishedTypes = no.sikt.graphitron.emit.PublishedTypeQuery.read(store);
         var schemaShapes = SchemaShapeEmitter.render(schema, assembled, publishedTypes,
@@ -773,7 +784,7 @@ public class GraphQLRewriteGenerator {
         // nesting units), each landing at the address its row committed.
         writeUnits("projection units",
             plan.projections().units(),
-            no.sikt.graphitron.render.ProjectionUnitRenderer.render(plan.projections().rows(), outputPackage),
+            no.sikt.graphitron.render.ProjectionUnitRenderer.render(plan.projections().rows(), sessionUnits, outputPackage),
             emittedThisRun);
         // The units the store emits in place of the walk's, each at its type's address.
         var storeUnits = plan.projections().flip().units();

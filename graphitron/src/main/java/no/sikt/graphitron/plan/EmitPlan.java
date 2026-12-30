@@ -164,8 +164,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                 : no.sikt.graphitron.emit.VoucherBindingQuery.read(store),
             frames, projectionFlip(store, outputPackage, rootReads, childLoads), childLoads);
         requireEveryServiceKeyIsProjected(frames, projectionRelation, units);
-        var launchers = LauncherCommands.produce(schema, conditions, outputPackage,
-            projectionRelation.dslProjections(), store, rootReads, childLoads);
+        var launchers = LauncherCommands.produce(schema, conditions, outputPackage, store, rootReads, childLoads);
         LauncherCommands.requireResolvedOrderingsAreLowered(launchers, projectionRelation);
         return new EmitPlan(globals, conditions,
             projectionRelation,

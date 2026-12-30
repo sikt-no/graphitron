@@ -280,6 +280,38 @@ public final class ConstructEmission {
         return ownedFields.contains(coordinate);
     }
 
+    /**
+     * Throws where a construct field building its record from its parent's row ({@link #readsRow}) is
+     * reached by no occurrence of any of {@code units}, as {@link ProjectionQuery#read} states them, at
+     * any depth, and its declaring type has no unit: the record is built from slot columns only a unit
+     * reaching the field selects, so the model admitting such a construct is a bug in the model, not a
+     * refusal the generator owns. A constant reads nothing of its parent and a construct under a
+     * service's object reads its accessors, so neither needs a unit.
+     */
+    public void requireEveryRowConstructReached(Map<String, ProjectionQuery.Unit> units) {
+        var reached = new java.util.HashSet<String>();
+        units.values().forEach(unit -> collectReached(unit.arms(), reached));
+        var unreached = new ArrayList<String>();
+        declaringTypes.forEach((coordinate, type) -> {
+            if (readsRow(coordinate) && !reached.contains(coordinate) && !units.containsKey(type)) {
+                unreached.add(coordinate + " reaches " + constructs.get(coordinate) + " from " + type
+                    + ", which no projection unit reaches");
+            }
+        });
+        if (!unreached.isEmpty()) {
+            throw new IllegalStateException("Graphitron model bug (construct): the store admits a @construct whose "
+                + "parent's query it does not emit: " + String.join("; ", unreached));
+        }
+    }
+
+    /** The field of each arm among {@code arms} and of every arm beneath it, by the coordinate of its declaration. */
+    private static void collectReached(List<ProjectionQuery.Arm> arms, java.util.Set<String> reached) {
+        for (var arm : arms) {
+            reached.add(arm.declaringType() + "." + arm.field());
+            collectReached(arm.nested(), reached);
+        }
+    }
+
     /** The graph's construct fields and the types they build, as the store states them. */
     public static ConstructEmission read(StoreHandle store) {
         var bc = GRAPHITRON_BINDING_CLAIM;

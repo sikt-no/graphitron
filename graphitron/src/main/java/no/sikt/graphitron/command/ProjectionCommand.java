@@ -35,12 +35,10 @@ public sealed interface ProjectionCommand {
     List<Contribution> contributions();
 
     /**
-     * The units whose emitted {@code $project} takes the executing {@code DSLContext dsl}: those
-     * that call a session-reading condition glue directly, and every unit that calls one of
-     * those, through to the roots. A least fixpoint over the call graph between units, computed
-     * once by the producer after every unit is minted and carried on each row so renderers read
-     * it and never recompute it. Empty where no condition reads the session, in which case no
-     * signature changes.
+     * The units whose emitted {@code $project} takes the executing {@code DSLContext dsl}, stamped
+     * by {@code ProjectionUnitRenderer} from the types the store states read the session
+     * ({@link no.sikt.graphitron.emit.ProjectionSessionQuery}). Empty as the producer mints the row,
+     * in which case no signature changes.
      */
     Set<UnitRef> dslProjections();
 
@@ -107,7 +105,7 @@ public sealed interface ProjectionCommand {
         }
     }
 
-    /** This row with the closure's answer stamped on it. */
+    /** This row with the units taking {@code dsl} stamped on it, each call naming whether its callee is one. */
     static ProjectionCommand withDslProjections(ProjectionCommand row, Set<UnitRef> dslProjections) {
         return switch (row) {
             case AnchorUnit a -> new AnchorUnit(a.typeName(), a.unit(), a.table(),

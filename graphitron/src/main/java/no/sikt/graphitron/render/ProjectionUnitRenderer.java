@@ -9,6 +9,7 @@ import no.sikt.graphitron.command.ProjectionCommand;
 import no.sikt.graphitron.command.ReservedAliases;
 import no.sikt.graphitron.command.SelectTerm;
 import no.sikt.graphitron.command.TermAlias;
+import no.sikt.graphitron.command.UnitRef;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
@@ -57,8 +58,41 @@ public final class ProjectionUnitRenderer {
 
     private ProjectionUnitRenderer() {}
 
-    public static List<TypeSpec> render(List<ProjectionCommand> rows, String outputPackage) {
-        return rows.stream().map(row -> renderUnit(row, outputPackage)).toList();
+    /**
+     * Each of {@code rows}' units, a unit's {@code $project} taking the executing {@code dsl} where its
+     * anchor is among {@code sessionUnits}, the units of the types the store states read the session
+     * ({@link no.sikt.graphitron.emit.ProjectionSessionQuery}): an anchor's own, and each nested unit
+     * spliced beneath it, which reads the anchor's row, so a call to any of them hands {@code dsl} over.
+     */
+    public static List<TypeSpec> render(List<ProjectionCommand> rows, java.util.Set<UnitRef> sessionUnits,
+            String outputPackage) {
+        var takingDsl = takingDsl(rows, sessionUnits);
+        return rows.stream()
+            .map(row -> renderUnit(ProjectionCommand.withDslProjections(row, takingDsl), outputPackage))
+            .toList();
+    }
+
+    /** The anchor units among {@code sessionUnits} and every nested unit spliced beneath one, at any depth. */
+    private static java.util.Set<UnitRef> takingDsl(List<ProjectionCommand> rows, java.util.Set<UnitRef> sessionUnits) {
+        var byUnit = new java.util.HashMap<UnitRef, ProjectionCommand>();
+        rows.forEach(row -> byUnit.put(row.unit(), row));
+        var marked = new LinkedHashSet<UnitRef>();
+        var pending = new java.util.ArrayDeque<UnitRef>();
+        for (var row : rows) {
+            if (row instanceof ProjectionCommand.AnchorUnit && sessionUnits.contains(row.unit()) && marked.add(row.unit())) {
+                pending.add(row.unit());
+            }
+        }
+        while (!pending.isEmpty()) {
+            var row = byUnit.get(pending.poll());
+            for (var contribution : row.contributions()) {
+                if (contribution instanceof Contribution.Call call && call.wrap() instanceof CallWrap.Splice
+                        && byUnit.containsKey(call.callee()) && marked.add(call.callee())) {
+                    pending.add(call.callee());
+                }
+            }
+        }
+        return java.util.Set.copyOf(marked);
     }
 
     private static TypeSpec renderUnit(ProjectionCommand row, String outputPackage) {

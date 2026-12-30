@@ -1,0 +1,58 @@
+# A @construct two nesting levels below the table row it reads. Film.details reaches FilmDetails, a
+# type bound to no table, whose language reaches FilmLanguage, another, whose stub builds LanguageStub
+# from Film's row: language_id from original_language_id and label from title. The type declaring the
+# construct field, FilmLanguage, has no projection unit of its own; Film's unit reaches the field two
+# nestings down and selects its slots, so the construct builds from the parent's row, ROW, and the
+# graph draws no defect and generates.
+#
+# LanguageStub's fields are nullable, so the stub is absent where both columns filling its slots are
+# null, ALL. FilmDetails and FilmLanguage are absent where their one member is.
+
+type Film @table(name: "film") {
+  title: String
+  "The outer nesting field, reaching a type bound to no table."
+  details: FilmDetails
+}
+
+"A type bound to no table, holding the inner nesting field."
+type FilmDetails {
+  language: FilmLanguage
+}
+
+"A type bound to no table, declaring the construct field two nestings below Film."
+type FilmLanguage {
+  stub: LanguageStub @construct(argMapping: "language_id: original_language_id, label: title")
+}
+
+"A type bound to no table: a slot through @field(name:), and a plain field's slot by its own name."
+type LanguageStub {
+  languageId: Int @field(name: "language_id")
+  label: String
+}
+
+type Query {
+  films: [Film!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_construct_parent", rows: """
+  coordinate,       parent_kind
+  FilmLanguage.stub, ROW
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_column", rows: """
+  coordinate,                            bound,       column_name
+  Film.title,                            public.film, title
+  Film.details.language.stub.label,      public.film, title
+  Film.details.language.stub.languageId, public.film, original_language_id
+  """)
+
+# Each occurrence proven absent where its members are: the stub where both columns filling its slots
+# are null, and each nesting type above it where its one member is.
+extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """
+  coordinate,                 mode
+  Film.details,               ALL
+  Film.details.language,      ALL
+  Film.details.language.stub, ALL
+  """)

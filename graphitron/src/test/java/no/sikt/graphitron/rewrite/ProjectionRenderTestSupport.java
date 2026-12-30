@@ -22,7 +22,7 @@ public final class ProjectionRenderTestSupport {
     public static List<TypeSpec> renderProjections(GraphitronSchema schema, String outputPackage) {
         var conditions = ConditionCommands.produce(schema, outputPackage);
         var relation = ProjectionCommands.produce(schema, conditions, outputPackage);
-        return ProjectionUnitRenderer.render(relation.rows(), outputPackage);
+        return ProjectionUnitRenderer.render(relation.rows(), java.util.Set.of(), outputPackage);
     }
 
     /**

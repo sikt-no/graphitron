@@ -4,9 +4,8 @@
 -- A type is a seed where one of its inline calls carries a @condition, its own or an argument's,
 -- applied to the call's table or a node id and filling a parameter from the session, as the condition
 -- glue it calls then takes the statement's connection; graphitron_tabletype_session_step_rule steps
--- from these. Until the walk's projection units go, the walk decides whether a unit takes the
--- connection by a closure of its own, and the generated compile is all that holds the two together:
--- a lift handing over a connection the unit does not take, or withholding one it does, fails there.
+-- from these. The walk's projection units and the launchers calling them read the same answer, so a
+-- call hands the connection to exactly the units taking it.
 -- DISTINCT, a type making several such calls.
 SELECT DISTINCT i.graph_name,
        p.type_name,

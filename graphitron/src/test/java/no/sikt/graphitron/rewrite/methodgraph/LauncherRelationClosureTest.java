@@ -4,6 +4,7 @@ import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.Scenario;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.common.configuration.TestConfiguration;
+import no.sikt.graphitron.emit.ChildLoadQuery;
 import no.sikt.graphitron.plan.LauncherAxisPins;
 import no.sikt.graphitron.plan.LauncherCommands;
 import no.sikt.graphitron.plan.LauncherRelation;
@@ -68,11 +69,13 @@ class LauncherRelationClosureTest {
 
     private static GraphitronSchema model;
     private static LauncherRelation launchers;
+    private static ChildLoadQuery.Loads childLoads;
 
     @BeforeAll
     static void plan() {
         model = TestSchemaHelper.buildSchema(Scenario.load(DOCUMENT).composed());
         launchers = TestSchemaHelper.documentPlan(FACTS, DOCUMENT).launchers();
+        childLoads = FACTS.read(DOCUMENT, graph -> ChildLoadQuery.read(graph.handle()));
     }
 
     /**
@@ -105,7 +108,7 @@ class LauncherRelationClosureTest {
         return coveredCoordinates().stream()
             .filter(c -> {
                 int dot = c.indexOf('.');
-                return launchers.childLoadFor(c.substring(0, dot), c.substring(dot + 1)).isPresent();
+                return childLoads.loadFor(c.substring(0, dot), c.substring(dot + 1)).isPresent();
             })
             .collect(Collectors.toCollection(LinkedHashSet::new));
     }

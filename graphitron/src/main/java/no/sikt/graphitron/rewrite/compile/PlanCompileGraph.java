@@ -911,7 +911,7 @@ public final class PlanCompileGraph {
          * occurrences are a scaffold every fetchers class already reaches.
          */
         private void addChildLoadEdges() {
-            for (var load : plan.launchers().childLoads().byOccurrence().values()) {
+            for (var load : no.sikt.graphitron.emit.ChildLoadQuery.read(store).byOccurrence().values()) {
                 var page = load.page();
                 UnitRef owner = fetchersByTypeName.get(page.parentType());
                 if (owner == null || !owner.packageName().endsWith("." + GeneratedUnits.SUB_FETCHERS)) {

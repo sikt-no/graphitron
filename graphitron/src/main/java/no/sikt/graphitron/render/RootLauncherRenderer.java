@@ -66,12 +66,15 @@ public final class RootLauncherRenderer {
             com.palantir.javapoet.WildcardTypeName.subtypeOf(Object.class)));
 
     /**
-     * Renders one launcher method from its row, the run's carrier-routing fact and the store's
-     * answer for the run's connection fields, which names the class a connection row builds.
+     * Renders one launcher method from its row, the run's carrier-routing fact, the store's
+     * answer for the run's connection fields, which names the class a connection row builds, and the
+     * projection units the store states read the session, to which the call hands the statement's
+     * {@code dsl}.
      */
     public static MethodSpec render(LauncherCommand row, CarrierDsl carrierDsl,
-            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections, ArgPathHelperRegistry argHelpers) {
-        return render(row, carrierDsl, connections, CodeBlock.of(""), argHelpers);
+            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
+            java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits, ArgPathHelperRegistry argHelpers) {
+        return render(row, carrierDsl, connections, sessionUnits, CodeBlock.of(""), argHelpers);
     }
 
     /**
@@ -81,7 +84,8 @@ public final class RootLauncherRenderer {
      * not hold). Ignored by every non-batched row.
      */
     public static MethodSpec render(LauncherCommand row, CarrierDsl carrierDsl,
-            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections, CodeBlock batchedDslDeclaration,
+            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
+            java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits, CodeBlock batchedDslDeclaration,
             ArgPathHelperRegistry argHelpers) {
         var builder = MethodSpec.methodBuilder(row.unit().methodName())
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -104,17 +108,18 @@ public final class RootLauncherRenderer {
                 builder.addCode(conditionStatement(row, tableLocal));
                 switch (row.result()) {
                     case ResultShape.SingleRecord single -> builder.addCode(singleRecordBody(
-                        ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row),
+                        ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row,
+                            sessionUnits),
                         select -> selectChain(select, tableLocal, false, false)));
                     case ResultShape.RecordList list -> {
                         boolean ordered = list.ordering() != null;
                         if (ordered) {
                             builder.addCode(orderByStatement(list.ordering(), tableLocal));
                         }
-                        builder.addCode(directReturn(selectChain(anchor, row, tableLocal, true, ordered)));
+                        builder.addCode(directReturn(selectChain(anchor, row, sessionUnits, tableLocal, true, ordered)));
                     }
                     case ResultShape.Connection connection -> builder.addCode(
-                        connectionBody(anchor.projection(), row, connection,
+                        connectionBody(anchor.projection(), row, sessionUnits, connection,
                             connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()), tableLocal, tableLocal,
                             carrierDsl));
                 }
@@ -126,7 +131,7 @@ public final class RootLauncherRenderer {
                     batchedDslDeclaration, carrierDsl, connections, argHelpers));
             case LaunchSource.Correlated.Projected chain ->
                 builder.addCode(BatchedRowsFragments.body(row, chain, batchedDslDeclaration,
-                    carrierDsl, connections, argHelpers));
+                    carrierDsl, connections, sessionUnits, argHelpers));
             case LaunchSource.PivotAggregate pivot ->
                 builder.addCode(BatchedRowsFragments.pivotBody(row, pivot, batchedDslDeclaration, argHelpers));
             case LaunchSource.DiscriminatedTable disc -> {
@@ -230,8 +235,9 @@ public final class RootLauncherRenderer {
     }
 
     private static CodeBlock selectChain(LaunchSource.AnchorTable anchor, LauncherCommand row,
-            String tableLocal, boolean isList, boolean ordered) {
-        return selectChain(ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row),
+            java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits, String tableLocal, boolean isList, boolean ordered) {
+        return selectChain(ProjectionCall.fromLauncher(className(anchor.projection()), tableLocal, NO_ROW_GATE, row,
+                sessionUnits),
             tableLocal, isList, ordered);
     }
 
@@ -265,7 +271,7 @@ public final class RootLauncherRenderer {
      * (its FROM is one table).
      */
     private static CodeBlock connectionBody(no.sikt.graphitron.command.UnitRef projection,
-            LauncherCommand row, ResultShape.Connection connection, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection built, String fromLocal,
+            LauncherCommand row, java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits, ResultShape.Connection connection, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection built, String fromLocal,
             String aliasLocal, CarrierDsl carrierDsl) {
         var code = CodeBlock.builder();
         code.add(OrderingBlock.declareBothViews(connection.ordering(), aliasLocal));
@@ -277,7 +283,7 @@ public final class RootLauncherRenderer {
         code.addStatement(
             "$T page = $T.pageRequest(first, last, after, before, $L, orderBy, extraFields, $L)",
             helperClass.nestedClass("PageRequest"), helperClass, connection.defaultPageSize(),
-            ProjectionCall.fromLauncher(className(projection), aliasLocal, NO_ROW_GATE, row));
+            ProjectionCall.fromLauncher(className(projection), aliasLocal, NO_ROW_GATE, row, sessionUnits));
         code.add(ConnectionConstruction.fetchPage(helperClass, built, RESULT_OF_RECORD, "result",
             CodeBlock.builder()
                 .add("dsl\n")

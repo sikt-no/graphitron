@@ -74,13 +74,12 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted> roots,
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetchers,
         Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
-        FieldFacets facets, no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
+        FieldFacets facets) {
 
     /** The relation over {@code rows}, with nothing the store states. */
     public LauncherRelation(List<LauncherCommand> rows, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections) {
-        this(rows, carrierDsl, connections, Map.of(), Map.of(), Map.of(),
-            FieldFacets.EMPTY, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
+        this(rows, carrierDsl, connections, Map.of(), Map.of(), Map.of(), FieldFacets.EMPTY);
     }
 
     /**
@@ -92,9 +91,9 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted> roots,
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetchers,
             Map<String, no.sikt.graphitron.emit.RootQuery.Signature> batchedGlue,
-            FieldFacets facets, no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
+            FieldFacets facets) {
         this(CoordinateIndex.of(rows, LauncherCommand::coordinate, "launcher"), carrierDsl, connections,
-            roots, nodeFetchers, batchedGlue, facets, childLoads);
+            roots, nodeFetchers, batchedGlue, facets);
     }
 
     public LauncherRelation {
@@ -102,7 +101,6 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
         Objects.requireNonNull(carrierDsl, "carrierDsl");
         Objects.requireNonNull(connections, "connections");
         Objects.requireNonNull(facets, "facets");
-        Objects.requireNonNull(childLoads, "childLoads");
         roots = Map.copyOf(roots);
         nodeFetchers = Map.copyOf(nodeFetchers);
         batchedGlue = Map.copyOf(batchedGlue);
@@ -145,30 +143,6 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
     public Optional<no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetcherFor(String parentTypeName,
             String fieldName) {
         return Optional.ofNullable(nodeFetchers.get(FieldCoordinates.coordinates(parentTypeName, fieldName)));
-    }
-
-    /**
-     * The child connection at this coordinate the store loads, if it is one: launched through no row,
-     * its fetcher the frame around the keyed page {@link no.sikt.graphitron.emit.ChildLoadEmitter}
-     * renders.
-     */
-    public Optional<no.sikt.graphitron.emit.ChildLoadQuery.Load> childLoadFor(String parentTypeName, String fieldName) {
-        return childLoads.loadFor(parentTypeName, fieldName);
-    }
-
-    /** This relation with {@code childLoads} as the child connections the store loads. */
-    public LauncherRelation withChildLoads(no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
-        return new LauncherRelation(index, carrierDsl, connections, roots, nodeFetchers, batchedGlue,
-            facets, childLoads);
-    }
-
-    /**
-     * Every occurrence of the child connection at this coordinate the store loads, by coordinate: one
-     * where the field is read at one occurrence, and its fetcher then chooses by the execution path
-     * where at several.
-     */
-    public List<no.sikt.graphitron.emit.ChildLoadQuery.Load> childLoadsFor(String parentTypeName, String fieldName) {
-        return childLoads.loadsFor(parentTypeName, fieldName);
     }
 
     /** The root read at this coordinate whose body the store's root read emitter renders, if it is one. */

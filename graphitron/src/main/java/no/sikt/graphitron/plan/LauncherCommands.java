@@ -166,34 +166,21 @@ public final class LauncherCommands {
      */
     public static LauncherRelation produce(GraphitronSchema schema, ConditionRelation conditions,
             String outputPackage, no.sikt.graphitron.model.read.StoreHandle store) {
-        return produce(schema, conditions, outputPackage, java.util.Set.of(), store);
-    }
-
-    /**
-     * {@link #produce(GraphitronSchema, ConditionRelation, String, no.sikt.graphitron.model.read.StoreHandle)}
-     * over a plan whose projection relation found units taking {@code dsl}
-     * ({@link ProjectionRelation#dslProjections()}): every row carries that set, so the
-     * {@code $project} calls it renders append the argument for exactly those callees.
-     */
-    public static LauncherRelation produce(GraphitronSchema schema, ConditionRelation conditions,
-            String outputPackage, java.util.Set<no.sikt.graphitron.command.UnitRef> dslProjections,
-            no.sikt.graphitron.model.read.StoreHandle store) {
-        return produce(schema, conditions, outputPackage, dslProjections, store,
+        return produce(schema, conditions, outputPackage, store,
             store == null ? java.util.Map.of() : no.sikt.graphitron.emit.RootQuery.read(store),
             store == null ? no.sikt.graphitron.emit.ChildLoadQuery.Loads.none()
                 : no.sikt.graphitron.emit.ChildLoadQuery.read(store));
     }
 
     /**
-     * {@link #produce(GraphitronSchema, ConditionRelation, String, java.util.Set,
+     * {@link #produce(GraphitronSchema, ConditionRelation, String,
      * no.sikt.graphitron.model.read.StoreHandle)} over {@code roots}, the run's one
      * {@link no.sikt.graphitron.emit.RootQuery#read} answer, which the frame reader is handed too, and
      * {@code childLoads}, the child connections the store loads, the run's one
      * {@link no.sikt.graphitron.emit.ChildLoadQuery#read} answer, each launched through no row.
      */
     public static LauncherRelation produce(GraphitronSchema schema, ConditionRelation conditions,
-            String outputPackage, java.util.Set<no.sikt.graphitron.command.UnitRef> dslProjections,
-            no.sikt.graphitron.model.read.StoreHandle store,
+            String outputPackage, no.sikt.graphitron.model.read.StoreHandle store,
             java.util.Map<String, no.sikt.graphitron.emit.RootQuery.Result> roots,
             no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
         var connections = store == null
@@ -254,9 +241,6 @@ public final class LauncherCommands {
                 || store != null && no.sikt.graphitron.emit.ConnectionKeyShape.read(store, null).hasParts()
             ? CarrierDsl.ROUTED
             : CarrierDsl.ENV_ACQUIRED;
-        if (!dslProjections.isEmpty()) {
-            rows.replaceAll(row -> row.withDslProjections(dslProjections));
-        }
         // Each root read the store states whole, whose body and @orderBy helper are rendered from it.
         var emittedRoots = new java.util.LinkedHashMap<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted>();
         // And each node fetcher the store states, whose root method is rendered from it.
@@ -269,7 +253,7 @@ public final class LauncherCommands {
             }
         }
         return new LauncherRelation(rows, carrierDsl, connections, emittedRoots, nodeFetchers,
-            batchedGlue, facets, childLoads);
+            batchedGlue, facets);
     }
 
     /**
@@ -512,7 +496,7 @@ public final class LauncherCommands {
             }
         }
         return new LauncherRelation(rows, carrierDsl, connections, java.util.Map.of(), java.util.Map.of(),
-            batchedGlue, facets, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
+            batchedGlue, facets);
     }
 
     /**

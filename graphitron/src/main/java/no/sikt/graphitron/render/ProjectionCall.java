@@ -38,14 +38,16 @@ public final class ProjectionCall {
     private ProjectionCall() {}
 
     /**
-     * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env, <rowGate>)}
+     * {@code <Unit>.$project(SelectionOccurrences.<scope>(env.getSelectionSet()), <table>, env, <rowGate>[, dsl])}
      * for a launcher row: the scaffold rides the command and the scope is the one its result
-     * entails.
+     * entails, and {@code dsl} is handed where the unit is among {@code sessionUnits}, the units of
+     * the types the store states read the session ({@link no.sikt.graphitron.emit.ProjectionSessionQuery}).
      */
     public static CodeBlock fromLauncher(ClassName unitClass, String tableLocal, CodeBlock rowGate,
-            LauncherCommand row) {
+            LauncherCommand row, java.util.Set<UnitRef> sessionUnits) {
         return fromEnvSelection(unitClass, tableLocal, rowGate,
-            className(row.selectionOccurrences()), scopeOf(row.result()), takesDsl(unitClass, row));
+            className(row.selectionOccurrences()), scopeOf(row.result()),
+            sessionUnits.stream().anyMatch(u -> u.fqcn().equals(unitClass.canonicalName())));
     }
 
     /**
@@ -56,10 +58,6 @@ public final class ProjectionCall {
         return ProjectionCalls.pivotFromGrouped(unitClass,
             envSelection(className(row.selectionOccurrences()), scopeOf(row.result())),
             CodeBlock.of("$L", tableLocal));
-    }
-
-    private static boolean takesDsl(ClassName unitClass, LauncherCommand row) {
-        return row.dslProjections().stream().anyMatch(u -> u.fqcn().equals(unitClass.canonicalName()));
     }
 
     /**

@@ -183,6 +183,44 @@ final class TypeFetcherEmissionContext {
         return heldReads;
     }
 
+    // The child connections, lists and records the store loads, read off the store by the run's
+    // generate site. None by default, so a context with no store renders no child load.
+    private no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads =
+        no.sikt.graphitron.emit.ChildLoadQuery.Loads.none();
+
+    // The projection units of the types whose projection reads the session, as the store states them,
+    // read off the store by the run's generate site. None by default, so a context with no store hands
+    // no unit the statement's connection.
+    private java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits = java.util.Set.of();
+
+    /** Installs the projection units the store states read the session, for this class's emission. */
+    void setSessionUnits(java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits) {
+        this.sessionUnits = java.util.Set.copyOf(sessionUnits);
+    }
+
+    /**
+     * The projection units of the types the store states read the session
+     * ({@link no.sikt.graphitron.emit.ProjectionSessionQuery}): a launcher's call to one hands it the
+     * statement's {@code dsl}.
+     */
+    java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits() {
+        return sessionUnits;
+    }
+
+    /** Installs the child loads the store states for this class's emission. */
+    void setChildLoads(no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
+        this.childLoads = java.util.Objects.requireNonNull(childLoads, "childLoads");
+    }
+
+    /**
+     * The child loads the store states: a field at a coordinate with a load is launched through no row,
+     * its fetcher the frame around the keyed page {@link no.sikt.graphitron.emit.ChildLoadEmitter}
+     * renders, one per occurrence where the field is read at several.
+     */
+    no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads() {
+        return childLoads;
+    }
+
     /** The units the store emits in place of the walk's. */
     private no.sikt.graphitron.emit.ProjectionFlip projectionFlip = no.sikt.graphitron.emit.ProjectionFlip.none();
 

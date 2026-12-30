@@ -1,8 +1,5 @@
 package no.sikt.graphitron.plan;
 
-import no.sikt.graphitron.command.CallWrap;
-import no.sikt.graphitron.command.Contribution;
-import no.sikt.graphitron.command.ProjectionCommand;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.render.ProjectionUnitRenderer;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
@@ -17,13 +14,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The plan and render half of a session-reading {@code @condition}: the condition row reads the
- * session, so its glue takes the statement's {@code dsl}, the projection relation marks the units whose {@code $project} must
- * take it (the unit calling the glue and, transitively, every unit calling one of those, across a
- * cycle), and the renderers append the argument for exactly those callees.
+ * session, so its glue takes the statement's {@code dsl}, and the projection renderer has the units
+ * of the types the store states read the session take it, with every nested unit spliced beneath one.
  *
- * <p>The schema is a cycle on purpose: {@code Store.customers} carries the session-reading
- * condition and {@code Customer.store} reaches {@code Store} back, so the closure has to terminate
- * on a type reaching itself. {@code Language} reaches neither and keeps its signature.
+ * <p>The schema is a cycle: {@code Store.customers} carries the session-reading condition and
+ * {@code Customer.store} reaches {@code Store} back, so the store states both read the session, the
+ * closure {@code scenarios/tabletype-session-sweep} pins; that answer is handed to the renderer as the
+ * generator hands it. {@code Store.address} nests {@code StoreAddress}, whose unit reads Store's row.
+ * {@code Language} reaches neither and keeps its signature.
  */
 @PipelineTier
 class SessionConditionPlanPipelineTest {
@@ -35,6 +33,10 @@ class SessionConditionPlanPipelineTest {
                 className: "no.sikt.graphitron.rewrite.TestConditionStub",
                 method: "sessionBoxed",
                 argMapping: "brukerId: $session.brukerId"})
+            address: StoreAddress
+        }
+        type StoreAddress {
+            addressId: Int @field(name: "ADDRESS_ID")
         }
         type Customer @table(name: "customer") {
             firstName: String! @field(name: "FIRST_NAME")
@@ -50,11 +52,6 @@ class SessionConditionPlanPipelineTest {
         return TestSchemaHelper.buildSchema(SDL);
     }
 
-    private static Set<String> simpleNames(Set<no.sikt.graphitron.command.UnitRef> units) {
-        return units.stream().map(no.sikt.graphitron.command.UnitRef::simpleName)
-            .collect(java.util.stream.Collectors.toSet());
-    }
-
     @Test
     void conditionRow_readsTheSession() {
         var schema = schema();
@@ -67,38 +64,23 @@ class SessionConditionPlanPipelineTest {
     }
 
     @Test
-    void projectionClosure_marksTheGlueCallerAndItsCallers_andTerminatesOnTheCycle() {
+    void renderedProjections_takeDslExactlyForTheSessionTypesAndTheUnitsNestedInThem() {
         var schema = schema();
         var conditions = ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE);
         var relation = ProjectionCommands.produce(schema, conditions, DEFAULT_OUTPUT_PACKAGE);
+        var units = new GeneratedUnits(DEFAULT_OUTPUT_PACKAGE);
 
-        assertThat(simpleNames(relation.dslProjections()))
-            .as("Store calls the session-reading glue; Customer calls Store; Language reaches neither")
-            .containsExactlyInAnyOrder("Store", "Customer");
-        assertThat(relation.rows()).filteredOn(r -> r.unit().simpleName().equals("Language"))
-            .singleElement().satisfies(row -> assertThat(row.takesDsl()).isFalse());
-
-        var storeCallsCustomer = relation.rows().stream()
-            .filter(r -> r.unit().simpleName().equals("Store"))
-            .flatMap(r -> r.contributions().stream())
-            .filter(c -> c instanceof Contribution.Call call && call.wrap() instanceof CallWrap.Multiset)
-            .map(c -> (Contribution.Call) c).findFirst().orElseThrow();
-        assertThat(storeCallsCustomer.calleeTakesDsl()).as("Customer's $project takes dsl").isTrue();
-    }
-
-    @Test
-    void renderedProjections_takeDslExactlyWhereTheClosureSays() {
-        var schema = schema();
-        var conditions = ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE);
-        var relation = ProjectionCommands.produce(schema, conditions, DEFAULT_OUTPUT_PACKAGE);
-
-        List<TypeSpec> units = ProjectionUnitRenderer.render(relation.rows(), DEFAULT_OUTPUT_PACKAGE);
-        var byName = units.stream().collect(java.util.stream.Collectors.toMap(TypeSpec::name, t -> t));
+        List<TypeSpec> rendered = ProjectionUnitRenderer.render(relation.rows(),
+            Set.of(units.typeClass("Store"), units.typeClass("Customer")), DEFAULT_OUTPUT_PACKAGE);
+        var byName = rendered.stream().collect(java.util.stream.Collectors.toMap(TypeSpec::name, t -> t));
 
         assertThat(project(byName.get("Store")).parameters()).extracting(p -> p.name())
             .containsExactly("grouped", "table", "env", "rowGate", "dsl");
         assertThat(project(byName.get("Customer")).parameters()).extracting(p -> p.name())
             .containsExactly("grouped", "table", "env", "rowGate", "dsl");
+        assertThat(project(byName.get("StoreStoreAddress")).parameters()).extracting(p -> p.name())
+            .as("Store's nested unit, spliced into Store's row")
+            .containsExactly("grouped", "table", "env", "rkPath", "dsl");
         assertThat(project(byName.get("Language")).parameters()).extracting(p -> p.name())
             .containsExactly("grouped", "table", "env", "rowGate");
     }

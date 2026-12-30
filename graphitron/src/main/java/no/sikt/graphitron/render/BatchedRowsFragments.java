@@ -65,7 +65,7 @@ public final class BatchedRowsFragments {
     static CodeBlock body(LauncherCommand row, LaunchSource.Correlated.Projected chain,
             CodeBlock dslDeclaration,
             no.sikt.graphitron.command.CarrierDsl carrierDsl, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
-            ArgPathHelperRegistry argHelpers) {
+            java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits, ArgPathHelperRegistry argHelpers) {
         var batched = (no.sikt.graphitron.command.Invocation.Batched) row.invocation();
         String fieldName = row.coordinate().getFieldName();
         var body = CodeBlock.builder();
@@ -80,7 +80,7 @@ public final class BatchedRowsFragments {
 
         if (row.result() instanceof no.sikt.graphitron.command.ResultShape.Connection conn) {
             connectionTail(body, row, chain, prelude, conn, connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()),
-                carrierDsl);
+                carrierDsl, sessionUnits);
             return body.build();
         }
 
@@ -91,7 +91,7 @@ public final class BatchedRowsFragments {
         body.addStatement("$T selectFields = new $T<>($L)",
             listOfField, ARRAY_LIST,
             ProjectionCall.fromLauncher(className(chain.projection()), prelude.terminalAlias(),
-                no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row));
+                no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row, sessionUnits));
         body.addStatement("selectFields.add($L.as($S))", parentIndex(), IDX_COLUMN);
 
         // The list arm's declared sort, one global ORDER BY over the whole batch.
@@ -355,10 +355,10 @@ public final class BatchedRowsFragments {
     private static void connectionTail(CodeBlock.Builder body, LauncherCommand row,
             LaunchSource.Correlated.Projected chain, PreludeBindings prelude,
             no.sikt.graphitron.command.ResultShape.Connection conn, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection built,
-            no.sikt.graphitron.command.CarrierDsl carrierDsl) {
+            no.sikt.graphitron.command.CarrierDsl carrierDsl, java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits) {
         pageRequestLocals(body, conn, prelude.terminalAlias(),
             ProjectionCall.fromLauncher(className(chain.projection()), prelude.terminalAlias(),
-                no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row));
+                no.sikt.graphitron.emit.ProjectionCalls.NO_ROW_GATE, row, sessionUnits));
 
         body.addStatement("$T where = $L", ClassName.get("org.jooq", "Condition"),
             whereCondition(row, chain, prelude));

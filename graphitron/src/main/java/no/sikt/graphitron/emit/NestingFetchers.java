@@ -85,10 +85,12 @@ public final class NestingFetchers {
      * The nesting fields of {@code units}, as {@link ProjectionQuery#read} states them, whose unit
      * {@code emitted} says the store emits, at every depth, each by its own coordinate, the type
      * declaring it and its name, with its occurrences; {@code constructs} names the types a construct
-     * builds.
+     * builds, and every construct field reading its parent's row is reached by one of {@code units}
+     * ({@link ConstructEmission#requireEveryRowConstructReached}).
      */
     public static NestingFetchers of(Map<String, ProjectionQuery.Unit> units, Predicate<String> emitted,
                                      ConstructEmission constructs) {
+        constructs.requireEveryRowConstructReached(units);
         var occurrences = new TreeMap<String, List<Occurrence>>();
         for (var unit : units.values()) {
             if (emitted.test(unit.type())) {

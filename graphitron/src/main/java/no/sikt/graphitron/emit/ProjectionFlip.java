@@ -156,17 +156,12 @@ public final class ProjectionFlip {
         var emitted = new LinkedHashMap<String, TypeSpec>();
         var calls = new LinkedHashMap<String, List<String>>();
         var orders = new LinkedHashMap<String, List<OrderDispatchQuery.Order>>();
-        // The coordinate of each nesting field a flipped unit holds at its top level.
-        var nestings = new LinkedHashSet<String>();
         for (String type : flipped) {
             emitted.put(type, ((ProjectionEmitter.Result.Emitted) results.get(type)).unit());
             calls.put(type, callees(units.get(type)));
             orders.put(type, orderMethods(units.get(type)));
-            for (var arm : units.get(type).arms()) {
-                if (arm.nesting()) nestings.add(type + "." + String.join(".", arm.chain()));
-            }
         }
-        requireEveryConstructEmitted(units, heldUnits, nestings, constructs);
+        requireEveryConstructEmitted(units, heldUnits, constructs);
         var nestingTypes = new ArrayList<String>();
         var held = new TreeMap<String, Reason>();
         reachedBy.forEach((nestingType, reaching) -> {
@@ -185,15 +180,14 @@ public final class ProjectionFlip {
     }
 
     /**
-     * Throws where a nesting field reaching a type a construct builds sits in a unit the store holds back,
-     * or a construct field under a table row has no unit for its declaring type where the construct is no
-     * constant (a constant reads nothing of its parent, and a construct under a service's object reads its
-     * parent's accessors, so neither needs a unit): the record is built from slot columns only a unit
-     * the store emits selects, and the model admitting such a construct is a bug in the model, not a
-     * refusal the generator owns. Which units the store emits is decided here until it is a stored verdict.
+     * Throws where a nesting field reaching a type a construct builds sits in a unit the store holds back:
+     * the record is built from slot columns only a unit the store emits selects, and the model admitting
+     * such a construct is a bug in the model, not a refusal the generator owns. Which units the store emits
+     * is decided here until it is a stored verdict; that a construct reading its parent's row is reached
+     * by a unit at all is {@link ConstructEmission#requireEveryRowConstructReached}.
      */
     private static void requireEveryConstructEmitted(Map<String, ProjectionQuery.Unit> units, Map<String, Hold> heldUnits,
-                                                     Set<String> nestings, ConstructEmission constructs) {
+                                                     ConstructEmission constructs) {
         var held = new ArrayList<String>();
         heldUnits.forEach((type, hold) -> walk(units.get(type).arms(), arm -> {
             if (arm.nesting() && constructs.types().containsKey(arm.targetType())) {
@@ -201,15 +195,6 @@ public final class ProjectionFlip {
                     + describe(hold));
             }
         }));
-        constructs.declaringTypes().forEach((coordinate, type) -> {
-            // Only a construct reading its parent's row needs its parent's query to select for it: a
-            // constant reads nothing of its parent, and an object construct reads its accessors.
-            if (constructs.readsRow(coordinate)
-                    && !nestings.contains(coordinate) && !units.containsKey(type)) {
-                held.add(coordinate + " reaches " + constructs.constructs().get(coordinate) + " from " + type
-                    + ", which has no projection unit");
-            }
-        });
         if (!held.isEmpty()) {
             throw new IllegalStateException("Graphitron model bug (construct): the store admits a @construct whose "
                 + "parent's query it does not emit: " + String.join("; ", held));

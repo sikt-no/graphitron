@@ -99,7 +99,11 @@ routine writes, error channels, error mappings, outbox rows and session identity
 reading each where it is used, and `RoutineWriteQuery.framed` puts a write's frame, connection and
 lift beside it. The entity dispatch is written beside the fixed runtime where `EntityKeyQuery` has
 an entity and is no longer planned, its tenant routing still the walk's. `GlobalCommand` has one
-shape and is a record. `EmitPlan` is 106 lines smaller net. Left: (c) and (d).
+shape and is a record. `EmitPlan` is 106 lines smaller net. Step (c) is done (R1228 session,
+2026-12-30): `LauncherRelation` no longer carries the child loads, the generate site, the fetchers
+emitter, the registrations' ownership and the compile graph each reading `ChildLoadQuery` with its
+own query; what remains of them in `plan` is the row skip in `LauncherCommands.produce` and
+`ProjectionCommands.loadKey`, both going with the projection switch. Left: (d).
 
 **Where it stands (2026-12-29).** Emitted from the store: root reads over one table, discriminated
 and faceted roots, Query-root routine reads, the node fetcher, the order methods and their dispatch,
@@ -1027,6 +1031,24 @@ consider an sql query a private thing and each emitter should have its own").
     ok med et slikt mellomsteg."; (c) no census over the consumer schemas first, "Det er lettere å
     gjennomføre byttet og heller ta en ny runde om det viser seg at FS ikke kan oppdatere."; (d) the
     switch and the deletion of `ProjectionFlip` in one commit, "Enig." After the inner nesting node.
+    Taken up 2026-12-30. Ruled (Alf, 2026-12-30, given in the planning session's thread: "Ja til de
+    fem punktene og til de tre forberedende stegene."): where the walk's and the store's alias owners
+    disagree the store's rule wins; the construct invariant is an invariant in `ConstructEmission`,
+    not a stored defect; `requireEveryServiceKeyIsProjected` goes; the flip half of
+    `EmissionCensusTest` goes, the refusal census standing guard; the arms of `ProjectionCommand` and
+    `Contribution` no caller reaches go in the switch. The preparation landed as one `refactor`: the
+    walk hands `dsl` to the units the store states read the session (`ProjectionSessionQuery`), its
+    own closure (`withDslClosure` and its glue probes) gone; a construct reading its parent's row is
+    checked at every depth in `ConstructEmission`, `ProjectionFlip`'s top-level copy, which threw for a
+    construct declared on a nesting type, gone; `ProjectionWalkAgreementTest` pins that the walk's
+    alias owner equals the store's at all 103 readers of the example. The owner itself stays on the
+    model fields, filled in `buildBundle`, until the walk's readers go: with the two in agreement the
+    walk reads the alias the store unit writes, and moving it now would cut across the record
+    bindings work. Generated sources unchanged. Carried into the switch: an interface's
+    `ParticipantColumnReferenceField` subselect is written both by the launcher and, once the unit is
+    the store's, by the unit, the reader reading the launcher's; one of the two goes. The node and
+    `_entities` path (`SelectMethodBody`) hands no unit `dsl`, so a session-reading entity or node type
+    would not compile there, as before; the switch fixes it or files it.
   * **A pivot is stated at its occurrence and projected inline** `open`. A `@pivot` is the census's
     `PIVOT` line, held back because the only pivot fact is the field-grain `graphitron_result_pivot`,
     which L12 marks deprecated with nothing at the occurrence to replace it; `Film` and `FilmActor`

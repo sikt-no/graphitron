@@ -398,6 +398,8 @@ public final class TestSchemaHelper {
                                no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
                                no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
                                no.sikt.graphitron.emit.ServiceEmission services,
+                               no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
+                               java.util.Set<String> projectionSessions,
                                no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
                                no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {}
 
@@ -432,6 +434,8 @@ public final class TestSchemaHelper {
                         no.sikt.graphitron.emit.ConnectionQuery.read(graph.handle()),
                         no.sikt.graphitron.emit.ConnectionQuery.tenantType(graph.handle())),
                     services,
+                    no.sikt.graphitron.emit.ChildLoadQuery.read(graph.handle()),
+                    no.sikt.graphitron.emit.ProjectionSessionQuery.read(graph.handle()),
                     no.sikt.graphitron.emit.NestingFetchers.of(
                         no.sikt.graphitron.emit.ProjectionQuery.read(graph.handle()),
                         plan.projections().flip()::flips, plan.projections().flip().constructs()),
@@ -465,6 +469,9 @@ public final class TestSchemaHelper {
             plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(), backed.routineWrites(),
             backed.rootFrames(),
             backed.errorChannels(), backed.outboxes(), backed.recordAccessors(), backed.services(),
+            backed.childLoads(), backed.projectionSessions().stream()
+                .map(new no.sikt.graphitron.plan.GeneratedUnits(ctx.outputPackage())::typeClass)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet()),
             no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip(), backed.nestingFetchers(),
             backed.heldReads());
     }

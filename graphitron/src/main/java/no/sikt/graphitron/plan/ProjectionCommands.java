@@ -179,68 +179,7 @@ public final class ProjectionCommands {
                 }
             }
         }
-        return new ProjectionRelation(withDslClosure(census.rows()), flip);
-    }
-
-    /**
-     * Stamps every row with the set of units whose {@code $project} takes {@code dsl}: seed the
-     * units whose own contributions call a session-reading condition glue, then walk the caller
-     * edges backwards (the inverse of {@link Contribution.Call#callee()}), marking each caller
-     * once. The visited set makes it terminate on a cycle (a type reaching itself through a nested
-     * field), and the result is the least fixpoint. A plan-layer fact over the commands' own call
-     * graph, so a renderer reads it off its row and never recomputes it. With no seed the rows are
-     * returned untouched.
-     */
-    private static List<ProjectionCommand> withDslClosure(List<ProjectionCommand> rows) {
-        var callersOf = new java.util.HashMap<UnitRef, List<UnitRef>>();
-        var marked = new java.util.LinkedHashSet<UnitRef>();
-        var pending = new java.util.ArrayDeque<UnitRef>();
-        for (var row : rows) {
-            for (var contribution : row.contributions()) {
-                if (!(contribution instanceof Contribution.Call call)) {
-                    continue;
-                }
-                callersOf.computeIfAbsent(call.callee(), k -> new ArrayList<>()).add(row.unit());
-                if (readsSessionGlue(call.wrap()) && marked.add(row.unit())) {
-                    pending.add(row.unit());
-                }
-            }
-        }
-        while (!pending.isEmpty()) {
-            for (var caller : callersOf.getOrDefault(pending.poll(), List.of())) {
-                if (marked.add(caller)) {
-                    pending.add(caller);
-                }
-            }
-        }
-        if (marked.isEmpty()) {
-            return rows;
-        }
-        var closure = java.util.Set.copyOf(marked);
-        return rows.stream().map(row -> ProjectionCommand.withDslProjections(row, closure)).toList();
-    }
-
-    /**
-     * Whether a call's wrap names a condition glue that reads the session: a multiset's own filter,
-     * or a nesting splice's presence probe term's filter.
-     */
-    private static boolean readsSessionGlue(CallWrap wrap) {
-        return switch (wrap) {
-            case CallWrap.Multiset m -> takesDsl(m.filter());
-            case CallWrap.LookupMultiset lm -> takesDsl(lm.filter());
-            case CallWrap.Splice s -> probeTakesDsl(s.probe());
-            case CallWrap.PivotMultiset ignored -> false;
-        };
-    }
-
-    private static boolean takesDsl(GlueCall glue) {
-        return glue != null && glue.takesDsl();
-    }
-
-    private static boolean probeTakesDsl(Optional<no.sikt.graphitron.command.PresenceProbe> probe) {
-        return probe.isPresent() && probe.get().terms().stream().anyMatch(term ->
-            term instanceof no.sikt.graphitron.command.PresenceProbe.ProbeTerm.Exists exists
-                && takesDsl(exists.filter()));
+        return new ProjectionRelation(census.rows(), flip);
     }
 
     // ------------------------------------------------------------------------------------------
