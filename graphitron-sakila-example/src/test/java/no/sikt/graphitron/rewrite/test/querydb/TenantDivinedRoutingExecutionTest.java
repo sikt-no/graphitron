@@ -857,7 +857,34 @@ class TenantDivinedRoutingExecutionTest {
         assertThat(DEFAULT_OPENED.get()).isEqualTo(1);
     }
 
+    @Test
+    void untenantedMultiTableRoot_readsTheDefaultSource_touchingNoTenantDatabase() {
+        var result = execute("{ globalThings { __typename } }");
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        assertThat((List<Map<String, Object>>) data(result, "globalThings"))
+            .extracting(m -> m.get("__typename")).contains("Language", "Store");
+        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get())
+            .as("a root over global participants acquires only the default source")
+            .isZero();
+        assertThat(DEFAULT_OPENED.get()).isEqualTo(1);
+    }
+
     // ===== The empty key: every global read and write runs on the pool the source picks for it =====
+
+    @Test
+    void emptyKey_globalMultiTableRoot_readsEveryParticipantOnThePoolTheSourcePicks() {
+        String sub = "empty-key-" + java.util.UUID.randomUUID();
+        var result = executeWithEmptyKeyOn("{ globalThings { __typename ... on Language { name } "
+            + "... on Store { storeId } } }", byTenant.get(2), sub);
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        assertThat((List<Map<String, Object>>) data(result, "globalThings"))
+            .as("tenant 2's two language rows and its one store, in 9.4's order, by type name and then key")
+            .extracting(m -> m.get("__typename") + ":" + (m.containsKey("name") ? m.get("name") : m.get("storeId")))
+            .containsExactly("Language:tenant_2", "Language:tenant_2", "Store:1");
+        assertThat(TENANT_2_OPENED.get()).as("the page and its lookups ride one connection").isEqualTo(1);
+        assertThat(TENANT_1_OPENED.get() + DEFAULT_OPENED.get()).isZero();
+        assertThat(mountedTenants(sub)).containsExactly(java.util.Optional.empty());
+    }
 
     @Test
     void emptyKey_globalRoot_readsThePoolTheSourcePicks_mountedForTheEmptyKey() {

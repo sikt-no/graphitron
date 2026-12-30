@@ -241,8 +241,7 @@ type Query {
     # Global-read multi-table polymorphic root.
     globalThings: [GlobalThing!]!
     # A root over several tenant tables, film and inventory, routed by the tenant its argument names
-    # on each: the store does not state such a read whole yet, so it holds it back as tenanted and the
-    # walk serves it.
+    # on each: the store reads it whole, the page and each participant's lookup on that tenant.
     filmHoldings(filmId: Int! @field(name: "film_id")): [FilmHolding!]!
     # A root service returning a global @table: the service's SQL is opaque, so it runs on the
     # default source, and graphitron re-reads its rows on that same connection.
