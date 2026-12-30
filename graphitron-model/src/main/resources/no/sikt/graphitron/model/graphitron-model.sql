@@ -6831,7 +6831,7 @@ CREATE TABLE graphitron_path_element_written_primary_key (
     REFERENCES sql_primary_key (source_name, table_schema, table_name, constraint_name)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_path_element_written_primary_key IS 'A table''s own primary key a path element''s key: spelling names: one row per element and candidate key. For example {key: "film_pkey"} names public.film''s primary key, which joins each film row to itself.';
+COMMENT ON TABLE graphitron_path_element_written_primary_key IS 'A table''s own primary key a path element''s key: spelling names: one row per element and candidate key. For example {key: "film_pkey"} names public.film''s primary key, which joins film, or any table holding a film_id, to another holding one.';
 COMMENT ON COLUMN graphitron_path_element_written_primary_key.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
 COMMENT ON COLUMN graphitron_path_element_written_primary_key.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_path_element_written_primary_key.source_line IS 'the element''s source line, 1-based';
@@ -6867,6 +6867,27 @@ COMMENT ON COLUMN graphitron_path_element_table.source_column IS 'the element''s
 COMMENT ON COLUMN graphitron_path_element_table.table_source_name IS 'the named table''s catalog partition';
 COMMENT ON COLUMN graphitron_path_element_table.table_schema IS 'the named table''s SQL schema';
 COMMENT ON COLUMN graphitron_path_element_table.table_name IS 'the named table''s SQL name. With the two columns before it, sql_table''s key';
+
+CREATE TABLE graphitron_path_element_unresolved (
+  graph_name    VARCHAR NOT NULL,
+  source_name   VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
+  part          VARCHAR NOT NULL,
+  spelling      VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column, part),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphitron_ast_reference_element_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE,
+  CHECK (part IN ('KEY', 'TABLE'))
+);
+COMMENT ON TABLE graphitron_path_element_unresolved IS 'A name a path element writes that the graph''s catalogs do not answer: one row per element and part, its key: or its table:, naming nothing. For example {key: "film_language_id_fkey", table: "langauge"} has a row for its table, langauge, and none for its key.';
+COMMENT ON COLUMN graphitron_path_element_unresolved.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
+COMMENT ON COLUMN graphitron_path_element_unresolved.source_name IS 'the file the element was written in';
+COMMENT ON COLUMN graphitron_path_element_unresolved.source_line IS 'the element''s source line, 1-based';
+COMMENT ON COLUMN graphitron_path_element_unresolved.source_column IS 'the element''s source column. With the three columns before it, the element''s key in graphitron_ast_reference_element_entry';
+COMMENT ON COLUMN graphitron_path_element_unresolved.part IS 'which name of the element nothing answers: KEY, its key:, or TABLE, its table:';
+COMMENT ON COLUMN graphitron_path_element_unresolved.spelling IS 'the name as written, its outer blanks removed; what the defect at the element names';
 
 CREATE TABLE graphitron_path_element_inferred_key (
   graph_name             VARCHAR NOT NULL,
@@ -9776,7 +9797,7 @@ CREATE TABLE graphitron_join_path_step_primary_key (
   CHECK (table_schema_ref IS NULL OR table_schema_ref = table_schema),
   CHECK (table_name_ref IS NULL OR table_name_ref = table_name)
 );
-COMMENT ON TABLE graphitron_join_path_step_primary_key IS 'The primary key a step of a join path rode to join a row to itself: one row per step whose {key:} names its table''s own primary key. For example Film.sameRow over @reference(path: [{key: "film_pkey"}]) is one step from film back to film on film_pkey, reading the parent''s own row.';
+COMMENT ON TABLE graphitron_join_path_step_primary_key IS 'The primary key a step of a join path rode: one row per step whose {key:} names a primary key, its columns joined by name on both sides. For example Film.sameRow over @reference(path: [{key: "film_pkey"}]) is one step from film back to film on film_pkey, reading the parent''s own row, and FilmActor.copies over the same path is one from film_actor to inventory, both of which hold a film_id.';
 COMMENT ON COLUMN graphitron_join_path_step_primary_key.graph_name IS 'the owning graph''s partition, carried from the step';
 COMMENT ON COLUMN graphitron_join_path_step_primary_key.coordinate IS 'the occurrence, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_primary_key.target_type IS 'the need''s target type, as on the step';
@@ -9839,7 +9860,7 @@ COMMENT ON COLUMN graphitron_join_path_step_reach.graph_name IS 'the owning grap
 COMMENT ON COLUMN graphitron_join_path_step_reach.coordinate IS 'the occurrence, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_reach.target_type IS 'the need''s target type, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_reach.position IS 'the step''s position; with the columns before it, the step';
-COMMENT ON COLUMN graphitron_join_path_step_reach.reach_reason IS 'KEY_ONE where the step rides a key reaching at most one row of its to_table: a foreign key, written or inferred, for which sql_referential_constraint_reach says so the way the step rode it, a table''s primary key to itself, or a table''s primary key matched by name out of a table-valued routine''s result; KEY_MANY where it rides a foreign key reaching several; CONDITION where it joins by a condition alone, whose rows the catalog cannot judge, whether or not one of its overloads settled; ROUTINE where it calls a table-valued routine, whose result is a set no key bounds. A condition beside a key leaves the reason the key''s, the condition stated by graphitron_join_path_step_method';
+COMMENT ON COLUMN graphitron_join_path_step_reach.reach_reason IS 'KEY_ONE where the step rides a key reaching at most one row of its to_table: a foreign key, written or inferred, for which sql_referential_constraint_reach says so the way the step rode it, a table''s primary key matched by name out of a table-valued routine''s result, or a primary key the element names, where the columns it joins on hold a primary or unique key of to_table; KEY_MANY where it rides a foreign key, or such a primary key, reaching several; CONDITION where it joins by a condition alone, whose rows the catalog cannot judge, whether or not one of its overloads settled; ROUTINE where it calls a table-valued routine, whose result is a set no key bounds. A condition beside a key leaves the reason the key''s, the condition stated by graphitron_join_path_step_method';
 
 CREATE TABLE graphitron_join_path_reach (
   graph_name  VARCHAR   NOT NULL,
@@ -16241,6 +16262,7 @@ INSERT INTO meta_stage_write VALUES
   ('path-elements', 'graphitron_path_element_matched_key'),
   ('path-elements', 'graphitron_path_element_routine'),
   ('path-elements', 'graphitron_path_element_table'),
+  ('path-elements', 'graphitron_path_element_unresolved'),
   ('path-elements', 'graphitron_path_element_written_key'),
   ('path-elements', 'graphitron_path_element_written_primary_key'),
   ('path-elements', 'graphitron_participant_reference_reach'),
@@ -18000,6 +18022,9 @@ INSERT INTO meta_grain VALUES
   ('path-element-table-candidate',
    'one table a path element names, in one graph',
    'graph_name, source_name, source_line, source_column, table_source_name, table_schema, table_name', 'catalog'),
+  ('path-element-name',
+   'one name a path element writes, in one graph',
+   'graph_name, source_name, source_line, source_column, part', 'catalog'),
   ('path-element-routine-candidate',
    'one routine a path element names, in one graph',
    'graph_name, source_name, source_line, source_column, routine_source_name, table_schema, routine_name', 'catalog'),
@@ -19555,13 +19580,13 @@ INSERT INTO meta_relation VALUES
    'For example {key: "customer_address_id_fkey"} from customer rides customer_address_id_fkey, written; the step from customer to address where nothing is written, or {table: "address"} is, rides the same key, inferred.',
    'Provenance for the editor and the messages, which name the key a step rode; the columns are the join. Inference is a step''s, never a path''s: where an element names only a table or nothing is written, the step rides the one foreign key between its two tables, and the row''s kind says so. No shared key or several is a defect at the claim, so an inferred step always has exactly one. A written key and an inferred one have one shape, so they are one relation and a reader that wants only the written key filters on kind.'),
   ('graphitron_join_path_step_primary_key', 'path-step-key', 'graphitron',
-   'The primary key a step of a join path rode to join a row to itself: one row per step whose {key:} names its table''s own primary key.',
-   'For example Film.sameRow over @reference(path: [{key: "film_pkey"}]) is one step from film back to film on film_pkey, reading the parent''s own row.',
-   'Provenance for the editor and the messages, which name the key a step rode; the columns, each primary-key column paired with itself, are the join. A sibling of graphitron_join_path_step_key, whose foreign key to sql_referential_constraint would refuse a primary key.'),
+   'The primary key a step of a join path rode: one row per step whose {key:} names a primary key, its columns joined by name on both sides.',
+   'For example Film.sameRow over @reference(path: [{key: "film_pkey"}]) is one step from film back to film on film_pkey, reading the parent''s own row, and FilmActor.copies over the same path is one from film_actor to inventory, both of which hold a film_id.',
+   'Provenance for the editor and the messages, which name the key a step rode; the columns, each side''s column of a primary-key column''s name, are the join, and the key''s own table need be neither side. A sibling of graphitron_join_path_step_key, whose foreign key to sql_referential_constraint would refuse a primary key.'),
   ('graphitron_join_path_step_matched_key', 'path-step-matched-key', 'graphitron',
    'The primary key a step from a routine''s derived table to a table rode, its columns matched by name among the derived table''s: one row per such step.',
    'For example Actor.films over @routine(name: "films_for_actor") returning [Film] steps from the function table films_for_actor to film on film_pkey, film_id matched by name.',
-   'A function''s derived table has no foreign key, so a step leaving it reaches its table by that table''s primary key, each primary-key column matched by name among the derived table''s columns: an inferred routine result, a written {table:} element from a function, and the step after a path ending on a @routine alike. A sibling of graphitron_join_path_step_primary_key, which is the {key:} self-join only; the pairs are graphitron_join_path_step_column''s.'),
+   'A function''s derived table has no foreign key, so a step leaving it reaches its table by that table''s primary key, each primary-key column matched by name among the derived table''s columns: an inferred routine result, a written {table:} element from a function, and the step after a path ending on a @routine alike. A sibling of graphitron_join_path_step_primary_key, whose key the element names; the pairs are graphitron_join_path_step_column''s.'),
   ('graphitron_join_path_step_column_key', 'path-step-side', 'graphitron',
    'The primary or unique key a step joining on columns has on one of its sides: one row per such step and side whose columns there are exactly a key of that side''s table.',
    'For example a step from film to language on language_id names language_pkey on its TO side, and the step back from language to film names it on its FROM side.',
@@ -20226,7 +20251,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_ordering_key_hop', 'occurrence-ordering-key-hop', 'graphitron',
    'One hop of the path an ordering key reads its column through: one row per key and hop, the tables it joins, whether it reaches one row and how it joins them.',
    'For example Store.films read in its @defaultOrder by the name of each film''s original language hops once from film to language, to-one, along a foreign key.',
-   'A key''s path at the key''s own grain, under the choice and bound table. Written a hop at a time, as the table each hop leaves is where the one before it landed. A hop is the one candidate its element offers from there: a written foreign key either way, one inferred from a named table so it lands there, a key from a table to itself ridden forward only, or a function''s result matched to the named table''s primary key; none or several is a defect at the element. A supertype with a subtype per way of joining, each keeping its own foreign key into the catalog, and the column pairs stated once beside them so a reader joins without asking the catalog how.'),
+   'A key''s path at the key''s own grain, under the choice and bound table. Written a hop at a time, as the table each hop leaves is where the one before it landed. A hop is the one candidate its element offers from there: a written foreign key either way, or so it lands on a table named beside it, one inferred from a named table so it lands there, a key from a table to itself ridden forward only, or a function''s result matched to the named table''s primary key; none or several is a defect at the element. A supertype with a subtype per way of joining, each keeping its own foreign key into the catalog, and the column pairs stated once beside them so a reader joins without asking the catalog how.'),
   ('graphitron_occurrence_ordering_key_hop_key', 'occurrence-ordering-key-hop', 'graphitron',
    'The foreign key a hop of an ordering key''s path rides: one row per KEY hop, the key, the way it runs and whether the element named it.',
    'For example Store.films read in its @defaultOrder by the name of each film''s original language rides film_original_language_id_fkey forward, as written.',
@@ -20742,8 +20767,8 @@ INSERT INTO meta_relation VALUES
    'What a key: spelling names, resolved once so spelling lives only in the entry, in the author''s terms, a key being what the author named. Its foreign key to sql_referential_constraint is the integrity rule that makes its rows foreign keys, and the namespace the spelling matched in is what only a written key states. One row per candidate: the walk narrows a name two schemas share by the table it stands at.'),
   ('graphitron_path_element_written_primary_key', 'path-element-key-candidate', 'graphitron',
    'A table''s own primary key a path element''s key: spelling names: one row per element and candidate key.',
-   'For example {key: "film_pkey"} names public.film''s primary key, which joins each film row to itself.',
-   'The key: spelling a field writes to read its parent''s own row through a @table return type on the same table: the identity join. Its foreign key to sql_primary_key is the integrity rule that makes its rows primary keys, so it is a subtype beside the written foreign key rather than a kind column on one relation over both. Whether the walk may ride it is the walk''s question: only as a path''s only element on a field reading one row.'),
+   'For example {key: "film_pkey"} names public.film''s primary key, which joins film, or any table holding a film_id, to another holding one.',
+   'The key: spelling that joins two tables both holding the key''s columns by name, neither of which need be the key''s own; on the key''s own table it is the identity join, which reads the parent''s own row. Its foreign key to sql_primary_key is the integrity rule that makes its rows primary keys, so it is a subtype beside the written foreign key rather than a kind column on one relation over both. Whether the walk may ride it is the walk''s question, asked from the table the path stands at and the one the element lands on; the identity join only as a path''s only element on a field reading one row.'),
   ('graphitron_participant_detail_join', 'participant-base', 'graphitron',
    'A participant of a discriminated interface on a table of its own and the base table it specialises: one row per participant type and base table, naming the foreign key from the participant''s table to the base whose columns cover a primary key or unique constraint of the participant''s table.',
    'For example Note on jti_event_note joins jti_event by jti_event_note_event_fk, inferred, which covers jti_event_note_pkey, and Tag on jti_event_tag by jti_event_tag_event_fk, which covers its unique event_id.',
@@ -20756,6 +20781,10 @@ INSERT INTO meta_relation VALUES
    'A table a path element names: one row per element and candidate table.',
    'For example {table: "film_actor"} names public.film_actor, and {table: "multischema_a.note"} names that schema''s note alone.',
    'What an element names, resolved from its spelling once and keyed by the element rather than by the spelling as graphitron_spelled_table is, so a reader starts from the element it holds. One row per candidate; the walk takes the one key from where it stands to the named table, and an element naming no table or several is a defect.'),
+  ('graphitron_path_element_unresolved', 'path-element-name', 'graphitron',
+   'A name a path element writes that the graph''s catalogs do not answer: one row per element and part, its key: or its table:, naming nothing.',
+   'For example {key: "film_language_id_fkey", table: "langauge"} has a row for its table, langauge, and none for its key.',
+   'An element may write a key: and a table:, and each is a name of its own: one that names nothing is the author''s mistake whatever the other names, so a path riding the other would be reading past it. Which names resolve is graphitron_path_element_key''s and graphitron_path_element_table''s to state; that a written one does not is an absence every reader of a path, a join''s and a sort key''s, would otherwise have to ask for again. Read by the walk and the sort key rules, which stop at such an element and name the spelling.'),
   ('graphitron_path_element_inferred_key', 'path-element-inferred-key-candidate', 'graphitron',
    'A foreign key a path element naming a table and no key rides, inferred: one row per element, candidate table and foreign key between that table and a neighbour.',
    'For example {table: "film_actor"} rides film_actor_actor_id_fkey and film_actor_film_id_fkey, which it declares, and {table: "language"} each key referencing language.',

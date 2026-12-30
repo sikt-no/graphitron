@@ -1,6 +1,6 @@
 -- Each claim on a field or an argument, with whether its element reads one row, and the key moves of
--- every element it writes from its first place on: a written foreign key either way, an inferred one
--- only so it lands on the table the element names, as graphitron_path_element_key's subtypes state
+-- every element it writes from its first place on: a written foreign key either way, or, where the
+-- element names a table beside it, only so it lands on that table, as an inferred one always is, as graphitron_path_element_key's subtypes state
 -- them. A key from a table to itself is ridden away from itself where the field reads one row and
 -- toward itself where it reads many.
 SELECT c.graph_name,
@@ -28,6 +28,15 @@ SELECT c.graph_name,
    AND (NOT CASE WHEN rc.source_name = rc.referenced_source_name AND rc.table_schema = rc.referenced_schema
                       AND rc.table_name = rc.referenced_table THEN TRUE ELSE FALSE END
         OR c.single_valued)
+   AND (NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_table_step_entry w
+                    WHERE w.graph_name = e.graph_name AND w.source_name = e.source_name
+                      AND w.source_line = e.element_line AND w.source_column = e.element_column
+                      AND TRIM(w.table_ref) <> '')
+        OR EXISTS (SELECT 1 FROM graphitron_path_element_table t
+                    WHERE t.graph_name = e.graph_name AND t.source_name = e.source_name
+                      AND t.source_line = e.element_line AND t.source_column = e.element_column
+                      AND t.table_source_name = rc.referenced_source_name AND t.table_schema = rc.referenced_schema
+                      AND t.table_name = rc.referenced_table))
 UNION ALL
 SELECT c.graph_name,
        c.element_coordinate AS claim_coordinate,
@@ -54,6 +63,15 @@ SELECT c.graph_name,
    AND (NOT CASE WHEN rc.source_name = rc.referenced_source_name AND rc.table_schema = rc.referenced_schema
                       AND rc.table_name = rc.referenced_table THEN TRUE ELSE FALSE END
         OR NOT c.single_valued)
+   AND (NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_table_step_entry w
+                    WHERE w.graph_name = e.graph_name AND w.source_name = e.source_name
+                      AND w.source_line = e.element_line AND w.source_column = e.element_column
+                      AND TRIM(w.table_ref) <> '')
+        OR EXISTS (SELECT 1 FROM graphitron_path_element_table t
+                    WHERE t.graph_name = e.graph_name AND t.source_name = e.source_name
+                      AND t.source_line = e.element_line AND t.source_column = e.element_column
+                      AND t.table_source_name = rc.source_name AND t.table_schema = rc.table_schema
+                      AND t.table_name = rc.table_name))
 UNION ALL
 -- An inferred key the named table is referenced by: ridden from its declaring table, landing on the
 -- named table.

@@ -67,13 +67,16 @@ SELECT DISTINCT a.graph_name,
            x.element_source_name, x.element_line, x.element_column,
            COALESCE(MIN(CASE WHEN pk.kind IN ('WRITTEN_FOREIGN_KEY', 'WRITTEN_PRIMARY_KEY')
                              THEN pk.constraint_name END), MIN(ts.table_ref)) AS named,
-           SUM(CASE WHEN (pk.kind = 'WRITTEN_FOREIGN_KEY'
+           SUM(CASE WHEN (pk.kind = 'WRITTEN_FOREIGN_KEY' AND NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_table_step_entry w
+                                 WHERE w.graph_name = pk.graph_name AND w.source_name = pk.source_name
+                                   AND w.source_line = pk.source_line AND w.source_column = pk.source_column
+                                   AND TRIM(w.table_ref) <> '')
                           AND ((rc.source_name = x.from_source_name AND rc.table_schema = x.from_schema
                                 AND rc.table_name = x.from_table)
                                OR (rc.referenced_source_name = x.from_source_name
                                    AND rc.referenced_schema = x.from_schema
                                    AND rc.referenced_table = x.from_table)))
-                      OR (pk.kind = 'INFERRED_FOREIGN_KEY'
+                      OR (pk.kind IN ('WRITTEN_FOREIGN_KEY', 'INFERRED_FOREIGN_KEY')
                           AND ((rc.source_name = x.from_source_name AND rc.table_schema = x.from_schema
                                 AND rc.table_name = x.from_table
                                 AND EXISTS (SELECT 1 FROM graphitron_path_element_table t
@@ -130,8 +133,11 @@ SELECT DISTINCT a.graph_name,
                             WHERE h.graph_name = k.graph_name AND h.coordinate = k.coordinate
                               AND h.choice = k.choice AND h.bound = k.bound AND h.position = k.position
                               AND h.hop = e.position)
-           -- An element naming a key or a table that resolves: one naming neither, or what nothing
-           -- resolves, is the next arm's.
+           -- An element naming a key or a table, and nothing that does not resolve: one naming
+           -- neither, or what nothing resolves, is the next arm's.
+           AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_unresolved r
+                    WHERE r.graph_name = e.graph_name AND r.source_name = e.source_name
+                      AND r.source_line = e.source_line AND r.source_column = e.source_column)
            AND (EXISTS (SELECT 1 FROM graphitron_path_element_key r
                          WHERE r.graph_name = e.graph_name AND r.source_name = e.source_name
                            AND r.source_line = e.source_line AND r.source_column = e.source_column)
@@ -152,19 +158,13 @@ SELECT DISTINCT a.graph_name,
               x.source_column, x.element_source_name, x.element_line, x.element_column
   ) a
 UNION ALL
--- An element of a sort key's path, reached by the hops before it, naming no key and no table that
--- exists, at the element, as a join path's is: the key it writes is misspelled, or the table where it
--- writes none, or it names nothing. The detail is the name written. One writing a condition is
+-- An element of a sort key's path, reached by the hops before it, naming a key or a table that
+-- does not exist, whatever it names beside it, or naming nothing, at the element, as a join path's is. The detail is the name written. One writing a condition is
 -- SORT_KEY_PATH_CONDITION's, or CONDITION_WITHOUT_METHOD's.
 SELECT DISTINCT k.graph_name, e.source_name, e.source_line, e.source_column, 'ELEMENT_UNRESOLVED',
-       (SELECT NULLIF(TRIM(COALESCE(ks.key_ref, ts.table_ref)), '')
-          FROM graphitron_ast_reference_element_entry n
-          LEFT JOIN graphitron_ast_reference_key_step_entry ks
-            ON ks.graph_name = n.graph_name AND ks.source_name = n.source_name
-           AND ks.source_line = n.source_line AND ks.source_column = n.source_column
-          LEFT JOIN graphitron_ast_reference_table_step_entry ts
-            ON ts.graph_name = n.graph_name AND ts.source_name = n.source_name
-           AND ts.source_line = n.source_line AND ts.source_column = n.source_column
+       -- The key where it is misspelled, else the table.
+       (SELECT COALESCE(MIN(CASE WHEN n.part = 'KEY' THEN n.spelling END), MIN(n.spelling))
+          FROM graphitron_path_element_unresolved n
          WHERE n.graph_name = e.graph_name AND n.source_name = e.source_name
            AND n.source_line = e.source_line AND n.source_column = e.source_column),
        'occurrence-orderings'
@@ -185,12 +185,15 @@ SELECT DISTINCT k.graph_name, e.source_name, e.source_line, e.source_column, 'EL
                     WHERE p.graph_name = k.graph_name AND p.coordinate = k.coordinate
                       AND p.choice = k.choice AND p.bound = k.bound AND p.position = k.position
                       AND p.hop = e.position - 1))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_key r
+   AND (EXISTS (SELECT 1 FROM graphitron_path_element_unresolved r
                     WHERE r.graph_name = e.graph_name AND r.source_name = e.source_name
                       AND r.source_line = e.source_line AND r.source_column = e.source_column)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_table r
+        OR NOT EXISTS (SELECT 1 FROM graphitron_path_element_key r
                     WHERE r.graph_name = e.graph_name AND r.source_name = e.source_name
                       AND r.source_line = e.source_line AND r.source_column = e.source_column)
+           AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_table r
+                    WHERE r.graph_name = e.graph_name AND r.source_name = e.source_name
+                      AND r.source_line = e.source_line AND r.source_column = e.source_column))
    AND NOT EXISTS (SELECT 1 FROM graphql_ast_entry ae
                      JOIN graphitron_ast_code_reference_entry c
                        ON c.graph_name = ae.graph_name AND c.source_name = ae.source_name

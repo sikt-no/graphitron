@@ -767,6 +767,9 @@ type Query {
     # Two independent IN lists would also return the pairs no element names, which the seed
     # rows separate. Nested in a filter input, and as the argument itself.
     filmActorsByPairs(filter: FilmActorPairFilter): [FilmActor!]!
+    # A filter's path by a primary key's columns, the element naming the key and the table.
+    filmActorsByFilmTitle(title: String @field(name: "title") @reference(path: [{key: "film_pkey", table: "film"}])): [FilmActor!]!
+        @defaultOrder(primaryKey: true)
     filmActorsByPairList(pairs: [FilmActorPairInput]): [FilmActor!]!
     # The same row-IN, its element fields all reaching their columns through one @reference
     # path: one correlated EXISTS over the path, comparing the reached row against the
@@ -3990,6 +3993,12 @@ type Actor implements Searchable @table(name: "actor") {
     actorId:   Int!    @field(name: "ACTOR_ID")
     firstName: String! @field(name: "FIRST_NAME")
     lastName:  String! @field(name: "LAST_NAME")
+    # From a routine's result, which holds a film_id and declares no key, to inventory by film's
+    # primary key: neither the result nor inventory is the key's own table.
+    filmCopies(minLength: Int!): [Inventory!]!
+        @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+        @reference(path: [{key: "film_pkey", table: "inventory"}])
+        @defaultOrder(primaryKey: true)
     # R435: correlated child-positioned @routine — the single-node chain whose implicit head is
     # the parent's table. pActorId binds to the parent row's actor_id column, pMinLength to a
     # GraphQL argument, both named in argMapping; the mixed call emits the routine's
@@ -4322,6 +4331,12 @@ type FilmActor implements Node @table(name: "film_actor") {
     # service return carried no multiset column here and the actor fetcher threw "Field actor is
     # not contained in row type"; the lift re-projects through FilmActor.$project so it resolves.
     actor:   Actor @reference(path: [{key: "film_actor_actor_id_fkey"}])
+    # film's primary key joining two tables that each hold a film_id, neither of them film: read
+    # inline and batched, through a second step, and to film itself.
+    copies: [Inventory!]! @reference(path: [{key: "film_pkey"}]) @defaultOrder(primaryKey: true)
+    copiesSplit: [Inventory!]! @splitQuery @reference(path: [{key: "film_pkey"}]) @defaultOrder(primaryKey: true)
+    filmByPrimaryKey: Film @reference(path: [{key: "film_pkey"}])
+    filmLanguage: Language @reference(path: [{key: "film_pkey", table: "film"}, {key: "film_language_id_fkey", table: "language"}])
     # The counts of this cast entry's actor, batched on film_actor's composite key, which the
     # @condition takes whole as $parentKeys.
     categoryFilmCounts: [ActorCategoryFilmCount!]! @splitQuery

@@ -111,6 +111,9 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   CONDITION_NO_OVERLOAD_FOR_PAIR, staff to address
   CONDITION_OVERLOAD_TIE,         "customer to address: tiedAddress(Customer, Table<?>), tiedAddress(Table<?>, Address)"
   NO_ROUTE_FROM_DEPARTURE,        "the condition's second parameter takes any table, so the path does not say where it arrives; type the parameter with the table it joins to"
+  NO_ROUTE_FROM_DEPARTURE,        "film_pkey is a primary key, which does not say where the path goes; write the table beside it"
+  NO_ROUTE_FROM_DEPARTURE,        "film_pkey joins each row of public.film to itself, which only a path of one element on a field returning one row of a type bound to a table does"
+  NO_ROUTE_FROM_DEPARTURE,        "language_pkey joins each row of public.language to itself, which only a path of one element on a field returning one row of a type bound to a table does"
   REFERENCE_WITHOUT_TARGET_TABLE, Person
   ROUTE_AMBIGUOUS,                public.language to public.film by film_language_id_fkey or film_original_language_id_fkey
   """)

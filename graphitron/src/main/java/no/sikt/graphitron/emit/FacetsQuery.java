@@ -86,7 +86,7 @@ public final class FacetsQuery {
 
     /**
      * One step a facet's path takes: the table it leaves and the one it reaches, the foreign key it
-     * rides or the primary key it joins a row to itself on, {@code null} for a step a condition method
+     * rides or the primary key it joins by the columns of, {@code null} for a step a condition method
      * joins alone, its column pairs, and the condition method it joins by or narrows its join with,
      * {@code null} where it has none.
      */
@@ -158,7 +158,7 @@ public final class FacetsQuery {
     /**
      * The steps each facet's filter occurrence's path takes from the table its field reads, by that
      * occurrence, in step order: the tables each leaves and reaches, the foreign key it rides, written
-     * or inferred, or the primary key it joins a row to itself on, its column pairs, and its condition
+     * or inferred, or the primary key it joins by the columns of, its column pairs, and its condition
      * method.
      */
     private static Map<String, List<FacetStep>> facetSteps(StoreHandle store) {

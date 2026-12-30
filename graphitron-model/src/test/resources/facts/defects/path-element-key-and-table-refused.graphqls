@@ -1,0 +1,135 @@
+# A path element naming a key and a table where one of them names nothing, or the two contradict. The
+# element is refused rather than walked by the one that holds: a name nothing answers is
+# ELEMENT_UNRESOLVED with that name, whatever the other names; a foreign key leading to another table
+# than the named one, and a primary key one of whose columns either table lacks, have no move,
+# NO_ROUTE_FROM_DEPARTURE. A sort key's path is judged alike, in its own codes.
+
+type Actor @table(name: "actor") {
+  firstName: String @field(name: "first_name")
+}
+
+type Language @table(name: "language") {
+  name: String
+  "language holds no film_id, so film's primary key does not leave it."
+  filmByKey: Film @reference(path: [{key: "film_pkey"}])
+  "The key misspelled beside a table one key would lead to."
+  films: [Film!] @reference(path: [{key: "no_such_fkey", table: "inventory"}])
+}
+
+type Store @table(name: "store") {
+  storeId: Int @field(name: "store_id")
+}
+
+type Inventory @table(name: "inventory") {
+  inventoryId: Int @field(name: "inventory_id")
+}
+
+type Film @table(name: "film") {
+  title: String
+  "The key misspelled, the table reached by one foreign key were it not."
+  copies: [Inventory!] @reference(path: [{key: "no_such", table: "inventory"}])
+  "The table misspelled beside a key that would reach the target."
+  language: Language @reference(path: [{key: "film_language_id_fkey", table: "langauge"}])
+  "Both misspelled: the key is named."
+  original: Language @reference(path: [{key: "no_such_either", table: "langauge"}])
+  "The key leads to language."
+  actors: [Actor!] @reference(path: [{key: "film_language_id_fkey", table: "actor"}])
+  "The key leads to inventory, and is ridden from the table it references."
+  stores: [Store!] @reference(path: [{key: "inventory_film_id_fkey", table: "store"}])
+  "film_id is not a column of language."
+  byOwnKey: Language @reference(path: [{key: "film_pkey", table: "language"}])
+  "The same, the table being the target's."
+  byOwnKeyUnnamed: Language @reference(path: [{key: "film_pkey"}])
+  "In the middle of a path naming no table, a primary key says nowhere to land."
+  unnamedMiddle: [Store!] @reference(path: [{key: "film_pkey"}, {key: "inventory_store_id_fkey"}])
+  "A scalar's path lands on no table of its own type, so its last element is no different."
+  ownTitle: String @field(name: "title") @reference(path: [{key: "film_pkey"}])
+  "A row joined to itself reads that row, so not on a list."
+  selves: [Film!] @reference(path: [{key: "film_pkey", table: "film"}])
+  "A table misspelled beside a primary key."
+  self: Film @reference(path: [{key: "film_pkey", table: "flim"}])
+  "A key misspelled beside a condition that would reach the target alone."
+  addressed: Address @reference(path: [{key: "no_such_with_condition", condition: {className: "no.sikt.graphitron.rewrite.test.conditions.PathRulesFixtures", method: "tiedAddress"}}])
+}
+
+type Address @table(name: "address") {
+  addressId: Int @field(name: "address_id")
+}
+
+type Query {
+  "An argument's path joining a row to itself, and one saying nowhere to land."
+  filmsByOwnTitle(title: String @field(name: "title") @reference(path: [{key: "film_pkey", table: "film"}]),
+    name: String @field(name: "title") @reference(path: [{key: "film_pkey"}])): [Film!] @defaultOrder(primaryKey: true)
+  languages: [Language!]
+  "A sort key's path landing on another table than the one named."
+  films: [Film!] @defaultOrder(fields: [
+    {name: "name", path: [{key: "film_language_id_fkey", table: "actor"}]}, {name: "film_id"}])
+  "And one naming a table nothing answers beside a key that holds."
+  filmsByLanguage: [Film!] @defaultOrder(fields: [
+    {name: "name", path: [{key: "film_language_id_fkey", table: "langauge"}]}, {name: "film_id"}])
+  "And one naming a key nothing answers beside a table that holds."
+  filmsByMisspelledKey: [Film!] @defaultOrder(fields: [
+    {name: "name", path: [{key: "no_such_sort_key", table: "language"}]}, {name: "film_id"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                    coordinate
+  ELEMENT_UNRESOLVED,      Film.addressed
+  ELEMENT_UNRESOLVED,      Film.copies
+  ELEMENT_UNRESOLVED,      Film.language
+  ELEMENT_UNRESOLVED,      Film.original
+  ELEMENT_UNRESOLVED,      Film.self
+  ELEMENT_UNRESOLVED,      Language.films
+  ELEMENT_UNRESOLVED,      Query.filmsByLanguage
+  ELEMENT_UNRESOLVED,      Query.filmsByMisspelledKey
+  NO_ROUTE_FROM_DEPARTURE, Film.actors
+  NO_ROUTE_FROM_DEPARTURE, Film.byOwnKey
+  NO_ROUTE_FROM_DEPARTURE, Film.byOwnKeyUnnamed
+  NO_ROUTE_FROM_DEPARTURE, Film.ownTitle
+  NO_ROUTE_FROM_DEPARTURE, Film.selves
+  NO_ROUTE_FROM_DEPARTURE, Film.stores
+  NO_ROUTE_FROM_DEPARTURE, Film.unnamedMiddle
+  NO_ROUTE_FROM_DEPARTURE, Language.filmByKey
+  NO_ROUTE_FROM_DEPARTURE, Query.filmsByOwnTitle(name:)
+  NO_ROUTE_FROM_DEPARTURE, Query.filmsByOwnTitle(title:)
+  SORT_KEY_PATH_UNRESOLVED, Query.films
+  """)
+
+# The detail says which name was not found, or where the key leads and what a table lacks.
+extend schema @expectEquals(relation: "graphitron_defect_detail",
+    where: "code IN ('ELEMENT_UNRESOLVED', 'NO_ROUTE_FROM_DEPARTURE', 'SORT_KEY_PATH_UNRESOLVED')", rows: """
+  code,                     detail
+  ELEMENT_UNRESOLVED,       flim
+  ELEMENT_UNRESOLVED,       langauge
+  ELEMENT_UNRESOLVED,       langauge
+  ELEMENT_UNRESOLVED,       no_such
+  ELEMENT_UNRESOLVED,       no_such_either
+  ELEMENT_UNRESOLVED,       no_such_fkey
+  ELEMENT_UNRESOLVED,       no_such_sort_key
+  ELEMENT_UNRESOLVED,       no_such_with_condition
+  NO_ROUTE_FROM_DEPARTURE,  "film_language_id_fkey leads from public.film to public.language, not to public.actor"
+  NO_ROUTE_FROM_DEPARTURE,  "film_pkey joins on film_id, which public.language does not have"
+  NO_ROUTE_FROM_DEPARTURE,  "film_pkey joins on film_id, which public.language does not have"
+  NO_ROUTE_FROM_DEPARTURE,  "film_pkey joins on film_id, which public.language does not have"
+  NO_ROUTE_FROM_DEPARTURE,  "film_pkey is a primary key, which does not say where the path goes; write the table beside it"
+  NO_ROUTE_FROM_DEPARTURE,  "film_pkey is a primary key, which does not say where the path goes; write the table beside it"
+  NO_ROUTE_FROM_DEPARTURE,  "film_pkey is a primary key, which does not say where the path goes; write the table beside it"
+  NO_ROUTE_FROM_DEPARTURE,  "film_pkey joins each row of public.film to itself, which only a path of one element on a field returning one row of a type bound to a table does"
+  NO_ROUTE_FROM_DEPARTURE,  "film_pkey joins each row of public.film to itself, which only a path of one element on a field returning one row of a type bound to a table does"
+  NO_ROUTE_FROM_DEPARTURE,  "inventory_film_id_fkey leads from public.film to public.inventory, not to public.store"
+  SORT_KEY_PATH_UNRESOLVED, film_language_id_fkey
+  """)
+
+# Each name nothing answers, a key and a table apart, so an element misspelling both has two rows.
+extend schema @expectEquals(relation: "graphitron_path_element_unresolved", rows: """
+  part,  spelling
+  KEY,   no_such
+  KEY,   no_such_either
+  KEY,   no_such_fkey
+  KEY,   no_such_sort_key
+  KEY,   no_such_with_condition
+  TABLE, flim
+  TABLE, langauge
+  TABLE, langauge
+  TABLE, langauge
+  """)

@@ -23,6 +23,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIMED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETER_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
@@ -78,8 +79,9 @@ public final class ReferencePathFanout {
          */
         UNDECIDABLE_CONDITION_HOP,
         /**
-         * One of the two steps joins by matched names, from a table-valued function's result, which
-         * declares no constraint to read, or onto a table's own primary key.
+         * One of the two steps joins by matched names, from a table-valued function's result or onto
+         * a table's own primary key, or the step leaving such a result joins by a primary key named
+         * for it: the result declares no constraint to read.
          */
         UNDECIDABLE_NAME_MATCH_HOP
     }
@@ -158,7 +160,8 @@ public final class ReferencePathFanout {
         if (pair.enterVia().equals("CONDITION") || pair.leaveVia().equals("CONDITION")) {
             return new Judged(Verdict.UNDECIDABLE_CONDITION_HOP, null);
         }
-        if (pair.enterVia().equals("NAME_MATCH") || pair.leaveVia().equals("NAME_MATCH")) {
+        if (pair.enterVia().equals("NAME_MATCH") || pair.leaveVia().equals("NAME_MATCH")
+                || pair.enterVia().equals("ROUTINE") && pair.leaveVia().equals("KEY")) {
             return new Judged(Verdict.UNDECIDABLE_NAME_MATCH_HOP, null);
         }
         return keys.entrySet().stream()
@@ -227,12 +230,16 @@ public final class ReferencePathFanout {
     private static org.jooq.Field<String> via(no.sikt.graphitron.model.tables.GraphitronJoinPathStep s) {
         var r = GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
         var k = GRAPHITRON_JOIN_PATH_STEP_KEY;
+        var pk = GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
         var sc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
         return when(exists(selectOne().from(r).where(r.GRAPH_NAME.eq(s.GRAPH_NAME),
                 r.COORDINATE.eq(s.COORDINATE), r.TARGET_TYPE.eq(s.TARGET_TYPE), r.POSITION.eq(s.POSITION))),
                 inline("ROUTINE"))
             .when(exists(selectOne().from(k).where(k.GRAPH_NAME.eq(s.GRAPH_NAME),
-                k.COORDINATE.eq(s.COORDINATE), k.TARGET_TYPE.eq(s.TARGET_TYPE), k.POSITION.eq(s.POSITION))),
+                k.COORDINATE.eq(s.COORDINATE), k.TARGET_TYPE.eq(s.TARGET_TYPE), k.POSITION.eq(s.POSITION)))
+                .or(exists(selectOne().from(pk).where(pk.GRAPH_NAME.eq(s.GRAPH_NAME),
+                    pk.COORDINATE.eq(s.COORDINATE), pk.TARGET_TYPE.eq(s.TARGET_TYPE),
+                    pk.POSITION.eq(s.POSITION)))),
                 inline("KEY"))
             .when(exists(selectOne().from(sc).where(sc.GRAPH_NAME.eq(s.GRAPH_NAME),
                 sc.COORDINATE.eq(s.COORDINATE), sc.TARGET_TYPE.eq(s.TARGET_TYPE), sc.POSITION.eq(s.POSITION))),

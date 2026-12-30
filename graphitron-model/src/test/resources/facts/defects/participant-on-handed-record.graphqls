@@ -9,6 +9,8 @@ union Related = Film | Inventory
 # The near miss: a union every member of which a key reaches.
 union Held = Inventory
 
+# A member's own path joins no row to itself, which only a @reference on a field of one table-bound type
+# does, so the key is refused where it is written too.
 # A path an interface's field writes is not followed on the type implementing it.
 interface HasRelated { inherited: Related @referenceFor(type: "Film", path: [{key: "film_pkey"}]) }
 
@@ -36,6 +38,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED, FilmResult.inherited
   PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED, FilmResult.related
   PARTICIPANT_ON_HANDED_RECORD_UNSUPPORTED, Shelf.film
+  NO_ROUTE_FROM_DEPARTURE,                  HasRelated.inherited
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail",

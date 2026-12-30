@@ -266,6 +266,9 @@ class SupertypeSignatureGateTest {
         // which only a written key states; no relation is owed for it, a written subtype per kind of
         // key keeping its own foreign key into the catalog.
         Set.of("graphitron_path_element_written_key", "graphitron_path_element_written_primary_key"),
+        // Unrelated: one names a part of an element and its spelling, the other a slot of a declared
+        // element, and they share only the types of their columns.
+        Set.of("graphitron_element_slot", "graphitron_path_element_unresolved"),
         // The legacy key-columns array is a second positional list of a table's columns, the same
         // payload as the current one under the same key.
         // The tenant column names one column of a table, as each of these names its columns, keyed

@@ -1,0 +1,126 @@
+# A path element naming a key and a table: both hold. A foreign key is ridden so it lands on the named
+# table. A primary key joins the table the path stands at to the named one where both hold its columns
+# by name, and neither need be the key's own table; naming no table, a last element lands on the table
+# the field's type is bound to. film_actor and inventory each hold a film_id, so film_pkey joins them
+# though it is film's.
+
+type Language @table(name: "language") {
+  "The foreign key toward the table holding it, which is the named one."
+  films: [Film!] @reference(path: [{key: "film_language_id_fkey", table: "film"}])
+}
+
+type Inventory @table(name: "inventory") {
+  inventoryId: Int @field(name: "inventory_id")
+}
+
+type Store @table(name: "store") {
+  storeId: Int @field(name: "store_id")
+}
+
+type Film @table(name: "film") {
+  title: String
+  "The foreign key away from the table holding it, landing on the named one."
+  language: Language @reference(path: [{key: "film_language_id_fkey", table: "language"}])
+  "The key's own table named beside it: each row joined to itself."
+  self: Film @reference(path: [{key: "film_pkey", table: "film"}])
+}
+
+type FilmActor @table(name: "film_actor") {
+  "The key's own table at the far end: one film."
+  film: Film @reference(path: [{key: "film_pkey"}])
+  "Neither end the key's own table: several copies."
+  copies: [Inventory!] @reference(path: [{key: "film_pkey"}])
+  "The same in the middle of a path, where the element names the table."
+  stores: [Store!] @reference(path: [{key: "film_pkey", table: "inventory"}, {key: "inventory_store_id_fkey", table: "store"}])
+}
+
+type Actor @table(name: "actor") {
+  "From a routine's result, which holds a film_id and declares no key."
+  copiesOfFilms(minLength: Int!): [Inventory!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{key: "film_pkey", table: "inventory"}])
+}
+
+"dup_one and dup_two each name their key into gizmo dup_gizmo_fk; the table beside it tells them apart."
+type Gizmo @table(name: "multischema_a.gizmo") {
+  dups: [DupOne!] @reference(path: [{key: "dup_gizmo_fk", table: "multischema_a.dup_one"}])
+}
+
+type DupOne @table(name: "multischema_a.dup_one") { gizmoId: Int @field(name: "gizmo_id") }
+
+"multischema_b has an event of its own, which the step after the first does not mistake it for."
+type Note @table(name: "multischema_a.note") {
+  eventLogs: [EventLog!]
+    @reference(path: [{key: "note_event_fk"}, {key: "multischema_a.event_pkey", table: "multischema_a.event_log"}])
+}
+
+type EventLog @table(name: "multischema_a.event_log") { note: String }
+
+type Query {
+  gizmos: [Gizmo!]
+  notes: [Note!]
+  languages: [Language!]
+  actors: [Actor!]
+  "An argument's path, on the same terms."
+  filmActors(title: String @field(name: "title") @reference(path: [{key: "film_pkey", table: "film"}])): [FilmActor!]
+  "A sort key's path, whose element names both."
+  films: [Film!] @defaultOrder(fields: [
+    {name: "name", path: [{key: "film_language_id_fkey", table: "language"}]}, {name: "film_id"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_join_path_step", rows: """
+  coordinate,               target_type, position, from_table,      to_table
+  Actor.copiesOfFilms,      Inventory,   0,        actor,           films_for_actor
+  Actor.copiesOfFilms,      Inventory,   1,        films_for_actor, inventory
+  Film.language,            Language,    0,        film,            language
+  Film.self,                Film,        0,        film,            film
+  FilmActor.copies,         Inventory,   0,        film_actor,      inventory
+  FilmActor.film,           Film,        0,        film_actor,      film
+  FilmActor.stores,         Store,       0,        film_actor,      inventory
+  FilmActor.stores,         Store,       1,        inventory,       store
+  Gizmo.dups,               DupOne,      0,        gizmo,           dup_one
+  Language.films,           Film,        0,        language,        film
+  Note.eventLogs,           EventLog,    0,        note,            event
+  Note.eventLogs,           EventLog,    1,        event,           event_log
+  Query.filmActors(title:), FilmActor,   0,        film_actor,      film
+  """)
+
+# The key is film's whichever tables it joins.
+extend schema @expectEquals(relation: "graphitron_join_path_step_primary_key", rows: """
+  coordinate,               position, table_name
+  Actor.copiesOfFilms,      1,        film
+  Film.self,                0,        film
+  FilmActor.copies,         0,        film
+  FilmActor.film,           0,        film
+  FilmActor.stores,         0,        film
+  Note.eventLogs,           1,        event
+  Query.filmActors(title:), 0,        film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_column",
+    where: "coordinate IN ('Actor.copiesOfFilms', 'FilmActor.copies')", rows: """
+  coordinate,          position, ordinal, from_table,      from_column, to_table,  to_column
+  Actor.copiesOfFilms, 1,        0,       films_for_actor, film_id,     inventory, film_id
+  FilmActor.copies,    0,        0,       film_actor,      film_id,     inventory, film_id
+  """)
+
+# One row where the landing's columns hold a key of it, film_id being film's; several otherwise.
+extend schema @expectEquals(relation: "graphitron_join_path_step_reach", rows: """
+  coordinate,               position, reach_reason
+  Actor.copiesOfFilms,      0,        ROUTINE
+  Actor.copiesOfFilms,      1,        KEY_MANY
+  Film.language,            0,        KEY_ONE
+  Film.self,                0,        KEY_ONE
+  FilmActor.copies,         0,        KEY_MANY
+  FilmActor.film,           0,        KEY_ONE
+  FilmActor.stores,         0,        KEY_MANY
+  FilmActor.stores,         1,        KEY_ONE
+  Gizmo.dups,               0,        KEY_MANY
+  Language.films,           0,        KEY_MANY
+  Note.eventLogs,           0,        KEY_ONE
+  Note.eventLogs,           1,        KEY_MANY
+  Query.filmActors(title:), 0,        KEY_ONE
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_path_element_unresolved")
+extend schema @assertEmpty(relation: "graphitron_entry_defect")

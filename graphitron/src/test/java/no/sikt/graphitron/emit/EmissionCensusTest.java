@@ -230,6 +230,7 @@ class EmissionCensusTest {
             "Query.customersInCityTwice customer", "Query.customersLivingWith customer", "Query.customersOfPrincipal customer", "Query.customersSeenByUser customer",
             "Query.endorsementsByNodeId film_endorsement", "Query.eventsTitled jti_event", "Query.fanItem fan_base",
             "Query.filmActorBySingularCompositeNodeId film_actor", "Query.filmActorsByCompositeNodeIds film_actor",
+                "Query.filmActorsByFilmTitle film_actor",
             "Query.filmActorsByNullableNodeIds film_actor", "Query.filmActorsByPairList film_actor",
             "Query.filmActorsByPairs film_actor", "Query.filmActorsFaceted film_actor", "Query.films film",
             "Query.filmsByBridgedActorFirstName film", "Query.filmsByCastNames film",
@@ -441,6 +442,7 @@ class EmissionCensusTest {
                 "Film.inlineBundle.actorsByKey", "Film.inlineBundle.actorsByKeyViaJunctionCondition",
                 "Film.inlineBundle.language", "Film.inlineBundle.languageFiltered", "Film.original.language",
                 "Film.sameRow", "Film.sameRowNested.row", "Film.spoken.language", "FilmActor.actor",
+                "FilmActor.filmByPrimaryKey", "FilmActor.filmLanguage",
                 "FilmSameRow.film", "FilmSameRow.language", "HostLabelsWithFilms.languageFilms",
                 "Language.filmByKey", "Language.filmsByMixedFilter", "Language.filmsInlineByOriginalLanguage",
                 "Language.filmsInlineByOriginalLanguageDesc", "PivotNestingHost.labelsWithFilms",
@@ -448,7 +450,7 @@ class EmissionCensusTest {
                 "Store.customersByFirstName", "Store.customersByNodeId", "Store.customersByOccupant",
                 "Store.customersFirstN"))
             // The child @routine lists, each stepping by a table-valued routine.
-            .containsEntry("ROUTINE_STEP", List.of("Actor.filmCards", "Actor.films", "Actor.filmsNested",
+            .containsEntry("ROUTINE_STEP", List.of("Actor.filmCards", "Actor.filmCopies", "Actor.films", "Actor.filmsNested",
                 "Actor.recentFilms", "Actor.recentFilmsInferred", "Film.castFilms", "Film.castRecentFilms"))
             .containsEntry("SCALAR_PATH", List.of("Customer.addressNodeId"))
             .containsOnlyKeys("CALLEE_NOT_EMITTED", "ROUTINE_STEP", "SCALAR_PATH");
@@ -568,7 +570,7 @@ class EmissionCensusTest {
                 "Film.castCategoryFilmCounts", "Film.filmContent", "Film.filmContentByPrefix",
                 "Film.filmContentTitled", "Film.filmContents", "Film.filmContentsByFilmTitle",
                 "Film.filmContentsConnection", "Film.filmContentsFaceted", "Film.info.cast",
-                "Film.info.castFaceted", "Film.sameRowSplit", "Film.soleInventory", "Film.stock.items", "FilmActor.categoryFilmCounts", "FilmInventory.films",
+                "Film.info.castFaceted", "Film.sameRowSplit", "Film.soleInventory", "Film.stock.items", "FilmActor.categoryFilmCounts", "FilmActor.copiesSplit", "FilmInventory.films",
                 "Inventory.filmCardData.film", "Inventory.filmCardDataMaybeMissing.film", "Language.films",
                 "Language.filmsByMixedFilterSplit", "Language.filmsByOriginalLanguage",
                 "Language.filmsByRentalRate", "Language.filmsListByOriginalLanguage", "Language.filmsLoad",
@@ -726,6 +728,7 @@ class EmissionCensusTest {
                 "Query.customersSeenByUser", "Query.divergedRefChildren", "Query.divergedRefOrgs",
                 "Query.endorsementsByNodeId", "Query.entries", "Query.eventStreams", "Query.eventsTitled", "Query.fanItem", "Query.filmActorByNodeId",
                 "Query.filmActorBySingularCompositeNodeId", "Query.filmActorsByCompositeNodeIds",
+                "Query.filmActorsByFilmTitle",
                 "Query.filmActorsByIdKey", "Query.filmActorsByKey", "Query.filmActorsByNullableNodeIds", "Query.filmActorsByPairList",
                 "Query.filmActorsByPairs", "Query.filmActorsFaceted", "Query.filmById", "Query.filmSameRows",
                 "Query.films", "Query.filmsByBridgedActorFirstName", "Query.filmsByCastNames",
@@ -874,6 +877,7 @@ class EmissionCensusTest {
                 "public_.FanDetailOrders#fanAlpha$details", "public_.FanDetailOrders#fanBeta$details",
                 "public_.FanDetailOrders#fanItem$details", "public_.FanMarkOrders#fanAlpha$marks",
                 "public_.FanMarkOrders#fanBeta$marks", "public_.FanOwnerOrders#tableKey",
+                "public_.FilmActorOrders#query$filmActorsByFilmTitle",
                 "public_.FilmActorOrders#query$filmActorsFaceted", "public_.FilmActorOrders#tableKey",
                 "public_.FilmCategoryOrders#tableKey", "public_.FilmEndorsementOrders#tableKey",
                 "public_.FilmOrders#actor$recentFilms", "public_.FilmOrders#actor$recentFilmsInferred",
@@ -916,7 +920,9 @@ class EmissionCensusTest {
                 "public_.FilmsForActorOrders#actorFilmRateSort$RENTAL_RATE",
                 "public_.FilmsForActorOrders#actorFilmSort$FILM_ID", "public_.FilmsForActorOrders#actorFilmSort$TITLE",
                 "public_.FilmsForActorOrders#film$castFilms", "public_.FilmsForActorOrders#query$actorFilmsFiltered",
-                "public_.FilmsForActorOrders#query$filmsForActorByRentalRate", "public_.InventoryOrders#film$Length",
+                "public_.FilmsForActorOrders#query$filmsForActorByRentalRate", "public_.InventoryOrders#actor$filmCopies",
+                "public_.InventoryOrders#film$Length",
+                "public_.InventoryOrders#filmActor$copies", "public_.InventoryOrders#filmActor$copiesSplit",
                 "public_.InventoryOrders#filmDetailsCarrier$inventories", "public_.InventoryOrders#stockSheet$items",
                 "public_.InventoryOrders#tableKey",
                 "public_.JtiEntryOrders#tableKey", "public_.JtiEventOrders#eventStream$eventsByTitle", "public_.JtiEventOrders#tableKey",
@@ -1006,6 +1012,7 @@ class EmissionCensusTest {
                 "Query.divergedRefChildren query$divergedRefChildren", "Query.divergedRefOrgs query$divergedRefOrgs",
                 "Query.endorsementsByNodeId tableKey", "Query.entries tableKey", "Query.eventStreams tableKey", "Query.eventsTitled tableKey",
                 "Query.filmActorBySingularCompositeNodeId tableKey", "Query.filmActorsByCompositeNodeIds tableKey",
+                "Query.filmActorsByFilmTitle query$filmActorsByFilmTitle",
                 "Query.filmActorsByNullableNodeIds tableKey", "Query.filmActorsByPairList tableKey",
                 "Query.filmActorsByPairs tableKey", "Query.filmActorsFaceted query$filmActorsFaceted",
                 "Query.filmSameRows tableKey", "Query.films tableKey", "Query.filmsByBridgedActorFirstName tableKey",

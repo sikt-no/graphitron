@@ -2,8 +2,10 @@
 -- calling a table-valued routine reaches the set the call returns. A step riding a foreign key,
 -- written or inferred, reaches as sql_referential_constraint_reach states that key does the way the
 -- step rode it: forward where it leaves on the key's own columns, backward otherwise. A step riding a
--- table's primary key to itself, or a table's primary key matched by name out of a routine's result,
--- reaches one row. Every other step is joined by a condition alone and reaches what the condition
+-- table's primary key matched by name out of a routine's result reaches one row, and one riding a
+-- primary key the element names reaches one where the columns it joins on hold a primary or unique key
+-- of the table it lands on, as a key joining its own table's rows to themselves does, and several
+-- otherwise. Every other step is joined by a condition alone and reaches what the condition
 -- lets through, which the catalog cannot judge, whether or not one of its overloads settled into a
 -- graphitron_join_path_step_method row: a condition that settles on none is its own defect, and the
 -- step is no less a condition's. A condition beside a key leaves the reason the key's. A step riding
@@ -20,7 +22,22 @@ SELECT s.graph_name, s.coordinate, s.target_type, s.position,
          WHEN EXISTS (SELECT 1 FROM graphitron_join_path_step_primary_key pk
                        WHERE pk.graph_name = s.graph_name AND pk.coordinate = s.coordinate
                          AND pk.target_type = s.target_type AND pk.position = s.position)
-           OR EXISTS (SELECT 1 FROM graphitron_join_path_step_matched_key mk
+           THEN CASE WHEN EXISTS (
+                      SELECT 1 FROM sql_constraint u
+                       WHERE u.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
+                         AND u.source_name = s.to_source_name AND u.table_schema = s.to_schema
+                         AND u.table_name = s.to_table
+                         AND NOT EXISTS (
+                           SELECT 1 FROM sql_constraint_column uc
+                            WHERE uc.source_name = u.source_name AND uc.table_schema = u.table_schema
+                              AND uc.table_name = u.table_name AND uc.constraint_name = u.constraint_name
+                              AND NOT EXISTS (
+                                SELECT 1 FROM graphitron_join_path_step_column sc
+                                 WHERE sc.graph_name = s.graph_name AND sc.coordinate = s.coordinate
+                                   AND sc.target_type = s.target_type AND sc.position = s.position
+                                   AND sc.to_column = uc.column_name)))
+                    THEN 'KEY_ONE' ELSE 'KEY_MANY' END
+         WHEN EXISTS (SELECT 1 FROM graphitron_join_path_step_matched_key mk
                        WHERE mk.graph_name = s.graph_name AND mk.coordinate = s.coordinate
                          AND mk.target_type = s.target_type AND mk.position = s.position)
            THEN 'KEY_ONE'

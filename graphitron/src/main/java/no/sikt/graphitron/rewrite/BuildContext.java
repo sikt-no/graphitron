@@ -1562,8 +1562,8 @@ class BuildContext {
      * the primary key of the table the path starts on, the identity self-join that reads the
      * parent's own row ({@link On.Keying.PrimaryKey}). The element is admitted only where the site
      * can carry it: a field of a {@code @table} type returning a table-bound type, which is the one
-     * caller passing {@code true}. Every other site parses with it off, so the element is a
-     * rejection there; within an opted-in site {@link #parsePathElement} further requires the
+     * caller passing {@code true}. Every other site parses with it off, so a row joined
+     * to itself is a rejection there; within an opted-in site {@link #parsePathElement} further requires the
      * element to be the whole path, the field single-valued and the return table the start table.
      *
      * <p>{@code inferSelfKey} lets an element-less path between a table and itself take the
@@ -2164,9 +2164,9 @@ class BuildContext {
      * <p>{@code fieldName} and {@code stepIndex} are used to compute the step's alias as
      * {@code fieldName + "_" + stepIndex}.
      *
-     * <p>{@code primaryKeyAdmissible} is true when the site opted in to a primary-key
-     * {@code {key:}} element and this element is the path's only one; the {@code key} branch
-     * still requires a single-valued field whose start and return tables are the key's table.
+     * <p>{@code primaryKeyAdmissible} is true when the site opted in to a primary key joining its own
+     * table's rows to themselves and this element is the path's only one; the {@code key} branch
+     * still requires a single-valued field. A primary key joining two tables is taken at every site.
      */
     private void parsePathElement(Map<String, Object> element, String currentSourceSqlName,
             String fieldName, int stepIndex, List<JoinStep> out, List<String> errors, boolean isList,
@@ -2191,19 +2191,21 @@ class BuildContext {
             // same NotInCatalog rejection it produced before the grammar existed.
             var qfk = JooqCatalog.parseQualifiedForeignKeyName(keyName.get())
                 .orElseGet(() -> new JooqCatalog.QualifiedForeignKeyName(Optional.empty(), keyName.get()));
-            // Scope the FK-name lookup by the qualifier (hard, stated intent) and the current source
-            // (soft, derived context) so a constraint name colliding across schemas resolves to this
-            // position's table; a genuine unresolved collision surfaces as a typed Ambiguous
-            // rejection, not a silent hit.
-            var fkLookup = catalog.findForeignKey(qfk.name(), currentSourceSqlName, qfk.schema().orElse(null));
-            // The same spelling may name a table's own primary key: the identity self-join. It is
+            // Scope the FK-name lookup by the qualifier and the table named beside the key (hard, stated
+            // intent) and the current source (soft, derived context) so a constraint name several
+            // tables hold resolves to this position's key; a genuine unresolved collision surfaces as a
+            // typed Ambiguous rejection, not a silent hit.
+            var fkLookup = catalog.findForeignKey(qfk.name(), currentSourceSqlName, qfk.schema().orElse(null),
+                tableName.orElse(null));
+            // The same spelling may name a primary key, joining two tables that both hold its columns,
+            // or its own table's rows to themselves. It is
             // taken where no foreign key on this table answers the name, and a name answering both
             // here is refused rather than silently picked.
             var pkLookup = catalog.findPrimaryKey(qfk.name(), currentSourceSqlName, qfk.schema().orElse(null));
             boolean fkHere = fkLookup instanceof JooqCatalog.ForeignKeyLookup.Resolved fr
                 && (currentSourceSqlName == null || catalog.foreignKeyTouchesTable(fr.fk(), currentSourceSqlName));
             if (pkLookup instanceof JooqCatalog.PrimaryKeyLookup.Resolved pr
-                    && (fkHere || fkLookup instanceof JooqCatalog.ForeignKeyLookup.NotInCatalog
+                    && (!(fkLookup instanceof JooqCatalog.ForeignKeyLookup.Ambiguous)
                                 || primaryKeyOf(pr.key(), currentSourceSqlName))) {
                 if (fkHere && primaryKeyOf(pr.key(), currentSourceSqlName)) {
                     var fk = ((JooqCatalog.ForeignKeyLookup.Resolved) fkLookup).fk();
@@ -2214,6 +2216,25 @@ class BuildContext {
                     return;
                 }
                 if (!fkHere) {
+                    String landing = tableName.orElse(isTerminal ? terminalTargetSqlName : null);
+                    if (landing != null && currentSourceSqlName != null
+                            && !(primaryKeyOf(pr.key(), currentSourceSqlName) && primaryKeyOf(pr.key(), landing))) {
+                        JoinConditionRef pkFilter = null;
+                        if (hasCondition) {
+                            Map<String, Object> condMap = asMap(conditionRaw);
+                            switch (resolveConditionRef(condMap)) {
+                                case ConditionResolution.Failed fail -> { errors.add(fail.message()); return; }
+                                case ConditionResolution.Unresolved u -> {
+                                    errors.add(unresolvedConditionMessage(condMap));
+                                    return;
+                                }
+                                case ConditionResolution.Resolved r -> pkFilter = new JoinConditionRef(r.ref());
+                            }
+                        }
+                        primaryKeyColumnsHop(pr.key(), currentSourceSqlName, landing, fieldName, stepIndex,
+                            pkFilter, out, errors);
+                        return;
+                    }
                     if (hasCondition) {
                         errors.add("key '" + keyName.get() + "' names the primary key of '"
                             + pr.key().getTable().getName() + "', which joins each row to itself;"
@@ -2384,9 +2405,56 @@ class BuildContext {
     }
 
     /**
+     * The hop a {@code {key:}} element naming a primary key takes between two tables that both hold the
+     * key's columns by name, neither of which need be the key's own: each pair is the two tables'
+     * columns of one key column's name, in key order. A table lacking one of them is the store's
+     * {@code NO_ROUTE_FROM_DEPARTURE}, refused before the walk reads the path.
+     */
+    private void primaryKeyColumnsHop(org.jooq.UniqueKey<?> pk, String sourceSqlName, String landingSqlName,
+            String fieldName, int stepIndex, JoinConditionRef whereFilter, List<JoinStep> out,
+            List<String> errors) {
+        var ends = new ArrayList<TableRef>(2);
+        // The table the element before landed on is already resolved, whatever schemas share its name.
+        if (!out.isEmpty() && out.getLast() instanceof JoinStep.HasTargetTable before) {
+            ends.add(before.targetTable());
+        }
+        for (String end : ends.isEmpty() ? List.of(sourceSqlName, landingSqlName) : List.of(landingSqlName)) {
+            var resolution = catalog.findTable(end);
+            if (!(resolution instanceof JooqCatalog.TableResolution.Resolved resolved)) {
+                errors.add(unknownTableRejection(resolution, end).message());
+                return;
+            }
+            ends.add(resolved.entry().toTableRef(end));
+        }
+        var slots = new ArrayList<JoinSlot.FkSlot>();
+        for (var keyColumn : pk.getFields()) {
+            var pair = ends.stream().map(t -> t.allColumns().stream()
+                .filter(c -> c.sqlName().equalsIgnoreCase(keyColumn.getName())).findFirst()).toList();
+            if (pair.stream().anyMatch(Optional::isEmpty)) {
+                // After an earlier element of the path failed, the source stood on is stale; that
+                // element's error is the one to report.
+                if (!errors.isEmpty()) {
+                    return;
+                }
+                throw new IllegalStateException("key '" + pk.getName() + "' on '" + fieldName + "' joins on '"
+                    + keyColumn.getName() + "', which '" + sourceSqlName + "' or '" + landingSqlName
+                    + "' does not have, which the store refuses as NO_ROUTE_FROM_DEPARTURE before the walk"
+                    + " reads it");
+            }
+            slots.add(new JoinSlot.FkSlot(pair.get(0).get(), pair.get(1).get()));
+        }
+        var hop = new JoinStep.Hop(new TableExpr.Catalog(ends.get(1)),
+            new On.ColumnPairs(new On.Keying.PrimaryKey(pk.getName()), slots),
+            ends.get(0), whereFilter, fieldName + "_" + stepIndex);
+        out.add(hop);
+        validateWhereFilterParamTables(hop, errors);
+    }
+
+    /**
      * The identity self-join a {@code {key:}} element naming a table's own primary key resolves
      * to: one hop from the table to itself, pairing every primary-key column with itself in key
-     * order, keyed {@link On.Keying.PrimaryKey}. Admitted only as the whole path of a single-valued
+     * order, keyed {@link On.Keying.PrimaryKey}. A primary key joining any other two
+     * tables is {@link #primaryKeyColumnsHop}'s. Admitted only as the whole path of a single-valued
      * field of a {@code @table} type whose return type is bound to that same table
      * ({@code primaryKeyAdmissible} carries the site and element-count half); every other placement
      * is a rejection naming the rule, so the element answers exactly one question, the parent's own
@@ -2396,7 +2464,7 @@ class BuildContext {
             String fieldName, int stepIndex, boolean isList, String terminalTargetSqlName,
             boolean primaryKeyAdmissible, List<JoinStep> out, List<String> errors) {
         String keyTable = pk.getTable().getName();
-        String rule = "a primary key joins each row to itself, so it is admitted only as the whole"
+        String rule = "a primary key joining each row of its table to itself is admitted only as the whole"
             + " @reference path of a single-valued field whose parent and return type are both bound"
             + " to the key's table";
         String head = "key '" + spelling + "' names the primary key of '" + keyTable + "'";

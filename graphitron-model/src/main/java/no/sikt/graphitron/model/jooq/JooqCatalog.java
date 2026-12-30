@@ -726,8 +726,18 @@ public class JooqCatalog {
      * in PostgreSQL, constraint names are table-scoped) can therefore still land in
      * {@link ForeignKeyLookup.Ambiguous} when the soft scope fails to narrow.
      */
-    @SuppressWarnings("unchecked")
     public ForeignKeyLookup findForeignKey(String name, String sourceSqlName, String schemaScope) {
+        return findForeignKey(name, sourceSqlName, schemaScope, null);
+    }
+
+    /**
+     * {@link #findForeignKey(String, String, String)} for an element that names a table beside the
+     * key: {@code landingSqlName} is hard, stated intent, so of the keys the name answers only those
+     * between {@code sourceSqlName} and that table are candidates. {@code null} where none is named.
+     */
+    @SuppressWarnings("unchecked")
+    public ForeignKeyLookup findForeignKey(String name, String sourceSqlName, String schemaScope,
+                                           String landingSqlName) {
         if (catalog == null) return new ForeignKeyLookup.NotInCatalog();
         List<ForeignKey<?, ?>> bySql = (List<ForeignKey<?, ?>>) (List<?>) catalog.schemaStream()
             .flatMap(schema -> schema.getTables().stream())
@@ -751,6 +761,11 @@ public class JooqCatalog {
             candidates = candidates.stream()
                 .filter(fk -> fk.getTable().getSchema().getName().equalsIgnoreCase(schemaScope))
                 .toList();
+            if (candidates.isEmpty()) return new ForeignKeyLookup.NotInCatalog();
+        }
+        if (sourceSqlName != null && landingSqlName != null) {
+            var between = findForeignKeysBetweenTables(sourceSqlName, landingSqlName);
+            candidates = candidates.stream().filter(between::contains).toList();
             if (candidates.isEmpty()) return new ForeignKeyLookup.NotInCatalog();
         }
         if (sourceSqlName != null) {

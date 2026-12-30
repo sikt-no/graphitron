@@ -72,11 +72,11 @@ public sealed interface On permits On.ColumnPairs, On.Predicate, On.Lateral {
         }
 
         /**
-         * The pairs pair every column of the table's own primary key with itself: an identity
-         * self-join, written as a {@code @reference} path whose only element names the primary
-         * key of the table the path starts on. The parent's row joins to exactly itself, so a
-         * field returning a {@code @table} type on its parent's own table reads the parent's own
-         * row. {@code keyName} is the primary key's SQL name, retained for diagnostics only.
+         * The pairs join the two tables' columns named as a primary key's columns, the key being
+         * one a {@code @reference} path element names and either table's own or neither's. Where
+         * both tables are the key's own, the join is the identity: the parent's row joins to
+         * exactly itself, so a field returning a {@code @table} type on its parent's own table
+         * reads the parent's own row. {@code keyName} is the primary key's SQL name, retained for diagnostics only.
          */
         record PrimaryKey(String keyName) implements Keying {
             public PrimaryKey {

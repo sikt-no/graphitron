@@ -3,8 +3,8 @@
 -- One hop of a key's path: from the table the hop before it landed on, or at the first from the table
 -- the occurrence binds, the one candidate its element offers from there, as graphitron_path_element_key's
 -- subtypes state them and a join path's step reads them. A written foreign key is ridden either way, the
--- way it points where it leaves the table holding it; one inferred from a table the element names is
--- ridden so it lands on that table; a key from a table to itself is one candidate, ridden forward,
+-- way it points where it leaves the table holding it; one the element names a table beside, or one
+-- inferred from that table, is ridden so it lands on that table; a key from a table to itself is one candidate, ridden forward,
 -- the way it points; and a function's result reaches the named table by that table's primary key, its
 -- columns matched by name among the result's, as sql_name_matched_key_column states. A key hop reaches one row as
 -- sql_referential_constraint_reach states the key does ridden that way, a matched one always. An
@@ -68,13 +68,16 @@ SELECT c.graph_name, c.coordinate, c.choice, c.bound, c.position, c.hop,
        AND rr.table_name = rc.table_name AND rr.constraint_name = rc.constraint_name
        AND rr.direction = CASE WHEN rc.source_name = x.from_source_name AND rc.table_schema = x.from_schema
                                 AND rc.table_name = x.from_table THEN 'FORWARD' ELSE 'BACKWARD' END
-     WHERE (pk.kind = 'WRITTEN_FOREIGN_KEY'
+     WHERE (pk.kind = 'WRITTEN_FOREIGN_KEY' AND NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_table_step_entry w
+                                 WHERE w.graph_name = pk.graph_name AND w.source_name = pk.source_name
+                                   AND w.source_line = pk.source_line AND w.source_column = pk.source_column
+                                   AND TRIM(w.table_ref) <> '')
             -- Leaving the table holding it, forward; else leaving the table it references, backward.
             AND ((rc.source_name = x.from_source_name AND rc.table_schema = x.from_schema
                   AND rc.table_name = x.from_table)
                  OR (rc.referenced_source_name = x.from_source_name AND rc.referenced_schema = x.from_schema
                      AND rc.referenced_table = x.from_table)))
-        OR (pk.kind = 'INFERRED_FOREIGN_KEY'
+        OR (pk.kind IN ('WRITTEN_FOREIGN_KEY', 'INFERRED_FOREIGN_KEY')
             AND ((rc.source_name = x.from_source_name AND rc.table_schema = x.from_schema
                   AND rc.table_name = x.from_table
                   AND EXISTS (SELECT 1 FROM graphitron_path_element_table t

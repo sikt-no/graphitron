@@ -1,6 +1,6 @@
 -- Each foreign key between a table an element names and a neighbour, the table either declaring it or
 -- referencing it. A key from the table to itself is one row; which way it is ridden is the reader's.
--- The writer keeps a row only for an element no written key, foreign or primary, is staged for.
+-- An element writing a key: infers none, whether or not the key it names exists.
 SELECT t.graph_name,
        t.source_name,
        t.source_line,
@@ -18,6 +18,10 @@ SELECT t.graph_name,
     ON rc.source_name = t.table_source_name AND rc.table_schema = t.table_schema
    AND rc.table_name = t.table_name
  WHERE t.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_key_step_entry w
+                    WHERE w.graph_name = t.graph_name AND w.source_name = t.source_name
+                      AND w.source_line = t.source_line AND w.source_column = t.source_column
+                      AND TRIM(w.key_ref) <> '')
 UNION
 SELECT t.graph_name,
        t.source_name,
@@ -36,3 +40,7 @@ SELECT t.graph_name,
     ON rc.referenced_source_name = t.table_source_name AND rc.referenced_schema = t.table_schema
    AND rc.referenced_table = t.table_name
  WHERE t.graph_name = ?1
+   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_key_step_entry w
+                    WHERE w.graph_name = t.graph_name AND w.source_name = t.source_name
+                      AND w.source_line = t.source_line AND w.source_column = t.source_column
+                      AND TRIM(w.key_ref) <> '')

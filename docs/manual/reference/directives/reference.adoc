@@ -35,7 +35,7 @@ input ReferenceElement {
 |===
 | Name | Type | Default | Description
 | `table` | `String` | inferred from the field's target type | The jOOQ table identifier for this hop's destination. Overrides the type-level `@table` if both are present.
-| `key` | `String` | inferred when unique | The foreign-key constraint name (matching jOOQ's `Keys` class), or the primary key of the table the path starts on, which joins each row to itself (see <<Joining a row to itself>>). Required when more than one foreign key exists between the source and destination tables for a hop. Accepts a leading schema qualifier (`schema.constraint`) for cross-schema constraint-name collisions; see <<Schema-qualified keys>>.
+| `key` | `String` | inferred when unique | The foreign-key constraint name (matching jOOQ's `Keys` class), or a primary key, which joins two tables that both have its columns (see <<joining-on-a-primary-key>>). Beside a `table`, the key has to lead there (see <<key-and-table>>). Required when more than one foreign key exists between the source and destination tables for a hop. Accepts a leading schema qualifier (`schema.constraint`) for cross-schema constraint-name collisions; see <<Schema-qualified keys>>.
 | `condition` | `ExternalCodeReference` | none | An external Java method that returns a `org.jooq.Condition` to add to the join. Acts as an `ON` condition when neither `table` nor `key` is set, otherwise as an extra `WHERE` constraint on the joined hop. Both `className` and `method` are required: a `condition` naming either one alone is refused as xref:../defects.adoc#condition-without-method[`CONDITION_WITHOUT_METHOD`].
 |===
 
@@ -200,9 +200,40 @@ event: Event @reference(path: [{key: "multischema_a.note_event_fk"}])
 
 The qualifier binds the *FK-holder* (child / referencing) side, the schema whose generated `Keys` class declares the constraint, not the FK target's schema. A qualifier naming a schema that holds no such foreign key is rejected as unresolved; a qualifier that resolves to a foreign key not connected to the current source table is rejected with the same "does not connect" error a wrong bare key gets. Unqualified keys resolve exactly as before; reach for the qualifier only on an actual cross-schema collision.
 
+[#key-and-table]
+== Naming a key and a table
+
+An element may write both `key` and `table`, and then both hold. A foreign key is followed so that it lands on the named table, and the build fails where the key leads somewhere else, where the key does not exist or where the table does not:
+
+[source,graphql]
+----
+type Film @table(name: "film") {
+  language: Language @reference(path: [{key: "film_language_id_fkey", table: "language"}])
+  # refused: the key leads from film to language, not to actor
+  actors: [Actor!] @reference(path: [{key: "film_language_id_fkey", table: "actor"}])
+}
+----
+
+[#joining-on-a-primary-key]
+== Joining on a primary key's columns
+
+A `{key:}` element may name a primary key, by its constraint name or its jOOQ `Keys` constant. It joins the table the path stands at to the next one on the key's columns, matched by name. Every column of the key has to exist in both tables; neither of them has to be the table the key belongs to. A routine's result counts as a table here:
+
+[source,graphql]
+----
+type FilmActor @table(name: "film_actor") {
+  # film_actor and inventory each have a film_id
+  copies: [Inventory!] @reference(path: [{key: "film_pkey"}])
+  stores: [Store!] @reference(path: [
+      {key: "film_pkey", table: "inventory"}, {key: "inventory_store_id_fkey"}])
+}
+----
+
+The last element of a field's path lands on the table the field's type is bound to. Anywhere else, write the `table` it lands on. The join reaches one row where its columns are a key of the table it lands on, and several rows otherwise, so a single-valued field over it needs a condition or a narrower path. A table lacking one of the key's columns fails the build, naming the column. A sort key's `path` follows foreign keys only.
+
 == Joining a row to itself
 
-A `{key:}` element may name the primary key of the table the path starts on, by its constraint name or its jOOQ `Keys` constant. The hop joins each row to itself, so the field returns the parent's own row:
+Where both tables are the primary key's own, the hop joins each row to itself, so the field returns the parent's own row:
 
 [source,graphql]
 ----
@@ -212,7 +243,7 @@ type Film @table(name: "film") {
 type FilmSummary @table(name: "film") { title: String }
 ----
 
-This is how a field returns its parent's row as a `@table` type, which a field with no `@reference` cannot: an unwritten path on one table is a join over the table's self-referencing key, never the parent's own row (<<path-rules>>). The element must be the path's only element, the field must be single-valued, and its parent and return type must both be bound to the key's table. Anywhere else, including an argument or input-field path and a xref:referenceFor.adoc[`@referenceFor`] path, naming a primary key is rejected. See xref:../../how-to/map-types-to-tables.adoc#parents-own-row[Map types to tables].
+This is how a field returns its parent's row as a `@table` type, which a field with no `@reference` cannot: an unwritten path on one table is a join over the table's self-referencing key, never the parent's own row (<<path-rules>>). The element must be the path's only element and the field must be single-valued; an argument or input-field path and a xref:referenceFor.adoc[`@referenceFor`] path cannot join a row to itself. See xref:../../how-to/map-types-to-tables.adoc#parents-own-row[Map types to tables].
 
 == See also
 

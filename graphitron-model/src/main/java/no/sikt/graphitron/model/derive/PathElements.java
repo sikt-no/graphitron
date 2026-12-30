@@ -1,7 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
-import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
@@ -16,18 +15,18 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_MATCHED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_UNRESOLVED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_WRITTEN_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_WRITTEN_PRIMARY_KEY;
-import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.noCondition;
-import static org.jooq.impl.DSL.selectOne;
 
 /**
  * The capture-cadence writer of what each path element names: {@code graphitron_path_element_table}
  * and {@code _routine}, and the key an element rides, {@code graphitron_path_element_key}
- * with a subtype per kind, one row per element and candidate, each staged from its rule beside it.
+ * with a subtype per kind, one row per element and candidate, each staged from its rule beside it;
+ * then the names nothing answered, {@code graphitron_path_element_unresolved}.
  *
  * <p>Reads the element entries, written before the first stage, and the catalog family, written
  * before this gatherer starts, so it runs at the base of the stages resolving
@@ -61,6 +60,10 @@ public final class PathElements {
                 r.TABLE_SCHEMA, r.ROUTINE_NAME),
             noCondition(), GATHERER, STAGE, "graphitron_path_element_routine_rule", graphName);
         keys(dsl, graphName);
+        var u = GRAPHITRON_PATH_ELEMENT_UNRESOLVED;
+        RuleText.stage(dsl, u, u.getPrimaryKey().getFields(),
+            List.of(u.GRAPH_NAME, u.SOURCE_NAME, u.SOURCE_LINE, u.SOURCE_COLUMN, u.PART, u.SPELLING),
+            noCondition(), GATHERER, STAGE, "graphitron_path_element_unresolved_rule", graphName);
         participantJoins(dsl, graphName);
     }
 
@@ -89,9 +92,8 @@ public final class PathElements {
     }
 
     /**
-     * The key each element rides, a subtype per kind: every subtype filled from its rule, an inferred
-     * or a matched key kept only where the element has no written key staged, the supertype filled
-     * from the subtypes' staged rows, then pruned leaf to root and merged root to leaf.
+     * The key each element rides, a subtype per kind: every subtype filled from its rule, the
+     * supertype filled from the subtypes' staged rows, then pruned leaf to root and merged root to leaf.
      */
     private static void keys(DSLContext dsl, String graphName) {
         var w = GRAPHITRON_PATH_ELEMENT_WRITTEN_KEY;
@@ -124,10 +126,6 @@ public final class PathElements {
             "graphitron_path_element_inferred_key_rule", graphName);
         RuleText.fill(dsl, m, m.getPrimaryKey().getFields(), mColumns, GATHERER, STAGE,
             "graphitron_path_element_matched_key_rule", graphName);
-        // An element naming a key it resolves rides that key, and infers or matches none.
-        dropWhereWritten(dsl, i, w, p);
-        dropWhereWritten(dsl, m, w, p);
-
         // The supertype's rows, one per element and key, an inferred key under two candidate tables
         // being one key.
         org.jooq.Select<org.jooq.Record> rows = ofStaged(dsl, w, kColumns)
@@ -146,21 +144,6 @@ public final class PathElements {
         RuleText.merge(dsl, p, p.getPrimaryKey().getFields(), p.getPrimaryKey().getFields(), pColumns, graphName);
         RuleText.merge(dsl, i, i.getPrimaryKey().getFields(), i.getPrimaryKey().getFields(), iColumns, graphName);
         RuleText.merge(dsl, m, m.getPrimaryKey().getFields(), m.getPrimaryKey().getFields(), mColumns, graphName);
-    }
-
-    /** Deletes the staged rows of {@code derived} at an element {@code written} or {@code primary} stages a row for. */
-    private static void dropWhereWritten(DSLContext dsl, Table<?> derived, Table<?> written, Table<?> primary) {
-        var d = RuleText.staged(derived);
-        dsl.deleteFrom(d).where(stagedAt(d, written).or(stagedAt(d, primary))).execute();
-    }
-
-    /** Whether {@code written}'s stage holds a row at the element {@code row} is at. */
-    private static Condition stagedAt(Table<?> row, Table<?> written) {
-        var s = RuleText.staged(written).as("written");
-        return exists(selectOne().from(s).where(
-            staged("written", GRAPHITRON_PATH_ELEMENT_KEY.SOURCE_NAME).eq(field(row.getQualifiedName().append("SOURCE_NAME"), String.class)),
-            staged("written", GRAPHITRON_PATH_ELEMENT_KEY.SOURCE_LINE).eq(field(row.getQualifiedName().append("SOURCE_LINE"), Integer.class)),
-            staged("written", GRAPHITRON_PATH_ELEMENT_KEY.SOURCE_COLUMN).eq(field(row.getQualifiedName().append("SOURCE_COLUMN"), Integer.class))));
     }
 
     /** The supertype's {@code columns} of {@code subtype}'s staged rows, by name. */

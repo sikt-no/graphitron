@@ -32,12 +32,15 @@ SELECT d.coordinate AS need_coordinate, d.target_type AS need_target_type, r.gra
 (
 (
 -- The element itself, with no destination, whether or not it allows a move: what a stop reports,
--- with whether the element names anything. A @routine moves from wherever the path stands, so one
+-- with whether the element names something and nothing it names is missing. A @routine moves from wherever the path stands, so one
 -- with no move names no routine with a generated call. A condition names something where its code
 -- reference, written inside the element, has a condition method among its overloads.
 SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el.place,
        el.source_name, el.element_line, el.element_column, el.as_name,
-       CASE WHEN el.has_key OR el.has_table
+       CASE WHEN NOT EXISTS (SELECT 1 FROM graphitron_path_element_unresolved u
+                         WHERE u.graph_name = el.graph_name AND u.source_name = el.source_name
+                           AND u.source_line = el.element_line AND u.source_column = el.element_column)
+              AND (el.has_key OR el.has_table
               OR EXISTS (SELECT 1 FROM graphql_ast_entry ae
                            JOIN graphitron_code_reference cr
                              ON cr.graph_name = ae.graph_name AND cr.source_name = ae.source_name
@@ -51,7 +54,7 @@ SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el
                             AND cm.method_name = o.method_name AND cm.descriptor = o.descriptor
                           WHERE ae.graph_name = el.graph_name AND ae.source_name = el.source_name
                             AND ae.parent_line = el.element_line
-                            AND ae.parent_column = el.element_column)
+                            AND ae.parent_column = el.element_column))
             THEN TRUE ELSE FALSE END,
        el.last_element,
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
@@ -86,13 +89,16 @@ SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el
 )
 UNION ALL
 (
--- A table's own primary key, joining each row to itself: the claim's only element, on a field
--- reading one row.
+-- A primary key the element names, joining two tables that both have its columns by name, neither of
+-- which need be the key's own. It lands on the table the element names beside it; a field
+-- path's last element naming none lands on the table the field's type is bound to, and any other
+-- naming none lands nowhere. Whether the table the path stands at has the columns, and whether
+-- a key joining its own table's rows to themselves may, is judged below, where the path stands.
 SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el.place,
        el.source_name, el.element_line, el.element_column, el.as_name, CAST(NULL AS BOOLEAN), CAST(NULL AS BOOLEAN),
-       pk.constraint_source_name, pk.constraint_schema, pk.constraint_table,
-       pk.constraint_source_name, pk.constraint_schema, pk.constraint_table, 'PRIMARY_KEY',
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       lands.source_name, lands.table_schema, lands.table_name, 'PRIMARY_KEY',
+       pk.constraint_source_name, pk.constraint_schema, pk.constraint_table, pk.constraint_name,
        CAST(NULL AS BOOLEAN), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR)
   FROM graphitron_join_path_claim_element el
@@ -102,7 +108,33 @@ SELECT el.graph_name, el.claim_coordinate, el.claim_target_type, el.position, el
   JOIN graphitron_join_path_claim c
     ON c.graph_name = el.graph_name AND c.element_coordinate = el.claim_coordinate
    AND c.target_type = el.claim_target_type
- WHERE el.graph_name = ?1 AND el.position = ?3 AND el.sole AND c.single_valued
+  LEFT JOIN graphitron_path_element_table t
+    ON t.graph_name = el.graph_name AND t.source_name = el.source_name
+   AND t.source_line = el.element_line AND t.source_column = el.element_column
+  LEFT JOIN graphitron_tabletype b
+    ON b.graph_name = el.graph_name AND b.type_name = el.claim_target_type AND el.last_element
+   AND c.claim_kind IN ('FIELD', 'REFERENCE_FOR')
+  JOIN sql_table lands
+    ON lands.source_name = COALESCE(t.table_source_name, b.table_source_name)
+   AND lands.table_schema = COALESCE(t.table_schema, b.table_schema)
+   AND lands.table_name = COALESCE(t.table_name, b.table_name)
+   AND lands.table_type <> 'FUNCTION'
+ WHERE el.graph_name = ?1 AND el.position = ?3
+   AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_unresolved u
+                         WHERE u.graph_name = el.graph_name AND u.source_name = el.source_name
+                           AND u.source_line = el.element_line AND u.source_column = el.element_column)
+   AND NOT EXISTS (SELECT 1 FROM sql_constraint_column kc
+                     JOIN sql_column pc
+                       ON pc.source_name = kc.source_name AND pc.table_schema = kc.table_schema
+                      AND pc.table_name = kc.table_name AND pc.column_name = kc.column_name
+                    WHERE kc.source_name = pk.constraint_source_name
+                      AND kc.table_schema = pk.constraint_schema AND kc.table_name = pk.constraint_table
+                      AND kc.constraint_name = pk.constraint_name
+                      AND NOT EXISTS (SELECT 1 FROM sql_column tc
+                                       WHERE tc.source_name = lands.source_name
+                                         AND tc.table_schema = lands.table_schema
+                                         AND tc.table_name = lands.table_name
+                                         AND tc.column_name_upper = pc.column_name_upper))
 UNION ALL
 -- A table, reached from a function's derived table by the named table's primary key, its columns
 -- matched by name among the derived table's, as graphitron_path_element_matched_key states it.
@@ -185,6 +217,9 @@ SELECT DISTINCT el.graph_name, el.claim_coordinate, el.claim_target_type, el.pos
    AND dp.method_name = pm.method_name AND dp.descriptor = pm.method_descriptor AND dp.position = 0
   LEFT JOIN sql_table d ON d.source_name = am.source_name AND d.class_fqn = dp.erased_class
  WHERE el.graph_name = ?1 AND el.position = ?3 AND NOT el.has_key AND NOT el.has_table
+   AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_unresolved u
+                         WHERE u.graph_name = el.graph_name AND u.source_name = el.source_name
+                           AND u.source_line = el.element_line AND u.source_column = el.element_column)
 UNION ALL
 -- The step no element writes: where a read's written path has ended on a function's derived table
 -- and the claim reaches a @table type, from the derived table to that table by its primary key's
@@ -233,3 +268,30 @@ SELECT DISTINCT cl.graph_name, cl.element_coordinate, cl.target_type,
         OR r.from_source_name = d.source_name AND r.from_schema = d.table_schema
            AND r.from_table = d.table_name)
  WHERE d.graph_name = ?1
+   -- A primary key leaves a table having all its columns by name, and joins its own table's rows to
+   -- themselves only as a path's one element, on a field returning one row of a type bound to a table.
+   AND (r.move IS NULL OR r.move <> 'PRIMARY_KEY'
+        OR NOT EXISTS (SELECT 1 FROM sql_constraint_column kc
+                         JOIN sql_column pc
+                           ON pc.source_name = kc.source_name AND pc.table_schema = kc.table_schema
+                          AND pc.table_name = kc.table_name AND pc.column_name = kc.column_name
+                        WHERE kc.source_name = r.constraint_source_name
+                          AND kc.table_schema = r.constraint_schema AND kc.table_name = r.constraint_table
+                          AND kc.constraint_name = r.constraint_name
+                          AND NOT EXISTS (SELECT 1 FROM sql_column fc
+                                           WHERE fc.source_name = d.source_name
+                                             AND fc.table_schema = d.table_schema
+                                             AND fc.table_name = d.table_name
+                                             AND fc.column_name_upper = pc.column_name_upper))
+           AND (r.constraint_source_name <> d.source_name OR r.constraint_schema <> d.table_schema
+                OR r.constraint_table <> d.table_name OR r.to_source_name <> d.source_name
+                OR r.to_schema <> d.table_schema OR r.to_table <> d.table_name
+                OR EXISTS (SELECT 1 FROM graphitron_join_path_claim_element one
+                             JOIN graphitron_join_path_claim c
+                               ON c.graph_name = one.graph_name AND c.element_coordinate = one.claim_coordinate
+                              AND c.target_type = one.claim_target_type
+                            WHERE one.graph_name = r.graph_name AND one.claim_coordinate = r.claim_coordinate
+                              AND one.claim_target_type = r.claim_target_type AND one.position = r.position
+                              AND one.sole AND c.single_valued AND c.claim_kind = 'FIELD'
+                              AND EXISTS (SELECT 1 FROM graphitron_tabletype tt
+                                           WHERE tt.graph_name = c.graph_name AND tt.type_name = c.target_type))))

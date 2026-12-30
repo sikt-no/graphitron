@@ -212,29 +212,6 @@ class SameTableInlineChildPipelineTest {
         }
 
         @Test
-        void anotherTablesPrimaryKey_rejected() {
-            assertRejected(SAME_ROW + """
-                type Film @table(name: "film") {
-                    title: String
-                    sameRow: FilmSameRow @reference(path: [{key: "actor_pkey"}])
-                }
-                type Query { films: [Film!]! }
-                """, "Film", "sameRow", "key 'actor_pkey' names the primary key of 'actor', not of 'film'");
-        }
-
-        @Test
-        void returnTableDiffers_rejected() {
-            assertRejected("""
-                type Language @table(name: "language") { name: String }
-                type Film @table(name: "film") {
-                    title: String
-                    lang: Language @reference(path: [{key: "film_pkey"}])
-                }
-                type Query { films: [Film!]! }
-                """, "Film", "lang", "the field's return type is bound to 'language'");
-        }
-
-        @Test
         void atAnArgumentSite_rejected() {
             var schema = TestSchemaHelper.buildSchema(SAME_ROW + """
                 type Film @table(name: "film") {

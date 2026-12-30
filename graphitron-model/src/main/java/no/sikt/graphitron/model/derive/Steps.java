@@ -169,7 +169,12 @@ public final class Steps {
 
     /** One move a position allows, as the step rule states it. */
     private record Move(Tbl to, String kind, Tbl constraintTable, String constraintName,
-                        Tbl routine, String keyKind) {}
+                        Tbl routine, String keyKind) {
+        /** Whether the key the move rides is {@code table}'s own. */
+        boolean ownedBy(Tbl table) {
+            return table.equals(constraintTable);
+        }
+    }
 
     /** A defect's key: where and what. */
     private record DefectKey(Pos pos, String code) {}
@@ -425,6 +430,10 @@ public final class Steps {
                 // overloads arrives there, as one method reused across a target's members does.
                 moves.removeIf(m -> m.kind().equals("METHOD") && !m.to().equals(walk.landing));
             }
+            if (moves.stream().anyMatch(m -> !m.kind().equals("PRIMARY_KEY") || m.ownedBy(walk.at))) {
+                // A name naming several tables' keys is the key of the table the path stands at.
+                moves.removeIf(m -> m.kind().equals("PRIMARY_KEY") && !m.ownedBy(walk.at));
+            }
             Pos pos = element == null ? null : new Pos(
                 element.get("ELEMENT_SOURCE_NAME", String.class),
                 element.get("ELEMENT_LINE", Integer.class),
@@ -458,8 +467,11 @@ public final class Steps {
                     taken.keys().add(concat(stepKey, move.keyKind(), c.source(), c.schema(), c.name(),
                         move.constraintName(), c.source(), c.schema(), c.name(), move.constraintName()));
                 }
-                case "PRIMARY_KEY" -> taken.primaryKeys().add(concat(stepKey, from.source(), from.schema(),
-                    from.name(), from.source(), from.schema(), from.name()));
+                case "PRIMARY_KEY" -> {
+                    var c = move.constraintTable();
+                    taken.primaryKeys().add(concat(stepKey, c.source(), c.schema(), c.name(), c.source(),
+                        c.schema(), c.name()));
+                }
                 case "MATCHED_KEY" -> taken.matchedKeys().add(concat(stepKey, to.source(), to.schema(),
                     to.name(), to.source(), to.schema(), to.name()));
                 case "ROUTINE" -> {
@@ -625,7 +637,7 @@ public final class Steps {
      * The column pairs each step of an occurrence at {@code depth} joins on, staged, pruned and merged
      * once the depth's steps are: a foreign key's own columns paired with those it references, oriented
      * the way the step rode it, a key from a table to itself departing the declaring row where the field
-     * reads one row; a primary key's columns each paired with itself; and a derived table's columns
+     * reads one row; the two sides' columns of a primary key's columns' names; and a derived table's columns
      * matched by name to the landing's primary key.
      */
     private static void columns(DSLContext dsl, String graph, int depth) {
@@ -633,9 +645,12 @@ public final class Steps {
         var pk = GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY.as("pk");
         var spk = SQL_PRIMARY_KEY.as("spk");
         var kc = SQL_CONSTRAINT_COLUMN.as("kc");
+        var pc = SQL_COLUMN.as("pc");
+        var fc = SQL_COLUMN.as("fc");
+        var tc = SQL_COLUMN.as("tc");
         var primaryKeys = dsl.select(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION,
-                kc.POSITION, s.FROM_SOURCE_NAME, s.FROM_SCHEMA, s.FROM_TABLE, kc.COLUMN_NAME,
-                s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE, kc.COLUMN_NAME)
+                kc.POSITION, s.FROM_SOURCE_NAME, s.FROM_SCHEMA, s.FROM_TABLE, fc.COLUMN_NAME,
+                s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE, tc.COLUMN_NAME)
             .from(s)
             .join(pk).on(pk.GRAPH_NAME.eq(s.GRAPH_NAME), pk.COORDINATE.eq(s.COORDINATE),
                 pk.TARGET_TYPE.eq(s.TARGET_TYPE), pk.POSITION.eq(s.POSITION))
@@ -643,6 +658,12 @@ public final class Steps {
                 spk.TABLE_NAME.eq(pk.TABLE_NAME))
             .join(kc).on(kc.SOURCE_NAME.eq(spk.SOURCE_NAME), kc.TABLE_SCHEMA.eq(spk.TABLE_SCHEMA),
                 kc.TABLE_NAME.eq(spk.TABLE_NAME), kc.CONSTRAINT_NAME.eq(spk.CONSTRAINT_NAME))
+            .join(pc).on(pc.SOURCE_NAME.eq(kc.SOURCE_NAME), pc.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
+                pc.TABLE_NAME.eq(kc.TABLE_NAME), pc.COLUMN_NAME.eq(kc.COLUMN_NAME))
+            .join(fc).on(fc.SOURCE_NAME.eq(s.FROM_SOURCE_NAME), fc.TABLE_SCHEMA.eq(s.FROM_SCHEMA),
+                fc.TABLE_NAME.eq(s.FROM_TABLE), fc.COLUMN_NAME_UPPER.eq(pc.COLUMN_NAME_UPPER))
+            .join(tc).on(tc.SOURCE_NAME.eq(s.TO_SOURCE_NAME), tc.TABLE_SCHEMA.eq(s.TO_SCHEMA),
+                tc.TABLE_NAME.eq(s.TO_TABLE), tc.COLUMN_NAME_UPPER.eq(pc.COLUMN_NAME_UPPER))
             .where(s.GRAPH_NAME.eq(graph))
             .and(atDepth(s.GRAPH_NAME, s.COORDINATE, depth));
 
@@ -1222,12 +1243,31 @@ public final class Steps {
      */
     public static void writeDefects(DSLContext dsl, String graph, Defects found) {
         var spellings = unresolvedSpellings(dsl, graph, found);
+        var reasons = noRouteReasons(dsl, graph, found);
         var rows = new ArrayList<Object[]>();
         found.found.forEach((k, detail) -> rows.add(new Object[] {graph, k.pos().source(), k.pos().line(),
             k.pos().column(), k.code(),
-            detail == null && k.code().equals(ELEMENT_UNRESOLVED) ? spellings.get(k.pos()) : detail, STAGE}));
+            detail != null ? detail : k.code().equals(ELEMENT_UNRESOLVED) ? spellings.get(k.pos())
+                : k.code().equals(NO_ROUTE_FROM_DEPARTURE) ? reasons.get(k.pos()) : null, STAGE}));
         RuleText.fill(dsl, GRAPHITRON_ENTRY_DEFECT, EntryDefects.STAGE_KEY, EntryDefects.DEFECT_COLUMNS, rows);
         EntryDefects.stage(dsl, graph, STAGE);
+    }
+
+    /**
+     * Why each element the walk reports {@code NO_ROUTE_FROM_DEPARTURE} at moves nowhere, by its
+     * position, where its key leads to another table than the one it names beside it, or is a primary
+     * key not taken there. The first in order where it has several. Read only where the walk reported one.
+     */
+    private static Map<Pos, String> noRouteReasons(DSLContext dsl, String graph, Defects found) {
+        var out = new LinkedHashMap<Pos, String>();
+        if (found.found.keySet().stream().noneMatch(k -> k.code().equals(NO_ROUTE_FROM_DEPARTURE))) {
+            return out;
+        }
+        dsl.selectFrom(RuleText.table(dsl, "graphitron", STAGE, "graphitron_join_path_no_route_detail_rule", graph))
+            .forEach(r -> out.merge(new Pos(r.get("SOURCE_NAME", String.class), r.get("ELEMENT_LINE", Integer.class),
+                r.get("ELEMENT_COLUMN", Integer.class)), r.get("DETAIL", String.class),
+                (one, other) -> one.compareTo(other) <= 0 ? one : other));
+        return out;
     }
 
     /**

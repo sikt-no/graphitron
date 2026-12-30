@@ -322,8 +322,7 @@ public final class LauncherCommands {
     }
 
     /**
-     * A facet path's step as a join: on the foreign key it rides or the primary key it joins a row to
-     * itself on, its condition method narrowing that join, or on its condition method alone.
+     * A facet path's step as a join: on its key, narrowed by its condition method, or on that alone.
      */
     private static no.sikt.graphitron.rewrite.model.JoinStep.Hop hopOf(no.sikt.graphitron.emit.FacetsQuery.FacetStep step) {
         var method = step.method() == null ? null : new no.sikt.graphitron.rewrite.model.JoinConditionRef(

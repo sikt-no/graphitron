@@ -55,6 +55,13 @@ class ReferencePathFanoutTest {
         assertThat(intermediates).noneMatch(row -> row.startsWith("Actor.films "));
     }
 
+    /** The result declares no key to judge by, so leaving it by a primary key named for it is declined too. */
+    @Test
+    void aRoutinesResultLeftByAPrimaryKeyIsDeclined() {
+        assertThat(intermediates("scenarios/path-element-key-and-table"))
+            .anyMatch(row -> row.endsWith(".copiesOfFilms 0 films_for_actor UNDECIDABLE_NAME_MATCH_HOP null"));
+    }
+
     @Test
     void aFindingIsWordedAtAListFieldOverAFanningIntermediateOnly() {
         assertThat(findingCoordinates("scenarios/field-path-fanout"))
