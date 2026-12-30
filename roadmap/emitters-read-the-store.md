@@ -1561,7 +1561,32 @@ consider an sql query a private thing and each emitter should have its own").
         `MultiTableNodeIdDispatchParityTest`, goes if nothing reads it. Each refusal is a stored
         defect before its walk side is deleted. After that, a step of its own: one query for root
         and child, `ParticipantsPage` being shared while its input is still two records,
-        `RootQuery.MultiTable` and the child's lift rows.
+        `RootQuery.MultiTable` and the child's lift rows. The root half of that clearing is in
+        (`596c6aae7`, then five commits ending `9c63185fce`). Two stored defects where generated
+        code would otherwise be wrong: `PARTICIPANT_KEYS_DIFFER_IN_TYPE` compares the binding type
+        too, so two participants' keys of one database type under different converters are refused,
+        and `REFERENCE_FOR_NOT_A_PARTICIPANT` refuses a `@referenceFor` on a child field naming a
+        type that is no table-bound participant. Gone as stricter than the store needs: the refusal
+        of a filter reading the session on a root over participants (`Query.occupantsOfPrincipal`,
+        run in `SessionHookExecutionTest`), of order columns differing only in type name, and of a
+        bare `@nodeId` argument decoding another node type per participant under an authored
+        `@condition`; the refusal of a node id decoded to a record there was dead code. The mixed
+        contract under `@condition(override: true)` cannot arise in the store, which marks each
+        occurrence under an override whole, and went with no defect. `@reference` beside
+        `@referenceFor` on one `@nodeId` leaf is allowed (Alf, 2026-12-30: "Linje 108 er utdatert og
+        faller bort."), the walk's refusal gone, held by `Query.stockByLanguageMixed` in
+        `MultiTableNodeIdRouteExecutionTest` and the fact document
+        `node-id-reference-beside-reference-for.graphqls`, `referenceFor.adoc` corrected. The walk
+        drops the root over participants whole, `QueryInterfaceField`, `QueryUnionField`, the
+        lowering of participant filters and orderings, `NodeIdArgDispatch` and the `OnParticipant`
+        and `PolymorphicOrderBy` arms, and hands each such root to the store on sight; the tenant
+        fold reads what the root passes on from the store's connection
+        (`ConnectionQuery.storeOwnedOutcomes`), as for a `@service` and a root `@routine`. Open:
+        whether the not-yet arms of `RootQuery.multiTable` (`TENANTED`, `NOT_ONE_TABLE`,
+        `POLYMORPHIC`) become stored defects or invariants, `TENANTED` being out of reach on a graph
+        the store accepts. Next the child half (`InterfaceField`, `UnionField`, the batched leaves,
+        `participantJoinPaths`, `parentKeyLift`, `addParticipantTypeClasses`, the walk's gates on
+        where `@referenceFor` may stand), then the one query for root and child.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per
