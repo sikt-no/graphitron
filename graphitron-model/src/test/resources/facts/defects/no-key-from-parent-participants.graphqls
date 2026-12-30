@@ -1,0 +1,30 @@
+# A child read over participants on tables of their own under a parent holding an object, whose class
+# offers no member returning records of the table the field's path starts at, is refused at the field:
+# only the store's load reads such a field, and with no key off the parent it has nothing to batch the
+# parents by. InventoryExtensions.filmCardData hands over a FilmCardData, which holds a film record
+# under film() and nothing named films. The near miss, FilmCardWrapper.film, is keyed by that member.
+
+type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }
+type Content @table(name: "content") { contentId: Int! @field(name: "content_id") }
+union FilmReferrer = Inventory | Content
+
+type FilmCardWrapper {
+  films: [FilmReferrer!]!
+  film: FilmReferrer
+}
+
+type InventoryHost @table(name: "inventory") {
+  filmCardData: FilmCardWrapper @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
+}
+
+type Query { host: InventoryHost }
+
+extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
+  coordinate,                         exclusion
+  InventoryHost.filmCardData.films,   KEY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,               coordinate
+  NO_KEY_FROM_PARENT, FilmCardWrapper.films
+  """)

@@ -3,7 +3,8 @@
 # participant on a table of its own. Anywhere else there is no participant to route and it is refused
 # at its at sign, the detail naming the field: on a root field, on a field returning one type, a
 # @service's as well as a plain object field's, and on a field returning a single-table interface,
-# whose participants share its table and a column tells apart. Below the root, a union and an
+# whose participants share its table and a column tells apart. On an argument the path departs from
+# the row a participant's read filters, so one under a field returning one type is refused too. Below the root, a union and an
 # interface with no table of its own are its place, as scenarios/path-need's credits, and draw nothing.
 
 interface MediaItem @table(name: "film") @discriminate(on: "text_rating") { title: String }
@@ -36,6 +37,8 @@ type FilmActor @table(name: "film_actor") {
   # An interface with no table of its own, its implementations on language and category.
   names: [Named]
     @referenceFor(type: "Language", path: [{key: "film_actor_film_id_fkey"}, {key: "film_language_id_fkey"}])
+  # An argument of a field returning one type: the row it filters is the field's one table.
+  filmById(filmId: Int @field(name: "film_id") @referenceFor(type: "Film", path: [{key: "film_actor_film_id_fkey"}])): Film
 }
 
 type Query {
@@ -48,10 +51,11 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code = 'REFERENCE_FOR_MISPLACED'
   """, rows: """
   source_line, source_column
-  21,          5
-  29,          14
-  31,          20
-  43,          24
+  22,          5
+  30,          14
+  32,          20
+  41,          48
+  46,          24
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('REFERENCE_FOR_MISPLACED')",
@@ -59,6 +63,7 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   code,                    detail
   REFERENCE_FOR_MISPLACED, Film.language
   REFERENCE_FOR_MISPLACED, FilmActor.film
+  REFERENCE_FOR_MISPLACED, FilmActor.filmById
   REFERENCE_FOR_MISPLACED, FilmActor.media
   REFERENCE_FOR_MISPLACED, Query.search
   """)

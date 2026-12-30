@@ -4,6 +4,10 @@ Under a parent holding an object of a class rather than a table's row, a field t
 
 *Next step.* Give the parent's class a member returning records of the field's table. See the xref:directives/service.adoc#constraints[`@service` constraints].
 
+A field returning a union or an interface whose participants sit on tables of their own is keyed the same way, by the table its path to them starts at: under a parent holding an object, a member of its class returning records of that table, such as a film's record where each participant references a film.
+
+*Next step.* Give the parent's class a member returning records of the table the participants' paths start at.
+
 Under a parent's table row, a `@routine` fetched in a query of its own, as a child connection always is, is called once for the whole batch of parents, and its rows are told apart by the parent row each call took a value from. A routine none of whose parameters is bound to one of the row's columns takes nothing from it, so nothing tells its rows apart by parent. Where the path steps through a table before the routine, that step keys it instead.
 
 *Next step.* Bind a parameter to a column of the parent's row in `argMapping`, as `pActorId: $source.actor_id`. See xref:directives/routine.adoc[`@routine`].

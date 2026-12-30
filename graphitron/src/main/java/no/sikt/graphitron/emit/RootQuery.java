@@ -87,8 +87,6 @@ public final class RootQuery {
 
     /** Why a root's fetcher is not emitted from the store yet. */
     public enum Reason {
-        /** Its rows may be several types', and the store states no read of them it generates. */
-        POLYMORPHIC,
         /** It builds a connection the store states no order for, which paging needs. */
         NO_ORDER,
         /**
@@ -874,8 +872,11 @@ public final class RootQuery {
                 + coordinate + " a lookup over participants told apart by their tables, which"
                 + " LOOKUP_KEY_ON_UNBOUND_TYPE refuses");
         }
+        // A read over participants yields records or a connection of them; no other result shape holds rows.
         if (!(connection || "RECORD_LIST".equals(at.shape()) || "SINGLE_RECORD".equals(at.shape()))) {
-            return new NotYet(coordinate, Reason.POLYMORPHIC);
+            throw new IllegalStateException("Graphitron generator bug (root over participants): the store states "
+                + coordinate + " a read over participants on tables of their own shaped " + at.shape()
+                + ", where it yields records or a connection");
         }
         var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
         var participants = store.dsl()
@@ -893,30 +894,30 @@ public final class RootQuery {
                 + coordinate + " a sort key down a path over several tables' rows, which"
                 + " SORT_KEY_ACROSS_PARTICIPANTS refuses");
         }
-        // Held back as a root of one table is: a read across a tenant's tables and global ones, and a
-        // tenant's read the store states no connection for.
+        // A read across a tenant's tables and global ones, and a tenant's read no route reaches, have no
+        // connection, which the store refuses as TENANT_READ_ACROSS_SCOPES and UNROUTED_ROOT_READ.
         if ("ACROSS".equals(scope) && !"SCATTER".equals(outcome) || "TENANT".equals(scope) && outcome == null) {
-            return new NotYet(coordinate, Reason.TENANTED);
+            throw new IllegalStateException("Graphitron generator bug (root over participants): the store states "
+                + coordinate + " no connection, where it refuses a read no route reaches");
         }
         var branches = new ArrayList<Branch>();
         var byBound = new LinkedHashMap<String, Branch>();
         for (var participant : participants) {
-            var table = tableRef(store, participant.value2(), participant.value3(), participant.value4());
-            if (table == null) {
-                return new NotYet(coordinate, Reason.NOT_ONE_TABLE);
-            }
+            // A participant's table is a catalog table, by its row's foreign key.
+            var table = Objects.requireNonNull(tableRef(store, participant.value2(), participant.value3(),
+                participant.value4()), "participant table");
             String bound = participant.value3() + "." + participant.value4();
             var branch = new Branch(participant.value1(), table, signatures.get(List.of(coordinate, bound)));
             branches.add(branch);
             byBound.put(bound, branch);
         }
+        // A root over participants none of which is on a table of its own has no fetcher, which the store
+        // refuses as FIELD_WITHOUT_FETCHER.
         if (branches.isEmpty()) {
-            return new NotYet(coordinate, Reason.POLYMORPHIC);
+            throw new IllegalStateException("Graphitron generator bug (root over participants): the store states "
+                + coordinate + " no participant on a table of its own, where it refuses such a root as having no fetcher");
         }
         var dispatches = dispatches(store, coordinate, byBound);
-        if (dispatches == null) {
-            return new NotYet(coordinate, Reason.NOT_ONE_TABLE);
-        }
         return new MultiTable(coordinate, at.parentType(), at.fieldName(),
             connection || "RECORD_LIST".equals(at.shape()), branches,
             branches.stream().map(b -> new PageValues.Typed(b.typeName(), sessionTypes.contains(b.typeName()))).toList(),
@@ -927,7 +928,6 @@ public final class RootQuery {
      * The node-id arguments of a root over several tables that its participants decode as more than one
      * node type, in the arguments' declared order, each participant's decode read off the id's key
      * columns at its table; an argument every participant decodes as one node type is a filter alone.
-     * {@code null} where a participant's decode is not stated whole: no type id, or no table to read.
      */
     private static List<Dispatch> dispatches(StoreHandle store, String coordinate, Map<String, Branch> byBound) {
         var ni = GRAPHITRON_OCCURRENCE_NODE_ID;
@@ -967,10 +967,11 @@ public final class RootQuery {
                     continue;
                 }
                 var first = keys.getFirst();
-                var table = tableRef(store, first.source(), first.schema(), first.table());
-                if (first.typeId() == null || table == null) {
-                    return null;
-                }
+                // The node's key columns are a catalog table's and the node has a type id, by the node id
+                // row's foreign keys.
+                var table = Objects.requireNonNull(tableRef(store, first.source(), first.schema(), first.table()),
+                    "node table");
+                Objects.requireNonNull(first.typeId(), "node type id");
                 byParticipant.put(entry.getValue().typeName(), new NodeDecode(first.nodeType(), first.typeId(), table,
                     keys.stream().map(Read::column).toList()));
             }

@@ -358,10 +358,13 @@ SELECT o.graph_name, COALESCE(f.source_name, a.source_name),
  GROUP BY o.graph_name, COALESCE(f.source_name, a.source_name),
           COALESCE(f.source_line, a.source_line), COALESCE(f.source_column, a.source_column)
 UNION ALL
--- A @referenceFor on an argument or input field naming a member of the discriminated interface with a
--- table its field returns, at the application, the detail naming the field, the first by name where an input
--- field is read under several. Such a field's arguments and input fields need the interface itself,
--- landing on its table, so no need targets the member and the path would be silently ignored.
+-- A @referenceFor on an argument or input field of a field with no participants on tables of their own, at
+-- the application, the detail naming the field, the first by name where an input field is read under
+-- several. The path departs from the row a participant's read filters, so it has a meaning only where the
+-- field returns a union or an interface with no table of its own. A field returning one type reads one
+-- table, the path its arguments need written with @reference, and a field returning the discriminated
+-- interface with a table needs the interface itself, its arguments and input fields landing on its table,
+-- so no need targets a member and the path would be silently ignored.
 SELECT rf.graph_name, rf.source_name, rf.source_line, rf.source_column, 'REFERENCE_FOR_MISPLACED',
        MIN(fo.element_coordinate), 'occurrence-depth-defects'
   FROM graphitron_join_path_claim rf
@@ -373,7 +376,7 @@ SELECT rf.graph_name, rf.source_name, rf.source_line, rf.source_column, 'REFEREN
   JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
  WHERE rf.graph_name = ?1 AND rf.claim_kind = 'REFERENCE_FOR'
-   AND EXISTS (SELECT 1 FROM graphitron_tabletype it
+   AND (EXISTS (SELECT 1 FROM graphitron_tabletype it
                  JOIN graphql_directive_application da
                    ON da.graph_name = it.graph_name AND da.coordinate = it.type_name
                   AND da.directive_name = 'discriminate'
@@ -381,4 +384,7 @@ SELECT rf.graph_name, rf.source_name, rf.source_line, rf.source_column, 'REFEREN
                    ON m.graph_name = it.graph_name AND m.container_name = it.type_name
                 WHERE it.graph_name = ft.graph_name AND it.type_name = ft.target_type_name
                   AND m.member_type_name = rf.target_type)
+        OR EXISTS (SELECT 1 FROM graphitron_type t
+                    WHERE t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name
+                      AND t.kind NOT IN ('UNION', 'INTERFACE')))
  GROUP BY rf.graph_name, rf.source_name, rf.source_line, rf.source_column
