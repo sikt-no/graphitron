@@ -382,7 +382,7 @@ public final class BuildEmitter {
                 // Decoded as a parameter is: a list of node ids each into a record of its own.
                 var helperName = name + "_" + member.slot().slotName();
                 out.add(NodeIdDecodeEmitter.parameterHelper(helperName, slotType, member.decoded().orElseThrow(
-                    () -> bug.apply("takes a node id the build states no decode for")), runtime));
+                    () -> bug.apply("takes a node id the build states no decode for")), container, runtime));
                 yield new ArgumentConversion.Element.NodeIdRecord(helperName);
             }
             case "BUILT" -> {

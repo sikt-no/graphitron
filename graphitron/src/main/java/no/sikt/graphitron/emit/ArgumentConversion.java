@@ -160,9 +160,11 @@ final class ArgumentConversion {
     }
 
     /** A list's elements copied into an array of {@code element}, a primitive one unboxed. */
-    private static CodeBlock toArray(TypeName element, String in, Function<String, IllegalStateException> bug) {
+    static CodeBlock toArray(TypeName element, String in, Function<String, IllegalStateException> bug) {
         if (!element.isPrimitive()) {
-            return CodeBlock.of("$L.toArray(new $T[0])", in, element);
+            // No array of a parameterized type can be made, so one of its raw type is, unchecked.
+            return CodeBlock.of("$L.toArray(new $T[0])", in,
+                element instanceof ParameterizedTypeName parameterized ? parameterized.rawType() : element);
         }
         if (TypeName.INT.equals(element)) return CodeBlock.of("$L.stream().mapToInt($T::intValue).toArray()", in, Integer.class);
         if (TypeName.LONG.equals(element)) return CodeBlock.of("$L.stream().mapToLong($T::longValue).toArray()", in, Long.class);

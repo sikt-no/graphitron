@@ -47,7 +47,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_CARR
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_CONSTRUCTED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
@@ -227,11 +226,11 @@ public final class ConditionQuery {
      * How a node id lands at the parameter it fills, at one node table, as
      * {@code graphitron_occurrence_node_id_shape} states it at the parameter's slot: the decode shape,
      * the node table it decodes for, the generated name of the one key column an {@code argMapping}
-     * pair projects into the parameter where one does, and the parameter's erased class. Of a node a
+     * pair projects into the parameter where one does. Of a node a
      * {@code @construct} builds, the node in place of the table and the key position a pair projects.
      */
-    public record NodeIdShape(String shape, String bound, String projectedColumn, String erasedClass,
-                              String constructedNode, Integer keyPosition) {
+    public record NodeIdShape(String shape, String bound, String projectedColumn, String constructedNode,
+                              Integer keyPosition) {
         public NodeIdShape {
             Objects.requireNonNull(shape, "shape");
             if ((bound == null) == (constructedNode == null)) {
@@ -526,7 +525,6 @@ public final class ConditionQuery {
         // A node id's landing at the parameter, per node table: the shape the store states at the
         // parameter's slot, and the key column a pair projects into it where one does.
         var nsp = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER.as("nsp");
-        var nsl = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT.as("nsl");
         var nsh = GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE.as("nsh");
         var npj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION.as("npj");
         var nto = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE.as("nto");
@@ -534,11 +532,9 @@ public final class ConditionQuery {
         var nkp = GRAPHITRON_OCCURRENCE_NODE_ID.as("nkp");
         var nkc = SQL_COLUMN.as("nkc");
         var shapes = multiset(
-            selectDistinct(nsh.DECODE_SHAPE, nto.BOUND, nkc.JOOQ_NAME, nsl.ERASED_CLASS, nct.NODE_TYPE_NAME,
+            selectDistinct(nsh.DECODE_SHAPE, nto.BOUND, nkc.JOOQ_NAME, nct.NODE_TYPE_NAME,
                     when(nct.NODE_TYPE_NAME.isNotNull(), npj.KEY_POSITION))
                 .from(nsp)
-                .join(nsl).on(nsl.GRAPH_NAME.eq(nsp.GRAPH_NAME), nsl.COORDINATE.eq(nsp.COORDINATE),
-                    nsl.SLOT.eq(nsp.SLOT))
                 .join(nsh).on(nsh.GRAPH_NAME.eq(nsp.GRAPH_NAME), nsh.COORDINATE.eq(nsp.COORDINATE),
                     nsh.SLOT.eq(nsp.SLOT))
                 // A node over a table's shapes, by its table; a node a @construct builds's, by the node.

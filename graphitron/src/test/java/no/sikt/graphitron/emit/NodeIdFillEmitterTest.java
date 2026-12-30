@@ -83,10 +83,10 @@ class NodeIdFillEmitterTest {
                                Optional<String> column) {
         var row = new FillQuery.Row("Query." + name, "Query." + name, List.of(new FillQuery.Fill(0, "id",
             type, type, "ARGUMENT", null, null, Optional.of(new FillQuery.Landing(List.of("id"), Set.of(), "SCALAR", true,
-                "NODE_ID_RECORD", type.startsWith("java.util.List") ? "LIST" : type.startsWith("java.util.Set") ? "SET" : "SINGLE")))),
+                "NODE_ID_RECORD", type.startsWith("java.util.List") ? "LIST" : type.startsWith("java.util.Set") ? "SET"
+                    : type.endsWith("[]") ? "ARRAY" : "SINGLE")))),
             true);
         return new Case(name, row, new BuildQuery.Result.Decoded(decodes, shape, column,
-            type.contains("<") ? type.substring(0, type.indexOf('<')) : type,
             shape.equals("SUPERTYPE") ? Optional.of("AddressOccupant") : Optional.empty()));
     }
 
@@ -122,7 +122,9 @@ class NodeIdFillEmitterTest {
             stated("key", "org.jooq.Record1<java.lang.Integer>", film, "RECORD_N"),
             stated("row", "org.jooq.Row1<java.lang.Integer>", film, "ROW_N"),
             stated("keys", "java.util.List<org.jooq.Record1<java.lang.Integer>>", film, "RECORD_N"),
-            stated("films", "java.util.Set<" + FILM_RECORD + ">", film, "RECORD"));
+            stated("films", "java.util.Set<" + FILM_RECORD + ">", film, "RECORD"),
+            stated("filmArray", FILM_RECORD + "[]", film, "RECORD"),
+            stated("filmIdArray", "java.lang.Integer[]", List.of(film), "KEY_VALUE", Optional.of("FILM_ID")));
         var host = TypeSpec.classBuilder("Probes").addModifiers(Modifier.PUBLIC);
         for (var c : cases) {
             var emitted = (FillEmitter.Result.Emitted) FillEmitter.emit(c.row(), Optional.empty(), RUNTIME,
@@ -207,6 +209,17 @@ class NodeIdFillEmitterTest {
     void aSetOfIdsDecodesIntoASetOfRecords() throws Throwable {
         var films = (Set<?>) run("films", List.of(id("F", 7), id("F", 8)));
         assertThat(films).extracting(f -> ((FilmRecord) f).getFilmId()).containsExactlyInAnyOrder(7, 8);
+    }
+
+    @Test
+    void anArrayOfIdsDecodesEachInTheListsOrderKeepingANullElement() throws Throwable {
+        var films = (FilmRecord[]) run("filmArray", new ArrayList<>(Arrays.asList(id("F", 8), null, id("F", 7))));
+        assertThat(films).hasSize(3);
+        assertThat(films[0].getFilmId()).isEqualTo(8);
+        assertThat(films[1]).isNull();
+        assertThat(films[2].getFilmId()).isEqualTo(7);
+        assertThat((Integer[]) run("filmIdArray", List.of(id("F", 9), id("F", 7)))).containsExactly(9, 7);
+        assertThat(run("filmArray", null)).isNull();
     }
 
     @Test

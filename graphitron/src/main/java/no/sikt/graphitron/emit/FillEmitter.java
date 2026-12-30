@@ -196,7 +196,7 @@ public final class FillEmitter {
                                     ? refused.reason() : "it takes a node id, which is decoded into its key");
                             }
                             var helper = "decode" + row.coordinate().replaceAll("[^A-Za-z0-9]", "_") + "_" + fill.position();
-                            helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type, decoded, runtime.decode()));
+                            helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type, decoded, container, runtime.decode()));
                             yield new ArgumentConversion.Element.NodeIdRecord(helper);
                         }
                         case "BUILT" -> {

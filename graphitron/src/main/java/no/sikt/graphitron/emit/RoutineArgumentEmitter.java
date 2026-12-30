@@ -86,6 +86,7 @@ public final class RoutineArgumentEmitter {
         var type = CatalogRefs.decodeBindingType(argument.javaTypeName());
         Function<String, IllegalStateException> bug = what -> bug(argument, coordinate, what);
         var out = new ArrayList<CodeBlock>();
+        var container = ArgumentConversion.container(argument.container(), bug);
         ArgumentConversion.Element element = switch (argument.extraction()) {
             case "AS_SENT" -> new ArgumentConversion.Element.AsSent();
             case "ENUM_VALUE_OF" -> new ArgumentConversion.Element.EnumValueOf();
@@ -106,18 +107,18 @@ public final class RoutineArgumentEmitter {
                     "takes a node id the store states no KEY_VALUE shape for, which the build refuses"));
                 var decoded = keyValue.constructed().isPresent()
                     ? BuildQuery.Result.Decoded.constructed(keyValue.constructed().get().nodeTypeName(), "KEY_VALUE",
-                        keyValue.constructed().get().keyPosition(), argument.javaTypeName())
+                        keyValue.constructed().get().keyPosition())
                     : new BuildQuery.Result.Decoded(List.of(decodes.apply(argument)), "KEY_VALUE",
-                        Optional.of(keyValue.columnJavaName()), argument.javaTypeName());
+                        Optional.of(keyValue.columnJavaName()));
                 var helper = "decode" + coordinate.replaceAll("[^A-Za-z0-9]", "_") + "_" + position;
-                helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type, decoded, runtime));
+                helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type, decoded, container, runtime));
                 yield new ArgumentConversion.Element.NodeIdRecord(helper);
             }
             case "BUILT" -> throw bug.apply("takes an input object built into its class, which"
                 + " the build refuses as PARAMETER_MISMATCH: a routine parameter takes one value");
             default -> throw bug.apply("is read " + argument.extraction() + ", which no routine parameter is");
         };
-        out.addAll(ArgumentConversion.declare(element, ArgumentConversion.container(argument.container(), bug),
+        out.addAll(ArgumentConversion.declare(element, container,
             type, local, (declared, name) -> ArgumentReads.value(declared, name, path), bug));
         return out;
     }

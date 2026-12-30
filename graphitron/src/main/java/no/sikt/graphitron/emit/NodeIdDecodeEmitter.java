@@ -1,5 +1,6 @@
 package no.sikt.graphitron.emit;
 
+import com.palantir.javapoet.ArrayTypeName;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
@@ -25,14 +26,18 @@ import java.util.Optional;
  *
  * <p>It decodes into a record its caller hands it, a fresh one, a local several fields share, or the
  * record under construction, the caller having written the record's plain columns first so the
- * decode's agreement check sees them; and it makes the helper that decodes an argument, or a list or
- * set of them, straight into a parameter.
+ * decode's agreement check sees them; and it makes the helper that decodes an argument, or a list of
+ * them gathered in the container the store states, straight into a parameter.
  */
 public final class NodeIdDecodeEmitter {
 
     private NodeIdDecodeEmitter() {}
 
     private static final ClassName STRING = ClassName.get("java.lang", "String");
+    private static final ClassName LIST = ClassName.get("java.util", "List");
+    private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
+    private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
+    private static final ClassName COLLECTION = ClassName.get("java.util", "Collection");
 
     /**
      * The generated runtime a node id is decoded through: the encoder whose {@code decodeInto} loads
@@ -194,19 +199,20 @@ public final class NodeIdDecodeEmitter {
     }
 
     /**
-     * The helper decoding a node id argument or member, or a list or set of them, into a parameter of
+     * The helper decoding a node id argument or member, or a list of them, into a parameter of
      * {@code type} as {@code decoded} states: each id into a new record of the decode's table, its key
      * taken off the record as a {@code RecordN} ({@code RECORD_N}), {@code RowN} ({@code ROW_N}) or the
      * value of the projected key column ({@code KEY_VALUE}) where the parameter wants that, and the
      * record itself otherwise; an id of several node types into whichever member's record it names
-     * ({@code SUPERTYPE}). An absent id is null.
+     * ({@code SUPERTYPE}). A list of ids is gathered in the {@code container} the store states for the
+     * binding, in the list's order. An absent id is null.
      */
     public static MethodSpec parameterHelper(String name, TypeName type, BuildQuery.Result.Decoded decoded,
-                                             Runtime runtime) {
+                                             ArgumentConversion.Container container, Runtime runtime) {
         if (decoded.constructed().isPresent()) {
             var constructed = decoded.constructed().get();
             return constructedHelper(name, type, constructed.nodeTypeName(), decoded.shape(),
-                constructed.keyPosition(), decoded.erasedClass(), runtime);
+                constructed.keyPosition(), container, runtime);
         }
         var d = decoded.decodes().getFirst();
         var columns = columns(d);
@@ -222,9 +228,7 @@ public final class NodeIdDecodeEmitter {
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
             .returns(type)
             .addParameter(Object.class, "wire");
-        var container = decoded.erasedClass();
-        boolean collection = "java.util.List".equals(container) || "java.util.Set".equals(container);
-        if (!collection) {
+        if (container == ArgumentConversion.Container.SINGLE) {
             method.beginControlFlow("if (!(wire instanceof $T id))", STRING)
                 .addStatement("return null")
                 .endControlFlow();
@@ -235,15 +239,9 @@ public final class NodeIdDecodeEmitter {
             }
             return method.addStatement("return $L", taken).build();
         }
-        var element = ((ParameterizedTypeName) type).typeArguments().getFirst();
-        method.beginControlFlow("if (!(wire instanceof $T<?> ids))", ClassName.get("java.util", "Collection"))
-            .addStatement("return null")
-            .endControlFlow()
-            .addStatement("$T out = new $T<>()", type,
-                "java.util.List".equals(container) ? ClassName.get("java.util", "ArrayList")
-                    : ClassName.get("java.util", "LinkedHashSet"))
-            .beginControlFlow("for (Object element : ids)")
-            .beginControlFlow("if (!(element instanceof $T id))", STRING)
+        var element = element(container, type, name);
+        gather(method, type, element, container);
+        method.beginControlFlow("if (!(element instanceof $T id))", STRING)
             .addStatement("out.add(null)")
             .addStatement("continue")
             .endControlFlow();
@@ -252,21 +250,20 @@ public final class NodeIdDecodeEmitter {
         } else {
             fresh(method, d, "id", runtime);
         }
-        return method.addStatement("out.add($L)", taken)
-            .endControlFlow()
-            .addStatement("return out")
-            .build();
+        method.addStatement("out.add($L)", taken).endControlFlow();
+        return answer(method, element, container).build();
     }
 
     /**
      * A helper that takes a node id a client sent into a parameter, for a node a {@code @construct}
      * builds: the id decoded strictly into the tuple of its key slots' values, a client error where it
      * does not decode; then that tuple ({@code RECORD_N}), its row ({@code ROW_N}), or the value of the
-     * one key slot a pair projects ({@code KEY_VALUE}, the slot at {@code keyPosition}). A list or set
-     * of ids takes each the same way. An absent id is null.
+     * one key slot a pair projects ({@code KEY_VALUE}, the slot at {@code keyPosition}). A list of ids
+     * takes each the same way, gathered in the {@code container} the store states. An absent id is null.
      */
     public static MethodSpec constructedHelper(String name, TypeName type, String nodeTypeName, String shape,
-                                               Optional<Integer> keyPosition, String erasedClass, Runtime runtime) {
+                                               Optional<Integer> keyPosition, ArgumentConversion.Container container,
+                                               Runtime runtime) {
         var decode = CodeBlock.of("$T.$L(id)", runtime.nodeIdEncoder(), NodeIdHelperNames.decodeOrThrow(nodeTypeName));
         var taken = switch (shape) {
             case "KEY_VALUE" -> CodeBlock.of("$L.value$L()", decode, keyPosition.orElseThrow() + 1);
@@ -277,24 +274,60 @@ public final class NodeIdDecodeEmitter {
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
             .returns(type)
             .addParameter(Object.class, "wire");
-        boolean collection = "java.util.List".equals(erasedClass) || "java.util.Set".equals(erasedClass);
-        if (!collection) {
+        if (container == ArgumentConversion.Container.SINGLE) {
             return method.beginControlFlow("if (!(wire instanceof $T id))", STRING)
                 .addStatement("return null")
                 .endControlFlow()
                 .addStatement("return $L", taken)
                 .build();
         }
-        return method.beginControlFlow("if (!(wire instanceof $T<?> ids))", ClassName.get("java.util", "Collection"))
+        var element = element(container, type, name);
+        gather(method, type, element, container);
+        method.addStatement("out.add(element instanceof $T id ? $L : null)", STRING, taken)
+            .endControlFlow();
+        return answer(method, element, container).build();
+    }
+
+    /**
+     * The element a list of ids is gathered as in {@code container}: a list's or a set's type argument,
+     * an array's component.
+     */
+    private static TypeName element(ArgumentConversion.Container container, TypeName type, String helper) {
+        if (container == ArgumentConversion.Container.ARRAY && type instanceof ArrayTypeName array) {
+            return array.componentType();
+        }
+        if (container != ArgumentConversion.Container.ARRAY && type instanceof ParameterizedTypeName collection
+                && collection.typeArguments().size() == 1) {
+            return collection.typeArguments().getFirst();
+        }
+        throw new IllegalStateException("Graphitron generator bug (node id decode): " + helper + " gathers ids in "
+            + container + ", and its type " + type + " names no element");
+    }
+
+    /**
+     * Opens the loop over the ids on the wire, an absent list answering null, into {@code out}: the
+     * set itself for a set, a list for a list or an array, which {@link #answer} copies.
+     */
+    private static void gather(MethodSpec.Builder method, TypeName type, TypeName element,
+                               ArgumentConversion.Container container) {
+        method.beginControlFlow("if (!(wire instanceof $T<?> ids))", COLLECTION)
             .addStatement("return null")
-            .endControlFlow()
-            .addStatement("$T out = new $T<>()", type,
-                "java.util.List".equals(erasedClass) ? ClassName.get("java.util", "ArrayList")
-                    : ClassName.get("java.util", "LinkedHashSet"))
-            .beginControlFlow("for (Object element : ids)")
-            .addStatement("out.add(element instanceof $T id ? $L : null)", STRING, taken)
-            .endControlFlow()
-            .addStatement("return out")
-            .build();
+            .endControlFlow();
+        switch (container) {
+            case SET -> method.addStatement("$T out = new $T<>()", type, LINKED_HASH_SET);
+            case LIST -> method.addStatement("$T out = new $T<>()", type, ARRAY_LIST);
+            default -> method.addStatement("$T out = new $T<>()",
+                ParameterizedTypeName.get(LIST, element.box()), ARRAY_LIST);
+        }
+        method.beginControlFlow("for (Object element : ids)");
+    }
+
+    /** Answers {@code out}: as it is, or copied into an array of {@code element}. */
+    private static MethodSpec.Builder answer(MethodSpec.Builder method, TypeName element,
+                                             ArgumentConversion.Container container) {
+        return container == ArgumentConversion.Container.ARRAY
+            ? method.addStatement("return $L", ArgumentConversion.toArray(element, "out",
+                what -> new IllegalStateException("Graphitron generator bug (node id decode): " + what)))
+            : method.addStatement("return out");
     }
 }

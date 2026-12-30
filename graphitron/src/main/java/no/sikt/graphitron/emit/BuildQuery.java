@@ -160,13 +160,12 @@ public final class BuildQuery {
          * taking a supertype of them all ({@code SUPERTYPE}, one decode per member in node type name
          * order), or into the node type's record and taken from it as the key's {@code RecordN}
          * ({@code RECORD_N}), {@code RowN} ({@code ROW_N}) or the value of the one key column a pair
-         * projects ({@code KEY_VALUE}), whose generated name {@code column} is. {@code erasedClass}
-         * is the slot's class, a {@code List} or {@code Set} where it takes one per id. {@code container}
+         * projects ({@code KEY_VALUE}), whose generated name {@code column} is. {@code container}
          * is the interface or union a {@code SUPERTYPE} id is named for, whose judgement says which
          * member it is; empty for an id of one node type.
          */
         record Decoded(List<NodeIdDecodeQuery.Decode> decodes, String shape, Optional<String> column,
-                       String erasedClass, Optional<String> container, Optional<Constructed> constructed)
+                       Optional<String> container, Optional<Constructed> constructed)
                 implements Result {
             public Decoded {
                 decodes = List.copyOf(decodes);
@@ -176,14 +175,13 @@ public final class BuildQuery {
 
             /** An id of one node type over a table or several, judged by its decodes. */
             public Decoded(List<NodeIdDecodeQuery.Decode> decodes, String shape, Optional<String> column,
-                           String erasedClass, Optional<String> container) {
-                this(decodes, shape, column, erasedClass, container, Optional.empty());
+                           Optional<String> container) {
+                this(decodes, shape, column, container, Optional.empty());
             }
 
             /** An id of one node type, judged by its own decode. */
-            public Decoded(List<NodeIdDecodeQuery.Decode> decodes, String shape, Optional<String> column,
-                           String erasedClass) {
-                this(decodes, shape, column, erasedClass, Optional.empty());
+            public Decoded(List<NodeIdDecodeQuery.Decode> decodes, String shape, Optional<String> column) {
+                this(decodes, shape, column, Optional.empty());
             }
 
             /**
@@ -191,9 +189,8 @@ public final class BuildQuery {
              * catalog's: decoded into its key slots' tuple ({@code RECORD_N}, {@code ROW_N}), or one key
              * slot's value ({@code KEY_VALUE}).
              */
-            public static Decoded constructed(String nodeTypeName, String shape, Optional<Integer> keyPosition,
-                                              String erasedClass) {
-                return new Decoded(List.of(), shape, Optional.empty(), erasedClass, Optional.empty(),
+            public static Decoded constructed(String nodeTypeName, String shape, Optional<Integer> keyPosition) {
+                return new Decoded(List.of(), shape, Optional.empty(), Optional.empty(),
                     Optional.of(new Constructed(nodeTypeName, keyPosition)));
             }
         }
@@ -321,8 +318,8 @@ public final class BuildQuery {
         }
     }
 
-    /** A node id slot's class and its decode shape per node table; no shape where none fits. */
-    private record SlotShapes(String erasedClass, List<SlotShape> shapes) {}
+    /** A node id slot's decode shape per node table; no shape where none fits. */
+    private record SlotShapes(List<SlotShape> shapes) {}
 
     /**
      * Each @service call's parameter a node id lands on, with its decode shape per node table as
@@ -333,7 +330,6 @@ public final class BuildQuery {
     private static Map<Root, SlotShapes> nodeIdRoots(StoreHandle store) {
         var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
         var sp = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
-        var sl = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT;
         var d = GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
         var pj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
         var dt = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
@@ -343,7 +339,7 @@ public final class BuildQuery {
         var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
         var out = new HashMap<Root, SlotShapes>();
         store.dsl().selectDistinct(c.COORDINATE, c.POSITION, b.COORDINATE, d.DECODE_SHAPE, dt.BOUND, col.JOOQ_NAME,
-                sl.ERASED_CLASS, dc.NODE_TYPE_NAME, when(dc.NODE_TYPE_NAME.isNotNull(), pj.KEY_POSITION))
+                dc.NODE_TYPE_NAME, when(dc.NODE_TYPE_NAME.isNotNull(), pj.KEY_POSITION))
             .from(sp)
             // The service call's parameter, so another kind's fills stay out.
             .join(c).on(c.GRAPH_NAME.eq(sp.GRAPH_NAME), c.COORDINATE.eq(sp.CALL_COORDINATE), c.CALL.eq(sp.CALL),
@@ -351,7 +347,6 @@ public final class BuildQuery {
             // The argument the parameter binds, where an argument fills it.
             .leftJoin(b).on(b.GRAPH_NAME.eq(c.GRAPH_NAME), b.CALL_COORDINATE.eq(c.COORDINATE), b.CALL.eq(c.CALL),
                 b.POSITION.eq(c.POSITION))
-            .join(sl).on(sl.GRAPH_NAME.eq(sp.GRAPH_NAME), sl.COORDINATE.eq(sp.COORDINATE), sl.SLOT.eq(sp.SLOT))
             .leftJoin(d).on(d.GRAPH_NAME.eq(sp.GRAPH_NAME), d.COORDINATE.eq(sp.COORDINATE), d.SLOT.eq(sp.SLOT))
             .leftJoin(dt).on(dt.GRAPH_NAME.eq(d.GRAPH_NAME), dt.COORDINATE.eq(d.COORDINATE),
                 dt.NODE_TYPE_NAME.eq(d.NODE_TYPE_NAME))
@@ -366,12 +361,12 @@ public final class BuildQuery {
             .where(sp.GRAPH_NAME.eq(store.graphName()))
             .forEach(r -> {
                 var shapes = out.computeIfAbsent(new Root(r.value1(), r.value2(), r.value3()),
-                    k -> new SlotShapes(r.value7(), new ArrayList<>()));
+                    k -> new SlotShapes(new ArrayList<>()));
                 if (r.value4() != null && r.value5() != null) {
                     shapes.shapes().add(new SlotShape(r.value4(), r.value5(), Optional.ofNullable(r.value6())));
-                } else if (r.value4() != null && r.value8() != null) {
+                } else if (r.value4() != null && r.value7() != null) {
                     shapes.shapes().add(new SlotShape(r.value4(), null, Optional.empty(),
-                        Optional.of(new Result.Constructed(r.value8(), Optional.ofNullable(r.value9())))));
+                        Optional.of(new Result.Constructed(r.value7(), Optional.ofNullable(r.value8())))));
                 }
             });
         return out;
@@ -392,8 +387,7 @@ public final class BuildQuery {
         var decodeShape = shapes.getFirst().shape();
         if (shapes.size() == 1 && shapes.getFirst().constructed().isPresent()) {
             var constructed = shapes.getFirst().constructed().get();
-            return Result.Decoded.constructed(constructed.nodeTypeName(), decodeShape, constructed.keyPosition(),
-                slot.erasedClass());
+            return Result.Decoded.constructed(constructed.nodeTypeName(), decodeShape, constructed.keyPosition());
         }
         if (shapes.stream().anyMatch(s -> s.constructed().isPresent())) {
             throw new IllegalStateException("Graphitron generator bug (node id decode): " + coordinate
@@ -431,7 +425,7 @@ public final class BuildQuery {
             .orElseThrow(() -> new IllegalStateException("Graphitron generator bug (node id decode): " + coordinate
                 + " decodes into a record supertype, and no interface or union is named there")))
             : Optional.<String>empty();
-        return new Result.Decoded(decodes, shape, shapes.getFirst().projectedColumn(), slot.erasedClass(), container);
+        return new Result.Decoded(decodes, shape, shapes.getFirst().projectedColumn(), container);
     }
 
     /** The class an input object's parameter takes, and whether a {@code @condition}'s call takes it. */
@@ -632,7 +626,7 @@ public final class BuildQuery {
                 var slot = new Slot(null, null, 0, field.boundName(), recordClass, recordClass, null);
                 decodes.add(new Member(slot, field.coordinate(), path, field.typeKind(), false, "NODE_ID_RECORD", "SINGLE",
                     Optional.empty(),
-                    Optional.of(new Result.Decoded(List.of(decode), "RECORD", Optional.empty(), recordClass))));
+                    Optional.of(new Result.Decoded(List.of(decode), "RECORD", Optional.empty()))));
                 continue;
             }
             if ("INPUT_OBJECT".equals(field.typeKind())) {
@@ -768,16 +762,15 @@ public final class BuildQuery {
                 .forEach(r -> columns.put(r.value1() + "|" + key(r.value2(), r.value3(), r.value4()),
                     new Column(r.value5(), Optional.ofNullable(r.value6()))));
 
-            // Each bean member a node id fills, by the id's occurrence and the member's class: its class
-            // and its decode shape per node table.
+            // Each bean member a node id fills, by the id's occurrence and the member's class: its decode
+            // shape per node table.
             var sl = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT;
             var sm = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_MEMBER;
             var d = GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE;
             var dt = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_OVER_TABLE;
             var memberShapes = new HashMap<String, SlotShapes>();
             var dc = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE_CONSTRUCTED;
-            store.dsl().selectDistinct(sl.COORDINATE, sm.BOUND, sl.ERASED_CLASS, d.DECODE_SHAPE, dt.BOUND,
-                    dc.NODE_TYPE_NAME)
+            store.dsl().selectDistinct(sl.COORDINATE, sm.BOUND, d.DECODE_SHAPE, dt.BOUND, dc.NODE_TYPE_NAME)
                 .from(sl)
                 .join(sm).on(sm.GRAPH_NAME.eq(sl.GRAPH_NAME), sm.COORDINATE.eq(sl.COORDINATE), sm.BOUND.eq(sl.SLOT))
                 .leftJoin(d).on(d.GRAPH_NAME.eq(sl.GRAPH_NAME), d.COORDINATE.eq(sl.COORDINATE), d.SLOT.eq(sl.SLOT))
@@ -789,12 +782,12 @@ public final class BuildQuery {
                 .forEach(r -> {
                     var shapes = memberShapes.computeIfAbsent(
                         r.value1() + "|" + r.value2().substring(0, r.value2().indexOf('#')),
-                        k -> new SlotShapes(r.value3(), new ArrayList<>()));
-                    if (r.value4() != null && r.value5() != null) {
-                        shapes.shapes().add(new SlotShape(r.value4(), r.value5(), Optional.empty()));
-                    } else if (r.value4() != null && r.value6() != null) {
-                        shapes.shapes().add(new SlotShape(r.value4(), null, Optional.empty(),
-                            Optional.of(new Result.Constructed(r.value6(), Optional.empty()))));
+                        k -> new SlotShapes(new ArrayList<>()));
+                    if (r.value3() != null && r.value4() != null) {
+                        shapes.shapes().add(new SlotShape(r.value3(), r.value4(), Optional.empty()));
+                    } else if (r.value3() != null && r.value5() != null) {
+                        shapes.shapes().add(new SlotShape(r.value3(), null, Optional.empty(),
+                            Optional.of(new Result.Constructed(r.value5(), Optional.empty()))));
                     }
                 });
             return new Catalog(tables, columns, memberShapes, NodeIdDecodeQuery.read(store));

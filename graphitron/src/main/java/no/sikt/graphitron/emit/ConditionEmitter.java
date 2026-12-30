@@ -624,7 +624,7 @@ public final class ConditionEmitter {
         var landing = fill.shapes().getFirst();
         if (landing.constructedNode() != null) {
             return Optional.of(BuildQuery.Result.Decoded.constructed(landing.constructedNode(), landing.shape(),
-                Optional.ofNullable(landing.keyPosition()), landing.erasedClass()));
+                Optional.ofNullable(landing.keyPosition())));
         }
         var shape = switch (landing.shape()) {
             case "OWN_RECORD" -> "RECORD";
@@ -636,7 +636,7 @@ public final class ConditionEmitter {
         return decodes.resolve(fill.landing(), landing.bound(), Optional.empty())
                 instanceof NodeIdDecodeQuery.Resolution.Resolved resolved
             ? Optional.of(new BuildQuery.Result.Decoded(List.of(resolved.decode()), shape,
-                Optional.ofNullable(landing.projectedColumn()), landing.erasedClass()))
+                Optional.ofNullable(landing.projectedColumn())))
             : Optional.empty();
     }
 
@@ -658,8 +658,7 @@ public final class ConditionEmitter {
             members.add(resolved.decode());
         }
         members.sort(java.util.Comparator.comparing(NodeIdDecodeQuery.Decode::nodeTypeName));
-        return Optional.of(new BuildQuery.Result.Decoded(members, "SUPERTYPE", Optional.empty(),
-            fill.shapes().getFirst().erasedClass(), container));
+        return Optional.of(new BuildQuery.Result.Decoded(members, "SUPERTYPE", Optional.empty(), container));
     }
 
     /**
@@ -702,11 +701,12 @@ public final class ConditionEmitter {
             "Graphitron generator bug: parameter " + fill.position() + " of the condition at " + call.coordinate()
             + " " + what);
         var local = fill.path().names().getLast() + "_" + ++counter[0];
+        var container = ArgumentConversion.container(fill.container(), bug);
         ArgumentConversion.Element element;
         if ("NODE_ID_RECORD".equals(fill.extraction())) {
             var helper = name + "_decode" + counter[0];
             helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type.box(), decoded(fill, decodes).orElseThrow(),
-                runtime.decode()));
+                container, runtime.decode()));
             element = new ArgumentConversion.Element.NodeIdRecord(helper);
         } else if ("BUILT".equals(fill.extraction())
                 && builds.get(new BuildQuery.Root(call.coordinate(), fill.position(), fill.landing()))
@@ -720,7 +720,7 @@ public final class ConditionEmitter {
         } else {
             element = new ArgumentConversion.Element.AsSent();
         }
-        ArgumentConversion.declare(element, ArgumentConversion.container(fill.container(), bug), type, local,
+        ArgumentConversion.declare(element, container, type, local,
                 (declared, into) -> ArgumentReads.declare(declared, into,
                     ArgumentReads.typed(declared, read(fill.path().names(), counter))), bug)
             .forEach(method::addStatement);
@@ -938,8 +938,7 @@ public final class ConditionEmitter {
         var type = term.list() ? ParameterizedTypeName.get(LIST, record) : record;
         var decoder = helper + "Decode";
         helpers.add(NodeIdDecodeEmitter.parameterHelper(decoder, type,
-            new BuildQuery.Result.Decoded(List.of(decode), "RECORD", Optional.empty(),
-                term.list() ? "java.util.List" : decode.recordClass()),
+            new BuildQuery.Result.Decoded(List.of(decode), "RECORD", Optional.empty()), termContainer(term),
             runtime));
         var own = MethodSpec.methodBuilder(helper)
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
@@ -1035,8 +1034,7 @@ public final class ConditionEmitter {
             var own = helper + "_" + decode.nodeTypeName();
             var decoder = own + "Decode";
             helpers.add(NodeIdDecodeEmitter.parameterHelper(decoder, type,
-                new BuildQuery.Result.Decoded(List.of(decode), "RECORD", Optional.empty(),
-                    term.list() ? "java.util.List" : decode.recordClass()),
+                new BuildQuery.Result.Decoded(List.of(decode), "RECORD", Optional.empty()), termContainer(term),
                 runtime));
             var ours = container
                 .map(c -> CodeBlock.of("$S.equals($T.$L(id))", decode.nodeTypeName(), runtime.nodeIdEncoder(),
@@ -1083,6 +1081,14 @@ public final class ConditionEmitter {
     }
 
     /**
+     * The container a node id term's ids are decoded into: a list where the term is one, as
+     * {@link #keyCompare} reads it, else one value.
+     */
+    private static ArgumentConversion.Container termContainer(ConditionQuery.Term term) {
+        return term.list() ? ArgumentConversion.Container.LIST : ArgumentConversion.Container.SINGLE;
+    }
+
+    /**
      * A node id term: its id decoded, through a helper of its own, into a record of the table its path
      * lands on, or a list of them, whose key columns are compared with the same columns of that table:
      * by equality or membership, as a row value where the key has several columns. An id the decode
@@ -1094,8 +1100,7 @@ public final class ConditionEmitter {
         var record = SessionIdentityRows.classOf(decode.recordClass());
         var type = term.list() ? ParameterizedTypeName.get(LIST, record) : record;
         helpers.add(NodeIdDecodeEmitter.parameterHelper(helper, type,
-            new BuildQuery.Result.Decoded(List.of(decode), "RECORD", Optional.empty(),
-                term.list() ? "java.util.List" : decode.recordClass()),
+            new BuildQuery.Result.Decoded(List.of(decode), "RECORD", Optional.empty()), termContainer(term),
             runtime));
         method.addStatement("$T $L = $L($L)", type, local, helper, read(term.names(), counter));
         return keyCompare(term, decode, local, alias, counter);
