@@ -1,7 +1,7 @@
 ---
 id: R466
 title: "Upgrade jOOQ 3.20.11 -> 3.21.10"
-status: Ready
+status: In Progress
 bucket: tech-debt
 priority: 4
 theme: classification-model
