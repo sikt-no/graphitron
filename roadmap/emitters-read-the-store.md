@@ -644,19 +644,29 @@ consider an sql query a private thing and each emitter should have its own").
     no table that exists, or neither, is `ELEMENT_UNRESOLVED` at the element, at any place in the
     path and in an `@order` as in a `@defaultOrder`; a path of no elements is `REFERENCE_PATH_EMPTY`
     at the `fields` element. Pinned by `defects/sort-key-path-names-nothing`.
-  * **A path element naming a key and a table that disagree is a defect** `open`, held by the
-    sidekick after P3. Ruled by Alf on 2026-12-29: "4. Avvis", and bounded the same day: "For
-    stielement hvor det oppgis en PK så er kravet at kolonnene i PK finnes i tabellen (eller
-    rutineresultatet) vi går fra OG i tabellen vi går til. Tabellen som oppgitt PK passer til
-    trenger altså ikke matche tabellene på begge sider, det hadde vært unyttig." So a primary key
-    named in an element is no disagreement for being another table's: its columns must be on the
-    side the path leaves, a table or a routine's result, and on the side it reaches. Refused are a
-    key that does not exist, a foreign key that does not join to the table named, and a primary
-    key whose columns one side lacks; a valid step by a primary key between two tables neither of
-    which is the key's own is pinned beside them. An element giving both `key` and `table`, one misspelled or pointing
-    elsewhere, follows the other with no defect, alike for `@reference` and a sort path: `{key:
-    "no_such", table: "film"}` goes by the one key to `film`, and `{key: "inventory_film_id_fkey",
-    table: "store"}` lands on `film`. Measured in the model's facts on 2026-12-29.
+  * **A path element naming a key and a table that disagree is a defect** `done` (`fef2ed1a6`, the
+    sidekick's). Ruled by Alf on 2026-12-29: "4. Avvis", and bounded the same day: "For stielement
+    hvor det oppgis en PK så er kravet at kolonnene i PK finnes i tabellen (eller rutineresultatet)
+    vi går fra OG i tabellen vi går til. Tabellen som oppgitt PK passer til trenger altså ikke
+    matche tabellene på begge sider, det hadde vært unyttig." A path element that names a key and a
+    table holds to both. A name nothing answers is `ELEMENT_UNRESOLVED` whatever stands beside it
+    (`graphitron_path_element_unresolved`), and a foreign key leading elsewhere than the named table
+    is `NO_ROUTE_FROM_DEPARTURE` with where it leads in the detail. Sort key paths are judged alike.
+    A primary key named in an element joins two tables by its columns: it lands on the element's
+    table, or as a field path's last element on the table of the field's type; elsewhere the table
+    has to be written. Joining a row to itself stays a path of one element on a single-valued field
+    of a table-bound type. A table named beside a key also settles a key name two tables share. Run
+    against the database inline, split, through a second step, out of a routine's result and in a
+    filter (`PrimaryKeyPathExecutionTest`). `ReferencePathFanout` no longer reports duplicates where
+    a routine's result is left by a primary key, the result having no key to judge by. Nothing was
+    added to `plan`. Left, each read out of the code and not run, and each gone when the walk reads
+    its steps from the store: the walk still looks keys up by name, so where two schemas hold one
+    primary key name, or an unqualified `table:` is in two schemas, the store accepts the path where
+    only one fits and the walk stops the build, the key or the table then wanting its schema
+    written; a name that is both a foreign key touching the path's table and a primary key, with
+    `table:` where only the primary key leads, may send the walk another way than the store, or stop
+    the build with an internal error where the foreign key joins two other tables. Not looked into:
+    a `@discriminator(reference:)` giving both key and table.
   * **An order is one emitted method, called by the root's helper and by a child's query** `open`.
     It lands ahead of the root emitters' own queries, which call it. Each `@order` and
     `@defaultOrder` the store states becomes one generated `public static` method over its target table,
