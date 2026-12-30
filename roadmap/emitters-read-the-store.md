@@ -2300,6 +2300,20 @@ the store is not, each emitter's query being its own.
     `ServiceEmission.none()`, used by the walk's own tests alone; `ProjectionCommands.ServiceKeys`
     in `plan`, laying a service's key columns in the walk's projection unit, which goes when
     `ProjectionFlip` does; and the node below.
+  * **A field read off what its parent holds is emitted from the store** `open`, held by the
+    sidekick from 2026-12-30. Measured by it on `f87bf1c32` over every generation in the example's
+    test compile: 276 fields under types the walk classifies `ResultType`, the store owning the
+    fetcher of 170 and the walk writing 106, of two kinds only, 99 `RecordReadField` and 7
+    `RecordCompositeField`, reads of what the parent holds with no query; 6 of the 99 are on a type
+    also reached as a nesting. The store states the class per occurrence
+    (`graphitron_occurrence_source_object`), the way of reading (`graphitron_occurrence_reader`) and
+    the members (`code_read_slot`), read in the schema and not run; only `ProjectionQuery` reads
+    `graphitron_occurrence_reader` today. First a measurement that the store answers for all 106,
+    and for enums, node id encoding, `DefaultRead` and the error channel's arm; what is missing is a
+    fact a stage writes, not something the emitter derives. Then a query and an emitter of its own
+    beside `HandedChildQuery`, which reads another shape and is the R1228 session's, coverage stated
+    to `FetcherOwnership`; and when all 106 are over, `recordReadBinding`, `inlineSuccessReturn` and
+    the two leaves are deleted. Nothing is added to `plan`.
   * **The walk's record bindings are the store's type backings** `open`, held by the sidekick from
     2026-12-30. Charted that day, read in the code and not run. `TypeBuilder` alone calls
     `RecordBindingResolver`, some 1090 lines, and takes five answers of it: the class behind a type
@@ -2342,7 +2356,9 @@ the store is not, each emitter's query being its own.
     as, so nothing is put to Alf, on condition that the store's class is read in `classifyType`
     after `@error`, interface and `@table` are settled, as now. To be checked before the second
     step: no generator seems to read an input type's class, only its shape (`HasInputRecordShape`),
-    and if so the input half is deleted and not read from the store.
+    and if so the input half is deleted and not read from the store. Reordered on 2026-12-30: the
+    class is not handed to the walk from the store, a bridge the node below would delete again; the
+    node below goes first and most of the walk's need for the class goes with it.
   * **A routine write's fetcher is emitted from the store** `blocked`, on "Routine writes read only the
     store". `RoutineWriteQuery` and `RoutineWriteEmitter` exist.
   * **A projected child field's fetcher is emitted from the store** `blocked`, on "The projection units
