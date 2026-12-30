@@ -2290,10 +2290,31 @@ the store is not, each emitter's query being its own.
     in `plan`, laying a service's key columns in the walk's projection unit, which goes when
     `ProjectionFlip` does; and the node below.
   * **The walk's record bindings are the store's type backings** `open`, held by the sidekick from
-    2026-12-30, to be charted first. `RecordBindingResolver` reads `@service` to find the class
-    behind a type, read by `TypeBuilder`, `ServiceCatalog`, `BuildContext` and the model's
-    `ProducerBinding`, `AccessorProbe` and `OutputField`; the store states the same in
-    `graphitron_type_backing`. It does not touch the projection.
+    2026-12-30. Charted that day, read in the code and not run. `TypeBuilder` alone calls
+    `RecordBindingResolver`, some 1090 lines, and takes five answers of it: the class behind a type
+    (`resolveResult`, `resolveInput`), which `graphitron_type_backing` states, the walk still
+    loading the class; the producer's name for two messages in `FieldBuilder`, and a near miss on a
+    getter for the message in `rejectDanglingTypeReferences`, neither stated by the store;
+    `ServiceEmitted` and `RoutineEmitted`, a payload's table, arrival and key pairs; and
+    `routineReturn`, the result table of a routine a type is returned by, the last two not in that
+    relation and not looked for elsewhere. `plan` reads neither the resolver nor `ProducerBinding`.
+    Where the class is answered the two differ in six ways: the walk binds nothing where field and
+    method disagree on list or single and the store binds; passing through to a payload's data field
+    the walk binds the element alone and the store both, `carrierBinding` wanting the payload
+    unbound; the walk skips `java.*`, numbers, `String`, enums and arrays and the seed rule has no
+    such filter; the walk does not go on into a type already bound, the store keeps the row and
+    reports `TYPE_BACKING_CONTESTED` or `TABLE_DISAGREES`; the store goes on only from a field whose
+    `graphitron_field_value_source` is `NONE`, through `@asConnection` and an interface too; and the
+    store binds an `@externalField`'s arguments, the walk a `@service`'s only. The order: a
+    measurement, not landed, of which of the six occur over a full run; then the class read from the
+    store, the walk's propagation and fold deleted; then the two messages, deleted where the store
+    already refuses the same schemas and a stored defect where it does not; then the payload and the
+    routine return by themselves, `RoutineEmitted` waiting on routine writes and so on R876. A
+    difference that changes what an author's schema is accepted as goes to Alf before it lands. The
+    cost is the walk's own tests, which build a schema with no store
+    (`TestSchemaHelper.buildSchema`), 43 test files naming `@service` or `@externalField`; the
+    answers can be handed in as `rowTenants` and `constructs` are, from a document, or the tests
+    moved to fact documents.
   * **A routine write's fetcher is emitted from the store** `blocked`, on "Routine writes read only the
     store". `RoutineWriteQuery` and `RoutineWriteEmitter` exist.
   * **A projected child field's fetcher is emitted from the store** `blocked`, on "The projection units
