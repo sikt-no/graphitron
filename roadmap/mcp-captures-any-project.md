@@ -121,3 +121,19 @@ To try before implementing:
 ## Architect consult
 
 Consulted 2026-12-30 at the design fork and again on the draft. It recommended composing `CaptureMojo`, a stdio `main`, a per-call `graph` argument and R776 over waiting for R1284, as an item of its own: taken, with the server running the capture where it had a person do so, after Alf's second ruling. On the draft it found the name refusal would break moved checkouts and shared dev stores, that a refusal reading other executions' content is a second decoding, and that readers minted once would outlive the store: all three reshaped the plan. Its cuts (a store kept between sessions, wrapper detection, a caller-set time limit, defect counts in `graphs`) are taken.
+
+## Reviewer findings
+
+Round 1, Spec → Ready review (session_01WkW2JErmufMqqybPxtLDkm), 2026-12-30: request revisions, on both questions.
+
+The goal is clear: an agent starts one server itself, names Maven modules by path, and asks about their graphs one at a time or together, captured by the server's graphitron and with the projects untouched. The shape fits, composing `CaptureMojo`, `Handles` and the store as they are. Two mechanisms the plan rests on do not work in Maven as described, each reproduced with `help:effective-pom` on a throwaway pom.
+
+1. **A project that pins `<storeDirectory>` is not captured into the server's store (question 1).** A value in the pom wins over `-D` for the same parameter. `storeDirectory` is a documented `dev` parameter, and written in the plugin-level block it would reach `capture` too once `CaptureMojo` has a parameter of that name. The server's `-Dgraphitron.store.directory` is then ignored without a word: the capture writes into, or is locked out of, the project's own dev store, and the server reopens a store without the graph. That breaks "the project is read, never changed" and is a third silent failure. The same pom also moves a plain `mvn graphitron:capture` out of the build directory and under the refusing policy, which the plan says does not change. Satisfied when the plan says how the server's directory wins whatever the pom holds, what a plugin-level `<storeDirectory>` means to `capture`, and has an invoker test with one pinned.
+2. **The unseen-configuration refusal fires on projects where nothing is unseen (question 2).** Maven merges the plugin-level block into every execution when it builds the model, so in the project a mojo is given, an execution with no `<configuration>` of its own carries one whenever the plugin has one. "Whether the block is there" therefore refuses the ordinary project, configured at plugin level with a `generate` execution bound, whose command-line run reads everything; the `capture {"project": ...}` in the user documentation would fail there. The pom as written tells the two apart but leaves out what a parent pom contributes. Satisfied when the plan names a test that holds on the merged model (whether an execution's block differs from the plugin's is one, and reads no parameter), and the invoker tier has a project configured at plugin level with a bound execution, captured into a named store without an id.
+
+Non-blocking:
+
+- `GraphitronMcpServer.version()` cannot supply "the server's own version": the installed jar's manifest has no implementation version, so it answers `dev`.
+- The `directives` resource reads one graph through `Handles` and takes no argument; the plan does not say what it answers with several graphs in the store.
+
+Ready once 1 and 2 are settled in the plan.
