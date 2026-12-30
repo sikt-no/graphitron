@@ -70,8 +70,6 @@ class FetcherEdgeRelationTest {
 
     private static boolean isCoveredFamilyMember(GraphitronField f) {
         return switch (f) {
-            case QueryField.QueryInterfaceField ignored -> true;
-            case QueryField.QueryUnionField ignored -> true;
             case QueryField.QueryNodeField ignored -> true;
             case QueryField.QueryNodesField ignored -> true;
             case ChildField.InterfaceField ignored -> true;
@@ -109,26 +107,6 @@ class FetcherEdgeRelationTest {
             .collect(Collectors.toSet());
         assertThat(plan.fetcherEdges().coordinates())
             .noneMatch(launcherKeys::contains);
-    }
-
-    @Test
-    void polymorphicRootCarriesParticipantProjectionsAndGlue() {
-        var row = rowFor("Query", "occupants");
-        // Stage-2 selects project each table-bound participant's $project, and the filtered
-        // stage-1 branches call the participant glue minted onto the root's conditions class;
-        // the glue targets are derived from the condition relation's rows, never re-evaluated.
-        assertThat(row.targets()).containsExactlyInAnyOrder(
-            UNITS.typeClass("Customer"),
-            UNITS.typeClass("Staff"),
-            UNITS.conditions("Query"));
-        assertThat(row.owner()).isEqualTo(UNITS.fetchers("Query"));
-    }
-
-    @Test
-    void unfilteredUnionRootCarriesParticipantProjectionsOnly() {
-        assertThat(rowFor("Query", "people").targets()).containsExactlyInAnyOrder(
-            UNITS.typeClass("Customer"),
-            UNITS.typeClass("Staff"));
     }
 
     @Test

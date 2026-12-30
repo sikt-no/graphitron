@@ -389,8 +389,6 @@ public class GraphitronSchemaValidator {
             case no.sikt.graphitron.rewrite.model.QueryField.QueryNodeField f          -> validateQueryNodeField(f, errors);
             case no.sikt.graphitron.rewrite.model.QueryField.QueryNodesField f         -> {} // no extra validation
             case no.sikt.graphitron.rewrite.model.QueryField.QueryTableInterfaceField f -> validateQueryTableInterfaceField(f, errors);
-            case no.sikt.graphitron.rewrite.model.QueryField.QueryInterfaceField f     -> validateQueryInterfaceField(f, errors);
-            case no.sikt.graphitron.rewrite.model.QueryField.QueryUnionField f         -> validateQueryUnionField(f, errors);
             case no.sikt.graphitron.rewrite.model.MutationField.MutationRoutineWriteField f    -> {} // RoutineDirectiveResolver pins routine resolution + arg binding at classify time; RoutineChain's compact constructor and the leaf's own pins (hops non-empty, terminus rule, ColumnPairs hop 0 via the classifier's re-read-anchor verdict) carry the structural shape
             case no.sikt.graphitron.rewrite.model.MutationField.MutationRoutineWriteRecordField f -> {} // Narrow ResultReturnType + Mapped channel + the compact ctor's two-statements pins (pairs non-empty, name-matched, target side == target PK) carry the structural shape; the classify-time rejections (scan rejects, the D7 non-null data field, the unmatched-PK keying, the fourth-cell directive conflict) surface as UnclassifiedField through validateUnclassifiedField, per the validator-mirrors-classifier rule
             case no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField f       -> validateColumnBackedField(f, errors);
@@ -480,15 +478,13 @@ public class GraphitronSchemaValidator {
     }
     private void validateInterfaceType(no.sikt.graphitron.rewrite.model.GraphitronType.InterfaceType type, List<ValidationError> errors) {
         validateParticipants(type.name(), type.participants(), errors);
-        // PK-presence and PK-arity constraints are scoped to fields that actually emit the
-        // multi-table polymorphic fetcher (validateQueryInterfaceField / validateQueryUnionField).
-        // Interfaces dispatched via other paths, notably the Node interface's QueryNodeFetcher,
-        // bypass those constraints.
+        // PK-presence and PK-arity constraints are scoped to fields that read over the
+        // participants, which the store states. Interfaces dispatched via other paths, notably
+        // the Node interface's QueryNodeFetcher, bypass those constraints.
     }
     private void validateUnionType(no.sikt.graphitron.rewrite.model.GraphitronType.UnionType type, List<ValidationError> errors) {
         validateParticipants(type.name(), type.participants(), errors);
-        // Same scoping as validateInterfaceType: see validateQueryUnionField for the PK-presence
-        // and PK-arity checks that the multi-table polymorphic emitter requires.
+        // Same scoping as validateInterfaceType.
     }
 
     /**
@@ -561,12 +557,6 @@ public class GraphitronSchemaValidator {
     }
     private void validateQueryNodeField(no.sikt.graphitron.rewrite.model.QueryField.QueryNodeField field, List<ValidationError> errors) {}
     private void validateQueryTableInterfaceField(no.sikt.graphitron.rewrite.model.QueryField.QueryTableInterfaceField field, List<ValidationError> errors) {
-        validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-    }
-    private void validateQueryInterfaceField(no.sikt.graphitron.rewrite.model.QueryField.QueryInterfaceField field, List<ValidationError> errors) {
-        validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-    }
-    private void validateQueryUnionField(no.sikt.graphitron.rewrite.model.QueryField.QueryUnionField field, List<ValidationError> errors) {
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
     }
     private void validateColumnBackedField(no.sikt.graphitron.rewrite.model.ChildField.ColumnBackedField field,

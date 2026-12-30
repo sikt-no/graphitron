@@ -121,10 +121,6 @@ public final class OperationMembers {
             shape(Set.of(Kind.SELECT), withLookupOptional(TABLE_READ_OPTIONALS))),
         Map.entry(QueryField.QueryTableInterfaceField.class,
             shape(Set.of(Kind.SELECT), TABLE_READ_OPTIONALS)),
-        Map.entry(QueryField.QueryInterfaceField.class,
-            shape(Set.of(Kind.SELECT), Set.of(Kind.CONDITION, Kind.ORDER_BY))),
-        Map.entry(QueryField.QueryUnionField.class,
-            shape(Set.of(Kind.SELECT), Set.of(Kind.CONDITION, Kind.ORDER_BY))),
         Map.entry(QueryField.QueryNodeField.class,
             shape(Set.of(Kind.NODE_RESOLVE), Set.of())),
         Map.entry(QueryField.QueryNodesField.class,
@@ -203,8 +199,6 @@ public final class OperationMembers {
                     f.lookup());
             case QueryField.QueryTableInterfaceField f ->
                 tableRead(f.returnType().table(), List.of(), f.filters(), f.orderBy(), f.pagination());
-            case QueryField.QueryInterfaceField f -> polymorphicRootRead(f);
-            case QueryField.QueryUnionField f -> polymorphicRootRead(f);
             case QueryField.QueryNodeField _ -> List.of(new NodeResolve());
             case QueryField.QueryNodesField _ -> List.of(new NodeResolve());
 
@@ -301,24 +295,6 @@ public final class OperationMembers {
         if (!joinPath.isEmpty()) {
             members.add(new Join());
         }
-        return members;
-    }
-
-    /**
-     * A multi-table polymorphic root: the UNION ALL select, one condition member per table-bound
-     * participant carrying filters (the per-participant filter surface the one-arm summary could
-     * not hold), and the field-level ordering lowered onto the branches when the read has one.
-     */
-    private static <F extends ParticipantFilterField & PolymorphicOrderingField>
-            List<OperationMember> polymorphicRootRead(F field) {
-        var members = new ArrayList<OperationMember>();
-        members.add(new Select());
-        for (var pf : field.participantFilters()) {
-            if (!pf.filters().isEmpty()) {
-                members.add(new Condition.OnParticipant(pf.participant(), pf.filters()));
-            }
-        }
-        field.ordering().ifPresent(ordering -> members.add(new OperationMember.PolymorphicOrderBy(ordering)));
         return members;
     }
 

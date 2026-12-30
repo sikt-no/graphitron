@@ -104,12 +104,6 @@ public final class GeneratedUnits {
             no.sikt.graphitron.emit.ConditionNames.facet(fieldName, facetInputFieldName));
     }
 
-    /** One participant's condition, as {@link no.sikt.graphitron.emit.ConditionNames#participant} names it. */
-    public UnitMethodRef participantConditionMethod(String parentTypeName, String fieldName, String participantTypeName) {
-        return new UnitMethodRef(conditions(parentTypeName),
-            no.sikt.graphitron.emit.ConditionNames.participant(fieldName, participantTypeName));
-    }
-
     /**
      * {@code <Parent>Fetchers#rows<Field>}: a root coordinate's launcher method, the named unit
      * owning the coordinate's whole query composition (the root {@code rows<X>}-equivalent).

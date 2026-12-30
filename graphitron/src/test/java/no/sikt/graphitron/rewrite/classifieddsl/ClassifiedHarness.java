@@ -303,9 +303,6 @@ public final class ClassifiedHarness {
         if (OperationMember.Condition.class.isAssignableFrom(arm)) {
             return OperationMember.Kind.CONDITION;
         }
-        if (arm == OperationMember.PolymorphicOrderBy.class) {
-            return OperationMember.Kind.ORDER_BY;
-        }
         return OperationMember.Kind.valueOf(
             arm.getSimpleName().replaceAll("([a-z])([A-Z])", "$1_$2").toUpperCase(java.util.Locale.ROOT));
     }

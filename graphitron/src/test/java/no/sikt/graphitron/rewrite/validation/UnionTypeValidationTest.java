@@ -26,7 +26,7 @@ class UnionTypeValidationTest {
             List.of()),
 
         ALL_BOUND("all member types are table-bound — type-level validator stays no-op; "
-            + "R36 Track B's PK constraints run at field level (see QueryUnionFieldValidationTest)",
+            + "R36 Track B's PK constraints run at field level, in the store",
             new UnionType("SearchResult", null, List.of(
                 new ParticipantRef.TableBound("Film", TestFixtures.tableRef("film", "FILM", "Film", List.of()), null),
                 new ParticipantRef.TableBound("Category", TestFixtures.tableRef("category", "CATEGORY", "Category", List.of()), null)

@@ -7901,9 +7901,8 @@ class GraphQLQueryTest {
     @Test
     @SuppressWarnings("unchecked")
     void documents_unionVariant_returnsSameShape() {
-        // Document = Film | Actor exercises the union variant's wiring (QueryUnionField).
-        // ChildLoadEmitter produces the same two-stage shape for both
-        // QueryInterfaceField and QueryUnionField; this asserts the union form returns the
+        // Document = Film | Actor exercises the union variant's wiring. The store reads a root
+        // over an interface's participants and a union's members alike; this asserts the union form returns the
         // same row count and __typename routing as the interface form.
         Map<String, Object> data = execute("""
             { documents {

@@ -135,63 +135,6 @@ class ConditionCommandsPipelineTest {
         assertThat(row.glue().methodName()).isEqualTo("customersByKeyCondition");
     }
 
-    @Test
-    void polymorphicRoot_expandsToOneRowPerParticipantTable() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
-            type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
-            union Occupant = Customer | Staff
-            type Query {
-                occupants(firstName: [String!] @field(name: "first_name")): [Occupant!]!
-            }
-            """);
-
-        var relation = ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE);
-
-        // The expansion is the fact, not a special case: the coordinate's filters live per
-        // participant, so the row count equals the participant count and the rows share the
-        // coordinate while differing in resolved table, which is why the key needs no second
-        // column. Participant rows disambiguate by minted method name, the same refs the
-        // polymorphic branch folds derive at their call sites.
-        assertThat(relation.rows()).hasSize(2);
-        assertThat(relation.rows())
-            .allMatch(r -> r.coordinate().equals(FieldCoordinates.coordinates("Query", "occupants")));
-        assertThat(relation.rows()).extracting(r -> r.table().tableName())
-            .containsExactlyInAnyOrder("customer", "staff");
-        assertThat(relation.rows()).extracting(r -> r.glue().methodName())
-            .containsExactlyInAnyOrder(
-                "occupantsParticipant_CustomerCondition", "occupantsParticipant_StaffCondition");
-    }
-
-    /**
-     * The two per-coordinate reads on the participant-expanded shape, which is the one that tells
-     * them apart. {@code rowsFor} is the whole group, in producer order, and is what a consumer
-     * folding every participant's glue target wants. {@code soleRowFor} refuses the group rather
-     * than returning its first row: a consumer emitting one glue call has no way to serve two
-     * participants, and returning either one would emit a call against whichever table the
-     * producer happened to mint first.
-     */
-    @Test
-    void participantExpandedCoordinate_readsAsAGroupAndRefusesTheSingleRowRead() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
-            type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
-            union Occupant = Customer | Staff
-            type Query {
-                occupants(firstName: [String!] @field(name: "first_name")): [Occupant!]!
-            }
-            """);
-
-        var relation = ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE);
-
-        assertThat(relation.rowsFor("Query", "occupants"))
-            .containsExactlyElementsOf(relation.rows());
-        assertThatThrownBy(() -> relation.soleRowFor("Query", "occupants"))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("Query.occupants")
-            .hasMessageContaining("2 condition rows");
-    }
-
     /**
      * The same two reads where the coordinate has one row, and at a coordinate with none. A
      * coordinate the relation does not cover reads as empty on both, which is the absence every

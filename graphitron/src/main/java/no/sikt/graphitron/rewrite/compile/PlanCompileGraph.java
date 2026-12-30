@@ -1131,8 +1131,6 @@ public final class PlanCompileGraph {
 
         private static boolean isPolymorphicConnection(GraphitronField field) {
             var returnType = switch (field) {
-                case no.sikt.graphitron.rewrite.model.QueryField.QueryInterfaceField f -> f.returnType();
-                case no.sikt.graphitron.rewrite.model.QueryField.QueryUnionField f -> f.returnType();
                 case ChildField.InterfaceField f -> f.returnType();
                 case ChildField.UnionField f -> f.returnType();
                 case ChildField.BatchedInterfaceField f -> f.returnType();

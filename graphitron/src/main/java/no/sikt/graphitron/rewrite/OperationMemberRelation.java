@@ -16,8 +16,6 @@ import no.sikt.graphitron.rewrite.model.OperationMember;
 import no.sikt.graphitron.rewrite.model.OperationMembers;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.model.OutputField;
-import no.sikt.graphitron.rewrite.model.ParticipantFilterField;
-import no.sikt.graphitron.rewrite.model.PolymorphicOrderingField;
 import no.sikt.graphitron.rewrite.model.RootField;
 import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.model.SqlGeneratingField;
@@ -45,8 +43,7 @@ import java.util.Set;
  *   <li>{@link #memberKindsOf} decides <b>membership</b> from facts alone: the gathered trigger
  *       slots ({@code @mutation}, the routine chain, the pagination facts
  *       flowing through the carried window), the target / source shape facts, the type-registry
- *       verdicts, and capability reads ({@link SqlGeneratingField}, {@link LookupResolution},
- *       {@link ParticipantFilterField}, {@link PolymorphicOrderingField}). It contains no switch
+ *       verdicts, and capability reads ({@link SqlGeneratingField}, {@link LookupResolution}). It contains no switch
  *       over leaf classes; a membership decision that needs a new fact adds the fact, never a
  *       leaf arm.</li>
  *   <li>{@link #payloadsFor} extracts <b>payloads</b> from the leaf-carried resolutions, the
@@ -211,15 +208,10 @@ public record OperationMemberRelation(Map<FieldCoordinates, List<OperationMember
         if (!referencePathOf(leaf).isEmpty()) {
             kinds.add(OperationMember.Kind.JOIN);
         }
-        boolean hasConditionSurface =
-            leaf instanceof SqlGeneratingField sgf && !sgf.filters().isEmpty()
-            || leaf instanceof ParticipantFilterField pf
-               && pf.participantFilters().stream().anyMatch(p -> !p.filters().isEmpty());
-        if (hasConditionSurface) {
+        if (leaf instanceof SqlGeneratingField sgf && !sgf.filters().isEmpty()) {
             kinds.add(OperationMember.Kind.CONDITION);
         }
-        if (leaf instanceof SqlGeneratingField sgf && !(sgf.orderBy() instanceof OrderBySpec.None)
-                || leaf instanceof PolymorphicOrderingField pof && pof.ordering().isPresent()) {
+        if (leaf instanceof SqlGeneratingField sgf && !(sgf.orderBy() instanceof OrderBySpec.None)) {
             kinds.add(OperationMember.Kind.ORDER_BY);
         }
         if (leaf instanceof SqlGeneratingField sgf && sgf.pagination() != null) {
@@ -283,25 +275,12 @@ public record OperationMemberRelation(Map<FieldCoordinates, List<OperationMember
             members.add(new OperationMember.Join());
         }
         if (kinds.contains(OperationMember.Kind.CONDITION)) {
-            if (leaf instanceof ParticipantFilterField pf) {
-                for (var participant : pf.participantFilters()) {
-                    if (!participant.filters().isEmpty()) {
-                        members.add(new OperationMember.Condition.OnParticipant(
-                            participant.participant(), participant.filters()));
-                    }
-                }
-            } else {
-                var sgf = (SqlGeneratingField) leaf;
-                members.add(new OperationMember.Condition.OnReturnTable(
-                    sgf.returnType().table(), sgf.filters()));
-            }
+            var sgf = (SqlGeneratingField) leaf;
+            members.add(new OperationMember.Condition.OnReturnTable(
+                sgf.returnType().table(), sgf.filters()));
         }
         if (kinds.contains(OperationMember.Kind.ORDER_BY)) {
-            if (leaf instanceof PolymorphicOrderingField pof) {
-                members.add(new OperationMember.PolymorphicOrderBy(pof.ordering().orElseThrow()));
-            } else {
-                members.add(new OperationMember.OrderBy(((SqlGeneratingField) leaf).orderBy()));
-            }
+            members.add(new OperationMember.OrderBy(((SqlGeneratingField) leaf).orderBy()));
         }
         if (kinds.contains(OperationMember.Kind.PAGINATE)) {
             members.add(new OperationMember.Paginate(((SqlGeneratingField) leaf).pagination()));

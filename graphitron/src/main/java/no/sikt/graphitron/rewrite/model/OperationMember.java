@@ -50,7 +50,7 @@ public sealed interface OperationMember {
             case Select _ -> Kind.SELECT;
             case Join _ -> Kind.JOIN;
             case Condition _ -> Kind.CONDITION;
-            case OrderBy _, PolymorphicOrderBy _ -> Kind.ORDER_BY;
+            case OrderBy _ -> Kind.ORDER_BY;
             case Paginate _ -> Kind.PAGINATE;
             case Lookup _ -> Kind.LOOKUP;
             case NodeResolve _ -> Kind.NODE_RESOLVE;
@@ -81,18 +81,11 @@ public sealed interface OperationMember {
 
     /**
      * The WHERE contribution against one table: keyed {@code (coordinate, table)}, mirroring the
-     * back-half condition relation's key, so a polymorphic coordinate carries one condition
-     * member per table-bound participant instead of a fallback beside a one-arm summary. The
-     * filter surface preserves the sealed generated-versus-authored {@link WhereFilter} split.
+     * back-half condition relation's key. The filter surface preserves the sealed generated-versus-authored {@link WhereFilter} split.
      *
-     * <p>Sealed into two arms because the two rows carry genuinely different identities (the
-     * {@link Write} sub-family precedent): {@link OnReturnTable} filters the coordinate's own
-     * return table, and {@link OnParticipant} filters one table-bound participant of a
-     * polymorphic coordinate, carrying the participant reference itself so a consumer naming
-     * per-participant output (the back-half glue methods) reads the identity off the arm
-     * instead of reverse-mapping it from the table. Both arms answer {@link #table()}, so the
-     * {@code (coordinate, table)} key and the 1:1 join with the back-half relation are
-     * arm-independent.
+     * <p>{@link OnReturnTable} filters the coordinate's own return table; a root over participants
+     * on tables of their own is the store's whole, its participants' conditions rendered from the
+     * store.
      */
     sealed interface Condition extends OperationMember {
 
@@ -114,24 +107,6 @@ public sealed interface OperationMember {
                 }
             }
         }
-
-        /** The WHERE contribution against one table-bound participant's own table. */
-        record OnParticipant(ParticipantRef.TableBound participant, List<WhereFilter> filters)
-                implements Condition {
-            public OnParticipant {
-                Objects.requireNonNull(participant, "participant");
-                filters = List.copyOf(filters);
-                if (filters.isEmpty()) {
-                    throw new IllegalArgumentException(
-                        "a condition member exists only when its trigger produced filters; an empty "
-                        + "filter surface is the member's absence, not an empty payload");
-                }
-            }
-
-            @Override public TableRef table() {
-                return participant.table();
-            }
-        }
     }
 
     /** The authoritative ordering contribution. A {@link OrderBySpec.None} is the member's absence. */
@@ -143,19 +118,6 @@ public sealed interface OperationMember {
                     "an orderBy member exists only when ordering is resolvable; OrderBySpec.None "
                     + "is the member's absence, not an empty payload");
             }
-        }
-    }
-
-    /**
-     * The ordering contribution of a multi-table polymorphic root: the one field-level
-     * {@link PolymorphicOrdering} lowered onto its participant branches, whose slots hold each
-     * participant's column. The same {@link Kind#ORDER_BY} member as {@link OrderBy}, one per
-     * coordinate; a separate arm because no {@link OrderBySpec} can carry a per-participant column
-     * map, and one arm rather than one per participant because the ordering is a field-level fact.
-     */
-    record PolymorphicOrderBy(PolymorphicOrdering ordering) implements OperationMember {
-        public PolymorphicOrderBy {
-            Objects.requireNonNull(ordering, "ordering");
         }
     }
 

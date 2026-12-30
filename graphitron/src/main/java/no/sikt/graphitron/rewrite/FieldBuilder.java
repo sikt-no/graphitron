@@ -70,13 +70,10 @@ import no.sikt.graphitron.rewrite.model.LookupResolution;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.RoutineChain;
 import no.sikt.graphitron.rewrite.model.RoutineRef;
-import no.sikt.graphitron.rewrite.model.NodeIdArgDispatch;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
-import no.sikt.graphitron.rewrite.model.PolymorphicOrdering;
 import no.sikt.graphitron.rewrite.model.PaginationSpec;
 import no.sikt.graphitron.rewrite.model.ParamSource;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
-import no.sikt.graphitron.rewrite.model.ParticipantFilters;
 import no.sikt.graphitron.rewrite.model.ParticipantRef;
 import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.model.diagnostics.Rejection;
@@ -289,15 +286,6 @@ class FieldBuilder {
      *                                   adds a {@link BuildWarning} on the always-bounded shape
      *                                   and classification continues normally. {@code null}
      *                                   otherwise — including the "all hits are optional" case.
-     * @param dispatchedArgNames         top-level {@code @nodeId} argument names whose node type
-     *                                   differs across the participants of a multitable polymorphic
-     *                                   root, so this participant's branch prunes itself on a decode
-     *                                   miss instead of failing the field
-     *                                   ({@link CallSiteExtraction.PruneOnMismatch}). Only
-     *                                   {@link #lowerParticipantFilters} ever populates it, through
-     *                                   {@link NodeIdArgPlan#dispatching}: the answer is a property of
-     *                                   the participant <em>set</em>, which a single-table plan has no
-     *                                   view of. Empty everywhere else.
      * @param participant                the participant of a multi-table interface / union this plan
      *                                   was built against, or {@code null} at a single-table
      *                                   coordinate. A plan is already built once per participant, so
@@ -311,29 +299,10 @@ class FieldBuilder {
     record NodeIdArgPlan(
             Map<String, NodeIdLeafResolver.Resolved> byArgName,
             SameTableHit firstRequiredSameTableHit,
-            Set<String> dispatchedArgNames,
             ParticipantRef.TableBound participant) {
 
         /** Empty plan for non-table-bound fields and fields with no {@code @nodeId} leaves. */
-        static final NodeIdArgPlan EMPTY = new NodeIdArgPlan(Map.of(), null, Set.of(), null);
-
-        /** A plan with no dispatched arguments: every caller except the participant loop. */
-        NodeIdArgPlan(Map<String, NodeIdLeafResolver.Resolved> byArgName,
-                      SameTableHit firstRequiredSameTableHit, ParticipantRef.TableBound participant) {
-            this(byArgName, firstRequiredSameTableHit, Set.of(), participant);
-        }
-
-        /**
-         * This plan with {@code argNames} marked as dispatched. Called once per participant by
-         * {@link #lowerParticipantFilters} after the cross-participant verdict is in, so the
-         * argument classification reads one answer computed over the whole participant set rather
-         * than re-deriving a per-branch guess.
-         */
-        NodeIdArgPlan dispatching(Set<String> argNames) {
-            return argNames.isEmpty()
-                ? this
-                : new NodeIdArgPlan(byArgName, firstRequiredSameTableHit, Set.copyOf(argNames), participant);
-        }
+        static final NodeIdArgPlan EMPTY = new NodeIdArgPlan(Map.of(), null, null);
 
         /**
          * Carries enough context to build the {@code @asConnection} + required-same-table
@@ -534,178 +503,6 @@ class FieldBuilder {
         }
     }
 
-    /** Outcome of lowering {@code @field} filters across a multi-table polymorphic field's participants.*/
-    private sealed interface ParticipantFiltersResult {
-        record Ok(List<ParticipantFilters> participantFilters,
-                  List<NodeIdArgDispatch> nodeIdArgDispatches,
-                  Optional<PolymorphicOrdering> ordering) implements ParticipantFiltersResult {}
-        record Rejected(Rejection rejection) implements ParticipantFiltersResult {}
-    }
-
-    /**
-     * What one {@code @nodeId} leaf of a multitable polymorphic root decodes to across the field's
-     * participants. The cross-participant question, asked once and answered for every consumer: the
-     * per-participant lowering reads it to pick its decode failure mode, the field reads it for its
-     * dispatch fact, and the nested-leaf rejection falls out of the same computation rather than
-     * re-deriving it from the same inputs.
-     *
-     * <p>Neither arm carries a {@link NodeIdLeafResolver.Resolved}: shared-ness is a property of the
-     * decode target, not of the whole resolution. {@code @nodeId(typeName: "Address")} over
-     * {@code Customer | Staff} resolves one node type on both branches while each branch's
-     * {@code Resolved.FkTarget.DirectFk} carries its own join path and lifted columns, so no single
-     * {@code Resolved} describes the field and picking one participant's would be a copy the other
-     * branch contradicts. The per-participant resolutions stay where
-     * {@link #lowerParticipantFilters} produces them.
-     */
-    private sealed interface NodeIdArgTarget {
-
-        /** Every participant decodes the same node type; the shipped throw-on-mismatch semantics hold. */
-        record SharedTarget(HelperRef.Decode decode) implements NodeIdArgTarget {}
-
-        /**
-         * The participants decode pairwise distinct node types, keyed by participant type name in
-         * participant order. This map <em>is</em> the dispatch fact, not a shape derived from it.
-         */
-        record PerParticipant(SequencedMap<String, HelperRef.Decode> decodeByParticipant)
-                implements NodeIdArgTarget {}
-    }
-
-    /**
-     * Outcome of {@link #resolveNodeIdArgTargets}: the per-participant argument plans (built once
-     * here so the participant loop does not resolve the same leaves twice) and the per-argument
-     * verdict.
-     *
-     * @param mixedContract non-{@code null} when one {@code @nodeId} leaf resolves a generated route
-     *        on some branches and hands its predicate to the author's method on others. Nothing
-     *        downstream fails on that split: the condition method's first parameter is
-     *        {@code Table<?>}-shaped, so both contracts compile and the defect surfaces as a wrong
-     *        {@code WHERE} on a real request. Rejecting it here is the only place it can be seen.
-     * @param authoredDivergence non-{@code null} when a divergent top-level {@code @nodeId} argument
-     *        is bound by an authored {@code @condition}. A routed leaf may dispatch, one branch per
-     *        participant decoder; an authored declaration set cannot, because non-table positions
-     *        must be identical in declared type across the set and two participants' decoded keys are
-     *        two types. See {@link #firstAuthoredDivergence}.
-     */
-    private record NodeIdParticipantTargets(
-            Map<String, NodeIdArgPlan> plansByParticipant,
-            Map<String, NodeIdArgTarget> targetsByArgName,
-            Rejection mixedContract,
-            Rejection authoredDivergence) {
-
-        /** Argument names whose verdict is {@link NodeIdArgTarget.PerParticipant}. */
-        Set<String> dispatchedArgNames() {
-            return targetsByArgName.entrySet().stream()
-                .filter(e -> e.getValue() instanceof NodeIdArgTarget.PerParticipant)
-                .map(Map.Entry::getKey)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        }
-    }
-
-    /**
-     * Resolves every {@code @nodeId} leaf of {@code fieldDef} once per table-bound participant and
-     * answers, per leaf, whether the participants agree on the node type.
-     *
-     * <p>Ranges over the table-bound participants only, which is the same set
-     * {@link #lowerParticipantFilters} lowers and the same set
-     * {@code ParticipantsPage} and {@code ChildLoadEmitter} narrow to before building stage 1. A
-     * {@link ParticipantRef.Unbound} participant (an {@code @error} or nesting member of a
-     * directiveless interface / union) has no table, no node type, and no branch, so it is absent
-     * from the candidate list by construction rather than by omission; demanding that every
-     * participant be table-bound would reject unions that generate correctly today.
-     *
-     * <p>This is the sole owner of the use-site-times-participant grain. The fact store's
-     * {@code graphitron_occurrence_node_id} does reach this coordinate: a bare leaf whose consuming
-     * field returns a multi-table container is one row per node table its needs reach there, one
-     * need per branch. What those rows do not carry is which branch each came from, that relation
-     * being keyed on the occurrence and the node's table, so they can say the branches disagree and
-     * cannot say which node type the branch being lowered resolves. That is the question answered
-     * here, per leaf, and it is answered here rather than read because this is the only reader
-     * asking it.
-     */
-    private NodeIdParticipantTargets resolveNodeIdArgTargets(
-            GraphQLFieldDefinition fieldDef, List<ParticipantRef.TableBound> participants) {
-        var resolver = ctx.nodeIdLeafResolver();
-        var plans = new LinkedHashMap<String, NodeIdArgPlan>();
-        var argResolutions = new LinkedHashMap<String, SequencedMap<String, NodeIdLeafResolver.Resolved>>();
-        var nestedResolutions = new LinkedHashMap<String, SequencedMap<String, NodeIdLeafResolver.Resolved>>();
-        for (var participant : participants) {
-            var plan = buildNodeIdArgPlan(fieldDef, participant.table(), participant);
-            plans.put(participant.typeName(), plan);
-            plan.byArgName().forEach((argName, resolved) ->
-                argResolutions.computeIfAbsent(argName, k -> new LinkedHashMap<>())
-                    .put(participant.typeName(), resolved));
-            collectNestedNodeIdResolutions(resolver, fieldDef, participant.table(), participant)
-                .forEach((path, resolved) -> nestedResolutions.computeIfAbsent(path, k -> new LinkedHashMap<>())
-                    .put(participant.typeName(), resolved));
-        }
-        // Temporary, until the walk is gone: a participant table no node of the id lands on, which
-        // the store accepts and its condition answers with no row, stands on a sibling
-        // participant's resolution, the walk asking only that the participant has a filter.
-        argResolutions.forEach((argName, byParticipant) -> {
-            var landed = byParticipant.values().stream()
-                .filter(r -> !(r instanceof NodeIdLeafResolver.Resolved.Rejected)).findFirst();
-            if (landed.isEmpty()) return;
-            byParticipant.replaceAll((participantName, resolved) -> {
-                if (!(resolved instanceof NodeIdLeafResolver.Resolved.Rejected)) return resolved;
-                var plan = plans.get(participantName);
-                var byArg = new LinkedHashMap<>(plan.byArgName());
-                byArg.put(argName, landed.get());
-                plans.put(participantName, new NodeIdArgPlan(Map.copyOf(byArg), plan.firstRequiredSameTableHit(),
-                    plan.dispatchedArgNames(), plan.participant()));
-                return landed.get();
-            });
-        });
-        var targets = new LinkedHashMap<String, NodeIdArgTarget>();
-        argResolutions.forEach((argName, byParticipant) -> {
-            var decodes = decodesOf(byParticipant);
-            if (!decodes.isEmpty()) targets.put(argName, verdictOf(decodes));
-        });
-        assertNestedLeavesAgree(nestedResolutions);
-        return new NodeIdParticipantTargets(Map.copyOf(plans), Map.copyOf(targets),
-            firstMixedContract(argResolutions, nestedResolutions),
-            firstAuthoredDivergence(fieldDef, argResolutions));
-    }
-
-    /**
-     * The authored-binding backstop on divergence: the first top-level {@code @nodeId} argument whose
-     * participants resolve pairwise distinct node types <em>and</em> which an authored
-     * {@code @condition} binds.
-     *
-     * <p>Divergence on a purely generated leaf is not an error; it is a dispatch, one branch per
-     * participant decoder, each pruning the ids it cannot decode. An authored parameter cannot take
-     * that reading. The glue decodes before the value leaves it, so the parameter's declared type is
-     * the decoded key's, and the declaration set a multitable {@code @condition} may write is
-     * constrained to differ in the table position alone: two participants decoding different node
-     * types would demand two declared types at one non-table position. The ground is that binding
-     * shape rule rather than a policy about {@code @nodeId}, which is why a routed leaf an authored
-     * condition binds refuses here too.
-     *
-     * <p>Nested-input leaves need no arm of their own: the store refuses every divergent nested leaf,
-     * authored binding or not, because per-branch dispatch is a top-level argument capability.
-     */
-    private Rejection firstAuthoredDivergence(
-            GraphQLFieldDefinition fieldDef,
-            Map<String, SequencedMap<String, NodeIdLeafResolver.Resolved>> argResolutions) {
-        for (var entry : argResolutions.entrySet()) {
-            var byParticipant = decodesOf(entry.getValue());
-            if (Set.copyOf(byParticipant.values()).size() < 2) continue;
-            var arg = fieldDef.getArgument(entry.getKey());
-            if (arg == null || ctx.readConditionDirective(arg) == null) continue;
-            var perParticipant = byParticipant.entrySet().stream()
-                .map(e -> e.getKey() + " resolves '" + e.getValue().targetTypeName() + "'")
-                .collect(Collectors.joining(", "));
-            return Rejection.structural(
-                "@nodeId argument '" + entry.getKey() + "': a @condition method binds this argument,"
-                + " and its value is decoded before it reaches the method, so the parameter's"
-                + " declared type is the decoded key's. The participants resolve different node types"
-                + " (" + perParticipant + "), which would be two declared types at one parameter"
-                + " position; a condition declaration set may differ in its table parameter only."
-                + " Pin one node type with @nodeId(typeName: ...), or drop the @condition so the"
-                + " generated filter dispatches per branch.");
-        }
-        return null;
-    }
-
     /**
      * One participant's answer for one leaf, or {@code null} when the leaf did not resolve there.
      * Total over every arm that resolves, the author-owned one included: the author owns the
@@ -721,639 +518,6 @@ class FieldBuilder {
             // answers with its decoder like any other and its leaf votes in the divergence verdict.
             case NodeIdLeafResolver.Resolved.AuthorOwnedPredicate authorOwned -> authorOwned.decodeMethod();
             case NodeIdLeafResolver.Resolved.Rejected ignored -> null;
-        };
-    }
-
-    /** The participants that answered one leaf with a generator-emitted decoder, in participant order. */
-    private static SequencedMap<String, HelperRef.Decode> decodesOf(
-            SequencedMap<String, NodeIdLeafResolver.Resolved> byParticipant) {
-        var out = new LinkedHashMap<String, HelperRef.Decode>();
-        byParticipant.forEach((participant, resolved) -> {
-            var decode = decodeTargetOf(resolved);
-            if (decode != null) out.put(participant, decode);
-        });
-        return out;
-    }
-
-    /**
-     * Divergent iff the participants answered with more than one distinct decoder. A single
-     * participant is a shared target: with one branch there is nothing to dispatch between, and the
-     * shipped throw-on-mismatch semantics are the correct reading of a wrong-type id.
-     */
-    private static NodeIdArgTarget verdictOf(SequencedMap<String, HelperRef.Decode> byParticipant) {
-        var distinct = Set.copyOf(byParticipant.values());
-        return distinct.size() == 1
-            ? new NodeIdArgTarget.SharedTarget(byParticipant.firstEntry().getValue())
-            : new NodeIdArgTarget.PerParticipant(byParticipant);
-    }
-
-    /**
-     * Every {@code @nodeId} {@code ID} leaf reachable from {@code fieldDef}'s arguments through a
-     * nested input object, resolved against one participant's table and keyed by its dotted wire path
-     * ({@code filter.occupantId}). Sibling of {@link #walkInputTypeForSameTableNodeId}, which answers
-     * the narrower hygiene question (is there a required same-table hit) and cannot answer these two:
-     * the decode target is what diverges and the route is what splits, and both exist on every arm.
-     *
-     * <p>Unresolved leaves are kept rather than dropped. The two cross-participant questions asked of
-     * this map are about which arm each participant landed on, and an arm that answers "none" is one
-     * of the answers.
-     */
-    private Map<String, NodeIdLeafResolver.Resolved> collectNestedNodeIdResolutions(
-            NodeIdLeafResolver resolver, GraphQLFieldDefinition fieldDef, TableRef containingTable,
-            ParticipantRef.TableBound participant) {
-        var out = new LinkedHashMap<String, NodeIdLeafResolver.Resolved>();
-        for (var arg : fieldDef.getArguments()) {
-            if (GraphQLTypeUtil.unwrapAll(arg.getType()) instanceof GraphQLInputObjectType iot) {
-                collectNestedNodeIdResolutions(resolver, iot, containingTable, participant,
-                    arg.getName(), new LinkedHashSet<>(), out);
-            }
-        }
-        return out;
-    }
-
-    private void collectNestedNodeIdResolutions(
-            NodeIdLeafResolver resolver, GraphQLInputObjectType iot, TableRef containingTable,
-            ParticipantRef.TableBound participant, String pathPrefix, LinkedHashSet<String> visited,
-            Map<String, NodeIdLeafResolver.Resolved> out) {
-        if (!visited.add(iot.getName())) return;
-        try {
-            for (var inputField : iot.getFieldDefinitions()) {
-                String path = pathPrefix + "." + inputField.getName();
-                var unwrapped = GraphQLTypeUtil.unwrapAll(inputField.getType());
-                if (inputField.hasAppliedDirective(DIR_NODE_ID)
-                        && unwrapped instanceof GraphQLNamedType named && "ID".equals(named.getName())) {
-                    out.put(path, resolver.resolve(inputField, inputField.getName(), containingTable,
-                        participant, leafOverride(inputField)));
-                }
-                if (unwrapped instanceof GraphQLInputObjectType nested) {
-                    collectNestedNodeIdResolutions(resolver, nested, containingTable, participant,
-                        path, visited, out);
-                }
-            }
-        } finally {
-            visited.remove(iot.getName());
-        }
-    }
-
-    /**
-     * The mixed-contract enforcer: the first {@code @nodeId} leaf whose participants disagree about
-     * <em>who owns the predicate</em>, some taking a generated route to the target table and others
-     * handing the whole {@code WHERE} contribution to the author's method.
-     *
-     * <p>Both contracts are individually correct and neither fails downstream. The generated route
-     * hands the condition method the FK-target table's alias; the author-owned arm hands it the
-     * branch's own table. The parameter is {@code Table<?>}-shaped either way, so the build stays
-     * green, the generated code compiles, and the split shows up only as a wrong {@code WHERE} on a
-     * real request. This is the one site holding every branch's answer at once, so it is the only
-     * place the split is visible at all.
-     *
-     * <p>Monotone against today's builds: all-resolve is unchanged, all-author-owned is the new
-     * capability, and a split failed before this arm existed (the unresolved participants were plain
-     * rejections) and still fails, now naming remedies that exist. Participants whose leaf simply did
-     * not resolve are not part of the split: they carry their own rejection and fail the build on
-     * their own terms.
-     */
-    private static Rejection firstMixedContract(
-            Map<String, SequencedMap<String, NodeIdLeafResolver.Resolved>> argResolutions,
-            Map<String, SequencedMap<String, NodeIdLeafResolver.Resolved>> nestedResolutions) {
-        var all = new LinkedHashMap<String, SequencedMap<String, NodeIdLeafResolver.Resolved>>();
-        all.putAll(argResolutions);
-        all.putAll(nestedResolutions);
-        for (var entry : all.entrySet()) {
-            var authorOwned = new ArrayList<String>();
-            var generatorRouted = new ArrayList<String>();
-            entry.getValue().forEach((participant, resolved) -> {
-                if (resolved instanceof NodeIdLeafResolver.Resolved.AuthorOwnedPredicate) {
-                    authorOwned.add(participant);
-                } else if (!(resolved instanceof NodeIdLeafResolver.Resolved.Rejected)) {
-                    generatorRouted.add(participant);
-                }
-            });
-            if (authorOwned.isEmpty() || generatorRouted.isEmpty()) continue;
-            return Rejection.structural(
-                "@nodeId leaf '" + entry.getKey() + "': @condition(override: true) makes the"
-                + " condition method own the predicate only where no generated route resolves, and"
-                + " the participants split. " + String.join(", ", generatorRouted)
-                + (generatorRouted.size() == 1 ? " reaches" : " reach")
-                + " the target through a generated join, so the method would receive the target"
-                + " table; " + String.join(", ", authorOwned)
-                + (authorOwned.size() == 1 ? " has" : " have")
-                + " no route, so the method would receive that branch's own table. One method cannot"
-                + " mean both. Either state the missing routes with @referenceFor(type: ...,"
-                + " path: ...) so every branch takes the generated contract, or drop @nodeId and"
-                + " filter on a plain ID condition leaf so the method owns every branch against its"
-                + " own table.");
-        }
-        return null;
-    }
-
-    /**
-     * A nested-input bare {@code @nodeId} leaf whose participants resolve different node types would
-     * mean a different id on each branch; the store refuses it as {@code NODE_ID_TARGET_AMBIGUOUS}
-     * before the walk reads the field.
-     */
-    private static void assertNestedLeavesAgree(
-            Map<String, SequencedMap<String, NodeIdLeafResolver.Resolved>> nestedResolutions) {
-        for (var entry : nestedResolutions.entrySet()) {
-            if (Set.copyOf(decodesOf(entry.getValue()).values()).size() >= 2) {
-                throw new IllegalStateException("input field '" + entry.getKey() + "': a bare @nodeId whose"
-                    + " participants resolve different node types, which the store refuses as"
-                    + " NODE_ID_TARGET_AMBIGUOUS before the walk reads it");
-            }
-        }
-    }
-
-    /**
-     * Lowers {@code @field}-mapped filter arguments once per table-bound participant of a multi-table
-     * polymorphic root query field, each against the participant's own table so the generated
-     * condition method and column constants are table-specific. The condition class is named
-     * after the participant ({@code <Participant>Conditions}), not the interface/union, so the per-
-     * participant methods do not collide. A column absent from (or type-incompatible on) one
-     * participant surfaces as that participant's classifier rejection, failing the build. The
-     * {@code @asConnection} same-table advisory is emitted at most once across participants.
-     *
-     * <p>Developer {@code @condition} filters lower through the same per-participant
-     * loop: {@link #resolveTableFieldComponents} reflects the {@code @condition} method once per
-     * participant, and the branch emitter calls it against each participant's stage-1 alias. The
-     * contract is the one every {@code @condition} already carries: a {@code Table<?>}-typed first
-     * parameter serves every branch, while a concrete participant-table parameter surfaces a
-     * mismatched branch at the consumer's javac (mirroring @reference's concrete-parameter semantics).
-     */
-    private ParticipantFiltersResult lowerParticipantFilters(
-            String parentTypeName, GraphQLFieldDefinition fieldDef, List<ParticipantRef> participants) {
-        var tableBound = participants.stream()
-            .filter(p -> p instanceof ParticipantRef.TableBound)
-            .map(p -> (ParticipantRef.TableBound) p)
-            .toList();
-        var targets = resolveNodeIdArgTargets(fieldDef, tableBound);
-        if (targets.mixedContract() != null) {
-            return new ParticipantFiltersResult.Rejected(targets.mixedContract());
-        }
-        if (targets.authoredDivergence() != null) {
-            return new ParticipantFiltersResult.Rejected(targets.authoredDivergence());
-        }
-        var dispatchedArgNames = targets.dispatchedArgNames();
-        var result = new ArrayList<ParticipantFilters>();
-        var orderings = new LinkedHashMap<ParticipantRef.TableBound, OrderBySpec>();
-        var participantFailures = new ArrayList<ParticipantFailure>();
-        boolean advisoryEmitted = false;
-        for (var tb : tableBound) {
-            var plan = targets.plansByParticipant().get(tb.typeName()).dispatching(dispatchedArgNames);
-            if (!advisoryEmitted && fieldDef.hasAppliedDirective(DIR_AS_CONNECTION)
-                    && plan.firstRequiredSameTableHit() != null) {
-                warnAsConnectionSameTable(fieldDef, plan);
-                advisoryEmitted = true;
-            }
-            var components = resolveTableFieldComponents(parentTypeName, fieldDef, tb.table(), tb.typeName(), plan);
-            if (components instanceof TableFieldComponents.Rejected rj) {
-                participantFailures.add(new ParticipantFailure(tb.typeName(), rj.rejection()));
-                continue;
-            }
-            var tfc = (TableFieldComponents.Ok) components;
-            var unsupported = firstUnsupportedFilterArg(tfc.filters());
-            if (unsupported != null) {
-                participantFailures.add(new ParticipantFailure(tb.typeName(), Rejection.structural(
-                    "filter argument '" + unsupported + "' on a multitable interface/union is not "
-                    + "supported: the polymorphic branch emitter handles plain scalar, enum, "
-                    + "jOOQ-converted (e.g. ID-typed), and @nodeId-decoded column filters plus "
-                    + "developer @condition filters (top-level or nested-input) and input objects "
-                    + "built as records or beans, but this argument's extraction is a session read or "
-                    + "a node id decoded into a record, which the branch path does not carry")));
-                continue;
-            }
-            result.add(new ParticipantFilters(tb, tfc.filters()));
-            orderings.put(tb, tfc.orderBy());
-        }
-        if (!participantFailures.isEmpty()) {
-            return new ParticipantFiltersResult.Rejected(
-                mintParticipantFailures(parentTypeName, fieldDef, participantFailures));
-        }
-        var folded = foldParticipantOrderings(orderings, participantFailures);
-        if (!participantFailures.isEmpty()) {
-            return new ParticipantFiltersResult.Rejected(
-                mintParticipantFailures(parentTypeName, fieldDef, participantFailures));
-        }
-        return new ParticipantFiltersResult.Ok(List.copyOf(result),
-            dispatchFacts(fieldDef, targets), folded);
-    }
-
-    /**
-     * Folds the ordering each participant resolved against its own table into the one field-level
-     * {@link PolymorphicOrdering} the branch emitter reads. Every decision the SDL states once (the
-     * argument, the named orders and their order, each entry's direction and collation) is taken
-     * once; only each entry's column is per participant, and it lands on a
-     * {@link PolymorphicOrdering.Slot}. A slot's identity is its whole per-participant column map,
-     * so two entries share a slot exactly when they resolve to the same column on every participant.
-     *
-     * <p>The participants' primary keys fold into {@link PolymorphicOrdering#key()}, one slot per key
-     * position, which every order ends on before the type name. A key slot is typed by its first
-     * participant's column as a declared slot is, and rejects, per disagreeing participant into
-     * {@code failures}, when a column at its position binds to another Java type or to another
-     * database type behind a converter: the typed {@code UNION ALL} needs the first, and decoding a
-     * cursor value through the typing column's converter for every branch needs the second. It does
-     * not compare {@code sqlType}: the author cannot choose the participants' keys, and keys that
-     * bind alike under different type names ({@code text} beside {@code varchar}) union and compare
-     * correctly. The key is minted only when every participant has a key of the first one's arity,
-     * and is empty otherwise; the validator's primary-key and arity rejections own that message.
-     *
-     * <p>An order whose entries are, on every participant, exactly that participant's primary key
-     * in key order under one direction is {@link PolymorphicOrdering.SlotOrder.OnPrimaryKey}: it
-     * orders by the key slots, which is the same order. That covers {@code @order(primaryKey: true)}, {@code @defaultOrder(primaryKey: true)} and the
-     * implicit fallback alike, none of which carries provenance. A participant with no primary key
-     * resolves the fallback to {@link OrderBySpec.None}; that is absorbed too, the validator's
-     * primary-key rejection being the one message about that absence.
-     *
-     * <p>Every other order is paired positionally across participants and rejects, per disagreeing
-     * participant into {@code failures}, on unequal arity or on an unequal
-     * ({@code sqlType}, {@code bindingType}) pair at one position: each slot is one {@code UNION ALL}
-     * column typed by one participant's column {@code DataType}, so every participant has to agree
-     * with it on both sides of the binding.
-     *
-     * @return the ordering, or empty when every participant resolved {@link OrderBySpec.None}
-     *         (a single-valued read, which lowers nothing)
-     */
-    private Optional<PolymorphicOrdering> foldParticipantOrderings(
-            SequencedMap<ParticipantRef.TableBound, OrderBySpec> orderings,
-            List<ParticipantFailure> failures) {
-        if (orderings.isEmpty()
-                || orderings.values().stream().allMatch(spec -> spec instanceof OrderBySpec.None)) {
-            return Optional.empty();
-        }
-        var participants = List.copyOf(orderings.keySet());
-        var argument = orderings.values().stream()
-            .filter(spec -> spec instanceof OrderBySpec.Argument)
-            .map(spec -> (OrderBySpec.Argument) spec)
-            .findFirst();
-        var key = foldKey(participants, failures);
-        var slots = new ArrayList<PolymorphicOrdering.Slot>();
-        if (argument.isEmpty()) {
-            var base = foldOrder(null, orderings, slots, failures);
-            if (!failures.isEmpty() || base == null) return Optional.empty();
-            return Optional.of(new PolymorphicOrdering(participants, new PolymorphicOrdering.Surface.Fixed(),
-                key, slots, List.of(), base));
-        }
-        var arg = argument.get();
-        var named = new ArrayList<PolymorphicOrdering.SlotOrder>();
-        for (int n = 0; n < arg.namedOrders().size(); n++) {
-            String orderName = arg.namedOrders().get(n).name();
-            var perParticipant = new LinkedHashMap<ParticipantRef.TableBound, OrderBySpec>();
-            for (var e : orderings.entrySet()) {
-                perParticipant.put(e.getKey(), ((OrderBySpec.Argument) e.getValue()).namedOrders().get(n).order());
-            }
-            var folded = foldOrder(orderName, perParticipant, slots, failures);
-            if (folded != null) named.add(folded);
-        }
-        var perParticipantBase = new LinkedHashMap<ParticipantRef.TableBound, OrderBySpec>();
-        for (var e : orderings.entrySet()) {
-            perParticipantBase.put(e.getKey(), ((OrderBySpec.Argument) e.getValue()).base());
-        }
-        var base = foldOrder(null, perParticipantBase, slots, failures);
-        if (!failures.isEmpty() || base == null) return Optional.empty();
-        return Optional.of(new PolymorphicOrdering(participants,
-            new PolymorphicOrdering.Surface.Argument(arg.name(), arg.typeName(), arg.nonNull(),
-                arg.sortFieldName(), arg.directionFieldName()),
-            key, slots, named, base));
-    }
-
-    /**
-     * The key slots: one per primary-key position, each carrying every participant's key column at
-     * that position. Empty when a participant has no primary key or a key of another arity than the
-     * first participant's (absorbed; the validator owns both messages), and after adding the
-     * disagreeing participants to {@code failures} when a position's columns differ in bound Java
-     * type or in the database type behind a converter.
-     */
-    private List<PolymorphicOrdering.Slot> foldKey(List<ParticipantRef.TableBound> participants,
-            List<ParticipantFailure> failures) {
-        int arity = participants.getFirst().table().primaryKeyColumns().size();
-        if (arity == 0 || participants.stream()
-                .anyMatch(p -> p.table().primaryKeyColumns().size() != arity)) {
-            return List.of();
-        }
-        var key = new ArrayList<PolymorphicOrdering.Slot>();
-        boolean rejected = false;
-        for (int i = 0; i < arity; i++) {
-            var columnByParticipant = new LinkedHashMap<ParticipantRef.TableBound, ColumnRef>();
-            for (var p : participants) {
-                columnByParticipant.put(p, p.table().primaryKeyColumns().get(i));
-            }
-            boolean agrees = positionAgrees("the primary key", i, columnByParticipant,
-                (participant, column) -> {
-                    var facts = ctx.columnFacts(participant.table(), column);
-                    String databaseType = ctx.catalog.findColumn(participant.table().tableName(), column.sqlName())
-                        .map(JooqCatalog.ColumnEntry::databaseType)
-                        .orElse(facts.bindingType());
-                    return new ColumnTyping(java.util.Arrays.asList(facts.bindingType(), databaseType),
-                        Objects.equals(databaseType, facts.bindingType())
-                            ? facts.bindingType()
-                            : facts.bindingType() + " converted from " + databaseType);
-                },
-                "a multitable interface/union orders and seeks its participant branches on their"
-                    + " primary-key columns through one column per position, so every participant's key"
-                    + " column there has to bind to the same Java type over the same database type",
-                failures);
-            if (!agrees) {
-                rejected = true;
-                continue;
-            }
-            var typingParticipant = participants.getFirst();
-            key.add(new PolymorphicOrdering.Slot(i,
-                ctx.columnFacts(typingParticipant.table(), columnByParticipant.get(typingParticipant)).bindingType(),
-                columnByParticipant, false));
-        }
-        return rejected ? List.of() : key;
-    }
-
-    /** What one rule compares about a column, and how its message describes the column. */
-    private record ColumnTyping(List<String> compared, String description) {}
-
-    /**
-     * Whether every participant's column at one position agrees with the first participant's under
-     * {@code typing}; adds each disagreeing participant to {@code failures} with the position, both
-     * columns and {@code reason} named.
-     */
-    private boolean positionAgrees(String label, int position,
-            SequencedMap<ParticipantRef.TableBound, ColumnRef> columnByParticipant,
-            java.util.function.BiFunction<ParticipantRef.TableBound, ColumnRef, ColumnTyping> typing,
-            String reason, List<ParticipantFailure> failures) {
-        var typingEntry = columnByParticipant.firstEntry();
-        var typingParticipant = typingEntry.getKey();
-        var typingColumn = typingEntry.getValue();
-        var expected = typing.apply(typingParticipant, typingColumn);
-        boolean agrees = true;
-        for (var e : columnByParticipant.entrySet()) {
-            if (e.getKey().equals(typingParticipant)) continue;
-            var actual = typing.apply(e.getKey(), e.getValue());
-            if (!actual.compared().equals(expected.compared())) {
-                failures.add(new ParticipantFailure(e.getKey().typeName(), Rejection.structural(
-                    label + " position " + (position + 1) + ": column '" + e.getValue().sqlName() + "' is "
-                    + actual.description() + ", but column '" + typingColumn.sqlName() + "' on participant '"
-                    + typingParticipant.typeName() + "' is " + expected.description() + "; " + reason)));
-                agrees = false;
-            }
-        }
-        return agrees;
-    }
-
-    /**
-     * Folds one declared order across the participants, reusing or appending slots in
-     * {@code slots}; returns {@code null} after adding the disagreeing participants to
-     * {@code failures}.
-     */
-    private PolymorphicOrdering.SlotOrder foldOrder(String orderName,
-            SequencedMap<ParticipantRef.TableBound, OrderBySpec> perParticipant,
-            List<PolymorphicOrdering.Slot> slots, List<ParticipantFailure> failures) {
-        String label = orderName == null ? "the default ordering" : "order '" + orderName + "'";
-        OrderBySpec.Fixed first = perParticipant.values().stream()
-            .filter(spec -> spec instanceof OrderBySpec.Fixed)
-            .map(spec -> (OrderBySpec.Fixed) spec)
-            .findFirst().orElse(null);
-        if (first == null) {
-            // Every participant resolved None: no primary key and nothing declared. Absorbed; the
-            // validator's primary-key rejection owns the message.
-            return new PolymorphicOrdering.SlotOrder.OnPrimaryKey(orderName, OrderBySpec.SortDirection.ASC, true);
-        }
-        var primaryKeyDirection = primaryKeyDirection(perParticipant);
-        if (primaryKeyDirection != null) {
-            return new PolymorphicOrdering.SlotOrder.OnPrimaryKey(orderName, primaryKeyDirection,
-                primaryKeyDirection == OrderBySpec.SortDirection.ASC);
-        }
-        var firstEntry = perParticipant.firstEntry();
-        int arity = columnsOf(firstEntry.getValue()).size();
-        if (perParticipant.values().stream().anyMatch(spec -> columnsOf(spec).size() != arity)) {
-            throw new IllegalStateException(label + " resolves a different number of columns on the"
-                + " participants of a multitable interface/union, which the store refuses as"
-                + " ORDER_POSITIONS_DISAGREE before the walk reads it");
-        }
-        boolean rejected = false;
-        var firstCols = columnsOf(firstEntry.getValue());
-        var entries = new ArrayList<PolymorphicOrdering.SlotEntry>();
-        for (int i = 0; i < arity; i++) {
-            var columnByParticipant = new LinkedHashMap<ParticipantRef.TableBound, ColumnRef>();
-            boolean nullable = false;
-            for (var e : perParticipant.entrySet()) {
-                var participantEntry = columnsOf(e.getValue()).get(i);
-                columnByParticipant.put(e.getKey(), participantEntry.column());
-                nullable |= participantEntry.nullable();
-            }
-            boolean agrees = positionAgrees(label, i, columnByParticipant,
-                (participant, column) -> {
-                    var facts = ctx.columnFacts(participant.table(), column);
-                    return new ColumnTyping(java.util.Arrays.asList(facts.sqlType(), facts.bindingType()),
-                        facts.sqlType() + " bound to " + facts.bindingType());
-                },
-                "a multitable interface/union orders its participant branches through one"
-                    + " column per position, so every participant's column there has to share"
-                    + " both the SQL type and the bound Java type",
-                failures);
-            if (!agrees) {
-                rejected = true;
-                continue;
-            }
-            var typingParticipant = firstEntry.getKey();
-            var typingFacts = ctx.columnFacts(typingParticipant.table(), columnByParticipant.get(typingParticipant));
-            int ordinal = -1;
-            for (var slot : slots) {
-                if (slot.columnByParticipant().equals(columnByParticipant)) {
-                    ordinal = slot.ordinal();
-                    break;
-                }
-            }
-            if (ordinal < 0) {
-                ordinal = slots.size();
-                slots.add(new PolymorphicOrdering.Slot(ordinal, typingFacts.bindingType(), columnByParticipant, nullable));
-            }
-            var entry = firstCols.get(i);
-            entries.add(new PolymorphicOrdering.SlotEntry(ordinal, entry.direction(), entry.collation()));
-        }
-        if (rejected) return null;
-        return new PolymorphicOrdering.SlotOrder.OnSlots(orderName, entries, first.uniformAsc());
-    }
-
-    /**
-     * The participant order's column entries. A participant admits no sort-key entry (the order
-     * resolver refuses one there), so every entry is an own-table column.
-     */
-    private static List<OrderBySpec.ColumnOrderEntry> columnsOf(OrderBySpec spec) {
-        if (!(spec instanceof OrderBySpec.Fixed fixed)) return List.of();
-        return fixed.entries().stream().map(entry -> switch (entry) {
-            case OrderBySpec.ColumnOrderEntry column -> column;
-            case OrderBySpec.SortKeyEntry key -> throw new IllegalStateException(
-                "Graphitron generator bug (multitable ordering fold): a participant order carries the"
-                + " sort-key entry " + key.ordinal() + ", which the order resolver refuses at a"
-                + " participant");
-        }).toList();
-    }
-
-    /**
-     * The one direction of an order that is, on every participant, exactly that participant's
-     * primary key in key order (or {@link OrderBySpec.None}, the key-less fallback); {@code null}
-     * when the order is anything else.
-     */
-    private static OrderBySpec.SortDirection primaryKeyDirection(
-            SequencedMap<ParticipantRef.TableBound, OrderBySpec> perParticipant) {
-        OrderBySpec.SortDirection direction = null;
-        for (var e : perParticipant.entrySet()) {
-            if (e.getValue() instanceof OrderBySpec.None) continue;
-            if (!(e.getValue() instanceof OrderBySpec.Fixed fixed)) return null;
-            var pk = e.getKey().table().primaryKeyColumns();
-            var cols = columnsOf(fixed);
-            if (pk.isEmpty() || cols.size() != pk.size()) return null;
-            for (int i = 0; i < cols.size(); i++) {
-                if (!cols.get(i).column().sqlName().equalsIgnoreCase(pk.get(i).sqlName())) return null;
-                var d = cols.get(i).direction();
-                if (direction == null) direction = d;
-                else if (direction != d) return null;
-            }
-        }
-        return direction;
-    }
-
-    /** One participant's lowering failure, kept with the participant it belongs to. */
-    private record ParticipantFailure(String participantTypeName, Rejection rejection) {}
-
-    /**
-     * Mints every failing participant's rejection at its own coordinate and returns the consuming
-     * field's single consequence rejection.
-     *
-     * <p>The loop above used to return on the first failing participant, which on a three-participant
-     * field with three unresolvable routes told the author about one of them per build. Each cause is
-     * a fact of one participant, so each is minted where it belongs; the field keeps one statement of
-     * the consequence. Same shape {@code BuildContext.mintInputFieldFailures} gives a broken input
-     * type and its members, and the same shape a compiler gives "cannot instantiate" plus its member
-     * errors.
-     *
-     * <p>Not {@link #aggregateChildPolymorphicErrors}: that one string-joins the messages into one
-     * rejection, flattening typed arms into prose and putting every cause at the consuming field's
-     * coordinate rather than at the participant's.
-     */
-    private Rejection mintParticipantFailures(String parentTypeName, GraphQLFieldDefinition fieldDef,
-                                              List<ParticipantFailure> failures) {
-        String fieldCoordinate = parentTypeName + "." + fieldDef.getName();
-        for (var failure : failures) {
-            ctx.addDiagnostic(new ValidationError(
-                fieldCoordinate + "/" + failure.participantTypeName(),
-                failure.rejection().prefixedWith(
-                    "Field '" + fieldCoordinate + "', participant '"
-                    + failure.participantTypeName() + "': "),
-                locationOf(fieldDef)));
-        }
-        return Rejection.structural(
-            "multitable interface/union field '" + fieldCoordinate + "': "
-            + failures.size() + " participant" + (failures.size() == 1 ? "" : "s")
-            + " could not be lowered ("
-            + failures.stream().map(ParticipantFailure::participantTypeName)
-                .collect(Collectors.joining(", ")) + ")");
-    }
-
-    /**
-     * The field's dispatch facts: one per {@code @nodeId} argument whose participants disagree on the
-     * node type, carrying the per-participant decoders in participant order. The generated fetcher
-     * reads them for the matches-none guard that keeps a wholly unrecognised id a client error while
-     * the branches prune themselves.
-     */
-    private static List<NodeIdArgDispatch> dispatchFacts(
-            GraphQLFieldDefinition fieldDef, NodeIdParticipantTargets targets) {
-        var facts = new ArrayList<NodeIdArgDispatch>();
-        targets.targetsByArgName().forEach((argName, target) -> {
-            if (target instanceof NodeIdArgTarget.PerParticipant perParticipant) {
-                var arg = fieldDef.getArgument(argName);
-                boolean list = GraphQLTypeUtil.unwrapNonNull(arg.getType()) instanceof GraphQLList;
-                facts.add(new NodeIdArgDispatch(argName, list, perParticipant.decodeByParticipant()));
-            }
-        });
-        // Declaration order, not the resolution order the verdict map happens to carry: the guard
-        // renders in this order and a consumer reading its generated fetcher should see its own
-        // argument list.
-        facts.sort(java.util.Comparator.comparingInt(
-            f -> fieldDef.getArguments().indexOf(fieldDef.getArgument(f.argName()))));
-        return List.copyOf(facts);
-    }
-
-    /**
-     * Returns the name of the first filter argument whose extraction the multitable branch emitter
-     * ({@code ParticipantsPage} and {@code ChildLoadEmitter}) cannot emit, or {@code null} if every
-     * filter is branch-safe. The branch path reuses the single-table condition-term emission with
-     * the enclosing fetcher class's {@code CompositeDecodeHelperRegistry} and the pre-declared lift
-     * locals threaded through it, and supports {@code Direct}, {@code EnumValueOf},
-     * {@code ContextArg}, {@code JooqConvert}, {@code NodeIdDecodeKeys}, {@code ElementRows},
-     * {@code InputBean}, a {@code NestedInputField} whose leaf is itself one of those, and developer
-     * {@code @condition} filters ({@code ConditionFilter} /
-     * {@code FkTargetConditionFilter} gate on their per-param extractions like every other filter;
-     * the FK-target alias pass and the registry supply their plumbing). The node id record decodes
-     * stay rejected. Rejecting at classify time keeps the failure a clean
-     * build error rather than an emitter {@code IllegalStateException} or uncompilable output
-     * ("classifier guarantees shape emitter assumptions").
-     */
-    private static String firstUnsupportedFilterArg(List<WhereFilter> filters) {
-        for (var filter : filters) {
-            // Developer @condition filters (ConditionFilter / FkTargetConditionFilter) gate
-            // uniformly on their per-param extractions below; the FK-target alias pass and the
-            // decode registry supply their emission plumbing. The developer method runs once per
-            // branch against that participant's stage-1 alias; a method whose Table parameter is
-            // declared as a concrete participant table surfaces any mismatch at the consumer's
-            // javac (the same contract as @reference's concrete-parameter checks), while the common
-            // Table<?> signature serves every branch.
-            for (var param : filter.callParams()) {
-                if (!isBranchSafeExtraction(param.extraction())) {
-                    return param.name();
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * The polymorphic branch emitters ({@code ParticipantsPage} and {@code ChildLoadEmitter}) emit
-     * a filter term with the plumbing threaded through it (the enclosing fetcher
-     * class's {@code CompositeDecodeHelperRegistry}, pre-declared {@code <name>Keys} /
-     * lifted-outer locals, and FK-target aliases); each arm below states whether the corresponding
-     * extraction's emission is covered by that plumbing.
-     *
-     * <p>A {@code NestedInputField} (a filter delivered through an input object rather than as a
-     * top-level argument) is branch-safe exactly when its {@code leaf} transform is. The call-site
-     * emitter's {@code NestedInputField} arm emits a
-     * self-contained {@code env.getArgument(outer) instanceof Map<?, ?> ...} traversal, so
-     * {@link CallSiteExtraction.Direct}, {@link CallSiteExtraction.JooqConvert}, and
-     * {@code NodeIdDecodeKeys} leaves are all admitted through the recursion. The
-     * generated {@code <Participant>Conditions} method reads the value whether it arrives
-     * top-level or Map-traversed.
-     *
-     * <p>Rejecting at classify time keeps the failure a clean build error rather than an emitter
-     * {@code IllegalStateException} or uncompilable output ("classifier guarantees shape emitter
-     * assumptions").
-     */
-    private static boolean isBranchSafeExtraction(CallSiteExtraction extraction) {
-        return switch (extraction) {
-            case CallSiteExtraction.Direct ignored -> true;
-            case CallSiteExtraction.EnumValueOf ignored -> true;
-            case CallSiteExtraction.ContextArg ignored -> true;
-            // Branch-safe: the participant condition call hands its glue the statement's dsl.
-            case CallSiteExtraction.SessionHandleRead ignored -> true;
-            case CallSiteExtraction.SessionMemberRead ignored -> true;
-            case CallSiteExtraction.NestedInputField nif -> isBranchSafeExtraction(nif.leaf());
-            // Branch-safe: the shared arm emits the DSL.val(raw, col.getDataType()).getValue()
-            // coercion, and the branch path pre-declares the shared <name>Keys local (deduped
-            // across participants) ahead of the stage-1 union
-            // (the participant condition method); the nested-leaf form is a
-            // self-contained traversal-plus-coercion expression needing no local at all.
-            case CallSiteExtraction.JooqConvert ignored -> true;
-            // Branch-safe: the enclosing <Type>Fetchers class's CompositeDecodeHelperRegistry is
-            // threaded through the participant condition call, so a NodeId-decoded filter arg lifts its decode
-            // helper onto the class hosting the branch call site, both top-level and as a
-            // NestedInputField leaf via the recursion above.
-            case CallSiteExtraction.NodeIdDecodeKeys ignored -> true;
-            // Not branch-safe: mutation-input / record-decode shapes that do not occur as a
-            // multitable root-query filter arg. Listed exhaustively with no default on purpose:
-            // if a schema ever produces one here, or a new CallSiteExtraction permit is added,
-            // this switch fails to compile and forces a deliberate decision at this gate rather
-            // than silently rejecting.
-            case CallSiteExtraction.NodeIdDecodeRecord ignored -> false;
-            case CallSiteExtraction.NodeIdDecodePolymorphicRecord ignored -> false;
-            // Branch-safe: the row read, or the input object's record or bean, is built by a helper
-            // the participant's own conditions class hosts, and the call site passes only the args
-            // map, as for any other glue.
-            case CallSiteExtraction.ElementRows ignored -> true;
-            case CallSiteExtraction.InputBean ignored -> true;
         };
     }
 
@@ -1921,29 +1085,6 @@ class FieldBuilder {
     }
 
     /**
-     * The decode failure mode for one {@code @nodeId} argument leaf. Prune when the field dispatches
-     * on this argument: its participants resolve different node types, so a {@code null} decode means
-     * the supplied id belongs to a sibling branch and this branch cannot match, and the fetcher's own
-     * guard keeps an id no branch accepts a client error. Throw everywhere else, which is every
-     * single-table coordinate and every shared-target multitable one.
-     *
-     * <p>The single-base-table polymorphic arms ({@code QueryTableInterfaceField},
-     * {@code ChildField.TableInterfaceField} and its batched twin) never reach the pruning arm, and
-     * the reason is {@link NodeIdLeafResolver#inferTypeName}: their participants share one table, and
-     * a bare {@code @nodeId} over a table backing more than one node type is rejected there as
-     * ambiguous rather than resolved to one of them. So such a field either has one node type per
-     * argument or does not build, and there is no silent misbinding for dispatch to fix. The link is
-     * the dependency: if that rejection relaxes, this reads false and those arms need the divergence
-     * question asked of their participants too.
-     */
-    private static CallSiteExtraction.NodeIdDecodeKeys nodeIdDecodeKeys(
-            NodeIdArgPlan plan, String argName, HelperRef.Decode decode) {
-        return plan.dispatchedArgNames().contains(argName)
-            ? new CallSiteExtraction.PruneOnMismatch(decode)
-            : new CallSiteExtraction.ThrowOnMismatch(decode);
-    }
-
-    /**
      * Whether a scalar argument that resolved no column is owned by its own {@code @condition},
      * with or without the override: the method then supplies the whole predicate, so the argument
      * needs no column. An argument with {@code @lookupKey} still needs one to drive its
@@ -2115,7 +1256,7 @@ class FieldBuilder {
                     // synthesised-lookup-key paths throw, distinguished only by the decode
                     // helper's two-branch message.
                     boolean isLookupKey = arg.hasAppliedDirective(DIR_LOOKUP_KEY);
-                    var extraction = nodeIdDecodeKeys(plan, name, st.decodeMethod());
+                    var extraction = new CallSiteExtraction.ThrowOnMismatch(st.decodeMethod());
                     return new ArgumentRef.ScalarArg.ColumnBackedArg(
                         name, typeName, nonNull, list, st.keyColumns(), extraction,
                         argCondition, fieldOverride, isLookupKey, List.of(),
@@ -2129,7 +1270,7 @@ class FieldBuilder {
                     // keys lift to a tuple on the field's own table and projectFilters emits a bare
                     // BodyParam.In/Eq/RowIn/RowEq with no JOIN. A @lookupKey beside it is the store's
                     // LOOKUP_KEY_OFF_TABLE, refused before the walk reads the argument.
-                    var extraction = nodeIdDecodeKeys(plan, name, direct.decodeMethod());
+                    var extraction = new CallSiteExtraction.ThrowOnMismatch(direct.decodeMethod());
                     return new ArgumentRef.ScalarArg.ColumnBackedReferenceArg(
                         name, typeName, nonNull, list, direct.keyColumns(), direct.joinPath(),
                         new FilterBinding.Local(direct.liftedSourceColumns()),
@@ -2141,7 +1282,7 @@ class FieldBuilder {
                     // table: a Remote binding, which projectFilters lowers to the same correlated
                     // EXISTS a joined plain @reference filter uses. A @lookupKey beside it is refused
                     // by the store as for the DirectFk arm.
-                    var extraction = nodeIdDecodeKeys(plan, name, translated.decodeMethod());
+                    var extraction = new CallSiteExtraction.ThrowOnMismatch(translated.decodeMethod());
                     return new ArgumentRef.ScalarArg.ColumnBackedReferenceArg(
                         name, typeName, nonNull, list, translated.keyColumns(), translated.joinPath(),
                         new FilterBinding.Remote(),
@@ -2394,15 +1535,9 @@ class FieldBuilder {
     }
 
     /**
-     * What one classified {@code @nodeId} argument decodes to, on which axis, and whether the
-     * classification is this branch's own rather than the field's.
-     *
-     * @param dispatched {@code true} when the participants resolved different node types for this
-     *        argument, so the branch being classified carries its own decoder and prunes ids that
-     *        belong to a sibling branch. An authored parameter cannot take that reading, which is why
-     *        the flag is carried rather than left implicit in the extraction arm.
+     * What one classified {@code @nodeId} argument decodes to, and on which axis.
      */
-    private record NodeIdArgDecode(HelperRef.Decode decode, boolean list, boolean dispatched) {}
+    private record NodeIdArgDecode(HelperRef.Decode decode, boolean list) {}
 
     /**
      * The {@code @nodeId} arguments among {@code refs}, by argument name, each with the decoder its
@@ -2420,17 +1555,13 @@ class FieldBuilder {
             switch (ref) {
                 case ArgumentRef.ScalarArg.ColumnBackedArg cba -> {
                     if (cba.extraction() instanceof CallSiteExtraction.NodeIdDecodeKeys keys) {
-                        out.put(cba.name(), new NodeIdArgDecode(keys.decodeMethod(), cba.list(),
-                            keys instanceof CallSiteExtraction.PruneOnMismatch));
+                        out.put(cba.name(), new NodeIdArgDecode(keys.decodeMethod(), cba.list()));
                     }
                 }
                 case ArgumentRef.ScalarArg.ColumnBackedReferenceArg cbr ->
-                    out.put(cbr.name(), new NodeIdArgDecode(cbr.extraction().decodeMethod(), cbr.list(),
-                        cbr.extraction() instanceof CallSiteExtraction.PruneOnMismatch));
-                // An author-owned argument on a divergent leaf never reaches here: it carries an
-                // arg-level @condition by construction, which the divergence refusal already caught.
+                    out.put(cbr.name(), new NodeIdArgDecode(cbr.extraction().decodeMethod(), cbr.list()));
                 case ArgumentRef.ScalarArg.ConditionOwnedArg co ->
-                    co.decode().ifPresent(d -> out.put(co.name(), new NodeIdArgDecode(d, co.list(), false)));
+                    co.decode().ifPresent(d -> out.put(co.name(), new NodeIdArgDecode(d, co.list())));
                 default -> { }
             }
         }
@@ -2467,21 +1598,6 @@ class FieldBuilder {
         if (fieldCondition != null) {
             for (var slot : nodeIdArgDecodes(refs).entrySet()) {
                 String coordinate = "field '" + parentTypeName + "." + fieldDef.getName() + "' @condition";
-                if (slot.getValue().dispatched()
-                        && ConditionResolver.bindsWholeSlot(fieldCondition, slot.getKey())) {
-                    // The same ground as the argument-level divergence refusal, reached through the
-                    // other directive site: this branch decodes a node type of its own, so one
-                    // declared parameter type cannot serve every branch. Caught here rather than at
-                    // the target verdict because whether a field-level condition binds a given
-                    // argument is known only once its method is reflected.
-                    errors.add(Rejection.structural(coordinate + ": parameter bound to @nodeId"
-                        + " argument '" + slot.getKey() + "', whose participants resolve different"
-                        + " node types, so the decoded key this branch would pass has a different"
-                        + " type from a sibling branch's and one declaration cannot take both. Pin"
-                        + " one node type with @nodeId(typeName: ...), or drop the binding so the"
-                        + " generated filter dispatches per branch."));
-                    return new TableFieldComponents.Rejected(foldRejections(errors));
-                }
                 fieldCondition = ConditionResolver.installNodeIdDecode(fieldCondition, slot.getKey(),
                     slot.getValue().decode());
             }
@@ -4257,7 +3373,7 @@ class FieldBuilder {
         // cardinality routes to QueryNodeField, list cardinality to QueryNodesField.
         // Federation subgraphs commonly expose extra node-by-id entry points under
         // distinct names (e.g. `internalOpptakNode(id: ID): Node @inaccessible`); name-
-        // based dispatch alone would misclassify those as QueryInterfaceField.
+        // based dispatch alone would misclassify those as a root over participants.
         if (baseTypeName(fieldDef).equals("Node") && typeBuilder.lookAheadVerdict("Node") instanceof InterfaceType) {
             var wrapper = buildWrapper(fieldDef);
             var returnType = new ReturnTypeRef.PolymorphicReturnType("Node", wrapper);
@@ -4331,29 +3447,12 @@ class FieldBuilder {
                 tableInterfaceType.discriminatorColumn(), knownValues, tableInterfaceType.participants(),
                 tfc.filters(), tfc.orderBy(), tfc.pagination());
         }
-        if (elementType instanceof InterfaceType interfaceType) {
-            var lowered = lowerParticipantFilters(parentTypeName, fieldDef, interfaceType.participants());
-            if (lowered instanceof ParticipantFiltersResult.Rejected rj) {
-                return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
-            }
-            var loweredOk = (ParticipantFiltersResult.Ok) lowered;
-            return new QueryField.QueryInterfaceField(parentTypeName, name, location,
-                new ReturnTypeRef.PolymorphicReturnType(elementTypeName, buildWrapper(fieldDef)),
-                interfaceType.participants(),
-                loweredOk.participantFilters(), loweredOk.nodeIdArgDispatches(), loweredOk.ordering());
+        // A root over participants on tables of their own is the store's whole where the store reads it
+        // (classifyFieldInner); one it reads no root for has no fetcher to render.
+        if (elementType instanceof InterfaceType || elementType instanceof UnionType) {
+            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("the store reads no"
+                + " root over the participants of '" + elementTypeName + "' at this field, so it has no fetcher"));
         }
-        if (elementType instanceof UnionType unionType) {
-            var lowered = lowerParticipantFilters(parentTypeName, fieldDef, unionType.participants());
-            if (lowered instanceof ParticipantFiltersResult.Rejected rj) {
-                return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
-            }
-            var loweredOk = (ParticipantFiltersResult.Ok) lowered;
-            return new QueryField.QueryUnionField(parentTypeName, name, location,
-                new ReturnTypeRef.PolymorphicReturnType(elementTypeName, buildWrapper(fieldDef)),
-                unionType.participants(),
-                loweredOk.participantFilters(), loweredOk.nodeIdArgDispatches(), loweredOk.ordering());
-        }
-
         return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("return type '" + elementTypeName + "' is not a @table, interface, or union Graphitron type; " +
             "@service and @lookupKey are both absent"));
     }

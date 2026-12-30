@@ -5450,8 +5450,9 @@ class GraphitronSchemaBuilderTest {
             @Override public Set<Class<?>> variants() { return Set.of(); }
         };
 
-        // The bare polymorphic-root verdicts (QueryTableInterfaceField, QueryInterfaceField,
-        // QueryUnionField) live in the spec-by-example corpus (Query.topMedia in the
+        // The bare polymorphic-root verdicts (QueryTableInterfaceField, and the roots over
+        // participants on tables of their own, which are the store's whole) live in the
+        // spec-by-example corpus (Query.topMedia in the
         // `table-interface` example, Query.anyNamed in the `interface` example, Query.search in
         // the `union` example).
 

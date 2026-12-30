@@ -24,9 +24,6 @@ import no.sikt.graphitron.model.derive.ReferenceForParticipantDefects;
  * validity two grains finer than the fact while offering no remedy but forking the input type. That
  * inertness is what would swallow a typo, so this family exists to close it, and the closing has to
  * happen at the one altitude that sees every consumer at once.
- *
- * <p>Sibling of {@code NodeIdParticipantRoutePipelineTest}, where the per-use-site half stands: an
- * application naming a participant of one consumer and not another classifies clean at both.
  */
 class ReferenceForParticipantDefectsTest {
 

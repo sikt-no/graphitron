@@ -37,7 +37,6 @@ import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 import no.sikt.graphitron.model.jooq.TableRef;
-import no.sikt.graphitron.rewrite.model.ParticipantFilters;
 import no.sikt.graphitron.rewrite.model.WhereFilter;
 
 import static no.sikt.graphitron.rewrite.generators.GeneratorUtils.*;
@@ -353,8 +352,6 @@ public class TypeFetcherGenerator {
         ChildField.TableInterfaceField.class,
         ChildField.BatchedTableInterfaceField.class,
         ChildField.ParticipantColumnReferenceField.class,
-        QueryField.QueryInterfaceField.class,
-        QueryField.QueryUnionField.class,
         ChildField.InterfaceField.class,
         ChildField.UnionField.class,
         ChildField.BatchedInterfaceField.class,
@@ -718,14 +715,6 @@ public class TypeFetcherGenerator {
                     builder.addMethod(no.sikt.graphitron.render.RootLauncherRenderer
                         .render(interfaceRow, launchers.carrierDsl(), ctx.connections(), ctx.argPathHelpers()));
                 }
-                // A root over participants on tables of their own renders from the store, which
-                // states every one whole or refuses it, so one reaching here is a generator bug.
-                case QueryField.QueryInterfaceField f -> throw new IllegalStateException(
-                    "Graphitron generator bug (root over participants): the store states " + f.parentTypeName() + "."
-                    + f.name() + " no root over participants on tables of their own, where it states every one whole");
-                case QueryField.QueryUnionField f -> throw new IllegalStateException(
-                    "Graphitron generator bug (root over participants): the store states " + f.parentTypeName() + "."
-                    + f.name() + " no root over participants on tables of their own, where it states every one whole");
                 // Both @routine-writing shapes render from their store rows, a frame around a body.
                 // What rides beside them are per-class collectors (the arg-path helpers, the
                 // request-context seam), drains rather than decisions: an

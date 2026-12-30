@@ -4,7 +4,6 @@ import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.SakilaExampleSchema;
 import no.sikt.graphitron.rewrite.model.ConditionFilter;
 import no.sikt.graphitron.rewrite.model.FkTargetConditionFilter;
-import no.sikt.graphitron.rewrite.model.ParticipantFilterField;
 import no.sikt.graphitron.rewrite.model.SqlGeneratingField;
 import no.sikt.graphitron.rewrite.model.WhereFilter;
 import no.sikt.graphitron.rewrite.model.MethodRef;
@@ -163,9 +162,6 @@ class CallParameterFillPinTest {
             var filters = new ArrayList<WhereFilter>();
             if (f instanceof SqlGeneratingField sg) {
                 filters.addAll(sg.filters());
-            }
-            if (f instanceof ParticipantFilterField pf) {
-                pf.participantFilters().forEach(p -> filters.addAll(p.filters()));
             }
             var set = new TreeSet<String>();
             for (var filter : filters) {

@@ -1166,8 +1166,6 @@ public record TenantBindingIndex(
             }
             var tables = new ArrayList<TableRef>();
             switch (out) {
-                case QueryField.QueryInterfaceField f -> addParticipantTables(f.participants(), tables);
-                case QueryField.QueryUnionField f -> addParticipantTables(f.participants(), tables);
                 case ChildField.InterfaceField f -> addParticipantTables(f.participants(), tables);
                 case ChildField.UnionField f -> addParticipantTables(f.participants(), tables);
                 case ChildField.BatchedInterfaceField f -> addParticipantTables(f.participants(), tables);
@@ -1461,13 +1459,6 @@ public record TenantBindingIndex(
                 }
             }
             return switch (leaf) {
-                // A pruning leaf exists because the same wire id decodes differently per
-                // polymorphic branch; there is no single decode to route the one connection on.
-                case CallSiteExtraction.PruneOnMismatch ignored -> new SlotAccess.Declined(
-                    "the tenant column is reached through a @nodeId argument of a multi-table"
-                        + " polymorphic field, whose participants decode the same id as different"
-                        + " node types: there is no single decode to route the statement on."
-                        + " Bind the tenant with an argument mapping to the tenant column.");
                 case CallSiteExtraction.NodeIdDecodeKeys nid -> new SlotAccess.Resolved(read,
                     new TenantBinding.SlotProjection.DecodedKeySlot(nid.decodeMethod(), decodeSlot));
                 // Direct and the coercing leaves (JooqConvert, EnumValueOf, ...) read a wire

@@ -51,11 +51,7 @@ class LeafReconstructionKeyTest {
         Map.entry(QueryField.QueryNodesField.class,
             triple("node-id argument", "root", "node interface, list")),
         Map.entry(QueryField.QueryTableInterfaceField.class,
-            triple("catalog table", "root", "single-table discriminated interface")),
-        Map.entry(QueryField.QueryInterfaceField.class,
-            triple("participant tables", "root", "multi-table interface")),
-        Map.entry(QueryField.QueryUnionField.class,
-            triple("participant tables", "root", "union")));
+            triple("catalog table", "root", "single-table discriminated interface")));
 
     /** Mutation roots: placement is the mutation root; write-ness derives from placement. */
     private static final Map<Class<?>, String> MUTATION_TRIPLES = Map.ofEntries(

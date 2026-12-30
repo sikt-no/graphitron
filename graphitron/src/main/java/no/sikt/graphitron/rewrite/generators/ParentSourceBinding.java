@@ -261,8 +261,6 @@ public sealed interface ParentSourceBinding {
         QueryField.QueryNodesField.class,
         QueryField.QueryTableField.class,
         QueryField.QueryTableInterfaceField.class,
-        QueryField.QueryInterfaceField.class,
-        QueryField.QueryUnionField.class,
         MutationField.MutationRoutineWriteField.class,
         MutationField.MutationRoutineWriteRecordField.class,
         ChildField.ErrorsField.class,

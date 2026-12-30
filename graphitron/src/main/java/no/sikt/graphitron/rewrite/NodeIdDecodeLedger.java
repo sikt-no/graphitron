@@ -121,7 +121,6 @@ public final class NodeIdDecodeLedger {
      */
     public static final java.util.Set<Class<? extends CallSiteExtraction>> DECODE_ARMS =
         java.util.Set.of(CallSiteExtraction.ThrowOnMismatch.class,
-            CallSiteExtraction.PruneOnMismatch.class,
             CallSiteExtraction.NodeIdDecodeRecord.class,
             CallSiteExtraction.NodeIdDecodePolymorphicRecord.class);
 

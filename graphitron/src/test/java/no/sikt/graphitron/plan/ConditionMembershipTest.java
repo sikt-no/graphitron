@@ -58,7 +58,6 @@ class ConditionMembershipTest {
                     name: String @field(name: "name")
                         @condition(condition: {className: "%s", method: "argCondition", argMapping: "cityNames: name"}, override: true)
                 ): [Language!]!
-                occupants(firstName: [String!] @field(name: "first_name")): [Occupant!]!
             }
             """.formatted(STUB, STUB));
 
@@ -74,8 +73,6 @@ class ConditionMembershipTest {
         assertThat(derived).containsExactlyInAnyOrder(
             "Query.films@film",
             "Query.languagesByKey@language",
-            "Query.occupants@customer",
-            "Query.occupants@staff",
             "Film.language@language",
             "Film.splitLanguages@language",
             "FilmMeta.languages@language");
@@ -84,7 +81,7 @@ class ConditionMembershipTest {
     /**
      * The covered set, derived independently of the producer: walk every classified field (and
      * the nesting tree the coordinate index cannot see), collecting one key per coordinate with
-     * a nonempty filter surface, expanded per participant table for the polymorphic roots.
+     * a nonempty filter surface.
      */
     private static Set<String> deriveCoveredSet(no.sikt.graphitron.rewrite.GraphitronSchema schema) {
         var keys = new LinkedHashSet<String>();
@@ -98,16 +95,6 @@ class ConditionMembershipTest {
 
     private static void collect(GraphitronField field, Set<String> keys) {
         switch (field) {
-            case QueryField.QueryInterfaceField f -> f.participantFilters().forEach(pf -> {
-                if (!pf.filters().isEmpty()) {
-                    keys.add(key(f.parentTypeName(), f.name(), pf.participant().table().tableName()));
-                }
-            });
-            case QueryField.QueryUnionField f -> f.participantFilters().forEach(pf -> {
-                if (!pf.filters().isEmpty()) {
-                    keys.add(key(f.parentTypeName(), f.name(), pf.participant().table().tableName()));
-                }
-            });
             case ChildField.NestingField nf -> nf.nestedFields().forEach(nested -> collect(nested, keys));
             default -> { }
         }

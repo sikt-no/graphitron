@@ -33,9 +33,8 @@ import java.util.Map;
  *
  * <p>Skip and throw modes get separate helpers (different bodies). The skip arm drops what it
  * cannot decode, and its list form returns {@code null} for an absent <em>or empty</em> wire list,
- * so a non-null empty return says "every element mismatched" and the pruning call site
- * ({@link no.sikt.graphitron.rewrite.model.CallSiteExtraction.PruneOnMismatch}) can tell that from
- * an absent filter without re-reading the wire. The throw arm's list form never drops an element:
+ * so a non-null empty return says "every element mismatched", which a caller can tell from an
+ * absent filter without re-reading the wire. The throw arm's list form never drops an element:
  * a {@code null} element is a key of nulls (a {@code null} at arity 1, a row of nulls typed at the
  * key columns at arity N), which {@code IN} compares as SQL {@code NULL} and so matches no row.
  * Dropping it would turn {@code [null]} into an empty list, which the glue's presence guard reads

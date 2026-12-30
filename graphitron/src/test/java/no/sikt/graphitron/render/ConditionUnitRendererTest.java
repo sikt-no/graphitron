@@ -93,17 +93,16 @@ class ConditionUnitRendererTest {
     void aFieldOverSeveralTablesHasOneMethodPerParticipant() {
         var units = new GeneratedUnits(PARTICIPANTS);
         assertThat(participants.keySet()).contains(
-            units.participantConditionMethod("Query", "occupantById", "Customer").methodName(),
-            units.participantConditionMethod("Query", "occupantById", "Staff").methodName(),
-            units.participantConditionMethod("Query", "stockByLanguage", "StockFilm").methodName(),
-            units.participantConditionMethod("Query", "stockByLanguage", "StockInventory").methodName())
+            no.sikt.graphitron.emit.ConditionNames.participant("occupantById", "Customer"),
+            no.sikt.graphitron.emit.ConditionNames.participant("occupantById", "Staff"),
+            no.sikt.graphitron.emit.ConditionNames.participant("stockByLanguage", "StockFilm"),
+            no.sikt.graphitron.emit.ConditionNames.participant("stockByLanguage", "StockInventory"))
             .doesNotContain(units.conditionMethod("Query", "occupantById").methodName());
     }
 
     @Test
     void aParticipantsMethodTakesThatParticipantsTable() {
-        var method = participants.get(new GeneratedUnits(PARTICIPANTS)
-            .participantConditionMethod("Query", "occupantById", "Staff").methodName());
+        var method = participants.get(no.sikt.graphitron.emit.ConditionNames.participant("occupantById", "Staff"));
         assertThat(method.getParameterTypes()).containsExactly(
             no.sikt.graphitron.rewrite.test.jooq.public_.tables.Staff.class, Map.class);
     }

@@ -31,11 +31,6 @@ import java.util.List;
  *       {@link ChildField.BatchedUnionField}): the per-typename SELECT helpers project each
  *       table-bound participant's projection class, so the targets are the
  *       {@link ParticipantRef.TableBound} participants' type classes.</li>
- *   <li><b>Polymorphic roots</b> ({@link QueryField.QueryInterfaceField},
- *       {@link QueryField.QueryUnionField}): the same participant type classes (the stage-2
- *       selects live on the root's fetchers class too), plus the participant-filter glue
- *       classes, off the classified participants and the condition relation's rows for the
- *       coordinate.</li>
  *   <li><b>Node lookups</b> ({@link QueryField.QueryNodeField},
  *       {@link QueryField.QueryNodesField}): the thin entry delegates to the node dispatch
  *       unit, so the one target is the {@code QueryNodeFetcher} global, whether the store states
@@ -116,16 +111,6 @@ public final class FetcherEdgeCommands {
         return switch (field) {
             case QueryField.QueryTableField ignored -> null;
             case QueryField.QueryTableInterfaceField ignored -> null;
-            case QueryField.QueryInterfaceField f ->
-                row(f.parentTypeName(), f.name(), units, targets -> {
-                    addParticipantTypeClasses(targets, f.participants(), units);
-                    addConditionGlueTargets(targets, f.parentTypeName(), f.name(), conditions);
-                });
-            case QueryField.QueryUnionField f ->
-                row(f.parentTypeName(), f.name(), units, targets -> {
-                    addParticipantTypeClasses(targets, f.participants(), units);
-                    addConditionGlueTargets(targets, f.parentTypeName(), f.name(), conditions);
-                });
             case QueryField.QueryNodeField f -> row(f.parentTypeName(), f.name(), units,
                 targets -> targets.add(units.queryNodeFetcher()));
             case QueryField.QueryNodesField f -> row(f.parentTypeName(), f.name(), units,

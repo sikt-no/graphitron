@@ -511,16 +511,6 @@ class TypeFetcherGeneratorTest {
             .doesNotContain("graphitronContext");
     }
 
-    @Test
-    void queryInterfaceField_isImplementedLeaf_notInNotImplementedReasons() {
-        // QueryInterfaceField and QueryUnionField are IMPLEMENTED_LEAVES; the partition test
-        // guards the disjoint-partition invariant, this asserts membership directly.
-        assertThat(TypeFetcherGenerator.IMPLEMENTED_LEAVES)
-            .contains(QueryField.QueryInterfaceField.class, QueryField.QueryUnionField.class);
-        assertThat(TypeFetcherGenerator.STUBBED_VARIANTS)
-            .doesNotContainKeys(QueryField.QueryInterfaceField.class, QueryField.QueryUnionField.class);
-    }
-
     // ===== ChildField.InterfaceField / ChildField.UnionField (multi-table polymorphic child) =====
     //
     // Same two-stage emission as the Query-rooted case, plus parent correlation: the fetcher

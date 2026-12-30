@@ -29,10 +29,7 @@ import java.util.List;
  * member row, the {@code (coordinate, table)} keys being one key by construction (the member
  * key was minted to mirror this relation's). Membership is the member's presence and the row
  * inputs are the member's payload: {@link OperationMember.Condition.OnReturnTable} carries the
- * coordinate's own-table filter surface, {@link OperationMember.Condition.OnParticipant} one
- * table-bound participant's, and the glue naming is a total switch over the two arms, so the
- * per-participant expansion that used to live here as identity arms is now the member
- * production's fact. Override suppression stays upstream in
+ * coordinate's own-table filter surface. Override suppression stays upstream in
  * {@code FieldBuilder.projectFilters}, which already expresses a suppressed generated filter
  * as absence (an absent member).
  *
@@ -96,12 +93,6 @@ public final class ConditionCommands {
                     addRow(rows, row(out.parentTypeName(), out.name(), own.table(), own.filters(),
                         units.conditionMethod(out.parentTypeName(), out.name()),
                         facetsFor(schema, out.parentTypeName(), out.name()), units));
-                case OperationMember.Condition.OnParticipant participant ->
-                    addRow(rows, row(out.parentTypeName(), out.name(), participant.table(),
-                        participant.filters(),
-                        units.participantConditionMethod(out.parentTypeName(), out.name(),
-                            participant.participant().typeName()),
-                        List.of(), units));
             }
         }
     }

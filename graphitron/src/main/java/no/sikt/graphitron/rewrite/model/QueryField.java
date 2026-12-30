@@ -24,18 +24,13 @@ import no.sikt.graphitron.model.jooq.ColumnRef;
 public sealed interface QueryField extends RootField
     permits QueryField.QueryTableField,
             QueryField.QueryNodeField, QueryField.QueryNodesField,
-            QueryField.QueryTableInterfaceField, QueryField.QueryInterfaceField,
-            QueryField.QueryUnionField {
+            QueryField.QueryTableInterfaceField {
 
     @Override default Target target() {
         return switch (this) {
             // Catalog table reads: wrap(...) keeps the Connection -> Single(Connection) decomposition.
             case QueryTableField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Table());
             case QueryTableInterfaceField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Table());
-            // Polymorphic roots are catalog-bound (every participant is a @table/NodeType): the shape is
-            // Interface / Union; mapping() derives Table.
-            case QueryInterfaceField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Interface());
-            case QueryUnionField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Union());
             case QueryNodeField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Interface());
             case QueryNodesField f -> OutputField.wrap(f.returnType().wrapper(), new TargetShape.Interface());
         };
@@ -100,59 +95,6 @@ public sealed interface QueryField extends RootField
     ) implements QueryField, SqlGeneratingField {
         @Override public DomainReturnType domainReturnType() {
             return new DomainReturnType.Record(returnType.table());
-        }
-    }
-
-    /**
-     * A root query field returning a multi-table {@link GraphitronType.InterfaceType}.
-     * Carries the resolved participants list so the multi-table polymorphic fetcher emitter can
-     * drive its two-stage SQL: a narrow UNION ALL projecting {@code (__typename, __pk0__, ...)}
-     * per branch and a per-typename batched lookup using {@code <Type>.$project}.
-     */
-    record QueryInterfaceField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.PolymorphicReturnType returnType,
-        List<ParticipantRef> participants,
-        List<ParticipantFilters> participantFilters,
-        List<NodeIdArgDispatch> nodeIdArgDispatches,
-        Optional<PolymorphicOrdering> ordering
-    ) implements QueryField, ParticipantFilterField, PolymorphicOrderingField {
-        public QueryInterfaceField {
-            participants = List.copyOf(participants);
-            participantFilters = List.copyOf(participantFilters);
-            nodeIdArgDispatches = List.copyOf(nodeIdArgDispatches);
-            Objects.requireNonNull(ordering, "ordering");
-        }
-        @Override public DomainReturnType domainReturnType() {
-            return new DomainReturnType.NoClaim();
-        }
-    }
-
-    /**
-     * A root query field returning a multi-table {@link GraphitronType.UnionType}.
-     * Same two-stage shape as {@link QueryInterfaceField}; differs only in the source of the
-     * participant set (union member types vs. interface implementers).
-     */
-    record QueryUnionField(
-        String parentTypeName,
-        String name,
-        SourceLocation location,
-        ReturnTypeRef.PolymorphicReturnType returnType,
-        List<ParticipantRef> participants,
-        List<ParticipantFilters> participantFilters,
-        List<NodeIdArgDispatch> nodeIdArgDispatches,
-        Optional<PolymorphicOrdering> ordering
-    ) implements QueryField, ParticipantFilterField, PolymorphicOrderingField {
-        public QueryUnionField {
-            participants = List.copyOf(participants);
-            participantFilters = List.copyOf(participantFilters);
-            nodeIdArgDispatches = List.copyOf(nodeIdArgDispatches);
-            Objects.requireNonNull(ordering, "ordering");
-        }
-        @Override public DomainReturnType domainReturnType() {
-            return new DomainReturnType.NoClaim();
         }
     }
 }
