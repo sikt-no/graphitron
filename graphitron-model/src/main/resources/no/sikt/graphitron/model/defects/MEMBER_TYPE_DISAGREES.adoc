@@ -1,0 +1,5 @@
+Reported at the field; the detail names the class, the member and what it returns, and what the field takes.
+
+A field below a parent holding a Java object is read off that object by a member of its class, a record's component or another class's `get` or `is` getter. What the member returns has to be what the field holds. A field of one scalar takes the scalar's own Java class, `java.lang.Integer` for `Int`, or the primitive it boxes, so a `String` read under `Int` is refused, and so is an `Integer` read under `String` or `ID`. A field of one value of any type takes no list, set or array. An enum's member may return the enum's name or a constant of any Java enum, and a scalar whose class is `java.lang.Object` takes anything. A field carrying xref:directives/nodeId.adoc[`@nodeId(typeName:)`] encodes what the member returns, so the member has to return the node's one key column in that column's Java class.
+
+*Next step.* Declare the field as what the member returns, have the member return what the field declares, or name another member with xref:directives/field.adoc[`@field(name:)`].

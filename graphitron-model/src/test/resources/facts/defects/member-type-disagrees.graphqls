@@ -1,0 +1,87 @@
+# A field read by a member of the record its parent holds, where the member returns what the field
+# cannot hold. MemberShapes has a member of each shape. A String or an Object under Int, an Integer
+# under String or ID, and several values under a field of one are refused, and so is a list over one
+# value, a Map being one. What fits draws nothing: the scalar's class, the primitive it boxes, an enum
+# read from a text, and a list read from a list, a set or an array.
+# A node id encodes what its member returns, so number, an Integer as film_id is, fits Film's and text
+# does not, and FilmActor's key of two columns is no one member's.
+
+enum Mood { HAPPY SAD }
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node { id: ID! }
+type FilmActor implements Node @table(name: "film_actor") @node { id: ID! }
+type Blurb { description: String }
+
+type Shapes {
+  text: String
+  number: Int
+  size: Int
+  moodText: Mood @field(name: "text")
+  texts: [String]
+  textSet: [String]
+  textArray: [String]
+  blurb: Blurb
+  blurbs: [Blurb]
+  maybeBlurb: Blurb
+  nested: Refs
+
+  numberOfText: Int @field(name: "text")
+  lengthAsInt: Int @field(name: "length")
+  anythingAsInt: Int @field(name: "anything")
+  textOfNumber: String @field(name: "number")
+  idOfNumber: ID @field(name: "number")
+  oneOfTexts: String @field(name: "texts")
+  oneOfArray: String @field(name: "textArray")
+  oneMood: Mood @field(name: "texts")
+  oneBlurb: Blurb @field(name: "blurbs")
+
+  listOfText: [String] @field(name: "text")
+  listOfSize: [Int] @field(name: "size")
+  listOfMap: [String] @field(name: "textMap")
+  listOfBlurb: [Blurb] @field(name: "blurb")
+}
+
+type Refs {
+  film: ID @nodeId(typeName: "Film") @field(name: "number")
+  filmOfText: ID @nodeId(typeName: "Film") @field(name: "text")
+  castOfNumber: ID @nodeId(typeName: "FilmActor") @field(name: "number")
+}
+
+type Query {
+  shapes: Shapes @service(service: {
+    className: "no.sikt.graphitron.rewrite.test.services.MemberShapesService", method: "shapes"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
+  code,                  coordinate
+  MEMBER_TYPE_DISAGREES, Shapes.numberOfText
+  MEMBER_TYPE_DISAGREES, Shapes.lengthAsInt
+  MEMBER_TYPE_DISAGREES, Shapes.anythingAsInt
+  MEMBER_TYPE_DISAGREES, Shapes.textOfNumber
+  MEMBER_TYPE_DISAGREES, Shapes.idOfNumber
+  MEMBER_TYPE_DISAGREES, Shapes.oneOfTexts
+  MEMBER_TYPE_DISAGREES, Shapes.oneOfArray
+  MEMBER_TYPE_DISAGREES, Shapes.oneMood
+  MEMBER_TYPE_DISAGREES, Shapes.oneBlurb
+  MEMBER_TYPE_DISAGREES, Refs.filmOfText
+  MEMBER_TYPE_DISAGREES, Refs.castOfNumber
+  LIST_OVER_ONE_VALUE,   Shapes.listOfText
+  LIST_OVER_ONE_VALUE,   Shapes.listOfSize
+  LIST_OVER_ONE_VALUE,   Shapes.listOfMap
+  LIST_OVER_ONE_VALUE,   Shapes.listOfBlurb
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code = 'MEMBER_TYPE_DISAGREES'", rows: """
+  detail
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.text() returns java.lang.String, and Int is java.lang.Integer"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.length() returns long, and Int is java.lang.Integer"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.anything() returns java.lang.Object, and Int is java.lang.Integer"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.number() returns java.lang.Integer, and String is java.lang.String"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.number() returns java.lang.Integer, and ID is java.lang.String"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.texts() returns java.util.List<java.lang.String>, and String is java.lang.String"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.textArray() returns String[], and String is java.lang.String"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.texts() returns java.util.List<java.lang.String>, and the field declares one Mood"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.blurbs() returns java.util.List<no.sikt.graphitron.rewrite.test.services.FilmBlurb>, and the field declares one Blurb"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.text() returns java.lang.String, and key column film_id of Film is java.lang.Integer"
+  "no.sikt.graphitron.rewrite.test.services.MemberShapes.number() returns java.lang.Integer, and the key of FilmActor has 2 columns"
+  """)

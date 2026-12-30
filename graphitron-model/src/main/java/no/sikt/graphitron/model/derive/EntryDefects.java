@@ -250,6 +250,10 @@ public final class EntryDefects {
     public static final Rule NODE_KEY_SLOTS =
         Rule.file("graphitron", "occurrence-values", "graphitron_node_key_slot_entry_defect_rule");
 
+    /** A field read by a member of its parent's object returning what the field cannot hold. */
+    public static final Rule MEMBER_TYPES =
+        Rule.file("graphitron", "occurrence-values", "graphitron_occurrence_member_type_entry_defect_rule");
+
     /** The occurrence-values stage's rule: a nesting type's slot its fills give values of more than one type. */
     public static final Rule NESTING_SLOTS =
         Rule.file("graphitron", "occurrence-values", "graphitron_occurrence_nesting_slot_entry_defect_rule");

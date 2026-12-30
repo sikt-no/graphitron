@@ -2411,12 +2411,23 @@ the store is not, each emitter's query being its own.
     and `ConstructEmission` still reads `graphitron_scalar_enum_literal`, asking per component class
     of a constructor and not per column occurrence, a grain the new fact does not have. Where a
     field's occurrences read differently, the fetcher finds the occurrence it was reached through.
-    Nothing was added to `plan`. Open: `@error` types, next; types read both off a row and off a
-    value handed over; getters taking arguments or the environment, waiting on code capture, R876
-    C's (its branch `c-getter-args`, as the sidekick reports); a stored defect for a member whose
-    type does not fit the field, which the walk alone refuses (`accessorMismatch`); then the leaves
-    deleted. The store accepts a plain type nested two steps down in records handed over and the
-    walk refuses it (`undecided/nested-in-records-of-two-tables`). From the architect:
+    Nothing was added to `plan`. Part 3 and the member defect land with this text. `ErrorFieldQuery` and `ErrorTypeEmitter` render an `@error` type's
+    fetchers class and its registrations, every field a method of the class; the walk's leaf for
+    those fields, `ErrorFieldRead`, `errorFieldReads` and the accessor overrides are deleted, and
+    `ERROR_FIELD_UNREADABLE` refuses a field of an object type no `@construct` builds. The plan's
+    `ErrorFetchersUnit` stays and says which `@error` types get a class, off the walk's reach, which
+    is wider than `graphitron_type_schema_reach`: a type behind a key no router enters
+    (`error-type-behind-an-unresolvable-key`). `MEMBER_TYPE_DISAGREES`, new, and
+    `LIST_OVER_ONE_VALUE`, wider, are raised at `occurrence-values` for a member whose type does not
+    fit its field, so `accessorMismatch` goes with the leaves. Two disagreements left standing and
+    put to the adviser: the walk takes a `List` alone under a list field and no `Optional` of an
+    object, where the store takes a set, an array, any `Iterable` and that `Optional`; and the store
+    refuses, `SERVICE_RETURN_MISMATCH`, a payload right under a `@service` encoding a member's key as
+    a node id, which the walk reads. Not judged by the store yet: a `@nodeId` reading a handed
+    record's column of another class than the key's. Open: types read both off a row and off a
+    value handed over, waiting on the R1228 session's swap; getters taking arguments or the
+    environment, waiting on code capture, R876 C's; then the leaves deleted. The store accepts a
+    plain type nested two steps down in records handed over and the walk refuses it (`undecided/nested-in-records-of-two-tables`). From the architect:
     `HeldReadQuery` and `HandedChildQuery` each settle that a node id is the record's own and divide
     the fields between them with nothing stored stating the division; it becomes one stored fact per
     occurrence, written by the sidekick, `HandedChildQuery` reading it once the R1228 session's swap
