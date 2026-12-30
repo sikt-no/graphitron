@@ -81,11 +81,13 @@ covered coordinates the walk subtracts, and the arms of `ProjectionCommands` and
 that exist only for coordinates the store owns are deleted without being moved. Reported as their
 own: `611a85c3f`, `fd9d8dff6`, `efa14cbac` and `5b375cf30` (R1228 session), and
 `ProjectionCommands.mintSplitPivots` in the sidekick's unlanded P3, taken out before it lands in
-favour of an emitter writing the pivot units. R876 C reports `EmitPlan.servesNodes` (`6ade888f07`)
-as its own and holds it: the node fetcher asks for itself, a `NodeFetcherQuery` in `emit` read where
-the unit is written, so `EmitPlan` loses `servesNodes` and the `QUERY_NODE_FETCHER` row; it has the
-R1228 session's word to start, in any order, the later of the two to land rebasing `EmitPlan`,
-`FetcherEdgeCommands` naming the same unit, and `servesNodes` is so out of step (a). Its
+favour of an emitter writing the pivot units. R876 C's `EmitPlan.servesNodes` (`6ade888f07`) is paid
+(`f13b058397`): the node fetcher asks for itself through `emit`'s `NodeFetcherQuery` and is written
+by `FixedRuntimeEmitter`, among the global units never planned, and `EmitPlan` loses `servesNodes`,
+the `QUERY_NODE_FETCHER` row and `keyLookups()`. Left in `plan`: the entity dispatch row, and the
+unit's name in `GeneratedUnits` and `FetcherEdgeCommands`, a name and no decision.
+`GraphitronSchemaClassGenerator` keeps a `servesNodes` of its own, each use owning its query
+(`fact-model.adoc`, "The back half"); should the two share an answer it becomes a stored fact. Its
 `2b5866b17e` took 176 lines out of `plan` and added 17. Steps (a) to (c) come after the R1228
 session's three walk-dissolving nodes, on Alf's order of work as that session reports it.
 
