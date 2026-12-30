@@ -1421,19 +1421,22 @@ consider an sql query a private thing and each emitter should have its own").
         and called against SQL stating 9.4's order) and `GraphQLQueryTest`'s literal 9.4 cursors;
         the manual (`sort-results`, `connections`) and the comment on `participant_rank` are
         corrected. The rewrite's earlier root cursors over several tables no longer read. Roots in
-        `TENANT` scope are admitted with it; whether they were run against a database per tenant is
-        asked and not yet answered. Left, and the R1274 session's next, as one node with its
-        clearing of the components the walk alone read: the walk still builds and validates the root
-        leaves `QueryInterfaceField` and `QueryUnionField`
-        (`GraphitronSchemaValidator.validateQueryInterfaceField`, `validateQueryUnionField`), and
-        the ordering fold (`FieldBuilder.foldParticipantOrderings`, `PolymorphicOrdering`,
-        `OperationMember.PolymorphicOrderBy`, `MultiTableOrderingLoweringTest`) has no reader and
-        can still refuse a schema the store would generate, two verdicts on one schema;
-        `FieldBuilder.firstUnsupportedFilterArg` refuses filters for an emitter that is deleted; and
-        `nodeIdArgDispatches` on the walk's leaf, with `MultiTableNodeIdDispatchParityTest`, goes if
-        nothing reads it. Each refusal is a stored defect before its walk side is deleted. After
-        that, a step of its own: one query for root and child, `ParticipantsPage` being shared while
-        its input is still two records, `RootQuery.MultiTable` and the child's lift rows.
+        `TENANT` scope are admitted with it, both run against a database per tenant in
+        `TenantDivinedRoutingExecutionTest` and neither reading the wrong one: `filmHoldings` reads
+        each participant at the divined tenant, and `globalThings` reads the default source touching
+        no tenant's database, or every participant on the pool the source picks (`0e55ff8565`).
+        Left, and the R1274 session's next, as one node with its clearing of the components the walk
+        alone read: the walk still builds and validates the root leaves `QueryInterfaceField` and
+        `QueryUnionField` (`GraphitronSchemaValidator.validateQueryInterfaceField`,
+        `validateQueryUnionField`), and the ordering fold (`FieldBuilder.foldParticipantOrderings`,
+        `PolymorphicOrdering`, `OperationMember.PolymorphicOrderBy`,
+        `MultiTableOrderingLoweringTest`) has no reader and can still refuse a schema the store
+        would generate, two verdicts on one schema; `FieldBuilder.firstUnsupportedFilterArg` refuses
+        filters for an emitter that is deleted; and `nodeIdArgDispatches` on the walk's leaf, with
+        `MultiTableNodeIdDispatchParityTest`, goes if nothing reads it. Each refusal is a stored
+        defect before its walk side is deleted. After that, a step of its own: one query for root
+        and child, `ParticipantsPage` being shared while its input is still two records,
+        `RootQuery.MultiTable` and the child's lift rows.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per
