@@ -64,7 +64,7 @@ class NodeIdDecodeArmCoverageTest {
             .isEqualTo(declared);
         assertThat(structural)
             .as("arms scanned (the reflection must not be vacuous)")
-            .hasSizeGreaterThanOrEqualTo(4);
+            .hasSizeGreaterThanOrEqualTo(3);
     }
 
     /**

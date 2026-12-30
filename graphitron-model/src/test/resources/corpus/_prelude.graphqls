@@ -27,7 +27,7 @@
 # the alternative, a harness that masks the anchor out, would be a skip-list coordinating two passes.
 
 enum Member {
-  Select Join OnReturnTable OnParticipant OrderBy PolymorphicOrderBy Paginate Lookup
+  Select Join OnReturnTable OrderBy Paginate Lookup
   NodeResolve EntityResolve Count Facet Pivot Reentry
   RoutineWrite
 }

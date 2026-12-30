@@ -336,29 +336,6 @@ public class GraphitronSchemaBuilder {
                                      no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals enumLiterals,
                                      java.util.Set<String> emittedScalars,
                                      java.util.Set<String> servedNodes) {
-        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, storeConnections,
-            contextKeys, generatedScalars, foreignNodeIds, vouchedRoutes, constructs, enumLiterals, emittedScalars,
-            servedNodes, java.util.Set.of());
-    }
-
-    /**
-     * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext, java.util.Set, java.util.Map, java.util.Map, java.util.List, java.util.Set, java.util.List, java.util.Set, no.sikt.graphitron.emit.ConstructEmission, no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals, java.util.Set, java.util.Set)},
-     * leaving the root fields over participants on tables of their own that {@code participantRoots}
-     * names to the store, which reads and judges each whole.
-     */
-    public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
-                                     java.util.Set<String> authoredTenants,
-                                     java.util.Map<String, String> rowTenants,
-                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> storeConnections,
-                                     java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
-                                     java.util.Set<String> generatedScalars,
-                                     java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds,
-                                     java.util.Set<String> vouchedRoutes,
-                                     no.sikt.graphitron.emit.ConstructEmission constructs,
-                                     no.sikt.graphitron.emit.EnumLiteralQuery.EnumLiterals enumLiterals,
-                                     java.util.Set<String> emittedScalars,
-                                     java.util.Set<String> servedNodes,
-                                     java.util.Set<String> participantRoots) {
         var registry = attributed.registry();
         boolean federationLink = attributed.federationLink();
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
@@ -371,7 +348,6 @@ public class GraphitronSchemaBuilder {
         bctx.enumLiterals = enumLiterals;
         bctx.constructedTypes = java.util.Set.copyOf(constructs.types().keySet());
         bctx.objectConstructs = java.util.Set.copyOf(constructs.objectConstructs().keySet());
-        bctx.participantRoots = java.util.Set.copyOf(participantRoots);
         bctx.constructFields = java.util.Set.copyOf(constructs.constructs().keySet());
         bctx.constructedNodes = constructs.constructedNodes();
         var foreign = new java.util.LinkedHashMap<String, no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign>();

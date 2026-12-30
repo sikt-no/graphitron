@@ -1759,8 +1759,8 @@ public record TenantBindingIndex(
             if (countedRejectedEdges.contains(edge)) {
                 return true;
             }
-            // A @service field and an insert have no site, and a query root @routine read's site is the
-            // store's, the store routing each whole: its connection decides, every occurrence's for the same reason
+            // A @service field, an insert and a root over participants on tables of their own have no
+            // site, and a query root @routine read's site is the store's, the store routing each whole: its connection decides, every occurrence's for the same reason
             // as every site's below.
             var outcomes = storeOutcomes(edge);
             if (!outcomes.isEmpty()) {

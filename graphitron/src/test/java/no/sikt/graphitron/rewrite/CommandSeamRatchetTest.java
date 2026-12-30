@@ -187,8 +187,10 @@ class CommandSeamRatchetTest {
      * two DML record carriers' fetcher, edge, tenant and parent-source arms went with the leaves.
      * Lowered 42 to 40 when the store took the child connections over participants on tables of
      * their own: the batched interface and union leaves' row-keyed parent-input arms went.
+     * Lowered 40 to 38 when the store took the roots over participants on tables of their own whole:
+     * the root interface and union leaves' render arms went.
      */
-    private static final int GENERATOR_LEAF_CASE_PATTERNS = 40;
+    private static final int GENERATOR_LEAF_CASE_PATTERNS = 38;
 
     /**
      * Leaf references ({@code instanceof} plus {@code case}) inside {@code plan/}: the relocation
@@ -353,8 +355,10 @@ class CommandSeamRatchetTest {
      *
      * <p>Lowered 89 to 88 when a filter on the single child under a discriminated interface came to
      * be folded by its load: the condition producer's refusal of that leaf went.
+     * Lowered 88 to 86 when the store took the roots over participants on tables of their own whole:
+     * the fetcher edge producer's root interface and union arms went.
      */
-    private static final int PLAN_LEAF_REFERENCES = 88;
+    private static final int PLAN_LEAF_REFERENCES = 86;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

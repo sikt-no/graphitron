@@ -534,58 +534,6 @@ class TenantBindingClassificationTest {
 
     // ===== Non-Record-backed shapes: the reach covers every table the SQL touches =====
 
-    @Test
-    void polymorphicRootOverTenantScopedParticipantsWithTenantFilterYieldsArgumentBound() {
-        // Multi-table polymorphic fields return DomainReturnType.Plain; their reach is the
-        // participant set, and the filter surface lives per participant.
-        var schema = build("""
-            type Film @table(name: "film") { filmId: Int @field(name: "film_id") }
-            type Inventory @table(name: "inventory") { filmId: Int @field(name: "film_id") }
-            union Media = Film | Inventory
-            type Query {
-                media(filmId: Int! @field(name: "film_id")): [Media!]!
-            }
-            """);
-
-        var binding = schema.tenantBindingOf("Query", "media");
-        assertThat(binding).isInstanceOf(TenantBinding.ArgumentBound.class);
-        assertThat(((TenantBinding.ArgumentBound) binding).primary().slotName()).isEqualTo("filmId");
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
-    void polymorphicRootOverTenantScopedParticipantsWithoutBindingRejects() {
-        var schema = build("""
-            type Film @table(name: "film") { filmId: Int @field(name: "film_id") }
-            type Inventory @table(name: "inventory") { filmId: Int @field(name: "film_id") }
-            union Media = Film | Inventory
-            type Query { media: [Media!]! }
-            """);
-
-        assertThat(schema.tenantBindingOf("Query", "media")).isNull();
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
-                && r.coordinate().equals("Query.media"));
-    }
-
-    @Test
-    void polymorphicRootMixingTenantAndGlobalParticipantsRejectsAsCrossScope() {
-        // One statement cannot span the per-tenant and default sources, so no binding could
-        // make this routable; it rejects on the scope mix itself.
-        var schema = build("""
-            type Film @table(name: "film") { filmId: Int @field(name: "film_id") }
-            type Language @table(name: "language") { name: String }
-            union Media = Film | Language
-            type Query { media: [Media!]! }
-            """);
-
-        assertThat(schema.tenantBindingOf("Query", "media")).isNull();
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
-                && r.coordinate().equals("Query.media")
-                && r.detail().contains("cross-scope"));
-    }
-
     // ===== The Untenanted leaves: a global read follows the default tenant, a write or service does not =====
 
     @Test
@@ -615,20 +563,6 @@ class TenantBindingClassificationTest {
             """);
 
         assertThat(schema.tenantBindingOf("Query", "node")).isNull();
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
-    void polymorphicRootOverGlobalParticipantsYieldsAGlobalRead() {
-        var schema = build("""
-            type Language @table(name: "language") { name: String }
-            type Address @table(name: "address") { postalCode: String @field(name: "postal_code") }
-            union Reference = Language | Address
-            type Query { references: [Reference!]! }
-            """);
-
-        assertThat(schema.tenantBindingOf("Query", "references"))
-            .isEqualTo(TenantBinding.Untenanted.GlobalRead.INSTANCE);
         assertThat(schema.tenantBindings().rejections()).isEmpty();
     }
 
@@ -873,31 +807,6 @@ class TenantBindingClassificationTest {
             label: String @field(name: "label")
         }
         """;
-
-    @Test
-    void pruningNodeIdLeafOnAPolymorphicRootRejectsWithItsOwnMessage() {
-        // A bare @nodeId over Film | FilmActor means a different node type per branch: each
-        // participant keeps only the ids it can decode, so there is no one decode to route the
-        // statement's single connection on, although both keys embed the tenant column.
-        var schema = build("""
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID! @nodeId
-                title: String
-            }
-            type FilmActor implements Node @table(name: "film_actor")
-                    @node(keyColumns: ["actor_id", "film_id"]) {
-                id: ID! @nodeId
-            }
-            union FilmThing = Film | FilmActor
-            type Query { filmThingById(id: ID! @nodeId): FilmThing }
-            """);
-
-        assertThat(schema.tenantBindingOf("Query", "filmThingById")).isNull();
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
-                && r.coordinate().equals("Query.filmThingById")
-                && r.detail().contains("no single decode to route the statement on"));
-    }
 
     @Test
     void routineWriteMintsNoSlotSoItsTenantIsNeverDecodedAtTheEntryPoint() {
@@ -1215,32 +1124,6 @@ class TenantBindingClassificationTest {
         assertThat(slot.projection())
             .isInstanceOfSatisfying(TenantBinding.SlotProjection.DecodedKeySlot.class,
                 decoded -> assertThat(decoded.slot()).isZero());
-    }
-
-    private static final String DECLINE =
-        "no single decode to route the statement on";
-
-    private static String occSchema(String members, String fieldDirectives) {
-        return """
-            type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id"]) {
-                id: ID! @nodeId
-            }
-            type FilmActor implements Node @table(name: "film_actor")
-                    @node(keyColumns: ["actor_id", "film_id"]) {
-                id: ID! @nodeId
-            }
-            union Occ = %s
-            type Query { occ(id: ID! @nodeId): [Occ!]! %s }
-            """.formatted(members, fieldDirectives);
-    }
-
-    @Test
-    void multiTablePolymorphicNodeIdDeclinesInBothMemberOrders() {
-        // Inventory's key omits film_id and FilmActor's embeds it; putting Inventory first is the
-        // order that tells a per-participant read from a coordinate-wide one.
-        for (String members : List.of("Inventory | FilmActor", "FilmActor | Inventory")) {
-            assertNoTenantBinding(build(occSchema(members, "")), "occ", DECLINE);
-        }
     }
 
     // ===== @service: a root divines from its arguments, a connection-binding child inherits =====
@@ -1940,25 +1823,6 @@ class TenantBindingClassificationTest {
         assertFanOutRejects(schema, "Film.inventories", "sits under a tenant-bound ancestor");
         assertRejects(schema, "Query.films", "no argument or input field maps to tenant column");
         assertThat(schema.tenantBindings().rejections()).hasSize(2);
-    }
-
-    @Test
-    void aCrossScopeRootHandsItsSubtreeNothing() {
-        // The scope mix offers no tenant fix, and restructuring the field may leave it global, so
-        // the child below it keeps its own error.
-        var schema = build("""
-            type Film @table(name: "film") {
-                filmId: Int @field(name: "film_id")
-                inventories: [Inventory!]!
-            }
-            type Inventory @table(name: "inventory") { inventoryId: Int }
-            type Language @table(name: "language") { name: String }
-            union Media = Film | Language
-            type Query { media: [Media!]! }
-            """);
-
-        assertRejects(schema, "Query.media", "cross-scope");
-        assertRejects(schema, "Film.inventories", "no ancestor established a tenant context");
     }
 
     // ===== @defaultTenant: no longer supported, every application rejects =====

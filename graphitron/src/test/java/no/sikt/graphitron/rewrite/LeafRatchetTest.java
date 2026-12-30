@@ -40,8 +40,10 @@ class LeafRatchetTest {
      * (the child side's joinPath precedent), closing the read-family dissolution.
      * 10 to 6 (2026-11-20): the four root {@code @service} query leaves deleted; the store owns
      * a {@code @service} field whole, so the walk never minted them after the flip.
+     * 6 to 4 (2026-12-30): the root interface and union leaves deleted; the store owns a root over
+     * participants on tables of their own whole.
      */
-    private static final int QUERY_FIELD_LEAVES = 6;
+    private static final int QUERY_FIELD_LEAVES = 4;
 
     /**
      * Installed at 15 (census 2026-08-02, unchanged from the 2026-08-01 baseline).

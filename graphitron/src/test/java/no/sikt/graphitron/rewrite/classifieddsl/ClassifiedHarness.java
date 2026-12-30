@@ -291,8 +291,7 @@ public final class ClassifiedHarness {
 
     /**
      * The {@link OperationMember.Kind} column of a declared member arm, derived from the seal's
-     * own structure (the nested {@code Write} and {@code Condition} sub-seals name their kinds, and
-     * {@code PolymorphicOrderBy} shares {@code ORDER_BY} with {@code OrderBy}; every other leaf's
+     * own structure (the nested {@code Write} and {@code Condition} sub-seals name their kinds; every other leaf's
      * simple name is its kind constant in upper snake case) rather than a
      * second hand-maintained switch that could drift from {@link OperationMember#kind()}.
      */

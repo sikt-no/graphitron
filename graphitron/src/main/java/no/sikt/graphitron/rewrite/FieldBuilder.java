@@ -2579,12 +2579,6 @@ class FieldBuilder {
             return new StoreOwnedField(parentTypeName, name, location);
         }
 
-        // A query root over participants on tables of their own is the store's whole in the same way:
-        // the store reads, orders and pages the participants and refuses every shape it does not render.
-        if (isQueryRoot && ctx.participantRoots.contains(parentTypeName + "." + name)) {
-            return new StoreOwnedField(parentTypeName, name, location);
-        }
-
         // Mutually exclusive claiming directives are no longer intercepted here: every claim is
         // a row in the store's authored claim views, and the conflict is that relation's
         // grouping rule, reported as a located ValidationError while the coordinate classifies
@@ -3423,12 +3417,10 @@ class FieldBuilder {
                 tableInterfaceType.discriminatorColumn(), knownValues, tableInterfaceType.participants(),
                 tfc.filters(), tfc.orderBy(), tfc.pagination());
         }
-        // A root over participants on tables of their own is the store's whole (classifyFieldInner), and
-        // the store states every one whole or refuses it before the walk is built.
+        // A root over participants on tables of their own is the store's whole: the store reads, orders
+        // and pages the participants, and refuses every shape it does not render before the walk is built.
         if (elementType instanceof InterfaceType || elementType instanceof UnionType) {
-            throw new IllegalStateException("Graphitron generator bug (root over participants): the store states "
-                + parentTypeName + "." + name + " no root over participants on tables of their own, where it"
-                + " states every one whole");
+            return new StoreOwnedField(parentTypeName, name, location);
         }
         return new UnclassifiedField(parentTypeName, name, location, Rejection.structural("return type '" + elementTypeName + "' is not a @table, interface, or union Graphitron type; " +
             "@service and @lookupKey are both absent"));

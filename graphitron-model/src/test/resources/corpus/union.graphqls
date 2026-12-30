@@ -8,8 +8,8 @@ type FilmActor @table(name: "film_actor") {
 }
 extend type Query {
   filmActor: FilmActor
-  "The union root, same Select verdict as the child."
-  search: FilmOrActor @classified(operations: [Select], target: Single, targetShape: Union)
+  "The union root, which the store reads whole."
+  search: FilmOrActor
 }
 
 { filmActor { related { ... on Film { title } ... on Actor { firstName } } } }

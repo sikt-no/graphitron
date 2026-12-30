@@ -206,23 +206,6 @@ class SortKeyOrderPipelineTest {
 
     // ===== refused shapes =====
 
-    @Test
-    void aMultitableParticipantIsRefused() {
-        var schema = build("""
-            interface Document { rowId: Int }
-            type Film implements Document @table(name: "film") { rowId: Int @field(name: "film_id") }
-            type Actor implements Document @table(name: "actor") { rowId: Int @field(name: "actor_id") }
-            type Query {
-                documents: [Document!]! @defaultOrder(fields: [{method: {className: "%s", method: "anyTable"}}])
-            }
-            """.formatted(STUB));
-        assertThat(rejection(schema, "Query", "documents")).contains("2 participants could not be lowered");
-        assertThat(schema.diagnostics())
-            .filteredOn(e -> e.coordinate().equals("Query.documents/Film"))
-            .singleElement()
-            .satisfies(e -> assertThat(e.message()).contains("multitable interface or union participant"));
-    }
-
     // ===== method: resolution =====
 
     @Test

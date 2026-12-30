@@ -588,8 +588,8 @@ public class GraphQLRewriteGenerator {
         // The fields the store routes by their parent entity's voucher, which the walk splits and the
         // plan is checked against once the store's child loads are read.
         var vouchedRoutes = no.sikt.graphitron.emit.VoucherRouteQuery.read(store);
-        // The roots over participants on tables of their own the store reads whole: the walk leaves them
-        // to it, and the fetcher generator renders each off the store's read.
+        // The roots over participants on tables of their own the store reads whole, each rendered off the
+        // store's read.
         var participantRoots = no.sikt.graphitron.emit.RootQuery.participantRoots(
             no.sikt.graphitron.emit.RootQuery.read(store));
         var assembled = emittedSchema();
@@ -604,8 +604,7 @@ public class GraphQLRewriteGenerator {
             constructs,
             no.sikt.graphitron.emit.EnumLiteralQuery.read(store),
             scalarNames(assembled),
-            no.sikt.graphitron.emit.ServedNodesQuery.read(store),
-            participantRoots);
+            no.sikt.graphitron.emit.ServedNodesQuery.read(store));
         var schema = bundle.model();
         boolean federationLink = bundle.federationLink();
 
