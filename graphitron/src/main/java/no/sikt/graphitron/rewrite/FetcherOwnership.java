@@ -60,7 +60,21 @@ public final class FetcherOwnership {
      */
     public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs,
                                       no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
+        return of(services, constructs, childLoads, no.sikt.graphitron.emit.NestingFetchers.none());
+    }
+
+    /**
+     * {@link #of(ServiceEmission, no.sikt.graphitron.emit.ConstructEmission, no.sikt.graphitron.emit.ChildLoadQuery.Loads)},
+     * with the nesting fields of the units the store emits that are read at several occurrences: each
+     * such field's fetcher picks its occurrence by the execution path, so it takes the environment and
+     * is registered to the fetcher of its name as a field the store renders one by one is.
+     */
+    public static FetcherOwnership of(ServiceEmission services, no.sikt.graphitron.emit.ConstructEmission constructs,
+                                      no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
+                                      no.sikt.graphitron.emit.NestingFetchers nestings) {
         var fields = new java.util.TreeMap<String, java.util.TreeSet<String>>();
+        nestings.fields().stream().filter(no.sikt.graphitron.emit.NestingFetchers.Field::dispatches).forEach(field ->
+            fields.computeIfAbsent(field.typeName(), k -> new java.util.TreeSet<>()).add(field.fieldName()));
         services.handedChildren().fields().forEach((type, names) ->
             fields.computeIfAbsent(type, k -> new java.util.TreeSet<>()).addAll(names));
         childLoads.byOccurrence().values().forEach(load ->
@@ -86,8 +100,8 @@ public final class FetcherOwnership {
 
     /**
      * The fields the store renders one by one, by the type declaring them, in name order: the children
-     * it loads, and the fields of an object a producer hands its records to that read them without a
-     * query. Each is rendered beside its type's other fields, in its type's fetchers class, and
+     * it loads, the fields of an object a producer hands its records to that read them without a
+     * query, and the nesting fields of the units it emits read at several occurrences. Each is rendered beside its type's other fields, in its type's fetchers class, and
      * registered to the fetcher of its name there, whatever the classified model made of it; a type
      * the classified model renders no class for gets one carrying these fields alone.
      */

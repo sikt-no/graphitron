@@ -23,7 +23,7 @@ import java.util.HashMap;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The nesting fetchers {@link ProjectionEmitter#nestingFetcher} renders, compiled beside the unit whose
+ * The nesting fetchers {@link NestingFetchers} renders, compiled beside the unit whose
  * absence flags they read and called on a row: Film.facts, whose absence the unit projects, answers
  * null where the row states it absent and the row where it does not; a nesting field the store states
  * no absence for answers the row whatever it holds. The unit is read from the
@@ -48,13 +48,14 @@ class ProjectionNestingFetcherTest {
         if (!(ProjectionEmitter.emitAll(units, PACKAGE).get("Film") instanceof ProjectionEmitter.Result.Emitted film)) {
             throw new IllegalStateException("Film is not emitted");
         }
-        var arm = units.get("Film").arms().stream().filter(a -> a.field().equals("facts")).findFirst().orElseThrow();
+        var factsField = NestingFetchers.of(units, type -> true, ConstructEmission.none()).field("Film.facts")
+            .orElseThrow();
         // Film.facts as its unit projects it, and the same field as one the store states no absence for.
+        var neverField = new NestingFetchers.Field("Film", "never", java.util.List.of(new NestingFetchers.Occurrence(
+            "Film.never", "Film", java.util.List.of("never"), false, java.util.Optional.empty(), java.util.List.of())));
         var host = TypeSpec.classBuilder("FilmFetchers").addModifiers(Modifier.PUBLIC)
-            .addMethod(ProjectionEmitter.nestingFetcher(PACKAGE,
-                new ProjectionFlip.Nesting(arm.coordinate(), "Film", arm.chain(), arm.absence() != null)))
-            .addMethod(ProjectionEmitter.nestingFetcher(PACKAGE,
-                new ProjectionFlip.Nesting("Film.never", "Film", java.util.List.of("never"), false)))
+            .addMethods(NestingFetchers.render(PACKAGE, factsField))
+            .addMethods(NestingFetchers.render(PACKAGE, neverField))
             .build();
         var compiled = new HashMap<String, TypeSpec>();
         compiled.put(PACKAGE + ".types.Film", film.unit());

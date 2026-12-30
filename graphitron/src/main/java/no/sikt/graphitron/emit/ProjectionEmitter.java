@@ -22,7 +22,7 @@ import java.util.Objects;
 /**
  * Renders a table-bound type's projection unit, its {@code $project}, from the facts
  * {@link ProjectionQuery} reads, or names why it cannot yet. The generator writes the units
- * {@link ProjectionFlip} flips, with their nesting fields' fetchers ({@link #nestingFetcher}); the
+ * {@link ProjectionFlip} flips, with their nesting fields' fetchers ({@link NestingFetchers}); the
  * walk's {@code ProjectionUnitRenderer} renders the rest.
  *
  * <p>A unit is emitted whole or not at all. Its fields are the type's own and, inline beneath a
@@ -289,58 +289,6 @@ public final class ProjectionEmitter {
             .build());
         levels(type, unit, List.of(), unit.arms(), table, occurrences, callable, outputPackage);
         return type.build();
-    }
-
-    /**
-     * The fetcher of a nesting field whose unit the store emits, {@code public static Object
-     * <field>(Object source)}: the row it is projected on, or null where its unit projects its
-     * absence and the row does not state it present. One the store states no absence for is never
-     * absent. A row the unit read states its absence true or false, so one with none stated is a row
-     * the unit read nothing for, such as a joined-table participant's where the page row has none.
-     */
-    public static MethodSpec nestingFetcher(String outputPackage, ProjectionFlip.Nesting nesting) {
-        var method = MethodSpec.methodBuilder(nesting.field())
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(Object.class)
-            .addParameter(Object.class, "source");
-        if (!nesting.absent()) {
-            return method.addStatement("return source").build();
-        }
-        return method.addStatement("return $T.FALSE.equals((($T) source).get($T.$L, $T.class)) ? source : null",
-            Boolean.class, RECORD, unitClass(outputPackage, nesting.unitType()), absenceConstant(nesting.chain()),
-            Boolean.class).build();
-    }
-
-    /**
-     * The fetcher of a {@code @construct} field whose unit the store emits, {@code public static Object
-     * <field>(Object source)}: null where its unit projects its absence and the row does not state it
-     * present ({@link #nestingFetcher}), else the record of {@code type}, its components read off the row under their slot aliases, in the
-     * record's order.
-     */
-    public static MethodSpec constructFetcher(String outputPackage, ProjectionFlip.Nesting nesting,
-                                              ConstructEmission.Type type, List<ProjectionQuery.Slot> slots) {
-        var unit = unitClass(outputPackage, nesting.unitType());
-        var method = MethodSpec.methodBuilder(nesting.field())
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(Object.class)
-            .addParameter(Object.class, "source")
-            .addStatement("$T row = ($T) source", RECORD, RECORD);
-        if (nesting.absent()) {
-            method.beginControlFlow("if (!$T.FALSE.equals(row.get($T.$L, $T.class)))", Boolean.class, unit,
-                    absenceConstant(nesting.chain()), Boolean.class)
-                .addStatement("return null")
-                .endControlFlow();
-        }
-        var values = new ArrayList<CodeBlock>();
-        for (var component : type.components()) {
-            var slot = slots.stream().filter(sl -> sl.slot().equals(component.slot())).findFirst()
-                .orElseThrow(() -> new IllegalStateException("The store states no column filling the slot "
-                    + component.slot() + " of " + type.name() + " under " + nesting.coordinate()));
-            values.add(CodeBlock.of("row.get($T.$L, $T.class)", unit, slotConstant(nesting.chain(), slot.slot()),
-                CatalogRefs.decodeBindingType(component.javaType())));
-        }
-        return method.addStatement("return new $T($L)", constructRecordClass(outputPackage, type.name()),
-            CodeBlock.join(values, ", ")).build();
     }
 
     /**

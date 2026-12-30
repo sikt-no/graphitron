@@ -397,7 +397,8 @@ public final class TestSchemaHelper {
                                no.sikt.graphitron.emit.OutboxQuery.Rows outboxes,
                                no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,
                                no.sikt.graphitron.emit.RootFrame.Rows rootFrames,
-                               no.sikt.graphitron.emit.ServiceEmission services) {}
+                               no.sikt.graphitron.emit.ServiceEmission services,
+                               no.sikt.graphitron.emit.NestingFetchers nestingFetchers) {}
 
     private static StoreBacked storeBacked(java.nio.file.Path directory, String schemaText, RunContext ctx) {
         var bundle = walkBundle(schemaText, ctx);
@@ -426,7 +427,10 @@ public final class TestSchemaHelper {
                         no.sikt.graphitron.emit.FrameQuery.read(graph.handle()),
                         no.sikt.graphitron.emit.ConnectionQuery.read(graph.handle()),
                         no.sikt.graphitron.emit.ConnectionQuery.tenantType(graph.handle())),
-                    services);
+                    services,
+                    no.sikt.graphitron.emit.NestingFetchers.of(
+                        no.sikt.graphitron.emit.ProjectionQuery.read(graph.handle()),
+                        plan.projections().flip()::flips, plan.projections().flip().constructs()));
             });
     }
 
@@ -456,7 +460,7 @@ public final class TestSchemaHelper {
             plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(), backed.routineWrites(),
             backed.rootFrames(),
             backed.errorChannels(), backed.outboxes(), backed.recordAccessors(), backed.services(),
-            no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip());
+            no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip(), backed.nestingFetchers());
     }
 
     /**

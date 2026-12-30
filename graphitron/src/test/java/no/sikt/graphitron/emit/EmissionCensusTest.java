@@ -500,16 +500,20 @@ class EmissionCensusTest {
             // FanAlpha's and FanBeta's units are emitted, their first-limited lists among them, but the
             // children they read inline, FanDetail and FanMark, nest nothing, so they stay with them.
             // Customer's, Film's and Store's units are emitted but held, and the nesting types they
-            // reach stay with them.
+            // reach stay with them. FilmMeta and FilmProjectedLeavesInner are among them: Film reaches
+            // them inside FilmInfo and FilmProjectedLeaves, through Film.info.meta and Film.projected.inner,
+            // and since an inner nesting field's one fetcher reads each occurrence's own absence, being
+            // inner holds nothing back, so they wait on Film's unit as FilmInfo does.
             .containsEntry("UNIT_NOT_FLIPPED", List.of("ActorCategoryCounts", "EnumLiteralShared",
                 "EnumLiteralSharedText", "FanAlphaPlacement", "FanBetaPlacement", "FilmBlurb", "FilmDetails",
-                "FilmDetailsForMethod", "FilmInfo", "FilmInlineBundle", "FilmOriginalLanguage",
-                "FilmProjectedLeaves", "FilmSameRowNest", "FilmSpokenLanguage", "FilmSummary", "HostLabels",
-                "HostLabelsComputed", "HostLabelsMixed", "HostOrigin", "OccupantLocation", "PresenceDetailRefs",
-                "PresenceHoldings", "PresenceHoldingsSplit", "StockSheet", "TranslatedTexts"))
-            // Film.info.meta and Film.projected.inner.
-            .containsEntry("INNER_NESTING", List.of("FilmMeta", "FilmProjectedLeavesInner"))
-            .containsOnlyKeys("UNIT_NOT_FLIPPED", "INNER_NESTING");
+                "FilmDetailsForMethod", "FilmInfo", "FilmInlineBundle", "FilmMeta", "FilmOriginalLanguage",
+                "FilmProjectedLeaves", "FilmProjectedLeavesInner", "FilmSameRowNest", "FilmSpokenLanguage",
+                "FilmSummary", "HostLabels", "HostLabelsComputed", "HostLabelsMixed", "HostOrigin",
+                "OccupantLocation", "PresenceDetailRefs", "PresenceHoldings", "PresenceHoldingsSplit", "StockSheet",
+                "TranslatedTexts"))
+            .containsOnlyKeys("UNIT_NOT_FLIPPED");
+        assertThat(flip.hold("Film")).as("why Film's unit stays the walk's")
+            .hasValue(new ProjectionFlip.InlineChildHeld());
         // Customer reads Address inline, whose unit nests nothing and stays the walk's, and Store reads
         // Customer inline.
         assertThat(flip.hold("Customer")).as("why Customer's unit stays the walk's")

@@ -68,10 +68,10 @@ class ProjectionAbsenceExecutionTest {
         }
         var compiled = new HashMap<String, TypeSpec>();
         compiled.put(PACKAGE + ".types.Film", film.unit());
-        var arm = units.get("Film").arms().stream().filter(a -> a.field().equals("facts")).findFirst().orElseThrow();
         compiled.put(PACKAGE + ".fetchers.FilmFetchers", TypeSpec.classBuilder("FilmFetchers")
             .addModifiers(javax.lang.model.element.Modifier.PUBLIC)
-            .addMethod(ProjectionEmitter.nestingFetcher(PACKAGE, new ProjectionFlip.Nesting(arm.coordinate(), "Film", arm.chain(), arm.absence() != null)))
+            .addMethods(NestingFetchers.render(PACKAGE, NestingFetchers.of(units, type -> true, ConstructEmission.none())
+                .field("Film.facts").orElseThrow()))
             .build());
         for (TypeSpec spec : SelectionOccurrencesClassGenerator.generate(PACKAGE)) {
             compiled.put(PACKAGE + ".util." + spec.name(), spec);

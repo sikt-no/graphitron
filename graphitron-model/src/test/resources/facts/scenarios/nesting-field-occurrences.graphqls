@@ -1,0 +1,53 @@
+"A nesting field inside a nesting type is read at one occurrence per place the type is reached, and each occurrence states its own absence. Premises is reached twice within one unit, Customer.home and Customer.work, and from a second unit, Store.home; customer and store both carry an address_id, so its fields resolve on either table. Premises.site holds one nullable column field, so each of its three occurrences is absent where that occurrence's row has no address_id (ALL), each under a name of its own. Premises.loose holds an @externalField beside the same column, unprovable, so none of its occurrences is ever absent, and Premises itself, whose members are site and loose, is never absent either. The field's one fetcher picks the occurrence a fetch serves and reads that occurrence's absence alone. Staff reaches PremisesSite directly, staff carrying an address_id too, so a unit reaching a nesting type only inside another waits on every unit reaching it at any depth: Customer and Store wait on Staff."
+
+type Customer @table(name: "customer") {
+  "The nesting type reached once in Customer's unit."
+  home: Premises
+  "The same nesting type a second time in the same unit."
+  work: Premises
+}
+
+type Store @table(name: "store") {
+  "The same nesting type from a second unit."
+  home: Premises
+}
+
+type Staff @table(name: "staff") {
+  "The inner nesting type reached at the top of a third unit."
+  site: PremisesSite
+}
+
+type Premises {
+  "A nesting field inside a nesting field, absent per occurrence."
+  site: PremisesSite
+  "A nesting field inside a nesting field, never absent at any occurrence."
+  loose: PremisesLoose
+}
+
+type PremisesSite {
+  "Nullable, so it decides only together with any other member: here alone."
+  addressId: Int @field(name: "address_id")
+}
+
+type PremisesLoose {
+  addressId: Int @field(name: "address_id")
+  "Unprovable, and nullable beside a nullable column, so the object is never absent."
+  computedAddressId: Int @externalField(reference: {
+    className: "no.sikt.graphitron.rewrite.test.extensions.OccupantExtensions", method: "addressId"})
+}
+
+type Query {
+  customers: [Customer!]!
+  stores: [Store!]!
+  staff: [Staff!]!
+}
+
+# Each nesting occurrence the query can prove absent: site at each of the three places Premises is
+# reached and at Staff's, and neither Premises nor loose at any.
+extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """
+  coordinate,           mode
+  Customer.home.site,   ALL
+  Customer.work.site,   ALL
+  Store.home.site,      ALL
+  Staff.site,           ALL
+  """)

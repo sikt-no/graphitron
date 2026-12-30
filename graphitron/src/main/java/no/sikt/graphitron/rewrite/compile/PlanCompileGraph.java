@@ -699,11 +699,16 @@ public final class PlanCompileGraph {
                         precise(unit, units.ordered());
                     }
                 }
-                // A nesting fetcher the store emits reads its absence under the constant its unit declares.
-                for (var nesting : flip.nestings()) {
-                    UnitRef owner = fetchersByTypeName.get(nesting.unitType());
-                    if (nesting.absent() && owner != null) {
-                        precise(owner, units.typeClass(nesting.unitType()));
+                // A nesting fetcher the store emits reads each occurrence's absence under the constant its
+                // unit declares, from the fetchers class of the type declaring the field.
+                var nestings = no.sikt.graphitron.emit.NestingFetchers.of(
+                    no.sikt.graphitron.emit.ProjectionQuery.read(store), flip::flips, flip.constructs());
+                for (var field : nestings.fields()) {
+                    UnitRef owner = fetchersByTypeName.get(field.typeName());
+                    for (var occurrence : field.occurrences()) {
+                        if (occurrence.absent() && owner != null) {
+                            precise(owner, units.typeClass(occurrence.unitType()));
+                        }
                     }
                 }
             }

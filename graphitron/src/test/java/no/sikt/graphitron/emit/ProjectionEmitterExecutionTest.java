@@ -723,13 +723,14 @@ class ProjectionEmitterExecutionTest {
     @Test
     @DisplayName("a nesting field of a routine's rows is found by its own coordinate, whichever field reaches them")
     void aNestingFieldOfARoutinesRows() {
-        var flip = FACTS.read("scenarios/inline-routine-step-nesting", graph -> {
+        var nestings = FACTS.read("scenarios/inline-routine-step-nesting", graph -> {
             var calling = ProjectionQuery.read(graph.handle());
-            return ProjectionFlip.of(calling, ProjectionEmitter.emitAll(calling, CALLED), RootQuery.read(graph.handle()),
-                ProjectionQuery.reaches(graph.handle()), ConstructEmission.read(graph.handle()),
-                ChildLoadQuery.read(graph.handle()));
+            var constructs = ConstructEmission.read(graph.handle());
+            var flip = ProjectionFlip.of(calling, ProjectionEmitter.emitAll(calling, CALLED), RootQuery.read(graph.handle()),
+                ProjectionQuery.reaches(graph.handle()), constructs, ChildLoadQuery.read(graph.handle()));
+            return NestingFetchers.of(calling, flip::flips, constructs);
         });
-        assertThat(flip.nestings()).extracting(ProjectionFlip.Nesting::coordinate)
+        assertThat(nestings.fields()).extracting(field -> field.typeName() + "." + field.fieldName())
             .containsExactlyInAnyOrder("Actor.name", "ActorFilm.naming");
     }
 

@@ -640,6 +640,11 @@ public class GraphQLRewriteGenerator {
         var errorMappings = no.sikt.graphitron.emit.ErrorMappingsQuery.read(store);
         var outboxes = no.sikt.graphitron.emit.OutboxQuery.read(store);
         var sessionIdentity = no.sikt.graphitron.emit.SessionIdentityRows.read(store);
+        // The nesting fields of the units the store emits, read off the store as their fetchers' emitter
+        // groups them, one fetcher per field, for the fetchers classes and their registrations alike.
+        var flip = plan.projections().flip();
+        var nestingFetchers = no.sikt.graphitron.emit.NestingFetchers.of(
+            no.sikt.graphitron.emit.ProjectionQuery.read(store), flip::flips, flip.constructs());
         var fetcherClasses = TypeFetcherGenerator.generate(schema, assembled, outputPackage,
             plan.launchers(), plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(),
             no.sikt.graphitron.emit.RoutineWriteQuery.framed(store),
@@ -649,11 +654,12 @@ public class GraphQLRewriteGenerator {
             recordAccessors,
             services,
             connectionKeyShape,
-            plan.projections().flip());
+            flip,
+            nestingFetchers);
         // One schema class per published type. The registerFetchers bodies say which types register a
         // fetcher, so a class carries the method exactly where the schema class calls it.
         var fetcherBodies = FetcherRegistrationsEmitter.emit(schema, outputPackage,
-            FetcherOwnership.of(services, constructs, plan.launchers().childLoads()));
+            FetcherOwnership.of(services, constructs, plan.launchers().childLoads(), nestingFetchers));
         var publishedTypes = no.sikt.graphitron.emit.PublishedTypeQuery.read(store);
         var schemaShapes = SchemaShapeEmitter.render(schema, assembled, publishedTypes,
             no.sikt.graphitron.emit.EnumRuntimeNameQuery.read(store), fetcherBodies, outputPackage);

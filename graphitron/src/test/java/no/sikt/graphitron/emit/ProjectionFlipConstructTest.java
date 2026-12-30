@@ -38,6 +38,12 @@ class ProjectionFlipConstructTest {
         ProjectionFlip flip(Map<String, ProjectionEmitter.Result> results) {
             return ProjectionFlip.of(units, results, roots, reaches, constructs, ChildLoadQuery.Loads.none());
         }
+
+        /** The type the nesting field at {@code coordinate} of a unit {@code flip} flips builds, read as its fetcher's emitter reads it. */
+        java.util.Optional<ConstructEmission.Type> builds(ProjectionFlip flip, String coordinate) {
+            return NestingFetchers.of(units, flip::flips, constructs).field(coordinate)
+                .flatMap(field -> field.occurrences().getFirst().builds());
+        }
     }
 
     private static Read read;
@@ -54,15 +60,15 @@ class ProjectionFlipConstructTest {
     void flippedParentsBuild() {
         var flip = read.flip();
         assertThat(List.of("Film.originalLanguage", "Film.originalOwner", "Language.stub", "Language.owner"))
-            .allSatisfy(coordinate -> assertThat(flip.builds(coordinate)).as(coordinate).isPresent());
-        assertThat(flip.builds("Film.originalLanguage").orElseThrow().name()).isEqualTo("LanguageStub");
-        assertThat(flip.builds("Language.owner").orElseThrow().name()).isEqualTo("OwnerStub");
+            .allSatisfy(coordinate -> assertThat(read.builds(flip, coordinate)).as(coordinate).isPresent());
+        assertThat(read.builds(flip, "Film.originalLanguage").orElseThrow().name()).isEqualTo("LanguageStub");
+        assertThat(read.builds(flip, "Language.owner").orElseThrow().name()).isEqualTo("OwnerStub");
     }
 
     @Test
     @DisplayName("a field that reaches no constructed type builds nothing")
     void plainFieldBuildsNothing() {
-        assertThat(read.flip().builds("Film.title")).isEmpty();
+        assertThat(read.builds(read.flip(), "Film.title")).isEmpty();
     }
 
     @Test
@@ -74,7 +80,7 @@ class ProjectionFlipConstructTest {
         assertThat(object.units()).doesNotContainKey("LanguageHolder");
         assertThat(object.constructs().objectConstructs()).containsKey("LanguageHolder.stub");
         var flip = object.flip();
-        assertThat(flip.builds("Language.stub")).isPresent();
+        assertThat(object.builds(flip, "Language.stub")).isPresent();
     }
 
     @Test
