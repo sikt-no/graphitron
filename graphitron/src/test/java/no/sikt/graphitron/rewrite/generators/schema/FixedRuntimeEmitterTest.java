@@ -47,10 +47,9 @@ class FixedRuntimeEmitterTest {
                     "VoucherRejectedException"));
     }
 
-    /** The key limits a document's plan has the lookups for, as a generating run writes them. */
+    /** The key limits and the node fetcher a document's run has the lookups for, as a generating run writes them. */
     private static java.util.List<GlobalUnitKind> keyLimitKinds(String document) {
-        var plan = TestSchemaHelper.documentPlan(FACTS, document);
-        return FixedRuntimeEmitter.renderKeyLimits("com.example.gen", plan.keyLookups()).stream()
+        return TestSchemaHelper.documentLookupUnits(FACTS, document).stream()
             .map(FixedRuntimeEmitter.Unit::kind).toList();
     }
 
@@ -63,7 +62,21 @@ class FixedRuntimeEmitterTest {
     @Test
     void aBuildWithNodesAndNoEntityKeyHasTheNodeIdLimitAlone() {
         assertThat(keyLimitKinds("scenarios/node-served-by-id"))
-            .containsExactly(GlobalUnitKind.NODE_ID_LIMIT, GlobalUnitKind.KEY_LIMITS);
+            .containsExactly(GlobalUnitKind.NODE_ID_LIMIT, GlobalUnitKind.KEY_LIMITS, GlobalUnitKind.QUERY_NODE_FETCHER);
+    }
+
+    /**
+     * The node fetcher is written exactly where the store states a resolvable node over a table, a node
+     * served by id; never for a graph whose nodes another subgraph owns.
+     */
+    @Test
+    void theNodeFetcherIsWrittenExactlyWhereTheStoreStatesAResolvableNode() {
+        assertThat(TestSchemaHelper.documentLookupUnits(FACTS, "scenarios/node-served-by-id").stream()
+                .filter(unit -> unit.kind() == GlobalUnitKind.QUERY_NODE_FETCHER))
+            .extracting(unit -> unit.ref().fqcn())
+            .containsExactly(no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE + ".fetchers.QueryNodeFetcher");
+        assertThat(keyLimitKinds("scenarios/node-stub-only"))
+            .doesNotContain(GlobalUnitKind.QUERY_NODE_FETCHER, GlobalUnitKind.NODE_ID_LIMIT);
     }
 
     @Test

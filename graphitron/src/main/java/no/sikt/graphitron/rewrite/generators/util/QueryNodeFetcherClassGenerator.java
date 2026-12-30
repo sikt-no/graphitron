@@ -23,7 +23,7 @@ import java.util.List;
  * holds the emitted class's names and the {@code Node} type resolver every read's synthetic typename column
  * feeds; the emitter queries the store for everything else it needs.
  *
- * <p>Whether the class is emitted at all is the plan's to say.
+ * <p>Whether the class is emitted at all is {@link no.sikt.graphitron.emit.NodeFetcherQuery}'s to say.
  */
 public class QueryNodeFetcherClassGenerator {
 

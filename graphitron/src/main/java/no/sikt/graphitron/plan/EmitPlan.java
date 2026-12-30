@@ -43,8 +43,7 @@ import java.util.Map;
  * read ({@link RootQuery}), read once and handed to the launchers and to the frame reader.
  * The shell folds over the rows and renders; membership decisions that used to sit in the shell
  * (the federation {@code @oneOf} gate) or inside a generator's early return (entity dispatch on a
- * schema without entities, the node fetcher on a schema without node types, the dev executor on a
- * federated schema) are all made here. The schema-level inputs arrive as facts landed once by the
+ * schema without entities, the dev executor on a federated schema) are all made here. The schema-level inputs arrive as facts landed once by the
  * builder ({@code Bundle.federationLink()}, {@code Bundle.usesOneOf()}), not re-derived.
  */
 public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions,
@@ -214,11 +213,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             units.singleton(GeneratedUnits.SUB_SCHEMA, "GraphitronConnectionInstrumentation")));
         globals.add(one(GlobalUnitKind.ERROR_MAPPINGS, units.errorMappings()));
         globals.add(one(GlobalUnitKind.SCHEMA_CLASS, units.singleton(GeneratedUnits.SUB_SCHEMA, "GraphitronSchema")));
-        // The node fetcher exists exactly where the store states a resolvable node over a table, every
-        // one of which is served by its id, a node whose id reads a column being refused.
-        if (store != null && servesNodes(store)) {
-            globals.add(one(GlobalUnitKind.QUERY_NODE_FETCHER, units.queryNodeFetcher()));
-        }
         globals.add(one(GlobalUnitKind.FACADE, units.rootUnit("Graphitron")));
         globals.add(one(GlobalUnitKind.DEV_EXECUTOR, units.rootUnit("GraphitronDevExecutor")));
         var conditions = ConditionCommands.produce(schema, outputPackage);
@@ -368,15 +362,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             no.sikt.graphitron.rewrite.FetcherOwnership.NONE, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none());
     }
 
-    /** Whether the store states a resolvable node over a table: whether the node fetcher exists. */
-    private static boolean servesNodes(StoreHandle store) {
-        var n = no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
-        var t = no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_OVER_TABLE;
-        return store.dsl().fetchExists(store.dsl().selectOne().from(n)
-            .join(t).on(t.GRAPH_NAME.eq(n.GRAPH_NAME), t.TYPE_NAME.eq(n.TYPE_NAME))
-            .where(n.GRAPH_NAME.eq(store.graphName()), n.RESOLVABLE.isTrue()));
-    }
-
     /** The types an entity key states, in name order: whether the dispatch exists, and the classes it names. */
     private static List<String> entityTypes(no.sikt.graphitron.model.read.StoreHandle store) {
         var ek = no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
@@ -384,17 +369,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
             .where(ek.GRAPH_NAME.eq(store.graphName()))
             .orderBy(ek.TYPE_NAME)
             .fetch(ek.TYPE_NAME);
-    }
-
-    /**
-     * Which of the two lookups that take a list of keys this plan emits: {@code _entities} where it
-     * carries the entity dispatch, {@code nodes} where it carries the node fetcher. The fixed runtime
-     * writes the limits on their keys for this answer, and the connection runtime carries them.
-     */
-    public no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups() {
-        return new no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups(
-            globals.stream().anyMatch(GlobalCommand.EntityDispatch.class::isInstance),
-            globals.stream().anyMatch(command -> command.kind() == GlobalUnitKind.QUERY_NODE_FETCHER));
     }
 
     /** A fixed-substrate global command committing exactly one unit. */

@@ -27,7 +27,7 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
  * whose gate is the store's, and one that accepts adds the {@code VouchedValueLimit} hook the connection
  * runtime names there. A graph with {@code _entities} or {@code nodes} adds the limits on the keys
  * those lookups are given and {@code KeyLimits}, which asks them ({@link no.sikt.graphitron.emit.KeyLimitsEmitter}),
- * for the lookups the plan emits.
+ * for the lookups the build has ({@link #keyLookups}).
  *
  * <p>Beside them it writes the runtime classes rendered from the store's facts rather than from
  * the package alone: {@code Connections}, the connection and edge classes every connection
@@ -35,7 +35,8 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
  * connection type; {@code Facets}, the records a faceted connection hands out, read by
  * {@link FacetTypesQuery}, written exactly when the graph has a facets type; and {@code GeneratedScalars}, the scalars Graphitron generates, read by
  * {@link no.sikt.graphitron.emit.GeneratedScalarQuery}, written exactly when the graph declares
- * one. None needs a plan.
+ * one; and {@code QueryNodeFetcher}, the node lookup, written exactly where
+ * {@link no.sikt.graphitron.emit.NodeFetcherQuery} says the graph serves nodes. None needs a plan.
  *
  * <p>The units it returns are the record of what was written, which the incremental compile graph
  * reads in place of a planned entry per class.
@@ -61,9 +62,10 @@ public final class FixedRuntimeEmitter {
 
     /**
      * As {@link #render(StoreHandle, no.sikt.graphitron.emit.VoucherRuntime.Roles)}, with the lookups the
-     * plan emits ({@code keyLookups}): the {@code RepresentationLimit} hook where it has the entity
-     * dispatch, the {@code NodeIdLimit} hook where it has the node fetcher, and {@code KeyLimits}, which
-     * both ask, where it has either. No build has a limit without the code that asks it.
+     * build has ({@code keyLookups}): the {@code RepresentationLimit} hook where it has the entity
+     * dispatch, the node fetcher and its {@code NodeIdLimit} hook where it has nodes, and
+     * {@code KeyLimits}, which both ask, where it has either. No build has a limit without the code that
+     * asks it.
      */
     public static List<Unit> render(StoreHandle store, no.sikt.graphitron.emit.VoucherRuntime.Roles vouchers,
                                     no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups) {
@@ -85,6 +87,7 @@ public final class FixedRuntimeEmitter {
                     .renderVouchedValueLimit(outputPackage)));
         }
         out.addAll(renderKeyLimits(outputPackage, keyLookups));
+        out.addAll(renderNodeFetcher(store, outputPackage, keyLookups));
         var issues = no.sikt.graphitron.emit.VoucherIssueQuery.read(store);
         if (!issues.byCoordinate().isEmpty()) {
             add(out, GlobalUnitKind.VOUCHER_FETCHERS, new GeneratedUnits(outputPackage).vouchers(),
@@ -112,6 +115,31 @@ public final class FixedRuntimeEmitter {
 
     private static ClassName className(UnitRef ref) {
         return ClassName.get(ref.packageName(), ref.simpleName());
+    }
+
+    /**
+     * Which of the two lookups that take a list of keys a run of {@code plan} has: {@code _entities}
+     * where the plan carries the entity dispatch, {@code nodes} where
+     * {@link no.sikt.graphitron.emit.NodeFetcherQuery} says the store serves nodes. Read once per run;
+     * the limits, the node fetcher and the connection runtime are written for this one answer.
+     */
+    public static no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups(
+            no.sikt.graphitron.plan.EmitPlan plan, StoreHandle store) {
+        return new no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups(
+            plan.globals().stream().anyMatch(no.sikt.graphitron.command.GlobalCommand.EntityDispatch.class::isInstance),
+            no.sikt.graphitron.emit.NodeFetcherQuery.serves(store));
+    }
+
+    /** The node fetcher, its members read off {@code store}, where {@code keyLookups} says the build has nodes. */
+    public static List<Unit> renderNodeFetcher(StoreHandle store, String outputPackage,
+                                               no.sikt.graphitron.emit.KeyLimitsEmitter.Lookups keyLookups) {
+        if (!keyLookups.nodes()) {
+            return List.of();
+        }
+        var out = new ArrayList<Unit>();
+        add(out, GlobalUnitKind.QUERY_NODE_FETCHER, new GeneratedUnits(outputPackage).queryNodeFetcher(),
+            no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator.generate(store));
+        return List.copyOf(out);
     }
 
     /** The limits on the keys a lookup is given, and the class asking them, for the lookups a build has. */

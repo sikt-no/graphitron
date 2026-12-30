@@ -49,7 +49,6 @@ import no.sikt.graphitron.rewrite.generators.util.GraphitronValuesClassGenerator
 import no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.NodeIdEncoderClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.OneOfDirectiveSdlGenerator;
-import no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.NestingCoordinatesClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.SelectionOccurrencesClassGenerator;
@@ -668,16 +667,17 @@ public class GraphQLRewriteGenerator {
         var voucherRoles = no.sikt.graphitron.emit.VoucherRuntime.roles(store);
 
         // The global command relation: the core decided the family membership (the federation
-        // @oneOf gate, the entity-dispatch, node-fetcher and dev-executor gates, the session-hook
+        // @oneOf gate, the entity-dispatch and dev-executor gates, the session-hook
         // unit) when it produced the plan; the shell folds over the rows, rendering each family
         // and landing every unit at the address its row committed. What the fold does not absorb
         // stays deliberately shell-side: per-family argument assembly (including tenantKeyType,
         // a javapoet TypeName the plan must not hold), and the generators' own model reads. The
         // per-type-emitting families below fold over the type-unit relation's rows the same way.
-        // Which of the two key-list lookups the plan emits, read once: the limits on their keys and the
-        // class asking them are written exactly where the lookups are, and the runtime and its
-        // instrumentation carry the limits for the same answer.
-        var keyLookups = plan.keyLookups();
+        // Which of the two key-list lookups the build has, read once: the entity dispatch off the plan,
+        // the nodes off the store. The node fetcher, the limits on their keys and the class asking them
+        // are written exactly where the lookups are, and the runtime and its instrumentation carry the
+        // limits for the same answer.
+        var keyLookups = FixedRuntimeEmitter.keyLookups(plan, store);
         var fixedRuntime = FixedRuntimeEmitter.render(store, voucherRoles, keyLookups);
         // The schema class calls the registration of each store-rendered class that registers its own
         // fields: the connections and their facets, and the voucher fields where the graph issues.
@@ -856,7 +856,7 @@ public class GraphQLRewriteGenerator {
             case GRAPHITRON_CONTEXT, TRANSACTION_PROVIDER, CONSTRAINT_VIOLATIONS, CLIENT_EXCEPTION,
                  ZERO_ROWS_MATCHED_EXCEPTION, ERROR_ROUTER, OUTCOME, VOUCHER_CODEC, VOUCHER_KEYS,
                  VOUCHER_REJECTED_EXCEPTION, VOUCHER_FETCHERS, VOUCHED_VALUE_LIMIT, GENERATED_SCALARS,
-                 CONNECTIONS, FACETS, REPRESENTATION_LIMIT, NODE_ID_LIMIT, KEY_LIMITS -> throw new IllegalStateException(command.kind()
+                 CONNECTIONS, FACETS, REPRESENTATION_LIMIT, NODE_ID_LIMIT, KEY_LIMITS, QUERY_NODE_FETCHER -> throw new IllegalStateException(command.kind()
                 + " is written by FixedRuntimeEmitter and never planned");
             case ERROR_MAPPINGS -> ErrorMappingsEmitter.generate(errorMappings,
                 ErrorRouterClassGenerator.mappingsNames(outputPackage));
@@ -864,7 +864,6 @@ public class GraphQLRewriteGenerator {
                 federationLink, registrars, generatedScalars, generatedScalarNames, entityDispatch,
                 constructs, store == null ? Map.of() : no.sikt.graphitron.emit.DiscriminatedPageQuery.joinedRoutes(store),
                 errorMappings.containerNames(), store);
-            case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(store);
             case FACADE -> GraphitronFacadeGenerator.generate(schema, outputPackage, federationLink,
                 no.sikt.graphitron.model.schema.OneOfDirectiveSdl.usesOneOf(assembled), sessionIdentity, vouches,
                 !connectionKeyShape.accepts());

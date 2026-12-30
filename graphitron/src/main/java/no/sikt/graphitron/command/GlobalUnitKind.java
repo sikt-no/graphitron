@@ -5,15 +5,16 @@ package no.sikt.graphitron.command;
  * that commits a fixed-name unit set per run (the {@code GeneratedUnits} {@code singleton} /
  * {@code rootUnit} naming schemes) rather than one unit per schema type. Each kind appears at
  * most once in a produced plan; most appear exactly once, and the gated kinds
- * ({@link #ONE_OF_DIRECTIVE_SDL}, {@link #ENTITY_FETCHER_DISPATCH}, {@link #QUERY_NODE_FETCHER})
+ * ({@link #ONE_OF_DIRECTIVE_SDL}, {@link #ENTITY_FETCHER_DISPATCH})
  * are absent when their producer-side membership predicate excludes them.
  *
- * <p>Eighteen kinds never appear in a plan: {@link #GRAPHITRON_CONTEXT}, {@link #TRANSACTION_PROVIDER},
+ * <p>Nineteen kinds never appear in a plan: {@link #GRAPHITRON_CONTEXT}, {@link #TRANSACTION_PROVIDER},
  * {@link #CONSTRAINT_VIOLATIONS}, {@link #CLIENT_EXCEPTION}, {@link #ZERO_ROWS_MATCHED_EXCEPTION},
  * {@link #ERROR_ROUTER}, {@link #OUTCOME}, {@link #CONNECTIONS}, {@link #FACETS} and the voucher runtime's {@link #VOUCHER_CODEC},
  * {@link #VOUCHER_KEYS}, {@link #VOUCHER_REJECTED_EXCEPTION},
  * {@link #VOUCHER_FETCHERS} and {@link #VOUCHED_VALUE_LIMIT}, the key limits {@link #REPRESENTATION_LIMIT},
- * {@link #NODE_ID_LIMIT} and {@link #KEY_LIMITS}, and {@link #GENERATED_SCALARS}, are written by {@link no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter}, which keys
+ * {@link #NODE_ID_LIMIT} and {@link #KEY_LIMITS}, {@link #GENERATED_SCALARS} and the node lookup's
+ * {@link #QUERY_NODE_FETCHER}, are written by {@link no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter}, which keys
  * what it wrote by these constants so the compile graph's wiring for them stays one switch.
  *
  * <p>A pure key: where a unit of the kind lands is carried by the command's {@link UnitRef}s,
@@ -75,7 +76,7 @@ public enum GlobalUnitKind {
     VOUCHED_VALUE_LIMIT,
     /** Written exactly when the plan emits the entity dispatch: the consumer's limit on representations. */
     REPRESENTATION_LIMIT,
-    /** Written exactly when the plan emits the node fetcher: the consumer's limit on ids given to {@code nodes}. */
+    /** Written exactly when the build has the node fetcher: the consumer's limit on ids given to {@code nodes}. */
     NODE_ID_LIMIT,
     /** Written exactly when the plan emits either lookup: the class both ask before they read a key. */
     KEY_LIMITS,
@@ -83,7 +84,7 @@ public enum GlobalUnitKind {
     GENERATED_SCALARS,
     ERROR_MAPPINGS,
     SCHEMA_CLASS,
-    /** Present exactly when the schema classifies at least one node type. */
+    /** Written exactly when the store serves a node by its id. */
     QUERY_NODE_FETCHER,
     FACADE,
     DEV_EXECUTOR

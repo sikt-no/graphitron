@@ -56,8 +56,8 @@ public final class KeyLimitsEmitter {
 
     /**
      * Which of the two lookups a build has: {@code entities} where it emits the entity dispatch,
-     * {@code nodes} where it emits the node fetcher. Read once off the plan by the generator and handed
-     * to every renderer whose output the answer changes.
+     * {@code nodes} where it emits the node fetcher. Read once by the generator and handed to every
+     * renderer whose output the answer changes.
      */
     public record Lookups(boolean entities, boolean nodes) {
         /** A build with neither lookup. */

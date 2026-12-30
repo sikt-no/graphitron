@@ -299,19 +299,55 @@ public final class TestSchemaHelper {
             var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
                 bundle.usesOneOf(), ctx.outputPackage(), graph.handle());
             return no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(plan,
-                fixedRuntime(ctx.outputPackage(), plan),
+                fixedRuntime(ctx.outputPackage(), plan, graph.handle()),
                 schemaShapes(bundle.model(), graph, ctx.outputPackage()), bundle.model(), graph.handle());
         });
     }
 
-    /** The fixed runtime classes a run of {@code plan} writes whatever its vouchers: the package's, and its key limits. */
+    /**
+     * The fixed runtime classes a run of {@code plan} over {@code store} writes whatever its vouchers:
+     * the package's, and those of its lookups.
+     */
     private static java.util.ArrayList<no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit> fixedRuntime(
-            String outputPackage, no.sikt.graphitron.plan.EmitPlan plan) {
+            String outputPackage, no.sikt.graphitron.plan.EmitPlan plan, no.sikt.graphitron.model.read.StoreHandle store) {
         var fixed = new java.util.ArrayList<>(
             no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(outputPackage));
-        fixed.addAll(no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter
-            .renderKeyLimits(outputPackage, plan.keyLookups()));
+        fixed.addAll(lookupUnits(outputPackage, plan, store));
         return fixed;
+    }
+
+    /**
+     * The key limits and the node fetcher a run of {@code plan} over {@code store} writes for its lookups.
+     * A fact document's store holds no output coordinates, which the node fetcher's members are read
+     * against, so the fetcher stands here as its address over an empty class: what the compile graph and
+     * these tests read of it is where it lands and whether it is written.
+     */
+    private static java.util.List<no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit> lookupUnits(
+            String outputPackage, no.sikt.graphitron.plan.EmitPlan plan, no.sikt.graphitron.model.read.StoreHandle store) {
+        var lookups = no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.keyLookups(plan, store);
+        var units = new java.util.ArrayList<>(no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter
+            .renderKeyLimits(outputPackage, lookups));
+        if (lookups.nodes()) {
+            var ref = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).queryNodeFetcher();
+            units.add(new no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit(
+                no.sikt.graphitron.command.GlobalUnitKind.QUERY_NODE_FETCHER, ref,
+                com.palantir.javapoet.TypeSpec.classBuilder(ref.simpleName()).build()));
+        }
+        return units;
+    }
+
+    /**
+     * The key limits and the node fetcher a generating run writes for the lookups of the fact document
+     * at {@code path}, read inside the document's read as the run reads them.
+     */
+    public static java.util.List<no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit> documentLookupUnits(
+            FactGraphs.Reader facts, String path) {
+        var ctx = TestConfiguration.testContext();
+        var bundle = walkBundle(no.sikt.graphitron.model.test.Scenario.load(path).composed(), ctx);
+        return facts.read(path, graph -> lookupUnits(ctx.outputPackage(),
+            no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(), bundle.usesOneOf(),
+                ctx.outputPackage(), graph.handle()),
+            graph.handle()));
     }
 
     /**
@@ -325,7 +361,7 @@ public final class TestSchemaHelper {
         return facts.read(path, graph -> {
             var plan = no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
                 bundle.usesOneOf(), ctx.outputPackage(), graph.handle());
-            var fixed = fixedRuntime(ctx.outputPackage(), plan);
+            var fixed = fixedRuntime(ctx.outputPackage(), plan, graph.handle());
             fixed.addAll(no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter
                 .renderVoucherRuntime(ctx.outputPackage()));
             fixed.add(new no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit(

@@ -128,22 +128,6 @@ class EmitPlanTest {
     }
 
     /**
-     * The node fetcher exists exactly where the store states a resolvable node over a table, a node
-     * served by id; never for a graph whose nodes another subgraph owns, nor for a plan with no store.
-     */
-    @Test
-    void queryNodeFetcherRow_appearsExactlyWhereTheStoreStatesAResolvableNode() {
-        var served = TestSchemaHelper.documentPlan(FACTS, "scenarios/node-served-by-id");
-        assertThat(unitNames(served, GlobalUnitKind.QUERY_NODE_FETCHER)).containsExactly("QueryNodeFetcher");
-
-        assertThat(kinds(TestSchemaHelper.documentPlan(FACTS, "scenarios/node-stub-only")))
-            .doesNotContain(GlobalUnitKind.QUERY_NODE_FETCHER);
-
-        assertThat(kinds(producePlain()))
-            .doesNotContain(GlobalUnitKind.QUERY_NODE_FETCHER);
-    }
-
-    /**
      * The dispatch row is the sealed relation's one data-carrying arm: it exists exactly where an entity
      * key states an entity, read off the store, and its outbound refs are those types' projection
      * classes. A node of a federation-linked graph is an entity by the key minted for it; a node of a
@@ -177,8 +161,7 @@ class EmitPlanTest {
             }
             type Query { film: Film node(id: ID!): Node }
             """);
-        assertThat(kinds(plan)).contains(GlobalUnitKind.QUERY_NODE_FETCHER)
-            .doesNotContain(GlobalUnitKind.ENTITY_FETCHER_DISPATCH);
+        assertThat(kinds(plan)).doesNotContain(GlobalUnitKind.ENTITY_FETCHER_DISPATCH);
     }
 
     @Test
