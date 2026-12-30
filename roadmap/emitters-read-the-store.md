@@ -1336,6 +1336,30 @@ consider an sql query a private thing and each emitter should have its own").
         dispatch may move from `PageValues` to a sealed component where connections make it worth
         it. The order is 9.4's by Alf's ruling above and not the stored rank, which orders the
         branches inside the query alone; an order by rank would be a new generation under R1279.
+        Landing 2 is in (`61a5c3b5c3`): the store loads a child's connection over participants on
+        tables of their own, one `UNION ALL` of index, type name and key per batch, each parent's
+        page numbered by `ROW_NUMBER` partitioned on the parent, seek and limit, then one lookup per
+        participant the page reaches and one grouped count. Order and cursor are 9.4.4's: type name
+        in the database's comparison, then key, the cursor the unpadded base64url of
+        `{"typeName":"Customer","fields":[5]}`, written compact and decoded with or without spaces;
+        `ConnectionHelper` has the typed cursor beside the array one. Held by
+        `GraphQLQueryTest.addressOccupantsConnection_pagesAsGraphitron94`, its expectations read off
+        the tag and not run on 9.4: a first page, a cursor inside a type, a cursor at the edge
+        between two, and a hand-written 9.4 cursor with spaces. Deleted: `TABLE_PARTICIPANTS` (rule
+        arm, check, `ReadAdmission`) and the walk's batched connection arm,
+        `MultiTablePolymorphicEmitter.emitBatchedConnectionMethods` and its helpers, some 600 lines;
+        `TypeFetcherGenerator`'s two arms are an invariant. The order stands in the emitter as a
+        constant and not as a stored fact, the architect holding that right, it taking no input and
+        not varying by occurrence; a stated order on such a page is refused already. Widened, and
+        not ruled by Alf: the classifier's ceiling of 22 columns on a multi-table child's parent key
+        is deleted, the store's `KeyedValues` reading wider keys as `RowN`, and the tests that
+        refused 22 columns accept them. The root's order and cursor are untouched, and the manual
+        now says so: a child keeps 9.4's cursor and the root refuses it (`sort-results`,
+        `connections`); whether the root is brought to 9.4 is R1279's and L5's. Next from the R1274
+        session: the components on `InterfaceField`, `UnionField` and their batched forms the walk
+        alone read (`participantJoinPaths`, `parentKeyLift`, `parentKeyOwnerTable`,
+        `parentResultType`) and `FieldBuilder.resolveChildPolymorphicJoinPaths`, after checking that
+        every join form that path refused is a stored defect.
         Split in two landings by the R1274 session (2026-12-29). The first is the list and the
         single child over participants: one load with a branch per lift in `ChildLoadQuery`, a
         narrow `UNION ALL` of rank, type name, key and index per branch and a typed lookup per
