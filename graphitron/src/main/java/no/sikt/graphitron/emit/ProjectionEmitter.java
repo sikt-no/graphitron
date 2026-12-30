@@ -75,16 +75,15 @@ public final class ProjectionEmitter {
          */
         CALLEE_NOT_EMITTED,
         /**
-         * A field read down a path one of whose steps calls a table-valued routine, a child
-         * {@code @routine} list among them: the routine's arguments are what it is called with, which
-         * no correlated read renders yet.
-         */
-        ROUTINE_STEP,
-        /**
          * A scalar whose column lies down a path that is not one subselect of steps from the unit's
          * row, each joined on its column pairs, by its condition method or both: a node id down a path.
          */
         SCALAR_PATH,
+        /**
+         * A child read inline whose rows take the session, in the unit of a type bound to no table: the
+         * store states which units take it for the table-bound types alone.
+         */
+        SESSION_UNSTATED,
         /**
          * A field the store states no way of reading on the unit's row, an {@code @externalField}
          * among them where no method is stated computing it from the unit's table.
@@ -479,7 +478,6 @@ public final class ProjectionEmitter {
                                     Map<String, ProjectionQuery.Unit> callable, Map<String, ProjectionQuery.Unit> units) {
         var unitTable = unit.key();
         if ("PRODUCER".equals(arm.side())) return handed(arm, unitTable) ? null : Reason.CHILD_PRODUCER_COLUMNS;
-        if (arm.steps().stream().anyMatch(ProjectionQuery.Step::routine)) return Reason.ROUTINE_STEP;
         if (arm.reads() == null) return Reason.UNSTATED;
         return switch (arm.reads()) {
             case "EXPRESSION" -> expression(arm, unitTable) != null ? null : Reason.UNSTATED;
@@ -530,11 +528,10 @@ public final class ProjectionEmitter {
 
     /**
      * A step {@link #on} renders: one joined on its column pairs, by its condition method, or on
-     * its pairs with the method filtering beside them. A step calling a routine is refused before any
-     * path is judged ({@link Reason#ROUTINE_STEP}).
+     * its pairs with the method filtering beside them, or one calling a routine, joined laterally.
      */
     private static boolean renders(ProjectionQuery.Step step) {
-        return !step.pairs().isEmpty() || step.method() != null;
+        return !step.pairs().isEmpty() || step.method() != null || step.routine() != null;
     }
 
     /**
@@ -560,6 +557,41 @@ public final class ProjectionEmitter {
         return parts.size() == 1 ? parts.get(0) : CodeBlock.of("$T.and($L)", DSL, CodeBlock.join(parts, ", "));
     }
 
+    /** The first of {@code steps} as the condition on the unit's row: none where it calls a routine, whose arguments read the row. */
+    private static CodeBlock correlated(List<ProjectionQuery.Step> steps) {
+        var first = steps.getFirst();
+        return first.routine() != null ? CodeBlock.of("$T.noCondition()", DSL) : on(first, "table", "x0");
+    }
+
+    /** The join of the step at {@code i}, past the first: on what {@link #on} renders, laterally where it calls a routine. */
+    private static CodeBlock joined(List<ProjectionQuery.Step> steps, int i) {
+        return steps.get(i).routine() != null ? RoutineStepEmitter.join("x" + i)
+            : CodeBlock.of(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
+    }
+
+    /**
+     * Declares the step at {@code i} of {@code arm}'s path as {@code x<i>}, its SQL alias the expression
+     * {@code as}: the table it reaches, or the call of the routine it steps by, its arguments read off
+     * the field's own selection and the alias to its left.
+     */
+    private static CodeBlock declared(ProjectionQuery.Arm arm, int i, CodeBlock as) {
+        var step = arm.steps().get(i);
+        var table = ClassName.bestGuess(step.tableClassName());
+        if (step.routine() != null) {
+            return RoutineStepEmitter.declare(arm.coordinate(), step.routine(), table, "x" + i, as,
+                i == 0 ? "table" : "x" + (i - 1),
+                (type, local, path) -> ArgumentReads.valueIn(CodeBlock.of("sf.getArguments()"), type, local, path));
+        }
+        return CodeBlock.builder().addStatement("$T x$L = $T.$L.as($L)", table, i,
+            ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(), as).build();
+    }
+
+    /** Whether a routine {@code arm}'s path steps by is given an argument of the field. */
+    private static boolean calledWithArguments(ProjectionQuery.Arm arm) {
+        return arm.steps().stream().filter(step -> step.routine() != null)
+            .flatMap(step -> step.routine().parameters().stream()).anyMatch(parameter -> !parameter.fromColumn());
+    }
+
     /**
      * Why a child read inline down a path is not rendered, or null where it is: its own shape first,
      * judged against its type's unit whether or not that unit is emitted, then whether the unit it
@@ -568,9 +600,9 @@ public final class ProjectionEmitter {
      * <p>What narrows it is read as the store states it ({@link ProjectionQuery.Narrowing}): its keys,
      * its condition method and its page argument. An argument nothing of those takes would be dropped,
      * and the store states none: each argument of a table-bound field is a key, an order or a page, a
-     * compared column, a {@code @condition} or a parameter of one, which the condition method reads, or
-     * stands under an overriding condition, which stands in for it; a routine's parameter is refused as
-     * {@link Reason#ROUTINE_STEP} before. So one left over is a bug in the model, as is a condition
+     * compared column, a {@code @condition} or a parameter of one, which the condition method reads, a routine
+     * step's parameter, which the step's call reads, or stands under an overriding condition, which
+     * stands in for it. So one left over is a bug in the model, as is a condition
      * method taking a batch's parent keys, which a read inline has none of, or one reading the session
      * in a unit the store states reads none.
      */
@@ -591,6 +623,8 @@ public final class ProjectionEmitter {
             throw new IllegalStateException("Graphitron model bug (projection): the store states the condition of "
                 + arm.coordinate() + " takes its batch's parent keys, where a read inline has no batch");
         }
+        boolean session = condition != null && condition.takesSession() || target.session();
+        if (session && !unit.session() && !unit.bound()) return Reason.SESSION_UNSTATED;
         if (condition != null && condition.takesSession() && !unit.session()) {
             throw new IllegalStateException("Graphitron model bug (projection): the store states the condition of "
                 + arm.coordinate() + " reads the session, and states no session read of " + unit.type()
@@ -637,7 +671,6 @@ public final class ProjectionEmitter {
      */
     private static boolean singleChild(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
                                        ProjectionQuery.Unit target) {
-        if (!arm.targetTable()) return false;
         var landing = landing(arm, unitTable);
         return target != null && landing != null && landing.equals(target.key()) && conditioned(arm, landing);
     }
@@ -653,7 +686,7 @@ public final class ProjectionEmitter {
                                       ProjectionQuery.Unit target) {
         var list = arm.list();
         boolean keyed = !arm.narrowing().keys().isEmpty();
-        if (arm.listDepth() != 1 || !arm.targetTable() || list != null && list.bounds().size() != 1
+        if (arm.listDepth() != 1 || list != null && list.bounds().size() != 1
                 || list == null && !keyed || keyed && !arm.narrowing().pages().isEmpty()
                 || arm.narrowing().pages().size() > 1) {
             return false;
@@ -760,7 +793,7 @@ public final class ProjectionEmitter {
         var columns = "PRODUCER".equals(arm.side()) ? arm.liftColumns() : projected(arm, unitTable);
         var terminal = terminal(arm, unitTable);
         if (!"PRODUCER".equals(arm.side()) && terminal != null && !sameRow(arm)) {
-            return subselect(arm, terminal);
+            return subselect(arm, terminal, occurrences);
         }
         var body = CodeBlock.builder().add("{\n").indent();
         for (var column : columns) {
@@ -774,21 +807,23 @@ public final class ProjectionEmitter {
      * {@link #on} renders it, the first correlated to the unit's row, selecting the column the last step
      * lands on, at most one row of it, named for the field's result key under its owner.
      */
-    private static CodeBlock subselect(ProjectionQuery.Arm arm, ProjectionQuery.Column terminal) {
+    private static CodeBlock subselect(ProjectionQuery.Arm arm, ProjectionQuery.Column terminal,
+                                       ClassName occurrences) {
         var steps = arm.steps();
         var body = CodeBlock.builder().add("{\n").indent();
+        if (calledWithArguments(arm)) {
+            body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
+        }
         for (int i = 0; i < steps.size(); i++) {
-            var step = steps.get(i);
-            body.addStatement("$T x$L = $T.$L.as($S)", ClassName.bestGuess(step.tableClassName()), i,
-                ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(), "x" + i);
+            body.add(declared(arm, i, CodeBlock.of("$S", "x" + i)));
         }
         var select = CodeBlock.builder().add("$T.select(x$L.$L).from(x0)", DSL, steps.size() - 1, terminal.javaName());
         for (int i = 1; i < steps.size(); i++) {
-            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
+            select.add("$L", joined(steps, i));
         }
         // One row, as a scalar takes: a path that fans out reads its first row rather than failing
         // the statement it is selected into.
-        select.add(".where($L)$L.limit(1)", on(steps.get(0), "table", "x0"), rowGate(arm));
+        select.add(".where($L)$L.limit(1)", correlated(steps), rowGate(arm));
         body.addStatement("fields.add($T.field($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         return body.unindent().add("}\n").build();
@@ -814,11 +849,11 @@ public final class ProjectionEmitter {
         var list = arm.list();
         var narrowing = arm.narrowing();
         var body = CodeBlock.builder().add("{\n").indent();
-        var used = aliases(body, steps, outputPackage);
+        var used = aliases(body, arm, outputPackage);
         String listed = "x" + (steps.size() - 1);
         var dispatch = list == null ? null : list.dispatch();
         boolean keyed = !narrowing.keys().isEmpty();
-        if (keyed || dispatch != null && dispatch.choice() != null || !narrowing.pages().isEmpty()
+        if (keyed || calledWithArguments(arm) || dispatch != null && dispatch.choice() != null || !narrowing.pages().isEmpty()
                 || !narrowing.conditions().isEmpty()) {
             // The read takes the field's own arguments, so every occurrence under its result key has to
             // agree on them.
@@ -836,7 +871,7 @@ public final class ProjectionEmitter {
             var select = CodeBlock.builder().add("$T.select($L).select($L).from(x0)", DSL,
                 callee(arm, occurrences, listed, callable, outputPackage), keyset.indexField());
             for (int i = 1; i < steps.size(); i++) {
-                select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
+                select.add("$L", joined(steps, i));
             }
             select.add(".join($L).on($L)", keyset.names().input(), keyset.on());
             select.add("$L", where);
@@ -857,7 +892,7 @@ public final class ProjectionEmitter {
         var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL,
             callee(arm, occurrences, listed, callable, outputPackage));
         for (int i = 1; i < steps.size(); i++) {
-            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
+            select.add("$L", joined(steps, i));
         }
         select.add("$L", where);
         if (dispatch != null) {
@@ -881,20 +916,21 @@ public final class ProjectionEmitter {
     private static CodeBlock pivot(ProjectionQuery.Arm arm, ClassName occurrences, String outputPackage) {
         var steps = arm.steps();
         var body = CodeBlock.builder().add("{\n").indent();
+        if (calledWithArguments(arm)) {
+            body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
+        }
         for (int i = 0; i < steps.size(); i++) {
-            var step = steps.get(i);
-            body.addStatement("$T x$L = $T.$L.as($L)", ClassName.bestGuess(step.tableClassName()), i,
-                ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(),
-                TableAliasFragments.nested(outputPackage, "table", step.javaFieldName(), String.valueOf(i)));
+            body.add(declared(arm, i, TableAliasFragments.nested(outputPackage, "table",
+                steps.get(i).javaFieldName(), String.valueOf(i))));
         }
         String read = "x" + (steps.size() - 1);
         body.add(PivotUnitEmitter.selected(arm.pivot(), read,
             CodeBlock.of("$T.mergeByResultKey(entry.getValue())", occurrences)));
         var select = CodeBlock.builder().add("$T.select(slots.values()).from(x0)", DSL);
         for (int i = 1; i < steps.size(); i++) {
-            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
+            select.add("$L", joined(steps, i));
         }
-        select.add(".where($L)$L", on(steps.get(0), "table", "x0"), rowGate(arm));
+        select.add(".where($L)$L", correlated(steps), rowGate(arm));
         body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         return body.unindent().add("}\n").build();
@@ -915,10 +951,10 @@ public final class ProjectionEmitter {
         var steps = arm.steps();
         var narrowing = arm.narrowing();
         var body = CodeBlock.builder().add("{\n").indent();
-        var used = aliases(body, steps, outputPackage);
+        var used = aliases(body, arm, outputPackage);
         String listed = "x" + (steps.size() - 1);
         boolean keyed = !narrowing.keys().isEmpty();
-        if (keyed || !narrowing.conditions().isEmpty()) {
+        if (keyed || calledWithArguments(arm) || !narrowing.conditions().isEmpty()) {
             // The read takes the field's own arguments, so every occurrence under its result key has to
             // agree on them.
             body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
@@ -926,7 +962,7 @@ public final class ProjectionEmitter {
         var select = CodeBlock.builder().add("$T.select($L).from(x0)", DSL,
             callee(arm, occurrences, listed, callable, outputPackage));
         for (int i = 1; i < steps.size(); i++) {
-            select.add(".join(x$L).on($L)", i, on(steps.get(i), "x" + (i - 1), "x" + i));
+            select.add("$L", joined(steps, i));
         }
         LookupKeyset.Rendered keyset = null;
         if (keyed) {
@@ -958,16 +994,18 @@ public final class ProjectionEmitter {
      * Declares one alias per step, each one nesting level deeper than the row's own, into {@code body},
      * and answers the locals the arm's block holds by then, which a keyset's locals keep apart from.
      */
-    private static java.util.Set<String> aliases(CodeBlock.Builder body, List<ProjectionQuery.Step> steps,
+    private static java.util.Set<String> aliases(CodeBlock.Builder body, ProjectionQuery.Arm arm,
                                                  String outputPackage) {
         var used = new java.util.HashSet<>(java.util.Set.of("fields", "grouped", "table", "env", "rkPath", "rowGate",
             "dsl", "entry", "sf", OrderDispatchEmitter.ORDERED));
-        for (int i = 0; i < steps.size(); i++) {
-            var step = steps.get(i);
-            body.addStatement("$T x$L = $T.$L.as($L)", ClassName.bestGuess(step.tableClassName()), i,
-                ClassName.bestGuess(step.constantsClassName()), step.javaFieldName(),
-                TableAliasFragments.nested(outputPackage, "table", step.javaFieldName(), String.valueOf(i)));
+        for (int i = 0; i < arm.steps().size(); i++) {
+            var step = arm.steps().get(i);
+            body.add(declared(arm, i, TableAliasFragments.nested(outputPackage, "table",
+                step.javaFieldName(), String.valueOf(i))));
             used.add("x" + i);
+            if (step.routine() != null) {
+                for (var parameter : step.routine().parameters()) used.add("x" + i + "_" + parameter.name());
+            }
         }
         return used;
     }
@@ -989,7 +1027,7 @@ public final class ProjectionEmitter {
      */
     private static CodeBlock where(ProjectionQuery.Arm arm, ProjectionQuery.Unit unit, String listed,
                                    String outputPackage) {
-        var where = CodeBlock.builder().add(".where($L)$L", on(arm.steps().get(0), "table", "x0"), rowGate(arm));
+        var where = CodeBlock.builder().add(".where($L)$L", correlated(arm.steps()), rowGate(arm));
         var condition = condition(arm, landing(arm, unit.key()));
         if (condition != null) {
             where.add(".and($L)", ConditionNames.call(outputPackage, arm.declaringType(),

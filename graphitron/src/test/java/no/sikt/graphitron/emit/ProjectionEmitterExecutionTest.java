@@ -81,6 +81,10 @@ class ProjectionEmitterExecutionTest {
     private static final String KEYED = "keyed";
     private static EmittedCodeHarness keyedHarness;
     private static Method projectKeyedFilm;
+    private static final String CALLED = "called";
+    private static EmittedCodeHarness calledHarness;
+    private static Method projectCallingActor;
+    private static Method projectCallingFilm;
     private static final String SESSION = "session";
     private static EmittedCodeHarness sessionHarness;
     private static Method projectSessionRental;
@@ -150,6 +154,14 @@ class ProjectionEmitterExecutionTest {
         keyedHarness = compile(KEYED, ProjectionEmitter.emitAll(keyed.units(), KEYED), keyed, "Film", "Actor",
             "FilmActor");
         projectKeyedFilm = keyedHarness.load(KEYED + ".types.Film").getMethod("$project", Map.class,
+            FILM.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        // Lists down paths calling a table-valued routine, one of a type whose rows are its result.
+        var called = read("scenarios/inline-routine-step", CALLED);
+        calledHarness = compile(CALLED, ProjectionEmitter.emitAll(called.units(), CALLED), called, "ActorFilm",
+            "Actor", "Film");
+        projectCallingActor = calledHarness.load(CALLED + ".types.Actor").getMethod("$project", Map.class,
+            Tables.ACTOR.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
+        projectCallingFilm = calledHarness.load(CALLED + ".types.Film").getMethod("$project", Map.class,
             FILM.getClass(), DataFetchingEnvironment.class, org.jooq.Condition.class);
         // A list under a nesting field whose condition reads the session: the unit takes the statement's dsl.
         var session = read("scenarios/condition-nested-session", SESSION);
@@ -258,6 +270,7 @@ class ProjectionEmitterExecutionTest {
         if (harness != null) harness.close();
         if (choosingHarness != null) choosingHarness.close();
         if (lookingHarness != null) lookingHarness.close();
+        if (calledHarness != null) calledHarness.close();
         if (handedHarness != null) handedHarness.close();
         if (gatedHarness != null) gatedHarness.close();
         if (steppedHarness != null) steppedHarness.close();
@@ -645,6 +658,92 @@ class ProjectionEmitterExecutionTest {
     /** Thrown to roll a case's transaction back once it has read what it reads. */
     private static final class RolledBack extends RuntimeException {
         private static final long serialVersionUID = 1L;
+    }
+
+    @Test
+    @DisplayName("a list of a routine's rows is its result per parent row, called with the field's own argument")
+    void aListOfARoutinesRows() throws Exception {
+        assertThat(called(1, 0)).hasSizeGreaterThan(called(1, 60).size());
+        for (int actor : List.of(1, 2)) {
+            for (int length : List.of(0, 60)) {
+                assertThat(titles(calling(actor, argued("films", Map.of("minLength", length), field("title"))),
+                    "__rk_films")).isEqualTo(called(actor, length));
+                assertThat(titles(calling(actor, argued("filmsNested", Map.of("lengths", Map.of("least", length)),
+                    field("title"))), "__rk_filmsNested")).isEqualTo(called(actor, length));
+            }
+        }
+        // An argument left out reaches the routine as null, for which this one answers no row.
+        assertThat(titles(calling(1, argued("filmsNested", Map.of("lengths", Map.of()), field("title"))),
+            "__rk_filmsNested")).isEqualTo(called(1, null));
+    }
+
+    @Test
+    @DisplayName("two selections of one routine's list under aliases each keep their own argument")
+    void aRoutinesListSelectedTwice() throws Exception {
+        var row = calling(1, selected("all", "films", Map.of("minLength", 0), field("title")),
+            selected("long", "films", Map.of("minLength", 60), field("title")));
+        assertThat(titles(row, "__rk_all")).isEqualTo(called(1, 0));
+        assertThat(titles(row, "__rk_long")).isEqualTo(called(1, 60));
+    }
+
+    @Test
+    @DisplayName("a type read off a routine's result reads on to a table from it")
+    void aRoutinesRowReadsOnToATable() throws Exception {
+        var row = calling(1, argued("films", Map.of("minLength", 0), field("filmId"), field("film", field("title"))));
+        assertThat(((org.jooq.Result<?>) row.get("__rk_films")).map(film ->
+            ((org.jooq.Result<?>) film.get("__rk_film")).get(0).get("title", String.class))).isEqualTo(called(1, 0));
+    }
+
+    @Test
+    @DisplayName("a nesting field of a routine's rows is found by its own coordinate, whichever field reaches them")
+    void aNestingFieldOfARoutinesRows() {
+        var flip = FACTS.read("scenarios/inline-routine-step-nesting", graph -> {
+            var calling = ProjectionQuery.read(graph.handle());
+            return ProjectionFlip.of(calling, ProjectionEmitter.emitAll(calling, CALLED), RootQuery.read(graph.handle()),
+                ProjectionQuery.reaches(graph.handle()), ConstructEmission.read(graph.handle()),
+                ChildLoadQuery.read(graph.handle()));
+        });
+        assertThat(flip.nestings()).extracting(ProjectionFlip.Nesting::coordinate)
+            .containsExactlyInAnyOrder("Actor.name", "ActorFilm.naming");
+    }
+
+    @Test
+    @DisplayName("a routine between two tables is called per row of the first, nested in itself as well")
+    void aRoutineBetweenTwoTables() throws Exception {
+        var nested = argued("castRecentFilms", Map.of("minLength", 0), field("title"));
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectCallingFilm.invoke(null, grouped(argued("castRecentFilms",
+            Map.of("minLength", 60), field("title"), nested)), FILM, null, org.jooq.impl.DSL.noCondition());
+        var row = TestDatabase.dsl().select(fields).from(FILM).where(FILM.FILM_ID.eq(2)).fetchOne();
+        assertThat(titles(row, "__rk_castRecentFilms")).isNotEmpty().isEqualTo(castFilms("ACE GOLDFINGER", 60));
+        for (var film : (org.jooq.Result<?>) row.get("__rk_castRecentFilms")) {
+            assertThat(titles(film, "__rk_castRecentFilms")).isEqualTo(castFilms(film.get("title", String.class), 0));
+        }
+    }
+
+    /** The titles {@code films_for_actor} answers, in film order. */
+    private static List<String> called(int actor, Integer length) {
+        return TestDatabase.dsl().fetch("select title from films_for_actor(?, ?::integer) order by film_id", actor,
+            length).map(row -> row.get(0, String.class));
+    }
+
+    /** The films the routine answers for each of {@code title}'s cast, by film. */
+    private static List<String> castFilms(String title, int length) {
+        return TestDatabase.dsl().fetch("select f.title from film o join film_actor a on a.film_id = o.film_id"
+            + " cross join lateral films_for_actor(a.actor_id, ?) c join film f on f.film_id = c.film_id"
+            + " where o.title = ? order by f.film_id", length, title).map(row -> row.get(0, String.class));
+    }
+
+    /** {@code actor}'s row as the calling scenario's Actor unit reads {@code children}. */
+    private static Record calling(int actor, SelectedField... children) throws Exception {
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectCallingActor.invoke(null, grouped(children), Tables.ACTOR, null,
+            org.jooq.impl.DSL.noCondition());
+        return TestDatabase.dsl().select(fields).from(Tables.ACTOR).where(Tables.ACTOR.ACTOR_ID.eq(actor)).fetchOne();
+    }
+
+    private static List<String> titles(Record row, String alias) {
+        return ((org.jooq.Result<?>) row.get(alias)).map(film -> film.get("title", String.class));
     }
 
     /** Store 1's row as the narrowed scenario's Store unit reads {@code child}. */

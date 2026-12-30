@@ -1,0 +1,28 @@
+# A type whose rows are a table-valued routine's result, bound to no table, nesting a field of its own:
+# its parent nests one too, so both types' rows are read by queries that select for a nesting field.
+# The field is Actor.films.naming where it occurs and ActorFilm.naming where it is declared.
+
+type FilmNaming { title: String! }
+
+type ActorFilm {
+  filmId: Int @field(name: "FILM_ID")
+  naming: FilmNaming
+}
+
+type ActorName { firstName: String @field(name: "first_name") }
+
+type Actor @table(name: "actor") {
+  name: ActorName
+  films(minLength: Int!): [ActorFilm!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type Query {
+  actors: [Actor!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence", where: "coordinate LIKE '%.naming'", rows: """
+  coordinate,         element_coordinate
+  Actor.films.naming, ActorFilm.naming
+  """)

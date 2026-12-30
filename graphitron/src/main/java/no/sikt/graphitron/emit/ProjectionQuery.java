@@ -34,10 +34,15 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABL
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDERING_CHOICE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_DATA_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_RESULT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_RESULT_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ROUTINE_RESULT;
+import static org.jooq.impl.DSL.row;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETER_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_OVERRIDDEN;
@@ -72,13 +77,14 @@ import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
- * The projection unit emitter's query: each table-bound type with the occurrences its fields
- * start, and what the store states about each, which {@link ProjectionEmitter} renders as the
+ * The projection unit emitter's query: each table-bound type, and each whose rows are one
+ * table-valued routine's result, with the occurrences its fields start, and what the store states about each, which {@link ProjectionEmitter} renders as the
  * type's {@code $project} or names the reason it cannot yet.
  *
  * <p>A type's unit is the chains its fields start: an occurrence's chain restarts at a table-bound
  * type, so the occurrences a type's unit holds are those with no parent whose field the type
- * declares and, beneath each, the occurrences of the chain it starts. Each occurrence carries the
+ * declares and, beneath each, the occurrences of the chain it starts. A type read off a routine's result
+ * restarts no chain, so its unit holds the occurrences beneath one reaching it. Each occurrence carries the
  * facts the store holds about it and decides nothing: the columns it binds and the tables they are
  * on, the key columns its node id packs, the origin of each path meeting one of its needs, how its
  * field is fetched, how it is read where it is reached, the method an {@code @externalField} is
@@ -117,11 +123,11 @@ public final class ProjectionQuery {
      * the constants class and field that reach it and the table class an alias of it is declared as,
      * the column pairs it joins on, none for a step
      * joining otherwise, the condition method that joins it or, beside its pairs, filters it,
-     * null where none is stated, and whether it steps by calling a table-valued routine
-     * ({@code graphitron_join_path_step_routine}).
+     * null where none is stated, and the table-valued routine it steps by calling
+     * ({@link RoutineStepQuery}), null where it calls none.
      */
     public record Step(int position, TableKey from, TableKey to, String constantsClassName, String javaFieldName,
-                       String tableClassName, List<Pair> pairs, StepMethod method, boolean routine) {
+                       String tableClassName, List<Pair> pairs, StepMethod method, RoutineStepQuery.Call routine) {
         public Step {
             pairs = List.copyOf(pairs);
         }
@@ -268,11 +274,14 @@ public final class ProjectionQuery {
     }
 
     /**
-     * One table-bound type's unit: the type, the table its rows are, its own fields' occurrences, and
+     * One type's unit: the type, the table its rows are, the one it is bound to or the table-valued
+     * routine whose result they are ({@link #resultTables}), its own fields' occurrences, and
      * whether its projection reads the executing connection's session ({@code graphitron_tabletype_session}),
-     * so its {@code $project} takes the statement's {@code dsl}.
+     * so its {@code $project} takes the statement's {@code dsl}, and whether the type is bound to its
+     * table rather than read off a routine's result.
      */
-    public record Unit(String type, KeyedTables.Table table, TableKey key, List<Arm> arms, boolean session) {
+    public record Unit(String type, KeyedTables.Table table, TableKey key, List<Arm> arms, boolean session,
+                       boolean bound) {
         public Unit {
             Objects.requireNonNull(type, "type");
             Objects.requireNonNull(table, "table");
@@ -281,7 +290,39 @@ public final class ProjectionQuery {
         }
     }
 
-    /** The graph's table-bound types' units, by type name. */
+    /**
+     * The types bound to no table whose rows are one table-valued routine's result, by type name, each
+     * with that routine's result as a table: a type two routines' results are rows of, or whose rows
+     * are another table's or an object handed over anywhere, has no one table its fields are read off, and
+     * is left out, as is a payload, whose data field re-reads what the routine answers.
+     */
+    private static Map<String, TableKey> resultTables(StoreHandle store) {
+        var rr = GRAPHITRON_ROUTINE_RESULT;
+        var rt = GRAPHITRON_RESULT_TABLE;
+        var ob = GRAPHITRON_RESULT;
+        var pd = GRAPHITRON_PAYLOAD_DATA_FIELD;
+        var tt = GRAPHITRON_TABLETYPE;
+        var tables = new LinkedHashMap<String, TableKey>();
+        store.dsl()
+            .selectDistinct(rr.TARGET_TYPE_NAME, rr.TABLE_SOURCE_NAME, rr.TABLE_SCHEMA, rr.TABLE_NAME)
+            .from(rr)
+            .where(rr.GRAPH_NAME.eq(store.graphName()))
+            .and(notExists(selectOne().from(tt).where(tt.GRAPH_NAME.eq(rr.GRAPH_NAME),
+                tt.TYPE_NAME.eq(rr.TARGET_TYPE_NAME))))
+            .and(notExists(selectOne().from(rt).where(rt.GRAPH_NAME.eq(rr.GRAPH_NAME),
+                    rt.TYPE_NAME.eq(rr.TARGET_TYPE_NAME))
+                .and(not(rt.TABLE_SOURCE_NAME.eq(rr.TABLE_SOURCE_NAME).and(rt.TABLE_SCHEMA.eq(rr.TABLE_SCHEMA))
+                    .and(rt.TABLE_NAME.eq(rr.TABLE_NAME))))))
+            .and(notExists(selectOne().from(ob).where(ob.GRAPH_NAME.eq(rr.GRAPH_NAME),
+                ob.TYPE_NAME.eq(rr.TARGET_TYPE_NAME), ob.SHAPE.eq("OBJECT"))))
+            .and(notExists(selectOne().from(pd).where(pd.GRAPH_NAME.eq(rr.GRAPH_NAME),
+                pd.TYPE_NAME.eq(rr.TARGET_TYPE_NAME), pd.KIND.eq("RECORDS"))))
+            .orderBy(rr.TARGET_TYPE_NAME)
+            .forEach(r -> tables.put(r.value1(), new TableKey(r.value2(), r.value3(), r.value4())));
+        return tables;
+    }
+
+    /** The graph's units, by type name: each table-bound type's, then each routine's result's ({@link #resultTables}). */
     public static Map<String, Unit> read(StoreHandle store) {
         var tt = GRAPHITRON_TABLETYPE;
         var t = SQL_TABLE;
@@ -301,6 +342,21 @@ public final class ProjectionQuery {
                 tables.put(r.value1(), new KeyedTables.Table(r.value2(), r.value3(), r.value4(), r.value5(), r.value6()));
                 tableKeys.put(r.value1(), new TableKey(r.value7(), r.value8(), r.value2()));
             });
+
+        var results = resultTables(store);
+        store.dsl()
+            .select(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME,
+                t.RECORD_CLASS_FQN)
+            .from(t)
+            .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
+            .where(row(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME).in(results.values().stream()
+                .map(key -> row(key.source(), key.schema(), key.name())).distinct().toList()))
+            .forEach(r -> results.forEach((type, key) -> {
+                if (key.equals(new TableKey(r.value1(), r.value2(), r.value3()))) {
+                    tables.put(type, new KeyedTables.Table(r.value3(), r.value4(), r.value5(), r.value6(), r.value7()));
+                    tableKeys.put(type, key);
+                }
+            }));
 
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
@@ -414,30 +470,65 @@ public final class ProjectionQuery {
                 starts.computeIfAbsent(fact.declaringType(), k -> new ArrayList<>()).add(fact);
             }
         }
+        // The fields of a type bound to no table hang under each field calling the routine whose rows they
+        // read. Beneath a connection they hang under its node level, where the store states no columns for
+        // them, so a connection's stand for nothing. The rest are alike, their rows being one table's,
+        // unless a chain that entered a type before was cut there: such a type has no one list of fields
+        // and is given no unit.
+        var calling = Set.copyOf(store.dsl()
+            .select(GRAPHITRON_ROUTINE_RESULT.TYPE_NAME.concat(".").concat(GRAPHITRON_ROUTINE_RESULT.FIELD_NAME))
+            .from(GRAPHITRON_ROUTINE_RESULT)
+            .where(GRAPHITRON_ROUTINE_RESULT.GRAPH_NAME.eq(store.graphName()))
+            .fetch(0, String.class));
+        for (var type : results.keySet()) {
+            var readings = facts.values().stream()
+                .filter(fact -> calling.contains(fact.declaringType() + "." + fact.name()))
+                .map(fact -> children.getOrDefault(fact.coordinate(), List.of()))
+                .filter(fields -> !fields.isEmpty() && type.equals(fields.getFirst().declaringType()))
+                .collect(java.util.stream.Collectors.groupingBy(fields -> shape(fields, children)));
+            if (readings.size() == 1) {
+                starts.put(type, readings.values().iterator().next().stream()
+                    .min(Comparator.comparing(fields -> fields.getFirst().coordinate())).orElseThrow());
+            } else {
+                tables.remove(type);
+            }
+        }
         var units = new LinkedHashMap<String, Unit>();
         for (var entry : tables.entrySet()) {
             String type = entry.getKey();
             units.put(type, new Unit(type, entry.getValue(), tableKeys.get(type),
                 arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, narrowings, absences, slots,
                     pivots),
-                session.contains(type)));
+                session.contains(type), !results.containsKey(type)));
         }
         return units;
+    }
+
+    /** The field names of {@code fields} and of everything beneath them, each by its path from here. */
+    private static Set<String> shape(List<Fact> fields, Map<String, List<Fact>> children) {
+        var paths = new java.util.TreeSet<String>();
+        for (var field : fields) {
+            paths.add(field.name());
+            shape(children.getOrDefault(field.coordinate(), List.of()), children)
+                .forEach(path -> paths.add(field.name() + "." + path));
+        }
+        return paths;
     }
 
     /** What {@link #reaches} names the entity dispatch by, which selects a federated entity's rows by its key. */
     public static final String ENTITY_DISPATCH = "_entities";
 
     /**
-     * What hands each table-bound type's rows to its {@code $project}, by the type: every occurrence
+     * What hands each unit's type's rows to its {@code $project}, by the type: every occurrence
      * of a field returning the type, itself or as a member of a union or interface the field returns,
      * by its coordinate, a connection's node level by the connection's, whose read hands it its rows
      * ({@code graphitron_field_position}), and, for a type federation resolves by a key, {@link #ENTITY_DISPATCH}. A type
      * nothing reaches has no entry.
      */
     public static Map<String, List<String>> reaches(StoreHandle store) {
-        var tableTypes = Set.copyOf(store.dsl().select(GRAPHITRON_TABLETYPE.TYPE_NAME).from(GRAPHITRON_TABLETYPE)
+        var tableTypes = new LinkedHashSet<>(store.dsl().select(GRAPHITRON_TABLETYPE.TYPE_NAME).from(GRAPHITRON_TABLETYPE)
             .where(GRAPHITRON_TABLETYPE.GRAPH_NAME.eq(store.graphName())).fetch(GRAPHITRON_TABLETYPE.TYPE_NAME));
+        tableTypes.addAll(resultTables(store).keySet());
         // Each type the containers admitting it, an interface implementing another admitting its members too.
         var containers = new LinkedHashMap<String, Set<String>>();
         var tm = GRAPHITRON_TYPE_MEMBER;
@@ -618,12 +709,18 @@ public final class ProjectionQuery {
             .forEach(r -> pages.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(r.value2()));
         var s = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
         var ov = GRAPHITRON_OCCURRENCE_OVERRIDDEN;
+        var pa = GRAPHITRON_JOIN_PATH_STEP_PARAMETER_ARGUMENT;
         var uncovered = new LinkedHashMap<String, List<String>>();
         store.dsl()
             .select(o.PARENT_COORDINATE, o.COORDINATE)
             .from(o)
             .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD_ARGUMENT"))
             .and(notExists(takenAtOrUnder(o, READ_TAKERS)))
+            // A routine's parameter the path of the field itself binds is read by the step's call.
+            .and(notExists(selectOne().from(s).join(pa).on(pa.GRAPH_NAME.eq(s.GRAPH_NAME),
+                    pa.ARGUMENT_COORDINATE.eq(s.COORDINATE))
+                .where(s.GRAPH_NAME.eq(o.GRAPH_NAME), s.STEP_COORDINATE.eq(o.COORDINATE),
+                    pa.COORDINATE.eq(o.PARENT_COORDINATE))))
             .and(not(exists(selectOne().from(cs).where(cs.GRAPH_NAME.eq(o.GRAPH_NAME),
                     cs.COORDINATE.eq(o.PARENT_COORDINATE)))
                 .and(exists(takenAtOrUnder(o, CONDITION_TAKERS))
@@ -667,7 +764,6 @@ public final class ProjectionQuery {
         var fc = SQL_COLUMN.as("fc");
         var tc = SQL_COLUMN.as("tc");
         var sm = GRAPHITRON_JOIN_PATH_STEP_METHOD;
-        var sr = GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
         return multiset(
             select(js.POSITION, js.FROM_SOURCE_NAME, js.FROM_SCHEMA, js.FROM_TABLE, js.TO_SOURCE_NAME, js.TO_SCHEMA,
                     js.TO_TABLE, ss.TABLES_CLASS_FQN, st.JOOQ_NAME, st.CLASS_FQN,
@@ -685,8 +781,7 @@ public final class ProjectionQuery {
                         .where(sm.GRAPH_NAME.eq(js.GRAPH_NAME), sm.COORDINATE.eq(js.COORDINATE),
                             sm.TARGET_TYPE.eq(js.TARGET_TYPE), sm.POSITION.eq(js.POSITION)))
                         .convertFrom(rs -> rs.map(Records.mapping(StepMethod::new))),
-                    exists(selectOne().from(sr).where(sr.GRAPH_NAME.eq(js.GRAPH_NAME), sr.COORDINATE.eq(js.COORDINATE),
-                        sr.TARGET_TYPE.eq(js.TARGET_TYPE), sr.POSITION.eq(js.POSITION))))
+                    RoutineStepQuery.at(js.GRAPH_NAME, js.COORDINATE, js.TARGET_TYPE, js.POSITION))
                 .from(js)
                 .join(st).on(st.SOURCE_NAME.eq(js.TO_SOURCE_NAME), st.TABLE_SCHEMA.eq(js.TO_SCHEMA),
                     st.TABLE_NAME.eq(js.TO_TABLE))
@@ -695,7 +790,7 @@ public final class ProjectionQuery {
                 .orderBy(js.POSITION))
             .convertFrom(rs -> rs.map(r -> new Step(r.value1(),
                 new TableKey(r.value2(), r.value3(), r.value4()), new TableKey(r.value5(), r.value6(), r.value7()),
-                r.value8(), r.value9(), r.value10(), r.value11(), method(r.value12()), Boolean.TRUE.equals(r.value13()))));
+                r.value8(), r.value9(), r.value10(), r.value11(), method(r.value12()), r.value13().isEmpty() ? null : r.value13().getFirst())));
     }
 
     /**

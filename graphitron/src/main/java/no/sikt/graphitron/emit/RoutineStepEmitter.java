@@ -2,9 +2,11 @@ package no.sikt.graphitron.emit;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import com.palantir.javapoet.TypeName;
 import no.sikt.graphitron.render.CatalogRefs;
 
 import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Emits a step of a join path that calls a table-valued routine, from {@link RoutineStepQuery}'s
@@ -42,6 +44,22 @@ public final class RoutineStepEmitter {
      */
     public static CodeBlock declare(String coordinate, RoutineStepQuery.Call call, ClassName tableClass,
                                     String alias, String previous) {
+        return declare(coordinate, call, tableClass, alias, CodeBlock.of("$S", alias), previous, ArgumentReads::value);
+    }
+
+    /** How a statement declares a local from the value at an argument path. */
+    @FunctionalInterface
+    interface Reads {
+        CodeBlock declare(TypeName type, String local, List<String> path);
+    }
+
+    /**
+     * {@link #declare(String, RoutineStepQuery.Call, ClassName, String, String)}, where the table's SQL
+     * alias is the expression {@code as} rather than the local's own name, and each argument is read by
+     * {@code reads}.
+     */
+    static CodeBlock declare(String coordinate, RoutineStepQuery.Call call, ClassName tableClass, String alias,
+                             CodeBlock as, String previous, Reads argument) {
         var reads = CodeBlock.builder();
         var arguments = new ArrayList<CodeBlock>();
         for (var parameter : call.parameters()) {
@@ -72,14 +90,14 @@ public final class RoutineStepEmitter {
                     + ", which the build defers at a routine step");
             };
             ArgumentConversion.declare(element, ArgumentConversion.container(parameter.container(), bug), type, local,
-                    (declared, name) -> ArgumentReads.value(declared, name, parameter.argumentPath()), bug)
+                    (declared, name) -> argument.declare(declared, name, parameter.argumentPath()), bug)
                 .forEach(reads::addStatement);
             // The Field overload, as every other argument of a correlated call is a Field.
             arguments.add(CodeBlock.of("$T.val($L, $T.class)", DSL, local, type.box()));
         }
-        return reads.addStatement("$T $L = $T.$L($L).as($S)", tableClass, alias,
+        return reads.addStatement("$T $L = $T.$L($L).as($L)", tableClass, alias,
                 ClassName.bestGuess(call.routinesClassName()), call.methodName(), CodeBlock.join(arguments, ", "),
-                alias)
+                as)
             .build();
     }
 

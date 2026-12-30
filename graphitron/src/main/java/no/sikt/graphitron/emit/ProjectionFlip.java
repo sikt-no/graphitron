@@ -210,10 +210,13 @@ public final class ProjectionFlip {
             orders.put(type, orderMethods(units.get(type)));
             for (var arm : units.get(type).arms()) {
                 if (arm.nesting()) {
-                    nestings.put(arm.coordinate(), new Nesting(arm.coordinate(), type, arm.chain(), arm.absence() != null,
+                    // The field's own coordinate, which its fetcher is found by: an occurrence in the unit
+                    // of a type bound to no table is named by the field reaching the type.
+                    String coordinate = type + "." + String.join(".", arm.chain());
+                    nestings.put(coordinate, new Nesting(coordinate, type, arm.chain(), arm.absence() != null,
                         arm.slots()));
                     if (constructs.types().containsKey(arm.targetType())) {
-                        built.put(arm.coordinate(), arm.targetType());
+                        built.put(coordinate, arm.targetType());
                     }
                 }
             }

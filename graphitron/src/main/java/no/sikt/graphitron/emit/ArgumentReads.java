@@ -41,6 +41,21 @@ final class ArgumentReads {
         return declare(boxed, local, CodeBlock.of("$L ? ($T) $L : null", reached.condition(), boxed, reached.value()));
     }
 
+    /**
+     * {@link #value} read off the map of arguments {@code arguments} is, as a selected field states its
+     * own: where a field is read inside another's statement, the environment holds the outer one's.
+     */
+    static CodeBlock valueIn(CodeBlock arguments, TypeName type, String local, List<String> path) {
+        var root = CodeBlock.of("$L.get($S)", arguments, path.getFirst());
+        var boxed = type.box();
+        if (path.size() == 1) {
+            return declare(boxed, local, typed(boxed, root));
+        }
+        // Named off the local, since one block may read several.
+        var reached = reached(path, path.size() - 1, root, local, AtLast.ANY);
+        return declare(boxed, local, CodeBlock.of("$L ? ($T) $L : null", reached.condition(), boxed, reached.value()));
+    }
+
     /** A value reached through input objects: the condition that it is there, and the value under it. */
     record Reached(CodeBlock condition, CodeBlock value) {}
 

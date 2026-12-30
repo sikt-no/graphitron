@@ -1,0 +1,54 @@
+# Children read inline down a path that calls a table-valued routine: as its last step, whose result's
+# rows the listed type is read off, bound to no table; as a step between two tables; and off the
+# result itself on to a table. A connection of the result's type sorts first, and holds the type's
+# fields at its node level alone. An argument reaches the routine by its own name or off an input object.
+
+type ActorFilm {
+  filmId: Int @field(name: "FILM_ID")
+  title: String
+  film: Film @reference(path: [{table: "film"}])
+}
+
+input FilmLengths { least: Int }
+
+type Actor @table(name: "actor") {
+  allFilms(minLength: Int!): [ActorFilm!] @asConnection
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  films(minLength: Int!): [ActorFilm!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @defaultOrder(fields: [{name: "film_id"}])
+  filmsNested(lengths: FilmLengths!): [ActorFilm!]
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: lengths.least")
+    @defaultOrder(fields: [{name: "film_id"}])
+}
+
+type Film @table(name: "film") {
+  title: String
+  castRecentFilms(minLength: Int!): [Film!]
+    @reference(path: [{table: "film_actor"}])
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.actor_id, pMinLength: minLength")
+    @reference(path: [{table: "film"}])
+    @defaultOrder(primaryKey: true)
+}
+
+type Query {
+  actors: [Actor]
+  films: [Film]
+}
+
+# The type's rows are the function's result wherever it is reached.
+extend schema @expectEquals(relation: "graphitron_routine_result", rows: """
+  type_name, field_name,  target_type_name, table_name
+  Actor,     allFilms,    ActorFilm,        films_for_actor
+  Actor,     films,       ActorFilm,        films_for_actor
+  Actor,     filmsNested, ActorFilm,        films_for_actor
+  """)
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_routine", rows: """
+  coordinate,           position, routine_name
+  Actor.allFilms,       0,        films_for_actor
+  Actor.films,          0,        films_for_actor
+  Actor.filmsNested,    0,        films_for_actor
+  Film.castRecentFilms, 1,        films_for_actor
+  """)
