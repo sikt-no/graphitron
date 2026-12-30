@@ -1,7 +1,7 @@
 ---
 id: R1309
 title: "Running generate again with nothing changed does not start over"
-status: Backlog
+status: Spec
 bucket: architecture
 priority: 6
 theme: model-cleanup
@@ -14,24 +14,88 @@ last-updated: 2026-12-30
 
 ## Goal
 
-A consumer who builds again without having changed the schema, the configuration or the classpath gets the same generated code without waiting for it to be worked out again. Today `graphitron:generate` takes as long the second time as the first: about 18 s for a schema of 188 lines, of which the schema itself accounts for about a third. The rest is Maven, starting the fact store and reading the classpath. Clean builds, CI builds and builds after an edit are not to become slower for it.
+A consumer who builds again without having changed anything `graphitron:generate` reads gets the same generated code without waiting for it to be worked out again: about as long as Maven itself takes to start, where today it is as long as the first time. The warnings of the last run are shown again, and generated files somebody edited, deleted or added are put right as today. A first build, a clean build and a build after an edit cost less than a second more.
 
-The *fact store* is the database graphitron reads its input into and generates from. `generate` keeps it in memory and it is gone when the goal ends, so each run reads and derives everything again.
+One build is slower to settle than the word "again" suggests. The module's own compiled classes are among what `generate` reads, and Maven compiles them after `generate` has run. So the build after a clean one, and the build after one that changed the module's own Java code, still generate; the next one does not. A module that holds only the schema is under the same rule, its generated classes being compiled there.
 
-## What a spike showed, 2026-12-27
+## What was measured, 2026-12-30
 
-The branch `spike/generate-keeps-its-store` (`d1c4ea5828`, not for trunk) keeps the store under `target/`, and skips deriving graphitron's own facts when every input reads as unchanged.
+A prototype in the Maven goal stamped what the run reads and hashed what it wrote, in a file under `target/`, and stopped before opening anything where both were as last time. Whole Maven runs, on a 4-core sandbox:
 
-| | as today | nothing changed | first build | after an edit |
-|---|---|---|---|---|
-| schema of 188 lines | 18 s | 8.6 s | 21 s | not measured |
-| sakila, 8,190 lines | 28 s | 15 s | 34 s | 31 s, 29 s today |
+| | without | first run | nothing changed |
+|---|---|---|---|
+| a consumer with a schema of 9 lines, `mvn compile` | 10.1 to 11.0 s | 11.0 s | 1.6 to 1.7 s |
+| sakila's `rewrite-generate`, 8,190 lines, the goal alone | 27.5 to 27.7 s | 28.5 s | 3.2 to 3.6 s |
 
-The generated files were the same in every case, also after the output was deleted and after a schema was edited. The first build pays 3 to 6 s to write the store to disk, so the spike is not the answer as it stands.
+Stamping took 0.2 s for the small one and 0.4 to 0.6 s for sakila, whose classpath has 164 entries. Sakila's generated files were byte for byte the same. An edited generated file led to a full run. The rule about the module's own classes was seen in both forms: the second build after a clean one generated and the third did not, and an edited method body cost one full run, in the build after the edit.
 
-## Open questions
+The prototype also met a fault worth designing against. It wrote `DependencyVersions` into the stamp by its `toString`, whose map order differs between JVMs, so an unchanged run read as changed about half the time. The configuration stamp in `StoreEntries` had the same fault with the schema file extensions, corrected on 2026-12-27.
 
-- **Keep the store, or skip the goal?** Skipping `generate` altogether when a fingerprint of its inputs and its output is unchanged costs the first build next to nothing and could bring an unchanged run near Maven's own 3 s. Not tried. It fails by missing an input, and warnings from the last run would have to be repeated.
-- **What counts as an input:** schema files, configuration, the classpath, graphitron's own version, and generated files somebody changed or deleted.
-- **If the store is kept,** two items come first. A capture that stopped partway must not read as finished (R1303), which the spike did not check. And a regeneration over a kept store has been seen to stop on a duplicate row where an empty store builds (R1203).
-- **Reading the classpath** was 6.3 of the 18 s and is the largest part. Making it cheaper would help every build, clean ones included, and may be an item of its own.
+An earlier prototype kept the *fact store*, the database graphitron reads its input into and generates from, on disk between runs. It took sakila from 28 to 15 s and made the first build 3 to 6 s slower. It is on the branch `spike/generate-keeps-its-store` and is not what this plan builds.
+
+## Implementation
+
+**One definition of what a run reads.** `RunInputs`, new in `graphitron-model`, holds the stamps of a run's inputs, each under a name:
+
+- every schema file, by name and content, with the tag and note it is configured with
+- the rest of `RunContext`, which is the configuration
+- every compile classpath entry, the `TRANSITIVE` ones too, since the codegen class loader can load from them
+- the jars graphitron itself runs from, which the plugin adds from its class realm, so a new graphitron always generates
+- the JDK, by `PlatformClasses.stamp()`
+
+It is built from existing rules rather than beside them. A classpath entry is stamped by the rule `ClasspathSourceCapture.stampOf` holds, moved to where both can call it. A value is written by one encoder that walks records component by component, keeps a list's order, sorts a set and a map, and throws on a type it does not know. `StoreEntries.stampOf` goes over to that encoder and drops its list of parts.
+
+An input that cannot be stamped reads as changed.
+
+**The goal decides.** `GenerateMojo` runs its existing refusals (`checkDependencyFloor`, `checkPluginRealm`) and builds the context, then compares the inputs with the record of the last run before a store is opened. The record is a file at `target/graphitron-generate/<outputPackage>`, so each execution of the goal has its own and `mvn clean` removes them. It holds the inputs' stamps, each file the run left (`GenerationResult.emitted`) with a content hash, and the run's warnings.
+
+The run is skipped where every input is the same, every file is there with its hash, and the packages graphitron owns hold no other Java file. Which packages those are comes from the orphan sweep in `GraphQLRewriteGenerator`, made callable, not from a second list. A skip shows the warnings, says that the generated code is up to date, and registers the source and resource directories with Maven as a full run does.
+
+Otherwise the goal deletes the record, runs as today, and writes the record last. A run that fails, or is killed, leaves none. The goal says in one line which input or file led to a full run where there was a record.
+
+**Warnings are kept as source, line, column and message**, and rendered when shown, since the path shown is relative to where Maven was started. `logWarnings` and `logStoredWarnings` become one method over that row. Four warnings go straight to the log today, three in `JooqCatalog` and one in `ServiceCatalog`, and would be lost on a skip; they join the run's warnings. The one about a schema pattern that matches nothing comes from building the context, which a skip also does.
+
+**A switch.** `-Dgraphitron.generate.force=true` always generates.
+
+## How a missed input is kept from being silent
+
+Skipping goes wrong if the run reads something `RunInputs` does not hold. Three things stand against that:
+
+- `RunInputs` takes `RunContext` apart with a full record pattern. A new component does not compile until somebody has stamped it or named it as left out. Left out today are `codegenLoader`, which is the classpath again, `storeDirectory`, which `generate` never sets, and `compileSourceRoots`, which only `dev` reads.
+- The encoder takes in new components of the configuration records by itself, and throws on an unknown type.
+- A test over the main sources of `graphitron` and `graphitron-model` holds the list of places that read system properties or the environment, and fails on a new one.
+
+One gap stays, and the manual says it: generating loads the consumer's jOOQ classes and scalar constants, and their static initializers can read anything. Such a consumer uses the switch.
+
+## User documentation
+
+`docs/manual/reference/mojo-configuration.adoc`, a new section under "Goals":
+
+> **When `generate` does nothing.** `generate` remembers what it read and wrote, in `target/graphitron-generate/`. Where your schema files, the configuration, the classpath, the JDK and Graphitron are as they were, and the generated files are as it left them, it shows the last run's warnings again and stops. Your module's own classes are part of the classpath and are compiled after `generate`, so the first build after a clean one, or after a change to the module's Java code, generates once more. `mvn clean` forgets it all. If your jOOQ classes or scalars read something else while they load, such as a file or an environment variable, Graphitron cannot see it change: run with `-Dgraphitron.generate.force=true`.
+
+These sentences stop being true and change in the same commit: "Every goal reads a fact store" in the same page's "Where the fact store lives"; "On every run" in the idempotency section of `pipeline-overview.adoc`; and what `defects-as-facts.adoc` says of `generate` reading the verdict first, which a skip does not need to do, an accepted run being the only kind that leaves a record.
+
+## Tests
+
+- `RunInputs`: changing each component moves the stamp, and one built from sets and maps filled in another order does not.
+- The goal, in the plugin's tests: nothing changed skips; an edited, deleted or added generated file, a changed schema file, classpath entry or parameter each lead to a full run and name themselves; a failed run leaves no record; a skip shows the same warnings, those four included, and registers the directories; both refusals come before a skip; the switch generates.
+- An integration project under `graphitron-maven-plugin/src/it` built three times: the second generates, the third does not, and it compiles from what is there.
+- The measurement above, repeated once and recorded here.
+
+## Not in this item
+
+- `validate`, which writes nothing to check against, and `dev`, which stays running.
+- A cheaper reading of the classpath, 6.3 of 18 s when a small schema's `generate` was taken apart on 2026-12-27. It is what would help clean builds and CI.
+
+## Other solutions we've considered
+
+- **Keeping the store**, as above: slower first builds, more than half of the time still spent, and it needs R1303 and R1203 first. This plan needs neither.
+- **Maven's build cache extension.** A consumer can use it today. It works on whole modules, and each consumer has to say what `generate` reads, where nobody notices a missing input.
+- **Leaving the module's own classes out,** to skip already in the second build. A schema can name them, as services for instance, so they are read for a reason.
+
+## For Alf and Filip
+
+- **On from the start, or asked for?** The plan has it on. A switch nobody knows of helps nobody, and the safeguards above are built for it.
+- **A goal that succeeds without opening a store** is new, and no page rules on it. The three pages named above would say so.
+
+`principles-architect` was consulted and preferred this to keeping the store. The full record pattern, the shared stamping rule, the warnings as rows and the four that bypass the list, the guard over system properties, and leaving `validate` out come from it.
