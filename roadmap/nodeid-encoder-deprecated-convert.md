@@ -53,7 +53,7 @@ What jOOQ does when it removes `convert` is not settled here. `DSL.val` will sti
 
 ## Not in this item
 
-- The upgrade to jOOQ 3.21 is R466. Neither item waits for the other.
+- The upgrade to jOOQ 3.21 was R466, and is done (`88063dc`).
 - The generated `requireColumnAgreement` has no caller in `graphitron/src/main` outside its own generator. Whether it is dead is not looked into here.
 
 ## Retired vocabulary
