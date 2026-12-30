@@ -153,7 +153,7 @@ The walk's read path is gone
     ├── A child looked up by keys is loaded by the child load (done)
     ├── A node id down a path is projected from the store (done)
     ├── A node id carried back past a condition on its step answers as if the condition held
-    ├── An inner nesting field's fetcher reads the store's row
+    ├── An inner nesting field's fetcher reads the store's row (done)
     ├── Every projection unit is the store's, and `ProjectionFlip` is gone
     ├── A pivot is stated at its occurrence and projected inline
     ├── An order is one emitted method, called by the root's helper and by a child's query
@@ -969,13 +969,24 @@ consider an sql query a private thing and each emitter should have its own").
     foreign-key mirror all read the row's own column and answer the target's id even for a row the
     condition excludes, where a join would answer null. The rule should carry nothing back for a step
     with a condition, leaving the occurrence to its join (or `SCALAR_PATH` until that renders).
-  * **An inner nesting field's fetcher reads the store's row** `open` (R1228 session's, filed on
+  * **An inner nesting field's fetcher reads the store's row** `done` (R1228 session's, filed on
     Alf's ruling 2026-12-30). `Film.info.meta` and `Film.projected.inner`, a nesting type inside a
     nesting type, are the census's `INNER_NESTING` hold: the absence is stated per occurrence, the
     walk's fetcher is one per definition. Ruled (Alf, 2026-12-30): "En per forekomst. Selv om vi kun
     skal emitte én fetcher så må denne kunne håndtere alle de relevante occurrences." One fetcher per
     nesting field, handling every occurrence that reaches it from the store's row. `NestsInner` and
     `ProjectionFlip.nestsInner` go with it.
+    Landed 2026-12-30 as `refactor`. The mismatch was a key: the store keyed a nesting by its
+    occurrence (`Film.info.meta`), the walk looked it up by its definition (`FilmInfo.meta`), the same
+    string only for an outer nesting. `NestingFetchers` (emit) groups every nesting arm of the emitted
+    units by its definition; a field with one occurrence keeps its source-only fetcher, one with several
+    dispatches through `OccurrenceDispatch`, each arm reading its own unit's absence, and registers
+    env-dependent through `FetcherOwnership`. `NestsInner`, `INNER_NESTING`, `nestsInner()` and the
+    generator-only nesting lookups in `ProjectionFlip` are deleted; `nestsFlipped` checks nesting types
+    at every depth, as the inner hold had guaranteed. No unit flips (Film now `InlineChildHeld`);
+    generated sources unchanged. Left for the switch: an inner `@construct` under a flipped unit still
+    throws in `requireEveryConstructEmitted`. `compareNestedFieldsShape` stays until the walk's nesting
+    path is gone, its relaxation a `feat` after the switch.
   * **Every projection unit is the store's, and `ProjectionFlip` is gone** `open` (R1228 session's,
     filed on Alf's rulings 2026-12-30, "la oss få på plass flippen."). With the emitter's refusal
     census empty on the example, the holds left are the ones `ProjectionFlip` keeps because the
