@@ -143,6 +143,7 @@ The walk's read path is gone
     │   └── An inline child whose path step is joined by a condition method is emitted from the store (done)
     ├── A narrowed inline list is emitted from the store
     ├── An inline child whose path steps by a routine is emitted from the store
+    ├── A lookup key that does not identify a row is refused
     ├── A child looked up by keys is loaded by the child load
     ├── A node id down a path is projected from the store
     ├── A pivot is stated at its occurrence and projected inline
@@ -846,7 +847,23 @@ consider an sql query a private thing and each emitter should have its own").
     then "Ja" to the order: the child load's lookup, a node id down a path, the routine step, before
     the plan steps. The refusal goes once the units holding such lists flip and the split lookup is
     the child load's.
+  * **A lookup key that does not identify a row is refused** `open` (R1228 session's, filed on Alf's
+    ruling 2026-12-30). A `@lookupKey` answers one slot per key, so its keys, together with the columns
+    the path from the parent binds, must cover a key identifying one row of the target table: its
+    primary key or a unique key whose columns refuse `NULL`. The single child below the root is refused
+    so already (`LOOKUP_KEY_NOT_IDENTIFYING`); the rule extends to lists, at the root, inline and split.
+    Today a list whose key reaches several rows answers one of them and drops the rest, as
+    `lookupKey.adoc` documents and the root, the inline read and the walk all do. Ruled (Alf,
+    2026-12-30), asked whether to keep that and refuse at build later: "Nei, dette er feil oppførsel."
+    then "Ja" to refusing it at build, as a node of its own taken before the child load's lookup, so
+    no emitter keeps a first-row rule and none needs a run-time check. A breaking change: the manual's
+    promise goes, and `RoleHolder.rolesByCode`, over `role_assignment` with no unique key, gains a
+    unique `(holder_id, role_code)` in the fixture.
   * **A child looked up by keys is loaded by the child load** `open` (R1228 session's, 2026-12-29).
+    Ruled (Alf, 2026-12-30, "Ja"): `LookupKeyset` owns both the read of
+    `graphitron_occurrence_lookup_key_landing` and the rendering of its keyset, as `ConditionNames`
+    owns a condition's name; the root, the inline read and the child load each call it, `RootQuery`
+    loses its lookup read, and no emitter reads through another's query.
     A `@splitQuery` child whose argument is a `@lookupKey` is loaded by `ChildLoadQuery`, the load
     binding the shared keyset `LookupKeyset`, the one the root and the narrowed inline list call,
     beside the parent's key. `ReadAdmission`'s exception `LOOKUP` and the walk's split lookup go.
