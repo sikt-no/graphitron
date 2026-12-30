@@ -120,6 +120,31 @@ here waiting on R876 names it as R876's "<title>".
 
 ## The plan, as a Mikado graph
 
+**What is left, audited against the code on 2026-12-30.** Of some 130 nodes then `open` or
+`blocked`, about 13 were done, 22 done but for a named remainder, 11 blocked on something landed,
+and 6 large; the statuses plainly wrong are corrected in place, each marked `audit 2026-12-30`. Read
+by three readers and spot-checked, not run. Four pieces free walk code and are the critical path.
+(1) "Every projection unit is the store's, and `ProjectionFlip` is gone", the R1228 session's: 4 of
+some 150 units have flipped, so it goes in one step and frees some 3200 lines. (2) The three child
+shapes the walk still loads, a path ending in a routine's rows, a pivot, and a child routed by a
+column of its parent's row: the last readers of the launchers, `BatchedRowsFragments`,
+`RootLauncherRenderer` and most of `LauncherCommands`, some 3300 lines. (3) "The walk's root read
+arm retires": no root in the examples reaches it, and what is left is its not-yet arms becoming
+throws and the arm deleted. (4) "Each group of gaps gets its stored defect", some 150 refusal sites
+in some 25 groups: the gate on the classifier, `FieldBuilder`, `BuildContext`, `TypeBuilder`,
+`GraphitronSchemaBuilder`, `GraphitronSchemaValidator` and `TenantBindingIndex`, some 16000 lines
+that do not shrink by degrees and go whole with "The generator builds no schema". Off that path,
+since they free no walk code: L8, L12, L13 and L15 to L17, "A connection's producer returns the
+connection, and its fields read it", "An input object is read once, by a reader of its own", and the
+seams. Not walk and staying, moved or reading the store: the generators of the runtime classes,
+`ConnectionRuntimeClassGenerator` the largest at some 5300 lines, so the line count of `rewrite`,
+`plan` and `render` is no measure of what is left. Still to be corrected in the text, found and not
+edited: "A one-table root owns its query" and its multi-table sibling are blocked on the order
+method, which is done; the pivot's fetcher node says no store piece exists, and `PivotQuery` and
+`PivotUnitEmitter` do; "Every child read the walk still loads" names exclusions that are deleted;
+routine writes are rendered by the store already, the R876 refusal codes and the flip of the leaf
+being what is left.
+
 The goal is the root. A child is a prerequisite discovered by trying; a node is `open` when it can
 be worked, `blocked` on the node it names, or `done`, and a branch heading says what holds when the
 branch is done. A node is a claim, a status and at most two sentences. Whoever picks a node up
@@ -229,7 +254,7 @@ condition its occurrence and table (`graphitron_occurrence_condition_signature`)
   discriminator alias and the result-key prefix are declared on the store's side and the walk's and
   held equal by tests; a writer and its reader read one declaration, and a batched field's key
   columns stop being chosen by `case "<field>"` string labels.
-* **The first seam stated this way is the order method's** `blocked`, on "An order is one emitted method, called by the root's helper and by a child's query". Its subject is the
+* **The first seam stated this way is the order method's** `done` (audit 2026-12-30: `OrderMethodEmitter.className` and `methodName` are the one naming function, called by `OrderDispatchEmitter` and `GeneratedUnits`), on "An order is one emitted method, called by the root's helper and by a child's query". Its subject is the
   `@order` on its table, and the store's root helper and child multisets call it by the name its
   subject gives it.
 
@@ -251,7 +276,7 @@ consider an sql query a private thing and each emitter should have its own").
   `EmitPlan` and `GraphitronSchemaClassGenerator` each (a node whose id reads a column is refused, so
   every such node is served by id); the
   tenant fold's node dispatch reads `graphitron_node_served_by_id`, and `NodeType.resolvable()` is gone.
-* **A read across a tenant's tables and global ones is decided in the store** `open`. A root read
+* **A read across a tenant's tables and global ones is decided in the store** `done` (audit 2026-12-30: `Query.filmHoldings` is among the multi-table roots the census has the store emit and the walk keeps no root; left, the `TENANTED` arms of `RootQuery`, out of reach). A root read
   across a tenant's tables and global ones is refused by the store already (`TENANT_READ_ACROSS_SCOPES`),
   so `RootQuery`'s `ACROSS` arm no longer arises. What is open is a root over several tables of one
   tenant: the multi-tenant example's `filmHoldings`, a union of `Film` and `Inventory`, is held back as
@@ -676,7 +701,7 @@ consider an sql query a private thing and each emitter should have its own").
     `table:` where only the primary key leads, may send the walk another way than the store, or stop
     the build with an internal error where the foreign key joins two other tables. Not looked into:
     a `@discriminator(reference:)` giving both key and table.
-  * **An order is one emitted method, called by the root's helper and by a child's query** `open`.
+  * **An order is one emitted method, called by the root's helper and by a child's query** `done` (audit 2026-12-30: its six children are done and `OrderMethodEmitter` is called by `RootReadEmitter` and `ProjectionEmitter`; `SortKeyFragments`, `OrderByFragments` and `OrderingBlock` are the walk's alone and go with it).
     It lands ahead of the root emitters' own queries, which call it. Each `@order` and
     `@defaultOrder` the store states becomes one generated `public static` method over its target table,
     hosted on a per-table `<Table>Orders` unit, returning its sort fields and the cursor fields that read
@@ -1187,13 +1212,13 @@ consider an sql query a private thing and each emitter should have its own").
       `RootFrame` is not renamed but goes with `RootQuery`.
 
 * **The walk's root read arm retires, but for the fan-out** `open`. Every root `Query` read is rendered by the emitter whose own query admits it, the walk keeping only a `@tenantFanOut` read, and each reason `RootQuery` holds a root back for that the store already refuses becomes a generator-bug throw naming the coordinate, as the lookup arms did at `c78fff42`. The example schemas hold back one tenanted read (the root censuses in `EmissionCensusTest`), and six reasons no example reaches (`POLYMORPHIC`, `JOINED_DETAIL`, `NO_ORDER`, `PIVOT`, `SORT_KEY_NOT_A_COLUMN`, `NOT_ONE_TABLE`) are each a store refusal or a shape still to state; the walk's refusals at a root are stored at `d797ae1860`. Refused by the store already, so a throw now: `PIVOT` (`PIVOT_AT_ROOT`). `SORT_KEY_NOT_A_COLUMN` is gone (`b6bd14bb59`): a root over several tables throws on a path key (`SORT_KEY_ACROSS_PARTICIPANTS`), and on one table every path key lands on a column or is refused. `JOINED_DETAIL`, `NO_ORDER` and `POLYMORPHIC` are decided each by a fact document of its case, and `NOT_ONE_TABLE`, which seven sites raise, is split before any of it throws.
-    * **A root read of a query type not named Query gets its fetcher** `open`. With `schema { query: Api }` the store states `Api.allFilms` as an emitted root read, framed, and the walk classifies no field there (`FieldBuilder` reads the query root as the type named `Query`), so no fetcher is rendered for it and the field answers nothing. Rendering each root its emitter's query admits closes it; the closure check in `TypeFetcherGenerator` skips such a root until then.
-    * **A type named like a root that the schema does not bind generates as an ordinary type** `open`. With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
+    * **A root read of a query type not named Query gets its fetcher** `done` (audit 2026-12-30: `b6998d9a8`, `BuildContext.isQueryRoot` reads the schema's binding, held by `ServedSchemaTest`; a stale comment and skip stay in `TypeFetcherGenerator.requireEveryRootFrameRendered`). With `schema { query: Api }` the store states `Api.allFilms` as an emitted root read, framed, and the walk classifies no field there (`FieldBuilder` reads the query root as the type named `Query`), so no fetcher is rendered for it and the field answers nothing. Rendering each root its emitter's query admits closes it; the closure check in `TypeFetcherGenerator` skips such a root until then.
+    * **A type named like a root that the schema does not bind generates as an ordinary type** `done` (audit 2026-12-30: `b6998d9a8`). With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
     * **A root routine read as a connection or in a chosen order is the store's** `done`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are rendered by the store's root read through the same connection and order code a table's read takes, the routine's call its FROM and the table its rows are read off what the order, seek and count read; `ROUTINE_SHAPE` is gone. `scenarios/root-routine-page` pins a page over the routine's own rows, one over the films a step reaches and an `@orderBy` read, and `RootReadEmitterRoutineTest` runs each, the catalog terminus counted over the joined chain. A faceted routine connection, whose facets the faceted fetcher would group over the bare result table, is deferred in the store as `FACETED_ROUTINE_CONNECTION_UNSUPPORTED` (Alf, 2026-12-09) and is a generator-bug throw in `RootQuery`.
     * **A root routine parameter filled from a node id's key column is the store's** `done`. `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are rendered by the store's root read, through one routine-argument query and renderer (`RoutineArgumentQuery`, `RoutineArgumentEmitter`) that the routine write shares; `ROUTINE_ARGUMENT` is gone, and a parameter the reader does not take (a built input, no fill) is a generator-bug throw, the store refusing both (`PARAMETER_MISMATCH`, `PARAMETER_UNFILLED`). The optional ids are pinned in `scenarios/argmapping-key-column`, and `RootReadEmitterRoutineTest` runs the emitted read.
     * **A root routine parameter filled from a generated scalar's component is the store's** `done`. `graphitron_argmapping_landing_deferral` exempts a call whose producer is a root `ROUTINE`, read or write alike, so `GENERATED_SCALAR_SITE_UNSUPPORTED` holds only a `@condition` and a child routine step, and the store's root read decodes the component through the shared renderer. `Query.noteAlong` in `scenarios/generated-scalar-call`, over the echoing `note_along_path`, is run by `GeneratedScalarCallExecutionTest`, which drives the store-emitted read; `Query.filmsByRoutine` is a near miss in `defects/generated-scalar-binding`, and `generatedScalar.adoc` names the query root.
     * **A root routine read filtered on another table is the store's** `done`. A routine's path step is a join, never a filter, its conditions going in its ON (Alf, 2026-12-09): `RootReadEmitter` renders each step's condition methods there beside its column pairs, so a step written as a condition alone is a join on its condition, and `ROUTINE_HOP` is gone. A condition method stated off the rows' table is a generator-bug throw: the store states a root's signature on the table its field binds, which `scenarios/root-routine-page` pins for a routine read filtered on film, on a `@reference` to language and by a `@condition`.
-    * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
+    * **A root read across a tenant's tables and global ones is emitted from the store** `done` (audit 2026-12-30: emitted, as the census has it), on "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
     * **A Query-root routine read in a tenant graph is routed** `done`. A Query-root `@routine` in a graph with a tenant column is a tenant's read whatever tables it binds, its body being opaque (`graphitron_occurrence_read_scope` states it `TENANT`), and is routed by the `@tenant` on the argument or input field carrying it: `graphitron_occurrence_tenant_named`'s marker arm and `TENANT_SITE_UNSUPPORTED` admit its call beside a root service's, and `graphitron_occurrence_connection` and the route defects take it beside the mutation root's. One with no marker is refused as `UNROUTED_ROUTINE_READ`; a mutation `@routine` keeps `ROUTINE_WRITE_TENANT_SCOPED`, and its marker stays refused. The walk's tenant fold leaves the routine's routing to the store as it does a service's (`TenantBindingIndex.storeRouted`). Pinned in `scenarios/tenant-routes` and `defects/unrouted-routine-read`, executed against two tenants in `TenantDivinedRoutingExecutionTest`. `tenant.adoc` and `tenant-scoping.adoc` still call `$tenant` the preferred form, which R1262 owns; a list-valued `@tenant` on a routine has no case yet.
     * **A Query-root routine read returning a payload is rendered from the store** `done`. A Query-root `@routine` returning an object with no table, whose one list data field re-reads a table's rows, is the store's: the routine's producer is `ROUTINE` with an `OBJECT` result, the data field a `COLUMNS` lift keyed on its table's primary key matched by name out of the routine's rows (`graphitron_occurrence_producer_lift_handed_rule.sql`, `MANY` whatever the field declares, a routine's rows being unbounded). `RoutinePayloadQuery` and `RoutinePayloadEmitter` call the routine once and capture the keys through `RoutineCaptureQuery`, which the routine write now shares, then read the table by them on the read's connection. A Query-root `@routine` is a store-owned field like a root `@service`: `classifyRootRoutineChain` is gone, and each refusal the walk gave there has a store defect. What is not rendered yet is refused: several re-reading fields, a payload in a list, a field beside the data field, a re-read walking past its table (`ROUTINE_READ_*`), a single data field (`MANY_KEYS_INTO_ONE`), a connection (`CONNECTION_UNDER_HANDED_RESULT`). Pinned in `scenarios/root-routine-payload`, `defects/routine-read-payload` and `scenarios/tenant-routes`, run by `RoutinePayloadExecutionTest` and sakila's `Query.actorFilmsPayload`. The walk going silent on these reads took `list-order-not-unique` and `connection-order-not-unique` with it, so both rules moved whole to the store as engine lint statements over `sql_row_key` (Alf, 2026-12-13), `FieldBuilder.warnOrderNotUnique` and `OrderByResolver`'s `keyless` flag deleted: a type's `@node` key no longer silences them, as `sort-results.adoc` already said, and `#tableKey` stays outside them.
     * **A Query-root routine read reaching a discriminated table is rendered from the store** `open`, its blocker, "A discriminated root is rendered from its own query", done. A Query-root `@routine` whose `@reference` path ends on a single-table discriminated interface, bare or as a connection's node (`Query.contentsViaFilm` and `Query.contentsPage` in `defects/routine-read-polymorphic-return`), is a shape the store defers for now as `POLYMORPHIC_RETURN_UNSUPPORTED`, with every interface or union a Query-root routine read returns. `RootQuery` reads the path's terminal table already, and throws on a routine read over participants a discriminator tells apart; `RootReadEmitter` renders no discriminated root, the walk's discriminated arm doing so with no routine source since the walk's routine route went. Lifting the refusal, with a scenario and an execution test, closes it.
@@ -1667,7 +1692,7 @@ consider an sql query a private thing and each emitter should have its own").
       through a routine under a parent with no primary key, a handed record whose path finds no
       start, or a source over several tables. Each is taken or refused by a stored defect, so none
       is left to the walk.
-    * **The walk's joined-table route is deleted.** `blocked`, on every node above and on "A child
+    * **The walk's joined-table route is deleted.** `open` (audit 2026-12-30: its blockers are done; still live are `JoinedTableReprojection`, `JoinedTableBound`, `resolveJoinedTableParticipant` and the joined branches of `DiscriminatedTableFragments`), on every node above and on "A child
       read inline is emitted from the store", which flips split and inline single children together
       (R1274's ruling AJ). R1274's landings 8 and 9. The re-read after a DML write is a child load
       since this item's merged step 3, and `discriminatedReentrySource` goes when its last caller
@@ -1700,7 +1725,7 @@ consider an sql query a private thing and each emitter should have its own").
         `capturedFrom`) together; to check then: that a union root or a direct root over a
         joined-table participant, as `toldSubjects`, is read rightly by whichever emitter renders
         it.
-  * **L5. A multi-table page is a narrow `UNION ALL`, then its participants' lookups** `blocked`, on
+  * **L5. A multi-table page is a narrow `UNION ALL`, then its participants' lookups** `done` (audit 2026-12-30: `ParticipantsPage.root` renders it), on
     "A root over several tables is rendered from its own query" and the participant decision in "The
     projection units are rendered from the store". An interface or union whose members live on tables of
     their own (`recognized_by = TABLE`) reads a narrow `UNION ALL`, one branch per member table, answering
@@ -1712,7 +1737,7 @@ consider an sql query a private thing and each emitter should have its own").
     list or single, is R1274's landing 7k (Alf, 2026-12-18), plugged into its keyed child page body as a
     page source, so L5 is the root's page. `PolymorphicLiftQuery`'s per-participant statements go with
     whichever lands last.
-  * **L6. The lift after a service or a write reads through the keyed derived table** `blocked`, on
+  * **L6. The lift after a service or a write reads through the keyed derived table** `open` (audit 2026-12-30: its blockers are in; the `MERGE` design is not written, and it frees no walk code), on
     L2 and "A DML write's fetcher is emitted from the store". An `UPDATE` or `DELETE` returns `idx`
     from the input's derived table. An `INSERT` cannot through `RETURNING`; `MERGE ... RETURNING`
     names the source's `idx` from PostgreSQL 17 (Alf, 2026-12-04). Tried on PostgreSQL 18.7, 2026-12-04:
@@ -1749,7 +1774,7 @@ consider an sql query a private thing and each emitter should have its own").
     only on a list, and `RootQuery`'s admission of a single-record lookup goes. The field-grain
     producer relations are R876's; this node changes what their rule assigns, and the occurrence
     readers that test `kind IN ('SELECT', 'LOOKUP')` under a child are left reading `SELECT`.
-  * **L9. A plural identifying child field is loaded** `blocked`, on L3 and L8. Every parent in the
+  * **L9. A plural identifying child field is loaded** `open` (audit 2026-12-30: child lookups are loaded; what is left is L8's relabelling), on L3 and L8. Every parent in the
     batch has the same argument list, so the loader holds it once; the statement reads the parents
     from `VALUES (idx, parent key...)`, joins the argument's keys with their positions, and orders by
     parent, then position.
@@ -1976,7 +2001,7 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       returns too; a member that is no `ID`, of a payload a class also backs, is still let through,
       as before. `scenarios/write-payload-child-connection` no longer holds `languages`, whose facts
       are in `defects/tenant-row-to-global`.
-    * **A child over participants keeps its filters, wherever its parent's keys come from** `open`,
+    * **A child over participants keeps its filters, wherever its parent's keys come from** `done` (audit 2026-12-30: `lowerParticipantFilters` is gone, and `Address.occupantsNamed` is loaded by the store and run in `BatchedChildExecutionTest`),
       held by the R1274 session and folded into the 7k node "A child over participants on tables of
       their own is one narrow `UNION ALL` page per parent" on 2026-12-29, the getter being one case
       of a hole that page closes. Found by the R1274 session, read off a scratch fact document and
@@ -2099,7 +2124,7 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       table ignored. Not looked at in generated code: an unknown collation, a doubled argMapping at
       a root `@routine` and in a `@service`, a scalar `@reference` along a to-many key, an interface
       with an implementer without `@table`.
-    * **Each group of gaps gets its stored defect** `open`, held by no session, a node per group as
+    * **Each group of gaps gets its stored defect** `open`, held by the sidekick from 2026-12-30 after its reads off the parent (the gate on the classifier, see the audit at the head of the graph; the line numbers below have drifted), a node per group as
       it is taken; (p) marks a site partly covered. A primary key step is allowed only as the whole
       path, single-valued, with no condition (FB:1408(p), 1469(p), 1755(p), 5930(p), 2332; one rule
       likely closes all). `@referenceFor` (FB:2105(p), 6401, 6496; NL:551). Paths (FB:1478, 4781(p),
@@ -2263,7 +2288,7 @@ the store is not, each emitter's query being its own.
   emitted schema and the store, once the facts below exist. Whether the entity dispatch and the node
   fetcher are emitted is read from the store already; the schema class's choice of the Node resolver
   still reads the walk's node types, and the dispatch itself renders from `EntityKeyQuery`.
-  * **An enum value's ordering is read from the store** `blocked`, on the choice set's slices, which
+  * **An enum value's ordering is read from the store** `open` (audit 2026-12-30: S3 is done; `OrderByResolver` lives and goes with the walk), on the choice set's slices, which
     take it: the walk's `OrderByResolver` is its only reader of `@order` and `@index` off the schema, and
     S3 moves the readers off it. The generator reads an enum value's
     `@order` and `@index` off the schema; `graphitron_ast_order_entry`,
@@ -2429,7 +2454,7 @@ the store is not, each emitter's query being its own.
     one before this node can render it. A column of a record held by a plain Java object has no
     `graphitron_occurrence_column` row, measured 2026-12-22 with `films: [FilmRow!]!` on a class
     returning film records, so the store does not yet state which column such a field reads.
-  * **A DML write's fetcher is emitted from the store** `open`. The store states the write
+  * **A DML write's fetcher is emitted from the store** `done` (audit 2026-12-30: `INSERT`, `UPDATE` and `DELETE` are `StoreOwnedField` and rendered by `InsertEmitter`, `UpdateEmitter` and `DeleteEmitter`, the walk's DML leaves gone; the nodes nested below are follow-ups with statuses of their own and no part of the flip). The store states the write
     (`graphitron_occurrence_producer_write`) and has no DML emitter; it releases "A write payload's
     union carrier generates" and "A multi-row write returning a list emits a list". Its transaction
     body renders each companion the store states for the write: an `@outbox` begin message before
@@ -2607,7 +2632,7 @@ the store is not, each emitter's query being its own.
       which had grown past the union depth ceiling. The right read is "A read across a tenant's
       tables and global ones is decided in the store".
     * **An `@asConnection` list under a tenant's row over a global table runs on the key with no
-      tenant** `open`, held by the sidekick after P3, with a record an `@externalField` hands
+      tenant** `done` (audit 2026-12-30: `f87bf1c32`), held by the sidekick after P3, with a record an `@externalField` hands
       over, which starts as the refused payload fields do and is not judged. Ruled by Alf on
       2026-12-29 ("3. Ja"): both are run against a database per tenant, and refused where they
       read wrong. Such a list gets its
@@ -2659,7 +2684,7 @@ the store is not, each emitter's query being its own.
     2026-12-07): the walk's count and facets closures capture the producer's `dsl` wherever the
     `ConnectionKey` has parts, so this node takes a connection below a vouched entity over from the walk
     on the `INHERIT` connection the store already states for it.
-* **A multi-row write returning a list emits a list** `blocked`, on "A DML write's fetcher is
+* **A multi-row write returning a list emits a list** `done` (audit 2026-12-30: `DeleteEmitter` fetches a `Result` where the write is of many, held by `write-count.graphqls` and `delete-write.graphqls`; read in the code, not run), on "A DML write's fetcher is
   emitted from the store": the walk is not fixed (Alf, 2026-12-03). The generator accepts a multi-row
   `DELETE` or `UPDATE` whose field returns a list of node ids and emits Java that does not compile:
   the rows the statement returns are read with `fetchOne` into a `List<String>`, so javac stops with
@@ -2677,7 +2702,7 @@ the store is not, each emitter's query being its own.
   `fetch` with the encoder mapped over every returned row is the shape. When it lands,
   `scenarios/write-hands` gains this delete and pins `matches = MANY` handing `MANY`, which no
   generating scenario states today.
-* **A write payload's union carrier generates, and its document is a scenario again** `blocked`, on
+* **A write payload's union carrier generates, and its document is a scenario again** `open` (audit 2026-12-30: the DML family is in; `undecided/write-payload-member.graphqls` is still undecided), on
   "`TypeFetcherGenerator` reads the store, one family of field at a time", its DML write family.
   `undecided/write-payload-member.graphqls` states the sources the store gives a field of a root
   write's payload typed as a union of tables, each member reached from the written rows; the
@@ -2685,7 +2710,7 @@ the store is not, each emitter's query being its own.
   document went to `undecided` by ruling (Alf, 2026-11-13), the folder's ceiling raised once for
   it. When the DML write family of `TypeFetcherGenerator` reads the store, the carrier generates
   from those sources, the document moves back to `scenarios` and the ceiling comes down.
-* **The entity dispatch's tenant routing is read from the store** `blocked`, on R876's "The tenant column and the session hook signature are captured".
+* **The entity dispatch's tenant routing is read from the store** `open` (audit 2026-12-30: the facts it waits for exist, `graphitron_tenant_column_rule.sql` and `TenantColumnAgreementTest`, R876's node being the stale one), on R876's "The tenant column and the session hook signature are captured".
   `EntityTenantRouting` is filled from the walk's tenant fold over `EntityResolutionBuilder`'s map,
   paired with the store's keys by field list, a disagreement failing the build; filled from the
   store, `EntityResolutionBuilder`, `TenantBinding.EntityRepBound` and the fold's entity arm go
@@ -2697,7 +2722,7 @@ the store is not, each emitter's query being its own.
   reads directly and so defers; that deferral and the walk's root refusals, each stored at the
   call's fills, go with the walk's root routine path. A path through a list above an array
   parameter's last step stays the store's `ROUTINE_ARGUMENT_PATH_UNSUPPORTED`.
-* **A node id's key columns are read from the store alone** `open`. Two routes state which key
+* **A node id's key columns are read from the store alone** `done` (audit 2026-12-30: all four children are done and `ResolvedKeyProjections` and `KeyProjectionRelation` are gone). Two routes state which key
   columns a node id carries: the intent chain, `intent_resolved_node_key_projection` read by
   `ResolvedKeyProjections` into `KeyProjectionCommands` and on to `KeyProjectionRelation`,
   `ProjectedKeyReads` and `ProjectedKeyHost`, and the store's
