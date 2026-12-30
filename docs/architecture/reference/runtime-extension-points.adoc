@@ -346,7 +346,18 @@ payload re-reads included, hands out the connection in autocommit. Under
 `CommitPolicy.ROLLBACK_ONLY` the field's first acquisition starts the
 operation's discarded transaction instead, so a transaction the service opens
 is a savepoint inside it: dev commits and rolls back as production does, and
-still leaves nothing behind (Alf, 2026-11-18).
+still leaves nothing behind (Alf, 2026-11-18). One difference is left: such a
+savepoint cannot have an isolation level of its own, so a service that asks for
+another than the connection's is refused in dev and served in production.
+
+What a service asks of a transaction it opens, jOOQ's `Readonly` and `Isolation`,
+the provider gives or refuses, never ignores
+(xref:../../manual/reference/runtime-api.adoc#transaction-properties[Read-only and isolation]).
+On PostgreSQL it sends them as `SET TRANSACTION` in the scope it has just opened,
+which ends them with that scope, a savepoint included, so the connection carries
+nothing from one transaction to the next. The database decides whether an open
+transaction has the isolation level asked for. On another database, and for a
+property it does not know, it refuses before any call on the connection.
 
 A field reported as successful has committed, and a field that rolled back is
 never shown with a value: a field that rolled back because of an error under it

@@ -27,14 +27,14 @@ import java.util.List;
  * reimplemented from scratch over the pinned connection.
  *
  * <h2>Commit policy is the one axis</h2>
- * The provider governs only mutation transactions: each mutation field's shipped
- * {@code dsl.transactionResult(...)} opens a writable transaction through this provider. Query
- * operations run in autocommit and never reach it. {@code CommitPolicy} is global provider
+ * Two kinds of transaction reach the provider: the ones graphitron opens for mutation fields, which
+ * write, and the ones a {@code @service} opens itself on the context it was handed, a Query field's
+ * included. Graphitron's own reads run in autocommit and never reach it. {@code CommitPolicy} is global provider
  * configuration, never site-declared: {@code COMMIT} persists a successful top-level transaction; {@code ROLLBACK_ONLY}
  * (the dev-execution mode) defers one operation transaction across field settles, savepoint-scoping each
  * field, so the read-back that follows a field's early commit, and every later field, observes the
  * uncommitted write, and the whole transaction is discarded by {@code PinnedConnection#release} at operation
- * completion. A site opens a transaction to write; it does not get to choose
+ * completion. A site opens a transaction; it does not get to choose
  * commit-versus-rollback. Session identity stays orthogonal: the provider knows nothing about
  * hooks, handles, or payloads, and identity survives settles because the mount ran in autocommit
  * as its own committed transaction, not because anything here defends it. What it does run is what
@@ -47,6 +47,24 @@ import java.util.List;
  * connection graphitron holds. The two surviving {@code getAutoCommit()} reads interrogate state
  * graphitron itself asserted ({@code begin}'s deferred-rollback reopen guard, and
  * {@code PinnedConnection.release}'s open-transaction detection), never a mode to preserve.
+ *
+ * <h2>Properties are set on the transaction, never on the connection</h2>
+ * jOOQ leaves the read-only and isolation properties a caller passes to {@code transactionResult} to
+ * the provider, so one that did not read them would hand out an ordinary transaction in silence.
+ * {@code begin} reads them once into {@code Asked}, before any call on the connection, and refuses
+ * there what it cannot carry out: any property on a database other than PostgreSQL, and a property it
+ * does not know, the interface being open. The rest is sent as {@code SET TRANSACTION} in the scope
+ * just recorded, which PostgreSQL ends with that scope, a savepoint included, so nothing is captured,
+ * put back or left behind. The isolation level is sent first, before the step's message, PostgreSQL
+ * taking a level only before a transaction's first statement; read-only is sent after it, so the
+ * message can still be written. PostgreSQL itself decides whether an open transaction has the level
+ * asked for. Of several levels in one call jOOQ hands on the first alone, so the provider never sees
+ * that there were more. The JDBC setters are not used: they outlive the transaction, throw inside an open one, and
+ * JDBC lets a driver treat read-only as a hint.
+ *
+ * <p>jOOQ has these properties from 3.21, and a consumer may run an older one, so the emitted class
+ * looks {@code TransactionContext.properties()} up by reflection, and knows the two properties by the
+ * names of their enums. When 3.21 becomes the minimum, {@code asked} reads them directly.
  *
  * <h2>Every close names the scope its open recorded</h2>
  * The provider keeps a stack of open scopes: the outermost one, a {@code TopLevel} transaction or (under
@@ -150,6 +168,9 @@ public final class GraphitronTransactionProviderGenerator {
     private static final ClassName LIST = ClassName.get("java.util", "List");
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
     private static final ClassName OBJECTS = ClassName.get("java.util", "Objects");
+    private static final ClassName STATEMENT = ClassName.get("java.sql", "Statement");
+    private static final ClassName METHOD = ClassName.get("java.lang.reflect", "Method");
+    private static final ClassName SQL_DIALECT = ClassName.get("org.jooq", "SQLDialect");
 
     /** The nested interface a step run as each outermost transaction opens and closes is. */
     private static final String OUTERMOST_STEP_INTERFACE_NAME = no.sikt.graphitron.emit.OwnedScope.OUTERMOST_STEP_INTERFACE_NAME;
@@ -174,6 +195,8 @@ public final class GraphitronTransactionProviderGenerator {
         var scopeDeque = ParameterizedTypeName.get(DEQUE, scope);
         var stepType = self.nestedClass(OUTERMOST_STEP_INTERFACE_NAME);
         var autocommitWrites = self.nestedClass("AutocommitWrites");
+
+        var asked = self.nestedClass("Asked");
 
         var connectionField = FieldSpec.builder(CONNECTION, "connection", Modifier.PRIVATE, Modifier.FINAL).build();
         var policyField = FieldSpec.builder(commitPolicy, "commitPolicy", Modifier.PRIVATE, Modifier.FINAL).build();
@@ -403,6 +426,8 @@ public final class GraphitronTransactionProviderGenerator {
             .addModifiers(Modifier.PUBLIC)
             .returns(void.class)
             .addParameter(TRANSACTION_CONTEXT, "ctx")
+            .addComment("Refused here, before any call on the connection, where the answer is known.")
+            .addStatement("$T asked = asked(ctx)", asked)
             .addStatement("boolean outermostScope = scopes.isEmpty()")
             .addStatement("$T opened", scope)
             .beginControlFlow("try")
@@ -411,6 +436,11 @@ public final class GraphitronTransactionProviderGenerator {
             .addStatement("throw new $T($S, e)", DATA_ACCESS_EXCEPTION, "Could not begin transaction")
             .endControlFlow()
             .addStatement("ctx.data($L, opened)", SCOPE_KEY)
+            .beginControlFlow("if (asked.isolation() != null)")
+            .addComment("The database takes a level only before the transaction's first statement, so ahead of")
+            .addComment("the step. The scope is recorded, so jOOQ's rollback of it follows a refusal.")
+            .addStatement("isolate(asked.isolation(), outermostScope)")
+            .endControlFlow()
             .beginControlFlow("if (outermostScope && outermost != null)")
             .addComment("The scope records the step it began, so its close reports to that step whatever is")
             .addComment("installed by then. Recorded first, so a throw here is followed by jOOQ's rollback of")
@@ -418,9 +448,127 @@ public final class GraphitronTransactionProviderGenerator {
             .addStatement("opened.step = outermost")
             .addStatement("outermost.outermostBegun($T.using(ctx.configuration()))", DSL)
             .endControlFlow()
+            .beginControlFlow("if (asked.readOnly())")
+            .addComment("Last, so the step could write.")
+            .beginControlFlow("try")
+            .addStatement("set($S)", "READ ONLY")
+            .nextControlFlow("catch ($T e)", SQL_EXCEPTION)
+            .addStatement("throw new $T($S, e)", DATA_ACCESS_EXCEPTION,
+                "Could not make the transaction read-only, as Readonly.READONLY asks")
+            .endControlFlow()
+            .endControlFlow()
             .addJavadoc("Opens the outermost scope on an empty stack, and a savepoint on any other. Once an\n"
                 + "outermost scope is recorded, the installed step's {@code outermostBegun} runs in it, and\n"
-                + "the scope keeps the step, so its close reports to the step that began it.\n")
+                + "the scope keeps the step, so its close reports to the step that began it. The isolation\n"
+                + "level the caller asked for is set before the step, and read-only after it; both end with\n"
+                + "the scope. What cannot be given throws, and nothing of the caller's has run.\n")
+            .build();
+
+        var askedType = TypeSpec.recordBuilder("Asked")
+            .addModifiers(Modifier.PRIVATE)
+            .recordConstructor(MethodSpec.constructorBuilder()
+                .addParameter(String.class, "isolation")
+                .addParameter(boolean.class, "readOnly")
+                .build())
+            .addJavadoc("What a caller asked of the transaction it opens: an isolation level by the name of its\n"
+                + "jOOQ constant, or {@code null} for none, and whether it is read-only.\n")
+            .build();
+
+        var propertiesField = FieldSpec.builder(METHOD, "PROPERTIES", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+            .initializer("lookUpProperties()")
+            .addJavadoc("{@code TransactionContext.properties()}, or {@code null} on a jOOQ older than 3.21, whose\n"
+                + "callers have no property to pass. Looked up by reflection so this class compiles and runs\n"
+                + "on both.\n")
+            .build();
+
+        var lookUpProperties = MethodSpec.methodBuilder("lookUpProperties")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(METHOD)
+            .beginControlFlow("try")
+            .addStatement("return $T.class.getMethod($S)", TRANSACTION_CONTEXT, "properties")
+            .nextControlFlow("catch ($T olderThanTheProperties)", NoSuchMethodException.class)
+            .addStatement("return null")
+            .endControlFlow()
+            .build();
+
+        var askedMethod = MethodSpec.methodBuilder("asked")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(asked)
+            .addParameter(TRANSACTION_CONTEXT, "ctx")
+            .addStatement("$T isolation = null", String.class)
+            .addStatement("boolean readOnly = false")
+            .beginControlFlow("if (PROPERTIES == null)")
+            .addStatement("return new $T(isolation, readOnly)", asked)
+            .endControlFlow()
+            .addStatement("$T<?> properties", Iterable.class)
+            .beginControlFlow("try")
+            .addStatement("properties = ($T<?>) PROPERTIES.invoke(ctx)", Iterable.class)
+            .nextControlFlow("catch ($T e)", ReflectiveOperationException.class)
+            .addStatement("throw new $T($S, e)", DATA_ACCESS_EXCEPTION,
+                "Could not read which properties the transaction was asked for")
+            .endControlFlow()
+            .beginControlFlow("for ($T property : properties)", Object.class)
+            .addStatement("$T name = property instanceof $T<?> e ? e.getDeclaringClass().getName() + $S + e.name()"
+                + " : property.getClass().getName()", String.class, Enum.class, ".")
+            .beginControlFlow("if (ctx.dialect().family() != $T.POSTGRES)", SQL_DIALECT)
+            .addStatement("throw new $T($S + name + $S + ctx.dialect() + $S)", DATA_ACCESS_EXCEPTION,
+                "The transaction was asked for ", ", which Graphitron can give on PostgreSQL only, and this is ",
+                ". Open it without the property.")
+            .endControlFlow()
+            .beginControlFlow("if (name.equals($S))", "org.jooq.Readonly.READONLY")
+            .addStatement("readOnly = true")
+            .nextControlFlow("else if (name.startsWith($S))", "org.jooq.Isolation.")
+            .addStatement("isolation = name.substring($S.length())", "org.jooq.Isolation.")
+            .nextControlFlow("else")
+            .addStatement("throw new $T($S + name + $S)", DATA_ACCESS_EXCEPTION,
+                "The transaction was asked for ", ", a property Graphitron does not know how to give."
+                    + " Open it without the property.")
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return new $T(isolation, readOnly)", asked)
+            .addJavadoc("Reads what {@code ctx}'s caller asked for, refusing what cannot be given on any scope.\n"
+                + "The two properties are known by name, since a jOOQ older than 3.21 has neither type.\n")
+            .build();
+
+        var isolate = MethodSpec.methodBuilder("isolate")
+            .addModifiers(Modifier.PRIVATE)
+            .returns(void.class)
+            .addParameter(String.class, "isolation")
+            .addParameter(boolean.class, "outermostScope")
+            .beginControlFlow("try")
+            .addStatement("set($S + isolation.replace('_', ' '))", "ISOLATION LEVEL ")
+            .nextControlFlow("catch ($T e)", SQL_EXCEPTION)
+            .addStatement("$T asked = $S + isolation + $S", String.class,
+                "The transaction was asked for Isolation.", ", and ")
+            .beginControlFlow("if (!$S.equals(e.getSQLState()))", "25001")
+            .addStatement("throw new $T(asked + $S, e)", DATA_ACCESS_EXCEPTION, "the database refused it")
+            .endControlFlow()
+            .beginControlFlow("if (outermostScope)")
+            .addComment("Outermost and still inside a transaction: only the discarded one of dev mode.")
+            .addStatement("throw new $T(asked + $S, e)", DATA_ACCESS_EXCEPTION,
+                "the dev mode that discards every write runs it inside the operation's one transaction, which has"
+                    + " another level. It is given where writes are committed.")
+            .endControlFlow()
+            .addStatement("throw new $T(asked + $S, e)", DATA_ACCESS_EXCEPTION,
+                "it was opened inside a transaction that has another level. The level is set where the outermost"
+                    + " transaction opens; on a mutation field, the method opens that itself where its @service says"
+                    + " transactionControl: SERVICE.")
+            .endControlFlow()
+            .addJavadoc("Sets the isolation level of the open transaction. PostgreSQL takes the level the\n"
+                + "transaction already has anywhere, and any level before its first statement; otherwise it\n"
+                + "refuses with SQLState {@code 25001}, which is said in the caller's terms.\n")
+            .build();
+
+        var set = MethodSpec.methodBuilder("set")
+            .addModifiers(Modifier.PRIVATE)
+            .returns(void.class)
+            .addParameter(String.class, "mode")
+            .addException(SQL_EXCEPTION)
+            .beginControlFlow("try ($T statement = connection.createStatement())", STATEMENT)
+            .addStatement("statement.execute($S + mode)", "SET TRANSACTION ")
+            .endControlFlow()
+            .addJavadoc("Sets a mode of the innermost open scope, which ends with it: a savepoint's release and\n"
+                + "its rollback both give the enclosing transaction its own mode back.\n")
             .build();
 
         var close = MethodSpec.methodBuilder("close")
@@ -697,7 +845,7 @@ public final class GraphitronTransactionProviderGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(TRANSACTION_PROVIDER)
             .addJavadoc("Custom jOOQ {@link $T} over one pinned connection: the one seam every\n"
-                + "mutation transaction boundary routes through. Reimplemented from scratch (jOOQ's\n"
+                + "transaction boundary on that connection routes through. Reimplemented from scratch (jOOQ's\n"
                 + "{@code DefaultTransactionProvider} is {@code final} on commit) so\n"
                 + "{@link CommitPolicy#ROLLBACK_ONLY} can suppress a commit. See\n"
                 + "{@code GraphitronTransactionProviderGenerator} for the full contract.\n", TRANSACTION_PROVIDER)
@@ -706,8 +854,10 @@ public final class GraphitronTransactionProviderGenerator {
             .addType(topLevelType)
             .addType(savepointedType)
             .addType(stepInterface)
+            .addType(askedType)
             .addType(autocommitWritesType)
             .addField(scopeKeyField)
+            .addField(propertiesField)
             .addField(connectionField)
             .addField(policyField)
             .addField(autocommitWriteField)
@@ -723,6 +873,10 @@ public final class GraphitronTransactionProviderGenerator {
             .addMethod(onOutermost)
             .addMethod(afterCommit)
             .addMethod(warningAutocommitWrites)
+            .addMethod(askedMethod)
+            .addMethod(lookUpProperties)
+            .addMethod(isolate)
+            .addMethod(set)
             .addMethod(open)
             .addMethod(nest)
             .addMethod(end)

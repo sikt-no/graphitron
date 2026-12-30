@@ -151,6 +151,13 @@ type Mutation {
             method: "readInATransaction"
         }, transactionControl: SERVICE)
         @outbox(event: "OwnRead", argMapping: "marker: marker")
+    # So does one the service asks to be read-only: the message is written before it is.
+    beginOwnReadOnly(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "readInAReadOnlyTransaction"
+        }, transactionControl: SERVICE)
+        @outbox(event: "OwnReadOnly", argMapping: "marker: marker")
     # A transaction opened inside another is a savepoint in it, and gets no message of its own.
     beginOwnNested(marker: String!): String
         @service(service: {

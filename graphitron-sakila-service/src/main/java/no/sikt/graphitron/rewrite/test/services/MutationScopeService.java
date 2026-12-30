@@ -216,6 +216,16 @@ public final class MutationScopeService {
     }
 
     /**
+     * Opens a transaction of its own asked to be read-only and serializable, and answers what the
+     * database says it is.
+     */
+    public static String readInAReadOnlyTransaction(DSLContext dsl, String marker) {
+        return dsl.transactionResult(tx -> DSL.using(tx).fetchValue("show transaction_read_only")
+            + " " + DSL.using(tx).fetchValue("show transaction_isolation"),
+            org.jooq.Readonly.READONLY, org.jooq.Isolation.SERIALIZABLE);
+    }
+
+    /**
      * Rolls its first transaction back, then commits two: a begin message is written again in the
      * transaction after one that rolled back, and a continuation in each after one that committed.
      */

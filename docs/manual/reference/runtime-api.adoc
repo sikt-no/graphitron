@@ -245,6 +245,16 @@ Every context Graphitron creates over a leased connection is derived from it, so
 
 A `TransactionListener` on the base sees the transactions code opens with `transaction(...)`, savepoints included; it does not see the transaction Graphitron opens for a mutation field.
 
+[#transaction-properties]
+*Read-only and isolation.* On PostgreSQL, with jOOQ 3.21 or later, `transaction(...)` and `transactionResult(...)` on a context Graphitron created over a leased connection take jOOQ's `Readonly` and `Isolation` properties:
+
+[source,java]
+----
+var report = ctx.transactionResult(tx -> balances(tx.dsl()), Readonly.READONLY, Isolation.SERIALIZABLE);
+----
+
+`READONLY` works in any transaction you open and ends with it. An isolation level is set where the outermost transaction opens: in a Query field's `@service`, or in a mutation field's under `transactionControl: SERVICE`. Inside a transaction that is already open you can only ask for the level it has, which in dev mode, where the whole operation is one discarded transaction, is the connection's own. A request that cannot be met throws a `DataAccessException` before your code runs, and on another database every request does. Of several isolation levels in one call, jOOQ itself keeps the first and drops the rest. On the escape hatch the transaction provider is your own, and jOOQ's default one sets the properties on the connection.
+
 [#session-handle]
 === Reading the session handle from a context: `Graphitron.sessionHandle(ctx)`
 

@@ -4,8 +4,11 @@ import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.jooq.DSLContext;
+import org.jooq.Isolation;
+import org.jooq.Readonly;
 import org.jooq.SQLDialect;
 import org.jooq.TransactionContext;
+import org.jooq.TransactionProperty;
 import org.jooq.TransactionProvider;
 import org.jooq.impl.DSL;
 import org.jooq.exception.DataAccessException;
@@ -67,6 +70,8 @@ class GraphitronTransactionProviderGeneratorTest {
     private SQLException autoCommitOffFailure;
     /** When set, the fake connection throws this once from {@code setAutoCommit(true)}, after recording it. */
     private SQLException autoCommitOnFailure;
+    /** When set, the fake connection throws this from a statement, after recording it. */
+    private SQLException statementFailure;
     /**
      * The contexts of the scopes the direct-invocation helpers opened, innermost first: a
      * successful {@code begin} pushes a fresh context, a successful {@code commit} pops it, a failed
@@ -103,6 +108,7 @@ class GraphitronTransactionProviderGeneratorTest {
         savepointFailure = null;
         autoCommitOffFailure = null;
         autoCommitOnFailure = null;
+        statementFailure = null;
         openContexts.clear();
     }
 
@@ -1032,6 +1038,140 @@ class GraphitronTransactionProviderGeneratorTest {
         }
     }
 
+    // --- the properties a caller asks for ----------------------------------------------------------
+    //
+    // jOOQ hands them to the provider and does nothing with them itself, so they go through
+    // transactionResult: what is pinned is that a caller's request reaches the database or throws.
+
+    /** A property no jOOQ version has, as the open interface allows. */
+    private enum Unheard implements TransactionProperty { OF }
+
+    @Test
+    void readOnly_isSetInTheOpenedTransaction_andLeavesNothingToPutBack() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+
+        jooqOver(fakeConnection(), provider).transactionResult(tx -> events.add("body"), Readonly.READONLY);
+
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "SET TRANSACTION READ ONLY", "body", "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void eachIsolationLevel_isSpelledAsTheDatabaseSpellsIt() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        for (Isolation level : Isolation.values()) {
+            dsl.transactionResult(tx -> 1, level);
+        }
+
+        assertThat(events).filteredOn(e -> e.startsWith("SET")).containsExactlyInAnyOrder(
+            "SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED", "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
+            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ", "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+    }
+
+    @Test
+    void theLevelGoesAheadOfTheStep_andReadOnlyAfterIt() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        install(provider, step());
+
+        jooqOver(fakeConnection(), provider)
+            .transactionResult(tx -> events.add("body"), Readonly.READONLY, Isolation.SERIALIZABLE);
+
+        assertThat(events).as("a level is refused after a statement, and the step writes").containsExactly(
+            "setAutoCommit:false", "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE", "begun",
+            "SET TRANSACTION READ ONLY", "body", "commit", "setAutoCommit:true", "closed:true");
+    }
+
+    @Test
+    void aNestedScope_asksWithinItsSavepoint() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+
+        jooqOver(fakeConnection(), provider).transactionResult(outer ->
+            outer.dsl().transactionResult(inner -> events.add("body"), Readonly.READONLY));
+
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "SET TRANSACTION READ ONLY", "body", "releaseSavepoint:sp1",
+            "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void anotherDatabase_refusesBeforeAnyCallOnTheConnection() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider, SQLDialect.H2);
+
+        for (TransactionProperty property : List.of(Readonly.READONLY, Isolation.SERIALIZABLE, Unheard.OF)) {
+            assertThatThrownBy(() -> dsl.transactionResult(tx -> events.add("body"), property))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining(property.toString()).hasMessageContaining("PostgreSQL only")
+                .hasMessageContaining("H2");
+        }
+
+        assertThat(events).isEmpty();
+        dsl.transactionResult(tx -> events.add("body"));
+        assertThat(events).as("a transaction asking for nothing runs as ever")
+            .containsExactly("setAutoCommit:false", "body", "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void aPropertyItDoesNotKnow_isRefusedBeforeAnyCallOnTheConnection() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+
+        assertThatThrownBy(() -> jooqOver(fakeConnection(), provider)
+                .transactionResult(tx -> events.add("body"), Unheard.OF))
+            .isInstanceOf(DataAccessException.class)
+            .hasMessageContaining(Unheard.class.getName() + ".OF");
+
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    void aLevelTheEnclosingTransactionDoesNotHave_isRefusedInTheCallersTerms_andTheEnclosingOneGoesOn() throws Throwable {
+        var refused = new SQLException("SET TRANSACTION ISOLATION LEVEL must not be called in a subtransaction", "25001");
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        statementFailure = refused;
+
+        jooqOver(fakeConnection(), provider).transactionResult(outer -> {
+            assertThatThrownBy(() -> outer.dsl().transactionResult(inner -> events.add("body"), Isolation.SERIALIZABLE))
+                .isInstanceOf(DataAccessException.class).hasCause(refused)
+                .hasMessageContaining("Isolation.SERIALIZABLE").hasMessageContaining("transactionControl: SERVICE");
+            return 1;
+        });
+
+        assertThat(events).as("the nested scope went back to its savepoint, and nothing ran in it").containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+            "rollbackToSavepoint:sp1", "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void underRollbackOnly_theRefusalOfALevelNamesTheDevMode() throws Throwable {
+        statementFailure = new SQLException("SET TRANSACTION ISOLATION LEVEL must not be called in a subtransaction", "25001");
+        Object provider = newProvider(fakeConnection(), commitPolicyRollbackOnly);
+
+        assertThatThrownBy(() -> jooqOver(fakeConnection(), provider).transactionResult(tx -> 1, Isolation.SERIALIZABLE))
+            .isInstanceOf(DataAccessException.class).hasMessageContaining("dev mode");
+
+        assertThat(events).containsExactly("getAutoCommit", "setAutoCommit:false", "setSavepoint:sp1",
+            "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE", "rollbackToSavepoint:sp1");
+    }
+
+    @Test
+    void aFailureThatIsNoRefusalOfTheLevel_isNotExplainedAsOne() throws Throwable {
+        var lost = new SQLException("connection lost", "08006");
+        statementFailure = lost;
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        for (TransactionProperty property : List.of(Readonly.READONLY, Isolation.SERIALIZABLE)) {
+            events.clear();
+            assertThatThrownBy(() -> dsl.transactionResult(tx -> events.add("body"), property))
+                .isInstanceOf(DataAccessException.class).hasCause(lost)
+                .hasMessageContaining(property.toString()).hasMessageNotContaining("transactionControl");
+            assertThat(events).as("the opened transaction rolled back").endsWith("rollback", "setAutoCommit:true")
+                .doesNotContain("body");
+        }
+    }
+
     // --- driving helpers -------------------------------------------------------------------------
 
     private Object open(Object provider) throws Throwable {
@@ -1088,7 +1228,11 @@ class GraphitronTransactionProviderGeneratorTest {
 
     /** A jOOQ {@link DSLContext} whose transactions run through {@code provider} over {@code connection}. */
     private static DSLContext jooqOver(Connection connection, Object provider) {
-        return DSL.using(connection, SQLDialect.POSTGRES).configuration()
+        return jooqOver(connection, provider, SQLDialect.POSTGRES);
+    }
+
+    private static DSLContext jooqOver(Connection connection, Object provider, SQLDialect dialect) {
+        return DSL.using(connection, dialect).configuration()
             .derive((TransactionProvider) provider)
             .dsl();
     }
@@ -1105,6 +1249,7 @@ class GraphitronTransactionProviderGeneratorTest {
                     return data.put(args[0], args[1]);
                 }
                 if (method.getName().equals("configuration")) return configuration;
+                if (method.getName().equals("properties")) return java.util.Set.of();
                 return objectMethodOrDefault(proxy, method, args, "ctx");
             });
     }
@@ -1152,7 +1297,21 @@ class GraphitronTransactionProviderGeneratorTest {
                     if (releaseFailure != null) throw releaseFailure;
                     yield null;
                 }
+                case "createStatement" -> statement();
                 default -> objectMethodOrDefault(proxy, method, args, "connection");
+            });
+    }
+
+    /** A statement that records what it executes; {@code close} is not recorded. */
+    private java.sql.Statement statement() {
+        return (java.sql.Statement) Proxy.newProxyInstance(
+            harness.classLoader(), new Class<?>[]{java.sql.Statement.class}, (proxy, method, args) -> {
+                if (method.getName().equals("execute")) {
+                    events.add(String.valueOf(args[0]));
+                    if (statementFailure != null) throw statementFailure;
+                    return false;
+                }
+                return objectMethodOrDefault(proxy, method, args, "statement");
             });
     }
 

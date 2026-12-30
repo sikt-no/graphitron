@@ -235,6 +235,18 @@ class OutboxBeginExecutionTest {
     }
 
     @Test
+    void aTransactionAskedToBeReadOnly_isSo_andOpensWithItsBeginMessage() {
+        var marker = marker();
+        var result = execute("mutation { beginOwnReadOnly(marker: \"" + marker + "\") }");
+
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        assertThat(result.<Map<String, Object>>getData()).containsEntry("beginOwnReadOnly", "on serializable");
+        var execution = messages("OwnReadOnly", marker).getFirst().get("execution", String.class);
+        assertThat(ofExecution("Mutation.beginOwnReadOnly.begin", execution))
+            .as("the message was written before the transaction became read-only, and committed").hasSize(1);
+    }
+
+    @Test
     void aNestedTransaction_isASavepoint_andGetsNoMessageOfItsOwn() {
         var marker = marker();
         var result = execute("mutation { beginOwnNested(marker: \"" + marker + "\") }");
