@@ -34,11 +34,11 @@ SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column,
                       AND w.source_line = el.source_line AND w.source_column = el.source_column
                       AND w.stage = 'fetchers' AND w.code = 'WRITE_RESULT_HOLDS_ONLY_KEYS')
 UNION
--- A pivot whose occurrence states no source, under a type of a class a producer hands over: a member of a
--- service's object, what a @service on that object returns, or a plain object nested in either at any
--- depth. The class is found by the types the occurrence's chain has passed through. Where one is a
--- table's record that is a row handed over, as above; where none is there is no row to read a pivot off,
--- a member declared org.jooq.Record naming no table included: PIVOT_AT_ROOT.
+-- A pivot whose occurrence states no source, under a type of a class a producer hands over: under a
+-- field of its object that only a getter taking the field's arguments could answer, which is no member
+-- the store reads. The class is found by the types the occurrence's chain has passed through. Where
+-- one is a table's record that is a row handed over, as above; where none is there is no row to read a
+-- pivot off: PIVOT_AT_ROOT.
 SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column,
        CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_chain ch
                            JOIN graphitron_type_backing b

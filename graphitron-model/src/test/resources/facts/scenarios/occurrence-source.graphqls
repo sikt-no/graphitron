@@ -3,7 +3,8 @@
 # a root @routine the table its function returns. A root field with nothing else written has no
 # source. A nested field reads what its parent's producer hands back: a table record is rows of its
 # table, the field's key row's where it has one, else the record class's; a class that is no table's
-# record is an object source, a key row of kind COLUMNS still giving the field its table. A field
+# record is an object source, a key row of kind COLUMNS still giving the field its table. A member
+# of that object is read under by what it is: a table's record is rows of its table there too. A field
 # nested in a plain type reads its parent's tables, or, where its parent field writes a path, the
 # tables that path's join path lands on, and under an object source a field has none yet. A write's
 # payload holds the records of the table the write writes, as a service's payload holds the records it
@@ -86,6 +87,14 @@ type FilmBlurbHolder {
 
 type FilmBlurb { description: String }
 
+# A plain class whose film() is a FilmRecord, a record handed over inside an object.
+type FilmKeySummary {
+  label: String
+  film: FilmKeyRow
+}
+
+type FilmKeyRow { title: String }
+
 input FilmInput @table(name: "film") { title: String }
 
 type FilmInvalid @error(handlers: [{handler: DATABASE}]) { path: [String!]!, message: String! }
@@ -113,6 +122,8 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CreateFilmsPayloadService", method: "recentlyCreatedFilmsBatched"})
   filmBlurbHolder(filmId: Int!): FilmBlurbHolder
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
+  filmKeySummaries: [FilmKeySummary!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "summaries"})
 }
 
 type Mutation {
@@ -127,6 +138,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source",
     where: "coordinate NOT IN ('Query.anchor', 'FactAnchor.paymentId')", rows: """
   coordinate,                                kind
   Query.filmBlurbHolder.blurb.description,   OBJECT
+  Query.filmKeySummaries.film,               OBJECT
+  Query.filmKeySummaries.label,              OBJECT
+  Query.filmKeySummaries.film.title,         TABLE
   Film.actorRows,                            TABLE
   Film.actorRows(after:),                    TABLE
   Film.actorRows(first:),                    TABLE
@@ -172,6 +186,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
     where: "coordinate NOT IN ('Query.anchor', 'FactAnchor.paymentId')", rows: """
   coordinate,                                table_schema, table_name
   Film.actorRows,                            public,       film
+  Query.filmKeySummaries.film.title,         public,       film
   Film.actorRows(after:),                    public,       film_actor
   Film.actorRows(first:),                    public,       film_actor
   FilmActor.actorId,                         public,       film_actor
@@ -216,6 +231,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_object",
   coordinate,                               class_name,                                                   class_name_ref
   Query.filmBlurbHolder.blurb,              no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder,     no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder
   Query.filmBlurbHolder.blurb.description,  no.sikt.graphitron.rewrite.test.services.FilmBlurb,           no.sikt.graphitron.rewrite.test.services.FilmBlurb
+  Query.filmKeySummaries.film,              no.sikt.graphitron.rewrite.test.services.FilmKeySummary,      no.sikt.graphitron.rewrite.test.services.FilmKeySummary
+  Query.filmKeySummaries.label,             no.sikt.graphitron.rewrite.test.services.FilmKeySummary,      no.sikt.graphitron.rewrite.test.services.FilmKeySummary
   Query.recentlyCreatedFilmsBatched.films,  no.sikt.graphitron.rewrite.test.services.CreateFilmsPayload,  no.sikt.graphitron.rewrite.test.services.CreateFilmsPayload
   """)
 
@@ -275,6 +292,7 @@ extend schema @assertContains(relation: "graphitron_occurrence_source", rows: ""
   Query.filmDetailsBatch.filmId,             record
   Query.filmBlurbHolder.blurb,               object
   Query.filmBlurbHolder.blurb.description,   objectMember
+  Query.filmKeySummaries.film.title,         objectMemberRecord
   """)
 
 # How many tables a table source's claim names: the union's argument reads both its members'

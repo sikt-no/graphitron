@@ -15178,6 +15178,7 @@ INSERT INTO graphitron_occurrence_source_precedence VALUES
   ('record', 'TABLE', 'occurrence-depths', 80),
   ('object', 'OBJECT', 'occurrence-depths', 90),
   ('objectMember', 'OBJECT', 'occurrence-depths', 100),
+  ('objectMemberRecord', 'TABLE', 'occurrence-depths', 110),
   ('nestedCopy', 'TABLE', 'occurrence-depths', 130),
   ('nestedPath', 'TABLE', 'occurrence-depths', 140),
   ('argumentCopy', 'TABLE', 'occurrence-depths', 150),

@@ -13,7 +13,8 @@
 # and so are Inner.titles, in a plain object nested in it, and Deeper.titles, nested two levels in it.
 #
 # Stats.titles is under the object a @service on a @service's object returns, and Looked.titles under a
-# field only a getter taking its argument could answer: neither has a row, PIVOT_AT_ROOT.
+# field only a getter taking its argument could answer, whose object the store states no source for:
+# neither has a row, PIVOT_AT_ROOT.
 #
 # The near misses draw nothing: Film.single, under Query.served too, a @service returning the @table
 # type, Nested.titles, whose plain parent is Film's row, and Unreached.titles, which nothing returns.
@@ -48,7 +49,8 @@ type Summary {
   stats: Stats @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "blurbs"})
 }
 type Stats { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
-type KeyedShelf { lookup(key: String): Looked }
+type KeyedShelf { lookup(key: String): Looked byKey: Blurb }
+type Blurb { description: String }
 type Looked { titles: Titles @reference(path: [{table: "film_translation"}]) @pivot(on: "lang_code", value: "title_txt") }
 type Inventory @table(name: "inventory") {
   ref: Referred @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions", method: "filmRef"})
