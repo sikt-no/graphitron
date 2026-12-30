@@ -1014,8 +1014,7 @@ consider an sql query a private thing and each emitter should have its own").
       reads the `PIVOT` claim instead of `graphitron_result_pivot`. A fetcher answers a database
       enum by its literal when any use of its field reads such a class, or one the store states no
       binding for: `EnumLiterals.literalFields` replaces `pivotResultTypes`. `readsAny` stays for a
-      read by name, whose class nothing states, and `reads` in `valueColumnMapsToScalar` goes with
-      P4's second slice. With it, `Paths` deletes and re-inserts a join path that lands on a new
+      read by name, whose class nothing states; `valueColumnMapsToScalar` went with P4. With it, `Paths` deletes and re-inserts a join path that lands on a new
       table, also where its origin changes between written and derived, which the foreign key
       needed.
     * **P3. A pivot is rendered from the store** `done` (`c6fb5a156`, the sidekick's). An inline
@@ -1046,9 +1045,23 @@ consider an sql query a private thing and each emitter should have its own").
       (`GraphitronSchemaValidator`, "not yet supported under NestingField") and the store says
       nothing, so the walk's refusal cannot be deleted until the store states a deferral for the
       form or renders it.
-    * **P4. A pivot's author errors are stored defects** `open`. The walk's pivot refusals still
-      stop the build; each becomes a defect a stage writes, so the store's verdict alone accepts or
-      refuses a pivot, and the walk's refusals stay until all of it has landed and go together.
+    * **P4. A pivot's author errors are stored defects** `done` (`8c9934467`, the sidekick's). The
+      walk refuses no pivot the store refuses: `PivotError` with its twelve arms, the gates in
+      `FieldBuilder` and the validator's distinct-token check are gone, and nothing in `plan` was
+      touched. `PIVOT_AT_ROOT` and `PIVOT_OFF_HANDED_ROW_UNSUPPORTED` cover every pivot whose
+      occurrence has no source under a type of a class a producer hands over: nested at any depth
+      in a record a member holds, under what a `@service` on a `@service`'s object returns, and
+      under a field only a getter taking its argument could answer. One refusal stays in the walk,
+      as a deferral: a pivot over a type a `@routine` or a mutation returns too, which the store
+      accepts (`undecided/pivot-type-of-a-routine`); the type has one fetcher per field, reading
+      the routine's column off the pivot's record, so with a slot `title` and a slot `nob
+      @field(name: "TITLE")` both would read `title`. It goes with a node to be, "A type a pivot
+      and a `@routine` both return has a fetcher per producer". An `ID` slot over a value class
+      neither `Number` nor `String` is not judged by the store and is now accepted, pinned by no
+      document. Read and not run: a type no field reaches, holding itself and a `@service` field
+      of a type a pivot is in, leaves the store silent and the walk taking the type for
+      class-backed, and the generator stops on an `IllegalStateException` where a refusal stood
+      before. How it came, each becoming a defect a stage writes:
       Landed (`119043c0e`, `7c6e94a40`, `e9175eabf`): what a `@pivot`'s field, projection type and
       path say that no pivot can be, in `graphitron_pivot_entry_defect_rule.sql` at path-claims
       (`PIVOT_PROJECTION_NOT_OBJECT`, `PIVOT_WITHOUT_PATH`, `PIVOT_VOCABULARY_NOT_ENUM`, and the
@@ -1922,9 +1935,7 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       tenant's record a write or a `@service` handed over; a record an `@externalField` hands over
       has the same start and is not judged, unruled. `PIVOT_SLOT_DIRECTIVE` refuses every graphitron
       directive on a slot but `@field`. `PIVOT_OFF_HANDED_ROW_UNSUPPORTED` covers a table's record a
-      member of a service's object holds, and a plain object nested one level in it; deeper nesting
-      is still refused by the walk alone, so `PivotError.RecordBackedParent` cannot go yet, and the
-      wide source claim (`d98427b07`) did not land. `WRITE_RESULT_HOLDS_ONLY_KEYS` covers an `ID`
+      member of a service's object holds, and a plain object nested in it at any depth, since P4 (`8c9934467`). `WRITE_RESULT_HOLDS_ONLY_KEYS` covers an `ID`
       field with `@field` in a write's payload, beside `@nodeId` and in a payload a `@service`
       returns too; a member that is no `ID`, of a payload a class also backs, is still let through,
       as before. `scenarios/write-payload-child-connection` no longer holds `languages`, whose facts
