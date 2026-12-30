@@ -2281,9 +2281,19 @@ the store is not, each emitter's query being its own.
   the walk's route to them went with "A node id's key columns are read from the store alone".
   One node per family, in this
   order; each states its fields' wiring and retires its `case` arms in `TypeFetcherGenerator`:
-  * **A service field's fetcher is emitted from the store** `open`. `ServiceEmission`, `CallQuery`,
-    `CallEmitter`, `FillEmitter` and `LiftEmitter` exist; the walk's service arms go. Its fetcher calls
-    the loader, which calls the service and lifts a table-bound result through L6.
+  * **A service field's fetcher is emitted from the store** `done`, found so on 2026-12-30 by the
+    sidekick and checked in the code: `ServiceEmission.owns` holds every field the store states a
+    service fetcher for, `FieldBuilder` answers `StoreOwnedField` for a `@service`, and
+    `TypeFetcherGenerator` has no service arm. Its fetcher calls the loader, which calls the service
+    and lifts a table-bound result through L6. What of a service is still outside the store:
+    `ServiceEmission.none()`, used by the walk's own tests alone; `ProjectionCommands.ServiceKeys`
+    in `plan`, laying a service's key columns in the walk's projection unit, which goes when
+    `ProjectionFlip` does; and the node below.
+  * **The walk's record bindings are the store's type backings** `open`, held by the sidekick from
+    2026-12-30, to be charted first. `RecordBindingResolver` reads `@service` to find the class
+    behind a type, read by `TypeBuilder`, `ServiceCatalog`, `BuildContext` and the model's
+    `ProducerBinding`, `AccessorProbe` and `OutputField`; the store states the same in
+    `graphitron_type_backing`. It does not touch the projection.
   * **A routine write's fetcher is emitted from the store** `blocked`, on "Routine writes read only the
     store". `RoutineWriteQuery` and `RoutineWriteEmitter` exist.
   * **A projected child field's fetcher is emitted from the store** `blocked`, on "The projection units
