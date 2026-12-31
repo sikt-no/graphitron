@@ -2239,33 +2239,33 @@ class BuildContext {
                     + candidateHint(keyName.get(), candidates));
                 return;
             }
-            // A name the table stood on does not settle has no move from it or several, the store's
-            // NO_ROUTE_FROM_DEPARTURE or ROUTE_AMBIGUOUS, refused before the walk reads the path.
+            // The store refuses these three first where it judges the path. Under a class-backed parent
+            // it judges none yet, so the walk still answers there.
             if (fkLookup instanceof JooqCatalog.ForeignKeyLookup.Ambiguous amb) {
                 // After an earlier element of the path failed, the source stood on is stale; that
                 // element's error is the one to report.
                 if (!errors.isEmpty()) {
                     return;
                 }
-                throw new IllegalStateException("key '" + keyName.get() + "' on '" + fieldName + "' names a"
-                    + " foreign key in each of " + amb.schemas() + " that table '" + currentSourceSqlName
-                    + "' does not settle, which the store refuses as NO_ROUTE_FROM_DEPARTURE or"
-                    + " ROUTE_AMBIGUOUS before the walk reads it");
+                errors.add("key '" + keyName.get() + "' names a foreign key in each of the schemas "
+                    + amb.schemas() + ", and table '" + currentSourceSqlName + "' does not settle which;"
+                    + " schema-qualify the key so it names one");
+                return;
             }
             var f = ((JooqCatalog.ForeignKeyLookup.Resolved) fkLookup).fk();
             String fkSideTable  = f.getTable().getName();
             // A key: can schema-qualify to a foreign key in another schema than the source, so one
             // that resolves yet does not touch the table stood on is reachable from the SDL; it is
-            // the store's NO_ROUTE_FROM_DEPARTURE, refused before the walk reads the path.
+            // the store's NO_ROUTE_FROM_DEPARTURE where the store judges the path.
             if (currentSourceSqlName != null && !catalog.foreignKeyTouchesTable(f, currentSourceSqlName)) {
                 // After an earlier element of the path failed, the source stood on is stale; that
                 // element's error is the one to report.
                 if (!errors.isEmpty()) {
                     return;
                 }
-                throw new IllegalStateException("key '" + f.getName() + "' on '" + fieldName
-                    + "' does not connect to table '" + currentSourceSqlName + "', which the store"
-                    + " refuses as NO_ROUTE_FROM_DEPARTURE before the walk reads it");
+                errors.add("key '" + f.getName() + "' does not connect to table '" + currentSourceSqlName
+                    + "', where the path stands");
+                return;
             }
             String effectiveSourceSqlName = currentSourceSqlName != null ? currentSourceSqlName : fkSideTable;
             JoinConditionRef whereFilter = null;
@@ -2371,7 +2371,7 @@ class BuildContext {
      * The hop a {@code {key:}} element naming a primary key takes between two tables that both hold the
      * key's columns by name, neither of which need be the key's own: each pair is the two tables'
      * columns of one key column's name, in key order. A table lacking one of them is the store's
-     * {@code NO_ROUTE_FROM_DEPARTURE}, refused before the walk reads the path.
+     * {@code NO_ROUTE_FROM_DEPARTURE} where the store judges the path.
      */
     private void primaryKeyColumnsHop(org.jooq.UniqueKey<?> pk, String sourceSqlName, String landingSqlName,
             String fieldName, int stepIndex, JoinConditionRef whereFilter, List<JoinStep> out,
@@ -2399,10 +2399,9 @@ class BuildContext {
                 if (!errors.isEmpty()) {
                     return;
                 }
-                throw new IllegalStateException("key '" + pk.getName() + "' on '" + fieldName + "' joins on '"
-                    + keyColumn.getName() + "', which '" + sourceSqlName + "' or '" + landingSqlName
-                    + "' does not have, which the store refuses as NO_ROUTE_FROM_DEPARTURE before the walk"
-                    + " reads it");
+                errors.add("key '" + pk.getName() + "' joins on '" + keyColumn.getName() + "', which table '"
+                    + (pair.get(0).isEmpty() ? sourceSqlName : landingSqlName) + "' does not have");
+                return;
             }
             slots.add(new JoinSlot.FkSlot(pair.get(0).get(), pair.get(1).get()));
         }
