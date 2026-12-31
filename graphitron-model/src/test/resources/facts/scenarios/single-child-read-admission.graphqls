@@ -4,8 +4,8 @@
 # A single child is answered absent exactly where its read finds no row, so the store loads every one
 # off a selected row, nullable or not: Film.languageRequired and Film.language over the film's own
 # foreign key, and Film.inventoryRequired down a path to many rows, whose key reaching two rows fails at
-# run time rather than answering the first. A @pivot's row is no page the store loads, nullable or not:
-# Film.titlesRequired and Film.titles are held back (PIVOT). A nullable single child over participants a
+# run time rather than answering the first. A @pivot's row is loaded too, one aggregate record per film,
+# nullable or not: Film.titlesRequired and Film.titles read off film_translation. A nullable single child over participants a
 # discriminator tells apart, Film.content, is loaded the same way. Filtered, by an argument on the
 # shared table's column
 # (Film.contentTitled) or an argument's @condition (Film.contentByPrefix), it is loaded all the same:
@@ -54,10 +54,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_read", where: "coor
   Film.titlesRequired
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
-  coordinate,          exclusion
-  Film.titles,         PIVOT
-  Film.titlesRequired, PIVOT
+extend schema @assertEmpty(relation: "graphitron_occurrence_read_exclusion")
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift_table",
+    where: "coordinate IN ('Film.titles', 'Film.titlesRequired')", rows: """
+  coordinate,          landing_type, table_name
+  Film.titles,         Texts,        film_translation
+  Film.titlesRequired, Texts,        film_translation
   """)
 
 # The condition method each filtered child's load folds, over the shared table; the unfiltered

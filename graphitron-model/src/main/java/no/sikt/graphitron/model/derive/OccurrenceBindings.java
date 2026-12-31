@@ -61,6 +61,8 @@ public final class OccurrenceBindings {
         // The pivots and their slots before the bindings of other kinds, whose places a field gives up
         // when it becomes a slot and takes back when it stops being one.
         OccurrencePivots.write(dsl, graph);
+        // The table each lift reads off, once the pivots name the tables theirs aggregate.
+        OccurrenceLifts.writeTables(dsl, graph);
         OccurrenceNodeIds.write(dsl, graph);
         OccurrenceForeignNodeIds.write(dsl, graph);
         OccurrenceNodeIdCarriedColumns.write(dsl, graph);

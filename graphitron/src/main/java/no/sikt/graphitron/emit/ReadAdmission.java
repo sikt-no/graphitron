@@ -49,11 +49,6 @@ public final class ReadAdmission {
         /** Its rows are a routine's, deferred as a polymorphic return. */
         ROUTINE,
         /**
-         * A {@code @pivot}'s row, one record per parent aggregated over the rows its path reaches, which no
-         * page the store loads reads.
-         */
-        PIVOT,
-        /**
          * No key the parent's value is read by: no source key column is stated, off the parent's columns
          * or through a member. A parent with no primary key is keyed on its path's first key, and one
          * whose path starts with a step carrying a condition is refused; what stays here is a producer no

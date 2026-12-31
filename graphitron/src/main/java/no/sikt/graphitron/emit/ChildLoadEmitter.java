@@ -199,6 +199,9 @@ public final class ChildLoadEmitter {
         var joined = RootReadEmitter.join(declarations, tableLocals, anchor, path.hops(), load.coordinate());
         String table = joined.terminal();
         method.addCode(declarations.build());
+        if (root.selection() instanceof PageValues.Pivoted pivoted) {
+            return pivotBody(method, load, pivoted, path, names, table, anchor, joined.from(), keyType, valueType);
+        }
         var scope = ProjectionCalls.SelectionScope.of(!list);
         var slot = switch (root.selection()) {
             case PageValues.Projected projected -> projected(root, projected, names, table, scope);
@@ -206,6 +209,8 @@ public final class ChildLoadEmitter {
             case PageValues.Typed typed -> typed(root, typed, names, table, scope);
             case PageValues.OnTables ignored -> throw new IllegalStateException("Graphitron generator bug (child load): "
                 + load.coordinate() + " reads one table and selects participants on tables of their own");
+            case PageValues.Pivoted ignored -> throw new IllegalStateException("Graphitron generator bug (child load): "
+                + load.coordinate() + " aggregates a pivot's rows past the pivot's body");
         };
         method.addCode(slot.condition());
         var on = new ArrayList<CodeBlock>();
@@ -473,6 +478,50 @@ public final class ChildLoadEmitter {
         answer(method, load);
         return new RootReadEmitter.Rendered(method.build(), slot.helpers());
     }
+
+    /**
+     * A {@code @pivot}'s one record per parent ({@link PageValues.Pivoted}): each parent of the derived
+     * table joined laterally to the aggregate of the rows the pivot's path reaches from it, each selected
+     * slot the aggregate the pivot's own unit selects. An aggregate over no group answers one row
+     * whatever it reaches, so a parent no row reaches answers a record whose every slot is null, as
+     * the pivot read inline does.
+     */
+    private static RootReadEmitter.Rendered pivotBody(MethodSpec.Builder method, ChildLoadQuery.Load load,
+                                                      PageValues.Pivoted pivoted, ChildLoadQuery.Path path,
+                                                      RootReadEmitter.Names names, String table, String anchor,
+                                                      CodeBlock from, TypeName keyType, TypeName valueType) {
+        var root = load.page();
+        if (load.shape() != ChildLoadQuery.Shape.SINGLE || root.condition() != null) {
+            throw new IllegalStateException("Graphitron generator bug (child load): the store states "
+                + load.coordinate() + " a pivot read as " + load.shape() + (root.condition() != null
+                    ? " under a condition" : "") + ", where a pivot is one record per parent with no filter");
+        }
+        var on = new ArrayList<CodeBlock>();
+        for (var pair : path.correlation()) {
+            on.add(CodeBlock.of("$L.$L.eq($L.field($S, $L.$L.getDataType()))", anchor, pair.base().javaName(), INPUT,
+                pair.key().sqlName(), anchor, pair.base().javaName()));
+        }
+        var index = KeyedValues.index(INPUT);
+        var unit = names.pivotUnit(root.parentType(), root.fieldName());
+        method.addStatement("$T aggregate = $T.select($L)\n.from($L)\n.where($L)\n.asTable($S)", ANY_TABLE, DSL,
+                ProjectionCalls.pivotFromGrouped(unit, ProjectionCalls.envSelection(names.selectionOccurrences(),
+                    ProjectionCalls.SelectionScope.OWN_FIELDS), CodeBlock.of("$L", table)), from, chain(on),
+                PIVOT_AGGREGATE)
+            .addStatement("$T<$T> selectFields = new $T<>($T.asList(aggregate.fields()))", LIST, ANY_FIELD, ARRAY_LIST,
+                ClassName.get("java.util", "Arrays"))
+            .addStatement("selectFields.add($L)", index)
+            .addStatement("$T flat = dsl\n.select(selectFields)\n.from($L)\n.crossJoin($T.lateral(aggregate))\n.fetch()",
+                ParameterizedTypeName.get(RESULT, RECORD), INPUT, DSL)
+            .addStatement("$T<$T> idx = $T.field($T.name($S), $T.class)", FIELD, Integer.class, DSL, DSL,
+                KeyedValues.INDEX, Integer.class)
+            .addStatement("$T<$T, $T> out = new $T<>()", MAP, keyType, valueType, HASH_MAP)
+            .addStatement("for ($T r : flat) out.put(parents.get(r.get(idx)), r)", RECORD)
+            .addStatement("return out");
+        return new RootReadEmitter.Rendered(method.build(), List.of());
+    }
+
+    /** The alias of a pivot's per-parent aggregate, joined laterally to each parent. */
+    private static final String PIVOT_AGGREGATE = "pivot";
 
     /** The label a looked-up list's keyset index is selected under, apart from the parents' {@link KeyedValues#INDEX}. */
     private static final String KEY_INDEX = "__key__";

@@ -66,6 +66,16 @@ public final class RootReadEmitter {
         String launcherMethod(String parentType, String fieldName);
 
         ClassName projectionUnit(String typeName);
+
+        /**
+         * The unit of the {@code @pivot} field {@code fieldName} of {@code parentType}, which answers its
+         * selected slots' aggregates ({@link PivotUnitEmitter}). A read with no pivot never asks for one.
+         */
+        default ClassName pivotUnit(String parentType, String fieldName) {
+            throw new IllegalStateException("Graphitron generator bug (child load): no pivot unit is named for "
+                + parentType + "." + fieldName);
+        }
+
         ClassName selectionOccurrences();
         ClassName connectionHelper();
 

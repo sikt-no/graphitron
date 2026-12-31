@@ -46,7 +46,7 @@ public record PageValues(String coordinate, String parentType, String fieldName,
      * recognised by a discriminator, and whether the read lands as its field's type or as one of those
      * participants.
      */
-    public sealed interface Selection permits Projected, Participants, Typed, OnTables {
+    public sealed interface Selection permits Projected, Participants, Typed, OnTables, Pivoted {
         /** The types whose {@code $project} this read hands its rows to, where the store emits that projection. */
         List<String> projectedTypes();
     }
@@ -103,6 +103,22 @@ public record PageValues(String coordinate, String parentType, String fieldName,
         @Override
         public List<String> projectedTypes() {
             return participants.typed().stream().flatMap(p -> p.projectedTypes().stream()).toList();
+        }
+    }
+
+    /**
+     * The rows a {@code @pivot}'s path reaches, aggregated into one record per parent: each selected slot
+     * the aggregate {@link PivotUnitEmitter} selects through the pivot's own unit, so a parent no row
+     * reaches still answers a record, every slot null. No type's projection selects them.
+     */
+    public record Pivoted(PivotQuery.Pivot pivot) implements Selection {
+        public Pivoted {
+            Objects.requireNonNull(pivot, "pivot");
+        }
+
+        @Override
+        public List<String> projectedTypes() {
+            return List.of();
         }
     }
 

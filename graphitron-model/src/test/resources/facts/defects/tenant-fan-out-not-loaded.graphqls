@@ -1,43 +1,46 @@
 # A @tenantFanOut read the store does not load is refused at the marker, the detail naming why: only
-# the store's load runs a read once per tenant. Film.pricesFanned is a @splitQuery @pivot, one record
-# per film aggregated over its film_price rows, which the store holds back as PIVOT. The near miss,
-# Film.languagesFanned, a list off a path to a table, is loaded and so not refused. A pivot is one
-# record, not a list, so the marker is refused there as TENANT_FAN_OUT_NOT_A_LIST too; this backstop
-# would catch such a read were that lifted.
+# the store's load runs a read once per tenant. Stint.crew.members steps to stint_crew by the condition
+# crewOf alone, and stint has no primary key to key a batch of its rows by, so the read states no lift
+# and the store holds it back as KEY. The near miss, Film.languagesFanned, a list off a path to a
+# table, is loaded and so not refused. The read is nested, so the marker is refused there as
+# TENANT_FAN_OUT_NESTED_UNSUPPORTED too; this backstop would catch such a read were that lifted.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
-type Prices { NOK: Float, USD: Float }
+type StintCrew @table(name: "stint_crew") { personId: Int @field(name: "person_id") }
+type Stint @table(name: "stint") { crew: Crew }
+type Crew {
+  members: [StintCrew!]! @splitQuery @tenantFanOut
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.NestedOccurrenceFixtures", method: "crewOf"}}])
+}
 
 type Language @table(name: "language") { name: String }
 
 type Film @table(name: "film") {
-  pricesFanned: Prices @splitQuery @tenantFanOut
-    @reference(path: [{table: "film_price"}]) @pivot(on: "currency_code", value: "amount")
   languagesFanned: [Language!]! @tenantFanOut @reference(path: [{table: "language"}])
 }
 
-type Query { films: [Film!]! }
+type Query { stints: [Stint!]!, films: [Film!]! }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_fan_out", rows: """
   coordinate
   Film.languagesFanned
-  Film.pricesFanned
+  Stint.crew.members
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_read_exclusion", rows: """
-  coordinate,        exclusion
-  Film.pricesFanned, PIVOT
+  coordinate,         exclusion
+  Stint.crew.members, KEY
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code = 'TENANT_FAN_OUT_NOT_LOADED'", rows: """
   code,                      coordinate
-  TENANT_FAN_OUT_NOT_LOADED, Film.pricesFanned
+  TENANT_FAN_OUT_NOT_LOADED, Crew.members
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail",
     where: "code = 'TENANT_FAN_OUT_NOT_LOADED'", rows: """
   code,                      detail
-  TENANT_FAN_OUT_NOT_LOADED, PIVOT
+  TENANT_FAN_OUT_NOT_LOADED, KEY
   """)

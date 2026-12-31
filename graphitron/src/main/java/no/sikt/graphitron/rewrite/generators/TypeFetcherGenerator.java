@@ -1053,6 +1053,12 @@ public class TypeFetcherGenerator {
             }
 
             @Override
+            public ClassName pivotUnit(String parentType, String fieldName) {
+                var unit = units.pivotUnit(parentType, fieldName);
+                return ClassName.get(unit.packageName(), unit.simpleName());
+            }
+
+            @Override
             public ClassName selectionOccurrences() {
                 var unit = units.selectionOccurrences();
                 return ClassName.get(unit.packageName(), unit.simpleName());

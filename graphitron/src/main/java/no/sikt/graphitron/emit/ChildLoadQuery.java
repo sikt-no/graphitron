@@ -446,6 +446,7 @@ public final class ChildLoadQuery {
         var lookups = target ? Map.<String, List<LookupKeyset.LookupArg>>of() : LookupKeyset.read(store);
         var orders = OrderDispatchQuery.read(store);
         var facets = ConnectionFacetsQuery.read(store);
+        var pivots = target ? Map.<String, PivotQuery.Pivot>of() : PivotQuery.read(store);
         var o = GRAPHITRON_OCCURRENCE;
         var f = GRAPHITRON_FIELD;
         var res = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
@@ -626,7 +627,9 @@ public final class ChildLoadQuery {
                 // its rows carrying their type's name.
                 // A re-read landing as an interface bound to its table with no discriminator selects its
                 // rows as the one participant the table holds, the only member such an interface has.
+                // A @pivot's rows are aggregated into its slots, one record per parent.
                 PageValues.Selection selection = target && !asField ? new PageValues.Typed(row.value4(), takesSession)
+                    : pivots.containsKey(coordinate) ? new PageValues.Pivoted(pivots.get(coordinate))
                     : told != null ? new PageValues.Participants(told)
                     : soleMembers.containsKey(coordinate) ? soleMembers.get(coordinate)
                     : new PageValues.Projected(row.value4(), takesSession);

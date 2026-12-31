@@ -506,7 +506,7 @@ class EmissionCensusTest {
                 "Actor.filmsConnectionSplit", "Actor.filmsSplit", "Actor.recentFilmsConnection", "Actor.recentFilmsSplit",
                 "ActorMember.films", "Address.occupantsConnection", "Film.membersViaJunctionConnection",
                 "PagedGroup.items", "Project.items", "Query.occupantsRecordWithErrors.occupantsConnection",
-                "ConverterCampus.organisation", "ConverterOrg.campuses", "Customer.addressSplit",
+                "ConstructFilm.titlesSplit", "ConverterCampus.organisation", "ConverterOrg.campuses", "Customer.addressSplit",
                 "Customer.addressSplitRequired", "Customer.storeAddressSplit", "DivergedRefChild.splitOrganisation",
                 "DivergedRefOrg.splitChildren",
                 "EventStream.events", "EventStream.eventsByTitle",
@@ -515,7 +515,8 @@ class EmissionCensusTest {
                 "Film.actorsByCondition",
                 "Film.actorsConnection", "Film.actorsExceptEdFaceted", "Film.actorsFaceted",
                 "Film.actorsOrderedBySplit", "Film.actorsOrderedConnection", "Film.actorsViaJunctionCondition",
-                "Film.castCategoryFilmCounts", "Film.filmContent", "Film.filmContentByPrefix",
+                "Film.castCategoryFilmCounts", "Film.filmContent", "Film.filmContentByPrefix", "Film.pricesSplit",
+                "Film.titleTranslationsSplit",
                 "Film.filmContentTitled", "Film.filmContents", "Film.filmContentsByFilmTitle",
                 "Film.filmContentsConnection", "Film.filmContentsFaceted", "Film.info.cast",
                 "Film.info.castFaceted", "Film.sameRowSplit", "Film.soleInventory", "Film.stock.items", "FilmActor.categoryFilmCounts", "FilmActor.copiesSplit", "FilmInventory.films",
@@ -607,13 +608,8 @@ class EmissionCensusTest {
         childLoads.excluded().forEach((coordinate, reasons) -> reasons.forEach(reason ->
             excluded.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(coordinate)));
         excluded.values().forEach(java.util.Collections::sort);
-        assertThat(excluded)
-            // Each read counts under every exclusion that holds for it, the store stating them all. One
-            // record off a parent the store selected is loaded, nullable or not, but under the exclusions
-            // below.
-            // A @pivot's row, which the walk's batched pivot reads, nullable or not.
-            .containsEntry("PIVOT", List.of("ConstructFilm.titlesSplit", "Film.pricesSplit", "Film.titleTranslationsSplit"))
-            .containsOnlyKeys("PIVOT");
+        // Every child read of the example is loaded: none is held back by a stored exclusion.
+        assertThat(excluded).isEmpty();
     }
 
     /**

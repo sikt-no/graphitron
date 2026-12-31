@@ -95,10 +95,6 @@ public final class OccurrenceLifts {
             Collections.nCopies(liftRules.size(), new Object[] {graph}));
         RuleText.prune(dsl, l, liftIdentity, noCondition(), graph);
         RuleText.merge(dsl, l, liftKey, liftIdentity, liftColumns, graph);
-        // The table each lift's rows are read off: its landing type's, or the routine result its rows are.
-        var lt = GRAPHITRON_OCCURRENCE_LIFT_TABLE;
-        RuleText.stage(dsl, lt, List.of(lt.GRAPH_NAME, lt.COORDINATE, lt.LANDING_TYPE), List.of(lt.fields()),
-            noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_lift_table_rule", graph);
         // Each source key's columns, a row per position. The read column is identity too, since a lift's
         // column references it: a column read another way is pruned, the lift columns reading it with
         // it, and merged anew.
@@ -127,6 +123,16 @@ public final class OccurrenceLifts {
             Collections.nCopies(boundRules.size(), new Object[] {graph}));
         RuleText.prune(dsl, b, boundIdentity, noCondition(), graph);
         RuleText.merge(dsl, b, boundKey, boundIdentity, boundColumns, graph);
+    }
+
+    /**
+     * The table each lift's rows are read off: its landing type's, the routine result its rows are, or
+     * the table a {@code @pivot} aggregates. Written once the lifts and the pivots hold this reading's rows.
+     */
+    static void writeTables(DSLContext dsl, String graph) {
+        var lt = GRAPHITRON_OCCURRENCE_LIFT_TABLE;
+        RuleText.stage(dsl, lt, List.of(lt.GRAPH_NAME, lt.COORDINATE, lt.LANDING_TYPE), List.of(lt.fields()),
+            noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_lift_table_rule", graph);
     }
 
     /**

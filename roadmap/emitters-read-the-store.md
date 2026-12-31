@@ -2972,10 +2972,25 @@ the store is not, each emitter's query being its own.
     `PolymorphicLiftQuery` exist; a polymorphic child is L5.
   * **The errors field's fetcher is emitted from the store** `open`. `ErrorChannelRelation` states
     the channels.
-  * **A pivot's fetcher is emitted from the store** `open`. No store piece exists under `emit` yet;
-    the pivot is a SelectField, inline in its parent's query, or behind an L3 load under `@splitQuery`.
-    A slot over a database enum column read as `String` or `ID` answers the value the database stores;
-    the emitted fetcher takes `ColumnValues.literal` by the slot's value column class, as P2 notes.
+  * **A pivot's fetcher is emitted from the store** `in progress` (the R1274 session, 2026-12-31). The
+    store renders a pivot two ways: inline in its parent's projection (`ProjectionEmitter.pivot`), and in
+    its own unit (`PivotUnitEmitter`, off `PivotQuery`), which both call. The `@splitQuery` half is
+    loaded: `graphitron_occurrence_lift_table` gains a third arm, a lift landing as the type a pivot
+    aggregates reading off the pivot's table, written once the pivots are, and the child load selects
+    `PageValues.Pivoted`, one record per parent from a lateral aggregate over the rows the pivot's path
+    reaches, so a parent no row reaches answers a record of null slots, as the inline pivot does. The
+    `PIVOT` exclusion is gone, its arm, its CHECK value and `ReadAdmission.Exclusion.PIVOT`, and
+    `EmissionCensusTest` states no child read held back. `TENANT_FAN_OUT_NOT_LOADED`'s document moved
+    to a `KEY` read. `PivotExecutionTest` (inline against split, the row-less parent, a selection of no
+    slot) runs on the store's load. Left: deleting the walk's split pivot (`ChildField.BatchedPivotField`,
+    `LauncherCommands.batchedPivotRow`, `BatchedRowsFragments.pivotBody`,
+    `TypeFetcherGenerator.buildPivotBatchedDataFetcher`) as its own commit. The inline `PivotField`
+    stays on the walk until the projection units flip. A slot over a database enum column read as
+    `String` or `ID` answers the value the database stores; the emitted fetcher takes
+    `ColumnValues.literal` by the slot's value column class, as P2 notes.
+    The architect advised a new `Shape` with `Projected` instead of a selection variant; the selection
+    was kept because a pivot's unit is addressed by coordinate, not by the type `Projected` names, and
+    no type's projection selects its rows.
   * **A batched child's fetcher is emitted from the store, on its stated connection** `blocked`,
     on L3 and L4, which render it; this node retires most of `BatchedRowsFragments` once they land.
     It does not wait for the projection units: its `$project` stays the walk's until that tier flips, as
