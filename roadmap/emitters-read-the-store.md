@@ -1099,9 +1099,14 @@ consider an sql query a private thing and each emitter should have its own").
     the architect's). `LookupKeyset.scatter` places a row met again at its slot once, so the database
     still returns a row per route and the safety throw cannot tell a fan-out from a duplicated key
     match. The store should state at occurrence grain that a lookup's path fans out, each emitter
-    rendering it as `EXISTS`; then the dedupe goes and the throw stands alone. Whether the fact
-    model's "a `DISTINCT` that hides a fan-out" binds the SQL we emit is the architect's extension,
-    for Alf or Filip to rule.
+    rendering it as `EXISTS`; then the dedupe goes and the throw stands alone. Ruled (Alf,
+    2026-12-31, asked whether the fact model's "a `DISTINCT` that hides a fan-out" binds the SQL we
+    emit): "Dedupe is a sign of a wrong query, we shouldn't allow it unless forced to by performance
+    or complexity reasons." The scatter dedupe is therefore a known wrong query, not a resting place;
+    the session proposes the page passage that states the rule for emitted SQL. Proposed shape, to be
+    checked against the emitters: a keyed lookup reads its path as an `EXISTS` filter on the target
+    the keys identify, uniformly, which is the same answer where the path does not fan out and needs
+    no new fact.
   * **A unit's liveness is a stored relation** `open` (R1228 session's, filed 2026-12-31, the
     architect's). `ProjectionEmitter.emitEvery` computes liveness by a fixed point in Java, parsing
     coordinates, and `PlanCompileGraph` renders every unit to learn the same set. A derived relation
