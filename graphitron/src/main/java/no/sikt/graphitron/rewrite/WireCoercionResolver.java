@@ -33,8 +33,8 @@ import no.sikt.graphitron.model.diagnostics.WireCoercionError;
  *
  * <p>Enum leaves are <em>not</em> handled here: the enum→{@code String} coercion fact is carried
  * structurally by {@link no.sikt.graphitron.rewrite.model.CallSiteExtraction.EnumValueOf}, and
- * enum-constant-name parity is a distinct axis homed in {@link EnumMappingResolver} producing
- * {@link WireCoercionError.EnumConstantDivergence}. This class is scalar-assignability only.
+ * a value naming no constant of the Java enum is the store's {@code ENUM_CONSTANT_MISSING}. This
+ * class is scalar-assignability only.
  */
 final class WireCoercionResolver {
 

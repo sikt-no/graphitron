@@ -26,7 +26,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class WireCoercionCastGuardPipelineTest {
 
     private static final String ASSIGNABILITY_CODE = "graphitron.wire-coercion.assignability";
-    private static final String ENUM_DIVERGENCE_CODE = "graphitron.wire-coercion.enum-constant-divergence";
 
     private static WireCoercionError rejectionOf(no.sikt.graphitron.rewrite.model.GraphitronField field) {
         assertThat(field).isInstanceOf(UnclassifiedField.class);

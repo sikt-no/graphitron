@@ -10,11 +10,7 @@ import no.sikt.graphitron.rewrite.model.InputField;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
-
-import static no.sikt.graphitron.rewrite.BuildContext.candidateHint;
 
 /**
  * Resolves the enum-mapping axis: GraphQL enum values to Java/DB representations, plus the
@@ -34,11 +30,11 @@ final class EnumMappingResolver {
      *   <li>{@link NotEnum}: the jOOQ column class is not a Java enum, or the GraphQL type is
      *       not an enum, so no enum coercion is bound. The GraphQL type may still be an enum
      *       (text-mapped).</li>
-     *   <li>{@link Valid}: every GraphQL enum value maps to a Java enum constant; carries the
-     *       Java enum's fully qualified class name.</li>
-     *   <li>{@link Mismatch}: the column is a jOOQ enum and the GraphQL enum's values do not
-     *       line up with its constants; carries a composed rejection message for the caller's
-     *       errors list.</li>
+     *   <li>{@link Valid}: the column binds a Java enum and the GraphQL type is an enum; carries
+     *       the Java enum's fully qualified class name.</li>
+     *   <li>{@link Mismatch}: never produced. A GraphQL enum value naming no constant of the
+     *       column's Java enum is refused by the store as {@code ENUM_CONSTANT_MISSING} before the
+     *       walk reads it; the arm stays only while readers still switch on it.</li>
      * </ul>
      */
     sealed interface EnumValidation {
@@ -47,100 +43,6 @@ final class EnumMappingResolver {
         record Mismatch(Rejection rejection) implements EnumValidation {
             public String message() { return rejection.message(); }
         }
-    }
-
-    /**
-     * Column-agnostic result of {@link #checkEnumConstants}: does every value of a GraphQL enum
-     * type map to a constant on a given Java enum class? Single parity home:
-     * {@link #validateEnumFilter} (the column path) delegates its value-name comparison here, and
-     * the {@code @service} enum producers ({@link InputBeanResolver} / {@link ServiceCatalog})
-     * call it directly, so the SDL-value vs Java-constant diff is not re-implemented per producer.
-     *
-     * <ul>
-     *   <li>{@link Valid}: every GraphQL enum value's runtime name is a Java constant.</li>
-     *   <li>{@link GraphqlNotEnum}: the GraphQL type name does not resolve to a classified enum,
-     *       i.e. it genuinely is not an enum (the verdict is recomputed registry-free through
-     *       {@link BuildContext#lookAheadVerdict}, so a mid-walk read cannot miss). The two
-     *       callers refuse nothing here: the column path binds no enum coercion, the store having
-     *       refused a non-enum filter on an enum column; the {@code @service} enum path falls back
-     *       to an unchecked {@code EnumValueOf}.</li>
-     *   <li>{@link Divergence}: the GraphQL side is a classified enum but one or more values have
-     *       no matching Java constant; carries the per-value diff so each caller shapes its own
-     *       result (a column-flavoured {@link Mismatch} message, or a typed
-     *       {@link no.sikt.graphitron.model.diagnostics.WireCoercionError.EnumConstantDivergence}).</li>
-     * </ul>
-     */
-    sealed interface EnumConstantParity {
-        record Valid() implements EnumConstantParity {}
-        record GraphqlNotEnum() implements EnumConstantParity {}
-        record Divergence(List<ValueMismatch> mismatches) implements EnumConstantParity {
-            public Divergence { mismatches = List.copyOf(mismatches); }
-        }
-        /**
-         * One divergent GraphQL enum value: {@code sdlValueName} is the SDL value name,
-         * {@code runtimeValue} is its {@code @field(name:)}-mapped runtime form (equal to
-         * {@code sdlValueName} when no mapping applies), {@code candidates} is the full set of Java
-         * constant names (the candidate space for a "did you mean" hint).
-         */
-        record ValueMismatch(String sdlValueName, String runtimeValue, List<String> candidates) {
-            public ValueMismatch { candidates = List.copyOf(candidates); }
-        }
-
-        /**
-         * One value an authored SDL construct asks a Java enum to carry: {@code sdlValueName} as
-         * authored, {@code runtimeValue} in the form actually compared against the enum's
-         * constants. The two differ when a mapping intervenes (a GraphQL enum value's
-         * {@code @field(name:)}).
-         */
-        record Target(String sdlValueName, String runtimeValue) {}
-    }
-
-    /**
-     * The constant-comparison core: which of {@code targets} name no constant of
-     * {@code javaEnumClass} by {@code Enum.name()}, the form {@code EnumClass.valueOf(...)} accepts,
-     * each carrying the full constant set as its candidate space.
-     */
-    static List<EnumConstantParity.ValueMismatch> constantMismatches(
-            Class<?> javaEnumClass, List<EnumConstantParity.Target> targets) {
-        var names = constantNames(javaEnumClass);
-        var candidates = new ArrayList<>(names);
-        var mismatches = new ArrayList<EnumConstantParity.ValueMismatch>();
-        for (var target : targets) {
-            if (!names.contains(target.runtimeValue())) {
-                mismatches.add(new EnumConstantParity.ValueMismatch(
-                    target.sdlValueName(), target.runtimeValue(), candidates));
-            }
-        }
-        return List.copyOf(mismatches);
-    }
-
-    /** The constant names of a Java enum class in declaration order. */
-    static java.util.LinkedHashSet<String> constantNames(Class<?> javaEnumClass) {
-        return Arrays.stream(javaEnumClass.getEnumConstants())
-            .map(c -> ((Enum<?>) c).name())
-            .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
-    }
-
-    /**
-     * Compares every value of the GraphQL enum named {@code graphqlTypeName} (resolved through
-     * {@link BuildContext#lookAheadVerdict}: this runs during field classification, when the enum
-     * may be a not-yet-visited child of the walk) against the constant names of
-     * {@code javaEnumClass}. The comparison is on the pre-resolved
-     * {@link no.sikt.graphitron.rewrite.model.EnumValueSpec#runtimeValue},
-     * the same form {@code EnumClass.valueOf(...)} receives at runtime.
-     */
-    EnumConstantParity checkEnumConstants(String graphqlTypeName, Class<?> javaEnumClass) {
-        var modelType = ctx.lookAheadVerdict(graphqlTypeName);
-        if (!(modelType instanceof GraphitronType.EnumType enumType)) {
-            return new EnumConstantParity.GraphqlNotEnum();
-        }
-        var mismatches = constantMismatches(javaEnumClass,
-            enumType.values().stream()
-                .map(spec -> new EnumConstantParity.Target(spec.sdlName(), spec.runtimeValue()))
-                .toList());
-        return mismatches.isEmpty()
-            ? new EnumConstantParity.Valid()
-            : new EnumConstantParity.Divergence(mismatches);
     }
 
     private static final EnumValidation NOT_ENUM = new EnumValidation.NotEnum();
@@ -152,9 +54,9 @@ final class EnumMappingResolver {
     }
 
     /**
-     * Validates that a GraphQL enum type's values match the Java enum constants of the column
-     * type. Returns a sealed {@link EnumValidation} the caller switches on; the {@code Mismatch}
-     * arm carries a single composed message ready for the caller's accumulating errors list.
+     * Decides whether a column-bound value of {@code graphqlTypeName} reaches the column as a
+     * constant of the column's Java enum. Returns a sealed {@link EnumValidation} the caller
+     * switches on.
      */
     EnumValidation validateEnumFilter(String graphqlTypeName, ColumnRef column) {
         Class<?> colClass;
@@ -167,22 +69,13 @@ final class EnumMappingResolver {
         if (!colClass.isEnum()) {
             return NOT_ENUM;
         }
-        return switch (checkEnumConstants(graphqlTypeName, colClass)) {
-            // A filter's or a lookup key's is refused by the store as FILTER_ENUM_COLUMN_NOT_ENUM
-            // before the walk reads it; one an overriding @condition stands in for compares nothing,
-            // so it binds no enum coercion.
-            case EnumConstantParity.GraphqlNotEnum ignored -> NOT_ENUM;
-            case EnumConstantParity.Valid ignored -> new EnumValidation.Valid(colClass.getName());
-            case EnumConstantParity.Divergence d -> {
-                var rendered = d.mismatches().stream()
-                    .map(m -> "'" + m.sdlValueName() + "'"
-                        + (m.runtimeValue().equals(m.sdlValueName()) ? "" : " (mapped to '" + m.runtimeValue() + "')")
-                        + candidateHint(m.runtimeValue(), m.candidates()))
-                    .collect(Collectors.joining("; "));
-                yield new EnumValidation.Mismatch(Rejection.structural("GraphQL enum '" + graphqlTypeName
-                    + "' has values that don't match jOOQ enum " + colClass.getSimpleName() + ": " + rendered));
-            }
-        };
+        // A filter's or a lookup key's that is no GraphQL enum is refused by the store as
+        // FILTER_ENUM_COLUMN_NOT_ENUM, and an enum value naming no constant of the column's enum as
+        // ENUM_CONSTANT_MISSING, before the walk reads it; one an overriding @condition stands in
+        // for compares nothing, so it binds no enum coercion.
+        return ctx.lookAheadVerdict(graphqlTypeName) instanceof GraphitronType.EnumType
+            ? new EnumValidation.Valid(colClass.getName())
+            : NOT_ENUM;
     }
 
     /**

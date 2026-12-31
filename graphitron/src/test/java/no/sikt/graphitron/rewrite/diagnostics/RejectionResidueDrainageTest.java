@@ -49,7 +49,7 @@ class RejectionResidueDrainageTest {
         "ReflectionError.ClassNotLoaded", "ReflectionError.ClassUnlinkable",
         "ReflectionError.ReturnTypeMismatch",
         "ReflectionError.ParameterNamesMissing",
-        "WireCoercionError.Assignability", "WireCoercionError.EnumConstantDivergence",
+        "WireCoercionError.Assignability",
         "Rejection.InvalidSchema.DirectiveConflict",
         "Rejection.InvalidSchema.Structural", "Rejection.Deferred");
 

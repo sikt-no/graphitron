@@ -271,11 +271,6 @@ class RejectionResidueCoverageTest {
             return new no.sikt.graphitron.model.diagnostics.WireCoercionError.Assignability(
                 "ID", "java.lang.String", "java.lang.Long", "@service argument 'id' of method 'getFilm'");
         }
-        if (permit == no.sikt.graphitron.model.diagnostics.WireCoercionError.EnumConstantDivergence.class) {
-            return new no.sikt.graphitron.model.diagnostics.WireCoercionError.EnumConstantDivergence(
-                "com.example.jooq.enums.MpaaRating", List.of("PG_13"), List.of("G", "PG", "R"),
-                "input-bean field 'rating' of method 'createFilm'");
-        }
         return null;
     }
 }

@@ -1,14 +1,11 @@
 package no.sikt.graphitron.model.diagnostics;
 
-import java.util.List;
-import java.util.stream.Collectors;
-
 /**
  * Sealed sub-family of {@link Rejection.AuthorError} for the <em>wire-coercion</em>
  * failures a scalar/enum SDL leaf hits when its consumer-declared Java type does not match what
  * graphql-java actually delivers on the wire. The generator would otherwise emit a raw
- * {@code (DeclaredType) wireValue} cast that compiles cleanly and {@code ClassCastException}s (or,
- * for enums, {@code IllegalArgumentException}s) on the first real request.
+ * {@code (DeclaredType) wireValue} cast that compiles cleanly and {@code ClassCastException}s on
+ * the first real request.
  *
  * <p>graphql-java delivers {@code ID} and enum values as {@code String}, {@code Int} as
  * {@code Integer}, {@code Float} as {@code Double}, input-objects as {@code Map<String, Object>}.
@@ -17,13 +14,10 @@ import java.util.stream.Collectors;
  * confirms the coercion output is assignable to the declared type before emitting
  * {@code CallSiteExtraction.Direct}; a mismatch surfaces here instead.
  *
- * <p>Two arms on two distinct axes. {@link Assignability} is a class-assignability check
- * (the coercion class does not equal the declared Java type); {@link EnumConstantDivergence} is
- * a constant-name-set membership check (the declared type is the enum, but an SDL value name has
- * no matching Java constant), a sibling arm rather than a second axis folded into
- * {@link Assignability}. The two share this family because they share the failure they prevent: an
- * emitted call that compiles at the consumer and is wrong about what the value at that position
- * actually is. Which declared types take a decoded {@code @nodeId} is the store's to judge.
+ * <p>One arm, {@link Assignability}: a class-assignability check, the coercion class not equal to
+ * the declared Java type. An enum value naming no constant of the declared Java enum is the store's
+ * {@code ENUM_CONSTANT_MISSING}, and which declared types take a decoded {@code @nodeId} is the
+ * store's to judge.
  *
  * <p>Sibling to {@link ReflectionError}: each typed arm carries the
  * structural data its diagnostic message needs and a stable {@link #lspCode()} under the
@@ -33,8 +27,7 @@ import java.util.stream.Collectors;
  * {@code typed-rejection.adoc} paragraph (both drift-guarded).
  */
 public sealed interface WireCoercionError extends Rejection.AuthorError permits
-    WireCoercionError.Assignability,
-    WireCoercionError.EnumConstantDivergence
+    WireCoercionError.Assignability
 {
     /** LSP wire code under the {@code graphitron.wire-coercion.} namespace. */
     String lspCode();
@@ -65,36 +58,5 @@ public sealed interface WireCoercionError extends Rejection.AuthorError permits
                 + "' (or a supertype), or route the value through a converting scalar / @nodeId decode";
         }
         @Override public String lspCode() { return "graphitron.wire-coercion.assignability"; }
-    }
-
-    /**
-     * The declared Java type is the enum and assignment succeeds, but one or more SDL enum value
-     * names have no matching Java constant, so {@code Enum.valueOf((String) wireValue)} throws
-     * {@code IllegalArgumentException} at runtime for those values. Populated from the
-     * {@code EnumMappingResolver} parity result so the value-name comparison is single-homed
-     * with the column/arg enum path.
-     */
-    record EnumConstantDivergence(
-        String enumClassName,
-        List<String> divergentSdlValues,
-        List<String> javaConstants,
-        String site
-    ) implements WireCoercionError {
-        public EnumConstantDivergence {
-            divergentSdlValues = List.copyOf(divergentSdlValues);
-            javaConstants = List.copyOf(javaConstants);
-        }
-        @Override public String message() {
-            return site + ": GraphQL enum value(s) " + quoteJoin(divergentSdlValues)
-                + " have no matching constant on Java enum '" + enumClassName
-                + "' (constants: " + quoteJoin(javaConstants) + ") — Enum.valueOf would throw"
-                + " IllegalArgumentException at runtime. Rename the SDL value(s) to match the Java"
-                + " constant names, or bind the divergent name via @field(name:)";
-        }
-        @Override public String lspCode() { return "graphitron.wire-coercion.enum-constant-divergence"; }
-
-        private static String quoteJoin(List<String> names) {
-            return names.stream().map(n -> "'" + n + "'").collect(Collectors.joining(", "));
-        }
     }
 }

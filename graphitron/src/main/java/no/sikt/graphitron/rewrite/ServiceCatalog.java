@@ -940,9 +940,8 @@ class ServiceCatalog {
     /**
      * Returns the {@link CallSiteExtraction} for a GraphQL {@code Arg} parameter given its
      * declared Java type and the resolved SDL leaf type at the bound argument position. A
-     * jOOQ-generated enum gets {@link CallSiteExtraction.EnumValueOf} after an enum-constant
-     * parity check against the SDL enum values (a divergent value name rejects rather than
-     * emitting an {@code Enum.valueOf} that throws at runtime); a scalar gets
+     * jOOQ-generated enum gets {@link CallSiteExtraction.EnumValueOf}, a value naming no constant
+     * being the store's {@code ENUM_CONSTANT_MISSING}; a scalar gets
      * {@link CallSiteExtraction.Direct} only once the wire-coercion predicate confirms
      * graphql-java's coercion output for the SDL leaf is assignable to the declared Java type,
      * else an {@link no.sikt.graphitron.model.diagnostics.WireCoercionError.Assignability} rejection.
@@ -970,18 +969,7 @@ class ServiceCatalog {
             return new ArgExtraction.Resolved(new CallSiteExtraction.Direct());
         }
         if (javaClass.isEnum()) {
-            var namedSdl = namedSdlType(sdlLeafType);
-            if (namedSdl instanceof graphql.schema.GraphQLEnumType enumType) {
-                var parity = new EnumMappingResolver(ctx).checkEnumConstants(enumType.getName(), javaClass);
-                if (parity instanceof EnumMappingResolver.EnumConstantParity.Divergence d) {
-                    return new ArgExtraction.Rejected(
-                        new no.sikt.graphitron.model.diagnostics.WireCoercionError.EnumConstantDivergence(
-                            typeName,
-                            d.mismatches().stream().map(EnumMappingResolver.EnumConstantParity.ValueMismatch::sdlValueName).toList(),
-                            d.mismatches().isEmpty() ? List.of() : d.mismatches().get(0).candidates(),
-                            site));
-                }
-            }
+            // A GraphQL enum value naming no constant is the store's ENUM_CONSTANT_MISSING.
             return new ArgExtraction.Resolved(new CallSiteExtraction.EnumValueOf(typeName));
         }
         return switch (WireCoercionResolver.checkScalar(sdlLeafType, typeName, classifiedTypes, site)) {
@@ -990,18 +978,6 @@ class ServiceCatalog {
             case WireCoercionResolver.Result.Rejected r ->
                 new ArgExtraction.Rejected(r.error());
         };
-    }
-
-    /** Unwraps one NonNull, one optional List, one inner NonNull to the named SDL leaf type, or null. */
-    private static GraphQLType namedSdlType(GraphQLInputType type) {
-        if (type == null) return null;
-        GraphQLType t = type;
-        if (t instanceof GraphQLNonNull nn) t = nn.getWrappedType();
-        if (t instanceof GraphQLList lst) {
-            t = lst.getWrappedType();
-            if (t instanceof GraphQLNonNull nn2) t = nn2.getWrappedType();
-        }
-        return t;
     }
 
     /**

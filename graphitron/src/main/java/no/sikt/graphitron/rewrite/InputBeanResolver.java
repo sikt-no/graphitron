@@ -13,7 +13,6 @@ import no.sikt.graphitron.model.catalog.SchemaCoordinateSyntax;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
 import no.sikt.graphitron.model.diagnostics.Rejection;
-import no.sikt.graphitron.model.diagnostics.WireCoercionError;
 
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -512,23 +511,11 @@ final class InputBeanResolver {
                 return new FieldResult.Fail(f.rejection());
             }
             leaf = ((Built.Ok) nested).bean();
-        } else if (sdlElt.elementType() instanceof GraphQLEnumType enumSdl
+        } else if (sdlElt.elementType() instanceof GraphQLEnumType
                 && tryLoad(javaElementTypeName).loadedOrNull() != null
                 && tryLoad(javaElementTypeName).loadedOrNull().isEnum()) {
-            // The declared type IS the enum and assignment succeeds, but
-            // Enum.valueOf((String) ...) throws IllegalArgumentException when an SDL enum value
-            // name diverges from the Java constant names. Route through the single enum-constant
-            // parity home (EnumMappingResolver) so a divergence rejects loudly rather than
-            // emitting a valueOf that crashes at runtime.
-            var parity = new EnumMappingResolver(ctx).checkEnumConstants(enumSdl.getName(), tryLoad(javaElementTypeName).loadedOrNull());
-            if (parity instanceof EnumMappingResolver.EnumConstantParity.Divergence d) {
-                return new FieldResult.Fail(new WireCoercionError.EnumConstantDivergence(
-                    javaElementTypeName,
-                    d.mismatches().stream().map(EnumMappingResolver.EnumConstantParity.ValueMismatch::sdlValueName).toList(),
-                    d.mismatches().isEmpty() ? List.of() : d.mismatches().get(0).candidates(),
-                    "input-bean field '" + fieldPath + "' on parameter '" + paramName + "' of method '"
-                        + methodName + "' in class '" + className + "'"));
-            }
+            // A GraphQL enum value naming no constant of the member's enum is the store's
+            // ENUM_CONSTANT_MISSING, refused before the walk reads it.
             leaf = new CallSiteExtraction.EnumValueOf(javaElementTypeName);
         } else {
             // Scalar SDL field. A jOOQ-record-typed member never lands on Direct: a wire ID
