@@ -2424,6 +2424,21 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
       Classes, 3 (FB:4282, V:1182; covered, staying: FB:3876). Sorting, 1 (covered, staying:
       OB:668). Advisories, 7 (FB:476, FB:3143, FB:3761, SB:1207, TB:659, TB:676, TB:684). Assembly,
       1 (SB:1367, 1370). Follow-on lines of another refusal are not counted.
+      Methods, R876 C's, censused at `476d4b5397`, each site tried on a small schema through the
+      store. Covered and now a throw naming the code: a path step's condition no declaration of
+      which takes two tables (`CONDITION_NO_OVERLOAD_FOR_PAIR`), and an argument's argMapping path
+      naming nothing (`ARGMAPPING_PATH_UNRESOLVED`). Newly refused, the walk's site a throw: a `@condition` none of
+      whose methods is static, or none of which takes a table, and an `@externalField` lifter
+      returning a raw `Field`, all `CODE_REFERENCE_METHOD_UNFIT`; an argMapping on `@externalField` or
+      `@enum` (TB:1016), `ARGMAPPING_NOT_TAKEN`; and an `@externalField` naming no class,
+      `EXTERNAL_FIELD_WITHOUT_CLASS`. Left: a class the codegen loader does not find, covered by
+      `CODE_REFERENCE_CLASS_NOT_READ` but the stand-in failure of sixteen walk tests, most of them
+      the input-field fan-in's; a class the generator's own loader cannot link, which the store
+      never links and which goes with the walk; an input object into a parameter that is
+      no bean, refused by the store on every shape tried but not on every arm `decideCarrier` has;
+      and a sigil a `@condition` does not admit (`$source`, `$result`), which the walk refuses
+      while parsing and the store accepts, wanting a site code beside `CONTEXT_SITE_UNSUPPORTED`
+      that `@service` shares.
     * **The walk's dead refusals are deleted** `done`, held by R876 C (Alf, 2026-12-29: "C kan ta de
       døde avvisningene"), which deleted 37 of the walk's 44 duplicated refusals in `e9178027ec` and
       `91ebcbcb46` and keeps seven with grounds. Weakest grounds first:
