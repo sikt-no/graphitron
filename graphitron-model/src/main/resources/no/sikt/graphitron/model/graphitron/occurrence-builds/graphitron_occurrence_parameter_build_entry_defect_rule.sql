@@ -141,3 +141,35 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
                 WHERE st.graph_name = bm.graph_name AND st.coordinate = bm.coordinate
                   AND st.depth > b0.depth AND NOT st.non_null)
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
+UNION ALL
+-- A GraphQL enum value a @condition's parameter, or a member of a class a condition builds, takes as a
+-- constant of a Java enum that declares none of its name, at the argument or input field: the value is
+-- handed Enum.valueOf of its bound name, its @field(name:) or else its own, which throws. Judged where
+-- the binding states ENUM_VALUE_OF and the graph read the enum class with its constants, as at a
+-- service. The detail is the first such value, by coordinate.
+SELECT el.graph_name,
+       el.source_name,
+       el.source_line,
+       el.source_column,
+       'ENUM_CONSTANT_MISSING',
+       MIN(v.coordinate),
+       'occurrence-builds'
+  FROM graphitron_occurrence_value_slot vs
+  JOIN graphitron_occurrence_input_type it
+    ON it.graph_name = vs.graph_name AND it.coordinate = vs.coordinate AND it.type_kind = 'ENUM'
+  JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
+  JOIN graphitron_occurrence o ON o.graph_name = vs.graph_name AND o.coordinate = vs.coordinate
+  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
+ WHERE vs.graph_name = ?1 AND vs.stated_by = 'CONDITION'
+   -- Handed Enum.valueOf, as the binding states.
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_binding_extraction be
+                WHERE be.graph_name = vs.graph_name AND be.coordinate = vs.coordinate
+                  AND be.kind = vs.kind AND be.extraction = 'ENUM_VALUE_OF')
+   AND EXISTS (SELECT 1 FROM code_classpath_class g
+                 JOIN code_enum_constant k0 ON k0.source_name = g.source_name AND k0.class_name = g.class_name
+                WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
+                  AND g.class_name = vs.element_class
+                  AND NOT EXISTS (SELECT 1 FROM code_enum_constant k
+                                   WHERE k.source_name = g.source_name AND k.class_name = g.class_name
+                                     AND k.constant_name = v.runtime_name))
+ GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column

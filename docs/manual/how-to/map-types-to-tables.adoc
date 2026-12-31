@@ -138,14 +138,14 @@ enum MpaaRating {
 }
 ----
 
-The generator validates every GraphQL value against the jOOQ-generated Java enum's `Enum.values()` and rejects mismatches at build time with a candidate-hint diagnostic. There is no `@field` per value on the jOOQ-enum case because the Java enum names are the contract; renaming a GraphQL value to a non-matching name fails the build.
+Each GraphQL value reaches the column as the Java enum's constant of its name, so the Java enum names are the contract: a value naming no constant fails the build (`ENUM_CONSTANT_MISSING`), wherever the enum is compared with the column, as a filter argument, an input field or a lookup key. A value whose own name is no constant may still point at one with `@field(name:)`, which names the constant, not the literal the database stores: `PG13 @field(name: "PG_13")` passes, `@field(name: "PG-13")` does not.
 
 [[text-over-database-enum]]
 *Text over a database enum.* A field typed `String` or `ID` over a database enum column answers the value the database stores: `rating: String` over `mpaa_rating` answers `"PG-13"`, where `rating: MpaaRating` answers `PG_13`. Prefer the GraphQL enum, which tells clients which values there are. Text is for a set of values you do not want in the schema. A filter on the column still takes the GraphQL enum, as below. A list over an enum _array_ column is not covered: its elements answer the Java constants' names.
 
 The two cases coexist on the same database. The Sakila example schema's `Film.rating` is the jOOQ-enum form (`mpaa_rating` is a Postgres ENUM); `Film.textRating` is the text-column form on a sibling `TEXT_RATING` column that stores the same values as plain strings.
 
-When the column is a jOOQ enum but the GraphQL side carries `@field` on values, the build fails. A filter argument or input field, or a lookup key, that compares a jOOQ-enum column takes such a GraphQL enum too: a `String` or any other scalar there would let a client send values the column cannot hold, so the build refuses it (`FILTER_ENUM_COLUMN_NOT_ENUM`). Where the comparison should work differently, write a xref:../reference/directives/condition.adoc[`@condition`] on the argument with `override: true`. When the column is text but the GraphQL enum has no `@field` overrides, the values default to their own names; that's only correct if the DB happens to store the GraphQL identifiers verbatim.
+A filter argument or input field, or a lookup key, that compares a jOOQ-enum column takes such a GraphQL enum too: a `String` or any other scalar there would let a client send values the column cannot hold, so the build refuses it (`FILTER_ENUM_COLUMN_NOT_ENUM`). Where the comparison should work differently, write a xref:../reference/directives/condition.adoc[`@condition`] on the argument with `override: true`. When the column is text but the GraphQL enum has no `@field` overrides, the values default to their own names; that's only correct if the DB happens to store the GraphQL identifiers verbatim.
 
 == Re-binding and the table-context cascade
 
@@ -234,7 +234,7 @@ A field returning an interface or union, a `@service` field and a mutation's pay
 * GraphQL slot name and target identifier match case-insensitively (lowercased + underscore-normalised). The directive is redundant when names match; spell it out anyway to surface drift.
 * Input types carry no `@table` (the location is deprecated and ignored); their fields resolve against each consuming field's table.
 * Text-column enum values default to their own name when `@field` is omitted; that is only correct when the DB stores the GraphQL identifier verbatim.
-* jOOQ-enum values must match the Java enum constants 1:1; `@field` per value is rejected on the jOOQ-enum case.
+* Each value of a GraphQL enum compared with a jOOQ-enum column must name a Java enum constant, by its own name or by its `@field(name:)`; one that names none fails the build (`ENUM_CONSTANT_MISSING`).
 * The argument-side default (column lookup against the field's *return-type* table) is what makes argument `@field` work without a `@table` on the argument itself; it also means the same argument bound to two different return types resolves against two different tables.
 
 == See also

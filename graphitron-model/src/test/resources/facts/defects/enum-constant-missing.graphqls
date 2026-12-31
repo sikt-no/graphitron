@@ -3,10 +3,35 @@
 # parameter takes the constant and at the input field filling FilmSurvey's mood. A value renamed onto
 # a constant with @field(name:), and an enum every value of which is a constant, draw nothing; so does
 # a parameter taking the value by name as a String.
+#
+# A @condition takes the value as a service does: ConditionParameterShapeFixtures.ratedAs takes one
+# MpaaRating and EnumListConditionFixtures.ratedIn a list of them, so LooseRating's LOOSE, no
+# constant, is refused at Query.filmsRatedLoosely(rating:) and Query.filmsRatedInLoosely(ratings:),
+# and at LooseRatingsInput.ratings, the member of the RatingsFilter a condition builds. Rating, every
+# value of which is a constant, draws nothing at Query.filmsRatedAs(rating:).
+#
+# A filter compares its value with the column it binds, and film.rating holds MpaaRating's constants,
+# the class jOOQ generated for the mpaa_rating type: Query.filmsByLooseRating(rating:), the input field
+# LooseRatingFilter.rating, the lookup key Query.filmsByLooseRatingKey(rating:) and the path-bound
+# Query.inventoriesByLooseRating(rating:) are each refused. MappedRating's PG13 @field(name: "PG_13")
+# names a constant and draws nothing at Query.filmsByMappedRating(rating:); MisMappedRating's PG13
+# @field(name: "PG-13") names the literal the database stores, no constant, and is refused at
+# Query.filmsByMisMappedRating(rating:). Query.filmsRatedOwn(rating:) sits under a @condition written
+# with override: true, which compares it as its author means, and draws nothing.
 
 enum Mood { HAPPY SAD ANGRY }
 enum KnownMood { HAPPY GLAD @field(name: "SAD") }
 input FilmSurveyInput { count: Int!, mood: Mood, note: String }
+
+enum Rating { G PG PG_13 R NC_17 }
+enum LooseRating { G LOOSE }
+enum MappedRating { G PG13 @field(name: "PG_13") }
+enum MisMappedRating { G PG13 @field(name: "PG-13") }
+input LooseRatingsInput { ratings: [LooseRating!] }
+input LooseRatingFilter { rating: LooseRating }
+
+type Film @table(name: "film") { title: String }
+type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
 
 type FilmDraftsCountedPayload { count: Int }
 
@@ -17,6 +42,29 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FillShapeService", method: "moods"})
   countFilmSurvey(in: FilmSurveyInput!): FilmDraftsCountedPayload
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmSurveyService", method: "count", argMapping: "survey: in"})
+  filmsRatedAs(rating: Rating): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionParameterShapeFixtures",
+      method: "ratedAs"}, override: true)
+  filmsRatedLoosely(rating: LooseRating): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ConditionParameterShapeFixtures",
+      method: "ratedAs"}, override: true)
+  filmsRatedInLoosely(ratings: [LooseRating!]): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.EnumListConditionFixtures",
+      method: "ratedIn"}, override: true)
+  filmsRatedInBeanLoosely(filter: LooseRatingsInput): [Film!]! @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.EnumListConditionFixtures",
+      method: "ratedInBean"}, override: true)
+  filmsByLooseRating(rating: LooseRating): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByLooseFilter(filter: LooseRatingFilter): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByLooseRatingKey(rating: [LooseRating] @lookupKey): [Film]!
+  inventoriesByLooseRating(rating: LooseRating @reference(path: [{table: "film"}])): [Inventory!]!
+    @defaultOrder(primaryKey: true)
+  filmsByMappedRating(rating: MappedRating): [Film!]! @defaultOrder(primaryKey: true)
+  filmsByMisMappedRating(rating: MisMappedRating): [Film!]! @defaultOrder(primaryKey: true)
+  filmsRatedOwn(rating: LooseRating, titlePrefix: String): [Film!]! @defaultOrder(primaryKey: true)
+    @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "filmTitlePrefixCondition"}, override: true)
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
@@ -24,10 +72,20 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   code,                  coordinate
   ENUM_CONSTANT_MISSING, Query.moods
   ENUM_CONSTANT_MISSING, FilmSurveyInput.mood
+  ENUM_CONSTANT_MISSING, Query.filmsRatedLoosely(rating:)
+  ENUM_CONSTANT_MISSING, Query.filmsRatedInLoosely(ratings:)
+  ENUM_CONSTANT_MISSING, LooseRatingsInput.ratings
+  ENUM_CONSTANT_MISSING, Query.filmsByLooseRating(rating:)
+  ENUM_CONSTANT_MISSING, LooseRatingFilter.rating
+  ENUM_CONSTANT_MISSING, Query.filmsByLooseRatingKey(rating:)
+  ENUM_CONSTANT_MISSING, Query.inventoriesByLooseRating(rating:)
+  ENUM_CONSTANT_MISSING, Query.filmsByMisMappedRating(rating:)
   """)
 
 extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code IN ('ENUM_CONSTANT_MISSING')",
     rows: """
   code,                  detail
   ENUM_CONSTANT_MISSING, Mood.ANGRY
+  ENUM_CONSTANT_MISSING, LooseRating.LOOSE
+  ENUM_CONSTANT_MISSING, MisMappedRating.PG13
   """)
