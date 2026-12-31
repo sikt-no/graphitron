@@ -52,24 +52,11 @@ public final class GeneratedUnits {
     }
 
     /**
-     * {@code <pkg>.types.<Anchor><Nested>} — a nesting type's projection unit under one
-     * table-backed anchor. The anchor prefix is what disambiguates one nesting type shared
-     * across anchors with different tables, and the anchor (not the immediate parent) because
-     * nesting is a pass-through: every nesting descendant reads the anchor's row, and at depth
-     * two and beyond only the anchor disambiguates. The concatenated name can collide with an
-     * authored type's unit or another prefixed pair's; the plan rejects any duplicate
-     * projection-unit address at produce time (see the projection producer's address census).
-     */
-    public UnitRef nestingUnit(String anchorTypeName, String nestedTypeName) {
-        return unit(SUB_TYPES, anchorTypeName + nestedTypeName);
-    }
-
-    /**
      * {@code <pkg>.types.<Parent><FieldName>} — a {@code @pivot} coordinate's projection unit,
      * field name upper-camelled. Keyed by coordinate rather than by projection type because the
      * pivot spec is coordinate-grain (two coordinates can pivot into the same projection type
-     * over different attribute tables); subject to the same duplicate-address rejection as
-     * {@link #nestingUnit}.
+     * over different attribute tables); the concatenated name can collide with an authored type's
+     * unit or another pivot's, which the projection producer's address census rejects.
      */
     public UnitRef pivotUnit(String parentTypeName, String fieldName) {
         return unit(SUB_TYPES, parentTypeName + upperCamel(fieldName));

@@ -1086,8 +1086,9 @@ consider an sql query a private thing and each emitter should have its own").
     naming what dissolves: `addressCollisions` refusing a nesting type's name the store no longer
     mints; a fanning lookup's dedupe; liveness computed in Java; the inline-capture gate counting one
     wrapper; the participant reference's carried owner.
-  * **`addressCollisions` refuses a name the store no longer mints** `open` (R1228 session's, filed
-    2026-12-31, a regression of the switch). `ProjectionCommands.addressCollisions` still counts a
+  * **`addressCollisions` refuses a name the store no longer mints** `done` (R1228 session's, filed
+    2026-12-31, a regression of the switch, fixed the same day; `scenarios/nesting-name-beside-table-type`
+    is generated with `Meta` under `Film` beside `FilmMeta`, and refused without the fix). `ProjectionCommands.addressCollisions` still counts a
     nesting type as minting `types.<Anchor><Nesting>`, so a nesting type `Meta` under `Film` beside a
     table type `FilmMeta` is refused though nothing collides; pivots still mint such a class. Per
     `defects-as-facts.adoc` ("A defect raised on a valid schema is a regression ... as its own

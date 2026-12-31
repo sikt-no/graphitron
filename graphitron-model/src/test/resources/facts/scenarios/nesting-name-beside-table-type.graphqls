@@ -1,0 +1,27 @@
+# A nesting type is read inside its anchor's unit and mints no class of its own, so its name joined to
+# its anchor's, FilmMeta here, is free for a table type: both are accepted, and the store states a unit
+# for each table type only, FilmMeta's over film and Film's carrying meta's column.
+
+type Film @table(name: "film") {
+  filmId: Int @field(name: "film_id")
+  meta: Meta
+}
+
+type Meta {
+  title: String
+}
+
+type FilmMeta @table(name: "film") {
+  filmId: Int @field(name: "film_id")
+}
+
+type Query {
+  films: [Film!]!
+  filmMetas: [FilmMeta!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_result_table", where: "depth = 0", rows: """
+  type_name, shape, table_name
+  Film,      ROW,   film
+  FilmMeta,  ROW,   film
+""")

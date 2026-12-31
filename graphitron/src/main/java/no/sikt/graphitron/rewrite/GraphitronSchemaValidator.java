@@ -96,9 +96,8 @@ public class GraphitronSchemaValidator {
 
     /**
      * Validator mirror of the projection producer's case-folded address census
-     * ({@code ProjectionCommands.addressCollisions}): the anchor-prefixed nesting units and
-     * per-coordinate pivot units mint concatenated names that can collide with an authored
-     * type's unit or with each other, and two units cannot land at one address. The producer's
+     * ({@code ProjectionCommands.addressCollisions}): the per-coordinate pivot units mint
+     * concatenated names that can collide with an authored type's unit or with each other, and two units cannot land at one address. The producer's
      * hard failure is the backstop; this rejection is what an author sees, located at the
      * colliding declarations.
      */
@@ -113,7 +112,7 @@ public class GraphitronSchemaValidator {
                 Rejection.invalidSchema(
                     origins.get(0).description() + " mints the generated projection unit name '"
                         + collision.foldedSimpleName() + "' (case-folded), which " + others
-                        + " also mints; rename the nesting type, the pivot field, or the colliding "
+                        + " also mints; rename the pivot field or the colliding "
                         + "type so every projection unit has a distinct class name"),
                 origins.get(0).location() == null
                     ? SourceLocation.EMPTY

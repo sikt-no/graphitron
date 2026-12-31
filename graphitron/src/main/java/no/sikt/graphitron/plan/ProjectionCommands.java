@@ -30,8 +30,8 @@ public final class ProjectionCommands {
 
     /**
      * The case-folded address census over the projection units: every projection-unit simple
-     * name the schema mints (anchor type names, {@code <Anchor><Nested>} pairs,
-     * {@code <Parent><Field>} pivot coordinates), grouped by {@link UnitRef#foldedStem()}, with the
+     * name the schema mints (anchor type names and {@code <Parent><Field>} pivot coordinates, a
+     * nesting type minting none, being read inside its anchor's unit), grouped by {@link UnitRef#foldedStem()}, with the
      * groups that collide across <em>distinct origins</em> returned for rejection. Reuse of one
      * origin (the same pair reached through two fields) is not a collision.
      *
@@ -73,12 +73,7 @@ public final class ProjectionCommands {
             GeneratedUnits units, LinkedHashMap<String, LinkedHashMap<String, SourceLocation>> origins) {
         for (var f : fields) {
             switch (f) {
-                case ChildField.NestingField nf -> {
-                    record(origins, units.nestingUnit(anchorTypeName, nf.returnType().returnTypeName()),
-                        "nesting type '" + nf.returnType().returnTypeName() + "' under anchor '"
-                            + anchorTypeName + "'", nf.location());
-                    walkAddresses(nf.nestedFields(), anchorTypeName, units, origins);
-                }
+                case ChildField.NestingField nf -> walkAddresses(nf.nestedFields(), anchorTypeName, units, origins);
                 case ChildField.PivotSpecField pf ->
                     record(origins, units.pivotUnit(pf.parentTypeName(), pf.name()),
                         "@pivot coordinate '" + pf.parentTypeName() + "." + pf.name() + "'", pf.location());
