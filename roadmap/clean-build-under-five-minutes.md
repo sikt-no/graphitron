@@ -7,7 +7,7 @@ priority: 5
 theme: tooling
 depends-on: [tests-read-shared-fact-stores]
 created: 2026-10-30
-last-updated: 2026-12-22
+last-updated: 2026-12-31
 ---
 
 # A clean build runs in under five minutes
@@ -172,6 +172,39 @@ figure) at 15:40.
 - **Recording note.** `JDK_JAVA_OPTIONS` no longer reaches `generate-test-schemas` (B6): its execution
   sets the variable from `graphitron.generate.agent` for the coverage agent. Pass the recording flag as
   `-Dgraphitron.generate.agent=...` to record it.
+
+### Compared over 228 CI builds, 2026-12-31
+
+Alf asked why a full build took 41:34 on the 4-core sandbox (`-T 1C`, green, no other build running),
+where the recorded one above took 27:36. Read from the logs of 228 green trunk builds of 2026-12-09
+to 12-31, all of them from 12-26 on and every fourth before. The runners differ by a factor of two
+within a day, so each module's time is divided by graphitron-sakila-db's in the same build, whose
+work is close to unchanged and whose time follows the sum of the modules' with a correlation of 0.95.
+
+- **The build is about 20% heavier than on 12-10 to 12-14,** and about half of that came after 12-27.
+  CI's reactor step went from about 20 to 30 minutes at the median in the same time; the rest, about
+  25%, is slower runners. Three trunk builds of 12-31, with little between them, took 24:35
+  (`3d28058`), 30:00 (`678bfcb`) and 36:07 (`a2276ad`).
+- **Per module, adjusted, 12-10 to 12-14 against 12-31:** graphitron-model +37%, `graphitron` +25%,
+  sakila-example +16%, MCP +15%, LSP and roadmap-tool +13%, the plugin 0%. graphitron-model and
+  `graphitron`, one after the other, were 30 of the sandbox's 41 minutes.
+- **The classes that grew,** in adjusted seconds of class time, 12-25 to 12-27 against 12-30 22:00 UTC
+  and after. Four classes run at once, so these say where to look and not what removing one saves;
+  none is priced by removal.
+
+  | class | before | after | what becomes of it |
+  |---|---|---|---|
+  | `ProjectionWalkAgreementTest` | new | 71 | R1228 deletes it with the projection's swap, its next landing |
+  | `HeldReadQueryTest` | new | 49 | stays; R1228 looks at sharing a capture |
+  | `CallParameterFillPinTest` | 29 | 56 | goes with the walk, as `ProducerFillPinTest` does; 21 to 83 from build to build |
+  | `EmissionCensusTest` | 62 | 74 | stays |
+  | `FactExpectationTest` | 241 | 304 | waits until the walk is gone, Alf 2026-12-31 as the R1228 planning session reports it (step 44) |
+  | `GenerateAgainTest` | new | | step 50 |
+
+- **`FactExpectationTest` grew by more than its documents** after 12-27: 821 tests then, 926 on 12-31,
+  so 13% more tests and 26% more time.
+- **Not shown:** whether a capture has become dearer. The median class above 5 s grew 4% after 12-27,
+  which would fit; nothing was profiled.
 
 ## Work queue
 
@@ -1445,6 +1478,14 @@ parallelises a module's tests is priced against that before it is tried.
     the pin. Eight threads and six stores a catalog at 10 GB took 419 s on the same four cores;
     `FactGraphsTest.storesAreKeyedByCatalog` then fails, its eight documents landing in four of the six
     stores.
+
+50. **`GenerateAgainTest` generates less often.** Open, filed 2026-12-31. The plugin's test of a
+    `generate` with nothing changed took 72 to 104 s of class time in its first five CI builds and 152 s
+    on the sandbox. Its seven cases generate in full 17 times between them, each time into a cold store
+    of its own as step 48 says of sakila-example, and seven of the 17 are the same first run, made
+    before every case. Not measured: what one run made once and copied into each case's directory
+    saves. The record names absolute paths, the generated files' and the classpath's, so a copy is
+    not the first run's module unless the case runs where that one did.
 
 Steps 44 to 46 dissolve before they speed up ("The best performance improvement is a dissolution",
 Alf, 2026-12-05): a check another place enforces is deleted, which *Not in scope* does not forbid,
