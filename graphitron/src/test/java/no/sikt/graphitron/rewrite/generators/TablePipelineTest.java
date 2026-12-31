@@ -100,14 +100,14 @@ class TablePipelineTest {
     // ===== Helpers =====
 
     private com.palantir.javapoet.TypeSpec findSpec(String className, String sdl) {
-        return ProjectionRenderTestSupport.renderProjections(buildSchema(sdl), DEFAULT_OUTPUT_PACKAGE).stream()
+        return ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals(className))
             .findFirst()
             .orElseThrow(() -> new AssertionError("Class not found: " + className));
     }
 
     private List<String> generate(String sdl) {
-        return ProjectionRenderTestSupport.renderProjections(buildSchema(sdl), DEFAULT_OUTPUT_PACKAGE).stream()
+        return ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .map(t -> t.name())
             .toList();
     }

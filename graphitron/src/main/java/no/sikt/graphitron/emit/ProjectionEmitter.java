@@ -21,13 +21,12 @@ import java.util.Objects;
 
 /**
  * Renders a table-bound type's projection unit, its {@code $project}, from the facts
- * {@link ProjectionQuery} reads, or names why it cannot yet. The generator writes the units
- * {@link ProjectionFlip} flips, with their nesting fields' fetchers ({@link NestingFetchers}); the
- * walk's {@code ProjectionUnitRenderer} renders the rest.
+ * {@link ProjectionQuery} reads, or names why it cannot yet. The generator writes every table-bound
+ * type's unit ({@link #emitEvery}), with its nesting fields' fetchers ({@link NestingFetchers}).
  *
  * <p>A unit is emitted whole or not at all. Its fields are the type's own and, inline beneath a
  * nesting field, the nesting type's, each nesting level a method of the unit's class rather than a
- * class of its own. A column is projected by its identity, as the walk's unit projects it, and a
+ * class of its own. A column is projected by its identity, and a
  * node id by its key columns in key order, the encode being its reader's, and an
  * {@code @externalField} by its method called on the unit's row. A list read inline is a
  * multiset over the rows its path reaches, projected by the listed type's own unit, so it is
@@ -45,8 +44,8 @@ import java.util.Objects;
  * absence.
  *
  * <p>Every reason is a fact not yet stated or a shape not yet rendered, and each closes as its node
- * lands; at the flip each that remains becomes a stored defect of basis {@code UNSUPPORTED}, and
- * {@link Result.NotYet} goes.
+ * lands; a generation run meeting one fails ({@link #emitEvery}), so each that remains is to become
+ * a stored defect of basis {@code UNSUPPORTED}, and {@link Result.NotYet} goes.
  */
 public final class ProjectionEmitter {
 
@@ -234,6 +233,102 @@ public final class ProjectionEmitter {
                 : new Result.NotYet(refusals));
         }
         return results;
+    }
+
+    /**
+     * Each of {@code units} emitted into {@code outputPackage}, by type, as {@link #emitAll} emits it,
+     * {@code reaches} what hands each type's rows to its {@code $project} ({@link ProjectionQuery#reaches}).
+     * A unit not rendered fails the run here, naming each occurrence and why, rather than leaving its
+     * callers calling a class not written; but one nothing live reaches has no caller, the store
+     * stating no read of its fields, and is left out. A type is live where a field of a type with no
+     * unit reaches it (a root operation, a nesting or record type), the entity dispatch does, or a live
+     * unit reaches or calls it: a type reached only from units nothing live reaches, such as a cycle of
+     * types no root seeds, is not.
+     */
+    public static Map<String, TypeSpec> emitEvery(Map<String, ProjectionQuery.Unit> units,
+                                                  Map<String, List<String>> reaches, String outputPackage) {
+        var results = emitAll(units, outputPackage);
+        var live = new java.util.HashSet<String>();
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (var unit : units.values()) {
+                String type = unit.type();
+                if (!live.contains(type) && reaches.getOrDefault(type, List.of()).stream().anyMatch(coordinate -> {
+                        int dot = coordinate.indexOf('.');
+                        String parent = dot < 0 ? coordinate : coordinate.substring(0, dot);
+                        return !units.containsKey(parent) || live.contains(parent);
+                    })) {
+                    live.add(type);
+                    grew = true;
+                }
+                if (live.contains(type)) {
+                    grew |= live.addAll(callees(unit));
+                }
+            }
+        }
+        var emitted = new java.util.TreeMap<String, TypeSpec>();
+        var refused = new ArrayList<String>();
+        results.forEach((type, result) -> {
+            switch (result) {
+                case Result.Emitted e -> emitted.put(type, e.unit());
+                case Result.NotYet n -> {
+                    if (live.contains(type)) {
+                        n.refusals().forEach(r -> refused.add(r.coordinate() + " (" + r.reason() + ")"));
+                    }
+                }
+            }
+        });
+        if (!refused.isEmpty()) {
+            throw new IllegalStateException("Graphitron cannot render the projection of these fields yet: "
+                + String.join(", ", refused));
+        }
+        return java.util.Collections.unmodifiableMap(emitted);
+    }
+
+    /** The types whose units {@code unit} calls, each of a child it reads inline, each once. */
+    public static List<String> callees(ProjectionQuery.Unit unit) {
+        var callees = new java.util.LinkedHashSet<String>();
+        walk(unit.arms(), arm -> {
+            if (inline(arm)) callees.add(arm.targetType());
+        });
+        return List.copyOf(callees);
+    }
+
+    /** The orders whose methods {@code unit} calls, each of a list it reads inline, each once. */
+    public static List<OrderDispatchQuery.Order> orderCalls(ProjectionQuery.Unit unit) {
+        var orders = new java.util.LinkedHashSet<OrderDispatchQuery.Order>();
+        walk(unit.arms(), arm -> {
+            if (inline(arm) && arm.listDepth() > 0 && arm.list() != null) {
+                orders.addAll(orders(arm.list()));
+            }
+        });
+        return List.copyOf(orders);
+    }
+
+    /**
+     * The types whose conditions classes {@code unit} calls, each declaring a child it reads inline
+     * narrowed by a condition method at the table it lands on, each once ({@link ConditionNames#call}).
+     */
+    public static List<String> conditionCalls(ProjectionQuery.Unit unit) {
+        var types = new java.util.LinkedHashSet<String>();
+        walk(unit.arms(), arm -> {
+            if (inline(arm) && condition(arm, landing(arm, unit.key())) != null) types.add(arm.declaringType());
+        });
+        return List.copyOf(types);
+    }
+
+    /** A child read inline down a path, through its type's own unit; a {@code @pivot} calls none. */
+    private static boolean inline(ProjectionQuery.Arm arm) {
+        return "NESTED".equals(arm.reads()) && !arm.nesting() && !arm.pivoted();
+    }
+
+    /** Each arm among {@code arms} and, beneath a nesting field, its nested arms, each before those it nests. */
+    private static void walk(List<ProjectionQuery.Arm> arms, java.util.function.Consumer<ProjectionQuery.Arm> visit) {
+        for (var arm : arms) {
+            visit.accept(arm);
+            if (arm.nesting()) walk(arm.nested(), visit);
+        }
     }
 
     private static List<Refusal> refusals(ProjectionQuery.Unit unit, Map<String, ProjectionQuery.Unit> callable,
@@ -433,7 +528,7 @@ public final class ProjectionEmitter {
             case "NESTED" -> nesting(arm) ? null
                 : arm.pivoted() ? pivotReason(arm, unitTable) : inlineReason(arm, unit, callable, units);
             case "COLUMN" -> (sameRow(arm) || carriedBack(arm)) && !projected(arm, unitTable).isEmpty()
-                || terminal(arm, unitTable) != null ? null : Reason.SCALAR_PATH;
+                || terminal(arm, unitTable) != null || readsNothing(arm) ? null : Reason.SCALAR_PATH;
             default -> Reason.UNSTATED;
         };
     }
@@ -673,6 +768,14 @@ public final class ProjectionEmitter {
      */
     private static boolean carriedBack(ProjectionQuery.Arm arm) {
         return !arm.steps().isEmpty() && !arm.nodeKeys().isEmpty();
+    }
+
+    /**
+     * A read of its parent's row the store states no column for, which projects nothing: an accepting
+     * type's voucher field, signed over nothing ({@link VoucherBindingQuery}).
+     */
+    private static boolean readsNothing(ProjectionQuery.Arm arm) {
+        return sameRow(arm) && arm.columns().isEmpty() && arm.nodeKeys().isEmpty();
     }
 
     /** The occurrence's one path is empty: what it reads ends where its parent's row starts. */

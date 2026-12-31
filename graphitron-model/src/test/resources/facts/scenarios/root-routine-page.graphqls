@@ -125,3 +125,12 @@ extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key", wher
   Query.filmsForActorSorted,      ActorFilmSort.TITLE,       public.films_for_actor
   Query.filmsForActorSorted,      Query.filmsForActorSorted, public.films_for_actor
   """)
+
+# The connection's node level reads the function's rows, selected by graphitron, ActorFilm being no
+# table's.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
+    where: "coordinate IN ('Query.filmsForActorPage.edges.node', 'Query.filmsForActorPage.nodes')", rows: """
+  coordinate,                          table_name,      basis
+  Query.filmsForActorPage.edges.node,  films_for_actor, SELECTED
+  Query.filmsForActorPage.nodes,       films_for_actor, SELECTED
+  """)

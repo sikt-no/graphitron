@@ -54,6 +54,36 @@ class ProjectionEmitterTest {
             assertThat(result).as(type).isInstanceOf(ProjectionEmitter.Result.Emitted.class));
     }
 
+    @Test
+    @DisplayName("a child read inline with the field's own arguments refuses two selections of it disagreeing on them; one read without any does not ask")
+    void anArguedReadGuardsItsArguments() {
+        var narrowed = unit("scenarios/inline-read-narrowing", "Store");
+        assertThat(arm(narrowed, "customersFirstN")).as("a page argument").contains(GUARD);
+        assertThat(arm(narrowed, "customersNamed")).as("a compared argument").contains(GUARD);
+        assertThat(arm(unit("scenarios/inline-read-narrowing", "Film"), "languageFiltered"))
+            .as("an argument condition on a single child").contains(GUARD);
+        assertThat(arm(unit("scenarios/inline-list-lookup-key", "Film"), "actors"))
+            .as("a list looked up by the keys a caller gives").contains(GUARD);
+        assertThat(arm(unit("scenarios/projection-unit", "Category"), "films"))
+            .as("a list read with no argument").doesNotContain(GUARD);
+    }
+
+    private static final String GUARD = ".requireConsistentArguments(";
+
+    /** {@code type}'s unit as the emitter renders it from {@code document}. */
+    private static String unit(String document, String type) {
+        return FACTS.read(document, graph -> ((ProjectionEmitter.Result.Emitted) ProjectionEmitter
+            .emitAll(ProjectionQuery.read(graph.handle()), "projections").get(type)).unit().toString());
+    }
+
+    /** The switch arm of {@code field} in {@code unit}, from its label to the next one. */
+    private static String arm(String unit, String field) {
+        int start = unit.indexOf("case \"" + field + "\"");
+        assertThat(start).as("an arm for " + field).isNotNegative();
+        int end = unit.indexOf("case \"", start + 1);
+        return end < 0 ? unit.substring(start) : unit.substring(start, end);
+    }
+
     private static List<ProjectionQuery.Step> steps(String type, String field) {
         return FACTS.read("scenarios/projection-condition-step", graph -> ProjectionQuery.read(graph.handle()).get(type)
             .arms().stream().filter(arm -> arm.field().equals(field)).findFirst().orElseThrow().steps());

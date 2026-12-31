@@ -399,7 +399,7 @@ class TypeFetcherGeneratorTest {
             List.of(filmIdCol()),       // film.film_id (targetColumns)
             null, "rating_0");
         return new ParticipantRef.TableBound.CrossTableField(
-            "rating", ratingCol, contentToFilmFk, "FilmContent_rating");
+            "rating", ratingCol, contentToFilmFk);
     }
 
     // ===== discriminator qualifies off the FROM table instance, not the @table directive =====

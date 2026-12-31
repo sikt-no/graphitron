@@ -60,7 +60,7 @@ class NestingFetchersTest {
     static void emit() throws Exception {
         var units = FACTS.read("scenarios/nesting-field-occurrences", graph -> ProjectionQuery.read(graph.handle()));
         var emitted = ProjectionEmitter.emitAll(units, PACKAGE);
-        nestings = NestingFetchers.of(units, type -> true, ConstructEmission.none());
+        nestings = NestingFetchers.of(units, ConstructEmission.none());
         var compiled = new HashMap<String, TypeSpec>();
         for (String type : new String[] {"Customer", "Store"}) {
             if (!(emitted.get(type) instanceof ProjectionEmitter.Result.Emitted unit)) {

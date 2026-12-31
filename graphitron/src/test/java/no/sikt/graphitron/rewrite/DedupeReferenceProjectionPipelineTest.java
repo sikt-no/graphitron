@@ -70,8 +70,8 @@ class DedupeReferenceProjectionPipelineTest {
 
     @Test
     void generated$projectEmitsCaseArmForBothOverlappingFields() {
-        var schema = TestSchemaHelper.buildSchema(OVERLAP_SDL, FIXTURE_CTX);
-        var fooClass = ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE).stream()
+        var sdl = OVERLAP_SDL;
+        var fooClass = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals("Foo"))
             .findFirst().orElseThrow();
 

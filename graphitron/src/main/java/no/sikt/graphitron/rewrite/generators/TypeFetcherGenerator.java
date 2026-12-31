@@ -117,7 +117,7 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
             java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits,
             no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
-            no.sikt.graphitron.emit.ProjectionFlip projectionFlip,
+            no.sikt.graphitron.emit.ConstructEmission constructs,
             no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
             no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {
         // First-occurrence-wins index of the NestingField embedding each nesting-reached type, so a
@@ -135,14 +135,14 @@ public class TypeFetcherGenerator {
         // nesting/pivot-reached type whose content comes from the reach fold's one representative
         // wiring. The @error rows are their own arm, rendered from the row's own refs below.
         var reach = schema.nestingReach();
-        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs(),
+        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, constructs,
             childLoads, heldReads, nestingFetchers, rootFrames.participants().keySet());
         var result = new ArrayList<TypeSpec>(rows.size() + errorFields.byType().size());
         for (var row : rows) {
             var type = schema.type(row.typeName());
             // A type a @construct builds hosts only the reads of its record's components, which the
             // store renders whatever the classified model made of the type.
-            var constructed = projectionFlip.constructs().types().get(row.typeName());
+            var constructed = constructs.types().get(row.typeName());
             if (constructed != null) {
                 result.add(generateConstructType(constructed, outputPackage));
                 continue;
@@ -152,7 +152,7 @@ public class TypeFetcherGenerator {
                 result.add(generateForType(schema, row.typeName(), assembled, outputPackage,
                     nestingByType.get(row.typeName()), launchers, routineWrites, rootFrames,
                     errorChannels, outboxes, recordAccessors, services, childLoads, sessionUnits,
-                    connectionKeyShape, projectionFlip, nestingFetchers, heldReads));
+                    connectionKeyShape, constructs, nestingFetchers, heldReads));
             } else if (reach.wiringFor(row.typeName()) == null
                     && ownership.storeFields().containsKey(row.typeName())) {
                 // A type the classified model renders no class for, whose fields the store renders one
@@ -189,13 +189,13 @@ public class TypeFetcherGenerator {
                     childLoads,
                     sessionUnits,
                     connectionKeyShape,
-                    projectionFlip,
+                    constructs,
                     nestingFetchers, heldReads));
             }
         }
         var errorRuntime = ErrorRouterClassGenerator.errorTypeRuntime(outputPackage);
         errorFields.byType().forEach((type, fields) -> result.add(no.sikt.graphitron.emit.ErrorTypeEmitter.render(
-            type, fields, projectionFlip.constructs().constantsOn(type), errorRuntime, outputPackage)));
+            type, fields, constructs.constantsOn(type), errorRuntime, outputPackage)));
         requireEveryRootFrameRendered(schema, rootFrames);
         return result;
     }
@@ -268,14 +268,14 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
             java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits,
             no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
-            no.sikt.graphitron.emit.ProjectionFlip projectionFlip,
+            no.sikt.graphitron.emit.ConstructEmission constructs,
             no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
             no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {
         var type = schema.type(typeName);
         // A field the store owns is kept whatever the classified model made of it, an unclassified
         // one included, so it is emitted from the store rather than left to graphql-java's default
         // fetcher; a classified service nothing in the schema leads to is left out.
-        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, projectionFlip.constructs(),
+        var ownership = no.sikt.graphitron.rewrite.FetcherOwnership.of(services, constructs,
             childLoads, heldReads, nestingFetchers, rootFrames.participants().keySet());
         var fields = schema.fieldsOf(typeName).stream()
             .filter(ownership::hasFetcher)
@@ -285,7 +285,7 @@ public class TypeFetcherGenerator {
         GraphitronType.ResultType resultType = type instanceof GraphitronType.ResultType rt ? rt : null;
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage, schema,
             dualWiring, launchers, routineWrites, rootFrames, errorChannels, outboxes, recordAccessors,
-            services, childLoads, sessionUnits, connectionKeyShape, projectionFlip, nestingFetchers, heldReads);
+            services, childLoads, sessionUnits, connectionKeyShape, constructs, nestingFetchers, heldReads);
     }
 
     /**
@@ -393,8 +393,8 @@ public class TypeFetcherGenerator {
      *   <li>Every key must be a concrete sealed leaf in the {@link GraphitronField} hierarchy.
      *       Enforced by {@code GeneratorCoverageTest.notImplementedReasonsContainsOnlyConcreteSealedLeaves}.</li>
      *   <li>Together with {@link #IMPLEMENTED_LEAVES}, {@link #NOT_DISPATCHED_LEAVES}, and
-     *       the projected set the census test derives from the projection producer's dispatch
-     *       ({@code ProjectionCommands.CONTRIBUTION_MINTING_LEAVES} minus the dual-arm kinds),
+     *       the projected set the coverage test declares (the leaves a projection unit projects,
+     *       minus the dual-arm kinds),
      *       this forms a disjoint partition of every {@link GraphitronField} leaf.
      *       Enforced by {@code GeneratorCoverageTest.everyGraphitronFieldLeafHasAKnownDispatchStatus}.</li>
      *   <li>Adding a case arm that calls {@link #stub} must also add the class here.
@@ -530,14 +530,14 @@ public class TypeFetcherGenerator {
         return generateTypeSpec(typeName, parentTable, resultType, fields, assembled, outputPackage,
             graphitronSchema, dualWiring, launchers, routineWrites, no.sikt.graphitron.emit.RootFrame.Rows.empty(),
             errorChannels, outboxes, recordAccessors, services, no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(),
-            java.util.Set.of(), no.sikt.graphitron.emit.ConnectionKeyShape.none(), no.sikt.graphitron.emit.ProjectionFlip.none(),
+            java.util.Set.of(), no.sikt.graphitron.emit.ConnectionKeyShape.none(), no.sikt.graphitron.emit.ConstructEmission.none(),
             no.sikt.graphitron.emit.NestingFetchers.none(), no.sikt.graphitron.emit.HeldReadQuery.Rows.none());
     }
 
     /**
      * The canonical form over the child loads the store states, the projection units it states read the
-     * session, the build's connection key, the units the
-     * store emits in place of the walk's and their nesting fields' fetchers; the overload above passes
+     * session, the build's connection key, the construct fields and the types they build, and the
+     * projection units' nesting fields' fetchers; the overload above passes
      * none of them.
      */
     static TypeSpec generateTypeSpec(String typeName, TableRef parentTable,
@@ -556,7 +556,7 @@ public class TypeFetcherGenerator {
             no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
             java.util.Set<no.sikt.graphitron.command.UnitRef> sessionUnits,
             no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
-            no.sikt.graphitron.emit.ProjectionFlip projectionFlip,
+            no.sikt.graphitron.emit.ConstructEmission constructs,
             no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
             no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads) {
         var fetchersRef = new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).fetchers(typeName);
@@ -579,7 +579,7 @@ public class TypeFetcherGenerator {
         ctx.setServices(services);
         ctx.setChildLoads(childLoads);
         ctx.setSessionUnits(sessionUnits);
-        ctx.setProjectionFlip(projectionFlip);
+        ctx.setConstructs(constructs);
         ctx.setNestingFetchers(nestingFetchers);
         ctx.setHeldReads(heldReads);
         ctx.setConnections(launchers.connections());
@@ -769,16 +769,27 @@ public class TypeFetcherGenerator {
                         TenantDslEmitter.resolve(ctx, f, outputPackage).declaration(),
                         ctx.argPathHelpers()));
                 }
-                // ParticipantColumnReferenceField: the value is materialised in the parent record by
-                // the enclosing discriminated interface read's discriminator-gated correlated
-                // subselect; the read of it back is reified by FetcherEmitter.bind into a named
-                // source-only method (wrapped in LightFetcher), collected below. No-op arm here.
+                // ParticipantColumnReferenceField: the participant's own unit projects the value under
+                // its result-key alias; the read of it back is reified by FetcherEmitter.bind into a
+                // named source-only method (wrapped in LightFetcher), collected below. No-op arm here.
                 case ChildField.ParticipantColumnReferenceField ignored -> { }
                 // The @service-carrier ID sibling: the Outcome/source narrowing + node-key
                 // read + NodeId encode is likewise reified by FetcherEmitter.bind into a named env
                 // method, collected below. No-op arm here.
                 case ChildField.SingleRecordIdField ignored -> { }
-                case ChildField.NestingField ignored            -> { /* source passthrough reified by FetcherEmitter.bind, collected below */ }
+                // A nesting field reads the row as the units projecting it write it, so the store emits its
+                // fetcher, under the name the registration refers to, choosing among its occurrences where
+                // it has several; nothing below reifies it.
+                case ChildField.NestingField ignored -> {
+                    var storeNesting = ctx.nestingFetchers().field(field.qualifiedName()).orElseThrow(() ->
+                        new IllegalStateException("Graphitron generator bug: the nesting field " + field.qualifiedName()
+                            + " is projected by no table-bound type's unit, so nothing writes the row its fetcher reads"));
+                    no.sikt.graphitron.emit.NestingFetchers.render(outputPackage, storeNesting).forEach(builder::addMethod);
+                    if (storeNesting.dispatches()) {
+                        ctx.requestOccurrence();
+                    }
+                    continue;
+                }
                 // Inline @pivot: projection via the coordinate's pivot $project unit (the multiset
                 // arm); the multiset unwrap read is reified by FetcherEmitter.bind, collected below.
                 case ChildField.PivotField ignored              -> { }
@@ -818,18 +829,6 @@ public class TypeFetcherGenerator {
             // variants the switch above handles with a no-method arm (column reads, source passthroughs,
             // the errors transports, the single-record carriers) and Inline for the method-backed ones,
             // so there is no double-emission.
-            // A nesting field of a unit the store emits reads the row as that unit writes it, so the store
-            // emits its fetcher, under the name the registration refers to, choosing among its occurrences
-            // where it has several. The store says which, so no variant is named here.
-            var storeNesting = ctx.nestingFetchers().field(field.qualifiedName());
-            if (storeNesting.isPresent()) {
-                no.sikt.graphitron.emit.NestingFetchers.render(outputPackage, storeNesting.get())
-                    .forEach(builder::addMethod);
-                if (storeNesting.get().dispatches()) {
-                    ctx.requestOccurrence();
-                }
-                continue;
-            }
             var binding = dualShapeBinding(graphitronSchema, typeName, field, reifiedFetchersClass,
                 resultType, outputPackage, dualWiring);
             if (binding == null) {
@@ -1796,9 +1795,9 @@ public class TypeFetcherGenerator {
                                          GraphitronField field, String outputPackage) {
         // A @construct under a service's object builds its record from the parent object's
         // accessors; the construct field is the store's whole.
-        var objectConstruct = ctx.projectionFlip().constructs().objectConstructs().get(field.qualifiedName());
+        var objectConstruct = ctx.constructs().objectConstructs().get(field.qualifiedName());
         if (objectConstruct != null) {
-            var constructs = ctx.projectionFlip().constructs();
+            var constructs = ctx.constructs();
             builder.addMethod(no.sikt.graphitron.emit.ObjectConstructEmitter.fetcher(outputPackage, objectConstruct,
                 constructs.types().get(objectConstruct.type()),
                 className(new no.sikt.graphitron.plan.GeneratedUnits(outputPackage).outcome())));

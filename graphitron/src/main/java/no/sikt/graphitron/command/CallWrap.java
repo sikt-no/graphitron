@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * How a {@link Contribution.Call}'s callee fields arrive in this unit's projection. The axis is
+ * How a projection call's callee fields arrive in the calling unit's projection. The axis is
  * row identity, not provenance: {@link Splice} when the callee projects the <em>same row</em>
  * (its terms merge into this list), a multiset arm when the callee projects <em>other rows</em>
  * (its terms sit inside one correlated subselect field, aliased by result key).

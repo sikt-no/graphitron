@@ -682,11 +682,14 @@ public class GraphQLRewriteGenerator {
         var errorMappings = no.sikt.graphitron.emit.ErrorMappingsQuery.read(store);
         var outboxes = no.sikt.graphitron.emit.OutboxQuery.read(store);
         var sessionIdentity = no.sikt.graphitron.emit.SessionIdentityRows.read(store);
-        // The nesting fields of the units the store emits, read off the store as their fetchers' emitter
-        // groups them, one fetcher per field, for the fetchers classes and their registrations alike.
-        var flip = plan.projections().flip();
-        var nestingFetchers = no.sikt.graphitron.emit.NestingFetchers.of(
-            no.sikt.graphitron.emit.ProjectionQuery.read(store), flip::flips, flip.constructs());
+        // Every table-bound type's projection unit, read off the store once for the units, their nesting
+        // fields' fetchers and the fetchers classes and registrations those fetchers sit in, one per field.
+        var stated = no.sikt.graphitron.emit.ProjectionQuery.read(store);
+        var storeUnits = no.sikt.graphitron.emit.ProjectionEmitter.emitEvery(stated,
+            no.sikt.graphitron.emit.ProjectionQuery.reaches(store), outputPackage);
+        var projectionUnits = new java.util.LinkedHashMap<>(stated);
+        projectionUnits.keySet().retainAll(storeUnits.keySet());
+        var nestingFetchers = no.sikt.graphitron.emit.NestingFetchers.of(projectionUnits, constructs);
         // The fields of the @error types the plan commits a fetchers class for, for the classes and the
         // schema class's registrations alike.
         var errorFields = no.sikt.graphitron.emit.ErrorFieldQuery.read(store).of(schema.errorTypes().keySet());
@@ -696,8 +699,7 @@ public class GraphQLRewriteGenerator {
         // classes and their registrations alike.
         var childLoads = no.sikt.graphitron.emit.ChildLoadQuery.read(store);
         // The projection units of the types whose projection reads the session, read off the store by the
-        // walk's projection units and the launchers calling them alike, so a call hands dsl to exactly the
-        // units taking it.
+        // launchers calling them, so a call hands dsl to exactly the units taking it.
         var sessionUnits = no.sikt.graphitron.emit.ProjectionSessionQuery.read(store).stream()
             .map(new no.sikt.graphitron.plan.GeneratedUnits(outputPackage)::typeClass)
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
@@ -712,7 +714,7 @@ public class GraphQLRewriteGenerator {
             childLoads,
             sessionUnits,
             connectionKeyShape,
-            flip,
+            constructs,
             nestingFetchers,
             heldReads);
         // One schema class per published type. The registerFetchers bodies say which types register a
@@ -784,7 +786,7 @@ public class GraphQLRewriteGenerator {
                     sessionIdentity, registrars, generatedScalars, generatedScalarNames,
                     voucherRoles,
                     outboxes.rows().stream().anyMatch(row -> !row.failureMessages().isEmpty()),
-                    keyLookups, plan.projections().flip().constructs()),
+                    keyLookups, constructs),
                 emittedThisRun);
         }
         for (var unit : fixedRuntime) {
@@ -815,15 +817,8 @@ public class GraphQLRewriteGenerator {
                     emittedThisRun);
             }
         }
-        // The projection command relation: one $project unit per row (anchor types and anchor-prefixed
-        // nesting units), each landing at the address its row committed.
+        // Every table-bound type's projection unit, each at its type's address.
         writeUnits("projection units",
-            plan.projections().units(),
-            no.sikt.graphitron.render.ProjectionUnitRenderer.render(plan.projections().rows(), sessionUnits, outputPackage),
-            emittedThisRun);
-        // The units the store emits in place of the walk's, each at its type's address.
-        var storeUnits = plan.projections().flip().units();
-        writeUnits("store projection units",
             storeUnits.keySet().stream().map(addresses::typeClass).toList(),
             List.copyOf(storeUnits.values()),
             emittedThisRun);
@@ -834,10 +829,10 @@ public class GraphQLRewriteGenerator {
                 List.of(no.sikt.graphitron.emit.PivotUnitEmitter.render(pivot, ref.simpleName())), emittedThisRun);
         }
         // The record each type a construct builds is, which its construct fetchers build and its fields read.
-        var constructRecords = plan.projections().flip().constructRecords();
+        var constructTypes = new java.util.TreeMap<>(constructs.types());
         writeUnits("construct records",
-            constructRecords.keySet().stream().map(addresses::constructRecord).toList(),
-            List.copyOf(constructRecords.values()),
+            constructTypes.keySet().stream().map(addresses::constructRecord).toList(),
+            constructTypes.values().stream().map(no.sikt.graphitron.emit.ProjectionEmitter::constructRecord).toList(),
             emittedThisRun);
 
         // The type-unit relation's input-record rows: membership (the argument-reachability

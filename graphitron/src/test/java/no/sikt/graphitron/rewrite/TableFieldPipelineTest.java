@@ -24,15 +24,15 @@ class TableFieldPipelineTest {
 
     @Test
     void singleHopFk_producesSwitchArmInDollarFields() {
-        var schema = TestSchemaHelper.buildSchema("""
+        var sdl = """
             type Language @table(name: "language") { name: String }
             type Film @table(name: "film") {
                 language: Language @reference(path: [{key: "film_language_id_fkey"}])
             }
             type Query { film: Film }
-            """);
+            """;
 
-        var filmClass = ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE).stream()
+        var filmClass = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals("Film"))
             .findFirst()
             .orElseThrow();
@@ -67,15 +67,16 @@ class TableFieldPipelineTest {
 
     @Test
     void dollarProjectSignature_unchangedWhenTableFieldPresent() {
-        var schema = TestSchemaHelper.buildSchema("""
+        var sdl = """
             type Language @table(name: "language") { name: String }
             type Film @table(name: "film") {
                 language: Language @reference(path: [{key: "film_language_id_fkey"}])
             }
             type Query { film: Film }
-            """);
+            """;
+        var schema = TestSchemaHelper.buildSchema(sdl);
 
-        var filmClass = ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE).stream()
+        var filmClass = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals("Film"))
             .findFirst()
             .orElseThrow();

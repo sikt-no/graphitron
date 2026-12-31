@@ -256,9 +256,12 @@ public sealed interface ChildField extends OutputField
     /**
      * A scalar field on a {@link GraphitronType.TableInterfaceType} participant that
      * resolves to a column on a different table than the participant's own (i.e. via a
-     * single-hop {@code @reference}). The interface query projects the column as a correlated
-     * subselect gated by the participant's discriminator value, aliased {@link #aliasName}; the
-     * per-field DataFetcher reads it back from the result {@code Record} by that alias.
+     * single-hop {@code @reference}). The participant's projection unit projects the column as a
+     * correlated subselect gated by the participant's row, under the result-key alias its
+     * {@link #aliasOwner} qualifies; the per-field DataFetcher reads it back from the result
+     * {@code Record} by that alias. It carries the alias's owner and scope as a
+     * {@link ResultKeyAliasedField} does, without joining that family: the walk's projection
+     * agreement census, which keys on the family, has no say over a field the store projects.
      *
      * <p>Distinct from {@link ColumnBackedReferenceField} (the broader
      * scalar-{@code @reference} story) in <em>who</em> materialises the value, not in what SQL
@@ -272,11 +275,14 @@ public sealed interface ChildField extends OutputField
         SourceLocation location,
         ColumnRef column,
         JoinStep.Hop hop,
-        String aliasName,
-        CallSiteCompaction.PlainValue compaction
+        CallSiteCompaction.PlainValue compaction,
+        AliasOwner aliasOwner,
+        AliasScope aliasScope
     ) implements ChildField {
         public ParticipantColumnReferenceField {
             java.util.Objects.requireNonNull(compaction, "compaction");
+            java.util.Objects.requireNonNull(aliasOwner, "aliasOwner");
+            java.util.Objects.requireNonNull(aliasScope, "aliasScope");
             if (!(hop.on() instanceof On.ColumnPairs)) {
                 throw new IllegalArgumentException(
                     "ParticipantColumnReferenceField.hop must be FK-derived (On.ColumnPairs); got "
@@ -567,11 +573,8 @@ public sealed interface ChildField extends OutputField
      * same columns the twin reports as its parent-row demand, derived through the plain batched
      * child's {@code deriveSplitQuerySource}.
      *
-     * <p>Declines {@link ParentRowDemand} deliberately: the batched arm of
-     * {@code ProjectionCommands.tableTargetContribution} precedes its demand arm and reads
-     * {@link #sourceKey()} through {@link BatchKeyField}, so the demand accessor would never be
-     * reached, and the two answer the same column list anyway. The projection membership census
-     * takes either capability, so {@link BatchKeyField} alone satisfies it.
+     * <p>Declines {@link ParentRowDemand} deliberately: its key is read through
+     * {@link #sourceKey()} on {@link BatchKeyField}, and the two would answer the same column list.
      *
      * <p>The compact constructor pins the batch shape: non-single cardinality (the mint gate),
      * column-projection key lift off the held parent row, and the {@code @splitQuery} loader

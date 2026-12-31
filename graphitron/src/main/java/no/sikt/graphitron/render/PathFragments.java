@@ -131,27 +131,15 @@ public final class PathFragments {
     /**
      * The whole correlated single-column subselect of a {@link SelectTerm.ScalarSubselect}: JOIN
      * chain walked terminal-first, step-0 correlation off the borrowed {@link ParentCorrelation},
-     * per-hop filters, the term's optional parent gate, {@code .limit(1)}. The cap is what makes
+     * per-hop filters, {@code .limit(1)}. The cap is what makes
      * the term row-neutral: however many rows the hop reaches, the projecting statement keeps
      * exactly its own, so a subselect may sit in the select list of a paginating query where a
      * join of unproven cardinality may not.
      *
-     * <p>{@code parentLocal} is the enclosing statement's parent table local, the one thing that
-     * differs between the two consumers: the projection unit's {@code $project} parameter, or the
-     * discriminated assembly's base-table local.
+     * <p>{@code parentLocal} is the enclosing statement's parent table local.
      */
     public static CodeBlock scalarInnerSelect(SelectTerm.ScalarSubselect s, List<String> aliases,
             String parentLocal) {
-        return scalarInnerSelect(s, aliases, parentLocal, null);
-    }
-
-    /**
-     * {@link #scalarInnerSelect(SelectTerm.ScalarSubselect, List, String)}, ANDing {@code rowGate}, a
-     * condition on the parent row, into the subselect's WHERE where it is not null: the row gate a
-     * projection unit hands the correlated reads its type owns.
-     */
-    public static CodeBlock scalarInnerSelect(SelectTerm.ScalarSubselect s, List<String> aliases,
-            String parentLocal, CodeBlock rowGate) {
         var path = s.path();
         String terminalAlias = aliases.get(aliases.size() - 1);
         var sel = CodeBlock.builder();
@@ -166,34 +154,9 @@ public final class PathFragments {
         var where = CodeBlock.builder();
         where.add("$L", correlationWhere(s.correlation(), aliases.get(0), parentLocal, "column-reference"));
         appendHopFilters(where, path, aliases, parentLocal, ".and($L)");
-        if (s.gate() != null) {
-            where.add(".and($L)", parentColumnEquals(s.gate(), parentLocal));
-        }
-        if (rowGate != null) {
-            where.add(".and($L)", rowGate);
-        }
         sel.add("\n        .where($L)", where.build());
         sel.add("\n        .limit(1)");
         return sel.build();
-    }
-
-    /**
-     * {@code DSL.field(<parent>.getQualifiedName().append(DSL.name("<col>")), Object.class)
-     * .eq(DSL.val("<value>", <parent>.<COL>.getDataType()))}: a
-     * {@link SelectTerm.ScalarSubselect.ParentColumnEquals} rendered off the parent table local's
-     * own jOOQ instance, so the qualifier matches the enclosing statement's FROM clause exactly.
-     * Both halves are {@link DiscriminatedTableFragments}'s mints
-     * ({@link DiscriminatedTableFragments#discriminatorRef} for the reference,
-     * {@link DiscriminatedTableFragments#discriminatorValue} for the typed operand): this gate is
-     * the cross-table participant subselect's discriminator comparison, so it shares the
-     * qualification argument and the bind typing with the assembly's other two comparison sites
-     * rather than restating either.
-     */
-    private static CodeBlock parentColumnEquals(SelectTerm.ScalarSubselect.ParentColumnEquals gate,
-            String parentLocal) {
-        return CodeBlock.of("$L.eq($L)",
-            DiscriminatedTableFragments.discriminatorRef(parentLocal, gate.column()),
-            DiscriminatedTableFragments.discriminatorValue(parentLocal, gate.column(), gate.value()));
     }
 
     /**

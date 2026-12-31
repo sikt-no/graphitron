@@ -46,7 +46,7 @@ public final class TypeFetcherRenderTestSupport {
             no.sikt.graphitron.emit.OutboxQuery.Rows.empty(),
             no.sikt.graphitron.emit.RecordAccessorQuery.Rows.empty(), no.sikt.graphitron.emit.ServiceEmission.none(),
             no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(), java.util.Set.of(),
-            no.sikt.graphitron.emit.ConnectionKeyShape.none(), no.sikt.graphitron.emit.ProjectionFlip.none(),
+            no.sikt.graphitron.emit.ConnectionKeyShape.none(), no.sikt.graphitron.emit.ConstructEmission.none(),
             no.sikt.graphitron.emit.NestingFetchers.none(), no.sikt.graphitron.emit.HeldReadQuery.Rows.none());
     }
 

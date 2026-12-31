@@ -99,8 +99,8 @@ The family retires with the walk and takes no new cases: a new refusal is a defe
 *Builder / catalog / writer unit tests* (`JooqCatalogFindColumnTest`, `IdempotentWriterTest`, `ArgBindingMapTest`, etc.).
 Targeted constructor or single-method assertions; no full-pipeline plumbing.
 
-*Renderer arm tests* (`ProjectionUnitRendererTest`; the command-driven families) and the planner tests
-that pin command rows (`ProjectionMembershipTest`, `ConditionCommandsPipelineTest`) retire with
+*Renderer arm tests* (the command-driven families) and the planner tests that pin command rows
+(`ConditionCommandsPipelineTest`) retire with
 `plan` and `command` and take no new cases: emitters own their own query, and emitted code is
 tested by running it (xref:../explanation/pipeline-overview.adoc#planning-joins[Pipeline overview]).
 

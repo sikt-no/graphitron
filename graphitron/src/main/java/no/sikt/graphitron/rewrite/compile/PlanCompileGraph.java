@@ -1,13 +1,10 @@
 package no.sikt.graphitron.rewrite.compile;
 
-import no.sikt.graphitron.command.CallWrap;
-import no.sikt.graphitron.command.Contribution;
 import no.sikt.graphitron.command.GlobalCommand;
 import no.sikt.graphitron.command.GlobalUnitKind;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.Ordering;
-import no.sikt.graphitron.command.ProjectionCommand;
 import no.sikt.graphitron.command.ResultShape;
 import no.sikt.graphitron.command.UnitRef;
 import no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter;
@@ -79,7 +76,7 @@ import java.util.Set;
  * stays with the field.
  *
  * <p>Two external call shapes contribute no edge, matching the emitted source: a service
- * {@code MethodRef} (the developer's own class) and a {@code SelectTerm.HelperCall} (the
+ * {@code MethodRef} (the developer's own class) and an {@code @externalField} call (the
  * {@code @externalField} helper class), both consumer code on the resolved classpath rather
  * than generated units.
  */
@@ -261,20 +258,19 @@ public final class PlanCompileGraph {
             }
             fixedRuntime.forEach(unit -> graph.addNode(unit.ref()));
             plan.conditions().units().forEach(graph::addNode);
-            plan.projections().units().forEach(graph::addNode);
-            if (!plan.projections().flip().units().isEmpty()) {
+            if (!projectionUnits().isEmpty()) {
                 var units = units();
-                plan.projections().flip().units().keySet().forEach(type -> graph.addNode(units.typeClass(type)));
+                projectionUnits().keySet().forEach(type -> graph.addNode(units.typeClass(type)));
             }
             var pivots = no.sikt.graphitron.emit.PivotQuery.fields(store);
             if (!pivots.isEmpty()) {
                 var units = units();
                 pivots.forEach(pivot -> graph.addNode(units.pivotUnit(pivot.declaringType(), pivot.field())));
             }
-            if (!plan.projections().flip().constructRecords().isEmpty()) {
+            var constructs = no.sikt.graphitron.emit.ConstructEmission.read(store).types();
+            if (!constructs.isEmpty()) {
                 var units = units();
-                plan.projections().flip().constructRecords().keySet()
-                    .forEach(type -> graph.addNode(units.constructRecord(type)));
+                constructs.keySet().forEach(type -> graph.addNode(units.constructRecord(type)));
             }
             plan.typeUnits().inputRecordUnits().forEach(graph::addNode);
             plan.typeUnits().fetchersUnits().forEach(graph::addNode);
@@ -645,72 +641,60 @@ public final class PlanCompileGraph {
         }
 
         // --------------------------------------------------------------------------------------
-        // Projections: callees and glue calls ride the contributions; no ancestry recovery.
+        // Projections: every table-bound type's unit, read off the store as its emitter reads it.
         // --------------------------------------------------------------------------------------
 
+        private Map<String, no.sikt.graphitron.emit.ProjectionQuery.Unit> projectionUnits;
+
+        /** Every projection unit the run writes, by type, read once ({@link no.sikt.graphitron.emit.ProjectionEmitter#emitEvery}). */
+        private Map<String, no.sikt.graphitron.emit.ProjectionQuery.Unit> projectionUnits() {
+            if (projectionUnits == null) {
+                var stated = no.sikt.graphitron.emit.ProjectionQuery.read(store);
+                var helper = require(GlobalUnitKind.CONNECTION_HELPER).packageName();
+                var written = no.sikt.graphitron.emit.ProjectionEmitter.emitEvery(stated,
+                    no.sikt.graphitron.emit.ProjectionQuery.reaches(store),
+                    helper.substring(0, helper.length() - GeneratedUnits.SUB_UTIL.length() - 1)).keySet();
+                projectionUnits = new java.util.LinkedHashMap<>(stated);
+                projectionUnits.keySet().retainAll(written);
+            }
+            return projectionUnits;
+        }
+
         private void addProjectionEdges() {
-            for (ProjectionCommand row : plan.projections().rows()) {
-                UnitRef unit = row.unit();
-                declared(unit, require(GlobalUnitKind.CLIENT_EXCEPTION));
-                declared(unit, require(GlobalUnitKind.SELECTION_OCCURRENCES));
-                declared(unit, require(GlobalUnitKind.TABLE_ALIASES));
+            if (projectionUnits().isEmpty()) {
+                return;
+            }
+            var units = units();
+            for (var unit : projectionUnits().values()) {
+                UnitRef ref = units.typeClass(unit.type());
+                declared(ref, require(GlobalUnitKind.CLIENT_EXCEPTION));
+                declared(ref, require(GlobalUnitKind.SELECTION_OCCURRENCES));
+                declared(ref, require(GlobalUnitKind.TABLE_ALIASES));
                 // An inline lookup's VALUES rows coerce its key values through the column trip's
                 // bounded coercion; frozen, so the edge costs no recompile.
-                declared(unit, require(GlobalUnitKind.COLUMN_VALUES));
-                for (Contribution contribution : row.contributions()) {
-                    switch (contribution) {
-                        case Contribution.Call call -> {
-                            precise(unit, call.callee());
-                            switch (call.wrap()) {
-                                case CallWrap.Multiset multiset -> {
-                                    if (multiset.filter() != null) {
-                                        precise(unit, multiset.filter().method().owner());
-                                    }
-                                }
-                                case CallWrap.LookupMultiset lookup -> {
-                                    if (lookup.filter() != null) {
-                                        precise(unit, lookup.filter().method().owner());
-                                    }
-                                }
-                                case CallWrap.Splice ignored -> { }
-                                case CallWrap.PivotMultiset ignored -> { }
-                            }
-                        }
-                        // Project terms build from this unit's own table context; the one
-                        // external arm (SelectTerm.HelperCall, the @externalField helper class)
-                        // contributes no edge, like the service MethodRef.
-                        case Contribution.Project ignored -> { }
-                    }
+                declared(ref, require(GlobalUnitKind.COLUMN_VALUES));
+                // It calls the units of the children it reads inline, and the conditions class of each
+                // type declaring one narrowed by a condition method; the external fields it calls are
+                // the author's classes, outside the graph.
+                no.sikt.graphitron.emit.ProjectionEmitter.callees(unit)
+                    .forEach(callee -> precise(ref, units.typeClass(callee)));
+                no.sikt.graphitron.emit.ProjectionEmitter.conditionCalls(unit)
+                    .forEach(type -> precise(ref, units.conditions(type)));
+                // A list it reads inline orders by its order's method, over the carrier it returns.
+                for (var order : no.sikt.graphitron.emit.ProjectionEmitter.orderCalls(unit)) {
+                    precise(ref, units.orders(order.table()));
+                    precise(ref, units.ordered());
                 }
             }
-            // The units the store emits read the same scaffolds, and call the units of the children
-            // they read inline.
-            var flip = plan.projections().flip();
-            if (!flip.units().isEmpty()) {
-                var units = units();
-                for (String type : flip.units().keySet()) {
-                    UnitRef unit = units.typeClass(type);
-                    declared(unit, require(GlobalUnitKind.CLIENT_EXCEPTION));
-                    declared(unit, require(GlobalUnitKind.SELECTION_OCCURRENCES));
-                    declared(unit, require(GlobalUnitKind.TABLE_ALIASES));
-                    declared(unit, require(GlobalUnitKind.COLUMN_VALUES));
-                    flip.calls(type).forEach(callee -> precise(unit, units.typeClass(callee)));
-                    // A list it reads inline orders by its order's method, over the carrier it returns.
-                    for (var order : flip.orders(type)) {
-                        precise(unit, units.orders(order.table()));
-                        precise(unit, units.ordered());
-                    }
-                }
-                // A nesting fetcher the store emits reads each occurrence's absence under the constant its
-                // unit declares, from the fetchers class of the type declaring the field.
-                var nestings = no.sikt.graphitron.emit.NestingFetchers.of(
-                    no.sikt.graphitron.emit.ProjectionQuery.read(store), flip::flips, flip.constructs());
-                for (var field : nestings.fields()) {
-                    UnitRef owner = fetchersByTypeName.get(field.typeName());
-                    for (var occurrence : field.occurrences()) {
-                        if (occurrence.absent() && owner != null) {
-                            precise(owner, units.typeClass(occurrence.unitType()));
-                        }
+            // A nesting fetcher reads each occurrence's absence under the constant its unit declares, from
+            // the fetchers class of the type declaring the field.
+            var nestings = no.sikt.graphitron.emit.NestingFetchers.of(projectionUnits(),
+                no.sikt.graphitron.emit.ConstructEmission.read(store));
+            for (var field : nestings.fields()) {
+                UnitRef owner = fetchersByTypeName.get(field.typeName());
+                for (var occurrence : field.occurrences()) {
+                    if (occurrence.absent() && owner != null) {
+                        precise(owner, units.typeClass(occurrence.unitType()));
                     }
                 }
             }

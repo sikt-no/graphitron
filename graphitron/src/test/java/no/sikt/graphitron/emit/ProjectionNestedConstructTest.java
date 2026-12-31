@@ -75,7 +75,7 @@ class ProjectionNestedConstructTest {
         var compiled = new HashMap<String, TypeSpec>();
         compiled.put(PACKAGE + ".types.Film", emitted.unit());
         compiled.put(PACKAGE + ".constructs.LanguageStub", ProjectionEmitter.constructRecord(languageStub));
-        var nestings = NestingFetchers.of(read.units(), type -> true, read.constructs());
+        var nestings = NestingFetchers.of(read.units(), read.constructs());
         for (var coordinate : List.of("Film.details", "FilmDetails.language", "FilmLanguage.stub")) {
             var field = nestings.field(coordinate).orElseThrow(() -> new AssertionError("no fetcher for " + coordinate));
             var fetchers = TypeSpec.classBuilder(field.typeName() + "Fetchers").addModifiers(Modifier.PUBLIC);
@@ -113,11 +113,10 @@ class ProjectionNestedConstructTest {
     }
 
     @Test
-    @DisplayName("Film's unit reaches the construct two nestings down, so it flips and nothing is a model bug")
-    void filmFlips() {
-        var flip = ProjectionFlip.of(read.units(), ProjectionEmitter.emitAll(read.units(), PACKAGE), read.roots(),
-            read.reaches(), read.constructs(), ChildLoadQuery.Loads.none());
-        assertThat(flip.flips("Film")).isTrue();
+    @DisplayName("Film's unit reaches the construct two nestings down, so nothing is a model bug")
+    void filmReachesTheConstruct() {
+        assertThat(ProjectionEmitter.emitAll(read.units(), PACKAGE).get("Film"))
+            .isInstanceOf(ProjectionEmitter.Result.Emitted.class);
         assertThat(read.units()).doesNotContainKeys("FilmDetails", "FilmLanguage");
         assertThatCode(() -> read.constructs().requireEveryRowConstructReached(read.units())).doesNotThrowAnyException();
     }

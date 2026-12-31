@@ -6,6 +6,7 @@ import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -231,8 +232,9 @@ class BatchedTableFieldPipelineTest {
     // ===== BatchedTableField under NestingField =====
 
     @Test
-    void nestingFieldWithSplitQueryChild_producesNestedFetchersClass() {
-        var schema = TestSchemaHelper.buildSchema("""
+    void nestingFieldWithSplitQueryChild_producesNestedFetchersClass_outerUnaffected(@TempDir java.nio.file.Path directory) {
+        // Store-backed: the nesting field's own fetcher is the store's, read off the unit projecting it.
+        var all = TestSchemaHelper.storeBackedFetchers(directory, """
             type Actor @table(name: "actor") { name: String }
             type FilmInfo {
                 cast: [Actor!]! @splitQuery
@@ -241,36 +243,22 @@ class BatchedTableFieldPipelineTest {
             type Film @table(name: "film") { info: FilmInfo }
             type Query { film: Film }
             """);
-
-        var all = TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE);
 
         var filmInfoFetchers = all.stream()
             .filter(t -> t.name().equals("FilmInfoFetchers"))
             .findFirst()
             .orElseThrow();
         var methodNames = filmInfoFetchers.methodSpecs().stream().map(m -> m.name()).toList();
-        assertThat(methodNames).contains("cast", "rowsCast", "scatterByIdx");
+        // The store's split child: the fetcher and the batch load it registers beside it.
+        assertThat(methodNames).contains("cast", "cast$Load");
         assertThat(methodNames).doesNotContain("wiring");
-    }
 
-    @Test
-    void nestingFieldWithSplitQueryChild_outerFetchersClassUnaffected() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Actor @table(name: "actor") { name: String }
-            type FilmInfo {
-                cast: [Actor!]! @splitQuery
-                    @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-            }
-            type Film @table(name: "film") { info: FilmInfo }
-            type Query { film: Film }
-            """);
-
-        var filmFetchers = TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE).stream()
+        var filmFetchers = all.stream()
             .filter(t -> t.name().equals("FilmFetchers"))
             .findFirst()
             .orElseThrow();
-        var methodNames = filmFetchers.methodSpecs().stream().map(m -> m.name()).toList();
-        assertThat(methodNames).doesNotContain("cast", "rowsCast");
+        assertThat(filmFetchers.methodSpecs().stream().map(m -> m.name()).toList())
+            .doesNotContain("cast", "cast$Load");
     }
 
     // ===== hop-0 filter grain + topology =====

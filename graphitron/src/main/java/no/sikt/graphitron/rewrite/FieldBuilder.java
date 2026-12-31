@@ -4406,17 +4406,18 @@ class FieldBuilder {
             : name;
 
         if (fieldDef.hasAppliedDirective(DIR_REFERENCE)) {
-            // Cross-table participant field on a TableInterfaceType participant: the interface
-            // fetcher projects a capped correlated subselect per occurrence under a unique
-            // alias; the per-field DataFetcher reads it back by alias. Lookup uses the
+            // Cross-table participant field on a TableInterfaceType participant: the participant's
+            // projection unit projects a capped correlated subselect under its result-key alias;
+            // the per-field DataFetcher reads it back by alias. Lookup uses the
             // prepopulated entry on the participant's
             // ParticipantRef.TableBound — single source of truth lives in TypeBuilder.
             var crossTable = lookupParticipantCrossTableField(parentTypeName, name);
             if (crossTable != null) {
                 return new ParticipantColumnReferenceField(
                     parentTypeName, name, location,
-                    crossTable.column(), crossTable.hop(), crossTable.aliasName(),
-                    databaseReadCompaction(parentTypeName, fieldDef, crossTable.column()));
+                    crossTable.column(), crossTable.hop(),
+                    databaseReadCompaction(parentTypeName, fieldDef, crossTable.column()),
+                    aliasOwnerOf(parentTypeName, name), aliasScopeOf(parentTypeName));
             }
             var refPath = ctx.parsePath(fieldDef, name, tableType.table().tableName(), null);
             if (refPath.hasError()) {

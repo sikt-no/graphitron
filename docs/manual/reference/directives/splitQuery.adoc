@@ -98,7 +98,7 @@ type Film @table(name: "film") {
 * On root (`Query`/`Mutation`) fields and on fields with arguments, `@splitQuery` is irrelevant; those always have explicit data fetchers. The directive is silently ignored there.
 * Nullable FKs on parent-holds-FK single-cardinality fields short-circuit to `null` *before* dispatching to the DataLoader (saves a round-trip when no parents have a non-null FK value).
 * A single field whose read reaches more than one row for a parent is an error for that parent, never the first of those rows: the split field fails at run time, its parent still answering, as the inline form does.
-* Does not change whether a nullable single object resolves to `null`: a split field answers exactly as its inline form, `null` exactly where no row matches, and a split field inside a nested object counts toward that object as its inline form does, a list by whether it is empty and a reference by whether it finds a row. See xref:../../how-to/map-types-to-tables.adoc#single-object-null[When a single object resolves to `null`].
+* Does not change whether a nullable single object resolves to `null`: a split field answers exactly as its inline form, `null` exactly where no row matches, and a split field inside a nested object counts toward that object as its inline form does, by whether the key column its first step reads off the parent's row is `null`, not by whether it finds a row. See xref:../../how-to/map-types-to-tables.adoc#single-object-null[When a single object resolves to `null`].
 
 == See also
 

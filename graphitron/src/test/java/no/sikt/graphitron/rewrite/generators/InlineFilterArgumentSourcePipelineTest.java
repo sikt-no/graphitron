@@ -81,8 +81,8 @@ class InlineFilterArgumentSourcePipelineTest {
     void inlineReferenceFilter_listArg_projectHostStaysUnstamped() {
         // The (List<String>) binding-local cast is glue's, so the suppression is glue's; the
         // $project host only passes sf.getArguments() and must stay unstamped.
-        var schema = TestSchemaHelper.buildSchema(LIST_FILTER_SDL, FIXTURE_CTX);
-        var baz = ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE).stream()
+        var sdl = LIST_FILTER_SDL;
+        var baz = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals("Baz")).findFirst().orElseThrow();
         assertThat(stampsUncheckedSuppression(fieldsMethod(baz))).isFalse();
     }
@@ -120,8 +120,9 @@ class InlineFilterArgumentSourcePipelineTest {
         // The full classify + generate path (both type class and fetcher class) succeeds for the
         // inline JooqConvert+list shape.
         assertThatCode(() -> {
-            var schema = TestSchemaHelper.buildSchema(JOOQ_CONVERT_LIST_SDL);
-            ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE);
+            var sdl = JOOQ_CONVERT_LIST_SDL;
+            var schema = TestSchemaHelper.buildSchema(sdl);
+            ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE);
             TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE);
         }).doesNotThrowAnyException();
     }
@@ -130,8 +131,9 @@ class InlineFilterArgumentSourcePipelineTest {
     void inlineReferenceFilter_listArg_generatesEndToEndWithoutThrowing() {
         // The full classify + generate path succeeds for the inline list-filter shape.
         assertThatCode(() -> {
-            var schema = TestSchemaHelper.buildSchema(LIST_FILTER_SDL, FIXTURE_CTX);
-            ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE);
+            var sdl = LIST_FILTER_SDL;
+            var schema = TestSchemaHelper.buildSchema(sdl, FIXTURE_CTX);
+            ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE);
             TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE);
         }).doesNotThrowAnyException();
     }

@@ -18,8 +18,6 @@ import no.sikt.graphitron.rewrite.model.ErrorArmAnswer;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
-import no.sikt.graphitron.rewrite.model.Presence;
-import no.sikt.graphitron.rewrite.model.Presence.NullContract;
 import no.sikt.graphitron.rewrite.model.ResultKeyAliasedField;
 import no.sikt.graphitron.rewrite.model.SourceEnvelope;
 import no.sikt.graphitron.rewrite.model.SourceKey;
@@ -483,31 +481,6 @@ public final class FetcherEmitter {
     }
 
     /**
-     * The nesting fetcher's body: a source passthrough, guarded by the presence check when
-     * {@link ChildField.NestingField#nullContract} collapses an absent wrapper. The columns and
-     * the probe are always on the row: the field's splice projects its
-     * {@link ChildField.NestingField#parentRowColumns() demand} and its probe whenever it is
-     * selected. The contract is the schema's ({@link GraphitronSchema#nullContractOf}), the one
-     * the projection minted the splice from; without a schema (a model-only assembly) it is read
-     * with no lookup, which the schema-free projection would agree with.
-     *
-     * <p>An inner nesting field's fetcher lives on the shared nesting type's fetchers class and
-     * reads the representative site's table constants; every reuse site agrees on leaf class and
-     * column names ({@link no.sikt.graphitron.rewrite.GraphitronSchemaValidator#compareNestedFieldsShape}),
-     * so the constants resolve by name on any site's record, as the column leaves' reads do.
-     */
-    private static CodeBlock nestingBody(GraphitronSchema schema, ChildField.NestingField nf) {
-        var contract = schema == null ? nf.nullContract(Presence.ParentConnections.none()) : schema.nullContractOf(nf);
-        return switch (contract) {
-            case NullContract.AlwaysObject ignored -> CodeBlock.of("return source;\n");
-            case NullContract.CollapsesWhenAbsent c -> CodeBlock.builder()
-                .add("$T row = ($T) source;\n", RECORD, RECORD)
-                .add(presenceCheck(nf.returnType().table(), c, nf, "source"))
-                .build();
-        };
-    }
-
-    /**
      * The fetcher body of a single child read as a multiset aliased {@code __rk_<resultKey>}: null
      * exactly where its read finds no row, the row where it finds one, and a failure of the field
      * where it finds more, never the first of them. The multiset reads at most two rows, so a second
@@ -526,31 +499,15 @@ public final class FetcherEmitter {
             .build();
     }
 
-    /**
-     * A nesting field's presence check over a {@code present} local, rendered by
-     * {@link no.sikt.graphitron.render.PresenceFragments#check}: the contract's column leaves read off
-     * the table's catalog constant,
-     * and the probe column read by name ({@link no.sikt.graphitron.command.ReservedAliases#presenceProbe}),
-     * keyed on the field, so one fetcher reads it at every site.
-     */
-    private static CodeBlock presenceCheck(TableRef table, NullContract.CollapsesWhenAbsent contract,
-            ChildField field, String present) {
-        return no.sikt.graphitron.render.PresenceFragments.check(
-            CodeBlock.of("$T.$L", CatalogRefs.constantsClass(table), table.javaFieldName()),
-            contract.columnLeaves().stream().map(Presence.PresenceLeaf.Columns::columns).toList(),
-            contract.probed().isEmpty()
-                ? java.util.Optional.empty()
-                : java.util.Optional.of(no.sikt.graphitron.command.ReservedAliases.presenceProbe(
-                    field.parentTypeName(), field.name())),
-            present);
-    }
-
     private static FetcherBinding bindRaw(
             GraphitronSchema schema, GraphitronField field, ClassName fetchersClass,
             TableRef parentTable, GraphitronType.ResultType resultType,
             String outputPackage) {
-        if (field instanceof ChildField.NestingField nf) {
-            return sourceOnly(field.name(), fetchersClass, outputPackage, nestingBody(schema, nf));
+        if (field instanceof ChildField.NestingField) {
+            // The method is the store's, rendered beside its unit's (NestingFetchers): the registration alone.
+            return new FetcherBinding.Inline(CodeBlock.of("new $T<>($T::$L)",
+                ClassName.get(outputPackage + ".util", LightFetcherClassGenerator.CLASS_NAME), fetchersClass,
+                field.name()));
         }
         if (field instanceof ChildField.SingleRecordIdField serviceIdCarrier) {
             // ID-element data field on an @service source-record carrier: read the node-key
@@ -644,15 +601,15 @@ public final class FetcherEmitter {
             return columnByAlias(cmp, fetchersClass, new CallSiteCompaction.Direct(), outputPackage);
         }
         if (field instanceof ChildField.ParticipantColumnReferenceField pcrf) {
-            // Cross-table participant field on a TableInterfaceType participant: the interface
-            // fetcher (TypeFetcherGenerator) projects the column aliased as pcrf.aliasName();
-            // read it back from the parent record by alias. The Class<?> parameter on DSL.field
-            // carries the column's concrete type so jOOQ's converter returns the right Java value
-            // (e.g. enum) when the column is a typed projection rather than a raw SQL identifier.
-            return sourceOnly(field.name(), fetchersClass, outputPackage,
+            // Cross-table participant field on a TableInterfaceType participant: the participant's
+            // projection unit projects the column under its result-key alias; read it back from
+            // the parent record by that alias. The Class<?> parameter on DSL.field carries the
+            // column's concrete type so jOOQ's converter returns the right Java value (e.g. enum).
+            return envDependent(field.name(), fetchersClass,
                 CodeBlock.of("return $L;\n", plainValueRead(
-                    CodeBlock.of("(($T) source).get($T.field($T.name($S), $T.class))",
-                        RECORD, DSL, DSL, pcrf.aliasName(), CatalogRefs.columnType(pcrf.column())),
+                    CodeBlock.of("(($T) env.getSource()).get($T.field($T.name($L), $T.class))",
+                        RECORD, DSL, DSL, resultKeyAliasRead(pcrf.aliasOwner(), pcrf.aliasScope(), outputPackage),
+                        CatalogRefs.columnType(pcrf.column())),
                     pcrf.compaction(), pcrf)));
         }
         if (field instanceof ChildField.ColumnBackedReferenceField crf) {
@@ -721,8 +678,14 @@ public final class FetcherEmitter {
      * same two stamps off the same field.
      */
     private static CodeBlock resultKeyAliasRead(ResultKeyAliasedField field, String outputPackage) {
-        String prefix = GeneratorUtils.resultKeyPrefix(field.aliasOwner());
-        return switch (field.aliasScope()) {
+        return resultKeyAliasRead(field.aliasOwner(), field.aliasScope(), outputPackage);
+    }
+
+    /** {@link #resultKeyAliasRead(ResultKeyAliasedField, String)} over the two stamps themselves. */
+    private static CodeBlock resultKeyAliasRead(no.sikt.graphitron.rewrite.model.AliasOwner owner,
+            no.sikt.graphitron.rewrite.model.AliasScope scope, String outputPackage) {
+        String prefix = GeneratorUtils.resultKeyPrefix(owner);
+        return switch (scope) {
             case no.sikt.graphitron.rewrite.model.AliasScope.RowOwner ignored ->
                 CodeBlock.of("$S + env.getField().getResultKey()", prefix);
             case no.sikt.graphitron.rewrite.model.AliasScope.Spliced ignored ->

@@ -208,8 +208,6 @@ class HierarchyKindRegistryTest {
         // A condition row's masked glue variants for a faceted carrier, minted by the condition
         // producer beside the row.
         Map.entry(no.sikt.graphitron.command.FacetFragment.class, HierarchyKind.COMMAND),
-        Map.entry(no.sikt.graphitron.command.ProjectionCommand.class, HierarchyKind.COMMAND),
-        Map.entry(no.sikt.graphitron.command.Contribution.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.CallWrap.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.SelectTerm.class, HierarchyKind.COMMAND),
         Map.entry(no.sikt.graphitron.command.Ordering.class, HierarchyKind.COMMAND),

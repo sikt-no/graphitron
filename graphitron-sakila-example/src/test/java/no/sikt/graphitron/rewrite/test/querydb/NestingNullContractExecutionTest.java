@@ -22,11 +22,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * returning the same type always resolves to an object. Fixture: {@code PivotNestingHost.labels}
  * and {@code labelsRequired}, both {@code HostLabels} over {@code pivot_nesting_host.nn} and
  * {@code nb}; host 1 carries both columns, host 2 neither, host 3 only {@code nb}. A reference
- * counts by the row it reaches: {@code PivotNestingHost.origin} is a {@code HostOrigin} holding
- * only references from {@code pivot_nesting_host.language_id}, which reaches a language on host 1
- * and nothing on hosts 2 and 3. A scalar {@code @externalField} counts as a column does:
- * {@code labelsComputed} and {@code labelsMixed} (one column, one {@code @externalField}) read the
- * same two columns through expressions, and agree with {@code labels} on every host. A
+ * counts by its key column on the host's row: {@code PivotNestingHost.origin} is a {@code HostOrigin}
+ * holding only references from {@code pivot_nesting_host.language_id}, which is set on host 1 and
+ * null on hosts 2 and 3. A scalar {@code @externalField} cannot be decided off the row and never
+ * counts as nothing: {@code labelsComputed} and {@code labelsMixed} (one column, one
+ * {@code @externalField}) read the same two columns through expressions, and are objects on every
+ * host, of nulls on host 2 where {@code labels} is null. A
  * {@code @table} child is outside the rule, null exactly where its read finds no row: the table-type
  * twin {@code labelsComputedRow}, over the host's primary key, finds the host's own row on every
  * host. The references-and-lists cases over a join column that is always set are
@@ -114,9 +115,10 @@ class NestingNullContractExecutionTest {
     }
 
     @Test
-    void computedOnlyWrapper_withEveryExpressionNull_resolvesToNull() {
+    void computedOnlyWrapper_withEveryExpressionNull_isAnObjectOfNulls() {
         var byId = hosts("labelsComputed { nn nb }");
-        assertThat(byId.get(2)).containsEntry("labelsComputed", null);
+        assertThat((Map<String, Object>) byId.get(2).get("labelsComputed"))
+            .containsEntry("nn", null).containsEntry("nb", null);
         var host3 = (Map<String, Object>) byId.get(3).get("labelsComputed");
         assertThat(host3).containsEntry("nn", null).containsEntry("nb", "nb-only");
         var host1 = (Map<String, Object>) byId.get(1).get("labelsComputed");
@@ -125,18 +127,17 @@ class NestingNullContractExecutionTest {
 
     @Test
     void computedPresence_isDecidedOverEveryField_notTheSelection() {
-        // Selecting nn alone still evaluates nb in the check: host 3 carries nb only and stays an
-        // object, host 2 carries neither and is null, as under the full selection.
+        // Selecting nn alone answers as the full selection does: hosts 2 and 3 are objects.
         var byId = hosts("labelsComputed { nn }");
-        assertThat(byId.get(2)).containsEntry("labelsComputed", null);
+        assertThat((Map<String, Object>) byId.get(2).get("labelsComputed")).isNotNull().containsEntry("nn", null);
         assertThat((Map<String, Object>) byId.get(3).get("labelsComputed")).isNotNull().containsEntry("nn", null);
     }
 
     @Test
     void computedOnlySameRowTwin_isAnObjectOnEveryHost() {
         // A @table child is null exactly where its read finds no row, and the host's own row is
-        // always found: host 2, whose expressions are both null, is an object of nulls where the
-        // nesting type labelsComputed answers null.
+        // always found: host 2, whose expressions are both null, is an object of nulls, as the
+        // nesting type labelsComputed is.
         var byId = hosts("labelsComputedRow { nn nb }");
         assertThat((Map<String, Object>) byId.get(2).get("labelsComputedRow"))
             .containsEntry("nn", null).containsEntry("nb", null);
@@ -149,13 +150,18 @@ class NestingNullContractExecutionTest {
     }
 
     @Test
-    void columnAndComputedWrapper_agreesWithTheColumnWrapperOnEveryHost() {
+    void columnAndComputedWrapper_agreesWithTheColumnWrapperWhereThatIsAnObject() {
         var mixed = hosts("labelsMixed { nn nb }");
         var columns = hosts("labels { nn nb }");
-        for (var hostId : List.of(1, 2, 3)) {
+        for (var hostId : List.of(1, 3)) {
             assertThat(mixed.get(hostId).get("labelsMixed")).as("host " + hostId)
                 .isEqualTo(columns.get(hostId).get("labels"));
         }
+        // Host 2 holds nothing on its row, so the column wrapper is null, and the computed nb keeps
+        // the mixed one an object of nulls.
+        assertThat(columns.get(2)).containsEntry("labels", null);
+        assertThat((Map<String, Object>) mixed.get(2).get("labelsMixed"))
+            .containsEntry("nn", null).containsEntry("nb", null);
         // Selecting the column alone, the computed nb still keeps host 3 an object.
         assertThat((Map<String, Object>) hosts("labelsMixed { nn }").get(3).get("labelsMixed"))
             .isNotNull().containsEntry("nn", null);

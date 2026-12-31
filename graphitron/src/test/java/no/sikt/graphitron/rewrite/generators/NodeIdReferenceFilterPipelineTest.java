@@ -55,19 +55,19 @@ class NodeIdReferenceFilterPipelineTest {
 
     @Test
     void inlineReferenceField_mixedNodeIdAndConditionFilter_hostCarriesNoDecodeHelper() {
-        var schema = TestSchemaHelper.buildSchema(MIXED_FILTER_INPUT + """
+        var sdl = MIXED_FILTER_INPUT + """
             type Bar implements Node @table(name: "bar") @node { id: ID! name: String }
             type Baz implements Node @table(name: "baz") @node {
                 id: ID! @nodeId
                 bars(filter: BarFilter): [Bar!] @reference(path: [{key: "bar_id_1_fkey"}])
             }
             type Query { baz: Baz }
-            """, FIXTURE_CTX);
+            """;
 
         // The @nodeId decode lives with the coordinate's glue; the Baz type class emits only the
         // glue call and carries no helper.
         assertNoDecodeHelperOn(
-            ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE).stream()
+            ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
                 .filter(t -> t.name().equals("Baz")).findFirst().orElseThrow());
     }
 
@@ -97,18 +97,20 @@ class NodeIdReferenceFilterPipelineTest {
     void inlineReferenceField_conditionOnlyFilter_generatesWithRealFk() {
         // Part B regression guard: a condition-only filter on a real-FK @reference generates fine
         // (green before the Part A wiring landed; pins that adding it did not regress it).
-        var schema = TestSchemaHelper.buildSchema(CONDITION_ONLY_INPUT + """
+        var sdl = CONDITION_ONLY_INPUT + """
             type Bar implements Node @table(name: "bar") @node { id: ID! name: String }
             type Baz implements Node @table(name: "baz") @node {
                 id: ID! @nodeId
                 bars(filter: BarFilter): [Bar!] @reference(path: [{key: "bar_id_1_fkey"}])
             }
             type Query { baz: Baz }
-            """, FIXTURE_CTX);
+            """;
+        var schema = TestSchemaHelper.buildSchema(sdl, FIXTURE_CTX);
 
-        assertThatCode(() -> {
-            ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE);
-            TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE);
-        }).doesNotThrowAnyException();
+        // The fetchers leg only: a capture here does not read TestConditionStub
+        // (CODE_REFERENCE_CLASS_NOT_READ), so the store refuses the schema and has no projection unit
+        // to render for it.
+        assertThatCode(() -> TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE))
+            .doesNotThrowAnyException();
     }
 }

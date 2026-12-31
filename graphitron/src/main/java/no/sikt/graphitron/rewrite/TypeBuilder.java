@@ -870,8 +870,7 @@ class TypeBuilder {
             var column = fk.targetTable().column(columnSqlName).orElse(null);
             if (column == null) continue;
 
-            String aliasName = participantTypeName + "_" + fieldName;
-            out.add(new ParticipantRef.TableBound.CrossTableField(fieldName, column, fk, aliasName));
+            out.add(new ParticipantRef.TableBound.CrossTableField(fieldName, column, fk));
         }
         return List.copyOf(out);
     }

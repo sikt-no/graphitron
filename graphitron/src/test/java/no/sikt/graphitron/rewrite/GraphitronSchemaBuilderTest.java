@@ -439,7 +439,7 @@ class GraphitronSchemaBuilderTest {
         SCALAR_REFERENCE_TO_OTHER_TABLE(
             "scalar @reference on a TableInterfaceType participant whose target is a different "
             + "table is classified as ParticipantColumnReferenceField with the cross-table FK hop "
-            + "and a unique alias name",
+            + "and an alias the participant owns",
             """
             interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
               contentId: Int! @field(name: "CONTENT_ID")
@@ -459,7 +459,8 @@ class GraphitronSchemaBuilderTest {
                 var pcrf = (no.sikt.graphitron.rewrite.model.ChildField.ParticipantColumnReferenceField) f;
                 assertThat(pcrf.targetTable().tableName()).isEqualToIgnoringCase("film");
                 assertThat(TestFixtures.fkRef(pcrf.pairs()).sqlName()).isEqualToIgnoringCase("content_film_id_fkey");
-                assertThat(pcrf.aliasName()).isEqualTo("FilmContent_rating");
+                assertThat(pcrf.aliasOwner())
+                    .isEqualTo(no.sikt.graphitron.rewrite.model.AliasOwner.qualifiedBy("FilmContent"));
                 assertThat(pcrf.column().sqlName()).isEqualToIgnoringCase("rating");
             }),
 

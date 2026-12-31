@@ -50,12 +50,12 @@ class ProjectionNestingFetcherTest {
         if (!(ProjectionEmitter.emitAll(units, PACKAGE).get("Film") instanceof ProjectionEmitter.Result.Emitted film)) {
             throw new IllegalStateException("Film is not emitted");
         }
-        var factsField = NestingFetchers.of(units, type -> true, ConstructEmission.none()).field("Film.facts")
+        var factsField = NestingFetchers.of(units, ConstructEmission.none()).field("Film.facts")
             .orElseThrow();
         // Film.facts as its unit projects it, and the same field as one the store states no absence for.
         var neverField = new NestingFetchers.Field("Film", "never", java.util.List.of(new NestingFetchers.Occurrence(
             "Film.never", "Film", java.util.List.of("never"), false, java.util.Optional.empty(), java.util.List.of())));
-        var ratedRequiredField = NestingFetchers.of(units, type -> true, ConstructEmission.none())
+        var ratedRequiredField = NestingFetchers.of(units, ConstructEmission.none())
             .field("Film.ratedRequired").orElseThrow();
         var host = TypeSpec.classBuilder("FilmFetchers").addModifiers(Modifier.PUBLIC)
             .addMethods(NestingFetchers.render(PACKAGE, factsField))

@@ -397,6 +397,8 @@ public final class ProjectionQuery {
             .orderBy(sf.COORDINATE, sf.POSITION)
             .forEach(r -> constructedKeys.computeIfAbsent(r.value1(), k -> new ArrayList<>())
                 .add(column(r.value2(), r.value3(), r.value4(), r.value5(), r.value6())));
+        // A voucher's columns are those it is signed over on its issuing row, which its fetcher reads off it.
+        var vouchers = VoucherBindingQuery.columns(store);
         var facts = new LinkedHashMap<String, Fact>();
         store.dsl()
             .select(o.COORDINATE, o.PARENT_COORDINATE, o.NAME, f.TYPE_NAME, f.NON_NULL, f.LIST_DEPTH, f.ORDINAL,
@@ -468,7 +470,7 @@ public final class ProjectionQuery {
             .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD"))
             .forEach(r -> facts.put(r.value1(), new Fact(r.value1(), r.value2(), r.value3(), r.value4(),
                 Boolean.TRUE.equals(r.value5()), r.value6() == null ? 0 : r.value6(),
-                r.value7() == null ? 0 : r.value7(), r.value8(),
+                r.value7() == null ? 0 : r.value7(), vouchers.getOrDefault(r.value1(), r.value8()),
                 !r.value9().isEmpty() ? r.value9() : !r.value21().isEmpty() ? r.value21()
                     : constructedKeys.getOrDefault(r.value1(), List.of()), r.value10(), r.value11(),
                 r.value12(), r.value13(), r.value14(), r.value15() != null, Boolean.TRUE.equals(r.value16()),

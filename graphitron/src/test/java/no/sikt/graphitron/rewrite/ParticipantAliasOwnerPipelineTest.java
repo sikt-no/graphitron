@@ -1,11 +1,7 @@
 package no.sikt.graphitron.rewrite;
 
-import no.sikt.graphitron.command.Contribution;
-import no.sikt.graphitron.command.ProjectionCommand;
 import no.sikt.graphitron.command.ReservedAliases;
-import no.sikt.graphitron.command.SelectTerm;
 import com.palantir.javapoet.MethodSpec;
-import no.sikt.graphitron.plan.ConditionCommands;
 import no.sikt.graphitron.plan.GeneratedUnits;
 import no.sikt.graphitron.plan.LauncherCommands;
 import no.sikt.graphitron.plan.ProjectionCommands;
@@ -122,20 +118,6 @@ class ParticipantAliasOwnerPipelineTest {
     }
 
     @Test
-    void aliasOwner_isUnconditional_soADirectlyQueriedParticipantReadsWhatTheFoldWrote() {
-        // The owner is per (type, field) and never per host: a participant's projection unit is
-        // its own anchor unit, shared with direct queries on that type, so a context-dependent
-        // alias would make the unit's address a cross-product of type and host. The fixture
-        // queries Alpha both through the interface and directly.
-        var schema = TestSchemaHelper.buildSchema(OWNER_SDL);
-        var projection = ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE)
-            .stream().filter(t -> t.name().equals("Alpha")).findFirst().orElseThrow();
-        assertThat(projection.toString())
-            .as("one unit, one alias, whichever query reaches it")
-            .contains("\"__rk_Alpha$\"");
-    }
-
-    @Test
     void multiTableInterfaceImplementer_staysShared() {
         // A TableBound implementer of a directiveless multi-table interface is not a participant
         // in this sense: its stage-2 per-typename SELECT is its own statement and never merges
@@ -153,14 +135,12 @@ class ParticipantAliasOwnerPipelineTest {
     }
 
     @Test
-    void bothEmittedHalvesSpellTheOneStampedOwner() {
-        // The enforcer, and the reason the owner is a model component rather than a predicate two
-        // consumers evaluate: the write side composes the emitted prefix from the stamped value
-        // and the read side composes the same prefix off the same field, so they cannot disagree
-        // by construction. This asserts the construction rather than an agreement between two
-        // computations.
-        var schema = TestSchemaHelper.buildSchema(OWNER_SDL);
-        var projections = ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE);
+    void theFetcherReadsTheOneStampedOwner() {
+        // The read side composes the emitted prefix off the stamped value rather than a predicate of
+        // its own. The write side is the store's projection unit, whose owner agrees with the stamped
+        // one (ProjectionWalkAgreementTest). Without the nesting field, whose fetcher is the store's
+        // and so needs a store this store-free fixture does not open.
+        var schema = TestSchemaHelper.buildSchema(OWNER_SDL.replace("detail: AlphaDetail\n", ""));
         var fetchers = TypeFetcherRenderTestSupport.generate(schema, DEFAULT_OUTPUT_PACKAGE);
 
         for (var typeName : new String[] {"Alpha", "Beta"}) {
@@ -169,12 +149,6 @@ class ParticipantAliasOwnerPipelineTest {
                     continue;
                 }
                 String prefix = ReservedAliases.resultKeyPrefix(rk.aliasOwner());
-                var unit = projections.stream().filter(t -> t.name().equals(typeName))
-                    .findFirst().orElseThrow();
-                assertThat(unit.toString())
-                    .as("the projection of " + typeName + "." + field.name()
-                        + " writes the stamped prefix")
-                    .contains("\"" + prefix + "\"");
                 var read = fetchers.stream()
                     .filter(t -> t.name().equals(typeName + "Fetchers"))
                     .findFirst().orElseThrow()
@@ -183,7 +157,7 @@ class ParticipantAliasOwnerPipelineTest {
                     .map(MethodSpec::toString)
                     .findFirst().orElseThrow();
                 assertThat(read)
-                    .as("and its fetcher reads the same prefix, not one it derived itself")
+                    .as("the fetcher of " + typeName + "." + field.name() + " reads the stamped prefix")
                     .contains("\"" + prefix + "\"");
             }
         }
@@ -262,19 +236,6 @@ class ParticipantAliasOwnerPipelineTest {
             .as("both participants resolve the interface-owned name to one projection")
             .isEmpty();
 
-        var relation = ProjectionCommands.produce(schema,
-            ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE), DEFAULT_OUTPUT_PACKAGE);
-        var alpha = relation.rows().stream()
-            .filter(r -> r instanceof ProjectionCommand.AnchorUnit a && a.unit().simpleName().equals("Alpha"))
-            .map(r -> (ProjectionCommand.AnchorUnit) r)
-            .findFirst().orElseThrow();
-        var plainLabel = projectOf(alpha, "plainLabel");
-        assertThat(plainLabel.terms()).singleElement().isInstanceOf(SelectTerm.Column.class);
-        assertThat(((SelectTerm.Column) plainLabel.terms().get(0)).column().sqlName()).isEqualTo("label");
-        var label = projectOf(alpha, "label");
-        assertThat(label.terms()).singleElement().isInstanceOf(SelectTerm.HelperCall.class);
-        assertThat(label.aliasOwner()).isEqualTo(new AliasOwner.QualifiedBy("Item"));
-
         var items = (QueryField.QueryTableInterfaceField) schema.field("Query", "items");
         assertThat(LauncherCommands.selectionRestriction(items.participants(), schema::fieldsOf,
                 new GeneratedUnits(DEFAULT_OUTPUT_PACKAGE)).sharedAliasFieldNames())
@@ -296,9 +257,9 @@ class ParticipantAliasOwnerPipelineTest {
         // It has no population today, and this is why: the participant cross-table pass runs for
         // the interface whose base *is* the type's own table, and it claims every single-hop
         // reference that terminates elsewhere. The coordinate therefore classifies as a
-        // ParticipantColumnReferenceField, which is not in the result-key-aliased family at all
-        // (it projects under a fixed <Type>_<field> alias), so the joined route mints no inherited
-        // reference for it and the guard sees nothing. The guard stays as the cheap backstop on
+        // ParticipantColumnReferenceField, which is not in the result-key-aliased family (the
+        // participant's own unit projects it, and its reader reads the alias off its own stamps),
+        // so the joined route mints no inherited reference for it and the guard sees nothing. The guard stays as the cheap backstop on
         // the write/read agreement; this pins where the shape is routed instead, so a change that
         // moves this coordinate back into the result-key family shows up here rather than as a
         // silent read of an alias nothing wrote.
@@ -319,8 +280,8 @@ class ParticipantAliasOwnerPipelineTest {
         assertThat(schema.field("Person", "displayName"))
             .isInstanceOf(no.sikt.graphitron.rewrite.model.ChildField.ParticipantColumnReferenceField.class);
         assertThat(schema.field("Person", "displayName"))
-            .as("and so it carries no alias-owner verdict: its alias is the fixed participant "
-                + "scalar one, minted at capture beside this namespace rather than in it")
+            .as("and so the family's census does not claim it: the store's unit projects it, "
+                + "beside this namespace's agreement rather than in it")
             .isNotInstanceOf(ResultKeyAliasedField.class);
         assertThat(schema.joinedTableReprojectionOf("Subject").baseSlice())
             .as("nothing reaches the joined route's base slice, so the agreement guard has no "
@@ -511,14 +472,6 @@ class ParticipantAliasOwnerPipelineTest {
             .findFirst().orElseThrow();
         assertThat(nested).isInstanceOf(ResultKeyAliasedField.class);
         return ((ResultKeyAliasedField) nested).aliasOwner();
-    }
-
-    /** The one {@code Project} contribution an anchor unit carries for {@code fieldName}. */
-    private static Contribution.Project projectOf(ProjectionCommand.AnchorUnit unit, String fieldName) {
-        return unit.contributions().stream()
-            .filter(c -> c.field().equals(fieldName))
-            .map(c -> (Contribution.Project) c)
-            .findFirst().orElseThrow();
     }
 
     /** The stamped verdict for one coordinate. */

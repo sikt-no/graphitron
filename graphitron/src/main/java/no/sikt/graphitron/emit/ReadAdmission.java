@@ -28,8 +28,7 @@ import static org.jooq.impl.DSL.selectOne;
  * where none holds. Which it selects, one type's projection or participants, is no part of the verdict
  * ({@link PageValues.Selection}). Every site deciding such a read asks this answer and nothing else:
  * the root read ({@link RootQuery}, through {@link DiscriminatedPageQuery#admits}), the keyed page of a
- * child connection ({@link ChildLoadQuery}), the launchers that step aside for both, the projection flip
- * and the participants the walk no longer reads ({@link DiscriminatedPageQuery#pageOnlyParticipants}).
+ * child connection ({@link ChildLoadQuery}), the launchers that step aside for both, and the participants the walk no longer reads ({@link DiscriminatedPageQuery#pageOnlyParticipants}).
  * The store's own refusal of a voucher-guarded connection it does not load ({@code
  * VOUCHER_GUARD_TARGET_UNSUPPORTED}) reads the same rows, so the two cannot disagree.
  *

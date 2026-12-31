@@ -14,10 +14,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.function.Predicate;
 
 /**
- * The fetchers of the nesting fields of the units the store emits, one per field. A nesting field's
+ * The fetchers of the nesting fields of the projection units, one per field. A nesting field's
  * fetcher hands its children the row its unit projected, or null where the unit projects the field
  * absent on that row. The absence is projected per occurrence, under a name its unit's class declares
  * as a constant, while graphql-java wires one fetcher per field: a
@@ -54,7 +53,7 @@ public final class NestingFetchers {
         }
     }
 
-    /** A nesting field, {@code typeName.fieldName}, and every occurrence of it a unit the store emits projects. */
+    /** A nesting field, {@code typeName.fieldName}, and every occurrence of it a unit projects. */
     public record Field(String typeName, String fieldName, List<Occurrence> occurrences) {
         public Field {
             Objects.requireNonNull(typeName, "typeName");
@@ -76,26 +75,23 @@ public final class NestingFetchers {
         this.fields = fields;
     }
 
-    /** No unit the store emits: no nesting field's fetcher is the store's. */
+    /** No unit: no nesting field has a fetcher here. */
     public static NestingFetchers none() {
         return NONE;
     }
 
     /**
-     * The nesting fields of {@code units}, as {@link ProjectionQuery#read} states them, whose unit
-     * {@code emitted} says the store emits, at every depth, each by its own coordinate, the type
+     * The nesting fields of {@code units}, as {@link ProjectionQuery#read} states them, at every
+     * depth, each by its own coordinate, the type
      * declaring it and its name, with its occurrences; {@code constructs} names the types a construct
      * builds, and every construct field reading its parent's row is reached by one of {@code units}
      * ({@link ConstructEmission#requireEveryRowConstructReached}).
      */
-    public static NestingFetchers of(Map<String, ProjectionQuery.Unit> units, Predicate<String> emitted,
-                                     ConstructEmission constructs) {
+    public static NestingFetchers of(Map<String, ProjectionQuery.Unit> units, ConstructEmission constructs) {
         constructs.requireEveryRowConstructReached(units);
         var occurrences = new TreeMap<String, List<Occurrence>>();
         for (var unit : units.values()) {
-            if (emitted.test(unit.type())) {
-                collect(unit.type(), unit.type(), unit.arms(), constructs, occurrences);
-            }
+            collect(unit.type(), unit.type(), unit.arms(), constructs, occurrences);
         }
         var fields = new LinkedHashMap<String, Field>();
         occurrences.forEach((coordinate, found) -> {
@@ -123,12 +119,12 @@ public final class NestingFetchers {
         }
     }
 
-    /** The nesting field at {@code coordinate}, the type declaring it and its name, where the store emits its fetcher. */
+    /** The nesting field at {@code coordinate}, the type declaring it and its name, where a unit projects it. */
     public Optional<Field> field(String coordinate) {
         return Optional.ofNullable(fields.get(coordinate));
     }
 
-    /** Every nesting field whose fetcher the store emits, by coordinate. */
+    /** Every nesting field a unit projects, by coordinate. */
     public Collection<Field> fields() {
         return fields.values();
     }

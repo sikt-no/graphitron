@@ -43,10 +43,8 @@ public sealed interface ParticipantRef permits ParticipantRef.TableBacked, Parti
      * for plain {@link GraphitronType.InterfaceType} (multi-table) participants.
      *
      * <p>{@code crossTableFields} lists the participant's fields whose value lives on a different
-     * table than the participant's own ({@code @reference}-traversed). The launcher producer
-     * lowers each into the discriminated arm's select list as a capped correlated subselect gated
-     * by the participant's discriminator value, so a row of another participant's type projects
-     * NULL. Empty for participants without cross-table fields, and always empty for
+     * table than the participant's own ({@code @reference}-traversed), each classified a
+     * {@link no.sikt.graphitron.rewrite.model.ChildField.ParticipantColumnReferenceField}. Empty for participants without cross-table fields, and always empty for
      * {@link GraphitronType.InterfaceType} / {@link GraphitronType.UnionType} participants
      * (multi-table polymorphism does not project cross-table fields through this path).
      */
@@ -65,9 +63,8 @@ public sealed interface ParticipantRef permits ParticipantRef.TableBacked, Parti
 
         /**
          * A participant field whose value lives on a different table than the participant's own.
-         * The {@code TableInterfaceType} query projects {@link #column} as a correlated
-         * subselect over {@link #hop}, aliased {@link #aliasName}, and a per-field fetcher reads
-         * it back from the result {@code Record} by that alias.
+         * The participant's projection unit projects {@link #column} as a correlated subselect
+         * over {@link #hop}, and a per-field fetcher reads it back from the result {@code Record}.
          *
          * <p>{@code hop} is the single-hop {@code @reference} from the interface table to
          * the cross table (exposed via {@link #targetTable()}). Its {@code sourceColumns} sit on
@@ -77,8 +74,7 @@ public sealed interface ParticipantRef permits ParticipantRef.TableBacked, Parti
         public record CrossTableField(
             String fieldName,
             ColumnRef column,
-            JoinStep.Hop hop,
-            String aliasName
+            JoinStep.Hop hop
         ) {
             public CrossTableField {
                 if (!(hop.on() instanceof On.ColumnPairs)) {

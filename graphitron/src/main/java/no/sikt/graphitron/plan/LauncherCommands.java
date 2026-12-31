@@ -1,10 +1,7 @@
 package no.sikt.graphitron.plan;
 
 import graphql.schema.FieldCoordinates;
-import no.sikt.graphitron.command.Arity;
-import no.sikt.graphitron.command.CallWrap;
 import no.sikt.graphitron.command.CarrierDsl;
-import no.sikt.graphitron.command.Contribution;
 import no.sikt.graphitron.command.ConditionCommand;
 import no.sikt.graphitron.command.FacetFragment;
 import no.sikt.graphitron.command.FacetPlan;
@@ -567,7 +564,7 @@ public final class LauncherCommands {
             new LaunchSource.DiscriminatedTable(qtif.returnType().table(),
                 qtif.discriminatorColumn(), qtif.knownDiscriminatorValues(),
                 reprojection.baseSlice(),
-                discriminatedBranches(qtif.participants(), qtif.discriminatorColumn(),
+                discriminatedBranches(qtif.participants(),
                     reprojection, units),
                 selectionRestriction(qtif.participants(), fieldsOfType, units)),
             where,
@@ -639,22 +636,16 @@ public final class LauncherCommands {
      * projection-ref minting have one home. Total over the table-backed variants; a non-table
      * participant cannot reach here (the parse boundary rejects non-table members of a
      * discriminated interface).
-     *
-     * <p>{@code discriminatorColumn} is read only to build the single-table branches' cross-table
-     * gates: the lowering happens here, not in the renderer, so every consumer of the assembly
-     * inherits one SQL shape for a participant scalar one {@code @reference} hop off the base.
      */
     public static List<LaunchSource.DiscriminatedTable.Branch> discriminatedBranches(
             List<no.sikt.graphitron.rewrite.model.ParticipantRef> participants,
-            ColumnRef discriminatorColumn,
             no.sikt.graphitron.rewrite.JoinedTableReprojection reprojection, GeneratedUnits units) {
         var branches = new ArrayList<LaunchSource.DiscriminatedTable.Branch>(participants.size());
         for (var participant : participants) {
             branches.add(switch (participant) {
                 case no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound tb ->
                     new LaunchSource.DiscriminatedTable.Branch.SingleTable(tb,
-                        units.typeClass(tb.typeName()),
-                        crossTableTerms(tb, discriminatorColumn));
+                        units.typeClass(tb.typeName()));
                 case no.sikt.graphitron.rewrite.model.ParticipantRef.JoinedTableBound jtb ->
                     new LaunchSource.DiscriminatedTable.Branch.JoinedDetail(jtb,
                         reprojection.detailFieldsOf(jtb.typeName()));
@@ -666,34 +657,6 @@ public final class LauncherCommands {
             });
         }
         return branches;
-    }
-
-    /**
-     * A single-table participant's cross-table fields, lowered to capped correlated subselects:
-     * one hop, the participant's fixed alias as the projected name (what the per-field fetcher
-     * reads back), and the branch's discriminator equality as the gate, so a row of another
-     * participant's type projects NULL. A participant carrying no {@code @discriminator} value
-     * contributes no terms: an ungated subselect would resolve the reference for every row
-     * regardless of type, which is the same reason the assembly skips that participant's join
-     * arms today.
-     */
-    private static List<LaunchSource.DiscriminatedTable.Branch.SingleTable.CrossTableTerm>
-            crossTableTerms(no.sikt.graphitron.rewrite.model.ParticipantRef.TableBound tb,
-                    ColumnRef discriminatorColumn) {
-        if (tb.discriminatorValue() == null) {
-            return List.of();
-        }
-        return tb.crossTableFields().stream()
-            .map(ctf -> new LaunchSource.DiscriminatedTable.Branch.SingleTable.CrossTableTerm(
-                ctf.fieldName(),
-                new no.sikt.graphitron.command.SelectTerm.ScalarSubselect(
-                    List.of(ctf.hop()),
-                    new no.sikt.graphitron.rewrite.model.ParentCorrelation.OnFkSlots(ctf.hop()),
-                    ctf.column(),
-                    ctf.aliasName(),
-                    new no.sikt.graphitron.command.SelectTerm.ScalarSubselect.ParentColumnEquals(
-                        discriminatorColumn, tb.discriminatorValue()))))
-            .toList();
     }
 
     /**
@@ -747,7 +710,7 @@ public final class LauncherCommands {
                 new LaunchSource.DiscriminatedTable(btif.returnType().table(),
                     btif.discriminatorColumn(), btif.knownDiscriminatorValues(),
                     reprojection.baseSlice(),
-                    discriminatedBranches(btif.participants(), btif.discriminatorColumn(),
+                    discriminatedBranches(btif.participants(),
                         reprojection, units),
                     selectionRestriction(btif.participants(), fieldsOfType, units)),
                 btif.joinPath(), btif.parentCorrelation()),
@@ -1113,54 +1076,22 @@ public final class LauncherCommands {
     }
 
     /**
-     * The never-unsorted invariant's other half, asserted over the finished relations: an ordering
-     * the model resolved must reach a command that can render it. Two folds that do different work,
-     * and saying which is which is what keeps the check honest about what it buys.
+     * The never-unsorted invariant's other half, asserted over the finished launcher relation: an
+     * ordering the model resolved must reach a command that can render it.
      *
-     * <p><b>The multiset fold is the comparison of two ends, and it is why this exists.</b>
-     * {@link no.sikt.graphitron.command.CallWrap.Multiset} carries the coordinate's whole
-     * {@link OrderBySpec} while the projection renderer lowers the {@link OrderBySpec.Fixed} arm
-     * alone. Nothing derives the command from the renderer's capability, so the model can resolve a
-     * client-supplied ordering into a multiset that will never render it and neither end knows: an
-     * inline child list carrying an {@code @orderBy} argument is accepted today and its order
-     * dropped. The assertion is therefore arm-shaped rather than slot-shaped, a list-cardinality
-     * multiset carrying no {@link OrderBySpec.Argument}, because no site lowers one.
+     * <p>A ratchet over a closed population. On every arm the slot is computed by
+     * {@link #orderingOf} directly off the leaf's own spec, and a leaf resolving no spec never
+     * reaches the plan, the deterministic-order validator rejecting it first, so an assertion that
+     * read the leaf and demanded a slot would be asserting a total function against its own output.
+     * What the ratchet buys is that the population stays closed: a new source arm, or an existing
+     * arm that stops projecting the ordering it projects today, fails here.
      *
-     * <p><b>The launcher fold is a ratchet over a closed population.</b> One assertion and not two:
-     * on every arm the slot is computed by {@link #orderingOf} directly off the leaf's
-     * own spec, and a leaf resolving no spec never reaches the plan, the deterministic-order
-     * validator rejecting it first, so an assertion that read the leaf and demanded a slot would be
-     * asserting a total function against its own output. What the ratchet buys is that the
-     * population stays closed: a new source arm, or an existing arm that stops projecting the
-     * ordering it projects today, fails here.
-     *
-     * <p>Production and not a test alone, because the value of the first fold is the schemas nobody
-     * has written yet and a test over our own fixture corpus finds only the shapes our fixtures
-     * exercise. {@link IllegalStateException} and not a {@code ValidationError}: a dropped ordering
-     * is not a schema defect, there is nothing at the author's coordinate to fix, and a message
-     * pointing at their declaration would point at the one thing they did right. The audience is
-     * whoever is changing the generator, and the register is the throw.
+     * <p>{@link IllegalStateException} and not a {@code ValidationError}: a dropped ordering is not a
+     * schema defect, there is nothing at the author's coordinate to fix, and a message pointing at
+     * their declaration would point at the one thing they did right. The audience is whoever is
+     * changing the generator, and the register is the throw.
      */
-    public static void requireResolvedOrderingsAreLowered(LauncherRelation launchers,
-            ProjectionRelation projections) {
-        for (var unit : projections.rows()) {
-            for (var contribution : unit.contributions()) {
-                if (contribution instanceof Contribution.Call call
-                        && call.wrap() instanceof CallWrap.Multiset multiset
-                        && multiset.arity() == Arity.LIST
-                        && multiset.orderBy() instanceof OrderBySpec.Argument argument) {
-                    throw new IllegalStateException(
-                        "Graphitron generator bug (projection ordering): the inline child list '"
-                        + call.field() + "' on projection unit '" + unit.unit().fqcn()
-                        + "' resolved the client-supplied ordering from argument '"
-                        + argument.name() + "' into a correlated multiset, and the projection"
-                        + " renderer lowers the fixed arm alone, so the order would be accepted and"
-                        + " dropped. Lower the argument arm onto the multiset, or refuse the shape"
-                        + " at its coordinate; emitting it unordered is what this invariant exists"
-                        + " to stop");
-                }
-            }
-        }
+    public static void requireResolvedOrderingsAreLowered(LauncherRelation launchers) {
         for (var row : launchers.rows()) {
             if (row.result() instanceof ResultShape.RecordList list && list.ordering() == null) {
                 throw new IllegalStateException(

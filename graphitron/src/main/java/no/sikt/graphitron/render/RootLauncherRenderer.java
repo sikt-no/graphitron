@@ -144,14 +144,12 @@ public final class RootLauncherRenderer {
                     // shape-forked here, over the same fetch tail the anchor arm chains.
                     case ResultShape.SingleRecord ignored -> {
                         builder.addCode(DiscriminatedTableFragments.assembly(disc,
-                            java.util.List.of(), tableLocal, ProjectionCall.scopeOf(row.result()),
-                            TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
+                            java.util.List.of(), tableLocal, ProjectionCall.scopeOf(row.result())));
                         builder.addCode(directReturn(stepChain(false, false)));
                     }
                     case ResultShape.RecordList list -> {
                         builder.addCode(DiscriminatedTableFragments.assembly(disc,
-                            java.util.List.of(), tableLocal, ProjectionCall.scopeOf(row.result()),
-                            TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
+                            java.util.List.of(), tableLocal, ProjectionCall.scopeOf(row.result())));
                         boolean ordered = list.ordering() != null;
                         if (ordered) {
                             builder.addCode(orderByStatement(list.ordering(), tableLocal));
@@ -160,8 +158,7 @@ public final class RootLauncherRenderer {
                     }
                     case ResultShape.Connection connection -> builder.addCode(
                         discriminatedConnectionBody(disc, connection,
-                            connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()), tableLocal, carrierDsl,
-                            TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
+                            connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()), tableLocal, carrierDsl));
                 }
             }
         }
@@ -335,10 +332,10 @@ public final class RootLauncherRenderer {
      */
     private static CodeBlock discriminatedConnectionBody(LaunchSource.DiscriminatedTable disc,
             ResultShape.Connection connection, no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection built, String tableLocal,
-            CarrierDsl carrierDsl, ClassName tableAliases) {
+            CarrierDsl carrierDsl) {
         var code = CodeBlock.builder();
         code.add(DiscriminatedTableFragments.projection(disc, java.util.List.of(), tableLocal,
-            ProjectionCall.scopeOf(connection), tableAliases));
+            ProjectionCall.scopeOf(connection)));
         code.add(OrderingBlock.declareBothViews(connection.ordering(), tableLocal));
         code.addStatement("Integer first = env.getArgument($S)", "first");
         code.addStatement("Integer last = env.getArgument($S)", "last");

@@ -88,9 +88,10 @@ class DunderFreeEmissionPipelineTest {
     void emittedTypeSpecsHaveNoDunderIdentifiers() {
         List<TypeSpec> emitted = new ArrayList<>();
 
-        GraphitronSchema referenceSchema = TestSchemaHelper.buildSchema(REFERENCE_SDL);
+        var sdl = REFERENCE_SDL;
+        GraphitronSchema referenceSchema = TestSchemaHelper.buildSchema(sdl);
         emitted.addAll(TypeFetcherRenderTestSupport.generate(referenceSchema, DEFAULT_OUTPUT_PACKAGE));
-        emitted.addAll(ProjectionRenderTestSupport.renderProjections(referenceSchema, DEFAULT_OUTPUT_PACKAGE));
+        emitted.addAll(ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE));
 
         // Its producer catches into an outcome, whose table the catch arm names from the store.
         var validatorBundle = TestSchemaHelper.walkBundle(VALIDATOR_INPUT_SDL);

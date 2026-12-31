@@ -237,8 +237,7 @@ public final class BatchedRowsFragments {
         body.addStatement("$T condition = $L", ClassName.get("org.jooq", "Condition"),
             whereCondition(row, chain, prelude));
         body.add(DiscriminatedTableFragments.projection(
-            chain.discriminated(), List.of(), baseLocal, ProjectionCall.scopeOf(row.result()),
-            TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
+            chain.discriminated(), List.of(), baseLocal, ProjectionCall.scopeOf(row.result())));
 
         if (row.result() instanceof no.sikt.graphitron.command.ResultShape.Connection conn) {
             discriminatedConnectionTail(body, row, chain, prelude, conn, connections.at(row.coordinate().getTypeName(), row.coordinate().getFieldName()),

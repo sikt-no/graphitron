@@ -16,6 +16,12 @@ type Actor @table(name: "actor") {
     {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"},
     {key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"},
     {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"}])
+  # The same read split off into a batch: the path reaches one film by every co-star in it, and each
+  # key still answers that film once.
+  coStarFilmsSplit(film_id: [Int!] @lookupKey): [Film]! @splitQuery @reference(path: [
+    {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"},
+    {key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"},
+    {key: "film_actor_actor_id_fkey"}, {key: "film_actor_film_id_fkey"}])
 }
 
 type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
@@ -86,6 +92,12 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_column", rows: 
   Actor.coStarFilms,                        Film,                  3,        0,       film_actor,    actor_id,           actor,         actor_id
   Actor.coStarFilms,                        Film,                  4,        0,       actor,         actor_id,           film_actor,    actor_id
   Actor.coStarFilms,                        Film,                  5,        0,       film_actor,    film_id,            film,          film_id
+  Actor.coStarFilmsSplit,                   Film,                  0,        0,       actor,         actor_id,           film_actor,    actor_id
+  Actor.coStarFilmsSplit,                   Film,                  1,        0,       film_actor,    film_id,            film,          film_id
+  Actor.coStarFilmsSplit,                   Film,                  2,        0,       film,          film_id,            film_actor,    film_id
+  Actor.coStarFilmsSplit,                   Film,                  3,        0,       film_actor,    actor_id,           actor,         actor_id
+  Actor.coStarFilmsSplit,                   Film,                  4,        0,       actor,         actor_id,           film_actor,    actor_id
+  Actor.coStarFilmsSplit,                   Film,                  5,        0,       film_actor,    film_id,            film,          film_id
   Actor.coStars,                            Actor,                 0,        0,       actor,         actor_id,           film_actor,    actor_id
   Actor.coStars,                            Actor,                 1,        0,       film_actor,    film_id,            film,          film_id
   Actor.coStars,                            Actor,                 2,        0,       film,          film_id,            film_actor,    film_id

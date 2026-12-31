@@ -170,6 +170,18 @@ extend schema @expectEquals(relation: "graphitron_occurrence_source_claim_table"
   FilmCast.castFilms.nodes,      films_for_actor
   """)
 
+# And the source each node level keeps is the function's rows, selected by graphitron.
+extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
+    where: "coordinate IN ('Actor.films.edges.node', 'Actor.films.nodes', 'Actor.filmsSakila.edges.node', 'Actor.filmsSakila.nodes', 'FilmCast.castFilms.edges.node', 'FilmCast.castFilms.nodes')", rows: """
+  coordinate,                    table_name,      basis
+  Actor.films.edges.node,        films_for_actor, SELECTED
+  Actor.films.nodes,             films_for_actor, SELECTED
+  Actor.filmsSakila.edges.node,  films_for_actor, SELECTED
+  Actor.filmsSakila.nodes,       films_for_actor, SELECTED
+  FilmCast.castFilms.edges.node, films_for_actor, SELECTED
+  FilmCast.castFilms.nodes,      films_for_actor, SELECTED
+  """)
+
 # So the fields beneath bind their columns on it.
 extend schema @expectEquals(relation: "graphitron_occurrence_column", where: "coordinate LIKE 'Actor.films.%'", rows: """
   coordinate,                    table_name,      column_name

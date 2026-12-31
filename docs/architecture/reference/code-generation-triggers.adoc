@@ -673,8 +673,9 @@ child is absent exactly when its read finds no row; a reached row whose columns 
 object with null fields. A nesting field is absent only where the query can prove it from the
 parent's row. A provable member is a column field, absent when its column is null; a keyed
 reference, single or list, absent when any column of its first step's key on the parent's side is;
-or an inner nesting field provably absent by this same rule. Every other member is unprovable: an
-`@externalField`, a `@service`, a node id, a polymorphic, `@pivot` or routine-reached child, a
+a node id read off the row, absent when any of its key columns is; or an inner nesting field
+provably absent by this same rule. Every other member is unprovable: an
+`@externalField`, a `@service`, a polymorphic, `@pivot` or routine-reached child, a
 reference joined by a condition alone, and an inner nesting field that is never absent. The query
 runs no unprovable member to decide. Where the nesting type has a non-null provable member the
 object is absent when any non-null provable member is; a non-null unprovable member that answers
@@ -683,8 +684,7 @@ has a provable member, no unprovable one, and all of them are absent. A type wit
 is never absent, and what the query selects plays no part. An absent object
 answers null whatever the field's nullability, so on a non-null field it raises the error a
 non-null null does. The projection states each nesting occurrence's absence as one boolean column,
-derived from the stored facts, and the fetcher returns null where it is set. Until a nesting type
-flips to the store its fetcher keeps the walk's presence check, which
+derived from the stored facts, and the fetcher returns null where it is set, as
 xref:../../manual/how-to/map-types-to-tables.adoc#single-object-null[the manual] describes.
 A root single read answers by the same rule: a field of `Query` returning one table-bound object is
 null exactly when its read finds no row (Alf, 2026-11-23), whether the store or the walk emits its

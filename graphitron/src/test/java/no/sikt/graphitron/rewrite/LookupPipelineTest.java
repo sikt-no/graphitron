@@ -23,23 +23,24 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 class LookupPipelineTest {
 
     @Test
-    void listLookupKey_producesSwitchArmAndInputRowsHelper() {
-        var schema = TestSchemaHelper.buildSchema("""
+    void listLookupKey_producesSwitchArmWithItsKeysetInline() {
+        var sdl = """
             type Actor @table(name: "actor") { name: String }
             type Film @table(name: "film") {
                 actors(actor_id: [Int!]! @lookupKey): [Actor]!
                     @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
             }
             type Query { film: Film }
-            """);
+            """;
 
-        var filmClass = ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE).stream()
+        var filmClass = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals("Film"))
             .findFirst()
             .orElseThrow();
 
         var methodNames = filmClass.methodSpecs().stream().map(m -> m.name()).toList();
-        assertThat(methodNames).contains("$project", "actorsInputRows");
+        // The keyset is rendered inside the arm, no helper method beside it.
+        assertThat(methodNames).contains("$project").doesNotContain("actorsInputRows");
 
         assertThat(TypeSpecAssertions.hasFieldsArm(filmClass, "actors")).isTrue();
     }
@@ -68,11 +69,11 @@ class LookupPipelineTest {
     }
 
     @Test
-    void compositeKeyInputType_producesSwitchArmAndInputRowsHelper() {
+    void compositeKeyInputType_producesSwitchArmWithItsKeysetInline() {
         // Phase 3 — @table input type used as a @lookupKey-bearing arg (arg-level
         // @lookupKey drives the binding walk over every admissible input field). Emits inline
         // via the type's $project unit, with a composite VALUES helper on the type class.
-        var schema = TestSchemaHelper.buildSchema("""
+        var sdl = """
             input FilmActorKey {
                 filmId: Int @field(name: "film_id")
                 actorId: Int @field(name: "actor_id")
@@ -82,7 +83,8 @@ class LookupPipelineTest {
                 filmActors(key: [FilmActorKey!]! @lookupKey): [FilmActor]!
             }
             type Query { film: Film }
-            """);
+            """;
+        var schema = TestSchemaHelper.buildSchema(sdl);
 
         var filmActors = (ChildField.TableField) schema.field("Film", "filmActors");
         var mapping = (LookupMapping.ColumnMapping)
@@ -102,13 +104,14 @@ class LookupPipelineTest {
         assertThat(mapping.slotColumns().stream().map(c -> c.sqlName()))
             .containsExactly("film_id", "actor_id");
 
-        var filmClass = ProjectionRenderTestSupport.renderProjections(schema, DEFAULT_OUTPUT_PACKAGE).stream()
+        var filmClass = ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals("Film"))
             .findFirst()
             .orElseThrow();
 
         var methodNames = filmClass.methodSpecs().stream().map(m -> m.name()).toList();
-        assertThat(methodNames).contains("$project", "filmActorsInputRows");
+        // The keyset is rendered inside the arm, no helper method beside it.
+        assertThat(methodNames).contains("$project").doesNotContain("filmActorsInputRows");
         assertThat(TypeSpecAssertions.hasFieldsArm(filmClass, "filmActors")).isTrue();
     }
 }

@@ -221,15 +221,15 @@ final class TypeFetcherEmissionContext {
         return childLoads;
     }
 
-    /** The units the store emits in place of the walk's. */
-    private no.sikt.graphitron.emit.ProjectionFlip projectionFlip = no.sikt.graphitron.emit.ProjectionFlip.none();
+    /** The construct fields and the types they build. */
+    private no.sikt.graphitron.emit.ConstructEmission constructs = no.sikt.graphitron.emit.ConstructEmission.none();
 
-    void setProjectionFlip(no.sikt.graphitron.emit.ProjectionFlip projectionFlip) {
-        this.projectionFlip = projectionFlip;
+    void setConstructs(no.sikt.graphitron.emit.ConstructEmission constructs) {
+        this.constructs = constructs;
     }
 
-    no.sikt.graphitron.emit.ProjectionFlip projectionFlip() {
-        return projectionFlip;
+    no.sikt.graphitron.emit.ConstructEmission constructs() {
+        return constructs;
     }
 
     private no.sikt.graphitron.emit.NestingFetchers nestingFetchers = no.sikt.graphitron.emit.NestingFetchers.none();
@@ -238,7 +238,7 @@ final class TypeFetcherEmissionContext {
         this.nestingFetchers = nestingFetchers;
     }
 
-    /** The nesting fields of the units the store emits, whose fetchers the store renders. */
+    /** The nesting fields of the projection units, whose fetchers the store renders. */
     no.sikt.graphitron.emit.NestingFetchers nestingFetchers() {
         return nestingFetchers;
     }

@@ -364,8 +364,10 @@ class CommandSeamRatchetTest {
      * Lowered 86 to 78 (2026-12-30) when the store took the children over participants on tables of
      * their own whole: the fetcher edge and projection producers' arms for the four child interface
      * and union leaves went.
+     * Lowered 78 to 59 when the store came to render every projection unit: the projection
+     * producer's per-leaf arms went, and the launcher's cross-table terms with them.
      */
-    private static final int PLAN_LEAF_REFERENCES = 78;
+    private static final int PLAN_LEAF_REFERENCES = 59;
 
     /**
      * The seven sealed hierarchies whose leaf names count as emit dispatch. This is the wide

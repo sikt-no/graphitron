@@ -136,7 +136,8 @@ class FetcherEdgeRelationTest {
             .forEach(unit -> committed.add(unit.ref()));
         TestSchemaHelper.documentLookupUnits(FACTS, DOCUMENT).forEach(unit -> committed.add(unit.ref()));
         committed.addAll(plan.conditions().units());
-        committed.addAll(plan.projections().units());
+        FACTS.read(DOCUMENT, graph -> no.sikt.graphitron.emit.ProjectionQuery.read(graph.handle()).keySet())
+            .forEach(type -> committed.add(UNITS.typeClass(type)));
         committed.addAll(plan.typeUnits().fetchersUnits());
         committed.addAll(plan.typeUnits().inputRecordUnits());
         for (var row : plan.fetcherEdges().rows()) {

@@ -36,15 +36,13 @@ public final class TypeSpecAssertions {
     }
 
     /**
-     * True when {@code type}'s {@code $project} switch loop (the private method both public
-     * {@code $project} entries delegate to) contains a switch arm for {@code fieldName}. The switch
-     * arm is emitted as {@code case "fieldName" -> …} (JavaPoet renders with the quoted field
+     * True when {@code type}'s projection unit's switch over the selection (the private {@code own}
+     * method its {@code $project} delegates to) contains a switch arm for {@code fieldName}. The
+     * switch arm is emitted as {@code case "fieldName" -> …} (JavaPoet renders with the quoted field
      * name); this helper searches for that literal.
      */
     public static boolean hasFieldsArm(TypeSpec type, String fieldName) {
-        return methodBody(type, "$project")
-            .map(body -> body.contains("case \"" + fieldName + "\""))
-            .orElse(false);
+        return projectionArms(type).contains("case \"" + fieldName + "\"");
     }
 
     /**
@@ -103,7 +101,7 @@ public final class TypeSpecAssertions {
      * exact for the flat depth-0 arms the callers assert on.
      */
     public static boolean armProjectsColumn(TypeSpec type, String fieldName, String columnJavaName) {
-        String body = methodBody(type, "$project").orElse("");
+        String body = projectionArms(type);
         int start = body.indexOf("case \"" + fieldName + "\"");
         if (start < 0) return false;
         int end = body.indexOf("case \"", start + 1);
@@ -132,7 +130,7 @@ public final class TypeSpecAssertions {
      * which is exact for the flat depth-0 arms the callers assert on.
      */
     public static boolean armGuardsArgumentConsistency(TypeSpec type, String fieldName) {
-        String body = methodBody(type, "$project").orElse("");
+        String body = projectionArms(type);
         int start = body.indexOf("case \"" + fieldName + "\"");
         if (start < 0) return false;
         int end = body.indexOf("case \"", start + 1);
@@ -154,6 +152,11 @@ public final class TypeSpecAssertions {
         boolean bareRead = type.methodSpecs().stream()
             .anyMatch(m -> m.code().toString().contains("configuration().data("));
         return guarded && !bareRead;
+    }
+
+    /** The switch over the selection a projection unit's {@code $project} delegates to, its {@code own} method. */
+    private static String projectionArms(TypeSpec type) {
+        return methodBody(type, "own").orElse("");
     }
 
     private static Optional<String> methodBody(TypeSpec type, String methodName) {

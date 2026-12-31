@@ -70,7 +70,7 @@ class ConstructedNodeFetcherTest {
         read.constructs().types().forEach((name, type) ->
             compiled.put(PACKAGE + ".constructs." + name, ProjectionEmitter.constructRecord(type)));
         var filmFetchers = TypeSpec.classBuilder("FilmFetchers").addModifiers(Modifier.PUBLIC);
-        var nestings = NestingFetchers.of(read.units(), type -> true, read.constructs());
+        var nestings = NestingFetchers.of(read.units(), read.constructs());
         for (var arm : read.units().get("Film").arms()) {
             if (!arm.construct()) continue;
             filmFetchers.addMethods(NestingFetchers.render(PACKAGE, nestings.field(arm.coordinate()).orElseThrow()));

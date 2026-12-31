@@ -25,7 +25,7 @@ import java.util.Objects;
  * </ul>
  *
  * <p>The value is minted once, at capture, off {@code (declaring type, field name)}, and copied
- * by every downstream carrier; the write side ({@code ProjectionUnitRenderer}) and the read side
+ * by every downstream carrier; the write side (the launchers' select terms) and the read side
  * ({@code no.sikt.graphitron.rewrite.generators.FetcherEmitter}) both spell the stamped value
  * rather than re-deriving the predicate, which is what keeps the two halves of the alias from
  * drifting.

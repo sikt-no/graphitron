@@ -29,8 +29,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * {@link LookupKeyset#scatter}, compiled as a consumer compiles it and run over rows built by hand: each
  * row placed at the index it carries under the keyset's label, a slot no row reached left {@code null},
- * and a second row at one slot failing the field, which the build's refusal of a key reaching several
- * rows leaves no lookup able to reach.
+ * one row met at its slot again, as a path fanning out reaches it, placed once, and a different row at
+ * one slot failing the field, which the build's refusal of a key reaching several rows leaves no lookup
+ * able to reach.
  */
 @CompilationTier
 class LookupKeysetScatterTest {
@@ -64,14 +65,20 @@ class LookupKeysetScatterTest {
     }
 
     private static Result<Record> rows(int... slots) {
+        var values = new String[slots.length];
+        for (int i = 0; i < slots.length; i++) values[i] = "row at " + slots[i];
+        return rows(slots, values);
+    }
+
+    private static Result<Record> rows(int[] slots, String[] values) {
         var ctx = DSL.using(SQLDialect.DEFAULT);
         var slot = DSL.field(DSL.name(LABEL), Integer.class);
         var value = DSL.field(DSL.name("v"), String.class);
         Result<Record> result = ctx.newResult(List.of(slot, value));
-        for (int s : slots) {
+        for (int i = 0; i < slots.length; i++) {
             var row = ctx.newRecord(slot, value);
-            row.set(slot, s);
-            row.set(value, "row at " + s);
+            row.set(slot, slots[i]);
+            row.set(value, values[i]);
             result.add(row);
         }
         return result;
@@ -97,8 +104,16 @@ class LookupKeysetScatterTest {
     }
 
     @Test
-    void aSecondRowAtOneSlotFailsTheField() {
-        assertThatThrownBy(() -> place(rows(1, 0, 1), 2))
+    void theSameRowMetAgainAtItsSlotIsPlacedOnce() throws Exception {
+        var placed = place(rows(1, 0, 1, 1), 2);
+        assertThat(placed).hasSize(2);
+        assertThat(placed.get(0).get("v")).isEqualTo("row at 0");
+        assertThat(placed.get(1).get("v")).isEqualTo("row at 1");
+    }
+
+    @Test
+    void aDifferentRowAtOneSlotFailsTheField() {
+        assertThatThrownBy(() -> place(rows(new int[] {1, 0, 1}, new String[] {"one", "zero", "another"}), 2))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("two rows answer key 1 of Query.things");
     }

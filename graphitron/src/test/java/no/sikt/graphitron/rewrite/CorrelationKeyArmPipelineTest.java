@@ -115,7 +115,7 @@ class CorrelationKeyArmPipelineTest {
     }
 
     private static TypeSpec findType(String className, String sdl) {
-        return ProjectionRenderTestSupport.renderProjections(TestSchemaHelper.buildSchema(sdl), DEFAULT_OUTPUT_PACKAGE).stream()
+        return ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals(className))
             .findFirst()
             .orElseThrow(() -> new AssertionError("Type class not found: " + className));

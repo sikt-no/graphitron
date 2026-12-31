@@ -78,11 +78,11 @@ class ProjectionAbsenceExecutionTest {
         compiled.put(PACKAGE + ".types.Film", film.unit());
         compiled.put(PACKAGE + ".fetchers.FilmFetchers", TypeSpec.classBuilder("FilmFetchers")
             .addModifiers(javax.lang.model.element.Modifier.PUBLIC)
-            .addMethods(NestingFetchers.render(PACKAGE, NestingFetchers.of(units, type -> true, ConstructEmission.none())
+            .addMethods(NestingFetchers.render(PACKAGE, NestingFetchers.of(units, ConstructEmission.none())
                 .field("Film.facts").orElseThrow()))
-            .addMethods(NestingFetchers.render(PACKAGE, NestingFetchers.of(units, type -> true, ConstructEmission.none())
+            .addMethods(NestingFetchers.render(PACKAGE, NestingFetchers.of(units, ConstructEmission.none())
                 .field("Film.wrapper").orElseThrow()))
-            .addMethods(NestingFetchers.render(PACKAGE, NestingFetchers.of(units, type -> true, ConstructEmission.none())
+            .addMethods(NestingFetchers.render(PACKAGE, NestingFetchers.of(units, ConstructEmission.none())
                 .field("Film.ratedRequired").orElseThrow()))
             .build());
         for (TypeSpec spec : SelectionOccurrencesClassGenerator.generate(PACKAGE)) {

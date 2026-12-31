@@ -65,6 +65,15 @@ class RepeatedTablePathExecutionTest {
     }
 
     @Test
+    void aPathReadFromItsLastTableBack_splitOff_readsEachKeysRowOnce() {
+        // Actor 2's co-stars reach films 1 to 4, several of them by more than one co-star: each key
+        // answers its film once, as the inline read does.
+        var data = execute("{ actors { actorId coStarFilmsSplit(film_id: [1, 2, 3, 4, 5]) { filmId } } }");
+        assertThat(ids(row(data, "actors", "actorId", 2).get("coStarFilmsSplit"), "filmId"))
+            .containsExactly(1, 2, 3, 4, null);
+    }
+
+    @Test
     void aSingleValue_readsTheParent() {
         var data = execute("{ filmCategories { filmId parentCategoryName } }");
         // Film 1 is in Comedy, whose parent is Genre; film 2 is in Genre, which has none.

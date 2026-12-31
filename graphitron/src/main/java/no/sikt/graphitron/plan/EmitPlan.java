@@ -3,7 +3,6 @@ package no.sikt.graphitron.plan;
 import no.sikt.graphitron.command.GlobalCommand;
 import no.sikt.graphitron.command.GlobalUnitKind;
 import no.sikt.graphitron.command.UnitRef;
-import no.sikt.graphitron.emit.FrameQuery;
 import no.sikt.graphitron.emit.RootQuery;
 import no.sikt.graphitron.model.read.StoreHandle;
 
@@ -21,9 +20,7 @@ import java.util.Map;
  * <p>The plan holds the global command relation (one {@link GlobalCommand} row per global emit
  * family, keyed by {@link GlobalUnitKind}, each naming the exact units it commits), the
  * condition command relation ({@link ConditionRelation}: one row per covered
- * {@code (coordinate, resolvedTable)} key, with the committed subset this run renders glue for),
- * the projection command relation ({@link ProjectionRelation}: one row per projection unit,
- * produced after conditions because projection rows reference glue by condition row), and the
+ * {@code (coordinate, resolvedTable)} key, with the committed subset this run renders glue for), the
  * launcher command relation ({@link LauncherRelation}: one row per migrated root SELECT
  * coordinate, produced after conditions for the same reason, its WHERE slot is a glue ref), the
  * fetcher edge relation ({@link FetcherEdgeRelation}: one row per covered non-launcher
@@ -37,7 +34,7 @@ import java.util.Map;
  * builder ({@code Bundle.federationLink()}, {@code Bundle.usesOneOf()}), not re-derived.
  */
 public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions,
-                       ProjectionRelation projections, LauncherRelation launchers,
+                       LauncherRelation launchers,
                        FetcherEdgeRelation fetcherEdges, TypeUnitRelation typeUnits,
                        Map<String, RootQuery.Result> rootReads) {
 
@@ -49,9 +46,6 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         }
         if (conditions == null) {
             throw new IllegalArgumentException("the plan carries the condition relation; an empty relation is a value, not null");
-        }
-        if (projections == null) {
-            throw new IllegalArgumentException("the plan carries the projection relation; an empty relation is a value, not null");
         }
         if (launchers == null) {
             throw new IllegalArgumentException("the plan carries the launcher relation; an empty relation is a value, not null");
@@ -115,7 +109,7 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
      * {@link #produce(GraphitronSchema, boolean, boolean, String, StoreHandle,
      * no.sikt.graphitron.rewrite.FetcherOwnership)} over {@code childLoads}, the child connections the
      * store loads, the run's one {@link no.sikt.graphitron.emit.ChildLoadQuery#read} answer, which the
-     * launchers and the projection flip read.
+     * launchers read.
      */
     public static EmitPlan produce(GraphitronSchema schema,
                                    boolean federationLink,
@@ -154,88 +148,17 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         globals.add(one(GlobalUnitKind.FACADE, units.rootUnit("Graphitron")));
         globals.add(one(GlobalUnitKind.DEV_EXECUTOR, units.rootUnit("GraphitronDevExecutor")));
         var conditions = ConditionCommands.produce(schema, outputPackage);
-        var frames = store == null ? List.<FrameQuery.Row>of() : FrameQuery.read(store);
-        // The store's verdict on each root read, read once and handed to the projection flip and the
-        // launchers here and to the frame reader after the plan: a verdict that goes with the walk's root
-        // arm, so it is shared as one read rather than stored.
+        // The store's verdict on each root read, read once and handed to the launchers here and to the
+        // frame reader after the plan: a verdict that goes with the walk's root arm, so it is shared as
+        // one read rather than stored.
         var rootReads = store == null ? Map.<String, RootQuery.Result>of() : RootQuery.read(store);
-        var projectionRelation = ProjectionCommands.produce(schema, conditions, outputPackage,
-            store == null ? no.sikt.graphitron.emit.VoucherBindingQuery.Rows.empty()
-                : no.sikt.graphitron.emit.VoucherBindingQuery.read(store),
-            frames, projectionFlip(store, outputPackage, rootReads, childLoads), childLoads);
-        requireEveryServiceKeyIsProjected(frames, projectionRelation, units);
         var launchers = LauncherCommands.produce(schema, conditions, outputPackage, store, rootReads, childLoads);
-        LauncherCommands.requireResolvedOrderingsAreLowered(launchers, projectionRelation);
+        LauncherCommands.requireResolvedOrderingsAreLowered(launchers);
         return new EmitPlan(globals, conditions,
-            projectionRelation,
             launchers,
             FetcherEdgeCommands.produce(schema, conditions, outputPackage, launchers),
             typeUnits(store, schema, outputPackage, ownership),
             rootReads);
-    }
-
-    /**
-     * Which units the store emits in place of the walk's, rendered into {@code outputPackage}: none
-     * without a store.
-     */
-    private static no.sikt.graphitron.emit.ProjectionFlip projectionFlip(StoreHandle store, String outputPackage,
-            Map<String, RootQuery.Result> rootReads, no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads) {
-        if (store == null) {
-            return no.sikt.graphitron.emit.ProjectionFlip.none();
-        }
-        var units = no.sikt.graphitron.emit.ProjectionQuery.read(store);
-        return no.sikt.graphitron.emit.ProjectionFlip.of(units,
-            no.sikt.graphitron.emit.ProjectionEmitter.emitAll(units, outputPackage), rootReads,
-            no.sikt.graphitron.emit.ProjectionQuery.reaches(store),
-            no.sikt.graphitron.emit.ConstructEmission.read(store), childLoads);
-    }
-
-    /**
-     * Refuses a plan in which a service under an object batches on a key its parent's projection does
-     * not select.
-     *
-     * <p>A frame under a table-bound type reads its batch key off the parent row by the parent
-     * table's primary key columns. The projection takes those columns from the same frames
-     * ({@link ProjectionCommands#produce(GraphitronSchema, ConditionRelation, String,
-     * no.sikt.graphitron.emit.VoucherBindingQuery.Rows, List)}), but into the unit of the type the
-     * walk planned: a type the store binds a table and the walk plans no unit for would leave the
-     * columns unselected, a failure at run time, which this turns into one at generation. The store
-     * accepting such a graph is the bug, so the throw names the field and the column rather than
-     * refusing the author.
-     *
-     * <p>A frame at a root has no parent, and one reading its key through a member of the parent's
-     * class, or off a parent that is the record itself, reads no projected row; neither is asked.
-     */
-    private static void requireEveryServiceKeyIsProjected(List<FrameQuery.Row> frames,
-            ProjectionRelation projections, GeneratedUnits units) {
-        for (var frame : frames) {
-            // A unit the store emits projects the key its own lift states.
-            if (!frame.parentRow() || projections.flip().flips(frame.declaringType())) {
-                continue;
-            }
-            String coordinate = frame.coordinate();
-            String fieldName = coordinate.substring(coordinate.lastIndexOf('.') + 1);
-            var anchor = units.typeClass(frame.declaringType());
-            var selected = projections.rows().stream()
-                .filter(row -> row instanceof no.sikt.graphitron.command.ProjectionCommand.AnchorUnit
-                    && row.unit().equals(anchor))
-                .flatMap(row -> row.contributions().stream())
-                .filter(c -> c instanceof no.sikt.graphitron.command.Contribution.Project p
-                    && p.field().equals(fieldName))
-                .flatMap(c -> ((no.sikt.graphitron.command.Contribution.Project) c).terms().stream())
-                .filter(no.sikt.graphitron.command.SelectTerm.Column.class::isInstance)
-                .map(term -> ((no.sikt.graphitron.command.SelectTerm.Column) term).column().sqlName())
-                .collect(java.util.stream.Collectors.toSet());
-            var parent = frame.parent().get();
-            for (var column : parent.key()) {
-                if (!selected.contains(column.sqlName())) {
-                    throw new IllegalStateException("Graphitron generator bug: @service "
-                        + frame.declaringType() + "." + fieldName + " batches on " + parent.sqlName() + "."
-                        + column.sqlName() + ", which " + frame.declaringType() + "'s projection does not"
-                        + " select: the store accepted the graph, so it should have refused this");
-                }
-            }
-        }
     }
 
     /**

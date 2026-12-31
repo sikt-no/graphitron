@@ -2,16 +2,12 @@ package no.sikt.graphitron.rewrite;
 
 import com.palantir.javapoet.CodeBlock;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
-import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.rewrite.generators.schema.FetcherRegistrationsEmitter;
 import no.sikt.graphitron.rewrite.generators.util.TypeSpecAssertions;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.ChildField.NestingField;
 import no.sikt.graphitron.rewrite.model.Presence;
 import no.sikt.graphitron.rewrite.model.Presence.NullContract;
-import no.sikt.graphitron.command.CallWrap;
-import no.sikt.graphitron.command.Contribution;
-import no.sikt.graphitron.command.PresenceProbe;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -50,21 +46,6 @@ class NestingFieldPipelineTest {
         var bodies = fetcherBodies(SCALAR_NESTING_SDL);
         assertThat(TypeSpecAssertions.wiringFor(bodies, "Film", "details"))
             .contains(TypeSpecAssertions.DataFetcherKind.COLUMN_FETCHER);
-    }
-
-    @Test
-    void outerTypeClass_fieldsSwitchProjectsNestingArm() {
-        var filmType = findType("Film", SCALAR_NESTING_SDL);
-        assertThat(TypeSpecAssertions.hasFieldsArm(filmType, "details")).isTrue();
-    }
-
-    @Test
-    void nestedUnit_projectsTheNestedScalar() {
-        // Nesting types are projection units of their own, keyed (anchor, typeName) and
-        // anchor-prefixed; the anchor's arm splices the nested unit's $project rather than
-        // inlining the nested switch.
-        var nestedUnit = findType("FilmFilmDetails", SCALAR_NESTING_SDL);
-        assertThat(TypeSpecAssertions.hasFieldsArm(nestedUnit, "title")).isTrue();
     }
 
     @Test
@@ -143,18 +124,6 @@ class NestingFieldPipelineTest {
             .contains(TypeSpecAssertions.DataFetcherKind.METHOD_REFERENCE);
     }
 
-    @Test
-    void typeClass_nestedSplitField_projectsOuterParentSourceKeyColumn() {
-        // Film.info.cast's SourceKey column (FILM.FILM_ID) is projected by the "cast" arm on
-        // the nested unit FilmFilmInfo, whose $project shares the anchor's table context; the
-        // anchor's splice lands it in Film's select list whenever cast is selected. Without the
-        // arm, the fixture still compiles; the emitted
-        // DSL.row(((Record) env.getSource()).get(Tables.FILM.FILM_ID)) then reads a field the
-        // SELECT omitted, which jOOQ rejects at request time.
-        var nestedUnit = findType("FilmFilmInfo", SPLIT_NESTING_SDL);
-        assertThat(TypeSpecAssertions.armProjectsColumn(nestedUnit, "cast", "FILM_ID")).isTrue();
-    }
-
     // ===== Null contract =====
 
     private static final String RELEASE_SDL = """
@@ -185,17 +154,6 @@ class NestingFieldPipelineTest {
             c -> assertThat(c.reason()).isInstanceOf(NullContract.Reason.NonNull.class));
     }
 
-    @Test
-    void nullableWrapper_spliceProjectsTheDemandedColumns() {
-        // The check reads every presence column whatever the query selects under the wrapper, so
-        // the anchor's splice arm projects them whenever the field is selected.
-        var filmType = findType("Film", RELEASE_SDL);
-        assertThat(TypeSpecAssertions.armProjectsColumn(filmType, "release", "RELEASE_YEAR")).isTrue();
-        assertThat(TypeSpecAssertions.armProjectsColumn(filmType, "release", "LENGTH")).isTrue();
-        assertThat(TypeSpecAssertions.armProjectsColumn(filmType, "releaseRequired", "RELEASE_YEAR")).isFalse();
-        assertThat(splice(RELEASE_SDL, "Film", "release").probe()).isEmpty();
-    }
-
     private static final String COMPUTED_NESTING_SDL = """
         type Film @table(name: "film") { labels: FilmLabels }
         type FilmLabels {
@@ -218,13 +176,6 @@ class NestingFieldPipelineTest {
             });
         var nf = (NestingField) TestSchemaHelper.buildSchema(COMPUTED_NESTING_SDL).field("Film", "labels");
         assertThat(nf.parentRowColumns()).isEmpty();
-        var probe = splice(COMPUTED_NESTING_SDL, "Film", "labels").probe().orElseThrow();
-        assertThat(probe.alias()).isEqualTo("__p_Film$labels");
-        assertThat(probe.columnLeaves()).isEmpty();
-        assertThat(probe.terms())
-            .allSatisfy(t -> assertThat(t).isInstanceOf(PresenceProbe.ProbeTerm.NotNull.class))
-            .extracting(t -> ((PresenceProbe.ProbeTerm.NotNull) t).method().methodName())
-            .containsExactly("rating", "anyTable");
     }
 
     private static final String LIST_NESTING_SDL = """
@@ -247,14 +198,6 @@ class NestingFieldPipelineTest {
                 assertThat(p.joinPath()).hasSize(2);
                 assertThat(p.targetColumns()).isEmpty();
             }));
-        var probe = splice(LIST_NESTING_SDL, "Film", "info").probe().orElseThrow();
-        assertThat(probe.alias()).isEqualTo("__p_Film$info");
-        assertThat(probe.columnLeaves()).extracting(l -> l.get(0).sqlName()).containsExactly("release_year");
-        assertThat(probe.terms()).singleElement().isInstanceOfSatisfying(no.sikt.graphitron.command.PresenceProbe.ProbeTerm.Exists.class, t -> {
-            assertThat(t.reach().size()).isEqualTo(2);
-            assertThat(t.filter()).isNull();
-            assertThat(t.targetColumns()).isEmpty();
-        });
     }
 
     @Test
@@ -272,9 +215,6 @@ class NestingFieldPipelineTest {
         assertThat(contractOf(sdl, "Film", "info")).isInstanceOfSatisfying(NullContract.AlwaysObject.class,
             c -> assertThat(c.reason()).isInstanceOfSatisfying(NullContract.Reason.BlockedBy.class,
                 b -> assertThat(b.blocker().name()).isEqualTo("cast")));
-        var splice = splice(sdl, "Film", "info");
-        assertThat(splice.callerDemand()).isEmpty();
-        assertThat(splice.probe()).isEmpty();
     }
 
     @Test
@@ -284,13 +224,12 @@ class NestingFieldPipelineTest {
                 assertThat(p.field()).isInstanceOf(ChildField.BatchedTableField.class);
                 assertThat(p.joinPath()).hasSize(2);
             }));
-        assertThat(splice(SPLIT_NESTING_SDL, "Film", "info").probe()).isPresent();
     }
 
     // ===== Reference leaves =====
 
     @Test
-    void singleFkReference_probesForItsTargetRowAndTheSpliceCarriesTheProbe() {
+    void singleFkReference_probesForItsTargetRow() {
         var sdl = """
             type Language @table(name: "language") { name: String }
             type FilmInfo {
@@ -305,11 +244,6 @@ class NestingFieldPipelineTest {
         // missing (the studiesemesterPeriode shape) must still collapse, so the probe asks whether
         // the referenced row exists, the rule the reference answers by itself, naming no column.
         assertThat(nf.parentRowColumns()).extracting(c -> c.sqlName()).containsExactly("release_year");
-        var probe = splice(sdl, "Film", "info").probe().orElseThrow();
-        assertThat(probe.terms()).singleElement().isInstanceOfSatisfying(no.sikt.graphitron.command.PresenceProbe.ProbeTerm.Exists.class, t -> {
-            assertThat(t.reach().size()).isEqualTo(1);
-            assertThat(t.targetColumns()).isEmpty();
-        });
     }
 
     @Test
@@ -325,12 +259,6 @@ class NestingFieldPipelineTest {
         var nf = (NestingField) TestSchemaHelper.buildSchema(sdl).field("Address", "info");
         assertThat(nf.nestedFields()).singleElement().isInstanceOf(ChildField.ColumnBackedReferenceField.class);
         assertThat(nf.parentRowColumns()).isEmpty();
-        var probe = splice(sdl, "Address", "info").probe().orElseThrow();
-        assertThat(probe.columnLeaves()).isEmpty();
-        assertThat(probe.terms()).singleElement().isInstanceOfSatisfying(no.sikt.graphitron.command.PresenceProbe.ProbeTerm.Exists.class, t -> {
-            assertThat(t.reach().size()).isEqualTo(2);
-            assertThat(t.targetColumns()).extracting(c -> c.sqlName()).containsExactly("country");
-        });
     }
 
     @Test
@@ -380,22 +308,9 @@ class NestingFieldPipelineTest {
 
     // ===== Helpers =====
 
-    private static TypeSpec findType(String className, String sdl) {
-        return ProjectionRenderTestSupport.renderProjections(TestSchemaHelper.buildSchema(sdl), DEFAULT_OUTPUT_PACKAGE).stream()
-            .filter(t -> t.name().equals(className))
-            .findFirst()
-            .orElseThrow(() -> new AssertionError("Type class not found: " + className));
-    }
-
     private static NullContract contractOf(String sdl, String type, String field) {
         var schema = TestSchemaHelper.buildSchema(sdl);
         return schema.nullContractOf((ChildField.NestingField) schema.field(type, field));
-    }
-
-    private static CallWrap.Splice splice(String sdl, String type, String field) {
-        var contribution = ProjectionRenderTestSupport.contribution(TestSchemaHelper.buildSchema(sdl),
-            DEFAULT_OUTPUT_PACKAGE, type, field);
-        return (CallWrap.Splice) ((Contribution.Call) contribution).wrap();
     }
 
     private static Map<String, CodeBlock> fetcherBodies(String sdl) {

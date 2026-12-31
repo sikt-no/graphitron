@@ -49,6 +49,11 @@ class ProjectionWalkAgreementTest {
             if (field instanceof ResultKeyAliasedField rk) {
                 walked.put(field.parentTypeName() + "." + field.name(), owner(rk.aliasOwner()));
             }
+            // A participant's cross-table field reads its participant unit's alias by the same two
+            // stamps, outside the family.
+            if (field instanceof no.sikt.graphitron.rewrite.model.ChildField.ParticipantColumnReferenceField pcrf) {
+                walked.put(field.parentTypeName() + "." + field.name(), owner(pcrf.aliasOwner()));
+            }
         });
         // The store's owners, by the coordinate of the field each arm reads, under every occurrence.
         var stored = new TreeMap<String, Set<String>>();

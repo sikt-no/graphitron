@@ -20,8 +20,8 @@ import java.util.List;
  * {@link #projection} emits what the query selects (the discriminator {@code IN} restriction
  * ANDed into the caller's {@code condition} local, then the {@link #FIELDS_LOCAL} set: the
  * {@link ReservedAliases#DISCRIMINATOR} routing alias first, each single-table branch's
- * {@code $project}, the arm's base slice, {@code alwaysProject}, the cross-table subselects and
- * the joined-detail alias declarations), and {@link #joinedStep} emits what it selects from (the
+ * {@code $project}, a participant scalar one {@code @reference} hop off the base included, the
+ * arm's base slice, {@code alwaysProject} and the joined-detail alias declarations), and {@link #joinedStep} emits what it selects from (the
  * {@code SelectJoinStep<Record> step} declaration and the discriminator-gated joined-detail
  * {@code LEFT JOIN} chain). {@link #assembly} is the two composed, which is what every caller
  * that reads the field list only through the select expression wants; a paginating caller binds
@@ -33,8 +33,8 @@ import java.util.List;
  * pattern's own 1:0..1 hop (the detail's FK columns to the base <em>are</em> the detail's
  * primary key, per {@link no.sikt.graphitron.rewrite.TypeBuilder#resolveJoinedTableParticipant}).
  * A participant scalar reached one {@code @reference} hop off the base rides the select list as
- * a capped correlated subselect instead, so one base row stays one entity whatever that hop's
- * cardinality.
+ * the participant's projection unit's capped correlated subselect instead, so one base row stays
+ * one entity whatever that hop's cardinality.
  *
  * <p>Preconditions: the caller has declared {@code condition} ({@code Condition}), {@code dsl}
  * ({@code DSLContext}) and the {@code tableLocal} holding the base {@code @table}'s jOOQ
@@ -68,9 +68,7 @@ import java.util.List;
  * the column's namespace for no gain.
  *
  * <p>A branch whose participant carries no {@code @discriminator} value renders its projection
- * contribution but nothing that would need a type gate: no joined-detail JOIN arm here, and no
- * cross-table term at all (the producer contributes none, an ungated one resolving the reference
- * for rows of every type). That shape classifies unrejected today, and this is deliberately the
+ * contribution but nothing that would need a type gate: no joined-detail JOIN arm here. That shape classifies unrejected today, and this is deliberately the
  * one gate that mirrors it (see {@link LaunchSource.DiscriminatedTable.Branch}).
  */
 public final class DiscriminatedTableFragments {
@@ -93,15 +91,6 @@ public final class DiscriminatedTableFragments {
     public static final String FIELDS_LOCAL = "fields";
 
     /**
-     * Namespace prefix for the Java locals a cross-table term's hop aliases bind. The alias
-     * scheme ({@code PathFragments.generateAliases}) emits a lowercase letter run plus the hop
-     * index and never an underscore, so a prefixed local cannot collide with one; the projected
-     * SQL alias keeps the bare token. See {@link #crossTableProjections} for why the separation is
-     * load-bearing.
-     */
-    private static final String CROSS_TABLE_LOCAL_PREFIX = "ct_";
-
-    /**
      * The local holding the fold's shared-alias field names, declared once by {@link #fieldsList}
      * and read by every single-table branch's {@code restrictTo} call.
      */
@@ -121,10 +110,9 @@ public final class DiscriminatedTableFragments {
      * halves itself.
      */
     public static CodeBlock assembly(LaunchSource.DiscriminatedTable source,
-            List<ColumnRef> alwaysProject, String tableLocal, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope scope,
-            ClassName tableAliases) {
+            List<ColumnRef> alwaysProject, String tableLocal, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope scope) {
         return CodeBlock.builder()
-            .add(projection(source, alwaysProject, tableLocal, scope, tableAliases))
+            .add(projection(source, alwaysProject, tableLocal, scope))
             .add(joinedStep(source, tableLocal,
                 CodeBlock.of("new $T<>($L)", ArrayList.class, FIELDS_LOCAL)))
             .build();
@@ -135,17 +123,15 @@ public final class DiscriminatedTableFragments {
      * restriction, bound to {@link #RESTRICTION_LOCAL} and ANDed into the caller's {@code condition}, the {@link #FIELDS_LOCAL}
      * declaration and every term that lands in it (the routing alias, the per-branch
      * {@code $project} calls, the base slice, the caller's {@code alwaysProject} columns, and the
-     * gated cross-table subselects). Emits no statement, so a caller may read the populated
+     * joined-detail columns). Emits no statement, so a caller may read the populated
      * field list before deciding the statement's shape.
      *
      * <p>{@code scope} says where the participants' fields sit relative to the fetched field:
      * its own children, or the node level of a connection. Every selection read in the fold
-     * reads that one scoped map. {@code tableAliases} names the hop aliases of the cross-table
-     * subselects ({@link TableAliasFragments}).
+     * reads that one scoped map.
      */
     public static CodeBlock projection(LaunchSource.DiscriminatedTable source,
-            List<ColumnRef> alwaysProject, String tableLocal, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope scope,
-            ClassName tableAliases) {
+            List<ColumnRef> alwaysProject, String tableLocal, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope scope) {
         var b = CodeBlock.builder();
         b.add(discriminatorFilter(source, tableLocal));
         b.add(fieldsList(source, tableLocal, scope));
@@ -155,7 +141,6 @@ public final class DiscriminatedTableFragments {
         for (var col : alwaysProject) {
             b.addStatement("fields.add($L.$L)", tableLocal, col.javaName());
         }
-        b.add(crossTableProjections(source, tableLocal, tableAliases));
         b.add(joinedDetailAliasDeclarations(source, tableLocal));
         return b.build();
     }
@@ -201,8 +186,8 @@ public final class DiscriminatedTableFragments {
     /**
      * The qualified discriminator reference,
      * {@code DSL.field(<tableLocal>.getQualifiedName().append(DSL.name("<sqlName>")), Object.class)},
-     * minted once for every site that reads the column: the comparison sites here and in
-     * {@link PathFragments#parentColumnEquals}, which attach a typed operand, and
+     * minted once for every site that reads the column: the comparison sites here, which attach a
+     * typed operand, and
      * {@link #fieldsList}'s routing projection, which attaches an alias instead (the axis split in
      * the class javadoc). Sharing the mint is what keeps the qualification argument one decision
      * rather than four literals a later edit can split.
@@ -352,54 +337,9 @@ public final class DiscriminatedTableFragments {
     }
 
     /**
-     * Per-single-table-branch cross-table projections: one selection-set-gated
-     * {@code fields.add(DSL.field(<capped correlated subselect>).as(<alias>))} per lowered term,
-     * rendered through the same fragment the projection unit's scalar {@code @reference} arm
-     * calls ({@link PathFragments#scalarInnerSelect}), parameterized on this assembly's base
-     * table local. The hop alias is declared inside the gate, so the term contributes nothing at
-     * all to a query whose selection never asked for the field, and nothing to the statement's
-     * row count when it did.
-     *
-     * <p>The gate reads the fold's scoped selection ({@link #typeConditionedGate}).
-     */
-    private static CodeBlock crossTableProjections(LaunchSource.DiscriminatedTable source, String tableLocal,
-            ClassName tableAliases) {
-        var b = CodeBlock.builder();
-        for (var branch : source.branches()) {
-            if (!(branch instanceof LaunchSource.DiscriminatedTable.Branch.SingleTable single)) continue;
-            for (var ct : single.crossTableTerms()) {
-                var term = ct.term();
-                var aliases = PathFragments.generateAliases(term.path());
-                // The Java locals carry a namespace prefix the alias scheme cannot produce (it
-                // emits a lowercase letter run followed by the hop index, never an underscore).
-                // The projected SQL alias keeps the bare token: the batched host declares its
-                // base-table local from the same scheme, and Java forbids an inner block from
-                // shadowing an enclosing local, so an unprefixed hop local would fail to compile
-                // whenever the hop's target and the discriminated base share a first letter.
-                var locals = aliases.stream().map(a -> CROSS_TABLE_LOCAL_PREFIX + a).toList();
-                b.beginControlFlow("if ($L)",
-                    typeConditionedGate(single.participant().typeName(), ct.fieldName()));
-                for (int i = 0; i < term.path().size(); i++) {
-                    var target = ((no.sikt.graphitron.rewrite.model.JoinStep.HasTargetTable)
-                        term.path().get(i)).targetTable();
-                    b.addStatement("$T $L = $T.$L.as($L)",
-                        CatalogRefs.tableClass(target), locals.get(i), CatalogRefs.constantsClass(target),
-                        target.javaFieldName(),
-                        TableAliasFragments.nested(tableAliases, tableLocal, target.javaFieldName(), aliases.get(i)));
-                }
-                b.addStatement("fields.add($T.field($L).as($S))",
-                    DSL, PathFragments.scalarInnerSelect(term, locals, tableLocal), term.asName());
-                b.endControlFlow();
-            }
-        }
-        return b.build();
-    }
-
-    /**
      * Per-joined-detail-branch detail-alias declarations plus the selection-set-gated
-     * {@code fields.add(detailAlias.<col>)} per detail-exclusive field. It shares the selection
-     * gate of {@link #crossTableProjections} but not its SQL shape: the whole detail table joins
-     * once per branch (see {@link #joinedStep}) instead of a per-term correlated subselect. The
+     * {@code fields.add(detailAlias.<col>)} per detail-exclusive field, gated by the fold's scoped
+     * selection: the whole detail table joins once per branch (see {@link #joinedStep}). The
      * column projects under its natural name (no {@code .as(...)}) so the participant's plain
      * column fetcher reads it back by column name.
      */

@@ -52,10 +52,8 @@ class EmissionCensusTest {
     private static Map<BuildQuery.Root, BuildQuery.Result> builds;
     private static Map<String, ProjectionQuery.Unit> projections;
     /** What hands each type's rows to its projection. */
-    private static Map<String, List<String>> reaches;
     private static Map<String, RootQuery.Result> roots;
     private static ChildLoadQuery.Loads childLoads;
-    private static ConstructEmission constructs;
     private static List<OrderMethodQuery.Order> orders;
     private static List<InsertQuery.Row> inserts;
     private static DeleteQuery.Rows deletes;
@@ -80,8 +78,6 @@ class EmissionCensusTest {
                 decodes = NodeIdDecodeQuery.read(handle);
                 builds = BuildQuery.read(handle);
                 projections = ProjectionQuery.read(handle);
-                constructs = ConstructEmission.read(handle);
-                reaches = ProjectionQuery.reaches(handle);
                 roots = RootQuery.read(handle);
                 childLoads = ChildLoadQuery.read(handle);
                 orders = OrderMethodQuery.read(handle);
@@ -481,54 +477,6 @@ class EmissionCensusTest {
                 "Film.projected.inner", "NamedCity.names", "PivotNestingHost.labelsComputed",
                 "PivotNestingHost.labelsMixed", "PivotNestingHost.labelsRequired", "Store.location"))
             .containsOnlyKeys("ANY", "ALL", "NEVER");
-    }
-
-    /**
-     * Which of the example's nesting types the store emits together with every unit reaching them, and
-     * why each of the rest stays the walk's: the verdict the generator flips the units by.
-     */
-    @Test
-    void theCensusOfTheExampleSchemasNestingTypes() {
-        var flip = ProjectionFlip.of(projections, ProjectionEmitter.emitAll(projections, "census"), roots,
-            reaches, constructs, childLoads);
-        assertThat(flip.nestingTypes()).as("the nesting types the store emits")
-            .containsExactly("CityNames", "ConstructedLanguage", "FilmRatingStub", "LanguageStub", "NoteLanguage");
-        assertThat(flip.units().keySet()).as("the units the store emits in place of the walk's")
-            .containsExactly("ConstructFilm", "ConstructLanguage", "EventNote", "NamedCity");
-        var held = new TreeMap<String, List<String>>();
-        flip.held().forEach((type, reason) -> held.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(type));
-        // Each line goes as the units reaching its types flip; a type moving between lines is a change
-        // to look at, not to re-pin.
-        assertThat(held)
-            // PresenceHost's unit is emitted, but the single children it reads inline, PresenceDetail
-            // and PresenceDetailNode, nest nothing, so their units stay the walk's and it stays with them.
-            // FanAlpha's and FanBeta's units are emitted, their first-limited lists among them, but the
-            // children they read inline, FanDetail and FanMark, nest nothing, so they stay with them.
-            // Customer's, Film's and Store's units are emitted but held, and the nesting types they
-            // reach stay with them. FilmMeta and FilmProjectedLeavesInner are among them: Film reaches
-            // them inside FilmInfo and FilmProjectedLeaves, through Film.info.meta and Film.projected.inner,
-            // and since an inner nesting field's one fetcher reads each occurrence's own absence, being
-            // inner holds nothing back, so they wait on Film's unit as FilmInfo does.
-            .containsEntry("UNIT_NOT_FLIPPED", List.of("ActorCategoryCounts", "EnumLiteralShared",
-                "EnumLiteralSharedText", "FanAlphaPlacement", "FanBetaPlacement", "FilmBlurb", "FilmDetails",
-                "FilmDetailsForMethod", "FilmInfo", "FilmInlineBundle", "FilmMeta", "FilmOriginalLanguage",
-                "FilmProjectedLeaves", "FilmProjectedLeavesInner", "FilmSameRowNest", "FilmSpokenLanguage",
-                "FilmSummary", "HostLabels", "HostLabelsComputed", "HostLabelsMixed", "HostOrigin",
-                "OccupantLocation", "PresenceDetailRefs", "PresenceHoldings", "PresenceHoldingsSplit", "StockSheet",
-                "TranslatedTexts"))
-            .containsOnlyKeys("UNIT_NOT_FLIPPED");
-        assertThat(flip.hold("Film")).as("why Film's unit stays the walk's")
-            .hasValue(new ProjectionFlip.InlineChildHeld());
-        // Customer reads Address inline, whose unit nests nothing and stays the walk's, and Store reads
-        // Customer inline.
-        assertThat(flip.hold("Customer")).as("why Customer's unit stays the walk's")
-            .hasValue(new ProjectionFlip.InlineChildHeld());
-        assertThat(flip.hold("Store")).as("why Store's unit stays the walk's")
-            .hasValue(new ProjectionFlip.InlineChildHeld());
-        assertThat(flip.hold("FanAlpha")).as("why FanAlpha's unit stays the walk's")
-            .hasValue(new ProjectionFlip.InlineChildHeld());
-        assertThat(flip.hold("FanBeta")).as("why FanBeta's unit stays the walk's")
-            .hasValue(new ProjectionFlip.InlineChildHeld());
     }
 
     /** Each nesting arm among {@code arms} and beneath them, under its mode, or NEVER where it states none. */

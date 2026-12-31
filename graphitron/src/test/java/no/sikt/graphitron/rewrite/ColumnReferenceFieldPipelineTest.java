@@ -88,7 +88,7 @@ class ColumnReferenceFieldPipelineTest {
     }
 
     private static TypeSpec findTypeClass(String sdl, String typeName) {
-        return ProjectionRenderTestSupport.renderProjections(TestSchemaHelper.buildSchema(sdl), DEFAULT_OUTPUT_PACKAGE).stream()
+        return ProjectionRenderTestSupport.renderProjections(sdl, DEFAULT_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals(typeName))
             .findFirst()
             .orElseThrow(() -> new AssertionError("Type class not found: " + typeName));

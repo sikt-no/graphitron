@@ -83,7 +83,7 @@ public final class ReservedAliases {
      * The result-key alias prefix: a projection that must be read back per GraphQL result key
      * (aliased duplicates: {@code a: displayName b: displayName}) is emitted as
      * {@code .as("__rk_" + <resultKey>)} and read back as
-     * {@code DSL.field("__rk_" + env.getField().getResultKey())}. See {@link TermAlias#BY_RESULT_KEY}.
+     * {@code DSL.field("__rk_" + env.getField().getResultKey())}.
      *
      * <p>The bare form is the {@link AliasOwner.Shared} arm of
      * {@link #resultKeyPrefix}; an owner-qualified projection composes its prefix there instead of

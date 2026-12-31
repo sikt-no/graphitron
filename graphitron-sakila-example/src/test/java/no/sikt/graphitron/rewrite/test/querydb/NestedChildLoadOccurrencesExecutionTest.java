@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code Film.stock.items}, each keyed by its own parent's key. The field's one fetcher chooses the
  * occurrence a fetch serves by its execution path, so each parent gets the inventory its own key
  * reaches, in one query selecting both. The seeded inventory is films 1, 2 and 3, one copy each, all in
- * store 1; a parent whose key reaches no inventory has no stock, the nesting answering null where its
- * fields reach nothing.
+ * store 1; a parent whose key reaches no inventory has stock holding no items, the nesting decided
+ * off its parent's row, where the list's key is set.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
@@ -48,7 +48,7 @@ class NestedChildLoadOccurrencesExecutionTest {
         return result.getData();
     }
 
-    /** The inventory ids a parent's stock holds, or null where it has no stock, a nesting reaching nothing. */
+    /** The inventory ids a parent's stock holds, or null where it has no stock. */
     private static List<Integer> items(Map<String, Object> parent) {
         var stock = (Map<String, Object>) parent.get("stock");
         if (stock == null) {
@@ -71,7 +71,7 @@ class NestedChildLoadOccurrencesExecutionTest {
             var store = (Map<String, Object>) edge.get("node");
             byStore.put((Integer) store.get("storeId"), items(store));
         }
-        assertThat(byStore).containsEntry(1, List.of(1, 2, 3)).containsEntry(2, null);
+        assertThat(byStore).containsEntry(1, List.of(1, 2, 3)).containsEntry(2, List.of());
         var byFilm = new HashMap<Integer, List<Integer>>();
         for (var film : (List<Map<String, Object>>) data.get("films")) {
             int filmId = (Integer) film.get("filmId");
@@ -80,7 +80,7 @@ class NestedChildLoadOccurrencesExecutionTest {
             }
         }
         assertThat(byFilm).containsEntry(1, List.of(1)).containsEntry(2, List.of(2)).containsEntry(3, List.of(3))
-            .containsEntry(4, null).containsEntry(5, null);
+            .containsEntry(4, List.of()).containsEntry(5, List.of());
     }
 
     @Test

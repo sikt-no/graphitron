@@ -232,13 +232,11 @@ class PlanCompileGraphTest {
     }
 
     @Test
-    void nestingHostedInlineFieldAttributesEdgeToItsNestedUnit() {
-        // Film.meta splices the anchor-prefixed nested unit, and the nested field's inline
-        // target edge attaches to that unit, never to a phantom types.FilmMeta: the projection
-        // relation's rows carry the attribution, with no ancestry recovery anywhere.
-        assertThat(refs(UNITS.typeClass("Film"))).contains(PKG + ".types.FilmFilmMeta");
-        assertThat(refs(UNITS.nestingUnit("Film", "FilmMeta"))).contains(PKG + ".types.Language");
-        assertThat(nodes()).doesNotContain(PKG + ".types.FilmMeta");
+    void nestingHostedInlineFieldAttributesEdgeToItsAnchorsUnit() {
+        // Film.meta is projected by Film's own unit, so the nested field's inline target edge
+        // attaches there; no unit is written for the nesting type, under its name or the anchor's.
+        assertThat(refs(UNITS.typeClass("Film"))).contains(PKG + ".types.Language");
+        assertThat(nodes()).doesNotContain(PKG + ".types.FilmMeta", PKG + ".types.FilmFilmMeta");
     }
 
     @Test

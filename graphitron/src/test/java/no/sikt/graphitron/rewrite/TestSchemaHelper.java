@@ -255,6 +255,18 @@ public final class TestSchemaHelper {
     }
 
     /**
+     * {@link #withStoreOver(String, java.util.function.Function)} captured against the catalog and the
+     * test classpath {@code ctx} names, as a run captures it: for a fixture whose subject reads the
+     * tables, such as the projection units.
+     */
+    public static <T> T withStoreOver(String schemaText, RunContext ctx,
+            java.util.function.Function<no.sikt.graphitron.model.read.StoreHandle, T> body) {
+        return FactGraphs.inline().read(STEM, withNode(schemaText),
+            no.sikt.graphitron.model.test.CatalogInput.of(ctx), testClasspath(),
+            graph -> body.apply(graph.handle()));
+    }
+
+    /**
      * The plan a run produces for {@code schemaText}, store-backed: capture fills a store against
      * the test catalog, the plan's producers read it, and the store closes behind them, the
      * relations it yielded being values.
@@ -401,6 +413,7 @@ public final class TestSchemaHelper {
                                no.sikt.graphitron.emit.ServiceEmission services,
                                no.sikt.graphitron.emit.ChildLoadQuery.Loads childLoads,
                                java.util.Set<String> projectionSessions,
+                               no.sikt.graphitron.emit.ConstructEmission constructs,
                                no.sikt.graphitron.emit.NestingFetchers nestingFetchers,
                                no.sikt.graphitron.emit.HeldReadQuery.Rows heldReads,
                                no.sikt.graphitron.emit.ErrorFieldQuery.Rows errorFields) {}
@@ -427,6 +440,12 @@ public final class TestSchemaHelper {
                     graph.handle(), no.sikt.graphitron.rewrite.FetcherOwnership.of(services,
                         no.sikt.graphitron.emit.ConstructEmission.none(),
                         no.sikt.graphitron.emit.ChildLoadQuery.Loads.none(), heldReads));
+                // The projection units the run writes, as the generator decides them.
+                var constructs = no.sikt.graphitron.emit.ConstructEmission.read(graph.handle());
+                var stated = no.sikt.graphitron.emit.ProjectionQuery.read(graph.handle());
+                var written = new java.util.LinkedHashMap<>(stated);
+                written.keySet().retainAll(no.sikt.graphitron.emit.ProjectionEmitter.emitEvery(stated,
+                    no.sikt.graphitron.emit.ProjectionQuery.reaches(graph.handle()), ctx.outputPackage()).keySet());
                 return new StoreBacked(plan, no.sikt.graphitron.emit.RoutineWriteQuery.framed(graph.handle()),
                     no.sikt.graphitron.emit.ErrorChannelRelation.read(graph.handle()),
                     no.sikt.graphitron.emit.OutboxQuery.read(graph.handle()),
@@ -438,9 +457,7 @@ public final class TestSchemaHelper {
                     services,
                     no.sikt.graphitron.emit.ChildLoadQuery.read(graph.handle()),
                     no.sikt.graphitron.emit.ProjectionSessionQuery.read(graph.handle()),
-                    no.sikt.graphitron.emit.NestingFetchers.of(
-                        no.sikt.graphitron.emit.ProjectionQuery.read(graph.handle()),
-                        plan.projections().flip()::flips, plan.projections().flip().constructs()),
+                    constructs, no.sikt.graphitron.emit.NestingFetchers.of(written, constructs),
                     heldReads,
                     no.sikt.graphitron.emit.ErrorFieldQuery.read(graph.handle()));
             });
@@ -475,7 +492,7 @@ public final class TestSchemaHelper {
             backed.childLoads(), backed.projectionSessions().stream()
                 .map(new no.sikt.graphitron.plan.GeneratedUnits(ctx.outputPackage())::typeClass)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet()),
-            no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip(), backed.nestingFetchers(),
+            no.sikt.graphitron.emit.ConnectionKeyShape.none(), backed.constructs(), backed.nestingFetchers(),
             backed.heldReads());
     }
 

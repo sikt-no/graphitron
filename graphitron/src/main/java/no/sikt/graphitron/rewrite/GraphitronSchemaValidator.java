@@ -645,9 +645,9 @@ public class GraphitronSchemaValidator {
      *
      * <p>Admitting a projected leaf here is a validator question, not an emitter one. The projected
      * leaves ({@code ColumnBackedField}, {@code ColumnBackedReferenceField}, {@code ComputedField})
-     * reach nested depth through a projection unit minted per anchor
-     * ({@code ProjectionCommands.mintNestedUnit}), whose {@code $project} takes the anchor's own
-     * {@code table} local, so their contributions correlate on the parent table by construction;
+     * reach nested depth inside the anchor's own projection unit
+     * ({@link no.sikt.graphitron.emit.ProjectionEmitter}), each nesting level a method taking the
+     * anchor's own {@code table} local, so their reads correlate on the parent table by construction;
      * and {@code FetcherEmitter.bind} reads their values back off the source record by
      * {@code __rk_<resultKey>} alias without consulting the parent table, so one shared
      * {@code <Type>Fetchers} class serves every parent. What such a leaf does need is its own

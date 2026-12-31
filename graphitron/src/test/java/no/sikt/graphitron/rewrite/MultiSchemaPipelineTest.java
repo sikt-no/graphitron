@@ -189,7 +189,7 @@ class MultiSchemaPipelineTest {
     // ---- helpers ----
 
     private static TypeSpec typeClass(GraphitronSchema schema, String typeName) {
-        return ProjectionRenderTestSupport.renderProjections(schema, MULTI_OUTPUT_PACKAGE).stream()
+        return ProjectionRenderTestSupport.renderProjections(SDL, MULTI_OUTPUT_PACKAGE).stream()
             .filter(t -> t.name().equals(typeName))
             .findFirst()
             .orElseThrow(() -> new AssertionError("no projection unit named " + typeName + " was rendered"));
@@ -200,7 +200,7 @@ class MultiSchemaPipelineTest {
      * (TypeClass).
      */
     private static List<TypeSpec> allEmittedTypeSpecs(GraphitronSchema schema) {
-        return ProjectionRenderTestSupport.renderProjections(schema, MULTI_OUTPUT_PACKAGE);
+        return ProjectionRenderTestSupport.renderProjections(SDL, MULTI_OUTPUT_PACKAGE);
     }
 
     /**

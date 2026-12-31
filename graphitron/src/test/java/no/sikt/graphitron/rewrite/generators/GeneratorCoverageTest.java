@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite.generators;
 
-import no.sikt.graphitron.plan.ProjectionCommands;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.InputField;
@@ -53,16 +52,29 @@ public class GeneratorCoverageTest {
     }
 
     /**
+     * The leaf kinds a projection unit selects for: a column on the unit's own row, a child read
+     * inline, or the columns of the parent's row a field's own fetcher reads its key off.
+     */
+    private static final Set<Class<? extends GraphitronField>> PROJECTED_LEAVES = Set.of(
+        ChildField.ColumnBackedField.class,
+        ChildField.ColumnBackedReferenceField.class,
+        ChildField.TableField.class,
+        ChildField.NestingField.class,
+        ChildField.ComputedField.class,
+        ChildField.PivotField.class,
+        ChildField.BatchedPivotField.class,
+        ChildField.BatchedTableField.class,
+        ChildField.TableInterfaceField.class,
+        ChildField.BatchedTableInterfaceField.class
+    );
+
+    /**
      * Every sealed leaf of {@link GraphitronField} must land in exactly one of four buckets:
      * {@link TypeFetcherGenerator#IMPLEMENTED_LEAVES}, {@link TypeFetcherGenerator#STUBBED_VARIANTS}'s
-     * key set, {@link TypeFetcherGenerator#NOT_DISPATCHED_LEAVES}, or the projected bucket
-     * <em>derived</em> from the projection producer's own membership declaration
-     * ({@link ProjectionCommands#CONTRIBUTION_MINTING_LEAVES} minus the dual-arm kinds that also
-     * carry a fetcher arm). Deriving the bucket rather than restating it keeps the partition
-     * sourced where the dispatch lives; the pipeline-tier census test binds the declaration to
-     * the producer's observed minting in both directions, and the dual-arm intersection is pinned
-     * here explicitly so a new leaf landing in both dispatches is a review signal, never a silent
-     * subtraction.
+     * key set, {@link TypeFetcherGenerator#NOT_DISPATCHED_LEAVES}, or the projected bucket:
+     * {@link #PROJECTED_LEAVES}, the leaves a projection unit selects for, minus the dual-arm kinds
+     * that also carry a fetcher arm. The dual-arm intersection is pinned explicitly so a new leaf
+     * landing in both is a review signal, never a silent subtraction.
      */
     @Test
     void everyGraphitronFieldLeafHasAKnownDispatchStatus() {
@@ -70,7 +82,7 @@ public class GeneratorCoverageTest {
         Set<Class<?>> implemented = new HashSet<>(TypeFetcherGenerator.IMPLEMENTED_LEAVES);
         Set<Class<?>> stubbed = new HashSet<>(TypeFetcherGenerator.STUBBED_VARIANTS.keySet());
         Set<Class<?>> notDispatched = new HashSet<>(TypeFetcherGenerator.NOT_DISPATCHED_LEAVES);
-        Set<Class<?>> minting = new HashSet<>(ProjectionCommands.CONTRIBUTION_MINTING_LEAVES);
+        Set<Class<?>> minting = new HashSet<>(PROJECTED_LEAVES);
 
         assertThat(intersection(minting, implemented))
             .as("the dual-arm kinds: leaves that project (a contribution, a unit row of their own,"

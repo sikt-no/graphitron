@@ -20,11 +20,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The null contract of a nullable single-object child against a real PostgreSQL database: a child
  * with a table of its own, inline or {@code @splitQuery}, resolves to {@code null} exactly when no
- * row matches, a row whose columns are all null being an object of nulls; a nested object of
- * references resolves to
- * {@code null} when no referenced row has a value, and one holding an argument-free list when its
- * columns are null and the list is empty, {@code @splitQuery} or not. Each is decided over every
- * field of the type, whatever the query selects. Fixture: {@code PresenceHost} over
+ * row matches, a row whose columns are all null being an object of nulls; a nested object without
+ * a table of its own is decided off its parent's row, a reference or a list in it, {@code @splitQuery}
+ * or not, by the key column its first step reads there, so one whose referenced row is missing, or
+ * whose columns are null beside an empty list, is an object. Each is decided over every field of the
+ * type, whatever the query selects. Fixture: {@code PresenceHost} over
  * {@code presence_host}, whose five hosts {@code init.sql} lays out: host 1 has a full detail row
  * and an item, host 2 a detail row of nulls and no items, host 3 no detail row and no items, host
  * 4 a detail row with only {@code city}, host 5 a detail row of nulls and an item.
@@ -149,41 +149,42 @@ class TableChildNullContractExecutionTest {
     // ===== Nested objects of references and lists =====
 
     @Test
-    void nestedObjectOfReferences_whoseTargetRowIsMissing_resolvesToNull() {
+    void nestedObjectOfReferences_whoseTargetRowIsMissing_isAnObjectOfNulls() {
         // The studiesemesterPeriode shape: the join column (the host's own key) is set on every
-        // host, so only a probe of the referenced row can tell host 3 apart.
+        // host, so the host's row cannot tell host 3 apart, and the object is decided off that row.
         var hosts = hosts("detailRefs { street city }");
-        assertThat(hosts.get(3)).containsEntry("detailRefs", null);
-        assertThat(hosts.get(2)).containsEntry("detailRefs", null);
+        assertThat(child(hosts.get(3), "detailRefs")).containsEntry("street", null).containsEntry("city", null);
+        assertThat(child(hosts.get(2), "detailRefs")).containsEntry("street", null).containsEntry("city", null);
         assertThat(child(hosts.get(4), "detailRefs")).containsEntry("city", "Bergen");
         // Selecting one reference agrees with selecting both.
         assertThat(hosts("detailRefs { street }").get(4).get("detailRefs")).isNotNull();
     }
 
     @Test
-    void nestedObjectHoldingAList_resolvesToNullWhenItsColumnsAreNullAndTheListEmpty() {
-        // The phd shape.
+    void nestedObjectHoldingAList_isAnObjectWhenItsColumnsAreNullAndTheListEmpty() {
+        // The phd shape: the list's key column, the host's own key, is set on every host.
         var hosts = hosts("holdings { label items { name } }");
-        assertThat(hosts.get(3)).containsEntry("holdings", null);
+        assertThat(child(hosts.get(3), "holdings")).containsEntry("label", null)
+            .extractingByKey("items").asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST).isEmpty();
         assertThat(child(hosts.get(5), "holdings")).containsEntry("label", null)
             .extractingByKey("items").asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST).hasSize(1);
         assertThat(child(hosts.get(1), "holdings")).containsEntry("label", "full");
         // The list counts whether or not it is selected.
         assertThat(hosts("holdings { label }").get(5).get("holdings")).isNotNull();
-        assertThat(hosts("holdings { label }").get(3)).containsEntry("holdings", null);
+        assertThat(hosts("holdings { label }").get(3).get("holdings")).isNotNull();
     }
 
     @Test
     void nestedObjectHoldingASplitQueryList_resolvesAsItsInlineFormDoes() {
-        // Graphitron 9 kept this object whenever its batch key was set; here the empty split list
-        // counts as nothing, exactly as the inline list does.
+        // The split list counts by its batch key, as Graphitron 9 counted it, exactly as the inline
+        // list counts by its key column.
         var inline = hosts("holdings { label }");
         var split = hosts("holdingsSplit { label items { name } }");
         for (int id = 1; id <= 5; id++) {
             assertThat(split.get(id).get("holdingsSplit") == null).as("holdingsSplit of host %d", id)
                 .isEqualTo(inline.get(id).get("holdings") == null);
         }
-        assertThat(split.get(3)).containsEntry("holdingsSplit", null);
+        assertThat(split.get(3).get("holdingsSplit")).isNotNull();
         assertThat(split.get(5).get("holdingsSplit")).isNotNull();
     }
 }
