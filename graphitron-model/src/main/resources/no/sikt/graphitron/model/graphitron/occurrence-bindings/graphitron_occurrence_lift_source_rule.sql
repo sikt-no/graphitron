@@ -46,4 +46,6 @@ SELECT k.graph_name,
   JOIN graphitron_field_target ft
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
   LEFT JOIN graphitron_path_need n ON n.graph_name = k.graph_name AND n.coordinate = k.coordinate
+  JOIN graphitron_type lt
+    ON lt.graph_name = k.graph_name AND lt.type_name = COALESCE(n.target_type, ft.target_type_name)
  WHERE k.graph_name = ?1

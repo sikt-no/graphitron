@@ -1,0 +1,28 @@
+# A field typed by a type nothing declares is the assembly's refusal on a query of the field's own as
+# anywhere, and the capture runs to its end. Such a query is lifted off the key its parent's row hands
+# it, and a lift lands as a type: with none declared there is none to land as, and no lift is stated.
+# Film.sameRow starts from the film's own key, Film.access from the column its @routine takes through
+# $source, and Film.cast follows a path. Near miss: Film.actors, the path of Film.cast to a declared
+# type, whose lift is stated.
+
+type Film @table(name: "film") {
+  title: String
+  sameRow: Gone @splitQuery @reference(path: [{key: "film_pkey"}])
+  access(serviceId: String!, feideId: String!): [Gone!] @splitQuery
+    @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
+      argMapping: "pEnv: $source.title, pServiceId: serviceId, pFeideId: feideId")
+  cast: [Gone!] @splitQuery @reference(path: [{table: "film_actor"}])
+  actors: [FilmActor!] @splitQuery @reference(path: [{table: "film_actor"}])
+}
+type FilmActor @table(name: "film_actor") { actorId: Int @field(name: "actor_id") }
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    error_class
+  ASSEMBLY, MissingTypeError
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_lift", rows: """
+  coordinate,  landing_type
+  Film.actors, FilmActor
+  """)
