@@ -97,6 +97,8 @@ A new `graphs` tool lists each graph with its supergraph, directory, when it was
 - *Maven runs on the Java the server runs on,* set as its `JAVA_HOME`, since the plugin needs that version and a shell's may be older.
 - *The stdio round trip* is `AgentServerIT` in `graphitron-maven-plugin`, run by failsafe after the invoker tests, whose projects and installed plugin it captures.
 
+**When a capture no longer needs a process of its own,** with R1284 called in the server's own JVM and not as a program with a store of its own, `MavenCapturer`, the lending and copying in `ServedStore`, and `graphitron.capture.store` with its refusal of unseen configuration all go. The refusal of a name another project holds stays.
+
 ## Tests
 
 - `graphitron-model`: under the refusing policy, a graph name recorded against another directory is refused and the first graph's rows are untouched, and the same directory again is a recapture; under the default the name is taken over.
@@ -114,6 +116,7 @@ A new `graphs` tool lists each graph with its supergraph, directory, when it was
 - What a graph's types bind to can depend on which graphs were captured before it (R876's node "A graph's `code_` and `sql_` answers are a function of its own sources, whatever else the store holds"). The instructions say so.
 - The store lasts as long as the agent's session; each session captures what it needs again, at 13 to 32 s a graph as measured here.
 - Two checkouts of one project cannot be held by one server, their graphs having one name.
+- `capture` finds the graph it read by the time the store dates it, so a clock set back during a capture has it answer that another build wrote the graph.
 - Two executions of one module that share a graph name still replace each other (R1198).
 
 ## Other solutions we've considered
@@ -134,6 +137,10 @@ To try with the acceptance on fs-plattform:
 Consulted 2026-12-30 at the design fork and again on the draft. It recommended composing `CaptureMojo`, a stdio `main`, a per-call `graph` argument and R776 over waiting for R1284, as an item of its own: taken, with the server running the capture where it had a person do so, after Alf's second ruling. On the draft it found the name refusal would break moved checkouts and shared dev stores, that a refusal reading other executions' content is a second decoding, and that readers minted once would outlive the store: all three reshaped the plan. Its cuts (a store kept between sessions, wrapper detection, a caller-set time limit, defect counts in `graphs`) are taken.
 
 Consulted again 2026-12-31 on the revision after review round 1: it found both findings settled, that a pom is not the only thing beside the command line that feeds user properties, that the only store use that does not compact is the tests', and that no test showed the plugin choosing the refusing policy: all taken.
+
+Consulted 2026-12-31 on the implementation, before handover. Taken: the defect counts of a capture are read through the door that guards one graph's rows, where a wrapper had hidden them from the census test; `graphs` says a capture was interrupted, and where it stopped, as the other tools do; whether a capture finished is read from the column R1303 gave it, and worked out nowhere; the manual says which Java Maven runs on and what the dev server shows of a store with several graphs. Left for later: resolving a call's graph is written twice, in `ToolStore` and `ServedStore`, and `Handles` carries two store-level questions for it, to be settled when R1283 retires the dev server's half; and whether the copied file should be compacted, to be decided from the file sizes and copy times of the fs-plattform acceptance run.
+
+**Acceptance on fs-plattform is not done.** The implementing session cannot reach it.
 
 ## Reviewer findings
 

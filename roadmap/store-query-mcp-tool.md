@@ -96,7 +96,7 @@ The section `store-console` of `docs/manual/how-to/mcp-agent-context.adoc` opens
 - Each statement listed as refused under "What was measured" is refused, and the store is unchanged.
 - Each of the four that got through is refused without running, the second statement of a pair and a nested `FOR UPDATE` included. Afterwards a new reader connects, the budget still aborts a runaway query, and a write by the store's owner succeeds. A `;` and the words `for update` inside a string, a quoted name and a comment are not refused, and an unclosed quote is.
 - One row more than `maxRows` is reported as more left, and exactly `maxRows` is not.
-- A graph with an unfinished capture and one with a failed capture are both named, beside rows.
+- A graph with an unfinished capture and one with a failed capture are both named, beside rows (in `StoreReaderTest`, which has such graphs).
 
 `graphitron-mcp`:
 
@@ -119,6 +119,8 @@ The section `store-console` of `docs/manual/how-to/mcp-agent-context.adoc` opens
 ## Architect consult
 
 Consulted 2026-12-30 on this revision. It found that naming unfinished graphs departs from the page above (since ruled on, under Decided), that a third door on `StoreReader` would hand SQL from outside to every holder (now a type of its own), that the census test would not see the door, and that the text check on `FOR UPDATE` is a hand-kept filter and must say so: all taken. It asked for more statements to be measured; they are in the lists above.
+
+Consulted 2026-12-31 on the implementation, before handover: the plan had to say that the statement count is a hand-kept filter too, and the manual which characters are refused; both taken. It found the reader's own type, its shared transaction and the fact-model exception as planned.
 
 ## Reviewer findings
 
